@@ -548,8 +548,13 @@ within, which bursts a part rather than pushing it.
   - The drag's linear stiffness is `ρ · Σ |w·n| · A` over the struck facets.
     Its velocity is the one at which the drag on the body's present velocity
     is that force.
-  - The angular stiffness is `Σ c · |arm⊥|²`, towards the spin at which the
-    struck side moves with the water, as strikes have now.
+  - The angular stiffness is `ρ · Σ |w·n| · A · |r × n|²` over the same
+    facets, `r` each one's arm from the centre of mass. Its spin is the one at
+    which the drag on the body's present spin is the facets' moment, as for
+    the velocity.
+  - Strikes now drive a body towards the spin at which its struck side moves
+    with the water. About a rotor's axle that spin is zero, so it would brake
+    a propeller that the facets' moment turns.
   - Bodies a stream crosses are taken in order along it. Each body's struck
     outline is taken out of the section for the bodies after it.
   - Clipping runs once a frame and the relative-velocity law each substep.
@@ -626,7 +631,8 @@ the unit tests' reference, and then the motion.
 | `blast_porous_clump` | A porous clump of leaves, against a solid ball of its size in another run | It takes its solidity's share of the ball's wind, and drifts down under the air once it is on |
 | `jet_on_plate` | A 0.1 m jet at 7 m/s onto a free 1 × 1 m plate | Face-on, 1539 N (`ρu²A_jet`). At 45°, 1088 N along its normal. Both ±3% |
 | `jet_swings_hinged_plate` | A 400 kg, 1 m plate hanging from a hinge at its top edge, the jet 0.5 m below the hinge | It settles where `sin α = 2ρu²A_jet·h / (m·g·L)`, about 23°, ±2°. The jet's moment about the hinge is the same at every angle |
-| `jet_off_centre` | A jet striking a crate off its middle | The crate turns, towards the spin at which the struck side moves with the water |
+| `jet_off_centre` | A jet striking a crate off its middle | The crate turns as it is carried, its struck side going with the water |
+| `jet_turns_propeller` | A rotor on a frictionless axle along a 2 m/s jet wider than it: four flat blades from 0.1 to 0.5 m out, angled 35° to the plane they turn in | It spins up from rest and settles at 8.5 rad/s ±3%, where the blades are edge-on to the water 0.34 m out. It stays at rest if the spin comes from where the struck side moves |
 | `jet_carries_body` | A light box in a stream wider than it | It reaches the water's velocity and never passes it |
 | `jet_in_series` | Two crates one behind the other in a jet | The back one takes only what passes the front one |
 
@@ -720,6 +726,18 @@ Later, each when something needs it:
 - **A body plugging a breach,** pressed by the head over the faces the water
   wets: a flow source's twin that gives pressure.
 - **Harm from sustained loads.**
+- **Wind:** a flow source of moving air, so that a windmill turns.
+  - `Atmosphere` holds only a density, and `DragArea` pushes at the centre of
+    mass and only slows spin. A wind on it would push a windmill over, never
+    turn it.
+  - The flow law turns one. A part opts in to catching the wind (a sail, a
+    kite), and `DragArea` stops dragging it, so the air is not counted twice.
+    Rubble keeps the cheaper law.
+  - Four flat sails from 0.5 to 2 m out, angled 35°, in a 5 m/s wind: 43 N·m
+    from rest, settling at about 50 rpm with the tips at 2.1× the wind. With
+    no lift in the law, that is right for flat boards and slow for curved
+    sails.
+  - The wind wakes what it can move, or a windmill at rest never starts.
 
 ## Alternatives considered
 
