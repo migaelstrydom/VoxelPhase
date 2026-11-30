@@ -49,7 +49,7 @@ impl Excavation {
     /// What a carve of `radius` about grid-local `center` dug out of
     /// `before`, the samples it read before carving, in a segment placed by
     /// `frame`. A sample is dug out when it was solid and the carve leaves it
-    /// air: further inside the sphere than one voxel.
+    /// air: inside the sphere (`csg::carve_density`).
     pub(super) fn dug_from(
         before: &VoxelBlock,
         center: Point3<f32>,
@@ -58,7 +58,6 @@ impl Excavation {
     ) -> Self {
         let lattice = before.lattice();
         let step = lattice.spacing();
-        let reach = radius - step;
         let mut dug = Vec::new();
         let [nx, ny, nz] = before.dims();
         for x in 0..nx {
@@ -70,11 +69,11 @@ impl Excavation {
                     }
                     let local = lattice.position(x, y, z);
                     let distance = (local - center).magnitude();
-                    if distance < reach {
+                    if distance < radius {
                         dug.push(Dug {
                             at: frame.to_world(local),
                             material: voxel.material,
-                            depth: reach - distance,
+                            depth: radius - distance,
                         });
                     }
                 }
@@ -173,14 +172,32 @@ mod tests {
             .samples
             .iter()
             .all(|d| d.material == VoxelMaterial::Dirt));
-        // Half a ball of 1.25 m (the radius less a voxel), give or take the
-        // lattice.
-        let half_ball = 2.0 / 3.0 * std::f32::consts::PI * 1.25f32.powi(3);
+        // Half a ball of 1.5 m, give or take the lattice.
+        let half_ball = 2.0 / 3.0 * std::f32::consts::PI * 1.5f32.powi(3);
         assert!(
             (dug.volume / half_ball - 1.0).abs() < 0.3,
             "dug {} m³ against {half_ball}",
             dug.volume
         );
+    }
+
+    /// At metre voxels a grenade's carve reaches little more than a voxel
+    /// into the ground; what it turns to air is still dug out.
+    #[test]
+    fn a_small_crater_on_a_coarse_lattice_digs_something() {
+        let lattice = SampleLattice::new(Point3::origin(), [-4, -4, -4], 1.0, [9, 9, 9]);
+        let mut block = VoxelBlock::air(lattice);
+        block.fill(
+            &BlockRange::new([0..9, 0..5, 0..9]),
+            Voxel::solid(VoxelMaterial::Grass),
+        );
+        let dug = Excavation::dug_from(
+            &block,
+            Point3::new(0.0, 0.5, 0.0),
+            1.3,
+            &SegmentFrame::default(),
+        );
+        assert!(!dug.is_empty());
     }
 
     #[test]
