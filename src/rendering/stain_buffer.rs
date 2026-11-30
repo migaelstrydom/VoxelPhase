@@ -88,7 +88,7 @@ pub struct GpuStroke {
     normal: [f32; 4],
     /// x seed, y strength, z wetness, w pulp.
     state: [f32; 4],
-    /// x violence, yzw unused.
+    /// x violence, y age (s), z 1 if pressed, w unused.
     extra: [f32; 4],
 }
 
@@ -99,7 +99,7 @@ impl From<&Stroke> for GpuStroke {
             end: [s.end.x, s.end.y, s.end.z, s.end_radius],
             normal: [s.normal.x, s.normal.y, s.normal.z, s.kind.index() as f32],
             state: [s.seed, s.strength, s.wetness(), s.pulp],
-            extra: [s.violence, 0.0, 0.0, 0.0],
+            extra: [s.violence, s.age, if s.pressed { 1.0 } else { 0.0 }, 0.0],
         }
     }
 }

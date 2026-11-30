@@ -8,6 +8,7 @@ use super::shards::Shards;
 use crate::particles::ParticleEmitter;
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
 use crate::sensing::{ProbeHit, ProbeTarget};
+use crate::stains::Splash;
 
 /// Seconds a flinder passes through the body it broke off: it starts at that
 /// body's broken edge, where its first ray would meet it.
@@ -26,6 +27,9 @@ pub struct Flinder {
     shards: Option<Shards>,
     /// The body it broke off, if it broke off one.
     came_off: Option<RigidBodyHandle>,
+    /// The mark it leaves on what it lands on: a gobbet of fruit, a smear
+    /// of juice. Nothing for `None`.
+    splash: Option<Splash>,
 }
 
 impl Flinder {
@@ -36,7 +40,19 @@ impl Flinder {
             ending,
             shards: None,
             came_off: None,
+            splash: None,
         }
+    }
+
+    /// This piece, leaving `splash` where it lands.
+    pub fn splashing(mut self, splash: Splash) -> Self {
+        self.splash = Some(splash);
+        self
+    }
+
+    /// The mark it leaves where it lands, once.
+    pub fn take_splash(&mut self) -> Option<Splash> {
+        self.splash.take()
     }
 
     /// This piece, broken off `body`, which it passes through at first.

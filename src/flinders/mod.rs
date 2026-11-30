@@ -21,7 +21,8 @@
 //!                       a ray: terrain (glance or end), bodies (end) ──▶
 //!           Flying  ──▶ Position, Orientation
 //!           Struck  ──▶ its ending placed there, its shards scattered
-//!                       from there (Shards::scatter), entity deleted
+//!                       from there (Shards::scatter), its splash laid as
+//!                       a stain if it struck ground, entity deleted
 //!           Expired ──▶ entity deleted (out of time, or below the terrain)
 //! ```
 
@@ -30,7 +31,7 @@ mod flinder;
 mod shards;
 mod system;
 
-pub use flight::{surface_area, Flight, FlightRules, Outcome, Surroundings};
+pub use flight::{surface_area, Flight, FlightRules, Landing, Outcome, Surroundings};
 pub use flinder::{BodiesBut, Flinder};
 pub use shards::{Scatter, Shard, Shards};
 pub use system::FlinderSystem;

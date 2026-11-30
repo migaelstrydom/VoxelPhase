@@ -182,6 +182,7 @@ void main() {
     stained.roughness = 1.0;
     stained.roughness_weight = 0.0;
     stained.flatten = 0.0;
+    stained.bump = vec3(0.0);
     if (sourceHas(source, SOURCE_CHARACTER_IN_TEXCOORD)) {
         TurfGround ground = turfGround(inColor.rgb, pile, marking_pos);
         albedo = albedo_wash * ground.colour;
@@ -192,7 +193,7 @@ void main() {
         pile = zonedPile(pile, steepness, patch_value);
         stained = applyStains(inWorldPos, geometric_normal, character, albedo);
         albedo = stained.albedo;
-        normal = normalize(mix(normal, geometric_normal, stained.flatten));
+        normal = normalize(mix(normal, geometric_normal, stained.flatten) + stained.bump);
     }
 
     SurfaceSample surface;

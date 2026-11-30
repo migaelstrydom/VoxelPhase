@@ -62,7 +62,7 @@ impl WeightedBall {
     /// Make its body in `physics` with the ball's centre at `centre`.
     /// Returns the body and where its origin, the centre of its mass, lies
     /// from the ball's centre, in the body's frame.
-    fn create_body(
+    pub(crate) fn create_body(
         &self,
         physics: &mut PhysicsWorld,
         centre: Point3<f32>,

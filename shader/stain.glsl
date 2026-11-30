@@ -13,11 +13,11 @@
 #include "turf.glsl"
 
 // Mirrors of src/stains/bins.rs and src/rendering/stain_buffer.rs.
-const uint STAIN_BUCKETS = 1024u;
-const float STAIN_CELL = 4.0;
+const uint STAIN_BUCKETS = 4096u;
+const float STAIN_CELL = 2.0;
 const uint STAIN_KIND_ROWS = 8u;
 const uint STAIN_CAPACITY = 2048u;
-const uint STAIN_BUCKET_CAPACITY = 24u;
+const uint STAIN_BUCKET_CAPACITY = 32u;
 
 struct StainKindGpu {
     vec4 film_wet;   // rgb wet film, a its opacity
@@ -36,7 +36,7 @@ struct StainStrokeGpu {
     vec4 end;        // xyz tail, w radius
     vec4 normal;     // xyz ground normal, w kind row
     vec4 state;      // seed, strength, wetness, pulp
-    vec4 extra;      // violence, unused, unused, unused
+    vec4 extra;      // violence, age (s), pressed (1) or thrown (0), unused
 };
 
 layout(std430, set = 0, binding = 6) readonly buffer StainBlock {
@@ -56,7 +56,12 @@ struct StainedGround {
     float roughness;
     float roughness_weight;
     float flatten;
+    /// What the pulp's lumps add to the shading normal.
+    vec3 bump;
 };
+
+/// Seconds a splat takes to spread most of the way to its edge.
+const float STAIN_SPREAD_TIME = 0.07;
 
 /// Sectors round a stroke that droplets are thrown along.
 const float STAIN_DROPLET_SECTORS = 24.0;
@@ -110,6 +115,14 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
     ground.roughness = 1.0;
     ground.roughness_weight = 0.0;
     ground.flatten = 0.0;
+    ground.bump = vec3(0.0);
+    // How much of this ground each kind already covers: juice on juice of
+    // the same kind merges into one pool, and only what a stroke adds past
+    // it is laid.
+    float covered[STAIN_KIND_ROWS];
+    for (uint row = 0u; row < STAIN_KIND_ROWS; ++row) {
+        covered[row] = 0.0;
+    }
 
     // A pixel's width on the ground, m: what edges are softened over, so
     // a droplet far off fades rather than sparkles. Taken here, outside
@@ -148,11 +161,14 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
             continue;
         }
 
-        StainKindGpu k = stain_table.kinds[min(uint(s.normal.w + 0.5), STAIN_KIND_ROWS - 1u)];
+        uint row = min(uint(s.normal.w + 0.5), STAIN_KIND_ROWS - 1u);
+        StainKindGpu k = stain_table.kinds[row];
         float seed = s.state.x;
         float strength = s.state.y;
         float wet = s.state.z;
         float violence = s.extra.x;
+        // A splat spreads from where it struck over its first moments.
+        float spread = mix(0.35, 1.0, 1.0 - exp(-s.extra.y / STAIN_SPREAD_TIME));
         vec3 axis = s.end.xyz - s.start.xyz;
         float along = length(axis);
         vec3 u = along > 1e-4 ? axis / along : stainTangent(n, seed);
@@ -161,7 +177,10 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
 
         vec2 capsule = stainCapsule(local, along, head, s.end.w);
         float reach = k.shape.w * widest * mix(0.6, 1.6, violence);
-        if (capsule.x > capsule.y * 1.8 + reach + pixel) {
+        // Past the furthest its edge, spines and droplets can reach (the
+        // bound `Stroke::reach` bins it by).
+        float furthest = capsule.y * (1.0 + k.shape.x) * (1.0 + 3.0 * k.spikes.x);
+        if (capsule.x > furthest + reach + pixel) {
             continue;
         }
 
@@ -176,13 +195,17 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
         float elongation = along / (along + head);
         float ahead = mix(1.0, smoothstep(-0.3, 1.0, out_dir.x) * 2.0, elongation);
 
+        // Pressed or wiped on, it has no spines or droplets, and its edge
+        // is streaked the way it was drawn.
+        float pressed = s.extra.z;
         // The edge: a slow wobble, and spines thrown out round it.
-        vec2 edge_at = local / widest * k.shape.y + seed_shift;
+        vec2 streak = mix(vec2(1.0), vec2(0.25, 3.0), pressed);
+        vec2 edge_at = local * streak / widest * k.shape.y + seed_shift;
         float edge = (turfNoise(edge_at) + 0.5 * turfNoise(edge_at * 2.3 + 11.0)) / 1.5 - 0.5;
         vec2 spine_at = out_dir * k.spikes.y + vec2(on_axis / head * k.spikes.y * 0.5, 0.0) + seed_shift;
         float spine = pow(turfNoise(spine_at), 4.0);
-        float spikes = k.spikes.x * mix(0.5, 1.5, violence) * ahead;
-        float radius = capsule.y * (1.0 + 2.0 * k.shape.x * edge) * (1.0 + spikes * spine);
+        float spikes = k.spikes.x * mix(0.5, 1.5, violence) * ahead * (1.0 - pressed);
+        float radius = capsule.y * spread * (1.0 + 2.0 * k.shape.x * edge) * (1.0 + spikes * spine);
         float soft = max(0.03 * capsule.y, pixel);
         float body = 1.0 - smoothstep(radius - soft, radius, capsule.x);
 
@@ -200,7 +223,7 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
         // smaller the further out, likelier ahead of a drawn-out splat,
         // and stretched along the way they flew.
         float drop = 0.0;
-        if (reach > 0.0) {
+        if (reach > 0.0 && spread > 0.8 && pressed < 0.5) {
             float cell = widest * 0.3;
             float turn = atan(off.y, off.x) / 6.2831853;
             vec2 grid = vec2(turn * STAIN_DROPLET_SECTORS + on_axis / cell,
@@ -217,7 +240,8 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
                 // The sector's width here, in cells, so a droplet is round
                 // before it is stretched.
                 float sector = 6.2831853 * max(capsule.x, 1e-3) / STAIN_DROPLET_SECTORS / cell;
-                float size = mix(0.12, 0.45, pow(turfHash(salt + 41.7), 2.0))
+                // Mostly small, a few two or three times the rest.
+                float size = mix(0.1, 0.8, pow(turfHash(salt + 41.7), 4.0))
                     * (1.0 - 0.5 * out_by) * min(1.0, sector);
                 vec2 apart = (within - centre) * vec2(sector, 1.0);
                 apart.y /= 1.0 + 2.0 * out_by;
@@ -229,11 +253,20 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
 
         // Pulp lies in lumps about the head.
         float pulp = 0.0;
-        float lumps = turfNoise(local / head * 3.0 + seed_shift * 1.7);
+        vec2 lumps_at = local / head * 3.0 + seed_shift * 1.7;
+        float lumps = turfNoise(lumps_at);
         if (s.state.w > 0.0) {
             float from_head = length(local) / max(k.rim.a * head, 1e-4);
             float mass = clamp(1.15 - from_head + (lumps - 0.5) * 0.9, 0.0, 1.0);
             pulp = smoothstep(0.2, 0.5, mass) * s.state.w * body;
+        }
+        // The pulp is heaped: its lumps tilt the normal so it catches the
+        // light, more while it is wet.
+        if (pulp > 0.0) {
+            float nudge = 0.05;
+            vec2 slope = vec2(turfNoise(lumps_at + vec2(nudge, 0.0)) - lumps,
+                              turfNoise(lumps_at + vec2(0.0, nudge)) - lumps) / nudge;
+            ground.bump -= (u * slope.x + v * slope.y) * 0.4 * pulp * mix(0.4, 1.0, wet);
         }
 
         // Seeds stay in the flesh.
@@ -242,30 +275,37 @@ StainedGround applyStains(vec3 pos, vec3 geometric_normal, float hardness, vec3 
             float speck_cell = k.speck.a * 5.0;
             vec2 grid = local / speck_cell + seed_shift * 3.0;
             vec2 id = floor(grid);
-            vec2 centre = 0.3 + 0.4 * vec2(turfHash(id + 3.3), turfHash(id + 8.8));
-            if (turfHash(id + 5.5) < k.finish.x) {
+            vec2 centre = 0.1 + 0.8 * vec2(turfHash(id + 3.3), turfHash(id + 8.8));
+            // Seeds clump where the flesh is heaped.
+            if (turfHash(id + 5.5) < k.finish.x * 2.0 * lumps) {
+                float size = k.speck.a * mix(0.5, 1.2, turfHash(id + 6.6));
                 float d = length(grid - id - centre) * speck_cell;
-                speck = (1.0 - smoothstep(0.6 * k.speck.a, k.speck.a, d)) * pulp;
+                speck = (1.0 - smoothstep(0.6 * size, size, d)) * pulp;
             }
         }
 
-        // Water takes a stain from its thin edges inwards, in patches, and
-        // the film and pulp before the dye.
-        float washed = 1.0 - strength;
+        // Water fades a stain's dye over its whole footprint, and takes its
+        // film and pulp from the thin edges inwards, in patches, a few of
+        // which hold on until it is nearly gone.
+        float washed = (1.0 - strength) * 0.85;
         float holding = 0.55 * turfNoise(local / widest * 3.0 + seed_shift) + 0.45 * thick;
         float erosion = smoothstep(washed * 1.2 - 0.12, washed * 1.2, holding);
         float laid = facing * plane;
-        float cover = max(body, drop) * erosion * laid;
-        float film_left = strength * strength;
+        float whole = max(body, drop) * laid;
+        float cover = max(whole - covered[row], 0.0);
+        covered[row] = max(covered[row], whole);
+        float dye_left = strength * strength;
+        float film_left = dye_left * erosion;
 
         vec3 film = mix(k.film_dry.rgb, k.film_wet.rgb, wet) * mix(1.3, 0.75, thick);
         float film_opacity = mix(k.film_dry.a, k.film_wet.a, wet) * mix(0.4, 1.0, thick) * film_left;
-        vec3 stained = mix(ground.albedo * k.dye.rgb, film, film_opacity);
-        stained *= mix(vec3(1.0), k.rim.rgb, rim);
+        vec3 dyed = mix(ground.albedo, ground.albedo * k.dye.rgb, dye_left);
+        vec3 stained = mix(dyed, film, film_opacity);
+        stained *= mix(vec3(1.0), k.rim.rgb, rim * dye_left);
         ground.albedo = mix(ground.albedo, stained, cover);
 
         float flesh = pulp * film_left * laid;
-        vec3 pulp_colour = k.pulp.rgb * mix(0.65, 1.25, lumps) * mix(0.45, 1.0, wet);
+        vec3 pulp_colour = k.pulp.rgb * mix(0.5, 1.4, lumps) * mix(0.45, 1.0, wet);
         ground.albedo = mix(ground.albedo, pulp_colour, flesh);
         ground.albedo = mix(ground.albedo, k.speck.rgb, speck * film_left * laid);
 

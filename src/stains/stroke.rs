@@ -26,6 +26,14 @@ const SPLAT_TAIL: f32 = 0.15;
 const GENTLE_SPEED: f32 = 3.0;
 const VIOLENT_SPAN: f32 = 12.0;
 
+/// The most a spine reaches, against its kind's amplitude: the shader's
+/// violence and lead ahead of a drawn-out splat at their greatest.
+const MAX_SPINE_REACH: f32 = 3.0;
+
+/// The most a droplet reaches, against its kind's reach: the shader's
+/// violence at its greatest.
+const MAX_DROPLET_REACH: f32 = 1.6;
+
 /// The longest a splat draws out, in head radii: a near-grazing impact
 /// smears rather than drawing an ellipse without end.
 const SPLAT_MAX_ELONGATION: f32 = 6.0;
@@ -53,6 +61,9 @@ pub struct Stroke {
     /// How hard it was thrown down, 0..1: a violent splat is spikier,
     /// throws more droplets further, and lies thinner.
     pub violence: f32,
+    /// Whether it was pressed or wiped onto the ground rather than thrown
+    /// at it: no spines, no droplets, its edge streaked along its length.
+    pub pressed: bool,
     /// Picks its edge, droplets and specks, so no two look alike.
     pub seed: f32,
 }
@@ -77,6 +88,7 @@ impl Stroke {
             strength: 1.0,
             age: 0.0,
             violence: 0.0,
+            pressed: false,
             seed,
         }
     }
@@ -129,6 +141,12 @@ impl Stroke {
         }
     }
 
+    /// This stroke, pressed or wiped on rather than thrown.
+    pub fn pressed(mut self) -> Self {
+        self.pressed = true;
+        self
+    }
+
     pub fn with_pulp(mut self, pulp: f32) -> Self {
         self.pulp = pulp.clamp(0.0, 1.0);
         self
@@ -159,11 +177,15 @@ impl Stroke {
         (self.end - self.start).norm()
     }
 
-    /// How far its droplets can lie from its axis, m: its widest radius
-    /// plus how far its kind throws droplets.
+    /// How far anything of it can lie from its axis, m: its widest radius
+    /// as its ragged edge and spines draw it out, plus how far its kind
+    /// throws droplets at its most violent. What `shader/stain.glsl` draws
+    /// must stay inside this, or it is cut off where the bins end.
     pub fn reach(&self) -> f32 {
+        let look = self.kind.look();
         let widest = self.start_radius.max(self.end_radius);
-        widest * (1.0 + self.kind.look().droplet_reach)
+        let edge = (1.0 + look.edge_amplitude) * (1.0 + MAX_SPINE_REACH * look.spike_amplitude);
+        widest * (edge + MAX_DROPLET_REACH * look.droplet_reach)
     }
 
     /// How wet it still is, 1 when laid falling to 0 as it dries.

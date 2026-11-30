@@ -17,18 +17,18 @@ use nalgebra::Point3;
 use super::stroke::Stroke;
 
 /// Side of a cell, m.
-pub const STAIN_CELL: f32 = 4.0;
+pub const STAIN_CELL: f32 = 2.0;
 
 /// Buckets in the table. A power of two, so the shader masks rather than
 /// divides.
-pub const STAIN_BUCKETS: usize = 1024;
+pub const STAIN_BUCKETS: usize = 4096;
 
 /// The most strokes a bucket lists. Past it the oldest are left out, which
 /// bounds what any fragment can cost.
-pub const BUCKET_CAPACITY: usize = 24;
+pub const BUCKET_CAPACITY: usize = 32;
 
 /// The most entries all buckets list together.
-pub const STAIN_MAX_INDICES: usize = 16384;
+pub const STAIN_MAX_INDICES: usize = 32768;
 
 /// Each bucket's run in [`StainBins::indices`], and the runs themselves.
 #[derive(Debug, Clone)]

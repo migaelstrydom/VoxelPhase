@@ -111,10 +111,10 @@ fn fly(mut flight: Flight, terrain: &TerrainWorld) -> Fate {
     for frames in 1.. {
         match flight.step(FRAME_SECONDS, &rules, &around) {
             Outcome::Flying => {}
-            Outcome::Struck(at) => {
+            Outcome::Struck(landing) => {
                 return Fate::Landed {
                     frames,
-                    drop: start.y - at.y,
+                    drop: start.y - landing.point.y,
                 };
             }
             Outcome::Expired => return Fate::Expired { frames },

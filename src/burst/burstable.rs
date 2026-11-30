@@ -1,0 +1,89 @@
+//! A body full of juice that a hard enough blow splits or bursts.
+
+use std::sync::Arc;
+
+use nalgebra::Vector3;
+use specs::{Component, DenseVecStorage};
+
+use super::leak::Leak;
+use crate::model::Model;
+use crate::stains::StainKind;
+
+/// How hard a blow must be, as the change of velocity it gave the body,
+/// m/s.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BurstThresholds {
+    /// Past this a knock splits the skin and it leaks as it goes.
+    pub split: f32,
+    /// Past this a knock bursts it.
+    pub burst: f32,
+    /// Past this a blast splits it. Lower than a knock's: a blast presses
+    /// on the whole skin at once, where a knock meets it at a patch.
+    pub blast_split: f32,
+    /// Past this a blast bursts it.
+    pub blast_burst: f32,
+}
+
+impl Default for BurstThresholds {
+    /// A fruit splits dropped from about 1.3 m onto hard ground, and bursts
+    /// dropped from about 3.3 m: what a fall off a terrace does, and a
+    /// tumble across a lawn does not. A grenade bursts a fruit within about
+    /// 2 m of it (one of half a metre's radius is thrown at 7 m/s from
+    /// 1.5 m) and splits one a little further off.
+    fn default() -> Self {
+        Self {
+            split: 5.0,
+            burst: 8.0,
+            blast_split: 3.0,
+            blast_burst: 5.0,
+        }
+    }
+}
+
+/// What a burst throws and leaves.
+#[derive(Clone)]
+pub struct Juice {
+    /// The stain it leaves.
+    pub stain: StainKind,
+    /// Its colour in the air, linear.
+    pub spray: Vector3<f32>,
+    /// The pieces of flesh and skin it flies apart into, drawn about their
+    /// own centres, each thrown once.
+    pub pieces: Vec<Arc<Model>>,
+    /// What is left lying where it burst (torn skin, a heap of flesh), in
+    /// a frame whose y is the ground's normal.
+    pub remains: Arc<Model>,
+}
+
+/// Whether the skin still holds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Rind {
+    Whole,
+    /// Split: it leaks as it rolls.
+    Split(Leak),
+}
+
+#[derive(Component, Clone)]
+#[storage(DenseVecStorage)]
+pub struct Burstable {
+    pub juice: Juice,
+    /// Its radius, m: what sizes its splat, spray and pieces.
+    pub radius: f32,
+    pub thresholds: BurstThresholds,
+    pub rind: Rind,
+    /// Its velocity the frame before, m/s: how it was moving when the blow
+    /// that bursts it came, which the solve has already taken away.
+    pub last_velocity: Vector3<f32>,
+}
+
+impl Burstable {
+    pub fn new(juice: Juice, radius: f32) -> Self {
+        Self {
+            juice,
+            radius,
+            thresholds: BurstThresholds::default(),
+            rind: Rind::Whole,
+            last_velocity: Vector3::zeros(),
+        }
+    }
+}

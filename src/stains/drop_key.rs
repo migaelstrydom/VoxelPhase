@@ -7,7 +7,7 @@ use specs::{Join, Read, ReadStorage, System, Write};
 use winit::keyboard::KeyCode;
 
 use super::kind::StainKind;
-use super::stains::Stains;
+use super::store::Stains;
 use super::stroke::Stroke;
 use crate::components::CameraComponent;
 use crate::input::InputState;

@@ -1,14 +1,15 @@
 //! Flying every flinder, and ending the ones that strike something.
 
 use rand::rngs::StdRng;
-use rand::SeedableRng;
-use specs::{Builder, Entities, Join, LazyUpdate, Read, ReadExpect, System, WriteStorage};
+use rand::{Rng, SeedableRng};
+use specs::{Builder, Entities, Join, LazyUpdate, Read, ReadExpect, System, Write, WriteStorage};
 
 use super::flight::{FlightRules, Outcome, Surroundings};
 use super::flinder::Flinder;
 use super::shards::Scatter;
 use crate::components::{Orientation, Position, TerrainMeshInstance};
 use crate::sensing::{ProbeSet, ProbeTarget};
+use crate::stains::Stains;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
@@ -46,11 +47,22 @@ impl<'a> System<'a> for FlinderSystem {
         WriteStorage<'a, Flinder>,
         WriteStorage<'a, Position>,
         WriteStorage<'a, Orientation>,
+        Write<'a, Stains>,
     );
 
     fn run(
         &mut self,
-        (entities, time, terrain, physics, lazy, mut flinders, mut positions, mut orientations): Self::SystemData,
+        (
+            entities,
+            time,
+            terrain,
+            physics,
+            lazy,
+            mut flinders,
+            mut positions,
+            mut orientations,
+            mut stains,
+        ): Self::SystemData,
     ) {
         let dt = time.delta_seconds();
         let terrain = terrain.as_deref();
@@ -75,7 +87,16 @@ impl<'a> System<'a> for FlinderSystem {
                         orientation.0 = flinder.flight.orientation;
                     }
                 }
-                Outcome::Struck(at) => {
+                Outcome::Struck(landing) => {
+                    let at = landing.point;
+                    // Stains lie on the ground only: on a body they would
+                    // be left hanging where it moved from.
+                    if let Some(splash) = flinder.take_splash().filter(|_| landing.ground) {
+                        let seed = self.rng.gen::<f32>();
+                        if let Some(stroke) = splash.land(at, landing.normal, incoming, seed) {
+                            stains.add(stroke);
+                        }
+                    }
                     if let Some(ending) = flinder.take_ending() {
                         lazy.create_entity(&entities)
                             .with(Position(at.coords))

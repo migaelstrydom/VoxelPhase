@@ -47,6 +47,8 @@ pub struct ParticleConfig {
     pub leaves: ParticleSpec,
     /// Motes of light about a Platonic solid.
     pub motes: ParticleSpec,
+    /// Juice flung from a burst fruit.
+    pub juice: ParticleSpec,
 
     /// Gravity in world units per second squared, before each particle's own
     /// `gravity_scale`.
@@ -72,6 +74,7 @@ impl ParticleConfig {
             ParticleEffectType::ShardGlitter => &self.shard_glitter,
             ParticleEffectType::Leaves => &self.leaves,
             ParticleEffectType::Motes => &self.motes,
+            ParticleEffectType::Juice => &self.juice,
         }
     }
 }
@@ -90,6 +93,7 @@ impl Default for ParticleConfig {
             shard_glitter: shard_glitter(),
             leaves: leaves(),
             motes: motes(),
+            juice: juice(),
             gravity: 9.81,
         }
     }
@@ -391,6 +395,38 @@ fn splash() -> ParticleSpec {
     }
 }
 
+/// Juice flung from a burst fruit: small heavy drops thrown low and out in
+/// a crown from round where it struck, the fast ones streaking, the slow
+/// ones beads, opaque until they fall back to the ground. Their hue comes
+/// from the emitter's palette.
+fn juice() -> ParticleSpec {
+    ParticleSpec {
+        lifetime: Spread::new(1.2, 2.0),
+        size: Spread::new(0.02, 0.06),
+        speed: Spread::new(4.0, 10.0),
+        launch: LaunchPattern::Ring {
+            elevation: Spread::new(20.0, 40.0),
+        },
+        spawn_radius: 0.5,
+        ramp: ColourRamp::new(&[
+            ColourStop::new(0.0, rgba(0.3, 0.3, 0.3, 1.0)),
+            ColourStop::new(0.85, rgba(0.25, 0.25, 0.25, 1.0)),
+            ColourStop::new(1.0, rgba(0.2, 0.2, 0.2, 0.0)),
+        ]),
+        growth: 1.0,
+        spin: Spread::fixed(0.0),
+        additive: 0.0,
+        billow: 0.0,
+        silhouette: Silhouette::Disc,
+        flutter: 0.0,
+        gravity_scale: 1.0,
+        drag: 0.05,
+        turbulence: 0.0,
+        stretch: 0.03,
+        most_live: None,
+    }
+}
+
 /// Cooling embers shed by a hot object in flight.
 ///
 /// Tuned to hang in the air rather than fly: an ember shed by a moving object
@@ -476,6 +512,7 @@ mod tests {
             ParticleEffectType::ShardGlitter,
             ParticleEffectType::Leaves,
             ParticleEffectType::Motes,
+            ParticleEffectType::Juice,
         ] {
             let spec = config.spec(effect_type);
             assert!(spec.lifetime.min > 0.0, "{effect_type:?} lives no time");

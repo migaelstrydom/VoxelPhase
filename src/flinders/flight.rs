@@ -3,7 +3,7 @@
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
-use crate::sensing::ProbeTarget;
+use crate::sensing::{ProbeHit, ProbeTarget};
 
 /// How flinders fly.
 #[derive(Debug, Clone, Copy)]
@@ -78,12 +78,32 @@ pub struct Flight {
     support: Vec<Vector3<f32>>,
 }
 
+/// Where a piece struck, and what.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Landing {
+    pub point: Point3<f32>,
+    /// The outward normal of what it struck.
+    pub normal: Vector3<f32>,
+    /// Whether it struck the ground rather than a body.
+    pub ground: bool,
+}
+
+impl Landing {
+    fn on(hit: &ProbeHit, ground: bool) -> Self {
+        Self {
+            point: hit.point,
+            normal: hit.normal,
+            ground,
+        }
+    }
+}
+
 /// What a step of flight came to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Outcome {
     Flying,
-    /// It struck ground or a body at this point.
-    Struck(Point3<f32>),
+    /// It struck ground or a body: where, and the face it met there.
+    Struck(Landing),
     /// Out of time, or fallen past the floor.
     Expired,
 }
@@ -147,12 +167,12 @@ impl Flight {
             let ground = around.ground.raycast(self.position, direction, length);
             let body = around.bodies.raycast(self.position, direction, length);
             if let Some(body) = body.filter(|b| ground.as_ref().is_none_or(|g| b.t <= g.t)) {
-                return Outcome::Struck(body.point);
+                return Outcome::Struck(Landing::on(&body, false));
             }
             if let Some(hit) = ground {
                 self.glances += 1;
                 if hit.normal.y >= rules.ground_normal_y || self.glances > rules.max_glances {
-                    return Outcome::Struck(hit.point);
+                    return Outcome::Struck(Landing::on(&hit, true));
                 }
                 self.velocity -= hit.normal * self.velocity.dot(&hit.normal).min(0.0);
                 return self.age_by(dt, rules, around.floor_y);
@@ -298,7 +318,7 @@ mod tests {
         );
         let (outcome, frame) = fly(&mut flight, &Floor(0.0));
         assert!(
-            matches!(outcome, Outcome::Struck(p) if p.y == 0.0),
+            matches!(outcome, Outcome::Struck(l) if l.point.y == 0.0),
             "{outcome:?}"
         );
         let seconds = frame as f32 / 60.0;
@@ -389,7 +409,7 @@ mod tests {
             }
         }
         assert!(
-            matches!(outcome, Outcome::Struck(p) if p.y == 0.0),
+            matches!(outcome, Outcome::Struck(l) if l.point.y == 0.0),
             "{outcome:?}"
         );
         assert!(flight.position.x > 0.0, "it kept its sideways motion");
@@ -440,7 +460,7 @@ mod tests {
             }
         }
         assert!(
-            matches!(outcome, Outcome::Struck(p) if (p.x - 1.0).abs() < 1e-4 && p.y > 1.5),
+            matches!(outcome, Outcome::Struck(l) if (l.point.x - 1.0).abs() < 1e-4 && l.point.y > 1.5),
             "{outcome:?}"
         );
     }

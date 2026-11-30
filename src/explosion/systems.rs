@@ -6,6 +6,7 @@ use super::components::Explosion;
 use super::visuals::ExplosionVisuals;
 use crate::physics::PhysicsImpulseQueue;
 use crate::rubble::RubbleQueue;
+use crate::stains::Stains;
 use crate::terrain::TerrainWorld;
 
 /// System that processes explosion events.
@@ -36,6 +37,7 @@ impl<'a> System<'a> for ExplosionSystem {
         Read<'a, specs::LazyUpdate>,
         Write<'a, PhysicsImpulseQueue>,
         Write<'a, RubbleQueue>,
+        Write<'a, Stains>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
@@ -46,6 +48,7 @@ impl<'a> System<'a> for ExplosionSystem {
             lazy,
             mut impulse_queue,
             mut rubble,
+            mut stains,
         ) = data;
 
         // Collect explosion data first to avoid borrow issues
@@ -72,6 +75,7 @@ impl<'a> System<'a> for ExplosionSystem {
         if let Some(ref mut terrain_manager) = terrain_manager_opt {
             for &(_, center, blast, _, shove) in &explosion_data {
                 rubble.push_blast(shove, terrain_manager.detonate(center, &blast));
+                stains.scrape(center, blast.max_radius, &**terrain_manager);
             }
         }
 
@@ -125,6 +129,7 @@ mod tests {
         world.register::<Velocity>();
         world.insert(PhysicsImpulseQueue::default());
         world.insert(RubbleQueue::default());
+        world.insert(Stains::default());
         let crate_near = world
             .create_entity()
             .with(Position(Vector3::new(1.0, 0.0, 0.0)))

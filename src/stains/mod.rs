@@ -2,7 +2,9 @@
 //! kept as strokes on the CPU and drawn by the terrain's shader.
 //!
 //! ```text
-//!   a burst, a leak ──Stroke──▶ Stains (resource) ◀── StainSystem: dries them
+//!   a burst, a leak ──Stroke──▶ Stains (resource) ◀── StainSystem: dries them,
+//!                                   │                  water washes them,
+//!   a blast ── scrape ──────────────┤                  (Stains::wash)
 //!                                   │
 //!                     RenderSystem ─┴─▶ StainBins ──▶ stain table (set 0, binding 6)
 //!                                                          │
@@ -15,15 +17,18 @@
 mod bins;
 mod drop_key;
 mod kind;
-mod stains;
+mod splash;
+mod store;
 mod stroke;
 mod system;
+mod wash;
 
 pub use bins::{
     bucket_of, cell_of, StainBins, BUCKET_CAPACITY, STAIN_BUCKETS, STAIN_CELL, STAIN_MAX_INDICES,
 };
 pub use drop_key::StainDropSystem;
 pub use kind::{StainKind, StainLook};
-pub use stains::{Stains, StrokeId, STAIN_CAPACITY};
+pub use splash::Splash;
+pub use store::{Stains, StrokeId, SCRAPE_TOLERANCE, STAIN_CAPACITY};
 pub use stroke::Stroke;
 pub use system::StainSystem;

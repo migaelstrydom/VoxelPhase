@@ -5,6 +5,7 @@ use crate::animation::critter::{CritterAnimationSystem, CritterProbeConfigSystem
 use crate::animation::fish::FishRigSystem;
 use crate::animation::stilts::{StiltAnimationSystem, StiltProbeConfigSystem};
 use crate::animation::{AnimationProbeConfigSystem, CharacterAnimationSystem};
+use crate::burst::{BurstSystem, HuskSystem};
 use crate::character::ledge::LedgeSensorSystem;
 use crate::character::{ContactGroundingSystem, ImmersionSystem};
 use crate::cleave::{SolidCleaveSystem, SolidShareSystem};
@@ -141,6 +142,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // The step's blows on the player, judged: a knockdown the next
         // frame's control takes, a deadly one the room's restart a beat on.
         .with(HarmSystem, "harm", &["physics_sync"])
+        .with(BurstSystem::default(), "burst", &["physics_sync"])
         // Breakable bodies drawn as their parts now stand, after everything
         // that cut, split or re-centred them this frame.
         .with(
@@ -321,7 +323,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // Flinders fall against the terrain as remeshed this frame.
         .with(FlinderSystem::default(), "flinders", &["terrain_update"])
         .with(StainDropSystem::default(), "stain_drop", &["flinders"])
-        .with(StainSystem, "stains", &["stain_drop"])
+        .with(StainSystem::default(), "stains", &["stain_drop"])
+        .with(HuskSystem, "husks", &["stains", "burst"])
         .with(
             BoulderCullSystem::default(),
             "boulder_cull",
