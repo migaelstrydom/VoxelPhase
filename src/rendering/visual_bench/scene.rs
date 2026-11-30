@@ -1,5 +1,6 @@
 //! What a visual scene is made of.
 
+use crate::stains::Stains;
 use nalgebra::{Matrix4, Point3, Vector3};
 
 use crate::core::error::EngineResult;
@@ -226,6 +227,8 @@ pub struct SceneShot {
     /// Shafts of light, drawn as light in the sorted blended pass
     /// (`light_shaft::mesh`).
     pub light_shafts: Vec<ShaftMesh>,
+    /// Stains on the shot's terrain.
+    pub stains: Stains,
 }
 
 impl SceneShot {
@@ -239,6 +242,7 @@ impl SceneShot {
             particles: None,
             force_fields: Vec::new(),
             light_shafts: Vec::new(),
+            stains: Stains::default(),
         }
     }
 

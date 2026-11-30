@@ -52,6 +52,7 @@ pub mod section_capture;
 pub mod sensing;
 pub mod skeleton;
 pub mod sled;
+pub mod stains;
 pub mod systems;
 pub mod terrain;
 pub mod terrain_perf;

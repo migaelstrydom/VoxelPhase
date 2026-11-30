@@ -21,6 +21,7 @@ use crate::rendering::renderer::Renderer;
 use crate::rendering::resident::VersionedMeshId;
 use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
+use crate::stains::Stains;
 use crate::terrain::{self, TerrainWorld};
 use crate::water::WaterWorld;
 use nalgebra::{Matrix4, Vector3};
@@ -234,7 +235,7 @@ impl<'a> System<'a> for RenderSystem {
         ReadStorage<'a, RigidBodyComponent>,
         ReadExpect<'a, super::PhysicsResource>,
         Read<'a, FrameStart>,
-        Read<'a, ActiveLights>,
+        (Read<'a, ActiveLights>, Read<'a, Stains>),
         Read<'a, AimState>,
         (
             ReadStorage<'a, ForceFieldVisual>,
@@ -266,7 +267,7 @@ impl<'a> System<'a> for RenderSystem {
             rigid_bodies,
             physics_resource,
             frame_start,
-            active_lights,
+            (active_lights, stains),
             aim_state,
             (force_fields, light_shafts),
         ) = data;
@@ -358,6 +359,7 @@ impl<'a> System<'a> for RenderSystem {
                     renderer.update_scene(&view_matrix, &proj_matrix, &camera_world_pos)?;
 
                     renderer.update_lights(&active_lights)?;
+                    renderer.update_stains(&stains);
 
                     // Update and render sky (before any geometry)
                     renderer.update_sky(time.delta_seconds());

@@ -5,6 +5,7 @@ use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::frame::FrameData;
 use crate::rendering::profile::{GpuTimer, RenderProfile};
+use crate::rendering::stain_buffer::StainBuffer;
 use crate::rendering::surface_buffer::SurfaceBuffer;
 use crate::rendering::target::FrameSync;
 
@@ -29,6 +30,8 @@ pub struct InFlightFrame {
     pub data: FrameData,
     /// Per-draw surface parameters.
     pub surfaces: SurfaceBuffer,
+    /// The stains on the ground, as the terrain's shader reads them.
+    pub stains: StainBuffer,
     /// Timestamps the frame's GPU spans.
     pub timer: GpuTimer,
     /// The CPU side of the frame last submitted from this slot, waiting for
@@ -43,6 +46,7 @@ impl InFlightFrame {
             command_buffer: context.command_buffer_manager.create_primary_buffer()?,
             data: FrameData::new(Arc::clone(&context.device))?,
             surfaces: SurfaceBuffer::new(Arc::clone(&context.device))?,
+            stains: StainBuffer::new(Arc::clone(&context.device))?,
             timer: GpuTimer::new(context)?,
             parked: None,
         })
@@ -63,6 +67,7 @@ impl InFlightFrame {
     pub fn rewind(&mut self) {
         self.data.begin_frame();
         self.surfaces.begin_frame();
+        self.stains.begin_frame();
     }
 
     /// Hold the recorded frame's profile until its GPU times can be read.

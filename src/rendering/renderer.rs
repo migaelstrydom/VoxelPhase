@@ -47,6 +47,7 @@ use crate::rendering::shadow::{
     CasterBindings, ShadowMap, ShadowRenderer, ShadowVolume, ViewFrustum,
 };
 use crate::rendering::sky::SkyRenderer;
+use crate::rendering::stain_buffer::StainBuffer;
 use crate::rendering::surface_buffer::SurfaceBuffer;
 use crate::rendering::target::frame_targets::DEPTH_FORMAT;
 use crate::rendering::target::{
@@ -59,6 +60,7 @@ use crate::rendering::view_volume::ViewVolume;
 use crate::rendering::viewport::set_full_viewport;
 use crate::rendering::water::{Side, WaterDivide, WaterRenderer, WaterScene, WaterView, NO_CLIP};
 use crate::resources::textures::{TextureHandle, TextureManager};
+use crate::stains::Stains;
 
 /// Format of the offscreen scene target. Floating point so that emissive
 /// surfaces can carry radiance above 1.0 into the post-processing resolve,
@@ -409,6 +411,7 @@ impl Renderer {
                 std::mem::size_of::<LightUbo>() as vk::DeviceSize,
             );
             descriptors.update_surface_table(slot, frame.surfaces.buffer(), SurfaceBuffer::SIZE);
+            descriptors.update_stain_table(slot, frame.stains.buffer(), StainBuffer::SIZE);
         }
         descriptors.update_shadow_map(shadow.map().view.handle(), SHADOW_SAMPLED_LAYOUT);
         descriptors.update_reflection_probes(probes.atlas().view.handle(), probes.atlas().sampler);
@@ -759,6 +762,13 @@ impl Renderer {
     /// bound to set 0, binding 1; this only refreshes its contents.
     pub fn update_lights(&mut self, active: &ActiveLights) -> EngineResult<()> {
         self.frame_mut().data.update_light_ubo(active)
+    }
+
+    /// Upload the stains on the ground. Call once per frame after
+    /// `begin_frame`, alongside `update_lights`; a frame that does not call
+    /// it draws none.
+    pub fn update_stains(&mut self, stains: &Stains) {
+        self.frame_mut().stains.write(stains);
     }
 
     /// Light the scene: the sun (which the sky draws where the lighting says

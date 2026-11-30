@@ -537,6 +537,8 @@ impl GraphicsPipeline {
         //   every material in the scene rather than one per material.
         // Binding 5: the reflection probes, one cube-map array holding every
         //   live probe (see `rendering::reflection`).
+        // Binding 6: the frame's stain table (`rendering::stain_buffer`),
+        //   read by the terrain's shading.
         let immutable_shadow_sampler = [shadow_sampler];
         let bindings = [
             vk::DescriptorSetLayoutBinding::default()
@@ -569,6 +571,11 @@ impl GraphicsPipeline {
             vk::DescriptorSetLayoutBinding::default()
                 .binding(5)
                 .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(6)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
         ];

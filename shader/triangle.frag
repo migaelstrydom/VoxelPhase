@@ -21,6 +21,7 @@
 #include "slope_zoning.glsl"
 #include "turf.glsl"
 #include "foliage.glsl"
+#include "stain.glsl"
 
 layout(location = 0) in vec4 inColor;
 layout(location = 1) in vec2 inTexCoord;
@@ -176,6 +177,11 @@ void main() {
     // Terrain wears its material by its slope; nothing else carries the
     // character this reads.
     vec3 albedo = albedo_wash * inColor.rgb;
+    // What the stains lying on it ask of its finish; nothing off terrain.
+    StainedGround stained;
+    stained.roughness = 1.0;
+    stained.roughness_weight = 0.0;
+    stained.flatten = 0.0;
     if (sourceHas(source, SOURCE_CHARACTER_IN_TEXCOORD)) {
         TurfGround ground = turfGround(inColor.rgb, pile, marking_pos);
         albedo = albedo_wash * ground.colour;
@@ -184,6 +190,9 @@ void main() {
         float patch_value = zoningPatch(albedo_wash.r);
         albedo = zonedAlbedo(albedo, character, pile, steepness, patch_value);
         pile = zonedPile(pile, steepness, patch_value);
+        stained = applyStains(inWorldPos, geometric_normal, character, albedo);
+        albedo = stained.albedo;
+        normal = normalize(mix(normal, geometric_normal, stained.flatten));
     }
 
     SurfaceSample surface;
@@ -200,11 +209,11 @@ void main() {
     //
     // A terrain chunk carries many materials but a draw carries one finish, so
     // terrain derives roughness per fragment from character instead.
-    surface.roughness = filteredRoughness(
-        sourceHas(source, SOURCE_ROUGHNESS_FROM_CHARACTER)
-            ? roughnessFromHardness(character)
-            : materialRoughness(),
-        surface.normal);
+    float roughness = sourceHas(source, SOURCE_ROUGHNESS_FROM_CHARACTER)
+        ? roughnessFromHardness(character)
+        : materialRoughness();
+    roughness = mix(roughness, stained.roughness, stained.roughness_weight);
+    surface.roughness = filteredRoughness(roughness, surface.normal);
 
     DirectionalLight sun;
     sun.direction = scene.sun_direction.xyz;

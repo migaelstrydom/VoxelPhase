@@ -55,6 +55,7 @@ use crate::resources::textures::TextureManager;
 use crate::rubble::RubbleQueue;
 use crate::sensing::{ContactCandidates, SensorSet};
 use crate::sled::HoverSled;
+use crate::stains::Stains;
 use crate::systems::{FrameStart, LevelRestart, PhysicsResource};
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
@@ -204,6 +205,7 @@ impl WorldBuilder {
         self.world.insert(GrenadeCooldown::default());
         self.world.insert(ParticleConfig::new());
         self.world.insert(ParticlePool::default());
+        self.world.insert(Stains::default());
         self.world.insert(PhysicsResource::default());
         self.world.insert(FrameStart::default());
         self.world.insert(PhysicsImpulseQueue::default());

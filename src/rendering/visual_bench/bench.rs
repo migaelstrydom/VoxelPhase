@@ -98,6 +98,7 @@ impl VisualBench {
             .update_scene(&view, &projection, &camera_pos)?;
         self.renderer
             .update_lights(&shot.environment.active_lights())?;
+        self.renderer.update_stains(&shot.stains);
         self.renderer.render_sky(cb, &view, &projection)?;
 
         // Destructured so the draw can hold `&mut renderer` while the texture

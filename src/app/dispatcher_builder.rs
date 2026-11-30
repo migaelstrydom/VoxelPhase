@@ -43,6 +43,7 @@ use crate::pump::{PlumbingShareSystem, PumpSystem};
 use crate::rubble::{BoulderCullSystem, RubbleSpawnSystem};
 use crate::sensing::SensorProbeSystem;
 use crate::sled::HoverSledSystem;
+use crate::stains::{StainDropSystem, StainSystem};
 use crate::systems::{
     AnchorShareSystem, CameraControlSystem, CharacterControlSystem, OutOfWorldSystem,
     PartDrawSystem, PhysicsSyncSystem, PlayerInputSystem, RenderSystem, TerrainAnchorSystem,
@@ -319,6 +320,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(TerrainUpdateSystem, "terrain_update", &["explosion"])
         // Flinders fall against the terrain as remeshed this frame.
         .with(FlinderSystem::default(), "flinders", &["terrain_update"])
+        .with(StainDropSystem::default(), "stain_drop", &["flinders"])
+        .with(StainSystem, "stains", &["stain_drop"])
         .with(
             BoulderCullSystem::default(),
             "boulder_cull",
