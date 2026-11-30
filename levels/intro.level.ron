@@ -1,0 +1,425 @@
+// Intro — the first full level, greyboxed (docs/INTRO_LEVEL.md).
+//
+// One floating island 300 m across. A lake in the middle with the temple on
+// an island in it, and four areas off it, open in any order, each holding a
+// solid; the fifth hangs over the lake on the plaice's route.
+//
+//                          north (−z)
+//                    WATER (+12): reservoir ▣ icosahedron,
+//                    fountain tower, falls, swim pool
+//                              ║ stream, its avenue
+//   EARTH (+6)         ┌───────╨───────┐  ▲ cliff the plaice
+//   cliff, cave ▣ cube ╡ lake, temple  │    passes (boarding)
+//   ═══ ditch ═══════  │  ◎ brazier    ╞══ low wall ═══ BLOCKS (level)
+//                      │  ○ plaice     │   ledge ▣ octahedron,
+//                      └───────╥───────┘   leaning stack
+//            ARRIVAL ╱ plug    ║ step, shrubs
+//          (spawn)  ╱          eggshell arch
+//                              CREATURE (−4): hollow, roller,
+//                              ice dome ▣ tetrahedron; giant peach
+//
+// Heights: the hub's lawn is at 2, the lake at 0.3.
+//
+// How each solid is had:
+// - Tetrahedron: in an ice dome in the roller's hollow. Blast it, or dodge the
+//   roller into it, or lure the roller up the ramp and away.
+// - Cube: buried under the sand floor at the back of the cave. Dig it out.
+// - Octahedron: on a ledge 4.5 m up. Push a crate to its foot and climb.
+// - Icosahedron: under 3.5 m of water in a reservoir held up by its bank.
+//   Breach the bank; the flood runs down the stream into the lake.
+// - Dodecahedron: over the lake, 2 m above the plaice's back where its route
+//   is highest. Board it from the cliff on the north-east shore, jump.
+// Then the brazier in the temple.
+Level(
+    name: "Intro",
+
+    segments: [
+        (
+            name: "island",
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (-160.0, -48.0, -160.0), max: (160.0, 32.0, 160.0)),
+                base_height: 2.0,
+                bedrock_thickness: 0.0,
+                material_layers: [
+                    (depth: 0.6,   material: Grass),
+                    (depth: 3.0,   material: Dirt),
+                    (depth: 999.0, material: Limestone),
+                ],
+                surface_bands: [
+                    // Cliffs are bare stone.
+                    (steeper_than: Some(1.5), layers: [(depth: 999.0, material: Limestone)]),
+                    // Beds of the lake, pools and stream are sand.
+                    (cut_deeper_than: Some(0.5), layers: [
+                        (depth: 0.5,   material: Sand),
+                        (depth: 2.5,   material: Dirt),
+                        (depth: 999.0, material: Limestone),
+                    ]),
+                ],
+
+                features: [
+                    TerrainRoughness(frequency: 0.03, amplitude: 0.4, octaves: 2, seed: 3),
+
+                    // ── Water (north) ─────────────────────────────────────
+                    // The avenue: a long grass ramp from the lawn up to the
+                    // plateau, the stream down its middle.
+                    Ramp(from: (0.0, -24.0), to: (0.0, -82.0), start_height: 2.0, end_height: 14.0,
+                         width: 36.0, flat_width: 16.0),
+                    // The plateau, at 14.
+                    Landmass(
+                        outline: [(-34.0, -78.0), (34.0, -78.0), (36.0, -110.0), (28.0, -136.0),
+                                  (0.0, -142.0), (-28.0, -136.0), (-36.0, -110.0)],
+                        shore_height: 2.0, height: 14.0, rise: 4.0,
+                        warp: 2.5, relief: 0.6, seed: 31,
+                    ),
+                    // The crag the falls come out of, west of the swim pool.
+                    Landmass(
+                        outline: [(-18.5, -100.0), (-17.2, -103.2), (-14.0, -104.5), (-10.8, -103.2),
+                                  (-9.5, -100.0), (-10.8, -96.8), (-14.0, -95.5), (-17.2, -96.8)],
+                        shore_height: 14.0, height: 24.0, rise: 1.5,
+                        warp: 1.0, relief: 1.0, seed: 32,
+                    ),
+                    // The reservoir's embankment, a mound to 19 at the back
+                    // of the plateau.
+                    Landmass(
+                        outline: [(17.0, -120.0), (13.8, -127.8), (6.0, -131.0), (-1.8, -127.8),
+                                  (-5.0, -120.0), (-1.8, -112.2), (6.0, -109.0), (13.8, -112.2)],
+                        shore_height: 14.0, height: 19.0, rise: 3.0, skirt: 2.0,
+                        warp: 0.6, relief: 0.0, seed: 33,
+                    ),
+                    // The reservoir, its bed at 14.6: above the plateau, so a
+                    // breach drains it dry. A short channel with a wide bed
+                    // is a hollow with a level floor and steep sides; a
+                    // `Basin` would be a bowl.
+                    Channel(points: [(4.5, 14.6, -120.0), (7.5, 14.6, -120.0)], width: 9.0, bank: 1.5, warp: 0.6, seed: 34),
+                    // The swim pool under the falls, the fountain tower in it.
+                    Basin(center: (0.0, -92.0), radius: 7.0, floor: 11.0, warp: 1.5, seed: 35),
+                    // The stream: out of the swim pool, down the avenue in
+                    // three falls, into the lake.
+                    Channel(
+                        points: [
+                            (0.0, 12.9, -88.0), (0.0, 12.0, -76.0), (-1.0, 10.4, -74.0),
+                            (-2.0, 9.2, -63.0), (-2.0, 7.4, -61.0), (-1.0, 6.0, -48.0),
+                            (0.0, 4.0, -46.0), (0.0, 2.6, -34.0), (0.0, 1.2, -27.0),
+                            (0.0, 0.0, -18.0),
+                        ],
+                        width: 2.0, bank: 1.2, warp: 0.6, seed: 36,
+                    ),
+
+                    // ── Hub ───────────────────────────────────────────────
+                    // The boarding cliff: a knoll on the north-east shore,
+                    // which the lake cuts sheer. Its inner edge reaches into
+                    // the lake so the lake's basin, not its slope, is its face.
+                    Landmass(
+                        outline: [(5.9, -1.0), (5.2, -3.0), (3.9, -4.6), (2.1, -5.6),
+                                  (12.3, -33.8), (23.1, -27.6), (31.2, -18.0), (35.5, -6.3)],
+                        shore_height: 4.0, height: 8.0, rise: 7.0, skirt: 6.0,
+                        warp: 1.0, relief: 0.3, seed: 21,
+                    ),
+                    // The lake, 30 m across, its banks steep.
+                    Channel(points: [(-2.0, -2.0, 0.0), (2.0, -2.0, 0.0)], width: 30.0, bank: 2.5, warp: 0.8, seed: 22),
+                    // The temple's island, 19 m across, a drop under water
+                    // off its beach.
+                    Landmass(
+                        outline: [(9.5, 0.0), (7.4, 5.4), (3.0, 9.3), (-2.9, 8.8),
+                                  (-7.8, 5.6), (-9.1, 0.0), (-7.6, -5.5), (-3.1, -9.4),
+                                  (2.9, -8.9), (7.5, -5.4)],
+                        shore_height: 0.0, height: 2.6, rise: 3.5,
+                        warp: 0.6, relief: 0.0, seed: 23,
+                    ),
+                    // The lake's outlet: south-east to a swallow hole.
+                    Channel(
+                        points: [(10.0, 0.3, 10.0), (17.0, 0.2, 17.0), (22.0, 0.0, 22.0)],
+                        width: 1.6, bank: 1.0, warp: 0.6, seed: 24,
+                    ),
+                    Basin(center: (23.5, 23.5), radius: 2.5, floor: -1.5, warp: 0.5, seed: 25),
+
+                    // ── Arrival (south-west) ──────────────────────────────
+                    // A rise to 13.5 with a dell in it at 7, walled 6.5 m
+                    // high: past any jump. The way out is a cut towards the
+                    // hub, plugged with earth.
+                    Landmass(
+                        outline: [(-34.0, 50.0), (-39.4, 60.6), (-50.0, 66.5), (-61.0, 61.0),
+                                  (-66.0, 50.0), (-60.6, 39.4), (-50.0, 33.5), (-38.8, 38.8)],
+                        shore_height: 10.0, height: 13.5, rise: 3.0, skirt: 4.0,
+                        warp: 1.5, relief: 0.3, seed: 41,
+                    ),
+                    Channel(points: [(-51.0, 7.0, 51.0), (-49.0, 7.0, 49.0)], width: 14.0, bank: 1.0, warp: 0.8, seed: 42),
+                    Channel(
+                        points: [(-47.2, 7.0, 47.2), (-42.9, 7.0, 42.9), (-38.7, 5.2, 38.7),
+                                 (-34.4, 3.0, 34.4), (-30.9, 1.6, 30.9)],
+                        width: 3.0, bank: 0.6, warp: 0.4, seed: 43,
+                    ),
+
+                    // ── Earth (west) ──────────────────────────────────────
+                    // The threshold: a ditch across the avenue.
+                    Channel(
+                        points: [(-75.0, 0.6, -12.0), (-75.0, 0.6, 12.0)],
+                        width: 2.4, bank: 1.0, warp: 0.5, seed: 51,
+                    ),
+                    // The plateau, at 8, sloping up from the ditch.
+                    Landmass(
+                        outline: [(-80.0, -34.0), (-80.0, 34.0), (-110.0, 40.0), (-138.0, 34.0),
+                                  (-142.0, 0.0), (-138.0, -34.0), (-110.0, -40.0)],
+                        shore_height: 2.0, height: 8.0, rise: 12.0,
+                        warp: 2.5, relief: 0.6, seed: 52,
+                    ),
+                    // The soft hillside, to blast freely.
+                    Landmass(
+                        outline: [(-91.0, 18.0), (-93.6, 24.4), (-100.0, 27.0), (-106.4, 24.4),
+                                  (-109.0, 18.0), (-106.4, 11.6), (-100.0, 9.0), (-93.6, 11.6)],
+                        shore_height: 8.0, height: 13.0, rise: 6.0,
+                        warp: 1.5, relief: 0.5, seed: 53,
+                    ),
+                    // The ridge at the back, its east face a cliff 10 m high
+                    // with the cave's mouth in it.
+                    Landmass(
+                        outline: [(-118.0, -26.0), (-118.0, 26.0), (-140.0, 26.0), (-140.0, -26.0)],
+                        shore_height: 8.0, height: 18.0, rise: 2.5,
+                        warp: 2.0, relief: 1.2, seed: 54,
+                    ),
+
+                    // ── Creature (south) ──────────────────────────────────
+                    // The hollow, its floor at −2, 30 m across and 38 long,
+                    // walled 4 m high: a roller in it stays in it, but for
+                    // the ramp.
+                    Channel(points: [(0.0, -2.0, 104.0), (0.0, -2.0, 112.0)], width: 30.0, bank: 2.0, warp: 1.5, seed: 61),
+                    // A knoll on its far rim for the giant peach, cupped.
+                    Landmass(
+                        outline: [(7.0, 136.0), (5.0, 141.0), (0.0, 143.0), (-5.0, 141.0),
+                                  (-7.0, 136.0), (-5.0, 131.0), (0.0, 129.0), (5.0, 131.0)],
+                        shore_height: 2.0, height: 6.0, rise: 3.0,
+                        warp: 0.8, relief: 0.0, seed: 62,
+                    ),
+                    Basin(center: (0.0, 136.0), radius: 2.5, floor: 5.0, warp: 0.3, seed: 63),
+
+                    // ── Blocks (east) ─────────────────────────────────────
+                    // The bog on its avenue.
+                    Basin(center: (46.0, 2.0), radius: 5.0, floor: 1.3, warp: 2.0, seed: 71),
+                ],
+
+                volumes: [
+                    // ── Hub ───────────────────────────────────────────────
+                    // Under the temple, so no blast leaves it hanging.
+                    Foundation(center: (0.0, 2.6, 0.0), half_extents: (3.0, 3.9), depth: 3.0),
+
+                    // ── Arrival ───────────────────────────────────────────
+                    // The plug, filling the cut where it passes the rim: 4.2 m
+                    // above the dell's floor, past a jump's catch.
+                    Platform(center: (-41.9, 11.2, 41.9), half_extents: (2.6, 2.6), thickness: 5.0, material: Dirt),
+                    // The spawn's ledge at the back of the dell, from which
+                    // the temple shows through the cut, over the plug.
+                    Platform(center: (-53.5, 9.5, 53.5), half_extents: (1.5, 1.5), thickness: 3.5, material: Limestone),
+
+                    // ── Water ─────────────────────────────────────────────
+                    // Steps up the reservoir's embankment.
+                    Staircase(from: (6.0, 14.0, -105.0), to: (6.0, 19.0, -111.0), width: 2.5, steps: 8, material: Limestone),
+
+                    // ── Earth ─────────────────────────────────────────────
+                    // The cave: a bore into the cliff, its floor at 8.
+                    Tunnel(center: (-127.5, 0.0), direction: (1.0, 0.0), length: 23.0, radius: 2.2, depth: 10.2),
+                    // Its back filled with sand, and a pocket in the sand
+                    // 1.3 m down where the cube lies.
+                    Platform(center: (-136.0, 7.8, 0.0), half_extents: (2.5, 2.0), thickness: 4.0, material: Sand),
+                    Tunnel(center: (-136.0, 0.0), direction: (1.0, 0.0), length: 1.6, radius: 0.7, depth: 5.8),
+                    // A side chamber to the north, sealed by a face of earth.
+                    Tunnel(center: (-127.0, -5.0), direction: (0.0, 1.0), length: 6.0, radius: 1.4, depth: 9.4),
+                    Platform(center: (-127.0, 10.8, -3.2), half_extents: (1.8, 0.6), thickness: 3.0, material: Dirt),
+
+                    // ── Creature ──────────────────────────────────────────
+                    // The threshold: an arch through the eggshell.
+                    Arch(from: (-4.5, 1.5, 76.0), to: (4.5, 1.5, 76.0), radius: 7.0, thickness: 1.4),
+                    // The way down into the hollow, along its east wall.
+                    Path(points: [(8.0, 2.0, 86.0), (13.0, 0.0, 94.0), (14.5, -2.0, 101.0)],
+                         width: 3.2, thickness: 5.0, material: Grass),
+                    // A rocky step across the avenue.
+                    Platform(center: (0.0, 3.2, 48.0), half_extents: (7.0, 1.5), thickness: 2.0, material: Limestone),
+
+                    // ── Blocks ────────────────────────────────────────────
+                    // The ledge, 4.5 m up: past a jump's 3.2 m catch.
+                    Platform(center: (118.0, 6.5, 2.0), half_extents: (7.0, 9.0), thickness: 6.0, material: Limestone),
+                    // A pillar for a scroll, a second use of a crate.
+                    Platform(center: (104.0, 6.5, 22.0), half_extents: (1.5, 1.5), thickness: 6.0, material: Limestone),
+                    // The leaning stack: six blocks, each stepped out east.
+                    Platform(center: (125.0, 4.4, -18.0), half_extents: (1.6, 1.6), thickness: 3.4, material: Limestone),
+                    Platform(center: (125.5, 6.8, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
+                    Platform(center: (126.0, 9.2, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
+                    Platform(center: (126.5, 11.6, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
+                    Platform(center: (127.0, 14.0, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
+                    Platform(center: (127.5, 16.4, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
+                ],
+
+                underside: [
+                    Keel(
+                        outline: [
+                            (148.0, 0.0), (131.2, 54.3), (97.6, 97.6), (55.5, 134.0),
+                            (0.0, 150.0), (-53.6, 129.3), (-96.2, 96.2), (-134.9, 55.9),
+                            (-148.0, 0.0), (-130.3, -54.0), (-98.3, -98.3), (-56.3, -135.8),
+                            (0.0, -150.0), (54.3, -131.2), (96.9, -96.9), (133.0, -55.1),
+                        ],
+                        rim: 1.0, bottom: -28.0, taper: 30.0,
+                        warp: 3.0, roughness: 3.0, seed: 1,
+                        material: Limestone,
+                    ),
+                    // The point it hangs to.
+                    Keel(
+                        outline: [(-20.0, -16.0), (8.0, -24.0), (24.0, -4.0), (16.0, 20.0), (-14.0, 18.0)],
+                        rim: -14.0, bottom: -44.0, taper: 12.0,
+                        warp: 2.0, roughness: 1.0, seed: 3,
+                        material: Limestone,
+                    ),
+                ],
+            ),
+
+            objects: [
+                // ── Hub ───────────────────────────────────────────────────
+                Temple(pos: (0.0, 2.6, 0.0), column_height: 5.0, front_columns: 4, side_columns: 5),
+                Dropped(Brazier(pos: (0.0, 5.5, 0.0), radius: 2.5)),
+
+                // The plaice: round the lake 13 m out, level with the
+                // north-east cliff's top where it passes it, climbing to 14
+                // over the south-west.
+                FerryFish(
+                    waypoints: [
+                        (9.19, 7.75, -9.19),
+                        (12.56, 7.75, -3.36),
+                        (12.56, 8.80, 3.36),
+                        (9.19, 10.40, 9.19),
+                        (3.36, 12.00, 12.56),
+                        (-3.36, 13.40, 12.56),
+                        (-9.19, 14.00, 9.19),
+                        (-12.56, 13.40, 3.36),
+                        (-12.56, 12.00, -3.36),
+                        (-9.19, 10.40, -9.19),
+                        (-3.36, 8.80, -12.56),
+                        (3.36, 7.75, -12.56),
+                    ],
+                ),
+                // Two metres over its back where it is highest: a jump from it.
+                Solid(pos: (-9.2, 16.25, 9.2), kind: Dodecahedron),
+
+                Fish(pos: (-12.0, 8.0)),
+                Fish(pos: (-13.0, 6.0)),
+                Fish(pos: (12.0, 9.0)),
+
+                // ── Arrival ───────────────────────────────────────────────
+                // Past the plug, the first thing seen.
+                Scroll(pos: (-33.0, 3.8, 33.0), proposition: Equilateral),
+
+                // ── Avenues ───────────────────────────────────────────────
+                // Water: up the stream.
+                Cypress(pos: (-8.0, -32.0), height: 5.6), Cypress(pos: (6.0, -32.0), height: 6.2),
+                Cypress(pos: (-8.0, -44.0), height: 6.2), Cypress(pos: (6.0, -44.0), height: 5.2),
+                Cypress(pos: (-8.0, -56.0), height: 5.2), Cypress(pos: (6.0, -56.0), height: 6.0),
+                Cypress(pos: (-8.0, -68.0), height: 6.0), Cypress(pos: (6.0, -68.0), height: 5.6),
+                // Beside the upper fall.
+                Scroll(pos: (2.5, 12.0, -72.0), proposition: Pentagon),
+
+                // Earth: a fallen trunk across the way, a scroll behind it.
+                Cypress(pos: (-30.0, -4.5), height: 5.6), Cypress(pos: (-30.0, 4.5), height: 6.2),
+                Cypress(pos: (-42.0, -4.5), height: 6.2), Cypress(pos: (-42.0, 4.5), height: 5.2),
+                Cypress(pos: (-54.0, -4.5), height: 5.2), Cypress(pos: (-54.0, 4.5), height: 6.0),
+                Cypress(pos: (-66.0, -4.5), height: 6.0), Cypress(pos: (-66.0, 4.5), height: 5.6),
+                Dropped(Box(pos: (-48.0, 4.0, 0.5), half_extents: (0.45, 0.45, 3.4), yaw: 8.0, style: Stone, density: 600.0)),
+                Scroll(pos: (-50.0, 3.2, 2.5), proposition: Pythagoras),
+
+                // Blocks: a bog to wade, a scroll over its middle.
+                Cypress(pos: (30.0, -4.5), height: 5.6), Cypress(pos: (30.0, 4.5), height: 6.2),
+                Cypress(pos: (42.0, -4.5), height: 6.2), Cypress(pos: (42.0, 4.5), height: 5.2),
+                Cypress(pos: (54.0, -4.5), height: 5.2), Cypress(pos: (54.0, 4.5), height: 6.0),
+                Cypress(pos: (66.0, -4.5), height: 6.0), Cypress(pos: (66.0, 4.5), height: 5.6),
+                Scroll(pos: (46.0, 2.9, 2.0), proposition: Circumcircle),
+
+                // Creature: a rocky step, then two shrubs to wade or skirt.
+                Cypress(pos: (-4.5, 30.0), height: 5.6), Cypress(pos: (4.5, 30.0), height: 6.2),
+                Cypress(pos: (-4.5, 42.0), height: 6.2), Cypress(pos: (4.5, 42.0), height: 5.2),
+                Cypress(pos: (-4.5, 54.0), height: 5.2), Cypress(pos: (4.5, 54.0), height: 6.0),
+                Cypress(pos: (-4.5, 66.0), height: 6.0), Cypress(pos: (4.5, 66.0), height: 5.6),
+                Shrub(pos: (-1.4, 59.0), radius: 1.3),
+                Shrub(pos: (1.6, 59.5), radius: 1.2),
+                Scroll(pos: (0.0, 3.2, 62.5), proposition: Pentagon),
+
+                // ── Water ─────────────────────────────────────────────────
+                // The fountain tower in the swim pool: the landmark.
+                Fountain(pos: (2.0, -91.0), scale: 1.5),
+                Dropped(Fruit(pos: (-3.0, 16.0, -89.0), kind: Peach, radius: 0.6)),
+                Dropped(GlazedOrb(pos: (-2.0, 16.0, -95.0))),
+                Dropped(Trampoline(pos: (10.0, 17.0, -86.0))),
+                // In the reservoir, under 3.5 m of water: out of reach of a
+                // swimmer until the reservoir is drained.
+                Solid(pos: (6.0, 15.4, -120.0), kind: Icosahedron),
+                Scroll(pos: (8.5, 15.4, -118.5), proposition: Circumcircle),
+
+                // ── Earth ─────────────────────────────────────────────────
+                Rock(pos: (-72.0, -3.0), size: 0.7),
+                Rock(pos: (-71.5, 1.5), size: 0.5),
+                Rock(pos: (-72.5, 4.0), size: 0.6),
+                Tree(pos: (-96.0, -14.0), height: 6.0, crown_radius: 1.4, crowns: 3),
+                Tree(pos: (-104.0, -21.0), height: 4.6, crown_radius: 1.1),
+                Solid(pos: (-136.0, 5.8, 0.0), kind: Cube),
+                Scroll(pos: (-127.0, 9.0, -6.5), proposition: Pythagoras),
+
+                // ── Blocks ────────────────────────────────────────────────
+                // The tumbled wall across the avenue, and blocks fallen from it.
+                Dropped(BoxWall(base: (75.0, 4.0, -1.5), box_half_extents: (0.35, 0.35, 0.7), columns: 6, rows: 1, yaw: 90.0)),
+                Dropped(Box(pos: (73.0, 4.0, 4.5), half_extents: (0.35, 0.35, 0.7), yaw: 30.0, style: Stone)),
+                Dropped(Box(pos: (72.5, 4.0, 6.5), half_extents: (0.35, 0.35, 0.7), yaw: 75.0, style: Stone)),
+                // The showpiece: a column and a wall to push over.
+                Dropped(Tower(base: (95.0, 4.0, -12.0), box_half_extents: (0.5, 0.5, 0.5), count: 6)),
+                Dropped(BoxWall(base: (92.0, 4.0, -4.0), box_half_extents: (0.5, 0.5, 0.5), columns: 5, rows: 3, stagger: true)),
+                Dropped(FramedWindow(pos: (100.0, 4.0, -22.0))),
+                // Two crates: one for the pillar, one for the ledge.
+                Dropped(Crate(pos: (100.0, 5.0, 8.0), size: 0.8)),
+                Dropped(Crate(pos: (96.0, 5.0, 16.0), size: 0.8)),
+                Solid(pos: (120.0, 7.8, 2.0), kind: Octahedron),
+                Scroll(pos: (104.0, 7.8, 22.0), proposition: Equilateral),
+
+                // ── Creature ──────────────────────────────────────────────
+                Shrub(pos: (10.5, 90.0), radius: 0.9),
+                Shrub(pos: (13.6, 97.5), radius: 0.8),
+                Roller(pos: (5.0, 108.0)),
+                // The tetrahedron in a sealed dome of ice: the fruit, for now.
+                Igloo(pos: (-6.0, -2.0, 114.0), radius: 1.6, door_width: 0.0),
+                Solid(pos: (-6.0, -1.3, 114.0), kind: Tetrahedron),
+                Scroll(pos: (6.0, -1.0, 117.0), proposition: Equilateral),
+                // The landmark: a giant peach on the far rim.
+                Dropped(Fruit(pos: (0.0, 16.0, 136.0), kind: Peach, radius: 4.0)),
+            ],
+        ),
+    ],
+
+    placements: [Root(segment: "island")],
+
+    player_spawn: (-53.5, 10.6, 53.5),
+
+    // No meadow while it is a greybox: over an island this size its tufts are
+    // about 6 M of the 11 M triangles a frame draws. It goes back with the
+    // dressing, once there is a way to afford it.
+    meadow: None,
+
+    daylight: (
+        sun_bearing: 125.0,
+        sun_elevation: 30.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        visibility: Some(320.0),
+    ),
+
+    water: Some((
+        bodies: [
+            // The lake, held by its outlet's sill.
+            Pool(seed: (0.0, 12.5), surface_level: 0.3),
+            // The swim pool, and the falls into it from the crag.
+            Pool(seed: (0.0, -92.0), surface_level: 12.9),
+            Spring(position: (-11.0, 21.0, -98.5), direction: (6.2, 0.0, 3.5), discharge: 1.0),
+            // The reservoir.
+            Pool(seed: (6.0, -120.0), surface_level: 18.1),
+            // The bog.
+            Pool(seed: (46.0, 2.0), surface_level: 1.8),
+            // Where the lake's outlet goes.
+            Sink(min: (21.0, -2.0, 21.0), max: (26.0, -1.0, 26.0)),
+        ],
+    )),
+)

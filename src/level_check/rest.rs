@@ -672,6 +672,9 @@ mod tests {
             // The cherry floating in the fall's pool: the fall lands out in
             // the pool, and the current it sets up turns the cherry.
             ("island_sea.level.ron", 1),
+            // The greybox's temple, trampoline and giant peach each settle
+            // a few centimetres.
+            ("intro.level.ron", 3),
             ("skyway.level.ron", 4),
             ("stack_yard.level.ron", 1),
             ("subsidence.level.ron", 4),
