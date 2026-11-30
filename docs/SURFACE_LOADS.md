@@ -1,5 +1,10 @@
 # Surface loads
 
+> **Status: reviewed, partly built, parked.** Phase a (the gas's speed bound
+> and fracture's single kick) is on main since 2026-11-30. Phases b to f are
+> not started, and the open questions at the end still need answers. Parked
+> until something in play needs a load read from the surface.
+
 What a blast or a stream puts on a body, read from the body's surface: any body,
 any source, through one small core. It replaces a blast's push sized from the
 body's middle, and falling water's strike on a part's bounding sphere.
@@ -706,15 +711,14 @@ Every reader of blasts moves, and is re-measured:
 
 ## Phases
 
-Phase a needs none of the surface machinery. It goes to main on its own, on
-today's `PhysicsImpulse`, and shows how much of what looks wrong in play today
-is these two faults rather than the outline law.
+Phase a needs none of the surface machinery. It went to main on its own, on
+today's `PhysicsImpulse`.
 
-The later phases are each a commit on the branch. The branch goes to main
-after phase c, so the near field never ships without its pressure term: the
+The later phases are each a commit on a branch, which goes to main after
+phase c, so the near field never ships without its pressure term: the
 wind alone gives a charge over a slab's middle less than today does.
 
-a. **The two faults that do not need surfaces.**
+a. **The two faults that do not need surfaces.** Done, on main.
    - **The gas's speed bound.** `PhysicsImpulse::Radial` gains a gas speed
      by distance. Each body's impulse is scaled by
      `1 / (1 + J/(m·u))` before it is applied, and the angular impulse with
