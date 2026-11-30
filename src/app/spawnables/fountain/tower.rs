@@ -99,7 +99,7 @@ const WELL_SPEED: f32 = 0.6;
 /// where one that only breaks a neck can be nearly twice as far; and a block
 /// the weight of the bulb cleaves when it lands from any height, a spire
 /// only from a long fall.
-const CLEAVE_BLOW: f32 = 1550.0;
+const CLEAVE_BLOW: f32 = 1745.0;
 /// The inside of the stone, where it has just broken.
 const FRESH: Colour = Colour::new(0.68, 0.47, 0.44, 1.0);
 /// Most wedges one blow makes of a block, how far its cuts lean off the
@@ -115,7 +115,7 @@ const ANCHOR_PROBE: f32 = 0.1;
 /// Blast loading that breaks a neck, N·s/m², and the knock that does,
 /// N·s: a grenade beside a neck breaks it, one across the lake does not,
 /// and nothing a body does by walking into it comes near.
-const NECK_STRENGTH: f32 = 1340.0;
+const NECK_STRENGTH: f32 = 1510.0;
 const NECK_TOUGHNESS: f32 = 6000.0;
 /// The same for an arm's root, which is a tenth as thick.
 const ARM_TOUGHNESS: f32 = 1500.0;

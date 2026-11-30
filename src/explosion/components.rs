@@ -44,7 +44,7 @@ impl Explosion {
             center,
             blast: BlastConfig::default(),
             blast_radius: 5.0,
-            force: 2000.0,
+            force: 2250.0,
             gas_speed: GRENADE_GAS_SPEED,
             processed: false,
         }
