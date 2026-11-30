@@ -36,6 +36,7 @@ use super::adjacency::{AdjacencyTimings, DefectiveEdge};
 use super::blast::BlastConfig;
 use super::chunk::{ChunkCoord, ChunkTriangleRef};
 use super::chunk_rebuild::ChunkBuildTimings;
+use super::excavation::Excavation;
 use super::fragment::Fragment;
 use super::render_cache::ChunkRenderData;
 use super::segment::{ConcatTimings, Segment};
@@ -171,6 +172,14 @@ fn next_render_version() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// What one charge did to the terrain.
+pub struct Blasted {
+    /// The terrain it cut loose, already lifted out of the field.
+    pub fragments: Vec<Fragment>,
+    /// The solid its crater dug out, across every segment it reached.
+    pub excavation: Excavation,
+}
+
 /// A level's terrain: every placed segment, and the queries that span them.
 pub struct TerrainWorld {
     /// Placed segments, in declaration order. The first is the placement root.
@@ -300,16 +309,19 @@ impl TerrainWorld {
     // === Modification ===
 
     /// Detonate a charge at a world-space point, returning the terrain it cut
-    /// loose. The fragments are already gone from the field; a caller with no
-    /// use for them can drop them.
+    /// loose and what its crater dug out. The fragments are already gone from
+    /// the field; a caller with no use for them can drop them.
     ///
     /// Routed to every segment within the charge's maximum reach, so an
     /// explosion straddling a join affects both sides. Each segment resolves the
     /// budget against its own material, which is what lets a charge cut deep
     /// into one segment's sand and barely mark the granite next to it.
-    pub fn detonate(&mut self, center: Point3<f32>, config: &BlastConfig) -> Vec<Fragment> {
+    pub fn detonate(&mut self, center: Point3<f32>, config: &BlastConfig) -> Blasted {
         let started = Instant::now();
-        let mut fragments = Vec::new();
+        let mut blasted = Blasted {
+            fragments: Vec::new(),
+            excavation: Excavation::default(),
+        };
         let mut cut_loose = Duration::ZERO;
         for segment in &mut self.segments {
             if segment
@@ -319,15 +331,16 @@ impl TerrainWorld {
                 if let Some(detonation) = segment.detonate(center, config) {
                     self.pending_changes.push(detonation.surface);
                     cut_loose += detonation.timings.cut_loose;
-                    fragments.extend(detonation.fragments);
+                    blasted.fragments.extend(detonation.fragments);
+                    blasted.excavation.merge(detonation.excavation);
                 }
             }
         }
         let pending = &mut self.pending_detonate;
         pending.carve += started.elapsed().saturating_sub(cut_loose);
         pending.cut_loose += cut_loose;
-        pending.fragments += fragments.len();
-        fragments
+        pending.fragments += blasted.fragments.len();
+        blasted
     }
 
     /// Solid samples standing free across every segment: held up by nothing

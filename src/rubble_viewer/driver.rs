@@ -484,9 +484,11 @@ pub fn run(scenario: &Scenario) -> Result<Run, String> {
         .iter()
         .map(|&blast| {
             let started = Instant::now();
+            let blasted = terrain.detonate(blast.centre, &blast.charge);
             let cut = Cut {
                 shove: Explosion::new(blast.centre).physics_impulse(),
-                fragments: terrain.detonate(blast.centre, &blast.charge),
+                fragments: blasted.fragments,
+                excavation: blasted.excavation,
             };
             let detonate = started.elapsed();
             // Rubble falls on the terrain as remeshed after the blast.

@@ -85,6 +85,7 @@ And one goal that makes it more than cleanup:
    │ RubbleQueue (ECS resource)
    ▼
  RubbleSpawnSystem                          rubble/  (new top-level module)
+   │  Ejector::eject(excavation): chunks of what the crater dug out ──▶ Flinders (Part 4b)
    │  Grade::of(fragment)
    ├── Dust     ──▶ particle burst, gone
    ├── Scree    ──▶ a Flinder (src/flinders/): own flight, no physics body,
@@ -553,6 +554,35 @@ a boulder, and crumbles to dust where it ends.
 This puts no load on the narrowphase and the solver, and none of the thin-body
 contact trouble that a sheet would bring. It still reads as a sliver of the
 cliff falling away.
+
+### Part 4b: Ejecta (`rubble/ejecta.rs`)
+
+The carve turns a sphere of ground to air; nothing of it was ever a fragment.
+`Crater::excavation` reads, from the samples the survey took before the carve,
+what it dug out (`terrain::Excavation`): up to 256 of the dug-out samples
+(place, material, how deep inside the carve), the volume, and which way the
+crater opens (from the centroid of what was dug out towards the charge).
+`TerrainWorld::detonate` returns it beside the fragments (`Blasted`).
+
+`Ejector` throws chunks of it as flinders, a small share of the volume (most
+goes as smoke and dust):
+
+- **How many.** 6 per m³ dug out, at least 10 and at most 28, of which one per
+  1.5 m³ (1 to 2) is a hero: 35–45 cm, thrown slower (4.5–6.5 m/s) and steeper,
+  so it clears the smoke. The rest are 6–30 cm, small ones far more common and
+  faster (5–12 m/s, within rubble's 12 m/s cap).
+- **Shape.** A random convex lump (6–10 half-spaces and one deep fracture cut,
+  stretched into a slab 1.4–2.2 times as long as thick), sampled by
+  `Fragment::shaped` at four samples a radius and meshed by marching cubes
+  alone (`Fragment::open_mesh`: no occlusion, whose reach in metres over so
+  fine a lattice costs hundreds of milliseconds a blast), then drawn
+  flat-shaded so it reads by its facets.
+- **Look.** The material of the sample it came from, drawn by the terrain's
+  shader from where that sample was. A clod from a grass layer is dirt
+  (`VoxelMaterial::broken_out`) with grass on the faces that were up.
+- **Throw.** In a cone about the crater's opening, leaning towards the side it
+  came from, tumbling at 3–14 rad/s (slower when big). It ends in a crumble of
+  one ground sample, in its own colour.
 
 ---
 

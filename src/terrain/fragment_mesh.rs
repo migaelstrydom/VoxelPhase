@@ -21,6 +21,7 @@ use super::marching_cubes::MarchingCubes;
 use super::mesh_octree::MeshOctree;
 use super::voxel_block::{VoxelBlock, VoxelSource};
 use crate::collision::AABB;
+use crate::rendering::vertex::surface_character;
 use crate::rendering::vertex::Vertex;
 
 /// A fragment's render mesh, placed around where it was when it broke.
@@ -80,6 +81,36 @@ impl Fragment {
         FragmentMesh {
             vertices,
             indices,
+            origin,
+        }
+    }
+}
+
+impl Fragment {
+    /// Its surface by marching cubes alone, with no occlusion baked: for a
+    /// lump with open air all round it, which nothing shades. Occlusion
+    /// reaches a fixed distance in metres, and over a lattice much finer
+    /// than the ground's it reads samples by the hundred thousand.
+    pub fn open_mesh(&self) -> FragmentMesh {
+        let voxels = self.voxels();
+        let mesh = MarchingCubes::new().generate_range(voxels, [0; 3], voxels.dims());
+        let pose = self.pose();
+        let origin = self.world_centroid();
+        let vertices = (0..mesh.positions.len())
+            .map(|i| {
+                let [r, g, b, a] = mesh.colors[i];
+                Vertex {
+                    pos: pose * mesh.positions[i] - origin,
+                    color: nalgebra::Vector4::new(r, g, b, a),
+                    tex_coords: surface_character(mesh.hardness[i], mesh.pile[i]),
+                    normal: pose.rotation * mesh.normals[i],
+                    ao: 1.0,
+                }
+            })
+            .collect();
+        FragmentMesh {
+            vertices,
+            indices: mesh.indices,
             origin,
         }
     }

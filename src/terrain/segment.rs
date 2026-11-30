@@ -30,6 +30,7 @@ use super::blast::{self, BlastConfig};
 use super::chunk::{ChunkCoord, ChunkTriangleRef};
 use super::chunk_grid::ChunkGrid;
 use super::chunk_rebuild::{ChunkBuildTimings, ChunkRebuild};
+use super::excavation::Excavation;
 use super::fragment::{self, Crater, Fragment, Search};
 use super::frame::SegmentFrame;
 use super::render_cache::{build_chunk_render_data, ChunkRenderCache, ChunkRenderData};
@@ -96,6 +97,8 @@ pub struct Detonation {
     pub surface: AABB,
     /// The terrain the blast cut loose, already lifted out of the field.
     pub fragments: Vec<Fragment>,
+    /// The solid the crater dug out.
+    pub excavation: Excavation,
     pub timings: DetonationTimings,
 }
 
@@ -268,6 +271,7 @@ impl Segment {
 
         let surveyed = Instant::now();
         let crater = Crater::survey(&self.grid, local_center, radius);
+        let excavation = crater.excavation(radius, &self.frame);
         let survey = surveyed.elapsed();
         let coords: Vec<ChunkCoord> = self.grid.coords_in(&affected).collect();
         let mut any_destroyed = false;
@@ -306,6 +310,7 @@ impl Segment {
         Some(Detonation {
             surface: self.frame.aabb_to_world(&surface),
             fragments,
+            excavation,
             timings: DetonationTimings {
                 carve,
                 cut_loose: survey + started.elapsed(),

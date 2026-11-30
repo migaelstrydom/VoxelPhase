@@ -131,6 +131,15 @@ impl VoxelMaterial {
         }
     }
 
+    /// What a lump of it is once broken out of the ground. Grass is a pile
+    /// over the soil it grows in, so a clod of it is dirt.
+    pub fn broken_out(&self) -> VoxelMaterial {
+        match self {
+            VoxelMaterial::Grass => VoxelMaterial::Dirt,
+            other => *other,
+        }
+    }
+
     /// Whether no charge can remove this material.
     pub fn is_indestructible(&self) -> bool {
         self.toughness().is_none()

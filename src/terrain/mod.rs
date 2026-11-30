@@ -17,6 +17,7 @@ mod chunk;
 mod chunk_grid;
 mod chunk_rebuild;
 mod csg;
+mod excavation;
 pub use csg::SURFACE_BAND;
 mod fragment;
 mod fragment_mesh;
@@ -43,6 +44,7 @@ pub use anchor::{mate, outward, Anchor};
 pub use chunk::{ChunkCoord, CHUNK_VOXELS};
 pub use chunk_grid::ChunkGrid;
 pub use chunk_rebuild::ChunkBuildTimings;
+pub use excavation::{Dug, Excavation};
 pub use fragment::{Fragment, SplitFragment, BEARING_DENSITY};
 pub use fragment_mesh::FragmentMesh;
 pub use frame::{SegmentFrame, YAW_STEP_DEGREES};
@@ -50,7 +52,7 @@ pub use occupancy::{Occupancy, Sample};
 pub use render_cache::ChunkRenderData;
 pub use segment::{Detonation, DetonationTimings, Segment, SegmentState};
 pub use segment_adjacency::SegmentAdjacency;
-pub use world::{TerrainChunkId, TerrainWorld, UpdateTimings};
+pub use world::{Blasted, TerrainChunkId, TerrainWorld, UpdateTimings};
 
 // Voxel types for terrain modification
 pub use blast::BlastConfig;

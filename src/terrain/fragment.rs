@@ -44,6 +44,7 @@ use std::collections::{HashSet, VecDeque};
 use nalgebra::{Isometry3, Point3, Vector3};
 
 use super::chunk_grid::ChunkGrid;
+use super::excavation::Excavation;
 use super::frame::SegmentFrame;
 use super::split_race::{self, Node};
 use super::voxel::{Voxel, VoxelMaterial};
@@ -221,6 +222,12 @@ impl Crater {
             },
             changed: cut.changed,
         }
+    }
+
+    /// What a carve of `radius` about the surveyed centre digs out, in the
+    /// world of a segment placed by `frame`.
+    pub(super) fn excavation(&self, radius: f32, frame: &SegmentFrame) -> Excavation {
+        Excavation::dug_from(&self.before, self.undercut.center, radius, frame)
     }
 }
 
@@ -908,6 +915,53 @@ impl Fragment {
             samples: piece.len(),
             obstacles,
         }
+    }
+
+    /// A piece of `material` that was never ground: shaped by `shape`, a
+    /// signed distance in metres (negative inside) over positions about its
+    /// centre, sampled every `spacing` metres out to `reach` from it, and
+    /// placed in the world by `pose`. `None` if the shape takes no sample.
+    pub fn shaped(
+        material: VoxelMaterial,
+        spacing: f32,
+        reach: f32,
+        pose: Isometry3<f32>,
+        shape: impl Fn(Vector3<f32>) -> f32,
+    ) -> Option<Self> {
+        let half = (reach / spacing).ceil() as usize + FRAGMENT_PADDING;
+        let lattice = SampleLattice::new(
+            Point3::origin(),
+            [-(half as i32); 3],
+            spacing,
+            [2 * half + 1; 3],
+        );
+        let mut voxels = VoxelBlock::air(lattice);
+        let mut samples = 0;
+        for x in 0..lattice.dims()[0] {
+            for y in 0..lattice.dims()[1] {
+                for z in 0..lattice.dims()[2] {
+                    let density =
+                        (-shape(lattice.position(x, y, z).coords) / spacing).clamp(-1.0, 1.0);
+                    let solid = density > 0.0;
+                    samples += usize::from(solid);
+                    voxels.set(
+                        x,
+                        y,
+                        z,
+                        Voxel {
+                            density,
+                            material: if solid { material } else { VoxelMaterial::Air },
+                        },
+                    );
+                }
+            }
+        }
+        (samples > 0).then_some(Self {
+            voxels,
+            pose,
+            samples,
+            obstacles: Vec::new(),
+        })
     }
 
     /// How many lattice samples the fragment is made of.

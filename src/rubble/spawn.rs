@@ -1,9 +1,11 @@
 //! Handing fragments from the blast that cut them to what they become.
 //!
 //! ```text
-//!   ExplosionSystem ──TerrainWorld::detonate──▶ fragments + the blast's shove
+//!   ExplosionSystem ──TerrainWorld::detonate──▶ fragments, what the crater
+//!                                               dug out, the blast's shove
 //!                                                   │ RubbleQueue
 //!   RubbleSpawnSystem ◀─────────────────────────────┘
+//!     Ejector::eject(excavation): chunks of the dug-out solid ──▶ Flinders
 //!     RubblePlanner::plan(cut), one blast at a time: its pieces shaped and
 //!     meshed in parallel, then launched in order from one seeded stream
 //!       GradeRules::grade(Measure::of(fragment))
@@ -32,6 +34,7 @@ use super::boulder::Boulder;
 use super::brick_shaper::{BrickShaper, Bricks, Shape};
 use super::budget::ResidentBoulder;
 use super::dust::{Crumble, CrumbleSize};
+use super::ejecta::Ejector;
 use super::grade::{Grade, GradeRules, Measure};
 use crate::components::{Orientation, Position, RigidBodyComponent, TerrainMeshInstance, Velocity};
 use crate::flinders::{surface_area, Flight, Flinder};
@@ -39,13 +42,15 @@ use crate::model::{MeshPrimitive, Model, ModelPart};
 use crate::physics::PhysicsImpulse;
 use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
-use crate::terrain::{Fragment, FragmentMesh};
+use crate::terrain::{Blasted, Excavation, Fragment, FragmentMesh};
 
 /// What one blast cut loose.
 pub struct Cut {
     /// The shove the blast gave everything around it.
     pub shove: PhysicsImpulse,
     pub fragments: Vec<Fragment>,
+    /// The solid its crater dug out.
+    pub excavation: Excavation,
 }
 
 /// Blasts this frame, waiting for what they cut loose to become rubble.
@@ -56,10 +61,14 @@ pub struct RubbleQueue {
 
 impl RubbleQueue {
     /// Queue what one blast, which shoved its surroundings with `shove`, cut
-    /// loose.
-    pub fn push_blast(&mut self, shove: PhysicsImpulse, fragments: Vec<Fragment>) {
-        if !fragments.is_empty() {
-            self.pending.push(Cut { shove, fragments });
+    /// loose and dug out.
+    pub fn push_blast(&mut self, shove: PhysicsImpulse, blasted: Blasted) {
+        if !blasted.fragments.is_empty() || !blasted.excavation.is_empty() {
+            self.pending.push(Cut {
+                shove,
+                fragments: blasted.fragments,
+                excavation: blasted.excavation,
+            });
         }
     }
 
@@ -361,6 +370,7 @@ enum Form {
 #[derive(Default)]
 pub struct RubbleSpawnSystem {
     planner: RubblePlanner,
+    ejector: Ejector,
     crumble: Crumble,
 }
 
@@ -374,6 +384,9 @@ impl<'a> System<'a> for RubbleSpawnSystem {
 
     fn run(&mut self, (entities, lazy, mut queue, mut physics): Self::SystemData) {
         for cut in queue.drain() {
+            for chunk in self.ejector.eject(&cut.excavation) {
+                self.fly(&entities, &lazy, chunk.flight, chunk.mesh, chunk.size);
+            }
             for piece in self.planner.plan(cut) {
                 match piece.plan {
                     Plan::Dust { at, size } => {
@@ -383,15 +396,7 @@ impl<'a> System<'a> for RubbleSpawnSystem {
                             .build();
                     }
                     Plan::Scree { flight, mesh, size } => {
-                        lazy.create_entity(&entities)
-                            .with(Position(mesh.origin.coords))
-                            .with(Orientation::default())
-                            .with(TerrainMeshInstance {
-                                anchor: mesh.origin.coords,
-                                model: model_of(mesh),
-                            })
-                            .with(Flinder::new(flight, Some(self.crumble.emitter(size))))
-                            .build();
+                        self.fly(&entities, &lazy, flight, mesh, size);
                     }
                     Plan::Boulder(boulder) => {
                         let resident = ResidentBoulder::new(boulder.volume, boulder.size);
@@ -411,6 +416,29 @@ impl<'a> System<'a> for RubbleSpawnSystem {
                 }
             }
         }
+    }
+}
+
+impl RubbleSpawnSystem {
+    /// A flinder on `flight`, drawn with `mesh` as the ground it came from,
+    /// ending in a crumble of `size`.
+    fn fly(
+        &self,
+        entities: &Entities,
+        lazy: &LazyUpdate,
+        flight: Flight,
+        mesh: FragmentMesh,
+        size: CrumbleSize,
+    ) {
+        lazy.create_entity(entities)
+            .with(Position(mesh.origin.coords))
+            .with(Orientation::default())
+            .with(TerrainMeshInstance {
+                anchor: mesh.origin.coords,
+                model: model_of(mesh),
+            })
+            .with(Flinder::new(flight, Some(self.crumble.emitter(size))))
+            .build();
     }
 }
 
