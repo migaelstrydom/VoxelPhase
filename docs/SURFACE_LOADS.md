@@ -690,24 +690,41 @@ Every reader of blasts moves, and is re-measured:
 
 ## Phases
 
-Each phase is a commit on the branch. The branch goes to main after phase b,
-so the near field never ships without its pressure term: the wind alone gives
-a charge over a slab's middle less than today does.
+Phase a needs none of the surface machinery. It goes to main on its own, on
+today's `PhysicsImpulse`, and shows how much of what looks wrong in play today
+is these two faults rather than the outline law.
 
-a. **The wind on surfaces.**
-   - Build facets, shielding by rays, wrenches, the gas's speed bound, and a
-     `Shove` that carries its wrench.
+The later phases are each a commit on the branch. The branch goes to main
+after phase c, so the near field never ships without its pressure term: the
+wind alone gives a charge over a slab's middle less than today does.
+
+a. **The two faults that do not need surfaces.**
+   - **The gas's speed bound.** `PhysicsImpulse::Radial` gains a gas speed
+     by distance. Each body's impulse is scaled by
+     `1 / (1 + J/(m·u))` before it is applied, and the angular impulse with
+     it. Rubble's scree takes the same bound in place of its 12 m/s cap
+     (`rubble/spawn.rs`, `Launch::max_speed`).
+   - **Fracture's kick counted once.** `kick` (`fracture/systems.rs`) gives
+     a piece its share of the blast less what it inherited from its parent:
+     `J_piece − m_piece · (ΔV + ΔΩ × r_piece)`, and the angular likewise.
+     Bonds are still judged as now.
+   - Their tests: a 50 g shard beside the charge ends no faster than the gas;
+     a 500 kg block takes `J/m` within 1%; a blasted compound's pieces leave
+     with the momentum the blast gave the whole, not more.
+   - Rubble's flights and the `harm_*` scenarios are run again.
+b. **The wind on surfaces.**
+   - Build facets, shielding by rays, wrenches, and a `Shove` that carries
+     its wrench. The gas's speed bound moves onto the `BodyWrench`.
    - Inside physics, `PhysicsImpulse::Radial` becomes a `Blast`; the callers
      are unchanged.
    - Add the unit tests and the harness changes, and calibrate the wind.
-b. **Pressure:** seals, the way round, and its tests. Calibrate the pressure.
-c. **The callers on `Blast`:**
-   - fracture, with its kicks no longer counted twice and its bonds judged by
-     the differential impulse;
+c. **Pressure:** seals, the way round, and its tests. Calibrate the pressure.
+d. **The callers on `Blast`:**
+   - fracture, with its bonds judged by the differential impulse;
    - glass, cleave, rubble's scree and the tools.
    - Then remove what is listed above, and add the blast bench scenarios.
-d. **Cones,** and a charge going off on a surface as a hemisphere.
-e. **Streams** on `flow_on`, with clipping, the order along a stream, the
+e. **Cones,** and a charge going off on a surface as a hemisphere.
+f. **Streams** on `flow_on`, with clipping, the order along a stream, the
    angular drag, and the jet bench scenarios.
 
 Separately: contact detonations go off at the grenade's centre. This moves the
@@ -723,6 +740,17 @@ Later, each when something needs it:
   - It cannot resolve a thin part's way round at any affordable cell size, so
     a part's own way round stays the analytic one above.
 - **Plane waves.**
+- **Wakes in place of shadows.** A body in a stream cuts its outline out of
+  the section for the bodies after it, which is right for a jet that it turns
+  aside and wrong for air, which closes in behind a body within a few of its
+  widths. A second crate above the first in an updraft would get no lift.
+  - A shadow becomes a wake: the pieces of the section behind a body keep
+    their place, at the slower `u · (1 − deficit(d))`, with `d` how far
+    behind the body they are.
+  - `deficit` falls from 1 to 0 over the source's recovery length: short for
+    air, unbounded for a water jet.
+  - `Crossing` already carries a velocity per piece, so only how the order
+    along a stream is applied changes.
 - **A body plugging a breach,** pressed by the head over the faces the water
   wets: a flow source's twin that gives pressure.
 - **Harm from sustained loads.**
