@@ -87,9 +87,9 @@ And one goal that makes it more than cleanup:
  RubbleSpawnSystem                          rubble/  (new top-level module)
    │  Grade::of(fragment)
    ├── Dust     ──▶ particle burst, gone
-   ├── Scree    ──▶ FallingScree: own ballistic integrator, no physics body,
+   ├── Scree    ──▶ a Flinder (src/flinders/): own flight, no physics body,
    │                drawn with its MC mesh, crumbles into dust when it hits
-   │                ground or leaves the view
+   │                ground or a body, or leaves the view
    └── Boulder  ──▶ BrickShaper: carved-brick convex compound
                     + RigidBody + ModelInstance(MC mesh) + Debris
                          │
@@ -325,7 +325,7 @@ Three numbers, all cheap from the block (as built; `Measure`):
 | Grade | Rule (initial values, tunable) | What happens |
 |---|---|---|
 | **Dust** | `volume < 0.02 m³`, or a skin (no bearing sample) of fewer than 8 samples | A burst of flecks in its materials' colours at the centroid. |
-| **Scree** | `volume < 0.25 m³`, fewer than 4 samples, or a skin of 8 or more | `FallingScree` (Part 4). |
+| **Scree** | `volume < 0.25 m³`, fewer than 4 samples, or a skin of 8 or more | A `Flinder` (Part 4). |
 | **Boulder** | otherwise | A rigid body (Part 3). |
 
 The design graded a fragment with no **core** sample (bearing, all six
@@ -521,11 +521,13 @@ holds still in a reflection too.
 
 ---
 
-## Part 4: Scree (`rubble/scree.rs`)
+## Part 4: Scree (a flinder, `src/flinders/`)
 
-Scree is never a physics body. `FallingScree` holds a pose, a velocity and a
-spin, and a small system integrates them under gravity. It draws its own MC
-mesh exactly like a boulder.
+Scree is never a physics body. It flies as a `Flinder`, the engine's tier for
+the small pieces of any break: a pose, a velocity and a spin, integrated under
+gravity and the air's drag (half `Cd = 1` over a quarter of its mesh's
+surface, its mean silhouette tumbling). It draws its own MC mesh exactly like
+a boulder, and crumbles to dust where it ends.
 
 - **Initial motion.** The blast's radial falloff at the fragment's centroid,
   plus a random spin. This is the same rule the knockback in `ExplosionSystem`
@@ -533,8 +535,9 @@ mesh exactly like a boulder.
 - **Landing.** Each frame, a terrain ray along the frame's motion from the
   centroid, as long as the motion plus how far the piece reaches that way (its
   mesh's extreme points over 26 directions, turned with it). On ground (a
-  surface facing up) the piece crumbles: a dust puff, and the entity is
-  deleted. Nothing is seen sliding through the ground. A wall or a ceiling
+  surface facing up) or on any body, which a second ray meets, the piece
+  crumbles: a dust puff, and the entity is deleted. Nothing it meets feels
+  it. Nothing is seen sliding through the ground. A wall or a ceiling
   takes the velocity going into it and the piece falls on: slivers in a notch
   were otherwise thrown up into the rock over them and crumbled on their first
   frame (ISSUES.md R18). A piece glancing off walls for more than six frames
@@ -543,7 +546,9 @@ mesh exactly like a boulder.
   lowest point (no level has a kill height) or after 4 s, whichever comes
   first.
 - **Speed.** The blast's impulse divided by the piece's mass
-  (`VoxelMaterial::mass_density`), capped at 12 m/s.
+  (`VoxelMaterial::mass_density`), bounded by the blast's gas and capped at
+  12 m/s: a gameplay limit on how far debris reaches, which the air's drag
+  does not replace (a 1 cm chip thrown at 30 m/s still lands 58 m off).
 
 This puts no load on the narrowphase and the solver, and none of the thin-body
 contact trouble that a sheet would bring. It still reads as a sliver of the
@@ -755,7 +760,6 @@ src/rubble/          //! Terrain cut loose by a blast: graded, simulated, and se
   grade.rs           Grade::of(&Fragment)
   brick_shaper.rs    Fragment → Vec<ConvexHull> (carved bricks)
   mesh.rs            Fragment → body-local render mesh (terrain marching cubes)
-  scree.rs           FallingScree + its system
   spawn.rs           RubbleQueue, RubbleSpawnSystem
   budget.rs          BoulderCullSystem
 

@@ -9,6 +9,8 @@
 //!              every other: split_off whole, with its ties ──▶ new entity
 //!                           (its share of the compound and the looks)
 //!                           ──▶ PieceSplit for the owners
+//!              one too small to be a body (a compound that sheds debris):
+//!                           a flinder, out of the physics world
 //!
 //!   cutters (glass, cleave) ──▶ replace_part, through the spawnable's
 //!                               FaceMesher (CarvedPieces, for anything

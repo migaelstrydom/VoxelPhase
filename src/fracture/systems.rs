@@ -1,19 +1,26 @@
 //! Fracture ECS system.
 
+use std::sync::Arc;
+
 use nalgebra::{Isometry3, Vector3};
 use specs::{Entities, Entity, Join, Read, System, Write, WriteStorage};
 
 use super::blast_motion::BlastMotion;
 use super::components::CompoundFracture;
 use super::contact_blow::contact_blows;
-use super::debris::Debris;
+use super::debris::{glitter_emitter, Debris, DebrisBudget};
 use super::load::{may_break, BondLoads};
 use super::parts::PartId;
 use super::piece_split::{PieceSplit, PieceSplits};
 use super::torn_side::TornSides;
-use crate::components::{Orientation, Position, Renderable, RigidBodyComponent, Velocity};
-use crate::model::PartLooks;
-use crate::physics::{ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, RigidBodyHandle};
+use crate::components::{
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
+};
+use crate::flinders::{surface_area, Flight, Flinder};
+use crate::model::{Model, PartLooks};
+use crate::physics::{
+    ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, PhysicsWorld, RigidBodyHandle,
+};
 use crate::systems::PhysicsResource;
 
 /// Breaks the bonds of compound bodies whose load exceeds what they can
@@ -55,6 +62,9 @@ impl<'a> System<'a> for FractureSystem {
         WriteStorage<'a, Debris>,
         Write<'a, PieceSplits>,
         Read<'a, PhysicsImpulseQueue>,
+        Read<'a, DebrisBudget>,
+        WriteStorage<'a, ModelInstance>,
+        WriteStorage<'a, Flinder>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
@@ -71,6 +81,9 @@ impl<'a> System<'a> for FractureSystem {
             mut debris,
             mut splits,
             impulse_queue,
+            budget,
+            mut models,
+            mut flinders,
         ) = data;
         splits.clear();
         let blasts = impulse_queue.last_impulses();
@@ -108,14 +121,31 @@ impl<'a> System<'a> for FractureSystem {
             fracture.retain(&kept);
 
             for (piece, (share, piece_debris)) in pieces.iter().zip(shares) {
-                let Some(new_body) = physics.world.body(piece.body) else {
-                    continue;
-                };
-                let new_entity = entities.create();
                 let piece_looks = looks
                     .get(entity)
                     .map(|l| l.share(&piece.colliders))
                     .unwrap_or_default();
+                // A tiny piece flies off as a flinder, unless something holds
+                // it where it is.
+                let tiny = piece_debris.is_some_and(|d| d.size < budget.flinder_volume);
+                if tiny && !physics.world.is_held_by_world(piece.body) {
+                    if let Some((flinder, model)) =
+                        flinder_of(&mut physics.world, piece.body, &piece_looks, budget.glitter)
+                    {
+                        let new_entity = entities.create();
+                        let flight = &flinder.flight;
+                        let _ = positions.insert(new_entity, Position(flight.position.coords));
+                        let _ = orientations.insert(new_entity, Orientation(flight.orientation));
+                        let _ = models.insert(new_entity, ModelInstance::new(model));
+                        let _ = renderables.insert(new_entity, Renderable);
+                        let _ = flinders.insert(new_entity, flinder.off(body));
+                        continue;
+                    }
+                }
+                let Some(new_body) = physics.world.body(piece.body) else {
+                    continue;
+                };
+                let new_entity = entities.create();
                 let _ = positions.insert(new_entity, Position(new_body.position().coords));
                 let _ = velocities.insert(new_entity, Velocity(new_body.linear_velocity()));
                 let _ = orientations.insert(new_entity, Orientation(new_body.rotation()));
@@ -141,6 +171,39 @@ impl<'a> System<'a> for FractureSystem {
             }
         }
     }
+}
+
+/// `body`, a piece too small to be a body, taken out of `world` as a
+/// flinder: flying on as the body moved, drawn as `looks` show it, and
+/// glittering with `glitter` flecks where it strikes something. `None`,
+/// with the body left as it is, for a piece with nothing to draw.
+fn flinder_of(
+    world: &mut PhysicsWorld,
+    body: RigidBodyHandle,
+    looks: &PartLooks,
+    glitter: u32,
+) -> Option<(Flinder, Arc<Model>)> {
+    let model = looks.drawn(world, body)?;
+    let rigid = world.body(body)?;
+    let meshes = model.parts.iter().flat_map(|part| &part.primitives);
+    let surface: f32 = meshes
+        .clone()
+        .map(|mesh| {
+            let vertices: Vec<Vector3<f32>> = mesh.vertices.iter().map(|v| v.pos).collect();
+            surface_area(&vertices, &mesh.indices)
+        })
+        .sum();
+    let mut flight = Flight::new(
+        rigid.position(),
+        rigid.linear_velocity(),
+        rigid.angular_velocity(),
+        meshes.flat_map(|mesh| mesh.vertices.iter().map(|v| v.pos)),
+    )
+    .with_drag(surface, rigid.mass());
+    flight.orientation = rigid.rotation();
+    world.remove_body(body);
+    let ending = (glitter > 0).then(|| glitter_emitter(glitter));
+    Some((Flinder::new(flight, ending), model))
 }
 
 /// Judge a compound's loads for the frame and break the bonds that cannot
@@ -338,6 +401,7 @@ mod tests {
     use super::*;
     use crate::components::ModelInstance;
     use crate::debug::DebugLines;
+    use crate::flinders::Flinder;
     use crate::fracture::{Bond, PartGraph};
     use crate::geometry::{generate_cube_indices, generate_cube_vertices};
     use crate::model::Look;
@@ -935,6 +999,56 @@ mod tests {
                  {thrown:?} and the block alone is given {own:?}"
             );
         }
+    }
+
+    /// A piece of a compound that sheds debris, smaller than the budget's
+    /// flinder volume, leaves the physics world and flies off as a flinder,
+    /// drawn where it broke off and moving as the blast sent it; one larger
+    /// stays a body.
+    #[test]
+    fn a_tiny_piece_flies_off_as_a_flinder() {
+        let origin = Point3::new(0.0, 10.0, 0.0);
+        let shed = |flinder_volume: f32| {
+            let (mut world, entity, _) = row_world(4, origin);
+            world
+                .write_storage::<CompoundFracture>()
+                .get_mut(entity)
+                .unwrap()
+                .sheds_debris = true;
+            world.insert(DebrisBudget {
+                flinder_volume,
+                ..DebrisBudget::default()
+            });
+            blast_stepped(&mut world, origin + Vector3::new(-1.5, 0.0, 0.0), 0.9);
+            split_and_draw(&mut world);
+            world
+        };
+
+        let world = shed(2.0);
+        let flinders = world.read_storage::<Flinder>();
+        let flown: Vec<&Flinder> = flinders.join().collect();
+        assert_eq!(flown.len(), 1, "the end block did not fly off");
+        let flinder = flown[0];
+        assert!(
+            (flinder.flight.position - (origin + Vector3::new(-1.5, 0.0, 0.0))).norm() < 0.05,
+            "it flies from {:?}",
+            flinder.flight.position
+        );
+        assert!(
+            flinder.flight.velocity.norm() > 1.0,
+            "the blast did not send it"
+        );
+        let models = world.read_storage::<ModelInstance>();
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        for (entity, _) in (&world.entities(), &flinders).join() {
+            assert!(models.contains(entity), "it is not drawn");
+            assert!(!bodies.contains(entity), "it kept a body");
+        }
+        assert_eq!(pieces(&world).len(), 1, "a body was left for it");
+
+        let world = shed(DebrisBudget::default().flinder_volume);
+        assert_eq!(world.read_storage::<Flinder>().join().count(), 0);
+        assert_eq!(pieces(&world).len(), 2, "a block-sized piece is a body");
     }
 
     /// A group struck off its centre spins: its kick lands at each part's

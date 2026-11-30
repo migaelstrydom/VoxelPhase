@@ -18,8 +18,9 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::debug::DebugLog;
+use crate::flinders::Flinder;
 use crate::foliage::Foliage;
-use crate::fracture::{CompoundFracture, Debris, FractureSystem, PieceSplits};
+use crate::fracture::{CompoundFracture, Debris, DebrisBudget, FractureSystem, PieceSplits};
 use crate::glass::{BrittleSheet, GlassCrackSystem, SheetShareSystem};
 use crate::model::PartLooks;
 use crate::physics::PhysicsImpulseQueue;
@@ -41,11 +42,15 @@ pub fn register(world: &mut World) {
     world.register::<BrittleSheet>();
     world.register::<BrittleSolid>();
     world.register::<Debris>();
+    world.register::<Flinder>();
     world.register::<TerrainAnchored>();
     world.register::<PlantPiece>();
     world.register::<Foliage>();
     world.register::<Plumbing>();
     world.register::<WaterPump>();
+    if !world.has_value::<DebrisBudget>() {
+        world.insert(DebrisBudget::default());
+    }
     world.insert(PieceSplits::default());
     world.insert(PhysicsImpulseQueue::default());
     world.insert(DebugLog::default());

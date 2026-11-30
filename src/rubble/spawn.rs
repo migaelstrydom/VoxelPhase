@@ -8,7 +8,7 @@
 //!     meshed in parallel, then launched in order from one seeded stream
 //!       GradeRules::grade(Measure::of(fragment))
 //!       ├── Dust    ──▶ a crumble emitter at its centroid
-//!       ├── Scree   ──▶ FallingScree + TerrainMeshInstance, thrown by the
+//!       ├── Scree   ──▶ a Flinder + TerrainMeshInstance, thrown by the
 //!       │               blast's shove
 //!       └── Boulder ──▶ BrickShaper ──▶ a body in the physics world
 //!                       + TerrainMeshInstance + ResidentBoulder; the shove queued
@@ -33,8 +33,8 @@ use super::brick_shaper::{BrickShaper, Bricks, Shape};
 use super::budget::ResidentBoulder;
 use super::dust::{Crumble, CrumbleSize};
 use super::grade::{Grade, GradeRules, Measure};
-use super::scree::{FallingScree, Flight};
 use crate::components::{Orientation, Position, RigidBodyComponent, TerrainMeshInstance, Velocity};
+use crate::flinders::{surface_area, Flight, Flinder};
 use crate::model::{MeshPrimitive, Model, ModelPart};
 use crate::physics::PhysicsImpulse;
 use crate::rendering::material::MaterialId;
@@ -317,6 +317,13 @@ impl RubblePlanner {
                     velocity,
                     spin,
                     mesh.vertices.iter().map(|v| v.pos),
+                )
+                .with_drag(
+                    surface_area(
+                        &mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>(),
+                        &mesh.indices,
+                    ),
+                    mass,
                 ),
                 mesh,
                 size,
@@ -383,7 +390,7 @@ impl<'a> System<'a> for RubbleSpawnSystem {
                                 anchor: mesh.origin.coords,
                                 model: model_of(mesh),
                             })
-                            .with(FallingScree { flight, size })
+                            .with(Flinder::new(flight, Some(self.crumble.emitter(size))))
                             .build();
                     }
                     Plan::Boulder(boulder) => {

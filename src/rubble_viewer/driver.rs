@@ -8,8 +8,11 @@ use nalgebra::{Point3, Vector3};
 use super::scenario::{Blast, Scenario};
 use crate::debug::DebugLines;
 use crate::explosion::Explosion;
+use crate::flinders::{Flight, FlightRules, Outcome, Surroundings};
+use crate::physics::Atmosphere;
 use crate::physics::{PhysicsImpulse, PhysicsWorld, RigidBodyHandle, SequentialStepper, Stepper};
-use crate::rubble::{Bricks, Cut, Flight, Outcome, Plan, RubblePlanner, ScreeRules};
+use crate::rubble::{Bricks, Cut, Plan, RubblePlanner};
+use crate::sensing::ProbeSet;
 use crate::terrain::{Occupancy, TerrainWorld, VoxelMaterial};
 
 /// How deep a boulder's bricks may hold air in its holes and hollows, in
@@ -94,15 +97,21 @@ impl Fate {
     }
 }
 
-/// Where scree on `flight` comes down, against `terrain`.
+/// Where scree on `flight` comes down, against `terrain` in the game's air.
 fn fly(mut flight: Flight, terrain: &TerrainWorld) -> Fate {
-    let rules = ScreeRules::default();
-    let floor_y = terrain.bounds().min.y - rules.floor_margin;
+    let rules = FlightRules::default();
+    let no_bodies = ProbeSet::new([]);
+    let around = Surroundings {
+        ground: terrain,
+        bodies: &no_bodies,
+        air_density: Atmosphere::AIR.density,
+        floor_y: Some(terrain.bounds().min.y - rules.floor_margin),
+    };
     let start = flight.position;
     for frames in 1.. {
-        match flight.step(FRAME_SECONDS, &rules, terrain, floor_y) {
+        match flight.step(FRAME_SECONDS, &rules, &around) {
             Outcome::Flying => {}
-            Outcome::Landed(at) => {
+            Outcome::Struck(at) => {
                 return Fate::Landed {
                     frames,
                     drop: start.y - at.y,

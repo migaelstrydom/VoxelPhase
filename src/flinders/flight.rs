@@ -1,49 +1,30 @@
-//! Scree: slivers and chips that fall on a flight of their own and crumble
-//! where they land. Never a physics body, so they cost the solver nothing and
-//! bring none of a thin body's contact trouble.
-//!
-//! ```text
-//!   RubbleSpawnSystem ──▶ FallingScree { Flight, Crumble size } + Position,
-//!                         Orientation, TerrainMeshInstance
-//!   ScreeSystem, per frame:
-//!       Flight::step ── gravity, spin, a ray along the frame's motion ──▶
-//!           Flying  ──▶ Position, Orientation
-//!           Landed  ──▶ a crumble at the hit, entity deleted
-//!           Expired ──▶ entity deleted (out of time, or below the terrain)
-//! ```
+//! A flinder's flight: gravity, the air's drag, spin, and a ray along each
+//! frame's motion, until it strikes something or its time runs out.
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
-use specs::{
-    Builder, Component, Entities, Join, LazyUpdate, Read, ReadExpect, System, VecStorage,
-    WriteStorage,
-};
 
-use super::dust::{Crumble, CrumbleSize};
-use crate::components::{Orientation, Position};
 use crate::sensing::ProbeTarget;
-use crate::terrain::TerrainWorld;
-use crate::time::Time;
 
-/// How scree flies.
+/// How flinders fly.
 #[derive(Debug, Clone, Copy)]
-pub struct ScreeRules {
+pub struct FlightRules {
     /// Downward acceleration, m/s².
     pub gravity: f32,
-    /// Seconds a piece may fly before it is removed, landed or not.
+    /// Seconds a piece may fly before it is removed, ended or not.
     pub lifetime: f32,
     /// How far below the terrain's lowest point a piece is given up on, m.
     pub floor_margin: f32,
-    /// The least upward share of a surface's normal for the piece to crumble
-    /// on it: ground. Steeper than this is a wall or a ceiling, which the
-    /// piece glances off and goes on falling.
+    /// The least upward share of the ground's normal for the piece to end
+    /// on it. Steeper ground is a wall or a ceiling, which the piece glances
+    /// off and goes on falling.
     pub ground_normal_y: f32,
-    /// Frames running a piece may glance off walls before it crumbles where it
-    /// is: wedged in a notch, it would otherwise hang there until its time ran
-    /// out.
+    /// Frames running a piece may glance off walls before it ends where it
+    /// is: wedged in a notch, it would otherwise hang there until its time
+    /// ran out.
     pub max_glances: u32,
 }
 
-impl Default for ScreeRules {
+impl Default for FlightRules {
     fn default() -> Self {
         Self {
             gravity: 9.81,
@@ -55,7 +36,25 @@ impl Default for ScreeRules {
     }
 }
 
-/// Where a piece of scree is and how it moves.
+/// A tumbling fragment's drag coefficient over its mean silhouette: an
+/// irregular chip or shard turning over as it flies.
+const TUMBLING_DRAG: f32 = 1.0;
+
+/// What a flight flies through and can strike.
+pub struct Surroundings<'a> {
+    /// The ground: terrain, which a piece glances off where it is steep and
+    /// ends on where it faces up.
+    pub ground: &'a dyn ProbeTarget,
+    /// Bodies, still or moving: any a piece meets ends its flight.
+    pub bodies: &'a dyn ProbeTarget,
+    /// The air's density, kg/m³.
+    pub air_density: f32,
+    /// The height below which nothing is left to strike. `None` for no
+    /// floor: the piece flies until its time is out.
+    pub floor_y: Option<f32>,
+}
+
+/// Where a piece is and how it moves.
 #[derive(Debug, Clone)]
 pub struct Flight {
     /// Its centroid, in the world.
@@ -67,6 +66,10 @@ pub struct Flight {
     pub spin: Vector3<f32>,
     /// Seconds since it broke off.
     pub age: f32,
+    /// Half its drag area over its mass, `½·Cd·A/m`, m²/kg: times the air's
+    /// density and its speed squared, its deceleration. Zero flies as in a
+    /// vacuum.
+    drag: f32,
     /// Frames running it has glanced off a wall or a ceiling.
     glances: u32,
     /// Its mesh's extreme points in its own frame, one per direction of a
@@ -79,14 +82,15 @@ pub struct Flight {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Outcome {
     Flying,
-    /// It reached the ground at this point.
-    Landed(Point3<f32>),
+    /// It struck ground or a body at this point.
+    Struck(Point3<f32>),
     /// Out of time, or fallen past the floor.
     Expired,
 }
 
 impl Flight {
-    /// A piece whose mesh, around its centroid at `position`, has `vertices`.
+    /// A piece whose mesh, around its centroid at `position`, has `vertices`,
+    /// flying as in a vacuum until given a drag ([`Self::with_drag`]).
     pub fn new(
         position: Point3<f32>,
         velocity: Vector3<f32>,
@@ -99,9 +103,22 @@ impl Flight {
             velocity,
             spin,
             age: 0.0,
+            drag: 0.0,
             glances: 0,
             support: support_points(vertices),
         }
+    }
+
+    /// This flight for a piece of `mass` kg whose surface is `surface` m²:
+    /// tumbling, it shows the air a quarter of its surface on average
+    /// (Cauchy's formula for a convex body).
+    pub fn with_drag(mut self, surface: f32, mass: f32) -> Self {
+        self.drag = if mass > 0.0 {
+            0.5 * TUMBLING_DRAG * 0.25 * surface / mass
+        } else {
+            0.0
+        };
+        self
     }
 
     /// How far the piece reaches from its centroid along unit `direction`.
@@ -112,46 +129,62 @@ impl Flight {
             .fold(0.0, f32::max)
     }
 
-    /// Move `dt` seconds on. It lands when the point of it leading along the
-    /// frame's motion would pass through ground: a surface facing up. A wall
-    /// or a ceiling takes the part of its velocity going into it, and it falls
-    /// on. `floor_y` is the height below which nothing is left to land on.
-    pub fn step(
-        &mut self,
-        dt: f32,
-        rules: &ScreeRules,
-        ground: &impl ProbeTarget,
-        floor_y: f32,
-    ) -> Outcome {
+    /// Move `dt` seconds on. It ends where the point of it leading along the
+    /// frame's motion would meet a body, or ground facing up. A wall or a
+    /// ceiling of the ground takes the part of its velocity going into it,
+    /// and it falls on.
+    pub fn step(&mut self, dt: f32, rules: &FlightRules, around: &Surroundings) -> Outcome {
         self.velocity.y -= rules.gravity * dt;
+        // Quadratic drag along the velocity, solved exactly over the step:
+        // stable however fast the piece flies.
+        let slowing = around.air_density * self.drag * self.velocity.norm() * dt;
+        self.velocity /= 1.0 + slowing;
         let delta = self.velocity * dt;
         let distance = delta.norm();
         if distance > f32::EPSILON {
             let direction = delta / distance;
             let length = distance + self.reach(direction);
-            if let Some(hit) = ground.raycast(self.position, direction, length) {
+            let ground = around.ground.raycast(self.position, direction, length);
+            let body = around.bodies.raycast(self.position, direction, length);
+            if let Some(body) = body.filter(|b| ground.as_ref().is_none_or(|g| b.t <= g.t)) {
+                return Outcome::Struck(body.point);
+            }
+            if let Some(hit) = ground {
                 self.glances += 1;
                 if hit.normal.y >= rules.ground_normal_y || self.glances > rules.max_glances {
-                    return Outcome::Landed(hit.point);
+                    return Outcome::Struck(hit.point);
                 }
                 self.velocity -= hit.normal * self.velocity.dot(&hit.normal).min(0.0);
-                return self.age_by(dt, rules, floor_y);
+                return self.age_by(dt, rules, around.floor_y);
             }
         }
         self.glances = 0;
         self.position += delta;
         self.orientation = UnitQuaternion::from_scaled_axis(self.spin * dt) * self.orientation;
-        self.age_by(dt, rules, floor_y)
+        self.age_by(dt, rules, around.floor_y)
     }
 
-    fn age_by(&mut self, dt: f32, rules: &ScreeRules, floor_y: f32) -> Outcome {
+    fn age_by(&mut self, dt: f32, rules: &FlightRules, floor_y: Option<f32>) -> Outcome {
         self.age += dt;
-        if self.age > rules.lifetime || self.position.y < floor_y {
+        let fallen = floor_y.is_some_and(|floor| self.position.y < floor);
+        if self.age > rules.lifetime || fallen {
             Outcome::Expired
         } else {
             Outcome::Flying
         }
     }
+}
+
+/// The area of a mesh's surface, m²: `vertices` indexed in triangles by
+/// `indices`.
+pub fn surface_area(vertices: &[Vector3<f32>], indices: &[u32]) -> f32 {
+    indices
+        .chunks_exact(3)
+        .map(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| vertices[i as usize]);
+            0.5 * (b - a).cross(&(c - a)).norm()
+        })
+        .sum()
 }
 
 /// The extreme vertex along each of 26 directions: the faces, edges and
@@ -180,67 +213,6 @@ fn support_points(vertices: impl IntoIterator<Item = Vector3<f32>>) -> Vec<Vecto
     points.sort_by(|a, b| a.as_slice().partial_cmp(b.as_slice()).unwrap());
     points.dedup();
     points
-}
-
-/// A piece of terrain falling as scree.
-#[derive(Component, Debug)]
-#[storage(VecStorage)]
-pub struct FallingScree {
-    pub flight: Flight,
-    /// How big a crumble it makes where it lands.
-    pub size: CrumbleSize,
-}
-
-/// Flies every piece of scree, and crumbles the ones that land.
-#[derive(Default)]
-pub struct ScreeSystem {
-    rules: ScreeRules,
-    crumble: Crumble,
-}
-
-impl<'a> System<'a> for ScreeSystem {
-    type SystemData = (
-        Entities<'a>,
-        ReadExpect<'a, Time>,
-        Option<Read<'a, TerrainWorld>>,
-        Read<'a, LazyUpdate>,
-        WriteStorage<'a, FallingScree>,
-        WriteStorage<'a, Position>,
-        WriteStorage<'a, Orientation>,
-    );
-
-    fn run(
-        &mut self,
-        (entities, time, terrain, lazy, mut scree, mut positions, mut orientations): Self::SystemData,
-    ) {
-        let Some(terrain) = terrain else {
-            return;
-        };
-        let dt = time.delta_seconds();
-        let floor_y = terrain.bounds().min.y - self.rules.floor_margin;
-        for (entity, piece) in (&entities, &mut scree).join() {
-            match piece.flight.step(dt, &self.rules, &*terrain, floor_y) {
-                Outcome::Flying => {
-                    if let Some(position) = positions.get_mut(entity) {
-                        position.0 = piece.flight.position.coords;
-                    }
-                    if let Some(orientation) = orientations.get_mut(entity) {
-                        orientation.0 = piece.flight.orientation;
-                    }
-                }
-                Outcome::Landed(at) => {
-                    lazy.create_entity(&entities)
-                        .with(Position(at.coords))
-                        .with(self.crumble.emitter(piece.size))
-                        .build();
-                    let _ = entities.delete(entity);
-                }
-                Outcome::Expired => {
-                    let _ = entities.delete(entity);
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -283,10 +255,29 @@ mod tests {
             .collect()
     }
 
+    /// Nothing at all: no body is struck.
+    struct Nothing;
+
+    impl ProbeTarget for Nothing {
+        fn raycast(&self, _: Point3<f32>, _: Vector3<f32>, _: f32) -> Option<ProbeHit> {
+            None
+        }
+    }
+
+    /// `ground` with no bodies and no air, and a floor far below.
+    fn around(ground: &dyn ProbeTarget) -> Surroundings<'_> {
+        Surroundings {
+            ground,
+            bodies: &Nothing,
+            air_density: 0.0,
+            floor_y: Some(-100.0),
+        }
+    }
+
     fn fly(flight: &mut Flight, ground: &Floor) -> (Outcome, usize) {
-        let rules = ScreeRules::default();
+        let rules = FlightRules::default();
         for frame in 1..1000 {
-            let outcome = flight.step(1.0 / 60.0, &rules, ground, -100.0);
+            let outcome = flight.step(1.0 / 60.0, &rules, &around(ground));
             if outcome != Outcome::Flying {
                 return (outcome, frame);
             }
@@ -307,7 +298,7 @@ mod tests {
         );
         let (outcome, frame) = fly(&mut flight, &Floor(0.0));
         assert!(
-            matches!(outcome, Outcome::Landed(p) if p.y == 0.0),
+            matches!(outcome, Outcome::Struck(p) if p.y == 0.0),
             "{outcome:?}"
         );
         let seconds = frame as f32 / 60.0;
@@ -328,7 +319,7 @@ mod tests {
             cube(0.1),
         );
         let (outcome, frame) = fly(&mut flight, &Floor(0.0));
-        assert!(matches!(outcome, Outcome::Landed(_)));
+        assert!(matches!(outcome, Outcome::Struck(_)));
         assert_eq!(frame, 1);
     }
 
@@ -345,7 +336,7 @@ mod tests {
         assert_eq!(outcome, Outcome::Expired);
         let seconds = frame as f32 / 60.0;
         assert!(
-            (seconds - ScreeRules::default().lifetime).abs() < 0.05,
+            (seconds - FlightRules::default().lifetime).abs() < 0.05,
             "{seconds} s"
         );
     }
@@ -389,19 +380,108 @@ mod tests {
             floor: 0.0,
             ceiling: 2.3,
         };
-        let rules = ScreeRules::default();
+        let rules = FlightRules::default();
         let mut outcome = Outcome::Flying;
         for _ in 0..1000 {
-            outcome = flight.step(1.0 / 60.0, &rules, &ground, -100.0);
+            outcome = flight.step(1.0 / 60.0, &rules, &around(&ground));
             if outcome != Outcome::Flying {
                 break;
             }
         }
         assert!(
-            matches!(outcome, Outcome::Landed(p) if p.y == 0.0),
+            matches!(outcome, Outcome::Struck(p) if p.y == 0.0),
             "{outcome:?}"
         );
         assert!(flight.position.x > 0.0, "it kept its sideways motion");
+    }
+
+    /// A plane of bodies standing at `x`, facing back along -x.
+    struct Wall(f32);
+
+    impl ProbeTarget for Wall {
+        fn raycast(
+            &self,
+            origin: Point3<f32>,
+            direction: Vector3<f32>,
+            length: f32,
+        ) -> Option<ProbeHit> {
+            if direction.x <= 0.0 || origin.x > self.0 {
+                return None;
+            }
+            let t = (self.0 - origin.x) / direction.x;
+            (t <= length).then(|| ProbeHit {
+                t: t / length,
+                point: origin + direction * t,
+                normal: -Vector3::x(),
+            })
+        }
+    }
+
+    /// A body ends a flight wherever it is met, upright as a wall or not: it
+    /// is not glanced off as steep ground is.
+    #[test]
+    fn a_piece_ends_on_the_body_it_meets() {
+        let mut flight = Flight::new(
+            Point3::new(0.0, 2.0, 0.0),
+            Vector3::new(6.0, 0.0, 0.0),
+            Vector3::zeros(),
+            cube(0.05),
+        );
+        let surroundings = Surroundings {
+            bodies: &Wall(1.0),
+            ..around(&Floor(0.0))
+        };
+        let rules = FlightRules::default();
+        let mut outcome = Outcome::Flying;
+        for _ in 0..1000 {
+            outcome = flight.step(1.0 / 60.0, &rules, &surroundings);
+            if outcome != Outcome::Flying {
+                break;
+            }
+        }
+        assert!(
+            matches!(outcome, Outcome::Struck(p) if (p.x - 1.0).abs() < 1e-4 && p.y > 1.5),
+            "{outcome:?}"
+        );
+    }
+
+    /// In air, a chip falls no faster than where its drag balances its
+    /// weight, `√(g / (ρ·½·Cd·A/m))`; in a vacuum it keeps gaining.
+    #[test]
+    fn the_air_holds_a_falling_chip_to_its_terminal_speed() {
+        let (surface, mass) = (6.0 * 0.02 * 0.02, 0.02);
+        let rules = FlightRules {
+            lifetime: 100.0,
+            ..FlightRules::default()
+        };
+        let speed_after = |air_density: f32| {
+            let mut flight = Flight::new(
+                Point3::origin(),
+                Vector3::zeros(),
+                Vector3::zeros(),
+                cube(0.01),
+            )
+            .with_drag(surface, mass);
+            let surroundings = Surroundings {
+                air_density,
+                floor_y: None,
+                ..around(&Nothing)
+            };
+            for _ in 0..600 {
+                assert_eq!(
+                    flight.step(1.0 / 60.0, &rules, &surroundings),
+                    Outcome::Flying
+                );
+            }
+            flight.velocity.norm()
+        };
+        let terminal = (9.81 / (1.2 * 0.5 * TUMBLING_DRAG * 0.25 * surface / mass)).sqrt();
+        let in_air = speed_after(1.2);
+        assert!(
+            (in_air - terminal).abs() < 0.01 * terminal,
+            "{in_air} m/s against {terminal}"
+        );
+        assert!(speed_after(0.0) > 90.0, "a vacuum slowed it");
     }
 
     /// A slab turned on edge reaches further down than one lying flat, so it

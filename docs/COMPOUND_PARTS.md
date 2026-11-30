@@ -298,7 +298,11 @@ do today.
   filter, not a remap.
 - **Its share of the looks** (`PartLooks`), the same way.
 - **`Debris`,** if the compound sheds debris, sized by its parts' volume
-  together, as debris is ranked by size today.
+  together, as debris is ranked by size today. A piece of such a compound
+  smaller than `DebrisBudget::flinder_volume` (15 cm³), and held by
+  nothing, is not kept as a body: it leaves the physics world as a flinder
+  (`src/flinders/`) that flies on as the body moved and glitters where it
+  strikes something, and no `PieceSplit` is sent for it.
 - **A `PieceSplit` event** (`from: Entity, piece: Entity`), after which each
   owner adds what is its own: a glass cluster's `BrittleSheet` with its
   share of the sheet's records, so it can craze again; a branch's

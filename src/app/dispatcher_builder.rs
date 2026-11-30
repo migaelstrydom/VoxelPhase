@@ -19,6 +19,7 @@ use crate::damage::{
 use crate::explosion::{BlastLightSystem, ExplosionSystem};
 use crate::fire::light::FireLightSystem;
 use crate::fire::systems::{FireCleanupSystem, FireIgnitionSystem};
+use crate::flinders::FlinderSystem;
 use crate::foliage::{
     FoliageLandingSystem, FoliageRustleSystem, FoliageTrailSystem, FoliageUprootSystem,
 };
@@ -39,7 +40,7 @@ use crate::projectile::{
     ProjectileDetonationSystem,
 };
 use crate::pump::{PlumbingShareSystem, PumpSystem};
-use crate::rubble::{BoulderCullSystem, RubbleSpawnSystem, ScreeSystem};
+use crate::rubble::{BoulderCullSystem, RubbleSpawnSystem};
 use crate::sensing::SensorProbeSystem;
 use crate::sled::HoverSledSystem;
 use crate::systems::{
@@ -316,8 +317,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // drawn.
         .with(ShellSystem, "shell", &["harm", "stilt_animation"])
         .with(TerrainUpdateSystem, "terrain_update", &["explosion"])
-        // Scree falls against the terrain as remeshed this frame.
-        .with(ScreeSystem::default(), "scree", &["terrain_update"])
+        // Flinders fall against the terrain as remeshed this frame.
+        .with(FlinderSystem::default(), "flinders", &["terrain_update"])
         .with(
             BoulderCullSystem::default(),
             "boulder_cull",

@@ -73,6 +73,10 @@ pub struct DebrisBudget {
     pub grace: f32,
     /// Particles sparkled off a piece as it goes, to cover its going.
     pub glitter: u32,
+    /// Pieces smaller than this, m³, are not made bodies at all: they fly
+    /// off as flinders (`crate::flinders`) and glitter where they strike
+    /// something. Larger shards are bodies, and lie where they fall.
+    pub flinder_volume: f32,
 }
 
 impl Default for DebrisBudget {
@@ -82,6 +86,7 @@ impl Default for DebrisBudget {
             keep_total: 40,
             grace: 1.5,
             glitter: 8,
+            flinder_volume: 15.0e-6,
         }
     }
 }
@@ -171,7 +176,7 @@ const GLITTER_EMITTER_LIFETIME: f32 = 0.05;
 
 /// The emitter for one glitter burst of `count` flecks, which deletes itself
 /// once the burst is out.
-fn glitter_emitter(count: u32) -> ParticleEmitter {
+pub(super) fn glitter_emitter(count: u32) -> ParticleEmitter {
     ParticleEmitter::new(ParticleEffectType::ShardGlitter)
         .with_burst(count)
         .with_lifetime(GLITTER_EMITTER_LIFETIME)
@@ -209,6 +214,7 @@ mod tests {
             keep_total: 3,
             grace: 1.0,
             glitter: 4,
+            ..DebrisBudget::default()
         }
     }
 
