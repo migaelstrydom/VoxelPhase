@@ -168,8 +168,9 @@ flow), against today's outline law:
 
 The plate is 1 × 1 m and thin (its edge face is left out). The cube is 1 m.
 
-**Near the charge,** with a peak of 2000 Pa·s (the grenade's). The pressure
-reaches 1 m and falls off linearly; its falloff is a calibration choice.
+**Near the charge,** with a peak of 2000 Pa·s (the grenade's before phase a).
+The pressure reaches 1 m and falls off linearly; its falloff is a calibration
+choice.
 
 *Slab 1.5 × 0.1 × 1.2 m, charge 5 cm over its top.* Downward impulse, N·s:
 
@@ -539,8 +540,8 @@ within, which bursts a part rather than pushing it.
 - **Glass and cleave** read the blast's centre and its wind impulse per area
   at a point. Their thresholds move with the calibration.
 - **Scree that is not a body** (`rubble/spawn.rs`) takes the wind at its point
-  for its size and mass, bounded by the gas's speed. That can replace its
-  12 m/s cap.
+  for its size and mass, bounded by the gas's speed, and keeps its 12 m/s
+  cap (see Calibration).
 - **A stream:** water's force provider calls `flow_on` once per body the
   stream crosses. This replaces one strike per part by its bounding sphere.
   - The force and moment come from the clipped facets, at the water's
@@ -605,7 +606,7 @@ How they are set up:
 | A charge inside a hollow crate | Six plates as one body: each takes its inner face's wind and pressure, ±5%, and the total is under 2% of their sum. Fails if the source in the bounds is shielded, or pressure leaks out through the crate's edges |
 | A porous ball | The wind's push times its solidity, ±2%, and no pressure |
 | A cone | Concentrated by `4π/Ω` on its axis, faded on its edge, none outside |
-| The gas's speed | A 50 g shard beside the charge ends at no more than the gas's speed. A 500 kg block takes `J/m` within 1% |
+| The gas's speed | A 50 g shard beside the charge ends at no more than the gas's speed. A block the blast throws at a hundredth of the gas's speed takes `J/m` within 1% |
 | Sampling | The default cutting is within 2% of a cutting twice as fine on the slab, the plank and a 128-vertex hull. The hull stays within the point budget |
 | Wrenches | Per collider, they sum to the total. A pure couple is carried in a `Shove` |
 | Carried over from `pressure.rs` | A blast does not spin a ball, spins a plank by its nearer end, and sweeps a standing body's feet |
@@ -658,8 +659,24 @@ keeps its knockdown radii.
 - **The fit's worst error** is reported. The `harm_*` scenarios are the check.
 
 **The pressure's profile** is set from the slab and plank cases, and from how
-hard a charge lying on something should throw it. **The gas's speed** is set
-so rubble's scree flies about as it does under the 12 m/s cap.
+hard a charge lying on something should throw it.
+
+**The gas's speed** cannot both keep the knockdowns and replace rubble's
+12 m/s cap. The bound is soft, and the player sits between heavy bodies and
+scree:
+
+- A gas fast enough to leave the player's push alone (100 m/s at the centre
+  costs it about 10%) still lets slivers by the charge fly at 25 to 40 m/s.
+- A gas slow enough to hold scree near 12 m/s (about 15 m/s) costs the
+  player 45% of its push. Raising the strength to make that up throws heavy
+  bodies 2 to 4 times harder.
+
+So the grenade's gas moves at 100 m/s at its centre, its strength is raised
+from 2000 to 2250 Pa·s to give the player back exactly what the bound took
+(the two fall off together, so this holds at every distance), and rubble
+keeps its cap as a limit on how far debris reaches. Heavy bodies, and the
+loads glass, cleave and fracture read, are 12% stronger for it. The physical
+replacement for the cap is air drag on scree's flights (see Later).
 
 Every reader of blasts moves, and is re-measured:
 
@@ -678,7 +695,6 @@ Every reader of blasts moves, and is re-measured:
 - `PhysicsWorld::impulse_on_colliders`.
 - `silhouette::struck_area`.
 - `pressure.rs`.
-- Rubble's speed cap, if the gas's speed replaces it.
 
 **Kept:** `Silhouette`, `exposed_area`, and `DragArea`, for drag.
 
@@ -702,15 +718,21 @@ a. **The two faults that do not need surfaces.**
    - **The gas's speed bound.** `PhysicsImpulse::Radial` gains a gas speed
      by distance. Each body's impulse is scaled by
      `1 / (1 + J/(m·u))` before it is applied, and the angular impulse with
-     it. Rubble's scree takes the same bound in place of its 12 m/s cap
-     (`rubble/spawn.rs`, `Launch::max_speed`).
+     it. Rubble's pieces take the same bound, under their 12 m/s cap
+     (`rubble/spawn.rs`, `Launch::max_speed`), which stays.
+   - The grenade's gas moves at 100 m/s at its centre and its strength goes
+     from 2000 to 2250 Pa·s, which keeps the player's push (see
+     Calibration).
    - **Fracture's kick counted once.** `kick` (`fracture/systems.rs`) gives
      a piece its share of the blast less what it inherited from its parent:
-     `J_piece − m_piece · (ΔV + ΔΩ × r_piece)`, and the angular likewise.
+     `J_piece − m_piece · (ΔV + ΔΩ × r_piece)`. The group that stays is
+     kicked the same way. Today's share is applied at the part's centre and
+     carries no spin of its own, so a piece keeps the spin it inherits.
      Bonds are still judged as now.
    - Their tests: a 50 g shard beside the charge ends no faster than the gas;
-     a 500 kg block takes `J/m` within 1%; a blasted compound's pieces leave
-     with the momentum the blast gave the whole, not more.
+     a block the blast throws at a hundredth of the gas's speed takes `J/m`
+     within 1%; a blasted compound's pieces leave with what the blast gives
+     each alone, not that and the whole's shove.
    - Rubble's flights and the `harm_*` scenarios are run again.
 b. **The wind on surfaces.**
    - Build facets, shielding by rays, wrenches, and a `Shove` that carries
@@ -740,6 +762,10 @@ Later, each when something needs it:
   - It cannot resolve a thin part's way round at any affordable cell size, so
     a part's own way round stays the analytic one above.
 - **Plane waves.**
+- **Air drag on scree.** Scree flies on gravity alone (`rubble/scree.rs`).
+  Drag acts on a chip's area against its mass, the same `1/R` that launches
+  the smallest fastest, so it would slow slivers within a few metres and
+  could replace the 12 m/s cap.
 - **Wakes in place of shadows.** A body in a stream cuts its outline out of
   the section for the bodies after it, which is right for a jet that it turns
   aside and wrong for air, which closes in behind a body within a few of its
