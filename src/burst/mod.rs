@@ -21,7 +21,7 @@ mod scatter;
 mod system;
 
 pub use blow::{Blow, Verdict};
-pub use burstable::{BurstThresholds, Burstable, Juice, Rind};
+pub use burstable::{BurstShape, BurstThresholds, Burstable, Juice, Rind};
 pub use husk::{Husk, HuskSystem};
 pub use leak::{Leak, Rolling};
 pub use system::BurstSystem;

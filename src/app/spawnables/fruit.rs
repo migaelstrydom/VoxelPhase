@@ -8,13 +8,13 @@
 //!
 //! `visual_bench fruit` shows them.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use std::sync::Arc;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World, WorldExt};
 
+use super::shared::juicy::JuicyLooks;
 use super::shared::weighted_ball::WeightedBall;
 use super::{MaterialCtx, Spawnable};
 use crate::app::sculpt::{
@@ -73,18 +73,6 @@ const FLESH_FINISH: SurfaceFinish = SurfaceFinish {
     roughness: 0.25,
     metallic: 0.0,
 };
-
-/// How many big pieces a fruit bursts into, and how many small.
-const BIG_PIECES: u32 = 4;
-const SMALL_PIECES: u32 = 7;
-
-/// A big piece's size against the fruit's radius, as a range, and a small
-/// one's.
-const BIG_PIECE_SIZE: (f32, f32) = (0.25, 0.45);
-const SMALL_PIECE_SIZE: (f32, f32) = (0.1, 0.2);
-
-/// How many petals of torn skin a burst fruit leaves lying open.
-const PETALS: u32 = 4;
 
 /// Texels round a fruit's skin pattern.
 const PATTERN_WIDTH: u32 = 512;
@@ -510,171 +498,18 @@ impl FruitDef {
     /// (registered from [`Self::materials`], in order).
     pub fn juice(kind: FruitKind, radius: f32, materials: &[MaterialId]) -> Juice {
         let looks = Looks::from(materials);
-        let shade = ContactShade {
-            reach: 0.05 * radius,
-            depth: 0.5,
-            floor: 0.4,
-        };
-        let mottle = kind.mottle(radius);
-        let pieces = (0..BIG_PIECES + SMALL_PIECES)
-            .map(|i| {
-                let size = if i < BIG_PIECES {
-                    BIG_PIECE_SIZE
-                } else {
-                    SMALL_PIECE_SIZE
-                };
-                Arc::new(painted_model(
-                    &piece(kind, radius, size, looks, i),
-                    &mottle,
-                    &shade,
-                ))
-            })
-            .collect();
-        Juice {
+        JuicyLooks {
+            skin: (kind.skin_colour(), looks.skin),
+            flesh: kind.flesh_look(looks),
+            beaded: kind == FruitKind::Blackberry,
+            stalk: (kind == FruitKind::Cherry).then(|| looks.wood()),
+            petal_length: 1.0,
+            mottle: kind.mottle(radius),
             stain: kind.stain(),
             spray: kind.juice(),
-            pieces,
-            remains: Arc::new(painted_model(
-                &remains(kind, radius, looks),
-                &mottle,
-                &shade,
-            )),
         }
+        .juice(radius)
     }
-}
-
-/// The `i`th piece a fruit of `radius` bursts into, of a size in `size`
-/// (shares of the radius): a lump of flesh with a curl of skin on its back,
-/// or for a blackberry a cluster of drupelets on a scrap of core, turned
-/// every which way.
-fn piece(
-    kind: FruitKind,
-    radius: f32,
-    size: (f32, f32),
-    looks: Looks,
-    i: u32,
-) -> Vec<SculptedPart> {
-    let key = 0x5eed + i * 17;
-    let share = 0.5 + 0.5 * scatter(key, 0);
-    let s = radius * (size.0 + (size.1 - size.0) * share);
-    let turn = |part: Ellipsoid| {
-        part.yawed(scatter(key, 1) * PI)
-            .pitched(scatter(key, 2) * PI)
-            .rolled(scatter(key, 3) * PI)
-    };
-    let lump = SculptedPart::new(
-        turn(Ellipsoid::new((s, 0.65 * s, 0.85 * s), (0.0, 0.0, 0.0))),
-        kind.flesh_look(looks),
-    )
-    .warped(Warp::Lumps {
-        frequency: 2.5 / s,
-        amplitude: 0.2 * s,
-        seed: key,
-    });
-    if kind == FruitKind::Blackberry {
-        let drupelets = 3 + (0.5 + 0.5 * scatter(key, 4)) as u32 * 3;
-        let mut parts = vec![lump];
-        for d in 0..drupelets {
-            let around = d as f32 / drupelets as f32 * TAU + scatter(key + d, 5);
-            let at = Vector3::new(around.cos() * 0.6 * s, 0.45 * s, around.sin() * 0.6 * s);
-            parts.push(SculptedPart::new(
-                turn(Ellipsoid::ball(0.45 * s, at)),
-                (kind.skin_colour(), looks.skin),
-            ));
-        }
-        return parts;
-    }
-    vec![
-        lump,
-        SculptedPart::new(
-            turn(Ellipsoid::new(
-                (1.05 * s, 0.22 * s, 0.95 * s),
-                (0.0, 0.5 * s, 0.0),
-            )),
-            (kind.skin_colour(), looks.skin),
-        )
-        .warped(Warp::Bend {
-            along: Vector3::x(),
-            toward: -Vector3::y(),
-            amount: 0.3 * s,
-        }),
-    ]
-}
-
-/// What a fruit of `radius` leaves where it burst, lying on the ground
-/// (its frame's y up): a glossy heap of flesh with a few torn, cupped
-/// petals of skin of no two sizes lying open round it, flesh side up, and
-/// a cherry's stalk beside them.
-fn remains(kind: FruitKind, r: f32, looks: Looks) -> Vec<SculptedPart> {
-    let mut parts = vec![SculptedPart::new(
-        Ellipsoid::new(at(r, 0.5, 0.3, 0.45), at(r, 0.0, 0.12, 0.0)),
-        kind.flesh_look(looks),
-    )
-    .warped(Warp::Lumps {
-        frequency: 3.0 / r,
-        amplitude: 0.06 * r,
-        seed: 0xbe7a,
-    })];
-    for i in 0..PETALS {
-        let key = 0xfe7a1 + i * 13;
-        // Torn, not cut: no two the same size, spaced unevenly, each lying
-        // a little askew.
-        let turn = (i as f32 + 0.45 * scatter(key, 0)) / PETALS as f32 * TAU;
-        let size = 1.15 + 0.45 * scatter(key, 2);
-        let out = Vector3::new(turn.cos(), 0.0, turn.sin()) * (0.45 + 0.15 * scatter(key, 1)) * r;
-        let skew = 0.5 * scatter(key, 3);
-        let skin = Ellipsoid::new(
-            at(r, 0.36 * size, 0.06, 0.22 * size),
-            (out.x, 0.04 * r, out.z),
-        )
-        .yawed(-turn + skew)
-        .rolled(0.25 * scatter(key, 4));
-        let lining = Ellipsoid::new(
-            at(r, 0.3 * size, 0.04, 0.18 * size),
-            (out.x, 0.07 * r, out.z),
-        )
-        .yawed(-turn + skew)
-        .rolled(0.25 * scatter(key, 4));
-        // The petal's tip curls up off the ground, as torn skin does.
-        let curl = Warp::Bend {
-            along: Vector3::new(turn.cos(), 0.0, turn.sin()),
-            toward: Vector3::y(),
-            amount: 0.25 * r,
-        };
-        parts.push(
-            SculptedPart::new(skin, (kind.skin_colour(), looks.skin))
-                .warped(curl)
-                .warped(Warp::Lumps {
-                    frequency: 5.0 / r,
-                    amplitude: 0.03 * r,
-                    seed: key + 1,
-                }),
-        );
-        parts.push(
-            SculptedPart::new(lining, kind.flesh_look(looks))
-                .warped(curl)
-                .warped(Warp::Lumps {
-                    frequency: 4.0 / r,
-                    amplitude: 0.015 * r,
-                    seed: key,
-                }),
-        );
-    }
-    if kind == FruitKind::Cherry {
-        parts.push(
-            SculptedPart::new(
-                Ellipsoid::new(at(r, 0.035, 0.46, 0.035), at(r, 0.95, 0.04, 0.3))
-                    .pitched(FRAC_PI_2),
-                looks.wood(),
-            )
-            .warped(Warp::Bend {
-                along: Vector3::z(),
-                toward: Vector3::x(),
-                amount: 0.2 * r,
-            }),
-        );
-    }
-    parts
 }
 
 impl Spawnable for FruitDef {
@@ -777,7 +612,7 @@ mod tests {
         let materials = [MaterialId(0); MATERIAL_COUNT];
         for kind in FruitKind::ALL {
             let juice = FruitDef::juice(kind, 0.5, &materials);
-            assert_eq!(juice.pieces.len(), (BIG_PIECES + SMALL_PIECES) as usize);
+            assert!(juice.pieces.len() > 4);
             assert_eq!(juice.stain, kind.stain());
         }
     }

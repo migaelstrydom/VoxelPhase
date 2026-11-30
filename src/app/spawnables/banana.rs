@@ -11,10 +11,12 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::ColliderSurface;
+use super::shared::juicy::JuicyLooks;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
 use crate::app::sculpt::Mottle;
+use crate::burst::{Burstable, Juice};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
@@ -27,6 +29,7 @@ use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
+use crate::stains::StainKind;
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
 
@@ -40,6 +43,25 @@ const PEEL: SurfaceFinish = SurfaceFinish {
 };
 
 /// The peel's microstructure: fine and soft.
+/// Its flesh: soft and only a little glossy.
+const FLESH_FINISH: SurfaceFinish = SurfaceFinish {
+    roughness: 0.45,
+    metallic: 0.0,
+};
+
+/// Its flesh's colour, linear.
+const FLESH: Colour = Colour::new(0.7, 0.56, 0.28, 1.0);
+
+/// What its juice is in the air, linear: a cream mush.
+const SPRAY: Vector3<f32> = Vector3::new(0.6, 0.5, 0.25);
+
+/// Its burst's size against its thickness: what its splat, spray and
+/// pieces are scaled by, as a fruit's are by its radius.
+const BURST_RADIUS: f32 = 2.0;
+
+/// How much of its length its splat lies along, against its arc.
+const CHORD: f32 = 0.9;
+
 const PEEL_GRAIN: GrainSpec = GrainSpec::STONE.with_scale(1.4).with_strength(0.2);
 
 /// Patches of the peel's paint along the fruit, per length of it, and how
@@ -198,6 +220,28 @@ impl BananaDef {
         Model::flat(vec![ModelPart::new(vec![peel])])
     }
 
+    /// What it bursts into at `radius`, drawn in its peel and flesh
+    /// `materials` (in [`Spawnable::create_materials`]'s order): cream mush
+    /// and its peel lying open in long strips.
+    fn juice(&self, radius: f32, materials: &[MaterialId]) -> Juice {
+        JuicyLooks {
+            skin: (Colour::WHITE, materials[0]),
+            flesh: (FLESH, materials[1]),
+            beaded: false,
+            stalk: None,
+            petal_length: 2.5,
+            mottle: Mottle {
+                frequency: 2.0 / radius,
+                value: 0.12,
+                warmth: 0.2,
+                seed: seed_from_position(self.pos, 2),
+            },
+            stain: StainKind::Banana,
+            spray: SPRAY,
+        }
+        .juice(radius)
+    }
+
     /// What its colliders are made of.
     fn surface(&self) -> PhysicalSurface {
         PhysicalSurface {
@@ -210,11 +254,16 @@ impl BananaDef {
 
 impl Spawnable for BananaDef {
     fn material_count(&self) -> usize {
-        1
+        2
     }
 
+    /// Its peel, and its flesh for when it bursts.
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(vec![ctx.materials.register(self.material(ctx.textures)?)])
+        Ok(vec![
+            ctx.materials.register(self.material(ctx.textures)?),
+            ctx.materials
+                .register(Material::coloured(Colour::WHITE).with_finish(FLESH_FINISH)),
+        ])
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -247,6 +296,9 @@ impl Spawnable for BananaDef {
             body_handle
         };
 
+        let radius = shape.thickness * BURST_RADIUS;
+        let burstable = Burstable::new(self.juice(radius, materials), radius)
+            .long(Vector3::x_axis(), 0.5 * shape.length * CHORD);
         vec![world
             .create_entity()
             .with(Position(initial_pos.coords))
@@ -255,6 +307,7 @@ impl Spawnable for BananaDef {
             .with(RigidBodyComponent(body_handle))
             .with(ModelInstance::new(model))
             .with(Renderable)
+            .with(burstable)
             .build()]
     }
 }
@@ -664,6 +717,63 @@ fn generate_peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::breakage;
+    use crate::burst::{Blow, BurstThresholds, Rind, Verdict};
+    use crate::debug::DebugLines;
+    use crate::physics::bench_harness::geometry::FlatQuadGeometry;
+    use crate::physics::{SequentialStepper, Stepper};
+
+    /// The worst a banana dropped from `height` (its middle above flat
+    /// ground) comes to, over the seconds it takes to land and settle.
+    fn dropped(height: f32) -> Verdict {
+        const FRAME: f32 = 1.0 / 60.0;
+        let mut world = World::new();
+        breakage::register(&mut world);
+        world.insert(PhysicsResource::default());
+        let banana = BananaDef::at((0.0, height, 0.0));
+        let entity = banana.spawn(&mut world, &[MaterialId(0), MaterialId(1)])[0];
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(entity)
+            .unwrap()
+            .0;
+        let mut physics = world.write_resource::<PhysicsResource>();
+        physics.world.wake_body(body);
+        let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
+        let ground = FlatQuadGeometry::new(20.0);
+        let mut debug = DebugLines::default();
+        let thresholds = BurstThresholds::default();
+        let mut worst = Verdict::Holds;
+        for _ in 0..(3.0 / FRAME) as usize {
+            stepper.step(&mut physics.world, FRAME, &ground, &[], &[], &mut debug);
+            if let Some(blow) = Blow::hardest(&physics.world, body, &thresholds) {
+                match blow.verdict(&Rind::Whole, &thresholds) {
+                    Verdict::Bursts => return Verdict::Bursts,
+                    Verdict::Splits => worst = Verdict::Splits,
+                    Verdict::Holds => {}
+                }
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn a_banana_dropped_off_a_terrace_bursts() {
+        assert_eq!(dropped(5.0), Verdict::Bursts);
+    }
+
+    #[test]
+    fn a_banana_set_down_holds() {
+        assert_eq!(dropped(0.6), Verdict::Holds);
+    }
+
+    #[test]
+    fn a_banana_bursts_along_its_length() {
+        let banana = BananaDef::at((0.0, 0.0, 0.0));
+        let juice = banana.juice(0.5, &[MaterialId(0), MaterialId(1)]);
+        assert_eq!(juice.stain, StainKind::Banana);
+        assert!(!juice.pieces.is_empty());
+    }
 
     fn test_shape() -> BananaShape {
         BananaDef::at((0.0, 0.0, 0.0)).shape()

@@ -4,10 +4,10 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Point3, UnitQuaternion, Vector3};
 use rand::Rng;
 
-use super::burstable::Burstable;
+use super::burstable::{BurstShape, Burstable};
 use crate::flinders::{surface_area, Flight, Flinder};
 use crate::model::Model;
 use crate::stains::{Splash, Stroke};
@@ -15,6 +15,11 @@ use crate::stains::{Splash, Stroke};
 /// A burst's splat, against the fruit's radius: the juice of a whole fruit
 /// spreads well past the patch it touched.
 const SPLAT_RADIUS: f32 = 1.5;
+
+/// How far a long body's splat reaches along it, against its half length,
+/// and how its far end narrows against its near one.
+const LONG_SPLAT_REACH: f32 = 0.8;
+const LONG_SPLAT_TAPER: f32 = 0.85;
 
 /// A gobbet's mark, against its piece's size.
 const GOBBET_RADIUS: f32 = 1.3;
@@ -52,20 +57,33 @@ const FLESH_DENSITY: f32 = 600.0;
 pub const SPRAY_DROPS: u32 = 120;
 
 /// The splat a burst leaves on the ground at `point`, facing `normal`, the
-/// fruit having come in at `velocity`.
+/// body having come in at `velocity`, turned by `rotation`. A long body's
+/// splat lies the length of it, as it lay along the ground.
 pub fn splat(
     burstable: &Burstable,
     point: Point3<f32>,
     normal: Vector3<f32>,
     velocity: Vector3<f32>,
+    rotation: UnitQuaternion<f32>,
     seed: f32,
 ) -> Option<Stroke> {
-    Splash {
+    let mut stroke = Splash {
         kind: burstable.juice.stain,
         radius: burstable.radius * SPLAT_RADIUS,
         pulp: 1.0,
     }
-    .land(point, normal, velocity, seed)
+    .land(point, normal, velocity, seed)?;
+    if let BurstShape::Long { axis, half_length } = burstable.shape {
+        let axis = rotation * axis.into_inner();
+        let along = axis - stroke.normal.into_inner() * axis.dot(&stroke.normal);
+        if let Some(along) = along.try_normalize(1e-6) {
+            let reach = half_length * along.dot(&axis).abs().max(0.3) * LONG_SPLAT_REACH;
+            stroke.start = point - along * reach;
+            stroke.end = point + along * reach;
+            stroke.end_radius = stroke.start_radius * LONG_SPLAT_TAPER;
+        }
+    }
+    Some(stroke)
 }
 
 /// Every piece of a fruit bursting at `centre` while moving at `velocity`,

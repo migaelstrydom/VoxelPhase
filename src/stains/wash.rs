@@ -31,10 +31,16 @@ const WET_DEPTH: f32 = 0.005;
 /// Below this strength a stroke is gone.
 const GONE: f32 = 0.03;
 
-/// Where a stroke is sampled for water, across its head as well as along
-/// it, in its head radius: water lapping over half of a wide splat washes
-/// half as fast.
-const SAMPLES: [(f32, f32); 5] = [(0.0, 0.0), (0.7, 0.0), (-0.7, 0.0), (0.0, 0.7), (0.0, -0.7)];
+/// Where across a stroke it is sampled for water, in its radius there.
+const ACROSS: [f32; 3] = [0.0, 0.7, -0.7];
+
+/// Where along a stroke it is sampled, from head to tail: water lapping
+/// over one end of a long splat touches it, and over half of a wide one
+/// washes it half as fast.
+const ALONG: [f32; 3] = [0.0, 0.5, 1.0];
+
+/// How far past its head and tail it is sampled, in its radius there.
+const PAST_ENDS: f32 = 0.7;
 
 impl Stains {
     /// Take away the strokes laid since the last [`Stains::age`] that lie
@@ -74,8 +80,6 @@ struct Washing {
 
 impl Washing {
     fn of(stroke: &Stroke, water: &dyn WaterSurface) -> Self {
-        let head = stroke.start_radius;
-        let middle = Point3::from((stroke.start.coords + stroke.end.coords) * 0.5);
         let normal = stroke.normal.into_inner();
         let along = (stroke.end - stroke.start)
             .try_normalize(1e-6)
@@ -86,11 +90,29 @@ impl Washing {
                     .unwrap_or(Vector3::z())
             });
         let across = normal.cross(&along);
+        let at = |t: f32| {
+            let centre = stroke.start + (stroke.end - stroke.start) * t;
+            let radius = stroke.start_radius + (stroke.end_radius - stroke.start_radius) * t;
+            (centre, radius)
+        };
+        let mut points: Vec<(Point3<f32>, f32)> =
+            Vec::with_capacity(ALONG.len() * ACROSS.len() + 2);
+        for t in ALONG {
+            let (centre, radius) = at(t);
+            points.extend(
+                ACROSS
+                    .iter()
+                    .map(|&b| (centre + across * b * radius, radius)),
+            );
+        }
+        let (head, head_radius) = at(0.0);
+        let (tail, tail_radius) = at(1.0);
+        points.push((head - along * PAST_ENDS * head_radius, head_radius));
+        points.push((tail + along * PAST_ENDS * tail_radius, tail_radius));
 
         let mut rate = 0.0;
         let mut wet = 0;
-        for (a, b) in SAMPLES {
-            let point = middle + (along * a + across * b) * head;
+        for &(point, radius) in &points {
             if let Some(sample) = water.sample(point) {
                 let depth = sample.surface_level - point.y;
                 if depth > WET_DEPTH {
@@ -100,13 +122,13 @@ impl Washing {
                 }
             }
             rate += water
-                .falling(point, head)
+                .falling(point, radius)
                 .iter()
                 .map(|strike| FALL_RATE * strike.velocity.norm())
                 .sum::<f32>();
         }
         Self {
-            rate: rate / SAMPLES.len() as f32,
+            rate: rate / points.len() as f32,
             submerged: wet > 0,
         }
     }
@@ -203,6 +225,31 @@ mod tests {
         stains.drown_fresh(&Brook(0.0));
         let left: Vec<f32> = stains.iter().map(|s| s.start.y).collect();
         assert_eq!(left, vec![2.0], "only the one above the water");
+    }
+
+    /// Water at 0.5 m for x < 0, none beyond.
+    struct Shore;
+
+    impl WaterSurface for Shore {
+        fn sample(&self, point: Point3<f32>) -> Option<WaterSample> {
+            (point.x < 0.0).then_some(WaterSample {
+                surface_level: 0.5,
+                floor_level: 0.0,
+                velocity: Vector3::zeros(),
+                surface_rise: 0.0,
+            })
+        }
+    }
+
+    #[test]
+    fn a_long_splat_with_only_its_head_in_the_water_never_forms() {
+        let mut stains = Stains::default();
+        let mut stroke = dab(0.0);
+        stroke.start = Point3::new(-0.5, 0.0, 0.0);
+        stroke.end = Point3::new(5.0, 0.0, 0.0);
+        stains.add(stroke);
+        stains.drown_fresh(&Shore);
+        assert!(stains.is_empty());
     }
 
     #[test]

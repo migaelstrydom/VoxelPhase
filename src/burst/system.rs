@@ -141,7 +141,7 @@ impl<'a> System<'a> for BurstSystem {
                         let mut squeezed = burstable.clone();
                         squeezed.radius *= SPLIT_SPLAT;
                         if let Some(stroke) =
-                            scatter::splat(&squeezed, point, normal, came_in, seed)
+                            scatter::splat(&squeezed, point, normal, came_in, rotation, seed)
                         {
                             stains.add(stroke.with_pulp(SPLIT_PULP));
                         }
@@ -158,13 +158,14 @@ impl<'a> System<'a> for BurstSystem {
                     if let Some((point, normal)) = ground {
                         // A stain forms only on dry ground, and the husk
                         // lies only in a stain.
-                        let splat = scatter::splat(burstable, point, normal, thrown, seed)
-                            .filter(|stroke| {
-                                !water
-                                    .as_deref()
-                                    .is_some_and(|w| under_water(stroke, &w.query()))
-                            })
-                            .and_then(|stroke| stains.add(stroke));
+                        let splat =
+                            scatter::splat(burstable, point, normal, thrown, rotation, seed)
+                                .filter(|stroke| {
+                                    !water
+                                        .as_deref()
+                                        .is_some_and(|w| under_water(stroke, &w.query()))
+                                })
+                                .and_then(|stroke| stains.add(stroke));
                         let up = Unit::try_new(normal, 1e-6).unwrap_or(Vector3::y_axis());
                         let lie = UnitQuaternion::rotation_between_axis(&Vector3::y_axis(), &up)
                             .unwrap_or_else(UnitQuaternion::identity)

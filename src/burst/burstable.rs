@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::Vector3;
+use nalgebra::{Unit, Vector3};
 use specs::{Component, DenseVecStorage};
 
 use super::leak::Leak;
@@ -55,6 +55,19 @@ pub struct Juice {
     pub remains: Arc<Model>,
 }
 
+/// The shape it lies in, as its splat takes it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BurstShape {
+    /// Round: its splat spreads from where it struck.
+    Round,
+    /// Long along `axis` (in its own frame) for `half_length` either side of
+    /// its middle, m: its splat lies the length of it.
+    Long {
+        axis: Unit<Vector3<f32>>,
+        half_length: f32,
+    },
+}
+
 /// Whether the skin still holds.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Rind {
@@ -70,6 +83,7 @@ pub struct Burstable {
     /// Its radius, m: what sizes its splat, spray and pieces.
     pub radius: f32,
     pub thresholds: BurstThresholds,
+    pub shape: BurstShape,
     pub rind: Rind,
     /// Its velocity the frame before, m/s: how it was moving when the blow
     /// that bursts it came, which the solve has already taken away.
@@ -77,13 +91,22 @@ pub struct Burstable {
 }
 
 impl Burstable {
+    /// A round body of `radius` full of `juice`.
     pub fn new(juice: Juice, radius: f32) -> Self {
         Self {
             juice,
             radius,
             thresholds: BurstThresholds::default(),
+            shape: BurstShape::Round,
             rind: Rind::Whole,
             last_velocity: Vector3::zeros(),
         }
+    }
+
+    /// This body, long along `axis` (its own frame) for `half_length`
+    /// either side of its middle.
+    pub fn long(mut self, axis: Unit<Vector3<f32>>, half_length: f32) -> Self {
+        self.shape = BurstShape::Long { axis, half_length };
+        self
     }
 }
