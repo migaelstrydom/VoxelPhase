@@ -544,7 +544,8 @@ fn capsule_volume(half_height: f32, radius: f32) -> f32 {
 /// The game's grenade going off a metre and a half from a clump throws it a
 /// few metres, not across the level. Leaves let the shock front through, so
 /// the clump catches only part of the blast its lobes show it: a solid clump
-/// of the same shape and weight is thrown several times as fast.
+/// of the same shape and weight catches several times as much (before the
+/// gas's speed bounds what either is thrown at).
 #[test]
 fn a_blast_throws_a_clump_within_the_level_not_across_it() {
     let shape = shrub();
@@ -553,6 +554,10 @@ fn a_blast_throws_a_clump_within_the_level_not_across_it() {
         let mut world = PhysicsWorld::default();
         let body = core.spawn(&mut world, &shape, standing(&shape, Point3::origin(), 0.01));
         let blast = Explosion::new(Point3::new(-1.5, 0.0, 0.0)).physics_impulse();
+        let caught = world
+            .impulse_on(body, &blast.with_gas_speed(f32::INFINITY))
+            .unwrap()
+            .magnitude();
         let kick = world.impulse_on(body, &blast).unwrap();
         world.apply_impulse(body, kick);
         let launched = kick.magnitude() / world.body(body).unwrap().mass();
@@ -564,11 +569,11 @@ fn a_blast_throws_a_clump_within_the_level_not_across_it() {
             12.0,
             LeafDrag::default(),
         );
-        (launched, run)
+        (launched, caught, run)
     };
     let porous = LeafCore::default();
-    let (launched, run) = blasted(porous);
-    let (solid_launch, _) = blasted(LeafCore {
+    let (launched, caught, run) = blasted(porous);
+    let (solid_launch, solid_caught, _) = blasted(LeafCore {
         solidity: 1.0,
         ..porous
     });
@@ -577,8 +582,8 @@ fn a_blast_throws_a_clump_within_the_level_not_across_it() {
     assert!(run.rest.x > 2.0, "it barely moved: {:.2} m", run.rest.x);
     assert!(run.rest.x < 40.0, "it flew {:.2} m", run.rest.x);
     assert!(
-        solid_launch > 2.5 * launched,
-        "leaves caught as much as a solid: {launched:.1} against {solid_launch:.1} m/s"
+        solid_caught > 2.5 * caught,
+        "leaves caught as much as a solid: {caught:.1} against {solid_caught:.1} N·s"
     );
     assert!(run.slept_at.is_some(), "it never came to rest");
 }

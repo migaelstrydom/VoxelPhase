@@ -288,8 +288,11 @@ do today.
 - **Its ties,** if its parts held any, with their constraints rebound.
 - **Its kick:** each of its parts' blast impulse (that part's loading times
   the area its own colliders' envelope shows, `PhysicsWorld::impulse_on`
-  over a set of colliders) plus any sever kick, applied at that part's
-  centre of mass. A group struck off-centre spins.
+  over a set of colliders) less what the part already carries of the
+  blast's shove on the whole (`BlastMotion`, `fracture/blast_motion.rs`: the whole's change of
+  velocity and spin, at the part's centre), plus any sever kick, applied at
+  that part's centre of mass. The group that stays is kicked the same way,
+  so no part is pushed by the blast twice. A group struck off-centre spins.
 - **Its share of the compound:** the parts it took, the bonds among them,
   and every per-part record. Keyed by handle and `PartId`, a share is a
   filter, not a remap.

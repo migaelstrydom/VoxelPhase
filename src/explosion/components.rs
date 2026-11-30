@@ -6,6 +6,9 @@ use specs::{Component, VecStorage};
 use crate::physics::PhysicsImpulse;
 use crate::terrain::BlastConfig;
 
+/// How fast a grenade's gas moves at its centre, m/s.
+const GRENADE_GAS_SPEED: f32 = 100.0;
+
 /// Component representing an explosion event.
 ///
 /// When an explosion is created (e.g., from a grenade detonation),
@@ -27,6 +30,9 @@ pub struct Explosion {
     /// Knockback: the impulse each square metre a body shows the blast is
     /// given at its centre, N·s/m².
     pub force: f32,
+    /// How fast the blast's gas moves at its centre, m/s, falling off as the
+    /// knockback does: nothing light is thrown faster.
+    pub gas_speed: f32,
     /// Whether this explosion has been processed.
     pub processed: bool,
 }
@@ -39,6 +45,7 @@ impl Explosion {
             blast: BlastConfig::default(),
             blast_radius: 5.0,
             force: 2000.0,
+            gas_speed: GRENADE_GAS_SPEED,
             processed: false,
         }
     }
@@ -47,5 +54,6 @@ impl Explosion {
     /// with linear falloff to the knockback radius.
     pub fn physics_impulse(&self) -> PhysicsImpulse {
         PhysicsImpulse::radial(self.center, self.blast_radius, self.force)
+            .with_gas_speed(self.gas_speed)
     }
 }

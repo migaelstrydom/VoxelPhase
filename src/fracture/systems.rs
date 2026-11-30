@@ -3,6 +3,7 @@
 use nalgebra::{Isometry3, Vector3};
 use specs::{Entities, Entity, Join, Read, System, Write, WriteStorage};
 
+use super::blast_motion::BlastMotion;
 use super::components::CompoundFracture;
 use super::contact_blow::contact_blows;
 use super::debris::Debris;
@@ -236,6 +237,7 @@ fn split(
         return Vec::new();
     };
     let (filter, ignores_static) = (*source.filter(), source.ignores_static());
+    let inherited = BlastMotion::of(&physics.world, body);
 
     let mut pieces = Vec::new();
     for (index, group) in groups.iter().enumerate() {
@@ -270,7 +272,7 @@ fn split(
             &Isometry3::translation(kept_moved.x, kept_moved.y, kept_moved.z),
         );
         for part in group {
-            kick(physics, fracture, made.body, *part, blasts);
+            kick(physics, fracture, made.body, *part, blasts, &inherited);
         }
         pieces.push(Piece {
             parts: group.clone(),
@@ -279,33 +281,37 @@ fn split(
         });
     }
 
-    // What severed a part that stayed still pushes it.
+    // What severed a part that stayed pushes it, and its own share of the
+    // blast less what the whole was given, as for every piece.
     for part in &groups[kept] {
-        kick(physics, fracture, body, *part, &[]);
+        kick(physics, fracture, body, *part, blasts, &inherited);
     }
     fracture.kicks.clear();
     pieces
 }
 
 /// Push `part`, now on `body`, at its own centre of mass: its share of
-/// `blasts`, by the area its colliders show them, and whatever severed it.
-/// A group struck off-centre spins.
+/// `blasts`, by the area its colliders show them, less what it already
+/// carries of the blast that moved the whole (`inherited`), and whatever
+/// severed it. A group struck off-centre spins.
 fn kick(
     physics: &mut PhysicsResource,
     fracture: &CompoundFracture,
     body: RigidBodyHandle,
     part: PartId,
     blasts: &[PhysicsImpulse],
+    inherited: &BlastMotion,
 ) {
     let colliders = fracture.graph.colliders_of(&[part]);
-    let Some((_, centre)) = physics.world.mass_centre_of(body, &colliders) else {
+    let Some((mass, centre)) = physics.world.mass_centre_of(body, &colliders) else {
         return;
     };
-    let blast: Vector3<f32> = blasts
+    let own: Vector3<f32> = blasts
         .iter()
         .filter_map(|blast| physics.world.impulse_on_colliders(body, &colliders, blast))
         .map(|(impulse, _)| impulse)
         .sum();
+    let blast = own - mass * inherited.at(centre);
     let impulse = blast + fracture.kick_of(part);
     if impulse != Vector3::zeros() {
         physics.world.apply_impulse_at_point(body, impulse, centre);
@@ -561,6 +567,24 @@ mod tests {
         queue.push(PhysicsImpulse::radial(at, radius, 5_000.0));
         let _ = queue.drain().count();
         world.insert(queue);
+    }
+
+    /// Step the physics world one frame with a blast at `at`, then leave
+    /// the blast for the systems after, as the game does.
+    fn blast_stepped(world: &mut World, at: Point3<f32>, radius: f32) {
+        {
+            let mut physics = world.write_resource::<PhysicsResource>();
+            let mut stepper = SequentialStepper::new(FRAME_DT, 4);
+            stepper.step(
+                &mut physics.world,
+                FRAME_DT,
+                &FlatQuadGeometry::new(50.0),
+                &[PhysicsImpulse::radial(at, radius, 5_000.0)],
+                &[],
+                &mut DebugLines::default(),
+            );
+        }
+        blast_at(world, at, radius);
     }
 
     fn split_and_draw(world: &mut World) {
@@ -875,6 +899,42 @@ mod tests {
             assert!(!physics.world.is_held_by_world(*piece_body));
         }
         assert!(world.read_storage::<Renderable>().contains(entity));
+    }
+
+    /// Two blocks blown apart leave with what the blast gives each alone:
+    /// each carries off its share of what the whole was given, and is not
+    /// kicked by that again.
+    #[test]
+    fn a_blasted_compound_is_kicked_once() {
+        let origin = Point3::new(0.0, 10.0, 0.0);
+        let (mut world, _, body) = row_world(2, origin);
+        let at = origin + Vector3::new(0.0, 0.0, -1.0);
+        blast_stepped(&mut world, at, 3.0);
+        let (thrown, given) = {
+            let physics = world.read_resource::<PhysicsResource>();
+            let whole = physics.world.body(body).unwrap();
+            let shove: Vector3<f32> = physics.world.shoves_on(body).map(|s| s.impulse).sum();
+            (whole.linear_velocity(), shove / whole.mass())
+        };
+        assert!(given.z > 1.0, "the blast barely moved the pair: {given:?}");
+
+        split_and_draw(&mut world);
+
+        let physics = world.read_resource::<PhysicsResource>();
+        let all = pieces(&world);
+        assert_eq!(all.len(), 2, "the pair did not break apart");
+        let blast = PhysicsImpulse::radial(at, 3.0, 5_000.0);
+        for (_, piece, _) in all {
+            let block = physics.world.body(piece).unwrap();
+            let own = physics.world.impulse_on(piece, &blast).unwrap() / block.mass();
+            let expected = thrown - given + own;
+            let velocity = block.linear_velocity();
+            assert!(
+                (velocity - expected).norm() < 1e-3 * expected.norm(),
+                "a block left at {velocity:?}, not {expected:?}: the pair was thrown at \
+                 {thrown:?} and the block alone is given {own:?}"
+            );
+        }
     }
 
     /// A group struck off its centre spins: its kick lands at each part's

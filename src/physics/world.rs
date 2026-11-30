@@ -469,7 +469,8 @@ impl PhysicsWorld {
     }
 
     /// The impulse `impulse` gives `handle`: by the area the body's
-    /// envelope shows it. `None` for no body, or one out of its reach.
+    /// envelope shows it, bounded by the gas's speed for its mass. `None`
+    /// for no body, or one out of its reach.
     pub fn impulse_on(
         &self,
         handle: RigidBodyHandle,
@@ -494,8 +495,9 @@ impl PhysicsWorld {
     }
 
     /// The impulse `impulse` gives `colliders` of `handle` alone, struck at
-    /// their centre of mass by the area their envelope shows it, and that
-    /// centre in the world: what one part of a body takes of a blast.
+    /// their centre of mass by the area their envelope shows it and bounded
+    /// by the gas's speed for their mass, and that centre in the world: what
+    /// one part of a body takes of a blast.
     /// `None` for no body, colliders with no mass, or out of reach.
     pub fn impulse_on_colliders(
         &self,
@@ -504,14 +506,14 @@ impl PhysicsWorld {
         impulse: &PhysicsImpulse,
     ) -> Option<(Vector3<f32>, Point3<f32>)> {
         let body = self.body(handle)?;
-        let (_, centre) = self.mass_centre_of(handle, colliders)?;
+        let (mass, centre) = self.mass_centre_of(handle, colliders)?;
         let struck = impulse.impulse_on(centre, |travel| {
             silhouette::struck_area(
                 bulk::envelope(colliders, &self.colliders),
                 body.rotation().inverse() * travel,
             )
         })?;
-        Some((struck, centre))
+        Some((impulse.borne_by(struck, mass, centre), centre))
     }
 
     /// What `colliders` of `handle` weigh together, kg, and where their
@@ -2326,16 +2328,18 @@ fn held_by_world(constraints: &Arena<Constraint>) -> impl Iterator<Item = RigidB
 }
 
 /// The impulse `impulse` gives `body`, by the area its envelope shows it,
-/// each part weighed by its solidity ([`silhouette::struck_area`]). `None`
-/// out of its reach.
+/// each part weighed by its solidity ([`silhouette::struck_area`]), and
+/// bounded by the gas's speed for its mass ([`PhysicsImpulse::borne_by`]).
+/// `None` out of its reach.
 fn blast_impulse_on(
     body: &RigidBody,
     colliders: &Arena<Collider>,
     impulse: &PhysicsImpulse,
 ) -> Option<Vector3<f32>> {
-    impulse.impulse_on(body.position(), |travel| {
+    let struck = impulse.impulse_on(body.position(), |travel| {
         silhouette::struck_area(body.envelope(colliders), body.rotation().inverse() * travel)
-    })
+    })?;
+    Some(impulse.borne_by(struck, body.mass(), body.position()))
 }
 
 /// Where `impulse` pushes `body`: the centre of its pressure on the body's

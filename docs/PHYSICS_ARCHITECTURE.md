@@ -59,7 +59,9 @@ connects them.
 - **A blast strikes a body by the area it shows it.** `PhysicsImpulse::Radial`'s strength
   is an impulse per square metre (N·s/m²); a body is given that times its envelope's
   silhouette seen along the blast (`silhouette::exposed_area`), so a leaf and a boulder of
-  a size are struck alike and the lighter flies further, a plate edge-on is barely moved,
+  a size are struck alike and the lighter flies further (though never faster than the
+  blast's gas: `PhysicsImpulse::borne_by` leaves a body `(J/m)/(1 + J/(m·u))`, the
+  gas's speed `u` falling off as the strength does), a plate edge-on is barely moved,
   a part behind another of the same body is shielded by it, and a gap between parts lets
   the blast through. Separate bodies do not shield each other. Fracture and glass read the loading per area (`PhysicsImpulse::loading_at`) as
   the blast's strength at a point. The shove acts at the centre of the blast's pressure on

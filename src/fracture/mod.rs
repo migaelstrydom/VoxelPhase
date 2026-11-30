@@ -19,6 +19,7 @@
 //! `model::PartLooks` and drawn by `PartDrawSystem`. Design:
 //! `docs/COMPOUND_PARTS.md`.
 
+mod blast_motion;
 mod carved;
 mod components;
 mod contact_blow;

@@ -112,7 +112,9 @@ impl Launch {
         let radius = (3.0 * volume / (4.0 * PI)).cbrt();
         let velocity = shove
             .impulse_on(origin, |_| PI * radius * radius)
-            .map_or(Vector3::zeros(), |impulse| impulse / mass.max(f32::EPSILON))
+            .map_or(Vector3::zeros(), |impulse| {
+                shove.borne_by(impulse, mass, origin) / mass.max(f32::EPSILON)
+            })
             .cap_magnitude(self.max_speed);
         let axis = Vector3::new(
             rng.gen_range(-1.0..1.0),

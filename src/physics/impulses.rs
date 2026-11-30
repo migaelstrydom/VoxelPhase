@@ -8,7 +8,8 @@ pub enum PhysicsImpulse {
     /// A blast wave expanding outward from a point with linear falloff. It
     /// pushes a body by the area the body shows it: a leaf and a boulder of
     /// one size are struck alike, and the leaf flies further for being
-    /// lighter.
+    /// lighter, though never faster than the blast's gas
+    /// ([`PhysicsImpulse::borne_by`]).
     Radial {
         /// Center of the impulse in world space.
         center: Point3<f32>,
@@ -17,17 +18,57 @@ pub enum PhysicsImpulse {
         /// Impulse per area struck (N·s/m², Pa·s) at the center, falling off
         /// linearly to zero at the radius.
         strength: f32,
+        /// How fast the blast's gas moves at the center, m/s, falling off as
+        /// the strength does: no body is blown faster. Unbounded unless set.
+        gas_speed: f32,
     },
 }
 
 impl PhysicsImpulse {
-    /// Create a radial impulse (e.g. explosion).
+    /// Create a radial impulse (e.g. explosion), its gas unbounded.
     pub fn radial(center: Point3<f32>, radius: f32, strength: f32) -> Self {
         Self::Radial {
             center,
             radius,
             strength,
+            gas_speed: f32::INFINITY,
         }
+    }
+
+    /// This blast with its gas moving at `speed` at its centre, m/s.
+    pub fn with_gas_speed(self, speed: f32) -> Self {
+        match self {
+            Self::Radial {
+                center,
+                radius,
+                strength,
+                ..
+            } => Self::Radial {
+                center,
+                radius,
+                strength,
+                gas_speed: speed,
+            },
+        }
+    }
+
+    /// What a body of `mass` kg at `at` keeps of `struck`, the impulse the
+    /// blast would give it if it stayed still.
+    ///
+    /// Over the blast's positive phase its wind drags the body
+    /// quadratically towards the gas's speed `u`, so the body ends with
+    /// `Δv = (J/m) / (1 + J/(m·u))`: a heavy body keeps nearly all of `J`,
+    /// and a light one leaves at `u` at most. The impulse is scaled as a
+    /// whole, so where it is applied keeps its line of action.
+    pub fn borne_by(&self, struck: Vector3<f32>, mass: f32, at: Point3<f32>) -> Vector3<f32> {
+        let Some(loading) = self.loading_at(at) else {
+            return struck;
+        };
+        let speed = struck.magnitude() / mass;
+        if !speed.is_finite() || loading.gas_speed <= 0.0 {
+            return struck;
+        }
+        struck / (1.0 + speed / loading.gas_speed)
     }
 
     /// The impulse on a body at `body_pos` whose silhouette seen along a
@@ -50,6 +91,7 @@ impl PhysicsImpulse {
                 center,
                 radius,
                 strength,
+                gas_speed,
             } => {
                 if radius <= 0.0 || strength.abs() < 1e-6 {
                     return None;
@@ -67,6 +109,7 @@ impl PhysicsImpulse {
                 Some(Loading {
                     travel: direction,
                     per_area: direction * strength * falloff,
+                    gas_speed: gas_speed * falloff,
                 })
             }
         }
@@ -80,6 +123,8 @@ pub struct Loading {
     pub travel: Vector3<f32>,
     /// The impulse it gives each square metre facing it, N·s/m².
     pub per_area: Vector3<f32>,
+    /// How fast its gas moves there, m/s.
+    pub gas_speed: f32,
 }
 
 /// Queue of one-shot impulse events consumed each physics step.
@@ -151,6 +196,51 @@ mod tests {
         assert!(
             (light - exact).abs() < 1e-3 * exact,
             "{light} against {exact}"
+        );
+    }
+
+    /// A blast whose gas moves at 20 m/s at its centre.
+    fn bounded_blast() -> PhysicsImpulse {
+        PhysicsImpulse::radial(Point3::new(-3.0, 0.0, 0.0), 6.0, 2000.0).with_gas_speed(20.0)
+    }
+
+    /// The speed `collider`, as a body at `at`, leaves `blast` at.
+    fn thrown(collider: ColliderDesc, at: Point3<f32>, blast: &PhysicsImpulse) -> f32 {
+        let mut world = PhysicsWorld::default();
+        let body = world.create_body(RigidBodyDesc::dynamic().position(at));
+        world.attach_collider(body, collider);
+        let mass = world.body(body).unwrap().mass();
+        world.impulse_on(body, blast).unwrap().norm() / mass
+    }
+
+    /// A 50 g shard beside the charge, which the blast's impulse alone would
+    /// throw at three times the gas's speed, leaves no faster than the gas.
+    #[test]
+    fn a_shard_is_not_thrown_faster_than_the_gas() {
+        let at = Point3::new(-2.7, 0.0, 0.0);
+        let shard = || ColliderDesc::box_shape(Vector3::new(0.002, 0.02, 0.02)).density(7812.5);
+        let gas = 20.0 * (1.0 - 0.3 / 6.0);
+        let unbounded = thrown(shard(), at, &bounded_blast().with_gas_speed(f32::INFINITY));
+        assert!(
+            unbounded > 3.0 * gas,
+            "{unbounded} m/s: the bound is not tested"
+        );
+        let speed = thrown(shard(), at, &bounded_blast());
+        assert!(speed <= gas, "{speed} m/s against the gas's {gas}");
+    }
+
+    /// A block the blast throws at a hundredth of the gas's speed takes
+    /// what the blast gives it, `J/m`, within 1%.
+    #[test]
+    fn a_heavy_block_keeps_its_whole_impulse() {
+        let at = Point3::new(0.0, 0.0, 0.0);
+        let block = || ColliderDesc::box_shape(Vector3::repeat(0.5)).density(20_000.0);
+        let unbounded = thrown(block(), at, &bounded_blast().with_gas_speed(f32::INFINITY));
+        assert!(unbounded < 0.01 * 10.0, "{unbounded} m/s: not heavy enough");
+        let speed = thrown(block(), at, &bounded_blast());
+        assert!(
+            (speed - unbounded).abs() < 0.01 * unbounded,
+            "{speed} m/s against J/m {unbounded}"
         );
     }
 
