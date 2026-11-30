@@ -1,20 +1,38 @@
 //! Flying every flinder, and ending the ones that strike something.
 
+use rand::rngs::StdRng;
+use rand::SeedableRng;
 use specs::{Builder, Entities, Join, LazyUpdate, Read, ReadExpect, System, WriteStorage};
 
 use super::flight::{FlightRules, Outcome, Surroundings};
 use super::flinder::Flinder;
-use crate::components::{Orientation, Position};
+use super::shards::Scatter;
+use crate::components::{Orientation, Position, TerrainMeshInstance};
 use crate::sensing::{ProbeSet, ProbeTarget};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
 
+/// Seed of the shards' scatter: a blast replays the same.
+const SCATTER_SEED: u64 = 0x5ca77e;
+
 /// Flies every flinder against the terrain and the physics world's bodies,
-/// and ends the ones that strike something with what they leave there.
-#[derive(Default)]
+/// and ends the ones that strike something with what they leave there and
+/// the shards they break into.
 pub struct FlinderSystem {
     rules: FlightRules,
+    scatter: Scatter,
+    rng: StdRng,
+}
+
+impl Default for FlinderSystem {
+    fn default() -> Self {
+        Self {
+            rules: FlightRules::default(),
+            scatter: Scatter::default(),
+            rng: StdRng::seed_from_u64(SCATTER_SEED),
+        }
+    }
 }
 
 impl<'a> System<'a> for FlinderSystem {
@@ -47,6 +65,7 @@ impl<'a> System<'a> for FlinderSystem {
                 air_density,
                 floor_y,
             };
+            let incoming = flinder.flight.velocity;
             match flinder.flight.step(dt, &self.rules, &around) {
                 Outcome::Flying => {
                     if let Some(position) = positions.get_mut(entity) {
@@ -62,6 +81,21 @@ impl<'a> System<'a> for FlinderSystem {
                             .with(Position(at.coords))
                             .with(ending)
                             .build();
+                    }
+                    if let Some(shards) = flinder.take_shards() {
+                        for (flight, model) in
+                            shards.scatter(at, incoming, &self.scatter, &mut self.rng)
+                        {
+                            lazy.create_entity(&entities)
+                                .with(Position(flight.position.coords))
+                                .with(Orientation::default())
+                                .with(TerrainMeshInstance {
+                                    anchor: at.coords,
+                                    model,
+                                })
+                                .with(Flinder::new(flight, None))
+                                .build();
+                        }
                     }
                     let _ = entities.delete(entity);
                 }

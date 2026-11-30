@@ -10,6 +10,7 @@ mod crack;
 mod dust;
 mod ejecta;
 mod grade;
+mod shatter;
 mod spawn;
 
 pub use boulder::{Boulder, PlacedBoulder};
@@ -19,4 +20,5 @@ pub use crack::Cracker;
 pub use dust::{Crumble, CrumbleSize};
 pub use ejecta::{Ejecta, Ejected, Ejector};
 pub use grade::{Grade, GradeRules, Measure};
+pub use shatter::Shatter;
 pub use spawn::{Cut, Launch, Piece, Plan, RubblePlanner, RubbleQueue, RubbleSpawnSystem};

@@ -11,7 +11,8 @@
 //!       GradeRules::grade(Measure::of(fragment))
 //!       ├── Dust    ──▶ a crumble emitter at its centroid
 //!       ├── Scree   ──▶ a Flinder + TerrainMeshInstance, thrown by the
-//!       │               blast's shove
+//!       │               blast's shove; it breaks into Shatter's shards
+//!       │               where it lands, or crumbles if too small to
 //!       └── Boulder ──▶ BrickShaper ──▶ a body in the physics world
 //!                       + TerrainMeshInstance + ResidentBoulder; the shove queued
 //!                       for the next physics step throws it. One too
@@ -36,13 +37,14 @@ use super::budget::ResidentBoulder;
 use super::dust::{Crumble, CrumbleSize};
 use super::ejecta::Ejector;
 use super::grade::{Grade, GradeRules, Measure};
+use super::shatter::Shatter;
 use crate::components::{Orientation, Position, RigidBodyComponent, TerrainMeshInstance, Velocity};
 use crate::flinders::{surface_area, Flight, Flinder};
 use crate::model::{MeshPrimitive, Model, ModelPart};
 use crate::physics::PhysicsImpulse;
 use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
-use crate::terrain::{Blasted, Excavation, Fragment, FragmentMesh};
+use crate::terrain::{Blasted, Excavation, Fragment, FragmentMesh, VoxelMaterial};
 
 /// What one blast cut loose.
 pub struct Cut {
@@ -366,12 +368,28 @@ enum Form {
     },
 }
 
+/// Seed of the shards rubble breaks into: a blast replays the same.
+const SHATTER_SEED: u64 = 0x54a77e;
+
 /// Turns each queued fragment into rubble.
-#[derive(Default)]
 pub struct RubbleSpawnSystem {
     planner: RubblePlanner,
     ejector: Ejector,
     crumble: Crumble,
+    shatter: Shatter,
+    rng: StdRng,
+}
+
+impl Default for RubbleSpawnSystem {
+    fn default() -> Self {
+        Self {
+            planner: RubblePlanner::default(),
+            ejector: Ejector::default(),
+            crumble: Crumble::default(),
+            shatter: Shatter::default(),
+            rng: StdRng::seed_from_u64(SHATTER_SEED),
+        }
+    }
 }
 
 impl<'a> System<'a> for RubbleSpawnSystem {
@@ -385,7 +403,14 @@ impl<'a> System<'a> for RubbleSpawnSystem {
     fn run(&mut self, (entities, lazy, mut queue, mut physics): Self::SystemData) {
         for cut in queue.drain() {
             for chunk in self.ejector.eject(&cut.excavation) {
-                self.fly(&entities, &lazy, chunk.flight, chunk.mesh, chunk.size);
+                let material = chunk.material;
+                self.fly(
+                    &entities,
+                    &lazy,
+                    chunk.flight,
+                    chunk.mesh,
+                    (material, chunk.size),
+                );
             }
             for piece in self.planner.plan(cut) {
                 match piece.plan {
@@ -396,7 +421,8 @@ impl<'a> System<'a> for RubbleSpawnSystem {
                             .build();
                     }
                     Plan::Scree { flight, mesh, size } => {
-                        self.fly(&entities, &lazy, flight, mesh, size);
+                        let material = piece.fragment.material().broken_out();
+                        self.fly(&entities, &lazy, flight, mesh, (material, size));
                     }
                     Plan::Boulder(boulder) => {
                         let resident = ResidentBoulder::new(boulder.volume, boulder.size);
@@ -421,15 +447,25 @@ impl<'a> System<'a> for RubbleSpawnSystem {
 
 impl RubbleSpawnSystem {
     /// A flinder on `flight`, drawn with `mesh` as the ground it came from,
-    /// ending in a crumble of `size`.
+    /// which breaks into shards of its `material` where it lands, or, too
+    /// small to, crumbles there as dust of `size`.
     fn fly(
-        &self,
+        &mut self,
         entities: &Entities,
         lazy: &LazyUpdate,
         flight: Flight,
         mesh: FragmentMesh,
-        size: CrumbleSize,
+        (material, size): (VoxelMaterial, CrumbleSize),
     ) {
+        let reach = mesh
+            .vertices
+            .iter()
+            .map(|v| v.pos.norm())
+            .fold(0.0, f32::max);
+        let flinder = match self.shatter.shards(material, reach, &mut self.rng) {
+            Some(shards) => Flinder::new(flight, None).breaking_into(shards),
+            None => Flinder::new(flight, Some(self.crumble.emitter(size))),
+        };
         lazy.create_entity(entities)
             .with(Position(mesh.origin.coords))
             .with(Orientation::default())
@@ -437,7 +473,7 @@ impl RubbleSpawnSystem {
                 anchor: mesh.origin.coords,
                 model: model_of(mesh),
             })
-            .with(Flinder::new(flight, Some(self.crumble.emitter(size))))
+            .with(flinder)
             .build();
     }
 }

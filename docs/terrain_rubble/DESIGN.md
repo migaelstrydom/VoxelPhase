@@ -537,7 +537,12 @@ a boulder, and crumbles to dust where it ends.
   centroid, as long as the motion plus how far the piece reaches that way (its
   mesh's extreme points over 26 directions, turned with it). On ground (a
   surface facing up) or on any body, which a second ray meets, the piece
-  crumbles: a dust puff, and the entity is deleted. Nothing it meets feels
+  breaks (`rubble::Shatter`): one reaching 5 cm or more into 3–5 shards of its
+  material, eight-triangle octahedra drawn as the terrain draws it, kicked
+  out along the ground at 1.5–3 m/s, which end on their next touch with
+  nothing left; a smaller one crumbles to a dust puff. Particles are unlit,
+  so dust in a material's colour never matched the lit rock it came from.
+  The entity is deleted. Nothing it meets feels
   it. Nothing is seen sliding through the ground. A wall or a ceiling
   takes the velocity going into it and the piece falls on: slivers in a notch
   were otherwise thrown up into the rock over them and crumbled on their first
@@ -581,8 +586,8 @@ goes as smoke and dust):
   shader from where that sample was. A clod from a grass layer is dirt
   (`VoxelMaterial::broken_out`) with grass on the faces that were up.
 - **Throw.** In a cone about the crater's opening, leaning towards the side it
-  came from, tumbling at 3–14 rad/s (slower when big). It ends in a crumble of
-  one ground sample, in its own colour.
+  came from, tumbling at 3–14 rad/s (slower when big). It lands as scree
+  does, breaking into shards.
 
 ---
 

@@ -4,6 +4,7 @@ use nalgebra::{Point3, Vector3};
 use specs::{Component, VecStorage};
 
 use super::flight::Flight;
+use super::shards::Shards;
 use crate::particles::ParticleEmitter;
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
 use crate::sensing::{ProbeHit, ProbeTarget};
@@ -20,6 +21,9 @@ pub struct Flinder {
     /// What it leaves where its flight ends on something: a crumble of dust,
     /// a glitter of glass. Nothing for `None`.
     ending: Option<ParticleEmitter>,
+    /// What it breaks into where its flight ends on something, beside its
+    /// ending. Nothing for `None`.
+    shards: Option<Shards>,
     /// The body it broke off, if it broke off one.
     came_off: Option<RigidBodyHandle>,
 }
@@ -30,6 +34,7 @@ impl Flinder {
         Self {
             flight,
             ending,
+            shards: None,
             came_off: None,
         }
     }
@@ -38,6 +43,17 @@ impl Flinder {
     pub fn off(mut self, body: RigidBodyHandle) -> Self {
         self.came_off = Some(body);
         self
+    }
+
+    /// This piece, which breaks into `shards` where it strikes something.
+    pub fn breaking_into(mut self, shards: Shards) -> Self {
+        self.shards = Some(shards);
+        self
+    }
+
+    /// What it breaks into where it struck, taken once.
+    pub fn take_shards(&mut self) -> Option<Shards> {
+        self.shards.take()
     }
 
     /// What it leaves where it struck, taken once.

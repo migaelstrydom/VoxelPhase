@@ -101,7 +101,9 @@ pub struct Ejected {
     pub flight: Flight,
     /// Drawn as the terrain draws its material.
     pub mesh: FragmentMesh,
-    /// The crumble it ends in.
+    /// What it is made of: its body, under any skin.
+    pub material: VoxelMaterial,
+    /// The crumble it ends in, if it is too small to break into shards.
     pub size: CrumbleSize,
 }
 
@@ -221,7 +223,12 @@ impl Ejector {
             samples: 1,
             ..CrumbleSize::of(&fragment)
         };
-        Some(Ejected { flight, size, mesh })
+        Some(Ejected {
+            flight,
+            size,
+            mesh,
+            material,
+        })
     }
 }
 
