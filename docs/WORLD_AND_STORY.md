@@ -162,7 +162,7 @@ Things to settle when the lantern is built:
   | Cube | Earth | heavy, low, half-buried | dig it out, or bring a slope down to reach it |
   | Octahedron | Air | high, rides currents | traversal: ledges, hops, the hover sled |
   | Icosahedron | Water | bobs, drifts with the current | drain, divert or follow the water |
-  | Dodecahedron | Cosmos | appears only once the other four are taken | the level's finale |
+  | Dodecahedron | Cosmos | turns slowly, high and apart | the hardest of the five to reach |
 
 - **Bosch's containers hold the solids.** The painting is full of things
   people are trapped in: glass spheres, bubbles, mussel shells, giant
@@ -190,9 +190,10 @@ somewhere. Two places it could go:
   *Mysterium Cosmographicum* (1596) nests the five Platonic solids between
   the spheres of the six planets: Saturn, cube, Jupiter, tetrahedron, Mars,
   dodecahedron, Earth, icosahedron, Venus, octahedron, Mercury. Each solid
-  taken flies to the temple and settles into its place among the rings. The
-  dodecahedron completes it, and the sphere starts turning. The solids get a
-  destination, and the level's finale an image.
+  taken flies to the temple and settles into its place among the rings,
+  in whatever order they were taken. The fifth completes it, and the sphere
+  starts turning. The solids get a destination, and the level's finale an
+  image.
 - **In the hub, as the whole game's progress.** The world in a glass sphere
   on the triptych's closed shutters gains a ring for each act completed, and
   turns once the game is finished. Lit braziers from the challenge rooms
