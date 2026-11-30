@@ -56,8 +56,11 @@ pub struct Stroke {
     pub pulp: f32,
     /// What is left of it, 1 when laid; washing takes it to 0.
     pub strength: f32,
-    /// Seconds since it was laid, which is how dry it is.
+    /// Seconds since it was laid: how far it has spread.
     pub age: f32,
+    /// Seconds since it was last wet, by being laid or by water over it:
+    /// how dry it is.
+    pub drying: f32,
     /// How hard it was thrown down, 0..1: a violent splat is spikier,
     /// throws more droplets further, and lies thinner.
     pub violence: f32,
@@ -87,6 +90,7 @@ impl Stroke {
             pulp: 0.0,
             strength: 1.0,
             age: 0.0,
+            drying: 0.0,
             violence: 0.0,
             pressed: false,
             seed,
@@ -164,6 +168,7 @@ impl Stroke {
             self.pulp,
             self.strength,
             self.age,
+            self.drying,
             self.violence,
             self.seed,
         ]
@@ -190,7 +195,7 @@ impl Stroke {
 
     /// How wet it still is, 1 when laid falling to 0 as it dries.
     pub fn wetness(&self) -> f32 {
-        (-self.age / self.kind.look().dry_time).exp()
+        (-self.drying / self.kind.look().dry_time).exp()
     }
 }
 

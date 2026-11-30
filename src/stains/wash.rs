@@ -1,7 +1,8 @@
 //! Water taking stains away: standing water dissolves them slowly, running
 //! water strips them faster the faster and deeper it runs, and a fall
 //! pouring onto one scours it fastest of all. A stain under water is wet
-//! again at once, and a current draws it out downstream as it goes.
+//! again at once. Stains form only on dry ground: one laid under water is
+//! taken away the frame it is laid.
 
 use nalgebra::{Point3, Vector3};
 
@@ -27,18 +28,6 @@ const FALL_RATE: f32 = 0.08;
 /// How deep water must be over a stroke to touch it, m.
 const WET_DEPTH: f32 = 0.005;
 
-/// Slowest current that draws a stain out, m/s.
-const DRAGGING_SPEED: f32 = 0.1;
-
-/// How far a current draws a stain out a second, in its radii for each m/s.
-const DRAG_RATE: f32 = 0.15;
-
-/// The longest a current draws a stain out, head to tail, in its radii.
-const DRAG_LIMIT: f32 = 3.0;
-
-/// The thinnest a drawn-out tail narrows to, against the head.
-const DRAGGED_TAIL: f32 = 0.5;
-
 /// Below this strength a stroke is gone.
 const GONE: f32 = 0.03;
 
@@ -48,6 +37,12 @@ const GONE: f32 = 0.03;
 const SAMPLES: [(f32, f32); 5] = [(0.0, 0.0), (0.7, 0.0), (-0.7, 0.0), (0.0, 0.7), (0.0, -0.7)];
 
 impl Stains {
+    /// Take away the strokes laid since the last [`Stains::age`] that lie
+    /// under `water`, wholly or in part: a stain forms only on dry ground.
+    pub fn drown_fresh(&mut self, water: &dyn WaterSurface) {
+        self.retain_mut(|stroke| stroke.age > 0.0 || !under_water(stroke, water));
+    }
+
     /// Let `dt` seconds of `water` wash over every stroke, taking away
     /// those it has washed out.
     pub fn wash(&mut self, water: &dyn WaterSurface, dt: f32) {
@@ -57,12 +52,16 @@ impl Stains {
             // Under water it is wet, and dries again from wet once the
             // water leaves.
             if washing.submerged {
-                stroke.age = 0.0;
+                stroke.drying = 0.0;
             }
-            drag(stroke, washing.flow, dt);
             stroke.strength > GONE
         });
     }
+}
+
+/// Whether any of `stroke` lies under `water`.
+pub fn under_water(stroke: &Stroke, water: &dyn WaterSurface) -> bool {
+    Washing::of(stroke, water).submerged
 }
 
 /// What water is doing over a stroke.
@@ -71,8 +70,6 @@ struct Washing {
     rate: f32,
     /// Whether any of the stroke is under water.
     submerged: bool,
-    /// The current over it, averaged over where it is wet, m/s.
-    flow: Vector3<f32>,
 }
 
 impl Washing {
@@ -92,7 +89,6 @@ impl Washing {
 
         let mut rate = 0.0;
         let mut wet = 0;
-        let mut flow = Vector3::zeros();
         for (a, b) in SAMPLES {
             let point = middle + (along * a + across * b) * head;
             if let Some(sample) = water.sample(point) {
@@ -100,7 +96,6 @@ impl Washing {
                 if depth > WET_DEPTH {
                     let speed = sample.velocity.norm();
                     rate += STILL_RATE + FLOW_RATE * speed * depth / (depth + CARRYING_DEPTH);
-                    flow += sample.velocity;
                     wet += 1;
                 }
             }
@@ -113,26 +108,8 @@ impl Washing {
         Self {
             rate: rate / SAMPLES.len() as f32,
             submerged: wet > 0,
-            flow: if wet > 0 { flow / wet as f32 } else { flow },
         }
     }
-}
-
-/// Draw `stroke` out along `flow` for `dt` seconds, tapering its tail, up
-/// to a limit.
-fn drag(stroke: &mut Stroke, flow: Vector3<f32>, dt: f32) {
-    let normal = stroke.normal.into_inner();
-    let along_ground = flow - normal * flow.dot(&normal);
-    let speed = along_ground.norm();
-    if speed < DRAGGING_SPEED {
-        return;
-    }
-    let head = stroke.start_radius;
-    if stroke.length() >= DRAG_LIMIT * head {
-        return;
-    }
-    stroke.end += along_ground / speed * DRAG_RATE * speed * dt * head;
-    stroke.end_radius = (stroke.end_radius - DRAG_RATE * dt * head).max(DRAGGED_TAIL * head);
 }
 
 #[cfg(test)]
@@ -198,21 +175,43 @@ mod tests {
         let mut stains = Stains::default();
         let mut stroke = dab(0.0);
         stroke.age = 600.0;
+        stroke.drying = 600.0;
         stains.add(stroke);
         stains.wash(&Brook(0.0), 0.1);
         assert_eq!(stains.iter().next().unwrap().wetness(), 1.0);
     }
 
     #[test]
-    fn a_current_draws_it_out_downstream() {
+    fn under_water_it_keeps_spreading_as_it_was() {
+        let mut stains = Stains::default();
+        let mut stroke = dab(0.0);
+        stroke.age = 5.0;
+        stains.add(stroke);
+        stains.wash(&Brook(0.0), 0.1);
+        assert_eq!(
+            stains.iter().next().unwrap().age,
+            5.0,
+            "rewetting does not lay it again"
+        );
+    }
+
+    #[test]
+    fn a_stain_laid_under_water_never_forms() {
         let mut stains = Stains::default();
         stains.add(dab(0.0));
-        for _ in 0..20 {
-            stains.wash(&Brook(1.0), 0.1);
-        }
-        let stroke = stains.iter().next().unwrap();
-        assert!(stroke.end.x > stroke.start.x, "drawn out along +x");
-        assert!(stroke.end_radius < stroke.start_radius, "its tail tapers");
+        stains.add(dab(2.0));
+        stains.drown_fresh(&Brook(0.0));
+        let left: Vec<f32> = stains.iter().map(|s| s.start.y).collect();
+        assert_eq!(left, vec![2.0], "only the one above the water");
+    }
+
+    #[test]
+    fn water_rising_over_a_laid_stain_washes_it_rather_than_taking_it() {
+        let mut stains = Stains::default();
+        stains.add(dab(0.0));
+        stains.age(0.1);
+        stains.drown_fresh(&Brook(0.0));
+        assert_eq!(stains.len(), 1);
     }
 
     #[test]

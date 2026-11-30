@@ -32,3 +32,4 @@ pub use splash::Splash;
 pub use store::{Stains, StrokeId, SCRAPE_TOLERANCE, STAIN_CAPACITY};
 pub use stroke::Stroke;
 pub use system::StainSystem;
+pub use wash::under_water;

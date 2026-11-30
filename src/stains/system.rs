@@ -1,4 +1,5 @@
-//! Each frame's work on the stains: they dry, and water washes them.
+//! Each frame's work on the stains: those laid under water never form, the
+//! rest dry, and water washes them.
 
 use specs::{Read, System, Write};
 
@@ -24,6 +25,9 @@ impl<'a> System<'a> for StainSystem {
     );
 
     fn run(&mut self, (time, water, mut stains): Self::SystemData) {
+        if let Some(water) = &water {
+            stains.drown_fresh(&water.query());
+        }
         let dt = time.delta_seconds();
         stains.age(dt);
         self.unwashed += dt;

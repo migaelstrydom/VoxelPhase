@@ -142,6 +142,7 @@ impl VisualScene for StainsScene {
             let (at, n) = lawn(-12.0 + 3.5 * i as f32, 16.0);
             let mut stroke = burst(at, n, Vector3::new(0.0, -9.0, 0.0), StainKind::Cherry, 0.3);
             stroke.age = age;
+            stroke.drying = age;
             add(&mut drying, stroke);
         }
 

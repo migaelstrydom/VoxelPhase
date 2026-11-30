@@ -323,7 +323,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // Flinders fall against the terrain as remeshed this frame.
         .with(FlinderSystem::default(), "flinders", &["terrain_update"])
         .with(StainDropSystem::default(), "stain_drop", &["flinders"])
-        .with(StainSystem::default(), "stains", &["stain_drop"])
+        .with(StainSystem::default(), "stains", &["stain_drop", "burst"])
         .with(HuskSystem, "husks", &["stains", "burst"])
         .with(
             BoulderCullSystem::default(),

@@ -17,9 +17,10 @@ use super::scatter::{self, SPRAY_DROPS};
 use crate::components::{ModelInstance, Orientation, Position, Renderable, RigidBodyComponent};
 use crate::particles::{Palette, ParticleEffectType, ParticleEmitter};
 use crate::sensing::ProbeTarget;
-use crate::stains::Stains;
+use crate::stains::{under_water, Stains};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
+use crate::water::WaterWorld;
 
 /// How far below a fruit bursting in the air its juice is looked for on the
 /// ground, in its radii.
@@ -29,6 +30,10 @@ const GROUND_REACH: f32 = 4.0;
 /// where the skin gave, and the pulp squeezed out with it.
 const SPLIT_SPLAT: f32 = 0.7;
 const SPLIT_PULP: f32 = 0.3;
+
+/// How far either side of where a blow struck the ground the surface is
+/// looked for, m.
+const SETTLE_REACH: f32 = 0.5;
 
 /// How far below its centre of mass a fruit looks for the ground it rolls
 /// on, in its radii: its mass sits low, so this reaches just past where it
@@ -59,11 +64,12 @@ impl<'a> System<'a> for BurstSystem {
         WriteStorage<'a, Burstable>,
         ReadStorage<'a, RigidBodyComponent>,
         Write<'a, Stains>,
+        Option<Read<'a, WaterWorld>>,
     );
 
     fn run(
         &mut self,
-        (entities, mut physics, terrain, lazy, mut burstables, bodies, mut stains): Self::SystemData,
+        (entities, mut physics, terrain, lazy, mut burstables, bodies, mut stains, water): Self::SystemData,
     ) {
         let mut burst = Vec::new();
         for (entity, burstable, body) in (&entities, &mut burstables, &bodies).join() {
@@ -100,13 +106,21 @@ impl<'a> System<'a> for BurstSystem {
                 continue;
             }
 
-            // Where the juice meets the ground: where it struck it, or else
-            // under it.
-            let ground = blow.on_ground.or_else(|| {
-                let terrain = terrain.as_deref()?;
-                let reach = burstable.radius * GROUND_REACH;
+            // Where the juice meets the ground: under where it struck it,
+            // or else under it. A hit is recorded before the solve closes
+            // it, so where it struck may be some way off the surface: the
+            // surface is found again along the ground's normal.
+            let ground = terrain.as_deref().and_then(|terrain| {
+                let (from, down) = match blow.on_ground {
+                    Some((point, normal)) => (point + normal * SETTLE_REACH, -normal),
+                    None => (centre, -Vector3::y()),
+                };
+                let reach = match blow.on_ground {
+                    Some(_) => 2.0 * SETTLE_REACH,
+                    None => burstable.radius * GROUND_REACH,
+                };
                 terrain
-                    .raycast(centre, -Vector3::y(), reach)
+                    .raycast(from, down, reach)
                     .map(|hit| (hit.point, hit.normal))
             });
             let seed = self.rng.gen::<f32>();
@@ -142,7 +156,14 @@ impl<'a> System<'a> for BurstSystem {
                         came_in
                     };
                     if let Some((point, normal)) = ground {
+                        // A stain forms only on dry ground, and the husk
+                        // lies only in a stain.
                         let splat = scatter::splat(burstable, point, normal, thrown, seed)
+                            .filter(|stroke| {
+                                !water
+                                    .as_deref()
+                                    .is_some_and(|w| under_water(stroke, &w.query()))
+                            })
                             .and_then(|stroke| stains.add(stroke));
                         let up = Unit::try_new(normal, 1e-6).unwrap_or(Vector3::y_axis());
                         let lie = UnitQuaternion::rotation_between_axis(&Vector3::y_axis(), &up)

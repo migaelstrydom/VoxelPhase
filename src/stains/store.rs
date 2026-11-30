@@ -82,6 +82,7 @@ impl Stains {
     pub fn age(&mut self, dt: f32) {
         for (_, stroke) in &mut self.strokes {
             stroke.age += dt;
+            stroke.drying += dt;
         }
     }
 
