@@ -943,7 +943,7 @@ fn neck(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
     for wisp in 0..46u32 {
         let height = 0.08 + 0.36 * (0.5 + 0.5 * scatter(wisp, 337));
         let (at, _) = along(height);
-        let round = 3.14 + 1.3 * scatter(wisp, 338);
+        let round = PI + 1.3 * scatter(wisp, 338);
         let way = Vector3::new(round.sin(), 0.0, round.cos());
         let long = 0.018 + 0.03 * (0.5 + 0.5 * scatter(wisp, 339));
         wisps.push(Bristle {
