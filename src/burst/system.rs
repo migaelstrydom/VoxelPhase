@@ -1,17 +1,13 @@
 //! Each frame: judge every burstable body's hardest blow, and burst or
 //! split those it was too much for.
 
-use std::f32::consts::TAU;
-use std::sync::Arc;
-
-use nalgebra::{Unit, UnitQuaternion, Vector3};
+use nalgebra::{Unit, Vector3};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use specs::{Builder, Entities, Join, LazyUpdate, Read, ReadStorage, System, Write, WriteStorage};
 
 use super::blow::{Blow, Verdict};
 use super::burstable::{Burstable, Rind};
-use super::husk::Husk;
 use super::leak::{Leak, Rolling};
 use super::scatter::{self, SPRAY_DROPS};
 use crate::components::{ModelInstance, Orientation, Position, Renderable, RigidBodyComponent};
@@ -156,28 +152,16 @@ impl<'a> System<'a> for BurstSystem {
                         came_in
                     };
                     if let Some((point, normal)) = ground {
-                        // A stain forms only on dry ground, and the husk
-                        // lies only in a stain.
-                        let splat =
-                            scatter::splat(burstable, point, normal, thrown, rotation, seed)
-                                .filter(|stroke| {
-                                    !water
-                                        .as_deref()
-                                        .is_some_and(|w| under_water(stroke, &w.query()))
-                                })
-                                .and_then(|stroke| stains.add(stroke));
-                        let up = Unit::try_new(normal, 1e-6).unwrap_or(Vector3::y_axis());
-                        let lie = UnitQuaternion::rotation_between_axis(&Vector3::y_axis(), &up)
-                            .unwrap_or_else(UnitQuaternion::identity)
-                            * UnitQuaternion::from_axis_angle(&Vector3::y_axis(), seed * TAU);
-                        if let Some(splat) = splat {
-                            lazy.create_entity(&entities)
-                                .with(Position(point.coords))
-                                .with(Orientation(lie))
-                                .with(ModelInstance::new(Arc::clone(&burstable.juice.remains)))
-                                .with(Renderable)
-                                .with(Husk { splat })
-                                .build();
+                        // A stain forms only on dry ground.
+                        if let Some(stroke) = scatter::splat(
+                            burstable, point, normal, thrown, rotation, seed,
+                        )
+                        .filter(|stroke| {
+                            !water
+                                .as_deref()
+                                .is_some_and(|w| under_water(stroke, &w.query()))
+                        }) {
+                            stains.add(stroke);
                         }
                     }
                     let blast = blow.blast.then_some(blow.push);

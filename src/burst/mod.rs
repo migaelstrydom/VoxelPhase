@@ -9,19 +9,16 @@
 //!               where the split meets the ground, a smear     │
 //!               between, until it runs dry                    │
 //!     Bursts ── splat (Stains), pieces as flinders that each ◀┘
-//!               leave a gobbet, a spray of juice, the Husk left
-//!               lying in the splat until it washes thin; body removed
+//!               leave a gobbet, and a spray of juice; body removed
 //! ```
 
 mod blow;
 mod burstable;
-mod husk;
 mod leak;
 mod scatter;
 mod system;
 
 pub use blow::{Blow, Verdict};
 pub use burstable::{BurstShape, BurstThresholds, Burstable, Juice, Rind};
-pub use husk::{Husk, HuskSystem};
 pub use leak::{Leak, Rolling};
 pub use system::BurstSystem;

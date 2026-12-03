@@ -50,9 +50,6 @@ pub struct Juice {
     /// The pieces of flesh and skin it flies apart into, drawn about their
     /// own centres, each thrown once.
     pub pieces: Vec<Arc<Model>>,
-    /// What is left lying where it burst (torn skin, a heap of flesh), in
-    /// a frame whose y is the ground's normal.
-    pub remains: Arc<Model>,
 }
 
 /// The shape it lies in, as its splat takes it.

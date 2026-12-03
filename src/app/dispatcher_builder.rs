@@ -5,7 +5,7 @@ use crate::animation::critter::{CritterAnimationSystem, CritterProbeConfigSystem
 use crate::animation::fish::FishRigSystem;
 use crate::animation::stilts::{StiltAnimationSystem, StiltProbeConfigSystem};
 use crate::animation::{AnimationProbeConfigSystem, CharacterAnimationSystem};
-use crate::burst::{BurstSystem, HuskSystem};
+use crate::burst::BurstSystem;
 use crate::character::ledge::LedgeSensorSystem;
 use crate::character::{ContactGroundingSystem, ImmersionSystem};
 use crate::cleave::{SolidCleaveSystem, SolidShareSystem};
@@ -324,7 +324,6 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(FlinderSystem::default(), "flinders", &["terrain_update"])
         .with(StainDropSystem::default(), "stain_drop", &["flinders"])
         .with(StainSystem::default(), "stains", &["stain_drop", "burst"])
-        .with(HuskSystem, "husks", &["stains", "burst"])
         .with(
             BoulderCullSystem::default(),
             "boulder_cull",

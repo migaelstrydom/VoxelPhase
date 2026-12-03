@@ -11,7 +11,7 @@
 //!                                           PlumbingShareSystem ┘
 //! ```
 
-use crate::burst::{Burstable, Husk};
+use crate::burst::Burstable;
 use specs::{RunNow, World, WorldExt};
 
 use crate::cleave::{BrittleSolid, SolidCleaveSystem, SolidShareSystem};
@@ -45,7 +45,6 @@ pub fn register(world: &mut World) {
     world.register::<Debris>();
     world.register::<Flinder>();
     world.register::<Burstable>();
-    world.register::<Husk>();
     world.register::<TerrainAnchored>();
     world.register::<PlantPiece>();
     world.register::<Foliage>();

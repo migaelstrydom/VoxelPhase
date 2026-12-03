@@ -228,8 +228,6 @@ impl BananaDef {
             skin: (Colour::WHITE, materials[0]),
             flesh: (FLESH, materials[1]),
             beaded: false,
-            stalk: None,
-            petal_length: 2.5,
             mottle: Mottle {
                 frequency: 2.0 / radius,
                 value: 0.12,

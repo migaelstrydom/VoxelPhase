@@ -502,8 +502,6 @@ impl FruitDef {
             skin: (kind.skin_colour(), looks.skin),
             flesh: kind.flesh_look(looks),
             beaded: kind == FruitKind::Blackberry,
-            stalk: (kind == FruitKind::Cherry).then(|| looks.wood()),
-            petal_length: 1.0,
             mottle: kind.mottle(radius),
             stain: kind.stain(),
             spray: kind.juice(),

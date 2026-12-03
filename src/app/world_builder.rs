@@ -5,7 +5,7 @@ use crate::animation::critter::CritterAnimator;
 use crate::animation::fish::FishRig;
 use crate::animation::stilts::StiltAnimator;
 use crate::animation::{AnimationDebugConfig, CharacterAnimator};
-use crate::burst::{Burstable, Husk};
+use crate::burst::Burstable;
 use crate::camera::{CameraConfig, FollowTarget};
 use crate::character::grab::GrabConfig;
 use crate::character::ledge::LedgeSensor;
@@ -84,7 +84,6 @@ impl WorldBuilder {
         world.register::<Orientation>();
         world.register::<ModelInstance>();
         world.register::<Burstable>();
-        world.register::<Husk>();
         world.register::<ProceduralMesh>();
         world.register::<PosedModel>();
         world.register::<Renderable>();

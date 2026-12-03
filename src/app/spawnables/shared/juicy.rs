@@ -1,13 +1,12 @@
 //! What a juicy thing bursts into, built from how it looks: its pieces of
-//! flesh and skin, and the husk it leaves lying in its splat. A giant
-//! fruit and a banana describe themselves as a [`JuicyLooks`]; the burst
-//! itself is `burst`'s.
+//! flesh and skin. A giant fruit and a banana describe themselves as a
+//! [`JuicyLooks`]; the burst itself is `burst`'s.
 //!
 //! ```text
-//!   JuicyLooks ──juice(radius)──▶ Juice { stain, spray, pieces, remains }
+//!   JuicyLooks ──juice(radius)──▶ Juice { stain, spray, pieces }
 //! ```
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 use nalgebra::Vector3;
@@ -28,9 +27,6 @@ const SMALL_PIECES: u32 = 7;
 const BIG_PIECE_SIZE: (f32, f32) = (0.25, 0.45);
 const SMALL_PIECE_SIZE: (f32, f32) = (0.1, 0.2);
 
-/// How many petals of torn skin its husk lies open in.
-const PETALS: u32 = 4;
-
 /// A vertex colour and the material it is drawn in.
 pub type Paint = (Colour, MaterialId);
 
@@ -42,11 +38,6 @@ pub struct JuicyLooks {
     /// Whether its skin is beads (a blackberry's drupelets) rather than a
     /// sheet.
     pub beaded: bool,
-    /// The stalk its husk leaves lying beside it, if it has one.
-    pub stalk: Option<Paint>,
-    /// How long its husk's petals of skin are against a fruit's: a banana's
-    /// peel lies in long strips.
-    pub petal_length: f32,
     pub mottle: Mottle,
     pub stain: StainKind,
     /// Its juice in the air, linear.
@@ -79,7 +70,6 @@ impl JuicyLooks {
             stain: self.stain,
             spray: self.spray,
             pieces,
-            remains: Arc::new(painted_model(&self.remains(radius), &self.mottle, &shade)),
         }
     }
 
@@ -133,83 +123,5 @@ impl JuicyLooks {
                 amount: 0.3 * s,
             }),
         ]
-    }
-
-    /// What it leaves where it burst at `r`, lying on the ground (its
-    /// frame's y up): a glossy heap of flesh with a few torn, cupped petals
-    /// of skin of no two sizes lying open round it, flesh side up, and its
-    /// stalk beside them.
-    fn remains(&self, r: f32) -> Vec<SculptedPart> {
-        let at = |x: f32, y: f32, z: f32| (x * r, y * r, z * r);
-        let mut parts = vec![SculptedPart::new(
-            Ellipsoid::new(at(0.5, 0.3, 0.45), at(0.0, 0.12, 0.0)),
-            self.flesh,
-        )
-        .warped(Warp::Lumps {
-            frequency: 3.0 / r,
-            amplitude: 0.06 * r,
-            seed: 0xbe7a,
-        })];
-        for i in 0..PETALS {
-            let key = 0xfe7a1 + i * 13;
-            // Torn, not cut: no two the same size, spaced unevenly, each
-            // lying a little askew.
-            let turn = (i as f32 + 0.45 * scatter(key, 0)) / PETALS as f32 * TAU;
-            let size = 1.15 + 0.45 * scatter(key, 2);
-            let long = self.petal_length;
-            let reach = 0.45 + 0.15 * scatter(key, 1) + 0.36 * (long - 1.0);
-            let out = Vector3::new(turn.cos(), 0.0, turn.sin()) * reach * r;
-            let skew = 0.5 * scatter(key, 3);
-            let skin = Ellipsoid::new(
-                at(0.36 * size * long, 0.06, 0.22 * size),
-                (out.x, 0.04 * r, out.z),
-            )
-            .yawed(-turn + skew)
-            .rolled(0.25 * scatter(key, 4));
-            let lining = Ellipsoid::new(
-                at(0.3 * size * long, 0.04, 0.18 * size),
-                (out.x, 0.07 * r, out.z),
-            )
-            .yawed(-turn + skew)
-            .rolled(0.25 * scatter(key, 4));
-            // The petal's tip curls up off the ground, as torn skin does.
-            let curl = Warp::Bend {
-                along: Vector3::new(turn.cos(), 0.0, turn.sin()),
-                toward: Vector3::y(),
-                amount: 0.25 * r * long,
-            };
-            parts.push(
-                SculptedPart::new(skin, self.skin)
-                    .warped(curl)
-                    .warped(Warp::Lumps {
-                        frequency: 5.0 / r,
-                        amplitude: 0.03 * r,
-                        seed: key + 1,
-                    }),
-            );
-            parts.push(
-                SculptedPart::new(lining, self.flesh)
-                    .warped(curl)
-                    .warped(Warp::Lumps {
-                        frequency: 4.0 / r,
-                        amplitude: 0.015 * r,
-                        seed: key,
-                    }),
-            );
-        }
-        if let Some(stalk) = self.stalk {
-            parts.push(
-                SculptedPart::new(
-                    Ellipsoid::new(at(0.035, 0.46, 0.035), at(0.95, 0.04, 0.3)).pitched(FRAC_PI_2),
-                    stalk,
-                )
-                .warped(Warp::Bend {
-                    along: Vector3::z(),
-                    toward: Vector3::x(),
-                    amount: 0.2 * r,
-                }),
-            );
-        }
-        parts
     }
 }
