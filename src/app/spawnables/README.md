@@ -195,6 +195,23 @@ must be drawn in another material (embers in the coals) is
   tests measure. If one fails, declare more (or measure it, as `Sweep`
   does), never loosen the test.
 
+### When this guide is wrong
+
+This guide is only as current as the last time someone checked it
+against the code. If a step doesn't make sense for what you are building,
+if following it would make the code worse, if it disagrees with the code,
+or if you see a better way: **stop and escalate. Don't follow a step you
+think is wrong just because it is written here.** Say what you were
+building, which step doesn't fit and why, and what you would do instead.
+As a subagent, put it at the top of your report; working with the user
+directly, ask them. When the better way is agreed, change this guide in
+the same change as the code, so the next reader doesn't hit the same
+problem.
+
+A port that works round the guide in silence (a hand-built mesh, a
+loosened test, a file added to `UNPORTED`) is the debt this guide exists
+to prevent; one raised in your report is how the guide gets better.
+
 ### Physics hulls
 
 The collider is not the look: build it from the same dimensions, not from
