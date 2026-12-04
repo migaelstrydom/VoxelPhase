@@ -21,9 +21,9 @@ pub(crate) fn all() -> Vec<(&'static str, Sculpture)> {
 }
 
 /// What only a file that builds a mesh by hand says: a model or a look
-/// with no levels (the shared box and hull builders make those), a mesh
-/// from raw vertices, clay skinned by hand, the old mesh generators, and
-/// the old way of sculpting.
+/// with no levels, a mesh from raw vertices, clay skinned by hand, a
+/// shape's own mesh taken outside it, and the old mesh generators. The
+/// old builders that are gone need no pattern: the compiler refuses them.
 #[cfg(test)]
 const HAND_BUILT: &[&str] = &[
     "single_level(",
@@ -34,18 +34,9 @@ const HAND_BUILT: &[&str] = &[
     "Vertex {",
     ".skin(",
     ".skin_at(",
-    "app::sculpt::",
-    "SculptedPart",
-    "painted_model",
-    "painted_meshes",
-    "from_recipe(",
     "hull_mesh(",
     "append_tube(",
-    "cuboid_model(",
-    "cuboid_look(",
-    "convex_solid_model(",
     "generate_sphere",
-    "generate_magic_sphere",
     "generate_cube",
     "generate_capsule",
     "generate_cylinder",

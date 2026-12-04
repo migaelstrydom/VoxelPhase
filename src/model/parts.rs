@@ -64,7 +64,7 @@ impl ModelPart {
 /// stand-ins for it.
 ///
 /// Made with every level of detail by a sculpture or a recipe
-/// ([`Model::from_levels`], [`Model::from_recipe`]), or with none by
+/// ([`Model::from_levels`]), or with none by
 /// something that makes it at runtime and says so ([`Model::single_level`]).
 /// Nothing edits a model once it is made: what changes one changes every
 /// level alike ([`Model::with_materials`], [`Model::scaled`]).

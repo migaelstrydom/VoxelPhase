@@ -179,15 +179,14 @@ must be drawn in another material (embers in the coals) is
 ### What a sculpture must not do
 
 - **Build a mesh by hand.** No `Vertex { .. }`, `Mesh::new`,
-  `MeshPrimitive`, `Model::single_level`, `cuboid_model` or
-  `convex_solid_model`, no `geometry::generate_*`, no `.skin(..)` of clay,
-  none of `app::sculpt`. A test (`app/sculptures.rs`) refuses any of
+  `MeshPrimitive` or `Model::single_level`, no `geometry::generate_*`,
+  no `.skin(..)` of clay. A test (`app/sculptures.rs`) refuses any of
   them in a file under `src/app/` or `src/creature/`, but for the few
   that only cut what was sculpted into pieces (`CUTTERS`, each with its
   reason). To check a file before running it:
 
   ```bash
-  grep -nE '(^|[^A-Za-z0-9_])(single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_(sphere|magic_sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell))|app::sculpt::|\.skin(_at)?\(' <file>
+  grep -nE '(^|[^A-Za-z0-9_])(single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|hull_mesh\(|append_tube\(|generate_(sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell))|\.skin(_at)?\(' <file>
   ```
 
 - **Write a shape into a maker file.** If none of the shapes above makes

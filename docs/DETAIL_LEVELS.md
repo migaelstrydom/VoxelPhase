@@ -1,15 +1,15 @@
 # Levels of detail for models
 
-Status: V1 on branch `detail-chains` (2026-12-04): the interface, the
-renderer's choice, and the brazier as the first recipe.
+Status: V1 (2026-12-04): the renderer's choice, and the brazier as the
+first recipe. Superseded as a way of making levels by sculptures
+(`docs/MODELLING_DESIGN.md`): `ModelRecipe` and `Model::from_recipe` are
+gone, and a sculpture makes every level. The choice below still holds.
 
 ## Concepts
 
 ```text
-  ModelRecipe ──Model::from_recipe──▶ Model { parts (finest), coarser: [DetailLevel] }
-    coarsest()                                                  { model, deviation (m) }
-    make(Detail)
-    deviation(Detail)
+  Sculpture ──sculpt──▶ Model { parts (finest), coarser: [DetailLevel] }
+                                                    { model, deviation (m) }
                                      draw_model ──DetailSelector──▶ the level drawn
 ```
 
@@ -20,7 +20,7 @@ renderer's choice, and the brazier as the first recipe.
   appends and splits off afterwards. Only the maker knows that recipe.
 - **Every level has the finest's parts and primitives**, in the same
   materials, so a level is drawn with the same part transforms.
-  `Model::from_recipe` panics if one does not.
+  `Model::from_levels` panics if one does not.
 - **Deviation** is how far a level's surface may stray from the finest's,
   in metres. The recipe states it (for a clay skin, about a cell, plus
   anything it moved on purpose, such as the brazier's thickened bowl).

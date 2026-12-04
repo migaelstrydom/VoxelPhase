@@ -39,7 +39,7 @@ without being asked, and tests that refuse the old ways.**
     Mesh (vertices, indices + every operation on them)
     MeshPrimitive = a Mesh in a material
     Model, Look   fields private: made from a recipe, or named as runtime
-    Detail, ModelRecipe, DetailLevel
+    Detail, DetailLevel
         ▲
   shape/          geometry that can make itself at any Detail
     trait Shape { mesh(Detail) -> Mesh, deviation(Detail), coarsest() }
@@ -163,7 +163,8 @@ let model = sculpted.model(ids, centre_of_mass);   // Model with its levels
   the spawnable's material list); ids are given only at the end, with the
   origin the model is drawn about. Sculpting, the expensive part, runs
   once a run; a level load only remaps ids and offsets vertices.
-- **A sculpture is a `ModelRecipe`.** `make(detail)` meshes every shape
+- **A sculpture makes every level.** (It replaced V1's `ModelRecipe`,
+  now gone.) Each level meshes every shape
   at `detail`, tints, splits, and appends by slot into each part.
   `deviation` is the largest of its shapes'. `coarsest` is the coarsest
   any shape reaches; a shape asked for more than it can give repeats its

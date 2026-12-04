@@ -82,27 +82,18 @@ pub fn largest_scale(transform: &Matrix4<f32>) -> f32 {
 mod tests {
     use super::*;
     use crate::model::Mesh;
-    use crate::model::{Detail, MeshPrimitive, ModelPart, ModelRecipe};
+    use crate::model::{MeshPrimitive, ModelPart};
     use crate::rendering::material::MaterialId;
 
     /// A model with coarser levels 1 cm and 4 cm off the finest.
-    struct Levels;
-
-    impl ModelRecipe for Levels {
-        fn coarsest(&self) -> Detail {
-            Detail::coarsened(2)
-        }
-
-        fn make(&self, _: Detail) -> Model {
-            Model::single_level(vec![ModelPart::new(vec![MeshPrimitive::new(
-                Mesh::new(Vec::new(), Vec::new()),
+    fn levels() -> Model {
+        let parts = || {
+            vec![ModelPart::new(vec![MeshPrimitive::new(
+                Mesh::default(),
                 MaterialId(0),
-            )])])
-        }
-
-        fn deviation(&self, detail: Detail) -> f32 {
-            [0.0, 0.01, 0.04][detail.steps() as usize]
-        }
+            )])]
+        };
+        Model::from_levels(parts(), [(parts(), 0.01), (parts(), 0.04)])
     }
 
     /// 1000 px to a metre a metre away: a 1080-row target seen through a
@@ -115,7 +106,7 @@ mod tests {
 
     #[test]
     fn the_coarsest_level_that_looks_a_pixel_off_is_drawn() {
-        let model = Arc::new(Model::from_recipe(&Levels));
+        let model = Arc::new(levels());
         let deviation = |distance: f32, scale: f32| {
             let chosen = selector().choose(&model, distance, scale);
             if Arc::ptr_eq(chosen, &model) {
@@ -142,7 +133,7 @@ mod tests {
 
     #[test]
     fn a_model_with_no_coarser_levels_is_drawn_as_it_is() {
-        let model = Arc::new(Levels.make(Detail::FINEST));
+        let model = Arc::new(Model::single_level(vec![ModelPart::new(Vec::new())]));
         assert!(Arc::ptr_eq(selector().choose(&model, 1000.0, 1.0), &model));
     }
 

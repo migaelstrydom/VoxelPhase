@@ -8,8 +8,8 @@
 //! [`Bulge`] is a mesh blown out of a surface and sunk back into it, a
 //! [`Ripple`] is a fin swung on hinges along the root it grows from, and a
 //! [`Jaw`] is flesh that opens on a hinge, each vertex by its share. A
-//! [`ModelRecipe`] makes a model again at a coarser [`Detail`], to stand in
-//! for it far away.
+//! model may carry coarser levels ([`DetailLevel`]) at each [`Detail`], to
+//! stand in for it far away.
 
 mod assemble;
 mod bulge;
@@ -24,7 +24,7 @@ mod transform;
 
 pub use assemble::{assemble_by_material, PlacedMesh};
 pub use bulge::Bulge;
-pub use detail::{Detail, DetailLevel, ModelRecipe};
+pub use detail::{Detail, DetailLevel};
 pub use jaw::Jaw;
 pub use look::{Look, PartLooks};
 pub use mesh::Mesh;

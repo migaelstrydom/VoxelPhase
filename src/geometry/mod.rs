@@ -30,8 +30,5 @@ pub use heart::{generate_heart, HeartSpec};
 pub use hull::convex_hull;
 pub use icosphere::{generate_geodesic, generate_icosphere, Icosphere};
 pub use platonic::{PlatonicSolid, Polyhedron};
-pub use sphere::{
-    generate_magic_sphere_vertices, generate_sphere_indices, generate_sphere_vertices,
-    MagicSphereConfig,
-};
+pub use sphere::{generate_sphere_indices, generate_sphere_vertices};
 pub use tube::{append_tube, coil_path, generate_tube};
