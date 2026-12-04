@@ -18,7 +18,6 @@
 use std::sync::Arc;
 
 use super::parts::{Model, ModelPart};
-use crate::rendering::vertex::Vertex;
 
 /// How coarsely a model is made: [`Detail::FINEST`], and each step coarser
 /// doubles its grain.
@@ -124,21 +123,6 @@ impl Model {
         finest
     }
 
-    /// Change every vertex of it, at every level: a change made to the
-    /// finest alone would leave its stand-ins as they were.
-    pub fn edit_vertices(&mut self, mut edit: impl FnMut(&mut Vertex)) {
-        let levels = std::iter::once(&mut self.parts).chain(
-            self.coarser
-                .iter_mut()
-                .map(|level| &mut Arc::make_mut(&mut level.model).parts),
-        );
-        levels
-            .flatten()
-            .flat_map(|part| part.primitives.iter_mut())
-            .flat_map(|primitive| primitive.vertices.iter_mut())
-            .for_each(&mut edit);
-    }
-
     /// Whether `other` has the same parts as this, each with the same
     /// primitives in the same materials; if not, how it differs.
     pub fn matches(&self, other: &Model) -> Result<(), String> {
@@ -175,6 +159,7 @@ mod tests {
     use super::*;
     use crate::model::MeshPrimitive;
     use crate::rendering::material::MaterialId;
+    use crate::rendering::vertex::Vertex;
 
     fn corner() -> Vertex {
         Vertex {
@@ -234,23 +219,6 @@ mod tests {
             .coarser
             .iter()
             .all(|level| level.model.coarser.is_empty()));
-    }
-
-    #[test]
-    fn an_edit_reaches_every_level() {
-        let mut model = Model::from_recipe(&Fans {
-            materials: vec![0],
-            coarsest: 2,
-        });
-        model.edit_vertices(|vertex| vertex.pos.y += 1.0);
-        let heights = |model: &Model| {
-            model.parts[0].primitives[0]
-                .vertices
-                .iter()
-                .all(|vertex| vertex.pos.y == 1.0)
-        };
-        assert!(heights(&model));
-        assert!(model.coarser.iter().all(|level| heights(&level.model)));
     }
 
     #[test]

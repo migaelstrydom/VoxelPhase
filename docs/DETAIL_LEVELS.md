@@ -35,9 +35,10 @@ renderer's choice, and the brazier as the first recipe.
   through; see the brazier's `every_level_holds_together`). Where a thin
   wall would wear through, the recipe thickens it at coarser detail, out
   of sight (the brazier's bowl, inward under the coals).
-- **Edits to a made model go through `Model::edit_vertices`**, which
-  reaches every level; changing `parts` alone leaves the stand-ins as
-  they were.
+- **A recipe makes each level where it will be drawn.** Nothing edits a
+  model after it is made, so every level is placed alike: the brazier's
+  recipe takes the origin its body is centred on and makes every level
+  about it.
 - Shading that reads the grid's cell (clay's occlusion reach) is held to
   the finest grid, or a level would darken differently and pop.
 

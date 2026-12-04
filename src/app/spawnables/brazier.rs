@@ -237,7 +237,14 @@ impl BrazierDef {
     /// Its model with its ground point at the origin, in the materials
     /// whose ids are `ids`, with its coarser levels.
     pub fn model(ids: &[MaterialId]) -> Model {
-        Model::from_recipe(&BrazierLook { ids })
+        Self::model_about(ids, Vector3::zeros())
+    }
+
+    /// Its model as [`Self::model`] makes it, but about `origin` (from its
+    /// ground point) rather than its ground point: about its body's centre
+    /// of mass, for the body it is drawn on.
+    fn model_about(ids: &[MaterialId], origin: Vector3<f32>) -> Model {
+        Model::from_recipe(&BrazierLook { ids, origin })
     }
 
     /// The shaft of light over its bowl, from its ground point, looking as
@@ -301,8 +308,7 @@ impl Spawnable for BrazierDef {
             Self::create_body(&mut physics.world, ground)
         };
 
-        let mut model = Self::model(materials);
-        model.edit_vertices(|vertex| vertex.pos -= moved);
+        let model = Self::model_about(materials, moved);
 
         let brazier = Brazier::new(FireSeat {
             base: Self::flame_base() - moved,
@@ -375,9 +381,11 @@ fn tripod_hull() -> ConvexHull {
     build_convex_hull(&shape.vertices, &faces)
 }
 
-/// The brazier's look, in the materials whose ids are `ids`.
+/// The brazier's look, in the materials whose ids are `ids`, about
+/// `origin` (from its ground point).
 struct BrazierLook<'a> {
     ids: &'a [MaterialId],
+    origin: Vector3<f32>,
 }
 
 impl ModelRecipe for BrazierLook<'_> {
@@ -391,9 +399,15 @@ impl ModelRecipe for BrazierLook<'_> {
         let levels = SCULPTED.get_or_init(|| COARSEST.up_to().map(sculpt).collect());
         let primitives = levels[detail.steps() as usize]
             .iter()
-            .map(|mesh| MeshPrimitive {
-                material: self.ids[mesh.material.0 as usize],
-                ..mesh.clone()
+            .map(|mesh| {
+                let mut placed = MeshPrimitive {
+                    material: self.ids[mesh.material.0 as usize],
+                    ..mesh.clone()
+                };
+                for vertex in &mut placed.vertices {
+                    vertex.pos -= self.origin;
+                }
+                placed
             })
             .collect();
         Model::flat(vec![ModelPart {
