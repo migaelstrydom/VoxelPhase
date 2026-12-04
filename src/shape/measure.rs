@@ -12,6 +12,8 @@
 //! shell, until no farther shell could hold anything nearer: a far sample
 //! costs only itself.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use nalgebra::{Point3, Vector3};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -32,20 +34,28 @@ pub fn deviation_between(a: &Mesh, b: &Mesh, reach: f32) -> f32 {
 }
 
 /// How far `coarse` strays from `finest`, m, measured: for a shape too
-/// freely drawn to bound by a formula, whose meshes are cheap. `estimate`
-/// is where to start looking; the reach doubles until the measure falls
-/// inside it.
+/// freely drawn to bound by a formula.
 pub fn measured_deviation(coarse: &Mesh, finest: &Mesh) -> f32 {
     deviation_between(coarse, finest, f32::INFINITY)
 }
 
 /// The farthest any sample of `from` lies from `to`, up to `reach`.
+///
+/// Only the farthest matters, so a sample stops looking once it finds
+/// anything nearer than the farthest yet found, shared between threads:
+/// most stop in their own cell.
 fn farthest_from(from: &Mesh, to: &Mesh, reach: f32) -> f32 {
     let bins = TriangleBins::new(to);
-    samples(from)
-        .par_iter()
-        .map(|&point| bins.distance(point, reach))
-        .reduce(|| 0.0, f32::max)
+    // A distance's bits order as the distance does, as it is never negative.
+    let farthest = AtomicU32::new(0.0f32.to_bits());
+    samples(from).par_iter().for_each(|&point| {
+        let enough = f32::from_bits(farthest.load(Ordering::Relaxed));
+        let distance = bins.distance(point, reach, enough);
+        if distance > enough {
+            farthest.fetch_max(distance.to_bits(), Ordering::Relaxed);
+        }
+    });
+    f32::from_bits(farthest.into_inner())
 }
 
 /// Every vertex of `mesh`, and the middle of every edge and triangle.
@@ -115,8 +125,9 @@ impl TriangleBins {
 
     /// How far `point` lies from the nearest triangle, up to `reach`: the
     /// cells round its own looked in shell by shell, until the nearest
-    /// found is nearer than any farther shell could be.
-    fn distance(&self, point: Vector3<f32>, reach: f32) -> f32 {
+    /// found is nearer than any farther shell could be, or no farther than
+    /// `enough`, past which the caller does not care how near it is.
+    fn distance(&self, point: Vector3<f32>, reach: f32, enough: f32) -> f32 {
         if self.triangles.is_empty() {
             return reach;
         }
@@ -136,7 +147,7 @@ impl TriangleBins {
                 }
             }
             // Anything in a farther shell is at least this far.
-            if nearest <= shell as f32 * self.cell {
+            if nearest <= enough.max(shell as f32 * self.cell) {
                 break;
             }
         }
