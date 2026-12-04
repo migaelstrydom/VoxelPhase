@@ -5,14 +5,14 @@
 //! either end. A separate fulcrum entity sits underneath as a fully-pinned
 //! terrain-anchored support. Both break free when the terrain is destroyed.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, UnitQuaternion, UnitVector3, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, UnitVector3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::{build_convex_hull, convex_solid_model, SolidFace};
+use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
@@ -20,15 +20,24 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::shape::{Block, Faceted, SurfaceUvs};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// The beam's material.
+const BEAM: Slot = Slot(0);
+/// The seats' and backrests' material.
+const SEAT: Slot = Slot(1);
+/// The fulcrum's material, in a sculpture of its own.
+const FULCRUM: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct SeesawDef {
@@ -82,6 +91,85 @@ impl SeesawDef {
     /// How far from center the seats are placed (fraction of beam length).
     fn seat_x_offset(&self) -> f32 {
         self.beam_half_length - self.beam_half_width - 0.05
+    }
+
+    /// Half-extents of the beam plank.
+    fn beam_half_extents(&self) -> Vector3<f32> {
+        Vector3::new(
+            self.beam_half_length,
+            self.beam_half_thickness,
+            self.beam_half_width,
+        )
+    }
+
+    /// The tilting body's look: the beam plank, the seats and their
+    /// backrests on its outer edges, about the plank's centre (the body's
+    /// origin). Sculpted once a run for each beam, to the millimetre.
+    fn beam_model(&self, ids: &[MaterialId]) -> Arc<Model> {
+        static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
+        let key = self.beam_half_extents().map(millimetres).into();
+        let sculpted = SCULPTED.get(key, || self.beam_sculpture());
+        Arc::new(sculpted.model(ids, Vector3::zeros()))
+    }
+
+    /// The beam plank, its seats and their backrests, in one part.
+    fn beam_sculpture(&self) -> Sculpture {
+        let seat_he = self.seat_half_extents();
+        let back_he = self.backrest_half_extents();
+        let seat_x = self.seat_x_offset();
+        let seat_y = self.beam_half_thickness + seat_he.y;
+        let back_y = seat_y + seat_he.y + back_he.y;
+        let boxes = [
+            // Beam plank
+            (self.beam_half_extents(), Vector3::zeros(), BEAM),
+            // Left seat
+            (seat_he, Vector3::new(-seat_x, seat_y, 0.0), SEAT),
+            // Right seat
+            (seat_he, Vector3::new(seat_x, seat_y, 0.0), SEAT),
+            // Left backrest (outer edge)
+            (
+                back_he,
+                Vector3::new(-seat_x - seat_he.x + back_he.x, back_y, 0.0),
+                SEAT,
+            ),
+            // Right backrest (outer edge)
+            (
+                back_he,
+                Vector3::new(seat_x + seat_he.x - back_he.x, back_y, 0.0),
+                SEAT,
+            ),
+        ];
+        let part = boxes
+            .into_iter()
+            .fold(Part::new(), |part, (half, at, slot)| {
+                part.shape_at(
+                    Block::new(half),
+                    Isometry3::translation(at.x, at.y, at.z),
+                    slot,
+                )
+            });
+        Sculpture::new().part(part)
+    }
+
+    /// The fulcrum's height, half the width of its base and its depth.
+    /// Slightly shorter than the pivot height so it doesn't collide with
+    /// the beam.
+    fn fulcrum_size(&self) -> (f32, f32, f32) {
+        let fulcrum_gap = 0.04;
+        let height = self.fulcrum_height - fulcrum_gap;
+        (height, height * 0.6, self.beam_half_width * 1.2)
+    }
+
+    /// A seesaw at `pos` of the level file's defaults.
+    fn default_at(pos: (f32, f32)) -> Self {
+        Self {
+            pos,
+            beam_half_length: Self::default_beam_half_length(),
+            beam_half_width: Self::default_beam_half_width(),
+            beam_half_thickness: Self::default_beam_half_thickness(),
+            fulcrum_height: Self::default_fulcrum_height(),
+            density: Self::default_density(),
+        }
     }
 
     /// The beam and its seats/backrests. Declared once so the collider and
@@ -164,38 +252,8 @@ impl Spawnable for SeesawDef {
         let seat_y = self.beam_half_thickness + seat_he.y;
         let back_y = seat_y + seat_he.y + back_he.y;
 
-        // Beam visual: compound cuboid with beam plank + 2 seats + 2 backrests.
-        let beam_he = Vector3::new(
-            self.beam_half_length,
-            self.beam_half_thickness,
-            self.beam_half_width,
-        );
-
-        let model_boxes = vec![
-            // Beam plank
-            (beam_he, Vector3::zeros(), beam_mat),
-            // Left seat
-            (seat_he, Vector3::new(-seat_x, seat_y, 0.0), seat_mat),
-            // Right seat
-            (seat_he, Vector3::new(seat_x, seat_y, 0.0), seat_mat),
-            // Left backrest (outer edge)
-            (
-                back_he,
-                Vector3::new(-seat_x - seat_he.x + back_he.x, back_y, 0.0),
-                seat_mat,
-            ),
-            // Right backrest (outer edge)
-            (
-                back_he,
-                Vector3::new(seat_x + seat_he.x - back_he.x, back_y, 0.0),
-                seat_mat,
-            ),
-        ];
-
-        let beam_model = {
-            use super::shared::models::multi_material_compound_cuboid_model;
-            multi_material_compound_cuboid_model(&model_boxes)
-        };
+        let beam_he = self.beam_half_extents();
+        let beam_model = self.beam_model(&[beam_mat, seat_mat]);
 
         // Beam physics: compound collider (beam + seats + backrests).
         let (beam_handle, beam_anchor, beam_upright) = {
@@ -285,11 +343,7 @@ impl Spawnable for SeesawDef {
             .build();
 
         // --- Fulcrum (separate body, fully pinned) ---
-        // Slightly shorter than the pivot height so it doesn't collide with the beam.
-        let fulcrum_gap = 0.04;
-        let fulcrum_actual_height = self.fulcrum_height - fulcrum_gap;
-        let fulcrum_base_half = fulcrum_actual_height * 0.6;
-        let fulcrum_depth = self.beam_half_width * 1.2;
+        let (fulcrum_actual_height, fulcrum_base_half, fulcrum_depth) = self.fulcrum_size();
         let fulcrum_pos = Point3::new(
             self.pos.0,
             surface_y + fulcrum_actual_height * 0.5,
@@ -299,7 +353,12 @@ impl Spawnable for SeesawDef {
         let (fulcrum_verts, fulcrum_faces) =
             build_fulcrum_geometry(fulcrum_actual_height, fulcrum_base_half, fulcrum_depth);
 
-        let fulcrum_model = convex_solid_model(&fulcrum_verts, &fulcrum_faces, fulcrum_mat);
+        let fulcrum_model = fulcrum_model(
+            fulcrum_actual_height,
+            fulcrum_base_half,
+            fulcrum_depth,
+            fulcrum_mat,
+        );
         let fulcrum_hull = build_convex_hull(&fulcrum_verts, &fulcrum_faces);
 
         let (fulcrum_handle, fulcrum_fixed_h) = {
@@ -421,6 +480,25 @@ fn build_fulcrum_geometry(
     (vertices, faces)
 }
 
+/// The fulcrum's look, about its centre: a prism of `height`, `base_half_x`
+/// and `depth`, each face's texture stretched across it once. Sculpted once
+/// a run for each size, to the millimetre.
+fn fulcrum_model(height: f32, base_half_x: f32, depth: f32, material: MaterialId) -> Arc<Model> {
+    static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
+    let key = [height, base_half_x, depth].map(millimetres);
+    let sculpted = SCULPTED.get(key, || fulcrum_sculpture(height, base_half_x, depth));
+    Arc::new(sculpted.model(&[material], Vector3::zeros()))
+}
+
+/// The fulcrum as its hull is built: its faces are listed wound outward,
+/// so each keeps the corner its texture is laid from.
+fn fulcrum_sculpture(height: f32, base_half_x: f32, depth: f32) -> Sculpture {
+    let (corners, faces) = build_fulcrum_geometry(height, base_half_x, depth);
+    let faces = faces.into_iter().map(|face| face.vertex_indices).collect();
+    Sculpture::new()
+        .part(Part::new().shape(Faceted::new(corners, faces, SurfaceUvs::Fitted), FULCRUM))
+}
+
 // ---------------------------------------------------------------------------
 // Texture generation
 // ---------------------------------------------------------------------------
@@ -483,7 +561,16 @@ fn generate_painted_wood(seed: u32, paint_colour: Rgb) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): the tilting beam and the
+/// fulcrum of a seesaw of the default size.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let seesaw = SeesawDef::default_at((0.0, 0.0));
+    let (height, base_half_x, depth) = seesaw.fulcrum_size();
+    vec![
+        ("seesaw_beam", seesaw.beam_sculpture()),
+        (
+            "seesaw_fulcrum",
+            fulcrum_sculpture(height, base_half_x, depth),
+        ),
+    ]
 }
