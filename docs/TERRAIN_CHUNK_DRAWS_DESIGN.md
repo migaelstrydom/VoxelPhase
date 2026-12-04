@@ -1,6 +1,6 @@
 # Terrain drawn by chunk
 
-Status: steps 1–4 done (2026-12-04, branch `terrain-chunk-draws`); step 5 not needed so far.
+Status: done (2026-12-04, branch `terrain-chunk-draws`): steps 1–4 built, step 5 not needed. Intro level, 1080p: GPU 18.0 → 7.4 ms a quiet frame.
 
 The terrain reaches the renderer as one mesh: every chunk's geometry
 concatenated into one vertex and one index buffer, uploaded whole whenever any
@@ -323,8 +323,20 @@ Unit tests: `ResidentChunks` sync (a new chunk, a changed one, a removed one,
 a missed update, a swapped world, an empty world, each converging in one
 sync); the culling tests above, each first seen to fail with the test broken.
 
-## Questions to settle
+## Left open
 
+- **The arena after a reload.** Shared blocks are never freed, so a level
+  loaded after another keeps the first one's blocks (empty, reused). Not
+  measured.
+- **Occlusion culling.** From inside the gully most chunks in view are
+  hidden behind its walls. The ceiling, measured by leaving terrain out of
+  the scene pass altogether: `gpu/scene` 4.27 → 3.26 ms, so about 1 ms in
+  that view and less in open ones; Apple's GPUs already skip shading hidden
+  fragments, leaving the vertex work. Not worth building for terrain alone.
+  If hidden models (behind the same walls) turn out to cost a few ms, the
+  simplest fit is horizon culling over chunk columns, at the height each
+  column is solid to: CPU-cheap, conservative, and it culls models and
+  chunks alike.
 - **Moving segments.** Chunk render data is in world space, baked with the
   segment's frame. If a segment's frame can ever move, its chunks are
   rebuilt (new revisions), as today's buffers would be; nothing new.
