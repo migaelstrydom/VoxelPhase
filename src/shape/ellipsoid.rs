@@ -7,6 +7,7 @@ use std::f32::consts::PI;
 
 use nalgebra::{UnitQuaternion, Vector3};
 
+use super::measure::measured_deviation;
 use super::meshing::{facet_sag, Divisions, Shape};
 use super::warp::{warp_point, Warp};
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
@@ -23,9 +24,10 @@ const MIN_SEGMENTS: u32 = 16;
 const MAX_SEGMENTS: u32 = 64;
 /// The fewest segments round any part at its coarsest.
 const LEAST_SEGMENTS: u32 = 8;
-/// How far a warp is taken to stretch a part's surface at most: a facet's
-/// sag on the warped part is bounded by this many times its sag on the
-/// ellipsoid.
+/// Where to start looking for how far a warped part strays, as a multiple
+/// of its facets' sag on the ellipsoid: only a first guess, since a warp's
+/// lobes against a coarser grid stray by however much they do, which is
+/// measured.
 const WARP_STRETCH: f32 = 2.0;
 
 /// One ellipsoid of a sculpted form, in the form's frame (for a creature's
@@ -228,7 +230,11 @@ impl Shape for Ovoid {
         if self.warps.is_empty() {
             sag
         } else {
-            sag * WARP_STRETCH
+            measured_deviation(
+                &self.mesh(detail),
+                &self.mesh(Detail::FINEST),
+                sag * WARP_STRETCH,
+            )
         }
     }
 
@@ -279,5 +285,19 @@ mod tests {
             amount: 0.1,
         });
         assert_honest(&horn);
+    }
+
+    #[test]
+    fn a_scalloped_bulb_is_honest_about_its_levels() {
+        let bulb = Ovoid::new(
+            Ellipsoid::new((0.45, 0.414, 0.45), (0.0, 0.0, 0.0)),
+            Colour::WHITE,
+        )
+        .warped(Warp::Scallop {
+            lobes: 8,
+            bulge: 0.06,
+            lift: 0.0,
+        });
+        assert_honest(&bulb);
     }
 }
