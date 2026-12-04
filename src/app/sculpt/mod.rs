@@ -6,5 +6,5 @@
 pub mod paint;
 pub mod parts;
 
-pub use paint::{painted_meshes, painted_model};
+pub use paint::painted_model;
 pub use parts::SculptedPart;

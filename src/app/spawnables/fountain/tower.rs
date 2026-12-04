@@ -52,7 +52,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{
     millimetres, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint,
 };
-use crate::shape::{Ellipsoid, Measured, Ovoid, Warp};
+use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
@@ -603,7 +603,7 @@ impl Design {
                 .fold(part, |part, (_, carved)| {
                     let form = carved.form.clone();
                     if carved.warped {
-                        part.shape_at(Measured::new(form), into, carved.slot)
+                        part.shape_at(form, into, carved.slot)
                     } else {
                         part.shape_at(form, into, carved.slot)
                     }

@@ -2,7 +2,7 @@
 
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
-use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
+use crate::rendering::material::{Material, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::sculpture::{ContactShade, Mottle};
 
@@ -47,32 +47,6 @@ pub fn materials() -> Vec<Material> {
         plain().with_finish(CARVED).with_grain(CARVED_GRAIN),
         plain().with_finish(GILT),
     ]
-}
-
-/// What a sculpted part of a fountain is painted with.
-#[derive(Clone, Copy)]
-pub struct Looks {
-    stone: MaterialId,
-    gilt: MaterialId,
-}
-
-impl Looks {
-    /// From the ids [`materials`] were registered under, in order.
-    pub fn of(materials: &[MaterialId]) -> Self {
-        Self {
-            stone: materials[0],
-            gilt: materials[1],
-        }
-    }
-
-    /// The stone itself: a dusty rose.
-    pub fn rose(self) -> (Colour, MaterialId) {
-        (ROSE, self.stone)
-    }
-
-    pub fn gold(self) -> (Colour, MaterialId) {
-        (GOLD, self.gilt)
-    }
 }
 
 /// The unevenness of the stone's colour on a piece `size` metres across.

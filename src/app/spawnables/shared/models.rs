@@ -1,17 +1,11 @@
 //! Shared parametric model builders used by multiple spawnables.
 
-use std::sync::Arc;
-
-use nalgebra::{UnitQuaternion, Vector3, Vector4};
+use nalgebra::{UnitQuaternion, Vector3};
 use smallvec::SmallVec;
 
 use crate::collision::convex_hull::{ConvexHull, HullFace};
-use crate::geometry::{generate_cube_indices, generate_cube_vertices};
-use crate::model::{Look, Mesh, MeshPrimitive, Model, ModelPart};
-use crate::rendering::colour::Colour;
-use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
-use crate::shape::planar_face_uvs;
+#[cfg(test)]
+use crate::model::Look;
 #[cfg(test)]
 use crate::shape::{project_at_scale, SurfaceUvs};
 
@@ -74,48 +68,6 @@ impl PiecePlacement {
     }
 }
 
-/// Build a single-box model with the given half-extents.
-pub fn cuboid_model(half_extents: Vector3<f32>, material: MaterialId) -> Arc<Model> {
-    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
-        Mesh::new(
-            generate_cube_vertices(half_extents, Colour::WHITE),
-            generate_cube_indices(),
-        ),
-        material,
-    )])];
-
-    Arc::new(Model::single_level(parts))
-}
-
-/// Build a compound model from multiple boxes, each at a local offset.
-///
-/// All boxes share the same material and are merged into a single draw call.
-pub fn compound_cuboid_model(
-    boxes: &[(Vector3<f32>, Vector3<f32>)],
-    material: MaterialId,
-) -> Arc<Model> {
-    let mut all_vertices = Vec::new();
-    let mut all_indices = Vec::new();
-
-    for &(half_extents, offset) in boxes {
-        let base_idx = all_vertices.len() as u32;
-        all_vertices.extend(generate_offset_cube_vertices(
-            half_extents,
-            offset,
-            Colour::WHITE,
-        ));
-        let indices = generate_cube_indices();
-        all_indices.extend(indices.iter().map(|i| i + base_idx));
-    }
-
-    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
-        Mesh::new(all_vertices, all_indices),
-        material,
-    )])];
-
-    Arc::new(Model::single_level(parts))
-}
-
 /// A face definition for convex solid model/hull building.
 ///
 /// `vertex_indices` are indices into the vertex array. `opposite_vertex` is the
@@ -124,80 +76,6 @@ pub fn compound_cuboid_model(
 pub struct SolidFace {
     pub vertex_indices: Vec<usize>,
     pub opposite_vertex: usize,
-}
-
-/// Build a rendering model for a convex solid defined by vertices and faces.
-///
-/// Each face is triangulated (fan from first vertex) with flat shading.
-/// Normals are corrected to point away from `opposite_vertex`.
-pub fn convex_solid_model(
-    vertices: &[Vector3<f32>],
-    faces: &[SolidFace],
-    material: MaterialId,
-) -> Arc<Model> {
-    let color_v4 = Vector4::new(1.0, 1.0, 1.0, 1.0);
-    let mut mesh_verts = Vec::new();
-    let mut mesh_indices = Vec::new();
-
-    for face in faces {
-        let idx = &face.vertex_indices;
-        if idx.len() < 3 {
-            continue;
-        }
-
-        // Compute face normal from first triangle.
-        let a = vertices[idx[0]];
-        let b = vertices[idx[1]];
-        let c = vertices[idx[2]];
-        let opp = vertices[face.opposite_vertex];
-
-        let mut normal = (b - a).cross(&(c - a));
-        // Ensure outward: normal should point away from opposite vertex.
-        if normal.dot(&(a - opp)) < 0.0 {
-            normal = -normal;
-        }
-        let normal = normal.normalize();
-
-        // Determine winding: if normal flipped, we reverse vertex order.
-        let raw_normal = (b - a).cross(&(c - a));
-        let flip = raw_normal.dot(&(a - opp)) < 0.0;
-
-        let mut ordered: Vec<Vector3<f32>> = idx.iter().map(|&i| vertices[i]).collect();
-        if flip {
-            ordered[1..].reverse();
-        }
-
-        // Emit one vertex per face vertex (shared across fan triangles within
-        // this face) to avoid visible seams from duplicated positions.
-        let base_idx = mesh_verts.len() as u32;
-
-        // Build a 2D coordinate frame on the face plane and project vertices
-        // into it, then normalize to [0,1] so the texture fills the face.
-        let face_uvs = planar_face_uvs(&ordered);
-
-        for (j, v) in ordered.iter().enumerate() {
-            mesh_verts.push(Vertex {
-                pos: Vector3::new(v.x, v.y, v.z),
-                color: color_v4,
-                tex_coords: face_uvs[j],
-                normal,
-                ao: 1.0,
-            });
-        }
-
-        // Triangulate as fan from first vertex, indexing into shared vertices.
-        for i in 1..ordered.len() - 1 {
-            mesh_indices.push(base_idx);
-            mesh_indices.push(base_idx + i as u32);
-            mesh_indices.push(base_idx + (i + 1) as u32);
-        }
-    }
-
-    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
-        Mesh::new(mesh_verts, mesh_indices),
-        material,
-    )])];
-    Arc::new(Model::single_level(parts))
 }
 
 /// Build a `ConvexHull` from vertices and face definitions.
@@ -236,19 +114,4 @@ pub fn build_convex_hull(vertices: &[Vector3<f32>], faces: &[SolidFace]) -> Conv
         .collect();
 
     ConvexHull::new(vertices.to_vec(), hull_faces)
-}
-
-/// Generate cube vertices offset by a translation.
-fn generate_offset_cube_vertices(
-    half_extents: Vector3<f32>,
-    offset: Vector3<f32>,
-    colour: Colour,
-) -> Vec<Vertex> {
-    let mut verts = generate_cube_vertices(half_extents, colour);
-    for v in &mut verts {
-        v.pos.x += offset.x;
-        v.pos.y += offset.y;
-        v.pos.z += offset.z;
-    }
-    verts
 }
