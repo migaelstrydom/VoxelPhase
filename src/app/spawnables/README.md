@@ -183,7 +183,7 @@ must be drawn in another material (embers in the coals) is
   To check a file before running it:
 
   ```bash
-  grep -nE 'single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|\.skin(_at)?\(|app::sculpt|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_[a-z_]+' <file>
+  grep -nE 'single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|\.skin(_at)?\(|app::sculpt::|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_[a-z_]+' <file>
   ```
 
 - **Write a shape into a maker file.** If none of the shapes above makes
