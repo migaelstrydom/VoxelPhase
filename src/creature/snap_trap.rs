@@ -454,7 +454,7 @@ mod tests {
     use super::*;
     use crate::components::PoseFrame;
     use crate::creature::PerceivedTarget;
-    use crate::model::{Model, ModelPart};
+    use crate::sculpture::{Part, Sculpture};
 
     /// A hinge along the back of a trap a metre deep, its jaw opening a
     /// quarter turn upward.
@@ -493,8 +493,12 @@ mod tests {
         world.insert(Time::fixed(0.02));
         world.insert(DamageQueue::default());
         let victim = world.create_entity().build();
-        let model =
-            Model::single_level(vec![ModelPart::new(Vec::new()), ModelPart::new(Vec::new())]);
+        // Its bed and its jaw, empty: only the jaw's pose is watched.
+        let model = Sculpture::new()
+            .part(Part::new())
+            .part(Part::new())
+            .sculpt()
+            .model(&[], Vector3::zeros());
         let trap = world
             .create_entity()
             .with(Position(Vector3::zeros()))
