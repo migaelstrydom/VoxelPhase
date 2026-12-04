@@ -125,7 +125,7 @@ impl Model {
 
     /// Whether `other` has the same parts as this, each with the same
     /// primitives in the same materials; if not, how it differs.
-    pub fn matches(&self, other: &Model) -> Result<(), String> {
+    fn matches(&self, other: &Model) -> Result<(), String> {
         if self.parts.len() != other.parts.len() {
             return Err(format!(
                 "{} parts against {}",

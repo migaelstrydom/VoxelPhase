@@ -993,7 +993,8 @@ impl Renderer {
 
     /// Draw every primitive of `model` with one `texture` and `surface`, in
     /// place of the materials its primitives name. Resident like
-    /// [`Self::draw_model`]: uploaded the first time this `Arc` is drawn.
+    /// [`Self::draw_model`]: uploaded the first time this `Arc` is drawn,
+    /// and drawn at the level of detail it would choose.
     ///
     /// For a mesh shaded as something the material library does not hold,
     /// such as a piece of terrain, whose texture the terrain owns.
@@ -1006,6 +1007,7 @@ impl Renderer {
         surface: SurfaceParams,
         texture_manager: &TextureManager,
     ) -> EngineResult<()> {
+        let model = self.level_to_draw(model, world_transform)?;
         let mut primitives = std::mem::take(&mut self.primitive_scratch);
         primitives.clear();
         primitives.extend_from_slice(self.resident.model(model)?);
