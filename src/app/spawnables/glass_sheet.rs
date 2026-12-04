@@ -2,7 +2,7 @@
 //!
 //! ```text
 //!   GlassSheetDef ──▶ substance::GLASS ──┬──▶ one box collider   (the pane)
-//!                                        ├──▶ PartLooks         (a cuboid)
+//!                                        ├──▶ PartLooks         (a sculpted block)
 //!                                        ├──▶ CompoundFracture  (one part, no bonds;
 //!                                        │                       held: a weld per long edge)
 //!                                        └──▶ BrittleSheet      (how it cracks, GlassFaces)
@@ -20,13 +20,12 @@
 //! a glass floor over a drop, cracked right across, stays up as two pieces.
 //! A **loose** one falls over and shatters on whatever it lands on.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Isometry3, Point3, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shared::models::cuboid_look;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -39,16 +38,22 @@ use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
 use crate::glass::{
     weld_along, BrittleSheet, ConvexPolygon, CrackWeb, CrazeRule, FatigueRule, HeldEdge, SheetFrame,
 };
-use crate::model::{Look, Mesh, MeshPrimitive, PartLooks};
+use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::Sculpture;
-use crate::shape::{hull_mesh, PieceHull, SurfaceUvs};
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{Block, HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// The glass: the one material a pane, and every shard of it, is drawn in.
+const GLASS: Slot = Slot(0);
+
+/// Panes sculpted, by their half-extents in millimetres.
+static PANES: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
 
 #[derive(Deserialize)]
 pub struct GlassSheetDef {
@@ -253,7 +258,8 @@ impl Spawnable for GlassSheetDef {
         let fracture = CompoundFracture::new(graph)
             .breaking_on_impact_at(self.impact_threshold)
             .shedding_debris();
-        let looks = PartLooks::new([(pane, cuboid_look(half_extents, material))]);
+        let look = pane_sculpted(half_extents).looks(&[material]).remove(0);
+        let looks = PartLooks::new([(pane, Arc::new(look))]);
         let model = looks
             .drawn(&physics.world, body)
             .expect("a pane has something to draw");
@@ -293,6 +299,32 @@ impl GlassSheetDef {
     }
 }
 
+/// A whole pane of `half_extents`, sculpted once for every pane that size.
+fn pane_sculpted(half_extents: Vector3<f32>) -> Arc<Sculpted> {
+    let key = half_extents
+        .map(|half| (half * 1000.0).round() as i32)
+        .into();
+    PANES.get(key, || pane_sculpture(half_extents))
+}
+
+/// A whole pane: a plain block of glass, its pattern once across each face.
+fn pane_sculpture(half_extents: Vector3<f32>) -> Sculpture {
+    Sculpture::new().part(Part::new().shape(Block::new(half_extents), GLASS))
+}
+
+/// A piece of glass of `hull`, at `at` in the frame it was cut in: drawn as
+/// it collides, the pattern fitted to each face, as a whole pane's is. The
+/// one look of every shard, and of a framed window's panes before they
+/// break.
+pub(crate) fn glass_piece(hull: &ConvexHull, at: Vector3<f32>) -> HullSolid {
+    HullSolid::new(hull.clone(), SurfaceUvs::Fitted).offset(at)
+}
+
+/// A shard: one part, its piece of glass.
+fn shard_sculpture(hull: &ConvexHull, at: Vector3<f32>) -> Sculpture {
+    Sculpture::new().part(Part::new().shape(glass_piece(hull, at), GLASS))
+}
+
 /// How a shard of glass is made: a hull of glass, drawn as it collides with
 /// the pattern fitted to each face, as the pane is.
 pub(crate) struct GlassFaces {
@@ -306,16 +338,38 @@ impl FaceMesher for GlassFaces {
     }
 
     fn look(&self, hull: &ConvexHull, at: Vector3<f32>) -> Look {
-        let Mesh { vertices, indices } = hull_mesh(&PieceHull::new(hull, at), SurfaceUvs::Fitted);
-        Look::single_level(vec![MeshPrimitive::new(
-            Mesh::new(vertices, indices),
-            self.material,
-        )])
+        shard_sculpture(hull, at)
+            .sculpt()
+            .looks(&[self.material])
+            .remove(0)
     }
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): a default pane, and one of the
+/// shards it crazes into.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let pane = GlassSheetDef {
+        pos: (0.0, 0.0, 0.0),
+        size: GlassSheetDef::default_size(),
+        thickness: GlassSheetDef::default_thickness(),
+        yaw: 0.0,
+        lying: false,
+        fixed: GlassSheetDef::default_fixed(),
+        impact_threshold: GlassSheetDef::default_impact_threshold(),
+        blast_threshold: GlassSheetDef::default_blast_threshold(),
+        bearing: 0.0,
+        endurance: GlassSheetDef::default_endurance(),
+    };
+    let (half_u, half_v) = pane.half_size();
+    let whole = pane_sculpture(pane.frame().box_half_extents(half_u, half_v));
+    let (hull, at) = pane
+        .shards(Vector2::new(0.2, 0.1), 0)
+        .into_iter()
+        .next()
+        .expect("a default pane crazes");
+    vec![
+        ("glass_sheet", whole),
+        ("glass_sheet_shard", shard_sculpture(&hull, at)),
+    ]
 }

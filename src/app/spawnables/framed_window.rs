@@ -22,14 +22,14 @@
 //! the lights' heads and the main arch are open air, as pierced tracery is.
 
 use std::f32::consts::PI;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::glass_sheet::GlassFaces;
-use super::shared::models::{build_convex_hull, cuboid_look, SolidFace};
+use super::glass_sheet::{glass_piece, GlassFaces};
+use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -40,13 +40,13 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::fracture::{Bond, CompoundFracture, Cuttable, FaceMesher, PartGraph};
 use crate::glass::{BrittleSheet, ConvexPolygon, CrackWeb, CrazeRule, SheetFrame};
-use crate::model::{Look, Mesh, MeshPrimitive, PartLooks};
+use crate::model::PartLooks;
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::Sculpture;
-use crate::shape::{hull_mesh, PieceHull, SurfaceUvs};
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{Block, HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -63,6 +63,14 @@ const BAR: f32 = 0.06;
 /// Segments per side of a lancet's arch.
 const ARCH_SEGMENTS: usize = 6;
 const OCULUS_SIDES: usize = 12;
+
+/// The window's materials, in the order `create_materials` makes them.
+const GLASS: Slot = Slot(0);
+const MARBLE: Slot = Slot(1);
+const SLATE: Slot = Slot(2);
+
+/// Windows sculpted, by width, height and glass thickness in millimetres.
+static WINDOWS: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
 
 #[derive(Deserialize)]
 pub struct FramedWindowDef {
@@ -243,6 +251,36 @@ struct Design {
     glass: Vec<ConvexPolygon>,
 }
 
+impl Design {
+    /// Each opening glazed: set inside its band by the glazing gap, and cut
+    /// as a prism of `frame`'s thickness. An opening too small to glaze is
+    /// left open.
+    fn panes(&self, frame: &SheetFrame) -> Vec<Pane> {
+        self.glass
+            .iter()
+            .filter_map(|opening| opening.inset(GLAZING_GAP))
+            .map(|glazed| {
+                let (hull, centroid) = frame.prism(&glazed);
+                Pane {
+                    hull: Arc::new(hull),
+                    at: frame.lift(centroid, 0.0),
+                    glazed,
+                }
+            })
+            .collect()
+    }
+}
+
+/// One pane of glass as it is set in the window.
+struct Pane {
+    /// Its outline in the window plane, inside its band.
+    glazed: ConvexPolygon,
+    /// The hull it collides as, about its own centre.
+    hull: Arc<ConvexHull>,
+    /// Where that centre sits in the window's frame.
+    at: Vector3<f32>,
+}
+
 /// One piece of stonework.
 enum Stone {
     /// A plain block; `dark` picks the slate over the marble.
@@ -259,6 +297,84 @@ enum Stone {
         half: f32,
         height: f32,
     },
+}
+
+impl Stone {
+    /// The solid it is and where that sits in the window's frame, cut through
+    /// the stonework's depth by `frame`.
+    fn solid(&self, frame: &SheetFrame) -> (StoneSolid, Vector3<f32>) {
+        match self {
+            Stone::Block {
+                half_extents,
+                offset,
+                ..
+            } => (StoneSolid::Box(*half_extents), *offset),
+            Stone::Band(quad) => {
+                let (hull, centroid) = frame.prism(quad);
+                (StoneSolid::Hull(Arc::new(hull)), frame.lift(centroid, 0.0))
+            }
+            Stone::Pinnacle {
+                base_centre,
+                half,
+                height,
+            } => (
+                StoneSolid::Hull(Arc::new(pyramid(*half, *height))),
+                *base_centre,
+            ),
+        }
+    }
+
+    /// What it is cut from, and the slot that draws it: slate for a dark
+    /// block, marble for the rest.
+    fn substance(&self) -> (&'static Substance, Slot) {
+        match self {
+            Stone::Block { dark: true, .. } => (&substance::SLATE, SLATE),
+            _ => (&substance::MARBLE, MARBLE),
+        }
+    }
+
+    /// Its outline in the window plane, for the glass it holds, if it has
+    /// one there.
+    fn footprint(&self, frame: &SheetFrame) -> Option<ConvexPolygon> {
+        match self {
+            Stone::Block {
+                half_extents,
+                offset,
+                ..
+            } => frame
+                .polygon_of(&ColliderDesc::box_shape(*half_extents).shape, *offset)
+                .map(|(polygon, _)| polygon),
+            Stone::Band(quad) => Some(quad.clone()),
+            Stone::Pinnacle { .. } => None,
+        }
+    }
+}
+
+/// A piece of stonework's solid, about its own centre.
+enum StoneSolid {
+    Box(Vector3<f32>),
+    Hull(Arc<ConvexHull>),
+}
+
+impl StoneSolid {
+    fn collider(&self) -> ColliderDesc {
+        match self {
+            StoneSolid::Box(half_extents) => ColliderDesc::box_shape(*half_extents),
+            StoneSolid::Hull(hull) => ColliderDesc::convex_hull(hull.clone()),
+        }
+    }
+
+    /// Its part of the window's look, in `slot`: a box with its pattern once
+    /// across each face, or a hull drawn as it collides, fitted the same way.
+    fn part(&self, slot: Slot) -> Part {
+        match self {
+            StoneSolid::Box(half_extents) => Part::new().shape(Block::new(*half_extents), slot),
+            StoneSolid::Hull(hull) => Part::new().shape(
+                HullSolid::new(hull.as_ref().clone(), SurfaceUvs::Fitted),
+                slot,
+            ),
+        }
+    }
 }
 
 /// A pointed arch opening standing on `bottom`: straight sides up to the
@@ -393,66 +509,28 @@ impl Spawnable for FramedWindowDef {
                 .angular_damping(0.005),
         );
 
+        // A look per piece, the stonework's first and then the panes', as
+        // `sculpture` lays them out.
+        let mut drawn = self
+            .sculpted()
+            .looks(&[glass_material, marble, slate])
+            .into_iter()
+            .map(Arc::new);
         let mut looks = PartLooks::default();
         let mut stones: Vec<ColliderHandle> = Vec::new();
         let mut stone_footprints: Vec<ConvexPolygon> = Vec::new();
 
         for piece in &design.stone {
-            let (desc, look, footprint) = match piece {
-                Stone::Block {
-                    half_extents,
-                    offset,
-                    dark,
-                } => {
-                    let (substance, material): (&Substance, MaterialId) = if *dark {
-                        (&substance::SLATE, slate)
-                    } else {
-                        (&substance::MARBLE, marble)
-                    };
-                    let footprint = stone_frame
-                        .polygon_of(&ColliderDesc::box_shape(*half_extents).shape, *offset)
-                        .map(|(polygon, _)| polygon);
-                    (
-                        ColliderDesc::box_shape(*half_extents)
-                            .offset_translation(*offset)
-                            .of(substance),
-                        cuboid_look(*half_extents, material),
-                        footprint,
-                    )
-                }
-                Stone::Band(quad) => {
-                    let (hull, centroid) = stone_frame.prism(quad);
-                    let look = hull_look(&hull, marble);
-                    (
-                        ColliderDesc::convex_hull(Arc::new(hull))
-                            .offset_translation(stone_frame.lift(centroid, 0.0))
-                            .of(&substance::MARBLE),
-                        look,
-                        Some(quad.clone()),
-                    )
-                }
-                Stone::Pinnacle {
-                    base_centre,
-                    half,
-                    height,
-                } => {
-                    let hull = pyramid(*half, *height);
-                    let look = hull_look(&hull, marble);
-                    (
-                        ColliderDesc::convex_hull(Arc::new(hull))
-                            .offset_translation(*base_centre)
-                            .of(&substance::MARBLE),
-                        look,
-                        None,
-                    )
-                }
-            };
+            let look = drawn.next().expect("a look per piece of stone");
+            let (solid, at) = piece.solid(&stone_frame);
+            let (substance, _) = piece.substance();
+            let desc = solid.collider().offset_translation(at).of(substance);
             let Some(child) = physics.world.attach_collider(body, desc) else {
                 continue;
             };
             looks.insert(child, look);
             stones.push(child);
-            stone_footprints.extend(footprint);
+            stone_footprints.extend(piece.footprint(&stone_frame));
         }
 
         // The stonework is one part: nothing in the game takes it apart.
@@ -462,26 +540,22 @@ impl Spawnable for FramedWindowDef {
             material: glass_material,
         });
         let mut glass = Cuttable::new(faces.clone());
-        for pane in &design.glass {
-            let Some(glazed) = pane.inset(GLAZING_GAP) else {
-                continue;
-            };
-            let (hull, centroid) = glass_frame.prism(&glazed);
-            let hull = Arc::new(hull);
+        for pane in design.panes(&glass_frame) {
+            let look = drawn.next().expect("a look per pane");
             let Some(child) = physics.world.attach_collider(
                 body,
                 faces
-                    .collider(hull.clone())
-                    .offset_translation(glass_frame.lift(centroid, 0.0)),
+                    .collider(pane.hull.clone())
+                    .offset_translation(pane.at),
             ) else {
                 continue;
             };
-            looks.insert(child, Arc::new(faces.look(&hull, Vector3::zeros())));
+            looks.insert(child, look);
             glass = glass.with(child, Vector3::zeros());
             // Each pane is held by every stone it touches, where it touches.
             let pane_part = graph.add_part([child]);
             for polygon in &stone_footprints {
-                if glazed.touches(polygon, 0.01) {
+                if pane.glazed.touches(polygon, 0.01) {
                     let centre = polygon.centroid();
                     let reach = polygon
                         .vertices()
@@ -525,20 +599,48 @@ impl Spawnable for FramedWindowDef {
     }
 }
 
-/// The look of a stone hull, drawn as it collides.
-fn hull_look(hull: &ConvexHull, material: MaterialId) -> Arc<Look> {
-    let Mesh { vertices, indices } =
-        hull_mesh(&PieceHull::new(hull, Vector3::zeros()), SurfaceUvs::Fitted);
-    Arc::new(Look::single_level(vec![MeshPrimitive::new(
-        Mesh::new(vertices, indices),
-        material,
-    )]))
+impl FramedWindowDef {
+    /// The window sculpted, once for every window of its proportions.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        let key = [self.width, self.height, self.thickness]
+            .map(|metres| (metres * 1000.0).round() as i32);
+        WINDOWS.get(key, || self.sculpture())
+    }
+
+    /// The window's look: a part per piece of stone, in the order of the
+    /// design, then a part per pane, each in its collider's frame.
+    fn sculpture(&self) -> Sculpture {
+        let design = self.design();
+        let stone_frame = SheetFrame::upright(DEPTH);
+        let stone = design.stone.iter().map(|piece| {
+            let (solid, _) = piece.solid(&stone_frame);
+            let (_, slot) = piece.substance();
+            solid.part(slot)
+        });
+        let glass = design
+            .panes(&SheetFrame::upright(self.thickness))
+            .into_iter()
+            .map(|pane| Part::new().shape(glass_piece(&pane.hull, Vector3::zeros()), GLASS));
+        stone
+            .chain(glass)
+            .fold(Sculpture::new(), |sculpture, part| sculpture.part(part))
+    }
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let window = FramedWindowDef {
+        pos: (0.0, 0.0, 0.0),
+        yaw: 0.0,
+        width: FramedWindowDef::default_width(),
+        height: FramedWindowDef::default_height(),
+        thickness: FramedWindowDef::default_thickness(),
+        impact_threshold: FramedWindowDef::default_impact_threshold(),
+        blast_threshold: FramedWindowDef::default_blast_threshold(),
+        frame_grip: FramedWindowDef::default_frame_grip(),
+    };
+    vec![("framed_window", window.sculpture())]
 }
 
 #[cfg(test)]
