@@ -5,12 +5,13 @@
 //! three adjacent tips and rolls unpredictably when nudged — a fun hazard in a
 //! platformer.
 
-use nalgebra::{Point3, Vector3};
+use std::sync::{Arc, LazyLock};
+
+use nalgebra::{Isometry3, Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::compound_cuboid_model;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
@@ -19,7 +20,8 @@ use crate::core::error::EngineResult;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::Block;
 use crate::systems::PhysicsResource;
 
 use super::shared::textures::hue_to_rgb;
@@ -28,6 +30,9 @@ use super::shared::textures::TextureRng;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// Its one material, on every bar.
+const METAL: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct JackDef {
@@ -82,7 +87,7 @@ impl Spawnable for JackDef {
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        let pixels = generate_jack_metal(seed_from_position(self.pos, 0));
+        let pixels = jack_metal(seed_from_position(self.pos, 0));
         let texture = ctx
             .textures
             .create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &pixels, true)?;
@@ -93,19 +98,9 @@ impl Spawnable for JackDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let material = materials[0];
-
-        let half_len = self.length * 0.5;
-        let half_thk = self.thickness * 0.5;
-
-        // Three perpendicular bars through origin: one along each axis.
-        let bar_x = Vector3::new(half_len, half_thk, half_thk);
-        let bar_y = Vector3::new(half_thk, half_len, half_thk);
-        let bar_z = Vector3::new(half_thk, half_thk, half_len);
-        let origin = Vector3::zeros();
-
-        let boxes = [(bar_x, origin), (bar_y, origin), (bar_z, origin)];
-        let model = compound_cuboid_model(&boxes, material);
+        let boxes = bars(self.length, self.thickness);
+        let model =
+            Arc::new(sculpted(self.length, self.thickness).model(materials, Vector3::zeros()));
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -147,7 +142,7 @@ impl Spawnable for JackDef {
 }
 
 /// Polished metal with a subtle coloured tint and light brushing.
-fn generate_jack_metal(seed: u32) -> Vec<u8> {
+fn jack_metal(seed: u32) -> Vec<u8> {
     let size = TEXTURE_SIZE;
     let mut pixels = Vec::with_capacity((size * size * 4) as usize);
 
@@ -180,7 +175,45 @@ fn generate_jack_metal(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![(
+        "jack",
+        sculpture(JackDef::default_length(), JackDef::default_thickness()),
+    )]
+}
+
+/// Its three bars, `length` tip to tip and `thickness` square, one along
+/// each axis through the origin: each its half-extents and its centre.
+fn bars(length: f32, thickness: f32) -> [(Vector3<f32>, Vector3<f32>); 3] {
+    let (half_len, half_thk) = (length * 0.5, thickness * 0.5);
+    let origin = Vector3::zeros();
+    [
+        (Vector3::new(half_len, half_thk, half_thk), origin),
+        (Vector3::new(half_thk, half_len, half_thk), origin),
+        (Vector3::new(half_thk, half_thk, half_len), origin),
+    ]
+}
+
+/// The jack of bars `length` long and `thickness` square, sculpted once a
+/// run for each size (to the millimetre).
+fn sculpted(length: f32, thickness: f32) -> Arc<Sculpted> {
+    static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
+    let mm = |metres: f32| (metres * 1000.0).round() as i32;
+    SCULPTED.get((mm(length), mm(thickness)), || sculpture(length, thickness))
+}
+
+/// Its look: a box for each bar, as it collides, its texture once across
+/// each face.
+fn sculpture(length: f32, thickness: f32) -> Sculpture {
+    let part = bars(length, thickness)
+        .into_iter()
+        .fold(Part::new(), |part, (half, centre)| {
+            part.shape_at(
+                Block::new(half),
+                Isometry3::translation(centre.x, centre.y, centre.z),
+                METAL,
+            )
+        });
+    Sculpture::new().part(part)
 }

@@ -10,11 +10,12 @@
 //! tipped onto that fluke's edge and the far end of the level one, which is
 //! where it comes to rest.
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use std::sync::{Arc, LazyLock};
+
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shared::models::compound_cuboid_model;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -27,10 +28,14 @@ use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::Block;
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// Its one material, on every bar.
+const CONCRETE: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct DolosDef {
@@ -105,6 +110,54 @@ impl DolosDef {
         UnitQuaternion::from_axis_angle(&Vector3::x_axis(), tilt)
     }
 
+    /// Its three bars, each its half-extents and its centre: the shank along
+    /// Z, and a fluke flush across each end, offset inward by half the
+    /// thickness so the bar ends meet cleanly, one along X and the other
+    /// along Y.
+    fn bars(&self) -> [(Vector3<f32>, Vector3<f32>); 3] {
+        let half_shank = self.shank_length * 0.5;
+        let half_fluke = self.fluke_length * 0.5;
+        let half_thk = self.thickness * 0.5;
+        let end = half_shank - half_thk;
+        [
+            (
+                Vector3::new(half_thk, half_thk, half_shank),
+                Vector3::zeros(),
+            ),
+            (
+                Vector3::new(half_fluke, half_thk, half_thk),
+                Vector3::new(0.0, 0.0, end),
+            ),
+            (
+                Vector3::new(half_thk, half_fluke, half_thk),
+                Vector3::new(0.0, 0.0, -end),
+            ),
+        ]
+    }
+
+    /// Its look, sculpted once a run for each size (to the millimetre).
+    fn sculpted(&self) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
+        let key = [self.shank_length, self.fluke_length, self.thickness]
+            .map(|metres| (metres * 1000.0).round() as i32);
+        SCULPTED.get(key, || self.sculpture())
+    }
+
+    /// Its look: a box for each bar, as it collides.
+    fn sculpture(&self) -> Sculpture {
+        let part = self
+            .bars()
+            .into_iter()
+            .fold(Part::new(), |part, (half, centre)| {
+                part.shape_at(
+                    Block::new(half),
+                    Isometry3::translation(centre.x, centre.y, centre.z),
+                    CONCRETE,
+                )
+            });
+        Sculpture::new().part(part)
+    }
+
     fn substance(&self) -> Substance {
         substance::CONCRETE.with_physics(PhysicalSurface {
             restitution: self.restitution,
@@ -129,30 +182,8 @@ impl Spawnable for DolosDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let material = materials[0];
-
-        let half_shank = self.shank_length * 0.5;
-        let half_fluke = self.fluke_length * 0.5;
-        let half_thk = self.thickness * 0.5;
-
-        // Shank runs along Z. Flukes sit flush at each end, offset inward by
-        // half the thickness so the bar ends meet cleanly.
-        let shank_he = Vector3::new(half_thk, half_thk, half_shank);
-        let shank_offset = Vector3::zeros();
-
-        let fluke_a_he = Vector3::new(half_fluke, half_thk, half_thk);
-        let fluke_a_offset = Vector3::new(0.0, 0.0, half_shank - half_thk);
-
-        // Second fluke along Y — perpendicular to the first.
-        let fluke_b_he = Vector3::new(half_thk, half_fluke, half_thk);
-        let fluke_b_offset = Vector3::new(0.0, 0.0, -(half_shank - half_thk));
-
-        let boxes = [
-            (shank_he, shank_offset),
-            (fluke_a_he, fluke_a_offset),
-            (fluke_b_he, fluke_b_offset),
-        ];
-        let model = compound_cuboid_model(&boxes, material);
+        let boxes = self.bars();
+        let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));
 
         let rotation = Yaw::degrees(self.yaw).rotation() * self.resting_tilt();
         let lowest = boxes
@@ -214,7 +245,17 @@ fn corners(he: &Vector3<f32>) -> impl Iterator<Item = Vector3<f32>> + '_ {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let dolos = DolosDef {
+        pos: (0.0, 0.0, 0.0),
+        yaw: 0.0,
+        shank_length: DolosDef::default_shank_length(),
+        fluke_length: DolosDef::default_fluke_length(),
+        thickness: DolosDef::default_thickness(),
+        density: DolosDef::default_density(),
+        restitution: DolosDef::default_restitution(),
+        friction: DolosDef::default_friction(),
+    };
+    vec![("dolos", dolos.sculpture())]
 }
