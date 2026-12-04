@@ -60,15 +60,65 @@ impl ChunkRenderData {
 /// downstream of the terrain in world space.
 pub fn build_chunk_render_data(mesh: &MeshOctree, frame: &SegmentFrame) -> ChunkRenderData {
     let (vertices, indices) = mesh.get_render_data();
-    let vertices: Vec<Vertex> = vertices
-        .into_iter()
-        .map(|vertex| to_world_vertex(frame, vertex))
-        .collect();
+    let (vertices, indices) = weld(
+        vertices
+            .into_iter()
+            .map(|vertex| to_world_vertex(frame, vertex)),
+        &indices,
+    );
     ChunkRenderData {
         bounds: bounds_of(&vertices),
         vertices,
         indices,
         revision: next_revision(),
+    }
+}
+
+/// Share the vertices that are the same vertex: `vertices` (one per corner
+/// of every triangle, as the mesh octree keeps them, each leaf owning its
+/// triangles whole) folded so that corners equal in every attribute, bit
+/// for bit, become one, and `indices` moved onto them in the triangles'
+/// order. A marching-cubes surface meets about six triangles at a vertex,
+/// so this is most of the render copy's size; corners that differ in any
+/// attribute (a material's colour where two meet) stay apart, so what is
+/// drawn does not change.
+fn weld(vertices: impl Iterator<Item = Vertex>, indices: &[u32]) -> (Vec<Vertex>, Vec<u32>) {
+    let corners: Vec<Vertex> = vertices.collect();
+    let mut shared: Vec<Vertex> = Vec::with_capacity(corners.len() / 4);
+    let mut index_of: FxHashMap<VertexBits, u32> = FxHashMap::default();
+    index_of.reserve(corners.len() / 4);
+    let remap: Vec<u32> = corners
+        .iter()
+        .map(|corner| {
+            *index_of.entry(VertexBits::of(corner)).or_insert_with(|| {
+                shared.push(*corner);
+                (shared.len() - 1) as u32
+            })
+        })
+        .collect();
+    let indices = indices.iter().map(|&i| remap[i as usize]).collect();
+    (shared, indices)
+}
+
+/// Every attribute of a vertex, as bits: equal exactly when the vertices
+/// are, with no tolerance to merge two that draw differently.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct VertexBits([u32; 13]);
+
+impl VertexBits {
+    fn of(v: &Vertex) -> Self {
+        let mut bits = [0; 13];
+        let values = v
+            .pos
+            .iter()
+            .chain(v.color.iter())
+            .chain(v.tex_coords.iter())
+            .chain(v.normal.iter())
+            .chain(std::iter::once(&v.ao));
+        for (slot, value) in bits.iter_mut().zip(values) {
+            *slot = value.to_bits();
+        }
+        Self(bits)
     }
 }
 
@@ -136,5 +186,51 @@ impl ChunkRenderCache {
     /// does not leak its geometry.
     pub fn retain_coords(&mut self, keep: impl Fn(ChunkCoord) -> bool) {
         self.entries.retain(|coord, _| keep(*coord));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::{Vector2, Vector3, Vector4};
+
+    use super::*;
+
+    fn corner(x: f32, z: f32, red: f32) -> Vertex {
+        Vertex {
+            pos: Vector3::new(x, 0.0, z),
+            color: Vector4::new(red, 0.5, 0.5, 1.0),
+            tex_coords: Vector2::new(0.0, 1.0),
+            normal: Vector3::new(0.0, 1.0, 0.0),
+            ao: 1.0,
+        }
+    }
+
+    /// Two triangles sharing an edge, as the octree keeps them (six corners),
+    /// fold to four vertices; a corner that differs in one attribute only
+    /// stays apart; and every triangle is the triangle it was.
+    #[test]
+    fn welding_shares_equal_corners_and_only_those() {
+        let corners = vec![
+            corner(0.0, 0.0, 0.5),
+            corner(1.0, 0.0, 0.5),
+            corner(0.0, 1.0, 0.5),
+            corner(1.0, 0.0, 0.5),
+            corner(1.0, 1.0, 0.5),
+            corner(0.0, 1.0, 0.5),
+            // Where another material begins: same place, another colour.
+            corner(0.0, 1.0, 0.9),
+            corner(1.0, 1.0, 0.5),
+            corner(0.0, 2.0, 0.5),
+        ];
+        let indices: Vec<u32> = (0..corners.len() as u32).collect();
+
+        let (shared, welded) = weld(corners.iter().copied(), &indices);
+
+        assert_eq!(shared.len(), 6);
+        assert_eq!(welded.len(), indices.len());
+        for (&before, &after) in indices.iter().zip(&welded) {
+            let (a, b) = (&corners[before as usize], &shared[after as usize]);
+            assert_eq!(VertexBits::of(a), VertexBits::of(b));
+        }
     }
 }

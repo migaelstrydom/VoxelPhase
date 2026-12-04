@@ -252,8 +252,12 @@ Each step leaves the game working and is measured before the next.
    `shrub_garden` and a blast in `island_sea` identical byte for byte. The
    intro level draws **682 chunks** (`level_check`'s "Drawn chunks"; 842
    allocated), 2.4k triangles each on average. Its 1.61 M triangles have
-   4.82 M vertices, three per triangle: the chunk meshes share no vertices,
-   so the terrain is 250 MB of vertices. Until step 2, `terrain::MergedTerrain`
+   4.82 M vertices, three per triangle: the chunk meshes shared no vertices,
+   so the terrain was 250 MB of vertices. The render copy now welds corners
+   equal bit for bit (`render_cache::weld`; the mesh octree keeps its own
+   per-triangle copies): 0.85 M vertices, 44 MB. Shots then differ only in
+   isolated pixels on triangle edges (which triangle the GPU gives an edge
+   pixel to), and the fingerprints change with it. Until step 2, `terrain::MergedTerrain`
    merges the chunks for the renderer's single draw, on the render thread,
    when the terrain's version changes.
 2. **Renderer draws chunks, and probes cull them.** `ResidentChunks`, one

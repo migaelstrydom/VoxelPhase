@@ -8,8 +8,7 @@ use crate::terrain::{merge, TerrainWorld};
 ///
 /// A change meant only to make rebuilding faster must leave this alone. The
 /// chunks' geometry is hashed as one mesh, merged in the order the terrain
-/// hands its chunks out, so the hash is the one the level's single render
-/// buffer had before chunks were drawn apart.
+/// hands its chunks out, since draw order is part of the output.
 /// Adjacency is a hash map whose iteration order depends on insertion history,
 /// which a change of scheduling may legitimately alter, so its links are hashed
 /// one by one and combined with an order-independent sum.
