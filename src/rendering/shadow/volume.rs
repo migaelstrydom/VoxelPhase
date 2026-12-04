@@ -30,6 +30,7 @@
 
 use nalgebra::{Matrix4, Point3, Vector3};
 
+use crate::collision::AABB;
 use crate::rendering::shadow::frustum::ViewFrustum;
 
 /// How the sun's shadow map is framed and biased. Authored settings only —
@@ -204,6 +205,31 @@ impl ShadowFraming {
     }
 }
 
+/// Whether any of `bounds` may land in the shadow map that `light_view_proj`
+/// renders: false only when all eight of its corners lie beyond one face of
+/// the light's box (across the map, or before or past its depth range).
+///
+/// No pipeline clamps depth, so geometry outside the box draws nothing into
+/// the map: leaving it out changes nothing but the cost. A box beside a
+/// corner of the light's box, beyond two faces but no one wholly, counts as
+/// in.
+pub fn reaches_light_box(light_view_proj: &Matrix4<f32>, bounds: &AABB) -> bool {
+    let (lo, hi) = (bounds.min, bounds.max);
+    let corners = (0..8).map(|i| {
+        let pick = |bit: usize, axis: usize| if i & bit == 0 { lo[axis] } else { hi[axis] };
+        light_view_proj.transform_point(&Point3::new(pick(1, 0), pick(2, 1), pick(4, 2)))
+    });
+    let (mut min, mut max) = (
+        Vector3::repeat(f32::INFINITY),
+        Vector3::repeat(f32::NEG_INFINITY),
+    );
+    for corner in corners {
+        min = min.inf(&corner.coords);
+        max = max.sup(&corner.coords);
+    }
+    max.x >= -1.0 && min.x <= 1.0 && max.y >= -1.0 && min.y <= 1.0 && max.z >= 0.0 && min.z <= 1.0
+}
+
 /// Normalize, falling back when the input is degenerate.
 fn normalize_or(v: &Vector3<f32>, fallback: &Vector3<f32>) -> Vector3<f32> {
     let length = v.norm();
@@ -243,6 +269,48 @@ fn orthographic_vk(radius: f32, depth_extent: f32) -> Matrix4<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The light's box for a camera at the origin looking down −z under an
+    /// overhead sun: centred `forward_offset` ahead, `radius` across each
+    /// way, `depth_extent` tall. With a cube `half` wide at `offset` from
+    /// its centre.
+    fn reaches(offset: Vector3<f32>, half: f32) -> bool {
+        let f = framing();
+        let m = f.light_view_proj(
+            &Vector3::zeros(),
+            &Vector3::new(0.0, 0.0, -1.0),
+            &Vector3::y(),
+        );
+        let centre = Point3::new(0.0, 0.0, -f.forward_offset()) + offset;
+        reaches_light_box(
+            &m,
+            &AABB::from_center_half_extents(centre, Vector3::repeat(half)),
+        )
+    }
+
+    /// Across the map the box is a square of half-width `radius`, turned
+    /// about the sun however `stable_up` turns it: whatever the turn, a
+    /// point within `radius` of its centre is in it, and one further than
+    /// `radius × √2` is not.
+    #[test]
+    fn a_box_reaches_the_light_box_while_any_of_it_is_in_it() {
+        let f = framing();
+        let (r, depth) = (f.radius(), f.volume().depth_extent);
+        assert!(reaches(Vector3::zeros(), 1.0));
+        for across in [Vector3::x(), -Vector3::x(), Vector3::z(), -Vector3::z()] {
+            assert!(reaches(across * (r - 2.0), 1.0), "inside, {across:?}");
+            assert!(reaches(across * (r + 0.9), 1.0), "reaching back in");
+            assert!(
+                !reaches(across * (r * 1.5 + 2.0), 1.0),
+                "beyond, {across:?}"
+            );
+        }
+        for up in [Vector3::y(), -Vector3::y()] {
+            assert!(reaches(up * (depth * 0.5 - 2.0), 1.0), "inside, {up:?}");
+            assert!(reaches(up * (depth * 0.5 + 0.9), 1.0), "reaching back in");
+            assert!(!reaches(up * (depth * 0.5 + 2.0), 1.0), "beyond, {up:?}");
+        }
+    }
 
     fn framing() -> ShadowFraming {
         ShadowVolume::default().fit(&ViewFrustum::default())

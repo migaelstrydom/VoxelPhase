@@ -285,6 +285,9 @@ pub struct Renderer {
     /// What the camera can see this frame, a little widened. Only objects in
     /// it ask for a reflection probe.
     probe_view: ViewVolume,
+    /// What the camera can see this frame: terrain chunks outside it are
+    /// left out of the scene pass.
+    camera_view: ViewVolume,
     /// Scene lighting environment uploaded to the scene UBO each frame.
     lighting: SceneLighting,
     /// When true, backfaces are rendered in wireframe with `wireframe_color`.
@@ -485,6 +488,7 @@ impl Renderer {
             water_footprint: None,
             camera_pos: Vector3::zeros(),
             probe_view: ViewVolume::EVERYTHING,
+            camera_view: ViewVolume::EVERYTHING,
             lighting: SceneLighting::default(),
             debug_wireframe_backfaces: false,
             wireframe_color: [0.0, 0.0, 0.0, 1.0],
@@ -750,6 +754,7 @@ impl Renderer {
     ) -> EngineResult<()> {
         self.camera_pos = *camera_pos;
         self.probe_view = ViewVolume::new(view, proj, PROBE_VIEW_MARGIN);
+        self.camera_view = ViewVolume::new(view, proj, 1.0);
 
         let sun_direction = self.sky_renderer.sun_direction();
         let lighting = SceneLighting {
@@ -1015,8 +1020,10 @@ impl Renderer {
     /// The chunks are brought up to `version` first: `chunks` lists them,
     /// and is only called when the version is not the one already held, so
     /// a quiet frame walks nothing. Each chunk is then its own opaque draw,
-    /// all of them sharing one row of the surface table, and each pass is
-    /// given every chunk with its bounds to decide about for itself.
+    /// all of them sharing one row of the surface table, and each pass
+    /// decides about each chunk for itself: the scene draws those the
+    /// camera can see, while one out of view still casts its shadow into
+    /// view and still shows in the probes.
     pub fn draw_terrain<'a, I>(
         &mut self,
         version: u64,
@@ -1047,15 +1054,18 @@ impl Renderer {
                 surface_index,
                 texture_set,
             };
-            if casts_shadow {
-                self.shadow.add_caster(&geometry.model, &geometry.draw);
+            if casts_shadow
+                && self
+                    .shadow
+                    .add_caster(&geometry.model, &geometry.draw, Some(&chunk.bounds))
+            {
                 self.profile.counters.shadow_casters += 1;
             }
-            self.profile.counters.triangles += (geometry.draw.index_count / 3) as u64;
-            let wireframe = self.debug_wireframe_backfaces;
-            self.hold_opaque(geometry, wireframe, None, || {
-                Some((chunk.sphere, Reach::Ground))
-            });
+            self.offer_to_probes(geometry, None, || Some((chunk.sphere, Reach::Ground)));
+            if self.camera_view.contains_box(&chunk.bounds) {
+                self.profile.counters.triangles += (geometry.draw.index_count / 3) as u64;
+                self.hold_opaque(geometry, self.debug_wireframe_backfaces);
+            }
         }
         self.terrain_scratch = held;
         Ok(())
@@ -1294,7 +1304,7 @@ impl Renderer {
         // material's call, not the pass's — a cloudy block wants the shadow,
         // a window would only put a hard black bite behind itself.
         if options.casts_shadow && surface.transparency.casts_shadow() && self.shadow.enabled {
-            self.shadow.add_caster(model, &draw_info);
+            self.shadow.add_caster(model, &draw_info, None);
             self.profile.counters.shadow_casters += 1;
         }
 
@@ -1329,14 +1339,13 @@ impl Renderer {
                 );
             }
             DrawPass::Opaque => {
-                self.hold_opaque(geometry, wireframe, options.owner, || {
-                    match options.in_probes {
-                        InProbes::Hidden => None,
-                        InProbes::Bounded => {
-                            Some((BoundingSphere::around(&bounds(), model), Reach::Object))
-                        }
+                self.offer_to_probes(geometry, options.owner, || match options.in_probes {
+                    InProbes::Hidden => None,
+                    InProbes::Bounded => {
+                        Some((BoundingSphere::around(&bounds(), model), Reach::Object))
                     }
                 });
+                self.hold_opaque(geometry, wireframe);
             }
             DrawPass::Overlay => {
                 self.profile.counters.overlay_draws += 1;
@@ -1355,28 +1364,32 @@ impl Renderer {
         Ok(())
     }
 
-    /// Hold an opaque draw back for the end of the opaque pass, and hand it
-    /// to the reflection probes while any is live. `in_probes` says where it
-    /// is and how far off it is seen, `None` for not at all; it is only asked
-    /// while a probe is live.
-    fn hold_opaque(
+    /// Hand an opaque draw to the reflection probes, while any is live.
+    /// `in_probes` says where it is and how far off it is seen, `None` for
+    /// not at all; it is only asked while a probe is live.
+    fn offer_to_probes(
         &mut self,
         geometry: GeometryDraw,
-        wireframe: bool,
         owner: Option<ProbeOwner>,
         in_probes: impl FnOnce() -> Option<(BoundingSphere, Reach)>,
     ) {
-        self.profile.counters.opaque_draws += 1;
-        if self.probes.collecting() {
-            if let Some((sphere, reach)) = in_probes() {
-                self.probes.add_caster(ProbeCaster {
-                    geometry,
-                    sphere,
-                    reach,
-                    owner,
-                });
-            }
+        if !self.probes.collecting() {
+            return;
         }
+        if let Some((sphere, reach)) = in_probes() {
+            self.probes.add_caster(ProbeCaster {
+                geometry,
+                sphere,
+                reach,
+                owner,
+            });
+        }
+    }
+
+    /// Hold an opaque draw back for the scene pass, recorded at the end of
+    /// the opaque pass.
+    fn hold_opaque(&mut self, geometry: GeometryDraw, wireframe: bool) {
+        self.profile.counters.opaque_draws += 1;
         self.opaque_draws.push(HeldDraw {
             geometry,
             wireframe,

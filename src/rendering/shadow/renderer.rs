@@ -24,6 +24,7 @@ use std::sync::Arc;
 use ash::vk;
 use nalgebra::{Matrix4, Vector3};
 
+use crate::collision::AABB;
 use crate::core::command_buffer::ManagedCommandBuffer;
 use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
@@ -34,7 +35,7 @@ use crate::rendering::profile::{GpuSpan, GpuTimer};
 use crate::rendering::shadow::frustum::ViewFrustum;
 use crate::rendering::shadow::map::ShadowMap;
 use crate::rendering::shadow::pipeline::ShadowPipeline;
-use crate::rendering::shadow::volume::{ShadowFraming, ShadowVolume};
+use crate::rendering::shadow::volume::{reaches_light_box, ShadowFraming, ShadowVolume};
 
 /// What every caster in a frame binds the same.
 #[derive(Clone, Debug)]
@@ -207,14 +208,24 @@ impl ShadowRenderer {
     }
 
     /// Add one caster, whose mesh the geometry draw that owns it has already
-    /// appended to the frame's buffers.
-    pub fn add_caster(&mut self, model: &Matrix4<f32>, draw: &DrawInfo) {
-        if self.enabled {
+    /// appended to the frame's buffers. One with `bounds` (world space) is
+    /// left out when none of it can land in the map, which is aimed by then
+    /// ([`Self::aim`] runs before any draw). Returns whether it was added.
+    pub fn add_caster(
+        &mut self,
+        model: &Matrix4<f32>,
+        draw: &DrawInfo,
+        bounds: Option<&AABB>,
+    ) -> bool {
+        let in_map = bounds.is_none_or(|b| reaches_light_box(&self.light_view_proj, b));
+        if self.enabled && in_map {
             self.casters.push(Caster {
                 model: *model,
                 draw: *draw,
             });
+            return true;
         }
+        false
     }
 
     /// Record every caster: the pipeline and scene set bound once, then a

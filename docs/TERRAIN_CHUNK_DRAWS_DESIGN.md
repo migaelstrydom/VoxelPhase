@@ -1,6 +1,6 @@
 # Terrain drawn by chunk
 
-Status: steps 1 and 2 done (2026-12-04, branch `terrain-chunk-draws`); steps 3–5 open.
+Status: steps 1–4 done (2026-12-04, branch `terrain-chunk-draws`); step 5 not needed so far.
 
 The terrain reaches the renderer as one mesh: every chunk's geometry
 concatenated into one vertex and one index buffer, uploaded whole whenever any
@@ -294,14 +294,30 @@ Each step leaves the game working and is measured before the next.
    *Check:* triangles in the gully view against the wide view; snapshots
    from each match step 2's pixel for pixel; a `ViewVolume` unit test with a
    box half outside the view (kept, not culled).
+   *Done.* `ViewVolume::contains_box` (the box's corner furthest inside
+   each plane). Gully view: 610 draws for 984, 4.27 M scene triangles for
+   5.14 M; wide view 730 draws, 4.58 M. `gpu/scene` 4.6 → 4.3 ms in the
+   gully: the scene pass is mostly models now. `level_viewer` shots
+   identical to step 2's byte for byte; `render_perf` snapshots differ only
+   at the animated crosshair, as two runs of the same build do.
 4. **Shadow culls by box.**
    *Check:* `gpu/shadow`; snapshots unchanged, including a low sun; a unit
    test of the box test against the framing, with a box just outside and
    one just inside each face of the light box.
+   *Done.* `shadow::volume::reaches_light_box` (all eight corners beyond one
+   face of the light's clip box), asked by `ShadowRenderer::add_caster` for
+   casters with bounds, which so far are the terrain's chunks. Shadow
+   casters 978 → 419 (gully) and 386 (wide); `gpu/shadow` 2.60 → 2.28 ms
+   and 1.16 → 0.97 ms, timed while another session shared the machine.
+   `level_viewer` tiles of the intro level, of the intro level under a 6°
+   sun and of `island_sea`, and the gully under the 6° sun, identical byte
+   for byte with the cull on and off.
 5. **Decide on draw count.** With all three passes culling, multiply the
    per-draw cost from step 2 by the draws actually recorded. Only if that is
    more than about 1 ms does the terrain move to one indirect multi-draw over
-   the surviving chunks, or to coarser groups.
+   the surviving chunks, or to coarser groups. So far it is not: step 2's
+   984 draws cost `queue_submit` 0.06 ms more than 303, and culling has
+   since removed most of them.
 
 Unit tests: `ResidentChunks` sync (a new chunk, a changed one, a removed one,
 a missed update, a swapped world, an empty world, each converging in one

@@ -1,5 +1,6 @@
-use nalgebra::{Matrix4, Vector4};
+use nalgebra::{Matrix4, Point3, Vector4};
 
+use crate::collision::AABB;
 use crate::rendering::reflection::BoundingSphere;
 
 /// The part of the world the camera can see, as far as deciding whether an
@@ -74,6 +75,27 @@ impl ViewVolume {
             .iter()
             .all(|plane| plane.dot(&centre) >= -sphere.radius)
     }
+
+    /// Whether `bounds` may be inside the volume: false only when the whole
+    /// box lies outside one plane, judged by its corner furthest inside it.
+    /// A box beside a corner of the view, outside two planes but none
+    /// wholly, counts as in: the price of a test this cheap.
+    pub fn contains_box(&self, bounds: &AABB) -> bool {
+        let Some(planes) = &self.planes else {
+            return true;
+        };
+        planes.iter().all(|plane| {
+            let pick = |axis: usize| {
+                if plane[axis] >= 0.0 {
+                    bounds.max[axis]
+                } else {
+                    bounds.min[axis]
+                }
+            };
+            let furthest_in = Point3::new(pick(0), pick(1), pick(2));
+            plane.dot(&furthest_in.to_homogeneous()) >= 0.0
+        })
+    }
 }
 
 #[cfg(test)]
@@ -127,5 +149,28 @@ mod tests {
     #[test]
     fn before_any_camera_everything_is_in_view() {
         assert!(ViewVolume::EVERYTHING.contains(&sphere(0.0, 0.0, 1e6, 0.1)));
+        assert!(ViewVolume::EVERYTHING.contains_box(&cube(0.0, 0.0, 1e6, 0.1)));
+    }
+
+    fn cube(x: f32, y: f32, z: f32, half: f32) -> AABB {
+        AABB::from_center_half_extents(Point3::new(x, y, z), Vector3::repeat(half))
+    }
+
+    /// At 45° half-angle the right edge at distance d is x = d: a box
+    /// reaching over it is in, one clear of it (its nearest corner, at
+    /// z = −11, past x = 11) is out, and so is one behind.
+    #[test]
+    fn a_box_is_in_view_while_any_of_it_is() {
+        let volume = volume(1.0);
+        assert!(volume.contains_box(&cube(0.0, 0.0, -10.0, 1.0)));
+        assert!(
+            volume.contains_box(&cube(10.9, 0.0, -10.0, 1.0)),
+            "half outside"
+        );
+        assert!(!volume.contains_box(&cube(12.1, 0.0, -10.0, 1.0)));
+        assert!(!volume.contains_box(&cube(0.0, 0.0, 10.0, 1.0)), "behind");
+        // A flat slab mostly behind the camera, reaching in front of it.
+        let slab = AABB::new(Point3::new(-8.0, -2.0, -1.0), Point3::new(8.0, -1.0, 14.0));
+        assert!(volume.contains_box(&slab));
     }
 }
