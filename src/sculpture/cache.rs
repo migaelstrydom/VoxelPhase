@@ -46,3 +46,9 @@ impl<K: Eq + Hash> Default for SculptCache<K> {
         Self::new()
     }
 }
+
+/// `metres` to the nearest millimetre: a length as part of a cache key, so
+/// sizes a hair apart share a sculpture and a float never has to be hashed.
+pub fn millimetres(metres: f32) -> i32 {
+    (metres * 1000.0).round() as i32
+}

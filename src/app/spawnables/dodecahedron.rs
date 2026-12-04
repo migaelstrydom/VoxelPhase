@@ -19,7 +19,7 @@ use crate::core::error::EngineResult;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
@@ -154,7 +154,7 @@ fn marble_texture(seed: u32) -> Vec<u8> {
 /// millimetre).
 fn sculpted(size: f32) -> Arc<Sculpted> {
     static SCULPTED: LazyLock<SculptCache<i32>> = LazyLock::new(SculptCache::new);
-    SCULPTED.get((size * 1000.0).round() as i32, || sculpture(size))
+    SCULPTED.get(millimetres(size), || sculpture(size))
 }
 
 /// Its look: the hull it collides as, its texture once across each face.

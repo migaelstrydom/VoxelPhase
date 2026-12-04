@@ -47,7 +47,7 @@ use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::{self, Spread};
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{BevelledBox, HullSolid, PieceHull, Shape, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
@@ -325,12 +325,7 @@ fn block_sculpture(half_extents: Vector3<f32>, spread: Spread) -> Sculpture {
 
 /// A whole block sculpted, once for every block of its size and spread.
 fn block_sculpted(half_extents: Vector3<f32>, spread: Spread) -> Arc<Sculpted> {
-    let key = (
-        half_extents
-            .map(|half| (half * 1000.0).round() as i32)
-            .into(),
-        spread.tiles(),
-    );
+    let key = (half_extents.map(millimetres).into(), spread.tiles());
     BLOCKS.get(key, || block_sculpture(half_extents, spread))
 }
 

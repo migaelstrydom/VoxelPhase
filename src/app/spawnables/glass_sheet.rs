@@ -43,7 +43,7 @@ use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Block, HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
@@ -301,9 +301,7 @@ impl GlassSheetDef {
 
 /// A whole pane of `half_extents`, sculpted once for every pane that size.
 fn pane_sculpted(half_extents: Vector3<f32>) -> Arc<Sculpted> {
-    let key = half_extents
-        .map(|half| (half * 1000.0).round() as i32)
-        .into();
+    let key = half_extents.map(millimetres).into();
     PANES.get(key, || pane_sculpture(half_extents))
 }
 

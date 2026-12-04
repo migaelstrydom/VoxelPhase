@@ -45,7 +45,7 @@ use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Block, HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
@@ -602,8 +602,7 @@ impl Spawnable for FramedWindowDef {
 impl FramedWindowDef {
     /// The window sculpted, once for every window of its proportions.
     fn sculpted(&self) -> Arc<Sculpted> {
-        let key = [self.width, self.height, self.thickness]
-            .map(|metres| (metres * 1000.0).round() as i32);
+        let key = [self.width, self.height, self.thickness].map(millimetres);
         WINDOWS.get(key, || self.sculpture())
     }
 

@@ -28,7 +28,7 @@ use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::Block;
 use crate::systems::PhysicsResource;
 
@@ -138,8 +138,7 @@ impl DolosDef {
     /// Its look, sculpted once a run for each size (to the millimetre).
     fn sculpted(&self) -> Arc<Sculpted> {
         static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
-        let key = [self.shank_length, self.fluke_length, self.thickness]
-            .map(|metres| (metres * 1000.0).round() as i32);
+        let key = [self.shank_length, self.fluke_length, self.thickness].map(millimetres);
         SCULPTED.get(key, || self.sculpture())
     }
 

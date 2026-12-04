@@ -22,7 +22,7 @@ use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId, MaterialManagerBuilder};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
@@ -314,10 +314,10 @@ impl Cell {
     /// millimetre).
     fn sculpted(self, radius: f32, half_height: f32) -> Arc<Sculpted> {
         static SCULPTED: LazyLock<SculptCache<(Cell, i32, i32)>> = LazyLock::new(SculptCache::new);
-        let mm = |metres: f32| (metres * 1000.0).round() as i32;
-        SCULPTED.get((self, mm(radius), mm(half_height)), || {
-            self.sculpture(radius, half_height)
-        })
+        SCULPTED.get(
+            (self, millimetres(radius), millimetres(half_height)),
+            || self.sculpture(radius, half_height),
+        )
     }
 
     /// Its look: the hull it collides as, its texture once across each face.

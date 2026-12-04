@@ -20,7 +20,7 @@ use crate::core::error::EngineResult;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::Block;
 use crate::systems::PhysicsResource;
 
@@ -199,8 +199,9 @@ fn bars(length: f32, thickness: f32) -> [(Vector3<f32>, Vector3<f32>); 3] {
 /// run for each size (to the millimetre).
 fn sculpted(length: f32, thickness: f32) -> Arc<Sculpted> {
     static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
-    let mm = |metres: f32| (metres * 1000.0).round() as i32;
-    SCULPTED.get((mm(length), mm(thickness)), || sculpture(length, thickness))
+    SCULPTED.get((millimetres(length), millimetres(thickness)), || {
+        sculpture(length, thickness)
+    })
 }
 
 /// Its look: a box for each bar, as it collides, its texture once across

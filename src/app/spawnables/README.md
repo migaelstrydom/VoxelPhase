@@ -123,8 +123,8 @@ example.
 
 3. **Sculpt it once**: a look that does not depend on the level file in a
    `static OnceLock<Sculpted>`; one that does (sizes, kinds) in a
-   `static SculptCache<Key>`, keyed by what changes it (quantise floats to
-   millimetres in the key).
+   `static SculptCache<Key>`, keyed by what changes it (lengths as
+   `sculpture::millimetres(..)`).
 
 4. **Take what the spawnable draws from the `Sculpted`**:
    - one body: `sculpted.model(&ids, origin)`, `origin` the body's centre
@@ -186,7 +186,7 @@ must be drawn in another material (embers in the coals) is
   To check a file before running it:
 
   ```bash
-  grep -nE 'single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|\.skin(_at)?\(|app::sculpt::|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_[a-z_]+' <file>
+  grep -nE 'single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|\.skin(_at)?\(|app::sculpt::|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_(sphere|magic_sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell)' <file>
   ```
 
 - **Write a shape into a maker file.** If none of the shapes above makes

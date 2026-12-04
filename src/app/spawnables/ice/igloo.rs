@@ -62,7 +62,7 @@ use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::Spread;
 use crate::rendering::substance::ColliderSubstance;
-use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture};
 use crate::shape::PieceHull;
 use crate::systems::PhysicsResource;
 
@@ -462,7 +462,7 @@ impl IglooDef {
             self.door_width,
             self.door_height,
         ]
-        .map(|metres| (metres * 1000.0).round() as i32);
+        .map(millimetres);
         DOMES.get(key, || self.sculpture())
     }
 
