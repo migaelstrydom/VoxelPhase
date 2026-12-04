@@ -20,16 +20,17 @@
 //!   IceBoxDef ──┐
 //!   IceWallDef ─┼──▶ IceBlock ──▶ substance::ICE ──┬──▶ ColliderDesc  (slippery)
 //!   IglooDef ───┘        │                         └──▶ Material      (glassy)
-//!                        ├──────▶ ice_block_mesh ──────▶ PartLooks
+//!                        ├──────▶ a sculpted BevelledBox ──▶ PartLooks
 //!                        └──────▶ IceFaces ────────────▶ its wedges, when it cleaves
+//!                                    (`ice_piece`: a chamfered HullSolid,
+//!                                     also every brick of an igloo)
 //! ```
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, UnitQuaternion, Vector2, Vector3};
+use nalgebra::{Point3, UnitQuaternion, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::super::shared::models::PiecePlacement;
 use super::super::shared::textures::seed_from_position;
 use super::super::MaterialCtx;
 use crate::cleave::{BrittleSolid, CleaveRule};
@@ -40,17 +41,24 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
-use crate::model::{Detail, Look, Mesh, MeshPrimitive, PartLooks};
+use crate::model::{Detail, Look, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::{self, Spread};
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::Sculpture;
-use crate::shape::{hull_mesh, BevelledBox, PieceHull, Shape, SurfaceUvs};
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{BevelledBox, HullSolid, PieceHull, Shape, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 pub const TEXTURE_SIZE: u32 = 256;
+
+/// The ice: the one material a block, a brick and every wedge is drawn in.
+pub(super) const ICE: Slot = Slot(0);
+
+/// Whole blocks sculpted, by half-extents in millimetres and tiles of
+/// pattern.
+static BLOCKS: LazyLock<SculptCache<([i32; 3], u32)>> = LazyLock::new(SculptCache::new);
 
 /// How far each edge is cut back, as a fraction of the block's *smallest*
 /// half-extent.
@@ -190,11 +198,11 @@ impl IceBlock {
     /// Create the body, the collider and the entity.
     pub fn spawn(&self, world: &mut World) -> Entity {
         let substance = ice();
-        let (vertices, indices) = ice_block_mesh(self.half_extents, self.spread);
-        let look = Arc::new(Look::single_level(vec![MeshPrimitive::new(
-            Mesh::new(vertices, indices),
-            self.material,
-        )]));
+        let look = Arc::new(
+            block_sculpted(self.half_extents, self.spread)
+                .looks(&[self.material])
+                .remove(0),
+        );
 
         let mut physics = world.write_resource::<PhysicsResource>();
         let body_handle = physics.world.create_body(
@@ -278,11 +286,10 @@ impl FaceMesher for IceFaces {
     }
 
     fn look(&self, hull: &ConvexHull, at: Vector3<f32>) -> Look {
-        let (vertices, indices) = ice_hull_mesh(&PieceHull::new(hull, at), self.uvs);
-        Look::single_level(vec![MeshPrimitive::new(
-            Mesh::new(vertices, indices),
-            self.material,
-        )])
+        piece_sculpture(&PieceHull::new(hull, at), self.uvs)
+            .sculpt()
+            .looks(&[self.material])
+            .remove(0)
     }
 }
 
@@ -305,70 +312,69 @@ pub fn ice_cleaving() -> CleaveRule {
 // Geometry
 // ---------------------------------------------------------------------------
 
+/// A whole block of the given half-extents: bevelled, its pattern laid at
+/// the density `spread` asks for.
+fn block_shape(half_extents: Vector3<f32>, spread: Spread) -> BevelledBox {
+    BevelledBox::new(half_extents, half_extents.min() * BEVEL_FRACTION).uv_scale(uv_scale(spread))
+}
+
+/// A whole block: one part, its bevelled box.
+fn block_sculpture(half_extents: Vector3<f32>, spread: Spread) -> Sculpture {
+    Sculpture::new().part(Part::new().shape(block_shape(half_extents, spread), ICE))
+}
+
+/// A whole block sculpted, once for every block of its size and spread.
+fn block_sculpted(half_extents: Vector3<f32>, spread: Spread) -> Arc<Sculpted> {
+    let key = (
+        half_extents
+            .map(|half| (half * 1000.0).round() as i32)
+            .into(),
+        spread.tiles(),
+    );
+    BLOCKS.get(key, || block_sculpture(half_extents, spread))
+}
+
 /// The mesh an ice block of the given half-extents is drawn with.
 ///
 /// Exposed so the visual bench can look at the real geometry rather than a
 /// stand-in — a bench that draws its own approximation of a prop is judging
 /// the wrong object.
 pub fn ice_block_mesh(half_extents: Vector3<f32>, spread: Spread) -> (Vec<Vertex>, Vec<u32>) {
-    let bevel = half_extents.min() * BEVEL_FRACTION;
-    let Mesh { vertices, indices } = BevelledBox::new(half_extents, bevel)
-        .uv_scale(uv_scale(spread))
-        .mesh(Detail::FINEST);
-    (vertices, indices)
+    let mesh = block_sculpted(half_extents, spread).rest_mesh(0, ICE);
+    (mesh.vertices, mesh.indices)
 }
 
-/// The spread a piece of a compound ice object falls back to.
+/// A piece of ice as it is drawn: its hull, chamfered, reading the pattern
+/// where it sits in the frame its object's texture is laid in.
 ///
-/// A piece mesh is told its spread through [`SurfaceUvs`], and this is what
-/// it uses when it is not: walls and domes are built out of bricks, and a
-/// brick is smaller than a tile. See [`texture_spread`] for the case this is
-/// not.
-const PIECE_SPREAD: Spread = Spread::ONE;
-
-/// The same mesh, for a block that is one piece of a larger object.
+/// What a cleaved wedge is drawn as, and what every brick of a dome is
+/// drawn as before anything breaks (a box hull chamfered is the block's own
+/// bevelled box), so a wedge wears exactly the markings it had in its brick.
 ///
-/// A compound object is many blocks of the same size, and a mesh that depends
-/// only on that size gives every one of them identical markings — a wall of
-/// forty bricks with the same crack in each. Offsetting the texture by where
-/// the piece sits makes the object read as ice that was carved into blocks
-/// rather than as one block printed forty times.
-pub fn ice_piece_mesh(piece: &PiecePlacement, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u32>) {
-    let scale = uvs.per_metre_or(uv_scale(PIECE_SPREAD));
-    let bevel = piece.half_extents.min() * BEVEL_FRACTION;
-    let Mesh {
-        mut vertices,
-        indices,
-    } = BevelledBox::new(piece.half_extents, bevel)
-        .uv_scale(scale)
-        .mesh(Detail::FINEST);
-    let offset = texture_offset(piece.offset, scale);
-    for vertex in &mut vertices {
-        vertex.tex_coords += offset;
-    }
-    (vertices, indices)
-}
-
-/// The mesh one cleaved wedge of ice is drawn with: its hull, chamfered.
-///
-/// A wedge is drawn from the hull it collides as, and a hull cut by a plane
-/// has square edges — so without this a block that had twelve bevels and eight
-/// corner facets lost every one of them at the instant it cracked, which is
-/// the instant the player is watching it. The chamfer goes on every edge of
-/// the wedge rather than only the ones that were on the block, because a wedge
-/// does not know which of its faces it was born with; the cost is that the
-/// fracture surfaces catch the light too, which on ice reads as the crack it
-/// is.
+/// A hull cut by a plane has square edges — so without the chamfer a block
+/// that had twelve bevels and eight corner facets lost every one of them at
+/// the instant it cracked, which is the instant the player is watching it.
+/// The chamfer goes on every edge of the wedge rather than only the ones that
+/// were on the block, because a wedge does not know which of its faces it was
+/// born with; the cost is that the fracture surfaces catch the light too,
+/// which on ice reads as the crack it is.
 ///
 /// Drawing only. The collider keeps the full hull, the same bargain the whole
 /// block makes with its box.
-pub fn ice_hull_mesh(piece: &PieceHull, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u32>) {
-    // `extent_of` is a full dimension and [`BEVEL_FRACTION`] is authored
-    // against a half-extent, so that a wedge wears the same width of facet
-    // the block it came out of does.
-    let Mesh { vertices, indices } =
-        hull_mesh(&PieceHull::new(&chamfered(piece.hull), piece.offset), uvs);
-    (vertices, indices)
+pub(super) fn ice_piece(piece: &PieceHull, uvs: SurfaceUvs) -> HullSolid {
+    HullSolid::new(chamfered(piece.hull), uvs).offset(piece.offset)
+}
+
+/// One piece of ice: one part, the piece.
+fn piece_sculpture(piece: &PieceHull, uvs: SurfaceUvs) -> Sculpture {
+    Sculpture::new().part(Part::new().shape(ice_piece(piece, uvs), ICE))
+}
+
+/// The mesh one cleaved wedge of ice is drawn with ([`ice_piece`]), for the
+/// visual bench.
+pub fn ice_wedge_mesh(piece: &PieceHull, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u32>) {
+    let mesh = ice_piece(piece, uvs).mesh(Detail::FINEST);
+    (mesh.vertices, mesh.indices)
 }
 
 /// A wedge's hull as it is drawn: the block's own faces cut back in full, the
@@ -416,26 +422,32 @@ fn was_cut(normal: Vector3<f32>) -> bool {
     nearest < FACE_OF_THE_BLOCK.to_radians().cos()
 }
 
-/// How far through the pattern a piece at this offset starts.
-///
-/// Any injective-enough function of the offset would do; this one keeps
-/// neighbours a whole feature apart rather than a hair, which is what makes
-/// the difference visible.
-fn texture_offset(offset: Vector3<f32>, scale: f32) -> Vector2<f32> {
-    Vector2::new(
-        (offset.x + offset.y * 0.5) * scale,
-        (offset.z + offset.y * 0.5) * scale,
-    )
-}
-
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): a loose block, and a wedge
+/// cleaved out of it.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let half = Vector3::new(0.3, 0.3, 0.3);
+    let spread = texture_spread(half);
+    let shape = crate::physics::ColliderShape::ConvexHull {
+        hull: Arc::new(crate::collision::convex_hull::cube_hull(half)),
+    };
+    let wedges = ice_cleaving()
+        .cleave(&shape, Vector3::new(0.1, 0.05, 0.0), 7)
+        .expect("a block cleaves");
+    let wedge = &wedges[0];
+    vec![
+        ("ice_block", block_sculpture(half, spread)),
+        (
+            "ice_block_wedge",
+            piece_sculpture(&PieceHull::new(&wedge.hull, wedge.centre), ice_uvs(spread)),
+        ),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::Vector2;
+
     use super::*;
     use crate::shape::distinct_normals;
 
@@ -446,13 +458,10 @@ mod tests {
     #[test]
     fn a_cleaved_wedge_is_still_drawn_with_bevels() {
         let wedge = crate::collision::convex_hull::cube_hull(Vector3::new(0.2, 0.15, 0.18));
-        let Mesh {
-            vertices: plain, ..
-        } = hull_mesh(
-            &PieceHull::new(&wedge, Vector3::zeros()),
-            SurfaceUvs::Fitted,
-        );
-        let (bevelled, _) = ice_hull_mesh(
+        let plain = HullSolid::new(wedge.clone(), SurfaceUvs::Fitted)
+            .mesh(Detail::FINEST)
+            .vertices;
+        let (bevelled, _) = ice_wedge_mesh(
             &PieceHull::new(&wedge, Vector3::zeros()),
             SurfaceUvs::Fitted,
         );
@@ -473,8 +482,8 @@ mod tests {
     #[test]
     fn a_wedge_wears_the_same_facets_the_whole_block_does() {
         let half = Vector3::new(0.25, 0.18, 0.21);
-        let (authored, _) = ice_block_mesh(half, PIECE_SPREAD);
-        let (cleaved, _) = ice_hull_mesh(
+        let (authored, _) = ice_block_mesh(half, Spread::ONE);
+        let (cleaved, _) = ice_wedge_mesh(
             &PieceHull::new(
                 &crate::collision::convex_hull::cube_hull(half),
                 Vector3::zeros(),
@@ -540,7 +549,7 @@ mod tests {
         let (block, block_indices) = ice_block_mesh(half, spread);
         let wedge = crate::collision::convex_hull::cube_hull(half * 0.4);
         let (cleaved, cleaved_indices) =
-            ice_hull_mesh(&PieceHull::new(&wedge, Vector3::zeros()), ice_uvs(spread));
+            ice_wedge_mesh(&PieceHull::new(&wedge, Vector3::zeros()), ice_uvs(spread));
 
         let want = uv_density(&block, &block_indices)[0];
         for measured in uv_density(&cleaved, &cleaved_indices) {
@@ -564,7 +573,7 @@ mod tests {
         let offset = Vector3::new(0.45, 0.0, -0.4);
 
         let wedge = crate::collision::convex_hull::cube_hull(half * 0.4);
-        let (drawn, _) = ice_hull_mesh(&PieceHull::new(&wedge, offset), ice_uvs(spread));
+        let (drawn, _) = ice_wedge_mesh(&PieceHull::new(&wedge, offset), ice_uvs(spread));
 
         let top: Vec<&Vertex> = drawn.iter().filter(|v| v.normal.y > 0.999).collect();
         assert!(!top.is_empty(), "the wedge has no upward face");
@@ -588,9 +597,8 @@ mod tests {
         let big = crate::collision::convex_hull::cube_hull(Vector3::new(0.8, 0.8, 0.8));
         let small = crate::collision::convex_hull::cube_hull(Vector3::new(0.2, 0.2, 0.2));
         let density = |hull| {
-            let Mesh { vertices, indices } =
-                hull_mesh(&PieceHull::new(hull, Vector3::zeros()), SurfaceUvs::Fitted);
-            uv_density(&vertices, &indices)[0]
+            let mesh = HullSolid::new(Clone::clone(hull), SurfaceUvs::Fitted).mesh(Detail::FINEST);
+            uv_density(&mesh.vertices, &mesh.indices)[0]
         };
         assert!(
             density(&small) > density(&big) * 3.0,
@@ -601,21 +609,53 @@ mod tests {
     /// A brick of a dome that loses a neighbour is rebuilt from its collider,
     /// which knows where the brick sits but nothing about what it looked like.
     /// If the offset does not reach the mesh, every brick of the rebuilt dome
-    /// wears identical markings — the wall of forty identical bricks that
-    /// [`ice_piece_mesh`] exists to avoid, reappearing at the break.
+    /// wears identical markings — a wall of forty identical bricks, reappearing
+    /// at the break.
     #[test]
     fn two_bricks_of_one_object_are_marked_differently() {
-        let half = Vector3::new(0.2, 0.1, 0.15);
-        let uvs = ice_uvs(PIECE_SPREAD);
-        let here = ice_piece_mesh(&PiecePlacement::new(half, Vector3::zeros()), uvs);
-        let there = ice_piece_mesh(&PiecePlacement::new(half, Vector3::new(0.4, 0.0, 0.0)), uvs);
+        let brick = crate::collision::convex_hull::cube_hull(Vector3::new(0.2, 0.1, 0.15));
+        let uvs = ice_uvs(Spread::ONE);
+        let top = |offset: Vector3<f32>| {
+            let (drawn, _) = ice_wedge_mesh(&PieceHull::new(&brick, offset), uvs);
+            drawn
+                .into_iter()
+                .filter(|v| v.normal.y > 0.999)
+                .collect::<Vec<Vertex>>()
+        };
+        let (here, there) = (top(Vector3::zeros()), top(Vector3::new(0.4, 0.0, 0.0)));
 
-        let shift = there.0[0].tex_coords - here.0[0].tex_coords;
+        assert_eq!(here.len(), there.len(), "only the markings should move");
+        let shift = there[0].tex_coords - here[0].tex_coords;
         assert!(
             shift.norm() > 0.1,
             "the two bricks start {shift:?} apart in the pattern"
         );
-        assert_eq!(here.0.len(), there.0.len(), "only the markings should move");
+    }
+
+    /// A brick is drawn as a piece ([`ice_piece`]) so a wedge of it keeps its
+    /// markings; whole, that piece is the block's own bevelled box, corner
+    /// for corner, so a brick looks as a loose block of its size does.
+    #[test]
+    fn a_whole_piece_is_the_bevelled_block() {
+        let half = Vector3::new(0.25, 0.12, 0.18);
+        let corners = |vertices: &[Vertex]| {
+            let mut corners: Vec<[i32; 3]> = vertices
+                .iter()
+                .map(|v| v.pos.map(|x| (x * 1e5).round() as i32).into())
+                .collect();
+            corners.sort_unstable();
+            corners.dedup();
+            corners
+        };
+        let (block, _) = ice_block_mesh(half, Spread::ONE);
+        let (piece, _) = ice_wedge_mesh(
+            &PieceHull::new(
+                &crate::collision::convex_hull::cube_hull(half),
+                Vector3::zeros(),
+            ),
+            ice_uvs(Spread::ONE),
+        );
+        assert_eq!(corners(&block), corners(&piece));
     }
 
     /// The load-bearing assumption behind [`was_cut`]: a block is a box, so
@@ -769,7 +809,7 @@ mod tests {
     fn the_drawn_wedge_fits_inside_the_collider() {
         let half = Vector3::new(0.2, 0.15, 0.18);
         let wedge = crate::collision::convex_hull::cube_hull(half);
-        let (bevelled, _) = ice_hull_mesh(
+        let (bevelled, _) = ice_wedge_mesh(
             &PieceHull::new(&wedge, Vector3::zeros()),
             SurfaceUvs::Fitted,
         );

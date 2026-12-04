@@ -23,7 +23,7 @@
 use nalgebra::{Point3, Vector2, Vector3};
 
 use crate::app::spawnables::{
-    ice_block_mesh, ice_cleaving, ice_hull_mesh, ice_texture_spread, ice_uvs,
+    ice_block_mesh, ice_cleaving, ice_texture_spread, ice_uvs, ice_wedge_mesh,
 };
 use crate::cleave::{CleavePiece, CleaveRule};
 use crate::core::error::EngineResult;
@@ -118,7 +118,7 @@ fn wedges(texture: &TextureHandle, uvs: SurfaceUvs) -> Vec<SceneMesh> {
 
     let mut meshes = vec![ground()];
     for CleavePiece { hull, centre } in pieces {
-        let (vertices, indices) = ice_hull_mesh(&PieceHull::new(&hull, centre), uvs);
+        let (vertices, indices) = ice_wedge_mesh(&PieceHull::new(&hull, centre), uvs);
         meshes.push(ice(texture, vertices, indices, centre));
     }
     meshes

@@ -27,7 +27,7 @@
 //!
 //! ```text
 //!   IglooDef::blocks ─┬─▶ colliders (offset + rotated) ─▶ one dynamic body
-//!                     ├─▶ a look per block ────────────▶ PartLooks, one draw
+//!                     ├─▶ a sculpted part per block ───▶ PartLooks, one draw
 //!                     └─▶ bonds, block to block ───────▶ CompoundFracture
 //! ```
 //!
@@ -39,6 +39,7 @@
 //! whole reason it can be a dome of frictionless bricks at all.
 
 use std::f32::consts::{PI, TAU};
+use std::sync::LazyLock;
 
 use nalgebra::{Isometry3, Matrix3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
@@ -48,19 +49,21 @@ use super::super::shared::models::PiecePlacement;
 use super::super::shared::orientation::Yaw;
 use super::super::shared::textures::seed_from_position;
 use super::super::{MaterialCtx, Spawnable};
-use super::block::{ice, ice_cleaving, ice_material, ice_piece_mesh, ice_uvs, IceFaces};
+use super::block::{ice, ice_cleaving, ice_material, ice_piece, ice_uvs, IceFaces, ICE};
 use crate::cleave::{BrittleSolid, CleaveRule};
+use crate::collision::convex_hull::cube_hull;
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{Bond, CompoundFracture, Cuttable, PartGraph};
-use crate::model::{Look, Mesh, MeshPrimitive, PartLooks};
+use crate::model::PartLooks;
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::Spread;
 use crate::rendering::substance::ColliderSubstance;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture};
+use crate::shape::PieceHull;
 use crate::systems::PhysicsResource;
 
 /// How many tiles of pattern a dome's one ice texture holds.
@@ -95,6 +98,10 @@ const JOINT_FIT: f32 = 0.97;
 
 /// The fewest blocks a ring is built from, however small it has become.
 const MIN_RING_BLOCKS: usize = 5;
+
+/// Domes sculpted, by their dimensions in millimetres: radius, wall
+/// thickness, course height, door width and door height.
+static DOMES: LazyLock<SculptCache<[i32; 5]>> = LazyLock::new(SculptCache::new);
 
 #[derive(Deserialize)]
 pub struct IglooDef {
@@ -375,13 +382,7 @@ impl Spawnable for IglooDef {
         let yaw = Yaw::degrees(self.yaw);
         let origin = yaw.place(self.pos, centre_of_mass.coords);
 
-        let pieces: Vec<PiecePlacement> = blocks
-            .iter()
-            .map(|block| {
-                PiecePlacement::new(block.half_extents, block.centre - centre_of_mass)
-                    .rotated(block.rotation)
-            })
-            .collect();
+        let pieces = placements(&blocks);
 
         let substance = ice();
         let uvs = ice_uvs(BRICK_SPREAD);
@@ -413,18 +414,12 @@ impl Spawnable for IglooDef {
         // and so does every wedge cut from it.
         let mut blocks_to_cut = Cuttable::new(std::sync::Arc::new(IceFaces { material, uvs }));
         let mut looks = PartLooks::default();
-        for (piece, child) in pieces.iter().zip(&children) {
+        let drawn = self.sculpted().looks(&[material]);
+        for ((piece, child), look) in pieces.iter().zip(&children).zip(drawn) {
             let Some(child) = child else {
                 continue;
             };
-            let (vertices, indices) = ice_piece_mesh(piece, uvs);
-            looks.insert(
-                *child,
-                std::sync::Arc::new(Look::single_level(vec![MeshPrimitive::new(
-                    Mesh::new(vertices, indices),
-                    material,
-                )])),
-            );
+            looks.insert(*child, std::sync::Arc::new(look));
             blocks_to_cut = blocks_to_cut.with(*child, piece.offset);
         }
         let model = looks
@@ -458,6 +453,33 @@ impl Spawnable for IglooDef {
 }
 
 impl IglooDef {
+    /// The dome sculpted, once for every dome of its dimensions.
+    fn sculpted(&self) -> std::sync::Arc<Sculpted> {
+        let key = [
+            self.radius,
+            self.wall_thickness,
+            self.block_height,
+            self.door_width,
+            self.door_height,
+        ]
+        .map(|metres| (metres * 1000.0).round() as i32);
+        DOMES.get(key, || self.sculpture())
+    }
+
+    /// The dome's look: a part per block, in its collider's frame, each an
+    /// uncut piece of ice reading the pattern where it sits in the dome, as
+    /// every wedge cut from it does.
+    fn sculpture(&self) -> Sculpture {
+        let uvs = ice_uvs(BRICK_SPREAD);
+        placements(&self.blocks())
+            .iter()
+            .map(|piece| {
+                let brick = cube_hull(piece.half_extents);
+                Part::new().shape(ice_piece(&PieceHull::new(&brick, piece.offset), uvs), ICE)
+            })
+            .fold(Sculpture::new(), |sculpture, part| sculpture.part(part))
+    }
+
     /// A part per block, and which blocks hold which others up and how hard
     /// they have to be hit to stop doing so.
     ///
@@ -510,6 +532,19 @@ fn adjoining_pairs(blocks: &[DomeBlock]) -> Vec<(usize, usize)> {
         }
     }
     pairs
+}
+
+/// Each block placed in the body: its half-extents, and its centre and
+/// rotation from the dome's centre of mass.
+fn placements(blocks: &[DomeBlock]) -> Vec<PiecePlacement> {
+    let centre_of_mass = mass_centre(blocks);
+    blocks
+        .iter()
+        .map(|block| {
+            PiecePlacement::new(block.half_extents, block.centre - centre_of_mass)
+                .rotated(block.rotation)
+        })
+        .collect()
 }
 
 /// The centre of mass of a set of blocks, which all share one density.
@@ -643,9 +678,20 @@ fn signed_azimuth(azimuth: f32) -> f32 {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let igloo = IglooDef {
+        pos: (0.0, 0.0, 0.0),
+        radius: IglooDef::default_radius(),
+        wall_thickness: IglooDef::default_wall_thickness(),
+        block_height: IglooDef::default_block_height(),
+        door_width: IglooDef::default_door_width(),
+        door_height: IglooDef::default_door_height(),
+        yaw: 0.0,
+        fracture_threshold: IglooDef::default_fracture_threshold(),
+        cleave_threshold: IglooDef::default_cleave_threshold(),
+    };
+    vec![("igloo", igloo.sculpture())]
 }
 
 #[cfg(test)]
