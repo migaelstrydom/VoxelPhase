@@ -57,6 +57,24 @@ impl ResidentMesh {
     pub fn is_empty(&self) -> bool {
         self.index_count == 0 || self.vertex_count == 0
     }
+
+    /// The block holding it: draws from one block share its buffers.
+    pub fn block(&self) -> u32 {
+        self.block
+    }
+
+    /// A mesh in `block` that names no real buffer, for tests of what keeps
+    /// meshes rather than draws them.
+    #[cfg(test)]
+    pub fn stand_in(block: u32, index_count: u64) -> Self {
+        Self {
+            block,
+            vertex_offset: 0,
+            vertex_count: index_count,
+            index_offset: 0,
+            index_count,
+        }
+    }
 }
 
 /// What the arena did since it was last asked.

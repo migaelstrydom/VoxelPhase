@@ -41,7 +41,7 @@ use crate::rendering::reflection::{
     BoundingSphere, ProbeCaster, ProbeConfig, ProbeFrameStats, ProbeOwner, ProbeRenderer, Reach,
     Reflects,
 };
-use crate::rendering::resident::{ResidentGeometry, ResidentPrimitive, VersionedMeshId};
+use crate::rendering::resident::{MeshChunk, ResidentChunk, ResidentGeometry, ResidentPrimitive};
 use crate::rendering::shadow::map::SHADOW_SAMPLED_LAYOUT;
 use crate::rendering::shadow::{
     CasterBindings, ShadowMap, ShadowRenderer, ShadowVolume, ViewFrustum,
@@ -104,16 +104,13 @@ enum DrawPass {
     Overlay,
 }
 
-/// Whether, and how far out, a draw shows in the reflection probes.
+/// Whether a draw shows in the reflection probes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InProbes {
     /// Not captured: debug geometry, which has no business in a reflection.
     Hidden,
     /// Captured by the probes whose reach its bounding sphere falls within.
     Bounded,
-    /// Captured by every probe: the terrain, which surrounds them all and
-    /// whose sphere would be the size of the level.
-    Everywhere,
 }
 
 /// How a mesh draw participates in the frame beyond issuing its own triangles.
@@ -195,6 +192,20 @@ fn camera_forward(view: &Matrix4<f32>) -> Vector3<f32> {
     -Vector3::new(view[(2, 0)], view[(2, 1)], view[(2, 2)])
 }
 
+/// The descriptor set `texture` is sampled through, made the first time it
+/// is asked for.
+fn descriptor_set(
+    texture_manager: &TextureManager,
+    texture: &TextureHandle,
+) -> EngineResult<vk::DescriptorSet> {
+    texture_manager
+        .get_or_create_descriptor_set(texture)
+        .map_err(|e| crate::core::error::EngineError::Texture {
+            path: None,
+            reason: format!("descriptor set creation: {}", e),
+        })
+}
+
 // The shadow pass also needs the *shape* of the view cone, which
 // `ViewFrustum::from_projection` recovers from the projection matrix on the
 // same principle as `camera_forward` above: taking both from the matrices the
@@ -235,6 +246,8 @@ pub struct Renderer {
     /// A drawn model's resident primitives, copied out of `resident` so the
     /// draw can borrow the renderer; kept so the copy does not allocate.
     primitive_scratch: Vec<ResidentPrimitive>,
+    /// The terrain's resident chunks, copied out the same way.
+    terrain_scratch: Vec<ResidentChunk>,
     /// Frames begun so far; the number of the one being recorded.
     frames_begun: u64,
     pub descriptors: Arc<DescriptorManager>,
@@ -453,6 +466,7 @@ impl Renderer {
             slot: FrameSlot::default(),
             resident,
             primitive_scratch: Vec::new(),
+            terrain_scratch: Vec::new(),
             frames_begun: 0,
             descriptors,
             vulkan_context,
@@ -996,45 +1010,60 @@ impl Renderer {
         })
     }
 
-    /// Draw a mesh whose owner publishes a version that changes whenever the
-    /// mesh does, such as the terrain.
+    /// Draw the level's terrain, kept on the GPU chunk by chunk.
     ///
-    /// Uploaded when `version` differs from the one resident under `id`, and
-    /// drawn from the GPU's copy otherwise, so the vertices are only read on
-    /// the frames they changed.
-    pub fn draw_versioned_mesh(
+    /// The chunks are brought up to `version` first: `chunks` lists them,
+    /// and is only called when the version is not the one already held, so
+    /// a quiet frame walks nothing. Each chunk is then its own opaque draw,
+    /// all of them sharing one row of the surface table, and each pass is
+    /// given every chunk with its bounds to decide about for itself.
+    pub fn draw_terrain<'a, I>(
         &mut self,
-        cb: vk::CommandBuffer,
-        id: VersionedMeshId,
         version: u64,
-        vertices: &[Vertex],
-        indices: &[u32],
-        model: &Matrix4<f32>,
+        chunks: impl FnOnce() -> I,
         texture: &TextureHandle,
         surface: SurfaceParams,
         texture_manager: &TextureManager,
-    ) -> EngineResult<()> {
-        if vertices.is_empty() || indices.is_empty() {
+    ) -> EngineResult<()>
+    where
+        I: IntoIterator<Item = MeshChunk<'a>>,
+    {
+        self.resident.sync_terrain(version, chunks)?;
+        let mut held = std::mem::take(&mut self.terrain_scratch);
+        held.clear();
+        held.extend_from_slice(self.resident.terrain_chunks());
+        if held.is_empty() {
+            self.terrain_scratch = held;
             return Ok(());
         }
-        let uploaded = self.resident.versioned(id, version, vertices, indices)?;
-        // Seen by every probe, however far off: it is the ground they all
-        // stand on, and walking its vertices for a sphere every frame would
-        // cost more than recording it.
-        let options = DrawOptions {
-            in_probes: InProbes::Everywhere,
-            ..DrawOptions::OPAQUE
-        };
-        self.submit_draw(
-            cb,
-            uploaded.draw_info(),
-            || MeshBounds::of(vertices),
-            model,
-            texture,
-            surface,
-            texture_manager,
-            options,
-        )
+
+        let surface_index = self.frame_mut().surfaces.push(surface.to_gpu());
+        let texture_set = descriptor_set(texture_manager, texture)?;
+        let casts_shadow = surface.transparency.casts_shadow() && self.shadow.enabled;
+        for chunk in &held {
+            let geometry = GeometryDraw {
+                model: Matrix4::identity(),
+                draw: chunk.mesh.draw_info(),
+                surface_index,
+                texture_set,
+            };
+            if casts_shadow {
+                self.shadow.add_caster(&geometry.model, &geometry.draw);
+                self.profile.counters.shadow_casters += 1;
+            }
+            self.profile.counters.triangles += (geometry.draw.index_count / 3) as u64;
+            let wireframe = self.debug_wireframe_backfaces;
+            self.hold_opaque(geometry, wireframe, None, || {
+                Some((chunk.sphere, Reach::Ground))
+            });
+        }
+        self.terrain_scratch = held;
+        Ok(())
+    }
+
+    /// Let the terrain's chunks go: the level has no terrain.
+    pub fn forget_terrain(&mut self) {
+        self.resident.forget_terrain();
     }
 
     /// Draw a primitive rebuilt this frame, shaded by its own material: what
@@ -1194,7 +1223,7 @@ impl Renderer {
     ///
     /// For geometry that changes from one frame to the next. Anything that
     /// holds still between frames belongs in the resident arena instead —
-    /// see [`Self::draw_model`] and [`Self::draw_versioned_mesh`].
+    /// see [`Self::draw_model`] and [`Self::draw_terrain`].
     fn draw_mesh_internal(
         &mut self,
         cb: vk::CommandBuffer,
@@ -1269,12 +1298,7 @@ impl Renderer {
             self.profile.counters.shadow_casters += 1;
         }
 
-        let texture_set = texture_manager
-            .get_or_create_descriptor_set(texture)
-            .map_err(|e| crate::core::error::EngineError::Texture {
-                path: None,
-                reason: format!("descriptor set creation: {}", e),
-            })?;
+        let texture_set = descriptor_set(texture_manager, texture)?;
 
         let geometry = GeometryDraw {
             model: *model,
@@ -1305,26 +1329,13 @@ impl Renderer {
                 );
             }
             DrawPass::Opaque => {
-                self.profile.counters.opaque_draws += 1;
-                if self.probes.collecting() {
-                    let reach = match options.in_probes {
+                self.hold_opaque(geometry, wireframe, options.owner, || {
+                    match options.in_probes {
                         InProbes::Hidden => None,
-                        InProbes::Everywhere => Some(Reach::Everywhere),
                         InProbes::Bounded => {
-                            Some(Reach::Within(BoundingSphere::around(&bounds(), model)))
+                            Some((BoundingSphere::around(&bounds(), model), Reach::Object))
                         }
-                    };
-                    if let Some(reach) = reach {
-                        self.probes.add_caster(ProbeCaster {
-                            geometry,
-                            reach,
-                            owner: options.owner,
-                        });
                     }
-                }
-                self.opaque_draws.push(HeldDraw {
-                    geometry,
-                    wireframe,
                 });
             }
             DrawPass::Overlay => {
@@ -1342,6 +1353,34 @@ impl Renderer {
         }
 
         Ok(())
+    }
+
+    /// Hold an opaque draw back for the end of the opaque pass, and hand it
+    /// to the reflection probes while any is live. `in_probes` says where it
+    /// is and how far off it is seen, `None` for not at all; it is only asked
+    /// while a probe is live.
+    fn hold_opaque(
+        &mut self,
+        geometry: GeometryDraw,
+        wireframe: bool,
+        owner: Option<ProbeOwner>,
+        in_probes: impl FnOnce() -> Option<(BoundingSphere, Reach)>,
+    ) {
+        self.profile.counters.opaque_draws += 1;
+        if self.probes.collecting() {
+            if let Some((sphere, reach)) = in_probes() {
+                self.probes.add_caster(ProbeCaster {
+                    geometry,
+                    sphere,
+                    reach,
+                    owner,
+                });
+            }
+        }
+        self.opaque_draws.push(HeldDraw {
+            geometry,
+            wireframe,
+        });
     }
 
     /// Set the dynamic viewport and scissor to the whole target.

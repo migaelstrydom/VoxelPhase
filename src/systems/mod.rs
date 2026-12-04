@@ -20,7 +20,7 @@ pub use out_of_world::{LevelRestart, OutOfWorldSystem};
 pub use part_draw::PartDrawSystem;
 pub use physics_sync::{PhysicsResource, PhysicsSyncSystem};
 pub use player_input::PlayerInputSystem;
-pub use render::{entity_rotation, probe_owner, FrameStart, RenderSystem};
+pub use render::{draw_terrain, entity_rotation, probe_owner, FrameStart, RenderSystem};
 pub use terrain_anchor::{AnchorShareSystem, TerrainAnchorSystem};
 pub use terrain_update::TerrainUpdateSystem;
 pub use water::WaterSystem;

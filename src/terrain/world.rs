@@ -141,6 +141,19 @@ pub struct TerrainChunkId {
     pub coord: ChunkCoord,
 }
 
+impl TerrainChunkId {
+    /// The id as one number, for what keys chunks without knowing what a
+    /// segment is (the renderer). Every field whole, so two ids share a key
+    /// only if they are the same id.
+    pub fn key(self) -> u128 {
+        let bits = |v: i32| v as u32 as u128;
+        (self.segment as u128) << 96
+            | bits(self.coord.x) << 64
+            | bits(self.coord.y) << 32
+            | bits(self.coord.z)
+    }
+}
+
 /// What one charge did to the terrain.
 pub struct Blasted {
     /// The terrain it cut loose, already lifted out of the field.

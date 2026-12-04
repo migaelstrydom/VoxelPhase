@@ -270,13 +270,7 @@ impl ProbeRenderer {
                 );
             }
             let seen = self.casters.iter().filter(|caster| {
-                caster.seen_by(
-                    probe.owner,
-                    &probe.centre,
-                    capture.face,
-                    self.config.reach,
-                    self.config.near,
-                )
+                caster.seen_by(probe.owner, &probe.centre, capture.face, &self.config)
             });
             for caster in seen {
                 recorder.draw(self.pipeline.pipeline, &caster.geometry);

@@ -1,7 +1,9 @@
 use nalgebra::{Matrix4, Vector3};
 
+use crate::collision::AABB;
 use crate::rendering::geometry_draw::GeometryDraw;
 use crate::rendering::reflection::atlas::PROBE_RESOLUTION;
+use crate::rendering::reflection::config::ProbeConfig;
 use crate::rendering::reflection::face::CubeFace;
 use crate::rendering::reflection::owner::ProbeOwner;
 use crate::rendering::transparency::MeshBounds;
@@ -37,6 +39,14 @@ impl BoundingSphere {
         }
     }
 
+    /// The sphere around a world-space box.
+    pub fn around_box(bounds: &AABB) -> Self {
+        Self {
+            centre: bounds.center().coords,
+            radius: bounds.half_extents().norm(),
+        }
+    }
+
     /// Whether any of the sphere lies within `distance` of `point`.
     pub fn within(&self, point: &Vector3<f32>, distance: f32) -> bool {
         (self.centre - point).norm() - self.radius <= distance
@@ -49,15 +59,16 @@ impl BoundingSphere {
     }
 }
 
-/// How far a draw's geometry extends, as far as a probe deciding whether it
-/// can see it needs to know.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Which of the probes' reaches a caster is seen within.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
-    /// Everywhere a probe might be: the terrain, which surrounds every probe
-    /// and which no sphere describes usefully.
-    Everywhere,
-    /// Within a sphere.
-    Within(BoundingSphere),
+    /// An object near the probe: [`ProbeConfig::reach`].
+    Object,
+    /// A piece of the ground, seen out to the face's far plane
+    /// ([`ProbeConfig::far`]): the ground is most of what surrounds a probe,
+    /// and one high over lower ground would otherwise show sky below the
+    /// horizon.
+    Ground,
 }
 
 /// One opaque draw, as the probes see it: the draw itself, where its geometry
@@ -67,7 +78,9 @@ pub struct ProbeCaster {
     /// The draw, already committed to the frame: recorded again into each
     /// probe face that sees it.
     pub geometry: GeometryDraw,
-    /// Where its geometry lies.
+    /// A sphere around its geometry, in world space.
+    pub sphere: BoundingSphere,
+    /// Which reach it is seen within.
     pub reach: Reach,
     /// The object it belongs to, which its own probe leaves out: a probe sits
     /// inside the object it serves, and would otherwise see nothing but it.
@@ -82,19 +95,17 @@ impl ProbeCaster {
         probe_owner: ProbeOwner,
         centre: &Vector3<f32>,
         face: CubeFace,
-        reach: f32,
-        near: f32,
+        config: &ProbeConfig,
     ) -> bool {
         if self.owner == Some(probe_owner) {
             return false;
         }
-        match self.reach {
-            Reach::Everywhere => true,
-            Reach::Within(sphere) => {
-                sphere.within(centre, reach)
-                    && sphere.visible_from(centre)
-                    && face.sees(centre, &sphere, near)
-            }
-        }
+        let reach = match self.reach {
+            Reach::Object => config.reach,
+            Reach::Ground => config.far,
+        };
+        self.sphere.within(centre, reach)
+            && self.sphere.visible_from(centre)
+            && face.sees(centre, &self.sphere, config.near)
     }
 }

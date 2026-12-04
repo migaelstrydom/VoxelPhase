@@ -134,8 +134,8 @@ fn bounds_of(vertices: &[Vertex]) -> Option<AABB> {
 }
 
 /// Chunks' geometry merged into one mesh, in the order given: indices rebased
-/// onto the merged vertices. For what draws a small piece of terrain as one
-/// mesh (bench scenes, a level's terrain until it is drawn chunk by chunk).
+/// onto the merged vertices. For what takes a small piece of terrain as one
+/// mesh: bench scenes, and the fingerprint of a rebuild.
 pub fn merge<'a>(chunks: impl IntoIterator<Item = &'a ChunkRenderData>) -> (Vec<Vertex>, Vec<u32>) {
     let (mut vertices, mut indices) = (Vec::new(), Vec::new());
     for chunk in chunks {

@@ -7,21 +7,8 @@ use crate::core::error::EngineResult;
 use crate::model::Model;
 use crate::rendering::mesh_source::MeshBuffers;
 use crate::rendering::resident::arena::{MeshArena, ResidentMesh, UploadTally};
+use crate::rendering::resident::chunks::{MeshChunk, ResidentChunk, ResidentChunks};
 use crate::rendering::transparency::MeshBounds;
-use crate::rendering::vertex::Vertex;
-
-/// Frames a versioned mesh may go undrawn before it is let go.
-const VERSIONED_IDLE_FRAMES: u64 = 2;
-
-/// Names a mesh whose owner says when it changes, by bumping a version,
-/// rather than by handing over a different object: the terrain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct VersionedMeshId(pub u32);
-
-impl VersionedMeshId {
-    /// The level's terrain.
-    pub const TERRAIN: Self = Self(0);
-}
 
 /// One primitive of a resident model.
 #[derive(Clone, Copy, Debug)]
@@ -44,14 +31,6 @@ struct CachedModel {
     primitives: Vec<ResidentPrimitive>,
 }
 
-/// A versioned mesh, as of the version last drawn.
-struct VersionedMesh {
-    version: u64,
-    mesh: ResidentMesh,
-    /// The frame it was last drawn in.
-    last_drawn: u64,
-}
-
 /// Geometry that stays on the GPU between frames, uploaded once and drawn
 /// from the arena for as long as its owner keeps it.
 ///
@@ -61,19 +40,21 @@ struct VersionedMesh {
 ///       │                                                   ▼
 ///       └──last Arc dropped──▶ swept at begin_frame ──▶ arena.release
 ///
-///   (id, version) ──version changed──▶ release old, upload new
-///                 ──undrawn for a while──▶ release
+///   terrain chunks ──sync(version)──▶ ResidentChunks: upload what changed,
+///                                      release what is gone
 /// ```
 ///
 /// Models never change in place — a fracture swaps a new `Arc<Model>` onto
-/// the entity — so a model's identity is the whole of its cache key. Terrain
-/// is one buffer rebuilt in place on every edit, so it is keyed by the
-/// version its owner publishes instead.
+/// the entity — so a model's identity is the whole of its cache key. The
+/// terrain changes a few chunks at a time, so it is kept chunk by chunk,
+/// each chunk keyed by its owner's name for it and replaced when its
+/// revision changes.
 pub struct ResidentGeometry {
     arena: MeshArena,
     /// Keyed by the model's address.
     models: FxHashMap<usize, CachedModel>,
-    versioned: FxHashMap<VersionedMeshId, VersionedMesh>,
+    /// The level's terrain, the one mesh kept in chunks.
+    terrain: ResidentChunks,
     /// The frame being recorded.
     frame: u64,
 }
@@ -83,7 +64,7 @@ impl ResidentGeometry {
         Self {
             arena: MeshArena::new(device),
             models: FxHashMap::default(),
-            versioned: FxHashMap::default(),
+            terrain: ResidentChunks::default(),
             frame: 0,
         }
     }
@@ -105,13 +86,6 @@ impl ResidentGeometry {
                     .for_each(|primitive| arena.release(primitive.mesh));
             }
             alive
-        });
-        self.versioned.retain(|_, versioned| {
-            let drawn = frame.saturating_sub(versioned.last_drawn) <= VERSIONED_IDLE_FRAMES;
-            if !drawn {
-                arena.release(versioned.mesh);
-            }
-            drawn
         });
     }
 
@@ -150,36 +124,27 @@ impl ResidentGeometry {
         Ok(&self.models[&key].primitives)
     }
 
-    /// A versioned mesh as of `version`, uploading it when the version is
-    /// not the one already resident.
-    pub fn versioned(
+    /// Bring the terrain's chunks up to its `version`; `chunks` lists them,
+    /// and is only called when the version is not the one held.
+    pub fn sync_terrain<'a, I>(
         &mut self,
-        id: VersionedMeshId,
         version: u64,
-        vertices: &[Vertex],
-        indices: &[u32],
-    ) -> EngineResult<ResidentMesh> {
-        let frame = self.frame;
-        if let Some(resident) = self.versioned.get_mut(&id) {
-            if resident.version == version {
-                resident.last_drawn = frame;
-                return Ok(resident.mesh);
-            }
-        }
+        chunks: impl FnOnce() -> I,
+    ) -> EngineResult<()>
+    where
+        I: IntoIterator<Item = MeshChunk<'a>>,
+    {
+        self.terrain.sync(&mut self.arena, version, chunks)
+    }
 
-        let mesh = self.arena.upload(vertices, indices)?;
-        let replaced = self.versioned.insert(
-            id,
-            VersionedMesh {
-                version,
-                mesh,
-                last_drawn: frame,
-            },
-        );
-        if let Some(replaced) = replaced {
-            self.arena.release(replaced.mesh);
-        }
-        Ok(mesh)
+    /// Let the terrain's chunks go: the level has none.
+    pub fn forget_terrain(&mut self) {
+        self.terrain.clear(&mut self.arena);
+    }
+
+    /// The terrain's chunks, in the order to draw them.
+    pub fn terrain_chunks(&self) -> &[ResidentChunk] {
+        self.terrain.chunks()
     }
 
     /// What was uploaded since the last call.

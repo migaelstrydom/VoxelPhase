@@ -1,6 +1,6 @@
 # Terrain drawn by chunk
 
-Status: step 1 done (2026-12-04, branch `terrain-chunk-draws`); steps 2–5 open.
+Status: steps 1 and 2 done (2026-12-04, branch `terrain-chunk-draws`); steps 3–5 open.
 
 The terrain reaches the renderer as one mesh: every chunk's geometry
 concatenated into one vertex and one index buffer, uploaded whole whenever any
@@ -86,7 +86,7 @@ detail. That is a later design and sits on top of this one.
                                    │  each pass decides about each chunk itself
            ┌───────────────────────┼──────────────────────────┐
      scene pass              shadow pass                 probe faces
-     ViewVolume ∩ bounds     light box ∩ bounds          terrain_reach + face ∩ bounds
+     ViewVolume ∩ bounds     light box ∩ bounds          far + face ∩ bounds
 ```
 
 ### Terrain side
@@ -208,20 +208,20 @@ nothing is packed into an integer.
   - **Probes**: terrain chunks become `Reach::Within` casters, culled per
     face by `ProbeCaster::seen_by` (reach, apparent size, face frustum).
     `Reach::Everywhere` and `InProbes::Everywhere` then have no user and go,
-    with `ProbeConfig`'s "the terrain is always seen". The face frustum alone
-    cuts the terrain about 6×; most of the saving is reach. With the objects'
-    20 m `reach`, a probe high above lower ground (an island edge, a
-    hillside, on the ferry fish) would reflect sky where the ground beyond
-    20 m is. So terrain gets its own `ProbeConfig::terrain_reach`, tuned at
-    step 2 by cost against look.
+    with `ProbeConfig`'s "the terrain is always seen". Terrain is seen out
+    to the face's far plane (`ProbeConfig::far`, `Reach::Ground`), objects
+    within `reach` (`Reach::Object`): with the objects' 20 m, a probe high
+    over lower ground would show sky below the horizon. Step 2 measured a
+    terrain reach of 20, 60, 120 and 1000 m: the probe pass cost 0.2–0.4 ms
+    at all of them, so no reach of its own was worth adding.
 
 ## What it should buy
 
 Estimates, each to be measured at its step:
 
-- **Probes**: a face sees the chunks within `terrain_reach` in its quarter
-  of the sky, perhaps tens of thousands of triangles instead of 1.6 M. Most
-  of the 9 ms should go; how much depends on the reach chosen.
+- **Probes**: a face sees the chunks in its quarter of the sky, perhaps
+  tens of thousands of triangles instead of 1.6 M. Most of the 9 ms should
+  go.
 - **Scene and shadow**: the terrain's share shrinks with what is in view
   (roughly a third to a half for the camera); the shadow map is fitted to the
   view and covers similarly little.
@@ -257,20 +257,39 @@ Each step leaves the game working and is measured before the next.
    equal bit for bit (`render_cache::weld`; the mesh octree keeps its own
    per-triangle copies): 0.85 M vertices, 44 MB. Shots then differ only in
    isolated pixels on triangle edges (which triangle the GPU gives an edge
-   pixel to), and the fingerprints change with it. Until step 2, `terrain::MergedTerrain`
-   merges the chunks for the renderer's single draw, on the render thread,
-   when the terrain's version changes.
+   pixel to), and the fingerprints change with it.
 2. **Renderer draws chunks, and probes cull them.** `ResidentChunks`, one
    draw per chunk, sorted by block, each pass told about each chunk; probes
-   cull terrain by `terrain_reach` and face. Scene and shadow do not cull yet.
+   cull terrain by face. Scene and shadow do not cull yet.
    Probe culling comes first because the probes are the largest cost and the
    largest multiplier of draws (six faces a frame).
    *Check:* `render_perf` before and after: same scene triangles; `gpu/probes`
-   and a look at the reflective objects for a few values of `terrain_reach`;
+   and a look at the reflective objects;
    the CPU cost *per draw* recorded, from `cpu/scene_draws`, `cpu/probes`,
    `cpu/queue_submit` and the draw counts (MoltenVK encodes in
    `vkQueueSubmit`); blast upload down to the remeshed chunks; the arena's
    footprint after a reload and after a run of blasts.
+   *Done.* `render_perf`, intro level, 1080p, gully view, against the first
+   profile (one draw, unwelded):
+
+   | | before | after |
+   |---|---|---|
+   | GPU, quiet frame | 18.0 ms | 7.8 ms |
+   | probes | 9.2 | 0.38 |
+   | scene | 6.6 | 4.6 |
+   | shadow | 1.6–2.2 | 2.4–2.6 |
+   | frame wall, quiet | 18.0 | 8.0 |
+   | worst blast frame | 145.6 | 28.3 |
+   | upload, blast | 261.6 MB | 4.5 MB |
+
+   Most of the probes' and scene's saving is the welding (5.7× fewer
+   vertices to shade) and each face drawing only the chunks before it.
+   Draws went from 303 to 984 at no measurable CPU cost (`queue_submit`
+   0.74 → 0.80 ms, `cpu/terrain` 0.013 ms); the shadow pass, now 978
+   casters for 297, is the one that got slower, by about half a
+   millisecond, which step 4 is for. `level_viewer` shots differ from the
+   single draw's only in scattered pixels on triangle edges and chunk
+   seams. Not checked: the arena's footprint after a reload.
 3. **Camera culls terrain.**
    *Check:* triangles in the gully view against the wide view; snapshots
    from each match step 2's pixel for pixel; a `ViewVolume` unit test with a
@@ -290,7 +309,6 @@ sync); the culling tests above, each first seen to fail with the test broken.
 
 ## Questions to settle
 
-- **What `terrain_reach` should be.** Settled by measurement at step 2.
 - **Moving segments.** Chunk render data is in world space, baked with the
   segment's frame. If a segment's frame can ever move, its chunks are
   rebuilt (new revisions), as today's buffers would be; nothing new.

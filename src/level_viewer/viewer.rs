@@ -53,12 +53,11 @@ use crate::pump::PumpSystem;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{MaterialManager, MaterialManagerBuilder, SurfaceModulation};
 use crate::rendering::renderer::Renderer;
-use crate::rendering::resident::VersionedMeshId;
 use crate::rendering::water::WaterScene;
 use crate::resources::manager::ResourceManager;
 use crate::resources::textures::TextureManager;
-use crate::systems::{entity_rotation, probe_owner};
-use crate::terrain::{self, BlastConfig, MergedTerrain, TerrainWorld};
+use crate::systems::{draw_terrain, entity_rotation, probe_owner};
+use crate::terrain::{BlastConfig, TerrainWorld};
 use crate::water::{Disturbance, Disturbances, WaterWorld};
 
 use super::shots::ViewerShot;
@@ -84,9 +83,6 @@ pub struct LevelViewer {
     /// Holds the spawned objects, the terrain and the water. Never
     /// dispatched.
     world: World,
-
-    /// The terrain as the one mesh it is drawn as.
-    merged_terrain: MergedTerrain,
 
     /// Keeps the transfer service alive for the texture manager's lifetime.
     _resources: ResourceManager,
@@ -140,7 +136,6 @@ impl LevelViewer {
             texture_manager,
             material_manager,
             world,
-            merged_terrain: MergedTerrain::default(),
             _resources: resources,
         })
     }
@@ -276,7 +271,7 @@ impl LevelViewer {
             .update_lights(&shot.environment.active_lights())?;
         self.renderer.render_sky(cb, &view, &projection)?;
 
-        self.draw_terrain(cb)?;
+        self.draw_terrain()?;
         self.draw_objects(cb)?;
 
         if let Some(water) = water {
@@ -294,26 +289,12 @@ impl LevelViewer {
         self.renderer.wait_for_frame()
     }
 
-    fn draw_terrain(&mut self, cb: ash::vk::CommandBuffer) -> EngineResult<()> {
+    fn draw_terrain(&mut self) -> EngineResult<()> {
         let terrain = self.world.read_resource::<TerrainWorld>();
-        if !terrain.has_geometry() {
-            return Ok(());
-        }
-
-        let texture = terrain
-            .texture()
-            .unwrap_or_else(|| self.material_manager.fallback_texture());
-
-        let (vertices, indices) = self.merged_terrain.of(&terrain);
-        self.renderer.draw_versioned_mesh(
-            cb,
-            VersionedMeshId::TERRAIN,
-            terrain.render_version(),
-            vertices,
-            indices,
-            &Matrix4::identity(),
-            texture,
-            terrain::surface::surface_params(),
+        draw_terrain(
+            &mut self.renderer,
+            &terrain,
+            &self.material_manager,
             &self.texture_manager,
         )
     }

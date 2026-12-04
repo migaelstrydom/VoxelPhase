@@ -13,8 +13,8 @@ pub struct ProbeConfig {
     /// trading refresh rate against frame time: with `n` live probes, each
     /// face is refreshed every `6n / faces_per_frame` frames.
     pub faces_per_frame: u32,
-    /// How far a probe sees other objects, in metres. The terrain is always
-    /// seen, however far it extends.
+    /// How far a probe sees other objects, in metres. The terrain is seen
+    /// out to `far`.
     pub reach: f32,
     /// The near clip distance of each face, in metres.
     pub near: f32,

@@ -18,11 +18,11 @@ use crate::rendering::material::{MaterialManager, SurfaceModulation};
 use crate::rendering::profile::{RenderProfile, RenderStage};
 use crate::rendering::reflection::ProbeOwner;
 use crate::rendering::renderer::Renderer;
-use crate::rendering::resident::VersionedMeshId;
+use crate::rendering::resident::MeshChunk;
 use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
 use crate::stains::Stains;
-use crate::terrain::{self, MergedTerrain, TerrainWorld};
+use crate::terrain::{self, TerrainWorld};
 use crate::water::WaterWorld;
 use nalgebra::{Matrix4, Vector3};
 use specs::shred::ResourceId;
@@ -46,6 +46,37 @@ pub struct RebuiltMeshes<'a> {
     critter: WriteStorage<'a, CritterAnimator>,
     procedural: ReadStorage<'a, ProceduralMesh>,
     posed: ReadStorage<'a, PosedModel>,
+}
+
+/// Draw the level's terrain, chunk by chunk, in its own texture (white if it
+/// has none) and finish. The game and the level viewer both draw it here.
+pub fn draw_terrain(
+    renderer: &mut Renderer,
+    terrain: &TerrainWorld,
+    material_manager: &MaterialManager,
+    texture_manager: &TextureManager,
+) -> EngineResult<()> {
+    let texture = terrain
+        .texture()
+        .unwrap_or(material_manager.fallback_texture());
+    let chunks = || {
+        terrain.render_chunks().filter_map(|(id, chunk)| {
+            Some(MeshChunk {
+                key: id.key(),
+                revision: chunk.revision,
+                bounds: chunk.bounds?,
+                vertices: &chunk.vertices,
+                indices: &chunk.indices,
+            })
+        })
+    };
+    renderer.draw_terrain(
+        terrain.render_version(),
+        chunks,
+        texture,
+        terrain::surface::surface_params(),
+        texture_manager,
+    )
 }
 
 /// An entity's rotation as a matrix: its 3D orientation if it has one, else
@@ -87,8 +118,6 @@ pub struct RenderSystem {
     /// reader is this system and its state is per-frame animation, not
     /// anything another system should be able to reach into.
     hud: Hud,
-    /// The terrain as the one mesh it is drawn as.
-    merged_terrain: MergedTerrain,
 }
 
 /// Marks the start of a frame's CPU work. Set by `app.rs` immediately before
@@ -372,29 +401,17 @@ impl<'a> System<'a> for RenderSystem {
 
                     // Draw terrain
                     let lap = Instant::now();
+                    if terrain_manager_opt.is_none() {
+                        renderer.forget_terrain();
+                    }
                     if let Some(ref terrain_manager) = terrain_manager_opt {
-                        if terrain_manager.has_geometry() {
-                            let identity = Matrix4::identity();
-
-                            // Use terrain's texture if set, otherwise fallback to white
-                            let texture = terrain_manager
-                                .texture()
-                                .unwrap_or(material_manager.fallback_texture());
-
-                            let (vertices, indices) = self.merged_terrain.of(terrain_manager);
-                            if let Err(e) = renderer.draw_versioned_mesh(
-                                draw_cb,
-                                VersionedMeshId::TERRAIN,
-                                terrain_manager.render_version(),
-                                vertices,
-                                indices,
-                                &identity,
-                                texture,
-                                terrain::surface::surface_params(),
-                                &texture_manager,
-                            ) {
-                                log::error!("RenderSystem: Failed to draw terrain: {}", e);
-                            }
+                        if let Err(e) = draw_terrain(
+                            &mut renderer,
+                            terrain_manager,
+                            &material_manager,
+                            &texture_manager,
+                        ) {
+                            log::error!("RenderSystem: Failed to draw terrain: {}", e);
                         }
 
                         // Terrain that moves: pieces a blast cut loose, still
