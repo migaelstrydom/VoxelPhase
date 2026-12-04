@@ -217,4 +217,11 @@ mod tests {
     fn a_barrel_is_honest_about_its_levels() {
         assert_honest(&barrel());
     }
+
+    /// A flat ring of many rings: a disc's face turned.
+    #[test]
+    fn a_flat_ring_turned_is_honest_about_its_levels() {
+        let profile = (0..9).map(|i| (0.004 + i as f32 * 0.0025, 0.0)).collect();
+        assert_honest(&Lathe::new(profile, 48));
+    }
 }

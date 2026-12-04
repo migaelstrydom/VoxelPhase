@@ -8,9 +8,12 @@
 
 use nalgebra::Point3;
 
-/// Below this, the triangle's barycentric denominator counts as zero: the
-/// triangle has no area to be inside of.
-const DEGENERATE_DENOMINATOR: f32 = 1e-10;
+/// Below this share of its two edges' lengths squared, multiplied, the
+/// triangle's barycentric denominator (its doubled area, squared) counts as
+/// zero: the triangle is so nearly flat it has no area to be inside of.
+/// Relative, so a small triangle is never taken for a flat one; about the
+/// square of the sine of its sharpest corner.
+const DEGENERATE_SHARE: f32 = 1e-6;
 
 /// The triangle feature holding the closest point, by corner index (0, 1, 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,7 +108,7 @@ pub fn closest_on_triangle(query: Point3<f32>, corners: [Point3<f32>; 3]) -> Clo
     }
 
     let denom = va + vb + vc;
-    if denom.abs() < DEGENERATE_DENOMINATOR {
+    if denom.abs() <= DEGENERATE_SHARE * ab.norm_squared() * ac.norm_squared() {
         return ClosestOnTriangle::vertex(0);
     }
     let (wb, wc) = (vb / denom, vc / denom);
@@ -118,6 +121,18 @@ pub fn closest_on_triangle(query: Point3<f32>, corners: [Point3<f32>; 3]) -> Clo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_inside_a_small_triangle_is_its_own_closest() {
+        let corners = [
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(0.003, 0.0, 0.0),
+            Point3::new(0.0, 0.0, 0.0025),
+        ];
+        let inside = Point3::new(0.001, 0.0, 0.0008);
+        let closest = closest_on_triangle(inside, corners).point(corners);
+        assert!((closest - inside).norm() < 1e-7, "{closest:?}");
+    }
 
     const CORNERS: [Point3<f32>; 3] = [
         Point3::new(0.0, 0.0, 0.0),

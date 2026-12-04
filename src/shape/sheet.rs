@@ -181,4 +181,18 @@ mod tests {
     fn a_curled_sheet_is_honest_about_its_levels() {
         assert_honest(&curl());
     }
+
+    /// A flat ring, finely ringed: a scroll's rolled end.
+    #[test]
+    fn a_flat_ring_is_honest_about_its_levels() {
+        let ring = Sheet::new(48, 8, |at| {
+            let angle = at.x * std::f32::consts::TAU;
+            let radius = 0.004 + at.y * 0.02;
+            (
+                Vector3::new(angle.cos() * radius, 0.0, angle.sin() * radius),
+                Vector3::y(),
+            )
+        });
+        assert_honest(&ring);
+    }
 }
