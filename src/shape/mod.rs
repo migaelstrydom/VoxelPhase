@@ -13,6 +13,7 @@
 //!   a hull worn, a coarser grid:       WornHull
 //!   cut from a grid, coarser grain:    Clay
 //!   anything else, declared:           ByDetail
+//!   any of these, measured instead:    Measured
 //! ```
 //!
 //! A shape knows no material: a sculpture (`crate::sculpture`) puts its
@@ -27,6 +28,7 @@ mod ellipsoid;
 mod hull;
 mod lathe;
 pub mod measure;
+mod measured;
 mod meshing;
 mod round;
 mod sheet;
@@ -47,6 +49,7 @@ pub(crate) use hull::planar_face_uvs;
 pub(crate) use hull::project_at_scale;
 pub use hull::{hull_mesh, HullSolid, PieceHull, SurfaceUvs};
 pub use lathe::Lathe;
+pub use measured::Measured;
 pub use meshing::{facet_sag, sagitta, Divisions, Shape};
 pub use round::{Capsule, Cylinder, Dome};
 pub use sheet::{Sheet, Surface};

@@ -33,10 +33,15 @@ fn meshes(model: &Model, materials: &[Material], foot: Point3<f32>) -> Vec<Scene
     model
         .parts()
         .iter()
-        .flat_map(|part| part.primitives.iter())
-        .map(|primitive| {
+        .flat_map(|part| {
+            let placed = pose * part.local_transform.to_matrix();
+            part.primitives
+                .iter()
+                .map(move |primitive| (placed, primitive))
+        })
+        .map(|(placed, primitive)| {
             SceneMesh::new(primitive.vertices.clone(), primitive.indices.clone())
-                .with_transform(pose)
+                .with_transform(placed)
                 .with_surface(materials[primitive.material.0 as usize].surface_params())
         })
         .collect()

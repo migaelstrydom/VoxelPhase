@@ -24,16 +24,17 @@
 //! one, so the water wells out below it.
 
 use std::f32::consts::{FRAC_PI_4, TAU};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::blocks::Block;
-use crate::app::sculpt::{painted_meshes, SculptedPart};
 use crate::app::spawnables::shared::finish::ColliderSurface;
-use crate::app::spawnables::shared::rose_stone::{self, MATERIAL_COUNT, STONE};
+use crate::app::spawnables::shared::rose_stone::{
+    self, BLUSH, GOLD, LAPIS, MATERIAL_COUNT, ROSE, STONE,
+};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::cleave::{BrittleSolid, CleaveRule};
 use crate::components::{
@@ -43,15 +44,26 @@ use crate::core::error::EngineResult;
 use crate::fracture::{
     Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher, PartGraph,
 };
-use crate::model::{assemble_by_material, Look, Model, PartLooks, PlacedMesh};
+use crate::model::{assemble_by_material, Look, Model, PartLooks, PlacedMesh, Transform};
 use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc};
 use crate::pump::{PipeSection, Plumbing, Spout};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::Sculpture;
-use crate::shape::{Ellipsoid, Warp};
+use crate::sculpture::{
+    millimetres, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint,
+};
+use crate::shape::{Ellipsoid, Measured, Ovoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
+
+/// The slots of its sculpture, in the order [`rose_stone::materials`]
+/// makes them: the carved stone and the gilt.
+const CARVED: Slot = Slot(0);
+const GILT: Slot = Slot(1);
+
+/// Its carving sculpted, by scale in millimetres: every tower of one size
+/// is carved alike.
+static TOWERS: LazyLock<SculptCache<i32>> = LazyLock::new(SculptCache::new);
 
 // Every length below is for a tower of scale 1, measured up from the bed.
 
@@ -172,12 +184,60 @@ struct Design {
     bonds: Vec<(usize, usize, Vector3<f32>, f32, f32)>,
     /// The carving, each piece with the block it is drawn on. A block
     /// that shatters shares its carving out among its wedges.
-    carving: Vec<(usize, SculptedPart)>,
+    carving: Vec<(usize, Carved)>,
     /// The pipe's sections from the base up, each a block and the spouts
     /// its water leaves by, in the tower's frame.
     pipe: Vec<(usize, Vec<Spout>)>,
     /// Where the intake is, in the tower's frame, on block 0.
     intake: Vector3<f32>,
+}
+
+/// One carved form of the tower, in the tower's frame, and the slot it is
+/// drawn in.
+#[derive(Clone)]
+struct Carved {
+    form: Ovoid,
+    slot: Slot,
+    /// Whether it is warped off its ellipsoid: then how far its coarser
+    /// levels stray is measured, which a lobed warp aliases past what the
+    /// ovoid declares.
+    warped: bool,
+}
+
+impl Carved {
+    /// `shape` unwarped, in `look`: its colour and slot.
+    fn new(shape: Ellipsoid, look: (Colour, Slot)) -> Self {
+        Self {
+            form: Ovoid::new(shape, look.0),
+            slot: look.1,
+            warped: false,
+        }
+    }
+
+    /// With `warp` applied after those it already has.
+    fn warped(mut self, warp: Warp) -> Self {
+        self.form = self.form.warped(warp);
+        self.warped = true;
+        self
+    }
+}
+
+/// The stone's mottle on a block, read where the block stands in the
+/// tower, so it runs on unbroken from one block to the next.
+#[derive(Clone, Copy)]
+struct InTower {
+    mottle: Mottle,
+    /// Where the block sits in the tower's frame.
+    frame: Isometry3<f32>,
+}
+
+impl Tint for InTower {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        self.mottle.mark(&Spot {
+            pos: (self.frame * Point3::from(spot.pos)).coords,
+            ..*spot
+        })
+    }
 }
 
 /// Blocks of the design, by name.
@@ -196,14 +256,19 @@ fn facing(index: usize, count: usize, offset: f32) -> Vector3<f32> {
 }
 
 impl FountainDef {
-    fn design(&self, looks: rose_stone::Looks) -> Design {
+    fn design(&self) -> Design {
         let s = self.scale;
         let up = Vector3::y();
         let at = |height: f32| up * height * s;
         let base_centre = at(BASE_HEIGHT);
         let bulb_centre = at(BULB_HEIGHT);
 
-        let (rose, blush, lapis, gold) = (looks.rose(), looks.blush(), looks.lapis(), looks.gold());
+        let (rose, blush, lapis, gold) = (
+            (ROSE, CARVED),
+            (BLUSH, CARVED),
+            (LAPIS, CARVED),
+            (GOLD, GILT),
+        );
         let mut blocks = vec![
             Block::ball(BASE_RADIUS * s, base_centre),
             Block::stone_rod(COLUMN_RADIUS * s, at(COLUMN.0), at(COLUMN.1)),
@@ -238,7 +303,7 @@ impl FountainDef {
             // The base, lobed like a gourd, with a gilt collar at its neck.
             (
                 BASE,
-                SculptedPart::new(
+                Carved::new(
                     ellipsoid((BASE_RADIUS, 0.95 * BASE_RADIUS, BASE_RADIUS), base_centre),
                     rose,
                 )
@@ -250,12 +315,12 @@ impl FountainDef {
             ),
             (
                 BASE,
-                SculptedPart::new(ellipsoid((0.6, 0.12, 0.6), at(COLUMN.0 + 0.1)), gold),
+                Carved::new(ellipsoid((0.6, 0.12, 0.6), at(COLUMN.0 + 0.1)), gold),
             ),
             // The column, narrowing as it rises, with a knop under the basin.
             (
                 COLUMN_ROD,
-                SculptedPart::new(
+                Carved::new(
                     ellipsoid(
                         (
                             1.25 * COLUMN_RADIUS,
@@ -273,12 +338,12 @@ impl FountainDef {
             ),
             (
                 COLUMN_ROD,
-                SculptedPart::new(ellipsoid((0.5, 0.25, 0.5), at(BASIN_HEIGHT - 0.4)), rose),
+                Carved::new(ellipsoid((0.5, 0.25, 0.5), at(BASIN_HEIGHT - 0.4)), rose),
             ),
             // The basin, its rim scalloped and gilded.
             (
                 BASIN,
-                SculptedPart::new(ellipsoid((1.3, 0.2, 1.3), at(BASIN_HEIGHT)), rose).warped(
+                Carved::new(ellipsoid((1.3, 0.2, 1.3), at(BASIN_HEIGHT)), rose).warped(
                     Warp::Scallop {
                         lobes: 12,
                         bulge: 0.06,
@@ -288,12 +353,12 @@ impl FountainDef {
             ),
             (
                 BASIN,
-                SculptedPart::new(ellipsoid((0.75, 0.12, 0.75), at(BASIN_HEIGHT + 0.12)), gold),
+                Carved::new(ellipsoid((0.75, 0.12, 0.75), at(BASIN_HEIGHT + 0.12)), gold),
             ),
             // The bulb, banded in lapis, collared in gilt above and below.
             (
                 BULB,
-                SculptedPart::new(
+                Carved::new(
                     ellipsoid((BULB_RADIUS, 0.95 * BULB_RADIUS, BULB_RADIUS), bulb_centre),
                     rose,
                 )
@@ -305,7 +370,7 @@ impl FountainDef {
             ),
             (
                 BULB,
-                SculptedPart::new(
+                Carved::new(
                     ellipsoid(
                         (1.03 * BULB_RADIUS, 0.16, 1.03 * BULB_RADIUS),
                         at(BULB_HEIGHT - 0.2),
@@ -315,12 +380,12 @@ impl FountainDef {
             ),
             (
                 BULB,
-                SculptedPart::new(ellipsoid((0.36, 0.1, 0.36), at(SPIRE.0 + 0.08)), gold),
+                Carved::new(ellipsoid((0.36, 0.1, 0.36), at(SPIRE.0 + 0.08)), gold),
             ),
             // The spire, a bead part-way up it and a gilt finial.
             (
                 SPIRE_ROD,
-                SculptedPart::new(
+                Carved::new(
                     ellipsoid(
                         (1.5 * SPIRE_RADIUS, spire_half + 0.15, 1.5 * SPIRE_RADIUS),
                         at(spire_middle),
@@ -334,11 +399,11 @@ impl FountainDef {
             ),
             (
                 SPIRE_ROD,
-                SculptedPart::new(ellipsoid((0.24, 0.2, 0.24), at(SPIRE.0 + 0.75)), lapis),
+                Carved::new(ellipsoid((0.24, 0.2, 0.24), at(SPIRE.0 + 0.75)), lapis),
             ),
             (
                 SPIRE_ROD,
-                SculptedPart::new(ellipsoid((0.11, 0.16, 0.11), at(SPIRE.1 + 0.05)), gold),
+                Carved::new(ellipsoid((0.11, 0.16, 0.11), at(SPIRE.1 + 0.05)), gold),
             ),
         ];
 
@@ -350,7 +415,7 @@ impl FountainDef {
             let mouth = bulb_centre + out * BULB_RADIUS * s;
             carving.push((
                 BULB,
-                SculptedPart::new(ellipsoid((0.13, 0.13, 0.13), mouth), gold),
+                Carved::new(ellipsoid((0.13, 0.13, 0.13), mouth), gold),
             ));
             spouts.push(Spout {
                 outlet: Point3::from(mouth + out * 0.14 * s),
@@ -378,14 +443,14 @@ impl FountainDef {
                 0.5 * (root + tip),
             );
             stem.turn = blocks[stem_block].frame.rotation;
-            carving.push((stem_block, SculptedPart::new(stem, blush)));
+            carving.push((stem_block, Carved::new(stem, blush)));
             carving.push((
                 orb_block,
-                SculptedPart::new(ellipsoid((ORB_RADIUS, ORB_RADIUS, ORB_RADIUS), orb), lapis),
+                Carved::new(ellipsoid((ORB_RADIUS, ORB_RADIUS, ORB_RADIUS), orb), lapis),
             ));
             carving.push((
                 orb_block,
-                SculptedPart::new(
+                Carved::new(
                     ellipsoid((0.1, 0.1, 0.1), orb + up * 0.95 * ORB_RADIUS * s),
                     gold,
                 ),
@@ -453,7 +518,7 @@ impl FountainDef {
     /// How it looks standing whole on its foot, drawn in `materials`
     /// ([`rose_stone::materials`]): for tools that show it.
     pub fn model(&self, materials: &[MaterialId]) -> Arc<Model> {
-        self.drawn(materials, None)
+        Arc::new(self.sculpted().model(materials, Vector3::zeros()))
     }
 
     /// How it looks with every block that can shatter cleaved by a blow
@@ -466,24 +531,19 @@ impl FountainDef {
         from: Point3<f32>,
         spread: f32,
     ) -> Arc<Model> {
-        self.drawn(materials, Some((from, spread)))
-    }
-
-    fn drawn(&self, materials: &[MaterialId], shattered: Option<(Point3<f32>, f32)>) -> Arc<Model> {
-        let design = self.design(rose_stone::Looks::of(materials));
-        let looks = design.looks(self.scale);
+        let design = self.design();
+        let looks = self.sculpted().looks(materials);
         let broken = self.wedges(&design, &looks, materials);
         let mut placed = Vec::new();
         for (index, (block, look)) in design.blocks.iter().zip(looks).enumerate() {
             let at = block.frame.translation.vector;
-            let wedges = shattered.and_then(|(from, _)| {
-                block.stone.as_ref()?;
+            let wedges = block.stone.as_ref().and_then(|_| {
                 let hit = block.frame.inverse() * from;
                 self.cleaving()
                     .cleave(&block.collider.shape, hit.coords, index as u32)
             });
-            let looks: Vec<(Look, Vector3<f32>)> = match (wedges, shattered) {
-                (Some(wedges), Some((_, spread))) => wedges
+            let looks: Vec<(Look, Vector3<f32>)> = match wedges {
+                Some(wedges) => wedges
                     .iter()
                     .map(|wedge| {
                         (
@@ -492,7 +552,7 @@ impl FountainDef {
                         )
                     })
                     .collect(),
-                _ => vec![(look, at)],
+                None => vec![(look, at)],
             };
             for (look, offset) in looks {
                 placed.extend(look.primitives().iter().map(|mesh| PlacedMesh {
@@ -508,26 +568,50 @@ impl FountainDef {
     }
 }
 
+impl FountainDef {
+    /// Its carving, sculpted once for its scale.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        TOWERS.get(millimetres(self.scale), || {
+            self.design().sculpture(self.scale)
+        })
+    }
+}
+
 impl Design {
-    /// How each block looks: its share of the carving, painted and shaded
-    /// as one tower, in the block's own frame.
-    fn looks(&self, scale: f32) -> Vec<Look> {
-        let carved: Vec<SculptedPart> = self.carving.iter().map(|(_, part)| part.clone()).collect();
-        let meshes = painted_meshes(
-            &carved,
-            &rose_stone::mottle(scale),
-            &rose_stone::contact_shade(scale),
-        );
-        let mut looks = vec![Vec::new(); self.blocks.len()];
-        for (&(block, _), mut mesh) in self.carving.iter().zip(meshes) {
-            let into = self.blocks[block].frame.inverse();
-            for vertex in &mut mesh.vertices {
-                vertex.pos = (into * Point3::from(vertex.pos)).coords;
-                vertex.normal = into.rotation * vertex.normal;
-            }
-            looks[block].push(mesh);
-        }
-        looks.into_iter().map(Look::single_level).collect()
+    /// Its carving as a sculpture of a part per block, each under its
+    /// block's frame, mottled and shaded as one tower: the looks are each
+    /// block's in its own frame.
+    fn sculpture(&self, scale: f32) -> Sculpture {
+        let mottle = rose_stone::mottle(scale);
+        let parts = self.blocks.iter().enumerate().map(|(index, block)| {
+            let tint = InTower {
+                mottle,
+                frame: block.frame,
+            };
+            let part = Part::new()
+                .transform(Transform {
+                    translation: block.frame.translation.vector,
+                    rotation: block.frame.rotation,
+                    ..Transform::default()
+                })
+                .tint(CARVED, tint)
+                .tint(GILT, tint);
+            let into = block.frame.inverse();
+            self.carving
+                .iter()
+                .filter(|(on, _)| *on == index)
+                .fold(part, |part, (_, carved)| {
+                    let form = carved.form.clone();
+                    if carved.warped {
+                        part.shape_at(Measured::new(form), into, carved.slot)
+                    } else {
+                        part.shape_at(form, into, carved.slot)
+                    }
+                })
+        });
+        parts
+            .fold(Sculpture::new(), Sculpture::part)
+            .contact_shade(rose_stone::contact_shade(scale))
     }
 }
 
@@ -573,8 +657,8 @@ impl FountainDef {
     /// Spawn it standing on the bed at `foot`, welded there, drawn in
     /// `materials` ([`rose_stone::materials`]).
     fn spawn_on(&self, world: &mut World, foot: Point3<f32>, materials: &[MaterialId]) -> Entity {
-        let design = self.design(rose_stone::Looks::of(materials));
-        let block_looks = design.looks(self.scale);
+        let design = self.design();
+        let block_looks = self.sculpted().looks(materials);
 
         let mut physics = world.write_resource::<PhysicsResource>();
         // Welded with its base in the bed, which it passes through until
@@ -708,9 +792,11 @@ impl FountainDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). The tower of scale 1; any
+/// other scale is the same carving, scaled.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let def = FountainDef::at((0.0, 0.0));
+    vec![("fountain", def.design().sculpture(def.scale))]
 }
 
 #[cfg(test)]
@@ -811,8 +897,8 @@ mod tests {
     fn the_wedges_of_a_block_enclose_all_its_carving() {
         let def = FountainDef::at((0.0, 0.0));
         let materials = [MaterialId(0), MaterialId(1)];
-        let design = def.design(rose_stone::Looks::of(&materials));
-        let looks = design.looks(def.scale);
+        let design = def.design();
+        let looks = def.sculpted().looks(&materials);
         let mesher = def.wedges(&design, &looks, &materials);
         let mut shattered = 0;
         for (index, (block, look)) in design.blocks.iter().zip(&looks).enumerate() {

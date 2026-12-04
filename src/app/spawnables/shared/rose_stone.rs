@@ -27,21 +27,14 @@ const GILT: SurfaceFinish = SurfaceFinish {
     metallic: 0.5,
 };
 
-/// The stone itself: a dusty rose (linear).
-pub const ROSE: Colour = Colour {
-    r: 0.46,
-    g: 0.14,
-    b: 0.19,
-    a: 1.0,
-};
-
-/// The gilt (linear).
-pub const GOLD: Colour = Colour {
-    r: 1.0,
-    g: 0.62,
-    b: 0.18,
-    a: 1.0,
-};
+/// The stone itself: a dusty rose.
+pub const ROSE: Colour = Colour::new(0.46, 0.14, 0.19, 1.0);
+/// A paler rose, for a part to stand out from its neighbours.
+pub const BLUSH: Colour = Colour::new(0.60, 0.27, 0.30, 1.0);
+/// A blue glaze over the stone.
+pub const LAPIS: Colour = Colour::new(0.03, 0.09, 0.36, 1.0);
+/// The gilt's colour.
+pub const GOLD: Colour = Colour::new(1.0, 0.62, 0.18, 1.0);
 
 /// How many materials [`materials`] makes.
 pub const MATERIAL_COUNT: usize = 2;
@@ -75,16 +68,6 @@ impl Looks {
     /// The stone itself: a dusty rose.
     pub fn rose(self) -> (Colour, MaterialId) {
         (ROSE, self.stone)
-    }
-
-    /// A paler rose, for a part to stand out from its neighbours.
-    pub fn blush(self) -> (Colour, MaterialId) {
-        (Colour::new(0.60, 0.27, 0.30, 1.0), self.stone)
-    }
-
-    /// A blue glaze over the stone.
-    pub fn lapis(self) -> (Colour, MaterialId) {
-        (Colour::new(0.03, 0.09, 0.36, 1.0), self.stone)
     }
 
     pub fn gold(self) -> (Colour, MaterialId) {
