@@ -1,10 +1,17 @@
-//! A giant garden banana, as long as a person: a swept curved mesh with a
+//! A giant garden banana, as long as a person: a peel swept along an arc
+//! with a three-lobed section, capped at its cut stem and blossom tip, on a
 //! three-capsule compound collider, its peel painted matte in ochre.
+//!
+//! ```text
+//!   BananaShape ──sculpture──▶ peel Sheet (round × along) + two cap Sheets,
+//!                              mottled, valleys shaded ──sculpt (cached)──▶ Model
+//!               ──collider_segments──▶ three capsules
+//! ```
 //!
 //! `visual_bench fruit` shows it beside the other fruit.
 
 use std::f32::consts::TAU;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, UnitQuaternion, Vector2, Vector3};
 use serde::Deserialize;
@@ -20,21 +27,28 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
+use crate::model::Model;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Mottle, Sculpture, Tint};
+use crate::sculpture::{Mottle, Part, SculptCache, Sculpture, Slot, Spot, Tint};
+use crate::shape::Sheet;
 use crate::stains::StainKind;
 use crate::systems::PhysicsResource;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 512;
+
+/// The peel's slot: the only one its look has.
+const PEEL_SLOT: Slot = Slot(0);
+
+/// Bananas sculpted, by shape (length, thickness and curvature in
+/// thousandths) and the seed of their mottle.
+static SCULPTED: LazyLock<SculptCache<([i32; 3], u32)>> = LazyLock::new(SculptCache::new);
 
 /// The peel's finish: matte, like paint on a panel. It is set here and not
 /// derived from the peel's low friction, which would make it shine.
@@ -74,9 +88,10 @@ const MOTTLE_WARMTH: f32 = 0.12;
 /// How much light the valleys between the ridges lose, as a share.
 const VALLEY_SHADE: f32 = 0.3;
 
-/// Cross-sections along the centreline.
+/// Cross-sections along the body, and along the stem, each span of either
+/// about as long as the other's.
 const LENGTH_RINGS: u32 = 32;
-/// Vertices around each cross-section.
+/// Divisions around each cross-section.
 const RADIAL_SEGMENTS: u32 = 20;
 
 /// Boundaries of the collider capsules in normalised length. The first capsule
@@ -112,7 +127,7 @@ const RIDGE_FADE: f32 = 0.25;
 /// Length of the stem, in units of the body's normalised length. The stem
 /// occupies `t` in `-STEM_SPAN..0`, continuing the same arc.
 const STEM_SPAN: f32 = 0.2;
-/// Cross-sections along the stem.
+/// Spans of cross-sections along the stem.
 const STEM_RINGS: u32 = 6;
 /// Waist depth of the stem, as a fraction of its base radius.
 const STEM_WAIST: f32 = 0.24;
@@ -191,7 +206,7 @@ impl BananaDef {
 
     /// Its peel: the painted texture under a matte finish.
     pub fn material(&self, textures: &TextureManager) -> EngineResult<Material> {
-        let pixels = generate_peel_texture(
+        let pixels = peel_texture(
             self.ripeness.clamp(0.0, 1.0),
             seed_from_position(self.pos, 0),
         );
@@ -205,16 +220,19 @@ impl BananaDef {
     /// [`Self::material`]), lying on its belly round the body's origin.
     pub fn model(&self, material: MaterialId) -> Model {
         let shape = self.shape();
-        let (vertices, indices) = shape.build_mesh();
-        let mut peel = MeshPrimitive::new(Mesh::new(vertices, indices), material);
-        Mottle {
-            frequency: MOTTLE_PATCHES / shape.length,
-            value: MOTTLE_VALUE,
-            warmth: MOTTLE_WARMTH,
-            seed: seed_from_position(self.pos, 1),
-        }
-        .paint(&mut peel);
-        Model::single_level(vec![ModelPart::new(vec![peel])])
+        let seed = seed_from_position(self.pos, 1);
+        let milli = |value: f32| (value * 1000.0).round() as i32;
+        let key = (
+            [
+                milli(shape.length),
+                milli(shape.thickness),
+                milli(shape.curvature),
+            ],
+            seed,
+        );
+        SCULPTED
+            .get(key, || shape.sculpture(seed))
+            .model(&[material], Vector3::zeros())
     }
 
     /// What it bursts into at `radius`, drawn in its peel and flesh
@@ -327,6 +345,7 @@ struct ColliderSegment {
 /// The arc lies in the XY plane with its centre of curvature above, so the
 /// fruit rests on its belly with both tips pointing up. Body-local origin sits
 /// at the midpoint of the arc's vertical extent.
+#[derive(Clone, Copy)]
 struct BananaShape {
     length: f32,
     thickness: f32,
@@ -448,102 +467,64 @@ impl BananaShape {
         }
     }
 
-    /// Normalised lengths of every cross-section, stem first.
-    fn ring_positions() -> Vec<f32> {
-        let stem = (0..STEM_RINGS).map(|ring| {
-            let u = ring as f32 / STEM_RINGS as f32;
-            -STEM_SPAN * (1.0 - u)
-        });
-        let body = (0..=LENGTH_RINGS).map(|ring| ring as f32 / LENGTH_RINGS as f32);
-        stem.chain(body).collect()
+    /// Its look: the peel round and along it, closed by a flat cap over
+    /// the stem's cut end and one over the blossom tip, mottled with
+    /// `seed` and shaded in the valleys between its ridges.
+    fn sculpture(self, seed: u32) -> Sculpture {
+        let peel = Part::new()
+            .shape(self.peel(), PEEL_SLOT)
+            .shape(self.cap(-STEM_SPAN), PEEL_SLOT)
+            .shape(self.cap(1.0), PEEL_SLOT)
+            .tint(
+                PEEL_SLOT,
+                Mottle {
+                    frequency: MOTTLE_PATCHES / self.length,
+                    value: MOTTLE_VALUE,
+                    warmth: MOTTLE_WARMTH,
+                    seed,
+                },
+            )
+            .tint(PEEL_SLOT, Valleys(self));
+        Sculpture::new().part(peel)
     }
 
-    /// Build the swept surface — stem and body — plus flat caps over the cut
-    /// end of the stem and the blossom tip.
-    ///
-    /// Triangles are wound so that `(b - a) x (c - a)` points outward, matching
-    /// the engine's clip-space front-face convention.
-    fn build_mesh(&self) -> (Vec<Vertex>, Vec<u32>) {
-        let rings = Self::ring_positions();
-        let ring_verts = RADIAL_SEGMENTS + 1;
-        let mut vertices = Vec::with_capacity(rings.len() * ring_verts as usize + 2);
-        let mut indices = Vec::new();
-
-        for &t in &rings {
-            for seg in 0..=RADIAL_SEGMENTS {
-                let u = seg as f32 / RADIAL_SEGMENTS as f32;
-                let theta = u * TAU;
-                let pos = self.surface(t, theta);
-                vertices.push(Vertex {
-                    pos: Vector3::new(pos.x, pos.y, pos.z),
-                    color: Colour::WHITE.to_vec4(),
-                    tex_coords: Vector2::new(u, Self::texture_v(t)),
-                    normal: self.normal(t, theta),
-                    ao: self.valley_openness(t, theta),
-                });
-            }
-        }
-
-        for ring in 0..rings.len() as u32 - 1 {
-            let row = ring * ring_verts;
-            let next_row = (ring + 1) * ring_verts;
-            for seg in 0..RADIAL_SEGMENTS {
-                let a = row + seg;
-                let b = row + seg + 1;
-                let c = next_row + seg;
-                let d = next_row + seg + 1;
-                indices.extend_from_slice(&[a, b, c, b, d, c]);
-            }
-        }
-
-        self.push_cap(&mut vertices, &mut indices, -STEM_SPAN);
-        self.push_cap(&mut vertices, &mut indices, 1.0);
-
-        (vertices, indices)
+    /// The peel, stem and body: `u` round it from the inside of the curve,
+    /// `v` from the stem's cut end to the blossom tip, as its texture runs.
+    fn peel(self) -> Sheet {
+        Sheet::new(RADIAL_SEGMENTS, STEM_RINGS + LENGTH_RINGS, move |at| {
+            let (t, theta) = (at.y * (1.0 + STEM_SPAN) - STEM_SPAN, at.x * TAU);
+            (self.surface(t, theta), self.normal(t, theta))
+        })
     }
 
-    /// Add a triangle fan closing the end at normalised length `t`.
-    fn push_cap(&self, vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, t: f32) {
+    /// The flat cap closing the end at normalised length `t`, from the
+    /// peel's edge (`v` 0) in to its middle (`v` 1), facing out along the
+    /// fruit. Its texture is the end row of the peel's.
+    fn cap(self, t: f32) -> Sheet {
         let outward = if t > 0.5 {
             self.tangent(t)
         } else {
             -self.tangent(t)
         };
+        Sheet::new(RADIAL_SEGMENTS, 1, move |at| {
+            let rim = self.rim_offset(t, at.x * TAU);
+            (self.centreline(t) + rim * (1.0 - at.y), outward)
+        })
+        .uv_scale(Vector2::new(1.0, 0.0))
+    }
 
-        let centre = self.centreline(t);
-        let centre_index = vertices.len() as u32;
-        vertices.push(Vertex {
-            pos: Vector3::new(centre.x, centre.y, centre.z),
-            color: Colour::WHITE.to_vec4(),
-            tex_coords: Vector2::new(0.5, Self::texture_v(t)),
-            normal: outward,
-            ao: 1.0,
-        });
-
-        let rim_start = vertices.len() as u32;
-        for seg in 0..RADIAL_SEGMENTS {
-            let u = seg as f32 / RADIAL_SEGMENTS as f32;
-            let pos = self.surface(t, u * TAU);
-            vertices.push(Vertex {
-                pos: Vector3::new(pos.x, pos.y, pos.z),
-                color: Colour::WHITE.to_vec4(),
-                tex_coords: Vector2::new(u, Self::texture_v(t)),
-                normal: outward,
-                ao: 1.0,
-            });
-        }
-
-        // A fan wound around increasing theta faces along +tangent; the stem
-        // cap needs the opposite order.
-        for seg in 0..RADIAL_SEGMENTS {
-            let rim = rim_start + seg;
-            let next_rim = rim_start + (seg + 1) % RADIAL_SEGMENTS;
-            if t > 0.5 {
-                indices.extend_from_slice(&[centre_index, rim, next_rim]);
-            } else {
-                indices.extend_from_slice(&[centre_index, next_rim, rim]);
-            }
-        }
+    /// Where on the peel `point` lies: its normalised length `t` and its
+    /// angle `theta` round the section, as [`Self::surface`] takes them.
+    fn locate(&self, point: Vector3<f32>) -> (f32, f32) {
+        let r = self.arc_radius();
+        let centre = Vector3::new(0.0, r - self.rise() * 0.5, 0.0);
+        let from = point - centre;
+        let angle = from.x.atan2(-from.y);
+        let t = (angle / self.curvature + 0.5).clamp(-STEM_SPAN, 1.0);
+        let a = self.arc_angle(t);
+        let inward = Vector3::new(-a.sin(), a.cos(), 0.0);
+        let offset = point - self.centreline(t);
+        (t, offset.z.atan2(offset.dot(&inward)))
     }
 
     /// Approximate the stem and body with a chain of capsules along the arc.
@@ -610,6 +591,17 @@ fn distance_to_segment(point: &Vector3<f32>, start: &Vector3<f32>, end: &Vector3
     (point - (start + axis * t)).magnitude()
 }
 
+/// The shade in the valleys between the peel's ridges, as deep as the
+/// ridges stand there.
+struct Valleys(BananaShape);
+
+impl Tint for Valleys {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let (t, theta) = self.0.locate(spot.pos);
+        (Vector3::repeat(self.0.valley_openness(t, theta)), 1.0)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Procedural peel texture
 // ---------------------------------------------------------------------------
@@ -617,7 +609,7 @@ fn distance_to_segment(point: &Vector3<f32>, start: &Vector3<f32>, end: &Vector3
 /// The peel as painted: ochre, olive when unripe, umber patches and dark
 /// ends as it ripens, with the unevenness of pigment laid by hand. `u` wraps
 /// round the circumference, `v` runs stem to tip. Colours are sRGB.
-fn generate_peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
+fn peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
     let size = TEXTURE_SIZE;
     let mut pixels = Vec::with_capacity((size * size * 4) as usize);
 
@@ -709,7 +701,11 @@ fn generate_peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
 /// tests and bench sheet (`app::sculptures`). Empty until it is ported.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let banana = BananaDef::at((0.0, 0.0, 0.0));
+    vec![(
+        "banana",
+        banana.shape().sculpture(seed_from_position(banana.pos, 1)),
+    )]
 }
 
 #[cfg(test)]
@@ -773,21 +769,41 @@ mod tests {
         assert!(!juice.pieces.is_empty());
     }
 
+    /// The valley shade finds where on the peel a point is: the point
+    /// at any `t` and `theta` is located back at them.
+    #[test]
+    fn a_point_on_the_peel_is_located() {
+        let shape = test_shape();
+        for t in [-0.15, 0.0, 0.3, 0.7, 0.95] {
+            for theta in [-2.5f32, -1.0, 0.0, 0.5, 2.0] {
+                let (found_t, found_theta) = shape.locate(shape.surface(t, theta));
+                assert!((found_t - t).abs() < 1e-3, "t {t}: {found_t}");
+                assert!(
+                    (found_theta - theta).abs() < 1e-3,
+                    "theta {theta}: {found_theta}"
+                );
+            }
+        }
+    }
+
     fn test_shape() -> BananaShape {
         BananaDef::at((0.0, 0.0, 0.0)).shape()
     }
 
     /// Every triangle must wind so its geometric normal agrees with the
-    /// shaded vertex normals, or it gets back-face culled.
+    /// shaded vertex normals, or it gets back-face culled. Those meeting at
+    /// a cap's middle have no area, and no facing.
     #[test]
     fn triangles_face_outward() {
-        let shape = test_shape();
-        let (vertices, indices) = shape.build_mesh();
+        let mesh = test_shape().sculpture(0).sculpt().rest_mesh(0, PEEL_SLOT);
+        let (vertices, indices) = (&mesh.vertices, &mesh.indices);
 
         for tri in indices.chunks(3) {
             let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| vertices[i as usize].pos.xyz());
             let geometric = (b - a).cross(&(c - a));
-            assert!(geometric.magnitude() > 1e-9, "degenerate triangle");
+            if geometric.magnitude() < 1e-12 {
+                continue;
+            }
 
             let shaded: Vector3<f32> = tri
                 .iter()

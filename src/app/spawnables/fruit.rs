@@ -2,13 +2,15 @@
 //! barrel, to float on a lake or lie on a lawn.
 //!
 //! ```text
-//!   FruitKind ──parts──▶ SculptedParts ──painted_model──▶ Model
+//!   FruitKind ──sculpture──▶ Sculpture (ovoids, mottled, shaded where they
+//!                            meet) ──sculpt, once a kind and size──▶ Model
 //!   FruitDef ──spawn──▶ WeightedBall: one sphere, floating, stalk up
 //! ```
 //!
 //! `visual_bench fruit` shows them.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
+use std::sync::LazyLock;
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
@@ -17,7 +19,6 @@ use specs::{Entity, World, WorldExt};
 use super::shared::juicy::JuicyLooks;
 use super::shared::weighted_ball::WeightedBall;
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::burst::{Burstable, Juice};
 use crate::core::error::EngineResult;
 use crate::model::Model;
@@ -26,8 +27,10 @@ use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Clouds, ContactShade, Mottle, Sculpture, SkinPattern, Spots, Veins};
-use crate::shape::{Ellipsoid, Warp};
+use crate::sculpture::{
+    Clouds, ContactShade, Mottle, Part, SculptCache, Sculpture, SkinPattern, Slot, Spots, Veins,
+};
+use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::stains::StainKind;
 use crate::utils::noise::scatter;
 
@@ -80,6 +83,16 @@ const PATTERN_WIDTH: u32 = 512;
 /// How many materials [`FruitDef::materials`] makes.
 const MATERIAL_COUNT: usize = 3;
 
+/// The slots of a fruit's look, in [`FruitDef::materials`]' order: its
+/// painted skin, its stalk and leaves, and its flesh (only its burst's
+/// pieces show it).
+const SKIN_SLOT: Slot = Slot(0);
+const STALK_SLOT: Slot = Slot(1);
+const FLESH_SLOT: Slot = Slot(2);
+
+/// Fruit sculpted, by kind and radius in millimetres.
+static SCULPTED: LazyLock<SculptCache<(FruitKind, i32)>> = LazyLock::new(SculptCache::new);
+
 /// No veins: a fruit's skin has none.
 const NO_VEINS: Veins = Veins {
     frequency: 1.0,
@@ -103,7 +116,7 @@ const DRUPELET_SIZE_SPREAD: f32 = 0.18;
 const UNRIPE_SHARE: f32 = 0.1;
 
 /// Which fruit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum FruitKind {
     /// Deep red and glossy, on a long bent stalk.
     Cherry,
@@ -117,8 +130,17 @@ impl FruitKind {
     /// Every kind, for tools that show them all.
     pub const ALL: [FruitKind; 3] = [FruitKind::Cherry, FruitKind::Peach, FruitKind::Blackberry];
 
+    /// Its name in the sculpture catalogue, and its burst's pieces'.
+    fn names(self) -> (&'static str, &'static str) {
+        match self {
+            FruitKind::Cherry => ("fruit_cherry", "fruit_cherry_piece"),
+            FruitKind::Peach => ("fruit_peach", "fruit_peach_piece"),
+            FruitKind::Blackberry => ("fruit_blackberry", "fruit_blackberry_piece"),
+        }
+    }
+
     /// Its skin's finish and grain.
-    fn skin(self) -> (SurfaceFinish, GrainSpec) {
+    fn skin_finish(self) -> (SurfaceFinish, GrainSpec) {
         match self {
             FruitKind::Cherry => (GLOSS, GrainSpec::NONE),
             FruitKind::Blackberry => (BLOOM, GrainSpec::NONE),
@@ -213,10 +235,10 @@ impl FruitKind {
         }
     }
 
-    /// Its flesh as a part is painted: its colour, in the flesh material.
-    fn flesh_look(self, looks: Looks) -> (Colour, MaterialId) {
+    /// Its flesh as a piece is painted: its colour, in the flesh material.
+    fn flesh_look(self, material: MaterialId) -> (Colour, MaterialId) {
         let flesh = self.flesh();
-        (Colour::new(flesh.x, flesh.y, flesh.z, 1.0), looks.flesh)
+        (Colour::new(flesh.x, flesh.y, flesh.z, 1.0), material)
     }
 
     /// Its juice in the air, linear: darker and clearer than its flesh.
@@ -234,6 +256,18 @@ impl FruitKind {
             FruitKind::Cherry => Colour::new(0.36, 0.014, 0.03, 1.0),
             FruitKind::Peach => Colour::new(0.86, 0.44, 0.26, 1.0),
             FruitKind::Blackberry => Colour::new(0.035, 0.015, 0.07, 1.0),
+        }
+    }
+
+    /// How a fruit of `radius` drawn in `materials` looks when it bursts.
+    fn juicy_looks(self, radius: f32, materials: &[MaterialId]) -> JuicyLooks {
+        JuicyLooks {
+            skin: (self.skin_colour(), materials[SKIN_SLOT.0]),
+            flesh: self.flesh_look(materials[FLESH_SLOT.0]),
+            beaded: self == FruitKind::Blackberry,
+            mottle: self.mottle(radius),
+            stain: self.stain(),
+            spray: self.juice(),
         }
     }
 
@@ -274,7 +308,7 @@ impl FruitDef {
         let pattern = kind.pattern();
         let texture =
             textures.create_from_rgba(pattern.width, pattern.height(), &pattern.texture(), true)?;
-        let (finish, grain) = kind.skin();
+        let (finish, grain) = kind.skin_finish();
         Ok(vec![
             Material::textured(texture)
                 .with_finish(finish)
@@ -288,48 +322,45 @@ impl FruitDef {
     /// (registered from [`Self::materials`], in order), round its centre
     /// with its stalk up.
     pub fn model(kind: FruitKind, radius: f32, materials: &[MaterialId]) -> Model {
-        let looks = Looks::from(materials);
-        let parts = match kind {
-            FruitKind::Cherry => cherry(radius, looks),
-            FruitKind::Peach => peach(radius, looks),
-            FruitKind::Blackberry => blackberry(radius, looks),
-        };
-        let shade = ContactShade {
-            reach: 0.12 * radius,
-            depth: 0.65,
-            floor: 0.3,
-        };
-        painted_model(&parts, &kind.mottle(radius), &shade)
+        let millimetres = (radius * 1000.0).round() as i32;
+        SCULPTED
+            .get((kind, millimetres), || sculpture(kind, radius))
+            .model(materials, Vector3::zeros())
     }
 }
 
-/// A fruit's materials.
-#[derive(Clone, Copy)]
-struct Looks {
-    skin: MaterialId,
-    stalk: MaterialId,
-    flesh: MaterialId,
+/// A `kind` of fruit of `radius`, round its centre with its stalk up: its
+/// parts mottled, and shaded where they meet.
+fn sculpture(kind: FruitKind, radius: f32) -> Sculpture {
+    let Shapes { skin, stalk } = match kind {
+        FruitKind::Cherry => cherry(radius),
+        FruitKind::Peach => peach(radius),
+        FruitKind::Blackberry => blackberry(radius),
+    };
+    let mottle = kind.mottle(radius);
+    let part = skin
+        .into_iter()
+        .map(|ovoid| (ovoid, SKIN_SLOT))
+        .chain(stalk.into_iter().map(|ovoid| (ovoid, STALK_SLOT)))
+        .fold(Part::new(), |part, (ovoid, slot)| part.shape(ovoid, slot))
+        .tint(SKIN_SLOT, mottle)
+        .tint(STALK_SLOT, mottle);
+    Sculpture::new().part(part).contact_shade(ContactShade {
+        reach: 0.12 * radius,
+        depth: 0.65,
+        floor: 0.3,
+    })
 }
 
-impl Looks {
-    /// Its materials, in the order [`FruitDef::materials`] makes them.
-    fn from(materials: &[MaterialId]) -> Self {
-        Self {
-            skin: materials[0],
-            stalk: materials[1],
-            flesh: materials[2],
-        }
-    }
-
-    /// Stalk wood and leaf green.
-    fn wood(self) -> (Colour, MaterialId) {
-        (Colour::new(0.24, 0.25, 0.07, 1.0), self.stalk)
-    }
-
-    fn leaf(self) -> (Colour, MaterialId) {
-        (Colour::new(0.17, 0.33, 0.07, 1.0), self.stalk)
-    }
+/// A fruit's shapes: its skin's, and its stalk's and leaves'.
+struct Shapes {
+    skin: Vec<Ovoid>,
+    stalk: Vec<Ovoid>,
 }
+
+/// Stalk wood and leaf green.
+const WOOD: Colour = Colour::new(0.24, 0.25, 0.07, 1.0);
+const LEAF: Colour = Colour::new(0.17, 0.33, 0.07, 1.0);
 
 /// A point `(x, y, z)` in shares of `radius`.
 fn at(radius: f32, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
@@ -338,11 +369,11 @@ fn at(radius: f32, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
 
 /// A cherry: heart-shaped, narrowing to its tip, with a faint seam down
 /// one side and a dimple where a long bent stalk leaves it.
-fn cherry(r: f32, looks: Looks) -> Vec<SculptedPart> {
-    let red = (FruitKind::Cherry.skin_colour(), looks.skin);
+fn cherry(r: f32) -> Shapes {
+    let red = FruitKind::Cherry.skin_colour();
     let up = Vector3::y();
-    vec![
-        SculptedPart::new(Ellipsoid::new(at(r, 0.97, 1.0, 0.97), (0.0, 0.0, 0.0)), red)
+    let skin = vec![
+        Ovoid::new(Ellipsoid::new(at(r, 0.97, 1.0, 0.97), (0.0, 0.0, 0.0)), red)
             .warped(Warp::Taper {
                 along: -up,
                 tip: 0.8,
@@ -363,9 +394,11 @@ fn cherry(r: f32, looks: Looks) -> Vec<SculptedPart> {
                 amplitude: 0.02 * r,
                 seed: 5,
             }),
-        SculptedPart::new(
+    ];
+    let stalk = vec![
+        Ovoid::new(
             Ellipsoid::new(at(r, 0.035, 0.46, 0.035), at(r, 0.0, 1.25, 0.0)),
-            looks.wood(),
+            WOOD,
         )
         .warped(Warp::Bend {
             along: up,
@@ -373,21 +406,22 @@ fn cherry(r: f32, looks: Looks) -> Vec<SculptedPart> {
             amount: 0.3 * r,
         }),
         // The knuckle it was picked at.
-        SculptedPart::new(
+        Ovoid::new(
             Ellipsoid::new(at(r, 0.075, 0.05, 0.06), at(r, 0.3, 1.7, 0.0)),
-            looks.wood(),
+            WOOD,
         ),
-    ]
+    ];
+    Shapes { skin, stalk }
 }
 
 /// A peach: cleft down one side, dimpled at the top, with a stub of stalk
 /// and one leaf.
-fn peach(r: f32, looks: Looks) -> Vec<SculptedPart> {
-    let rose = (FruitKind::Peach.skin_colour(), looks.skin);
+fn peach(r: f32) -> Shapes {
+    let rose = FruitKind::Peach.skin_colour();
     let up = Vector3::y();
     let forward = Vector3::z();
-    vec![
-        SculptedPart::new(Ellipsoid::new(at(r, 1.0, 0.92, 1.0), (0.0, 0.0, 0.0)), rose)
+    let skin = vec![
+        Ovoid::new(Ellipsoid::new(at(r, 1.0, 0.92, 1.0), (0.0, 0.0, 0.0)), rose)
             .warped(Warp::Cleft {
                 pole: up,
                 side: forward,
@@ -404,15 +438,17 @@ fn peach(r: f32, looks: Looks) -> Vec<SculptedPart> {
                 amplitude: 0.025 * r,
                 seed: 9,
             }),
-        SculptedPart::new(
+    ];
+    let stalk = vec![
+        Ovoid::new(
             Ellipsoid::new(at(r, 0.05, 0.13, 0.05), at(r, 0.0, 0.86, 0.0)),
-            looks.wood(),
+            WOOD,
         ),
-        SculptedPart::new(
+        Ovoid::new(
             Ellipsoid::new(at(r, 0.2, 0.03, 0.4), at(r, 0.05, 1.0, -0.36))
                 .yawed(2.9)
                 .pitched(-0.35),
-            looks.leaf(),
+            LEAF,
         )
         .warped(Warp::Taper {
             along: forward,
@@ -423,24 +459,26 @@ fn peach(r: f32, looks: Looks) -> Vec<SculptedPart> {
             toward: -up,
             amount: 0.1 * r,
         }),
-    ]
+    ];
+    Shapes { skin, stalk }
 }
 
 /// A blackberry: drupelets in rings round a core that narrows to its tip,
 /// under a calyx of five sepals and a stub of stalk.
-fn blackberry(r: f32, looks: Looks) -> Vec<SculptedPart> {
+fn blackberry(r: f32) -> Shapes {
     let black = FruitKind::Blackberry.skin_colour();
     let unripe = Colour::new(0.2, 0.012, 0.04, 1.0);
-    let core = SculptedPart::new(
+    let core = Ovoid::new(
         Ellipsoid::new(at(r, 0.78, 0.84, 0.78), at(r, 0.0, -0.04, 0.0)),
-        (black, looks.skin),
+        black,
     )
     .warped(Warp::Taper {
         along: -Vector3::y(),
         tip: 0.7,
     });
 
-    let mut parts = Vec::new();
+    let mut skin = Vec::new();
+    let mut stalk = Vec::new();
     for (ring, &elevation) in DRUPELET_RINGS.iter().enumerate() {
         let round = TAU * 0.78 * elevation.cos();
         let count = ((round / DRUPELET_SPACING).round() as usize).max(3);
@@ -455,29 +493,26 @@ fn blackberry(r: f32, looks: Looks) -> Vec<SculptedPart> {
             } else {
                 black
             };
-            parts.push(SculptedPart::new(
+            skin.push(Ovoid::new(
                 Ellipsoid::ball(radius, point - normal * radius * 0.2),
-                (colour, looks.skin),
+                colour,
             ));
         }
     }
     // One at the tip, where the rings close.
     let (tip, _) = core.surface_at(0.0, -FRAC_PI_2);
-    parts.push(SculptedPart::new(
-        Ellipsoid::ball(DRUPELET_RADIUS * r, tip),
-        (black, looks.skin),
-    ));
+    skin.push(Ovoid::new(Ellipsoid::ball(DRUPELET_RADIUS * r, tip), black));
 
     for i in 0..5 {
         let azimuth = i as f32 / 5.0 * TAU;
         let out = Vector3::new(azimuth.sin(), 0.0, azimuth.cos());
         let centre = out * 0.24 * r + Vector3::y() * 0.9 * r;
-        parts.push(
-            SculptedPart::new(
+        stalk.push(
+            Ovoid::new(
                 Ellipsoid::new(at(r, 0.1, 0.025, 0.24), (centre.x, centre.y, centre.z))
                     .yawed(azimuth)
                     .pitched(0.3),
-                looks.leaf(),
+                LEAF,
             )
             .warped(Warp::Taper {
                 along: Vector3::z(),
@@ -485,28 +520,19 @@ fn blackberry(r: f32, looks: Looks) -> Vec<SculptedPart> {
             }),
         );
     }
-    parts.push(SculptedPart::new(
+    stalk.push(Ovoid::new(
         Ellipsoid::new(at(r, 0.05, 0.16, 0.05), at(r, 0.0, 1.02, 0.0)),
-        looks.wood(),
+        WOOD,
     ));
-    parts.push(core);
-    parts
+    skin.push(core);
+    Shapes { skin, stalk }
 }
 
 impl FruitDef {
     /// What a `kind` of fruit of `radius` bursts into, drawn in `materials`
     /// (registered from [`Self::materials`], in order).
     pub fn juice(kind: FruitKind, radius: f32, materials: &[MaterialId]) -> Juice {
-        let looks = Looks::from(materials);
-        JuicyLooks {
-            skin: (kind.skin_colour(), looks.skin),
-            flesh: kind.flesh_look(looks),
-            beaded: kind == FruitKind::Blackberry,
-            mottle: kind.mottle(radius),
-            stain: kind.stain(),
-            spray: kind.juice(),
-        }
-        .juice(radius)
+        kind.juicy_looks(radius, materials).juice(radius)
     }
 }
 
@@ -553,7 +579,19 @@ impl Spawnable for FruitDef {
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
 /// tests and bench sheet (`app::sculptures`). Empty until it is ported.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let radius = FruitDef::default_radius();
+    let materials = [MaterialId(0); MATERIAL_COUNT];
+    FruitKind::ALL
+        .into_iter()
+        .flat_map(|kind| {
+            let (whole, piece) = kind.names();
+            let pieces = kind.juicy_looks(radius, &materials);
+            [
+                (whole, sculpture(kind, radius)),
+                (piece, pieces.piece(radius, 0)),
+            ]
+        })
+        .collect()
 }
 
 #[cfg(test)]
