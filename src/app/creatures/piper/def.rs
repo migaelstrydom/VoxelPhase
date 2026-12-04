@@ -193,7 +193,7 @@ impl PiperDef {
         parts[CHANTER].push(arm.hand);
         parts[FOREARM] = vec![arm.forearm];
         parts[UPPER_ARM] = vec![arm.upper_arm];
-        Model::flat(parts.into_iter().map(ModelPart::new).collect())
+        Model::single_level(parts.into_iter().map(ModelPart::new).collect())
     }
 
     /// Its parts' poses and its cheeks, blown out of `cheeks`, `fullness`
@@ -346,9 +346,9 @@ mod tests {
         let started = Instant::now();
         let model = PiperDef::sculpt();
         println!("sculpted in {:?}", started.elapsed());
-        assert_eq!(model.parts.len(), PARTS);
+        assert_eq!(model.parts().len(), PARTS);
         let mut triangles = 0;
-        for (part, name) in model.parts.iter().zip([
+        for (part, name) in model.parts().iter().zip([
             "bag",
             "legs",
             "head",
@@ -393,7 +393,7 @@ mod tests {
         assert!(bass.tip.xz().norm() < 1e-6);
 
         let model = PiperDef::sculpt();
-        let low = model.parts[LEGS]
+        let low = model.parts()[LEGS]
             .primitives
             .iter()
             .flat_map(|mesh| &mesh.vertices)

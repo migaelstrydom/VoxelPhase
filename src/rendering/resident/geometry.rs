@@ -99,7 +99,7 @@ impl ResidentGeometry {
         let key = Arc::as_ptr(model) as usize;
         if !self.models.contains_key(&key) {
             let mut primitives = Vec::new();
-            for primitive in model.parts.iter().flat_map(|part| &part.primitives) {
+            for primitive in model.parts().iter().flat_map(|part| &part.primitives) {
                 match self.arena.upload(&primitive.vertices, &primitive.indices) {
                     Ok(mesh) => primitives.push(ResidentPrimitive {
                         mesh,

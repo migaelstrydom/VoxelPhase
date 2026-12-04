@@ -104,28 +104,17 @@ impl Model {
     /// If a coarser level's parts or primitives do not match the finest's:
     /// the recipe is wrong, and a unit test of it should say so.
     pub fn from_recipe(recipe: &impl ModelRecipe) -> Model {
-        let mut finest = recipe.make(Detail::FINEST);
-        finest.coarser = recipe
+        let coarser = recipe
             .coarsest()
             .up_to()
             .skip(1)
-            .map(|detail| {
-                let model = recipe.make(detail);
-                if let Err(mismatch) = finest.matches(&model) {
-                    panic!("the model at {detail:?} does not match the finest: {mismatch}");
-                }
-                DetailLevel {
-                    model: Arc::new(model),
-                    deviation: recipe.deviation(detail),
-                }
-            })
-            .collect();
-        finest
+            .map(|detail| (recipe.make(detail).parts, recipe.deviation(detail)));
+        Model::from_levels(recipe.make(Detail::FINEST).parts, coarser)
     }
 
     /// Whether `other` has the same parts as this, each with the same
     /// primitives in the same materials; if not, how it differs.
-    fn matches(&self, other: &Model) -> Result<(), String> {
+    pub(super) fn matches(&self, other: &Model) -> Result<(), String> {
         if self.parts.len() != other.parts.len() {
             return Err(format!(
                 "{} parts against {}",
@@ -196,7 +185,7 @@ mod tests {
                     material: MaterialId(material),
                 })
                 .collect();
-            Model::flat(vec![ModelPart::new(primitives)])
+            Model::single_level(vec![ModelPart::new(primitives)])
         }
 
         fn deviation(&self, detail: Detail) -> f32 {

@@ -934,7 +934,7 @@ impl FlyingFishDef {
         parts[BODY] = ModelPart::new(body);
         parts[RIGHT_WING] = ModelPart::new(Self::wing(1.0));
         parts[LEFT_WING] = ModelPart::new(Self::wing(-1.0));
-        Model::flat(parts)
+        Model::single_level(parts)
     }
 
     /// Its bite: a stoop, its body dropped straight at what it bites, its
@@ -1001,7 +1001,7 @@ impl FlyingFishDef {
         .into_iter()
         .map(|(name, pose)| Exhibit {
             name,
-            poses: beat.poses(pose, model.parts.len()),
+            poses: beat.poses(pose, model.parts().len()),
             model: model.clone(),
             shaped: Vec::new(),
             lift: 1.3,
@@ -1123,15 +1123,15 @@ mod tests {
         let started = Instant::now();
         let model = FlyingFishDef::sculpt();
         println!("a flying fish is sculpted in {:?}", started.elapsed());
-        assert_eq!(model.parts.len(), 3);
-        let total: usize = model.parts.iter().map(triangles).sum();
+        assert_eq!(model.parts().len(), 3);
+        let total: usize = model.parts().iter().map(triangles).sum();
         println!("a flying fish is {total} triangles");
         assert!((30_000..200_000).contains(&total), "{total} triangles");
 
         // Each wing lies on its own side of the body and reaches well out
         // from it; the body keeps to the middle.
         for (part, side) in [(RIGHT_WING, 1.0), (LEFT_WING, -1.0)] {
-            let reach = model.parts[part]
+            let reach = model.parts()[part]
                 .primitives
                 .iter()
                 .flat_map(|mesh| &mesh.vertices)
@@ -1141,7 +1141,7 @@ mod tests {
                 });
             assert!(reach.0 > 0.0 && reach.1 > 0.6, "a wing spans {reach:?}");
         }
-        let widest = model.parts[BODY]
+        let widest = model.parts()[BODY]
             .primitives
             .iter()
             .flat_map(|mesh| &mesh.vertices)

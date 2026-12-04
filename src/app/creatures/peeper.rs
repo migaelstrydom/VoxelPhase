@@ -1162,8 +1162,8 @@ mod tests {
         let started = Instant::now();
         let dress = PeeperDef::sculpt();
         println!("a peeper is sculpted in {:?}", started.elapsed());
-        assert_eq!(dress.worn.len(), dress.model.parts.len());
-        for (worn, part) in dress.worn.iter().zip(&dress.model.parts) {
+        assert_eq!(dress.worn.len(), dress.model.parts().len());
+        for (worn, part) in dress.worn.iter().zip(dress.model.parts()) {
             let triangles: usize = part.primitives.iter().map(|m| m.indices.len() / 3).sum();
             println!("  {:?}: {triangles}", worn.joint);
         }

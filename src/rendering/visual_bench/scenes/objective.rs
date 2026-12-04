@@ -71,14 +71,14 @@ impl Drawn {
 
     /// Its levels of detail, the finest first.
     fn levels(&self) -> impl Iterator<Item = &Model> {
-        std::iter::once(&self.model).chain(self.model.coarser.iter().map(|level| &*level.model))
+        std::iter::once(&self.model).chain(self.model.coarser().iter().map(|level| &*level.model))
     }
 
     /// The meshes of `level`, one of its levels of detail, placed by `pose`,
     /// its glow scaled by `glow`.
     fn level_meshes(&self, level: &Model, pose: Matrix4<f32>, glow: f32) -> Vec<SceneMesh> {
         level
-            .parts
+            .parts()
             .iter()
             .flat_map(|part| part.primitives.iter())
             .map(|primitive| {

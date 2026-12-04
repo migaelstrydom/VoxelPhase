@@ -595,7 +595,7 @@ mod tests {
     /// [`walker`], its body at `body`.
     fn walker_at(body: Point3<f32>) -> StiltAnimator {
         let dress = Dress {
-            model: Arc::new(Model::flat(vec![
+            model: Arc::new(Model::single_level(vec![
                 ModelPart::new(Vec::new()),
                 ModelPart::new(Vec::new()),
                 ModelPart::new(Vec::new()),
@@ -712,7 +712,7 @@ mod tests {
     #[test]
     fn a_side_eye_looks_out_of_the_heads_side_and_turns_no_further_than_its_swivel() {
         let dress = Dress {
-            model: Arc::new(Model::flat(vec![
+            model: Arc::new(Model::single_level(vec![
                 ModelPart::new(Vec::new()),
                 ModelPart::new(Vec::new()),
             ])),

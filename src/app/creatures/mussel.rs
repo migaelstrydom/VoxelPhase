@@ -1180,7 +1180,7 @@ impl MusselDef {
             let held = Self::held(&shell, x);
             parts.push(ModelPart::new(Self::leg(side, held, &lie)));
         }
-        Model::flat(parts)
+        Model::single_level(parts)
     }
 
     /// The states it is shown in by tools.
@@ -1319,8 +1319,8 @@ mod tests {
     #[test]
     fn it_is_tens_of_thousands_of_triangles_with_a_part_for_each_part_of_its_rig() {
         let model = MusselDef::sculpt();
-        assert_eq!(model.parts.len(), MusselDef::rig().parts.len());
-        let meshes = model.parts.iter().flat_map(|part| &part.primitives);
+        assert_eq!(model.parts().len(), MusselDef::rig().parts.len());
+        let meshes = model.parts().iter().flat_map(|part| &part.primitives);
         let mut triangles = 0;
         for mesh in meshes {
             println!(

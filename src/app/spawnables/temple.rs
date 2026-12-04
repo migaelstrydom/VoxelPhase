@@ -546,14 +546,11 @@ impl MarblePiece {
             COLUMN_SIDES,
             fluted,
         );
-        let mut look = look_of(&model);
-        for vertex in look
-            .primitives
-            .iter_mut()
-            .flat_map(|mesh| &mut mesh.vertices)
-        {
+        let mut primitives = primitives_of(&model);
+        for vertex in primitives.iter_mut().flat_map(|mesh| &mut mesh.vertices) {
             vertex.tex_coords += turn;
         }
+        let look = Look::single_level(primitives);
         let column = Self {
             collider: ColliderDesc::convex_hull(hull.clone()).of(&MARBLE),
             hull: Some(hull),
@@ -655,15 +652,19 @@ impl MarblePiece {
     }
 }
 
+/// A model's meshes, every part's. The model's parts must sit at its
+/// origin.
+fn primitives_of(model: &Model) -> Vec<MeshPrimitive> {
+    model
+        .parts()
+        .iter()
+        .flat_map(|part| part.primitives.iter().cloned())
+        .collect()
+}
+
 /// A model's meshes as one look. The model's parts must sit at its origin.
 fn look_of(model: &Model) -> Look {
-    Look {
-        primitives: model
-            .parts
-            .iter()
-            .flat_map(|part| part.primitives.iter().cloned())
-            .collect(),
-    }
+    Look::single_level(primitives_of(model))
 }
 
 // ---------------------------------------------------------------------------
@@ -850,7 +851,7 @@ fn fluted_column_model(
         Mesh::new(verts, indices),
         material,
     )])];
-    Arc::new(Model::flat(parts))
+    Arc::new(Model::single_level(parts))
 }
 
 /// Triangular gable prism.
@@ -1030,7 +1031,7 @@ mod tests {
             for mesh in colliders
                 .iter()
                 .filter_map(|collider| looks.get(*collider))
-                .flat_map(|look| &look.primitives)
+                .flat_map(|look| look.primitives())
                 .filter(|mesh| mesh.material == material)
             {
                 for t in mesh.indices.chunks_exact(3) {
@@ -1114,7 +1115,7 @@ mod collapse_tests {
                 drawn &= colliders.iter().all(|collider| {
                     looks
                         .get(*collider)
-                        .is_some_and(|look| !look.primitives.is_empty())
+                        .is_some_and(|look| !look.primitives().is_empty())
                 });
             }
         }

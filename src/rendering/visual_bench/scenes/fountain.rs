@@ -31,7 +31,7 @@ pub struct Fountain;
 fn meshes(model: &Model, materials: &[Material], foot: Point3<f32>) -> Vec<SceneMesh> {
     let pose = Isometry3::translation(foot.x, foot.y, foot.z).to_homogeneous();
     model
-        .parts
+        .parts()
         .iter()
         .flat_map(|part| part.primitives.iter())
         .map(|primitive| {

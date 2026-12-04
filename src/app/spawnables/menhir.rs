@@ -287,7 +287,7 @@ mod tests {
             MaterialId(0),
         );
         model
-            .parts
+            .parts()
             .iter()
             .flat_map(|part| part.primitives.iter())
             .map(|p| (p.vertices.clone(), p.indices.clone()))

@@ -494,9 +494,9 @@ impl FountainDef {
                 _ => vec![(look, at)],
             };
             for (look, offset) in looks {
-                placed.extend(look.primitives.into_iter().map(|mesh| PlacedMesh {
-                    vertices: mesh.mesh.vertices,
-                    indices: mesh.mesh.indices,
+                placed.extend(look.primitives().iter().map(|mesh| PlacedMesh {
+                    vertices: mesh.vertices.clone(),
+                    indices: mesh.indices.clone(),
                     offset,
                     rotation: block.frame.rotation,
                     material: mesh.material,
@@ -517,16 +517,16 @@ impl Design {
             &rose_stone::mottle(scale),
             &rose_stone::contact_shade(scale),
         );
-        let mut looks = vec![Look::default(); self.blocks.len()];
+        let mut looks = vec![Vec::new(); self.blocks.len()];
         for (&(block, _), mut mesh) in self.carving.iter().zip(meshes) {
             let into = self.blocks[block].frame.inverse();
             for vertex in &mut mesh.vertices {
                 vertex.pos = (into * Point3::from(vertex.pos)).coords;
                 vertex.normal = into.rotation * vertex.normal;
             }
-            looks[block].primitives.push(mesh);
+            looks[block].push(mesh);
         }
-        looks
+        looks.into_iter().map(Look::single_level).collect()
     }
 }
 
@@ -648,7 +648,7 @@ impl FountainDef {
             handles
                 .iter()
                 .zip(block_looks)
-                .filter(|(_, look)| !look.primitives.is_empty())
+                .filter(|(_, look)| !look.primitives().is_empty())
                 .map(|(&handle, look)| (handle, Arc::new(look))),
         );
         let model = looks
@@ -789,7 +789,7 @@ mod tests {
 
     /// The volume `look`'s surfaces enclose.
     fn enclosed(look: &Look) -> f32 {
-        let volumes = look.primitives.iter().flat_map(|mesh| {
+        let volumes = look.primitives().iter().flat_map(|mesh| {
             mesh.indices.chunks_exact(3).map(|t| {
                 let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize].pos);
                 a.dot(&b.cross(&c)) / 6.0

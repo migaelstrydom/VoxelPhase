@@ -39,7 +39,7 @@ use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
 use crate::glass::{
     weld_along, BrittleSheet, ConvexPolygon, CrackWeb, CrazeRule, FatigueRule, HeldEdge, SheetFrame,
 };
-use crate::model::{Look, Mesh, PartLooks};
+use crate::model::{Look, Mesh, MeshPrimitive, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
@@ -306,6 +306,9 @@ impl FaceMesher for GlassFaces {
 
     fn look(&self, hull: &ConvexHull, at: Vector3<f32>) -> Look {
         let Mesh { vertices, indices } = hull_mesh(&PieceHull::new(hull, at), SurfaceUvs::Fitted);
-        Look::single(vertices, indices, self.material)
+        Look::single_level(vec![MeshPrimitive::new(
+            Mesh::new(vertices, indices),
+            self.material,
+        )])
     }
 }

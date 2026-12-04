@@ -146,7 +146,7 @@ impl Spawnable for PlayWheelDef {
             MeshPrimitive::new(Mesh::new(bot_cap.0, bot_cap.1), bot_material),
             MeshPrimitive::new(Mesh::new(rim.0, rim.1), rim_material),
         ])];
-        let model = Arc::new(Model::flat(parts));
+        let model = Arc::new(Model::single_level(parts));
 
         let hull = build_disc_hull(self.radius, half_thickness);
         let collider =

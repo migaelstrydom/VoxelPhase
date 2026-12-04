@@ -47,7 +47,7 @@ impl VisualScene for Turtle {
         let model = TurtleDef::model(&ids);
         let meshes = |pose: Isometry3<f32>| -> Vec<SceneMesh> {
             model
-                .parts
+                .parts()
                 .iter()
                 .flat_map(|part| part.primitives.iter())
                 .map(|primitive| {

@@ -155,7 +155,7 @@ impl Spawnable for FishDef {
                 black,
             ),
         ];
-        let model = Arc::new(Model::flat(vec![ModelPart::new(
+        let model = Arc::new(Model::single_level(vec![ModelPart::new(
             parts
                 .iter()
                 .map(|(part, colour)| part.primitive(*colour, materials[0]))

@@ -25,7 +25,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
-use crate::model::{assemble_by_material, Look, Model, PartLooks, PlacedMesh};
+use crate::model::{assemble_by_material, Look, Mesh, MeshPrimitive, Model, PartLooks, PlacedMesh};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{ColliderSubstance, Substance};
@@ -122,7 +122,10 @@ impl StoneBlock {
             StoneShape::Box(half_extents) => {
                 let (vertices, indices) =
                     weathered_box_mesh(&PiecePlacement::new(*half_extents, anchor), self.uvs);
-                Look::single(vertices, indices, self.material)
+                Look::single_level(vec![MeshPrimitive::new(
+                    Mesh::new(vertices, indices),
+                    self.material,
+                )])
             }
         };
 
@@ -194,7 +197,10 @@ impl FaceMesher for StoneFaces {
             &PieceHull::new(hull, at).within(Some(&self.whole)),
             self.uvs,
         );
-        Look::single(vertices, indices, self.material)
+        Look::single_level(vec![MeshPrimitive::new(
+            Mesh::new(vertices, indices),
+            self.material,
+        )])
     }
 }
 
@@ -306,7 +312,7 @@ mod tests {
                 .map_or(0, |b| b.colliders().len());
             all_drawn &= models.get(entity).is_some_and(|m| {
                 m.model
-                    .parts
+                    .parts()
                     .iter()
                     .flat_map(|part| &part.primitives)
                     .any(|primitive| !primitive.indices.is_empty())

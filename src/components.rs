@@ -86,7 +86,7 @@ pub struct PosedModel {
 impl PosedModel {
     /// `model` with every part at rest in `frame`.
     pub fn at_rest(model: Arc<Model>, frame: PoseFrame) -> Self {
-        let poses = vec![Transform::default(); model.parts.len()];
+        let poses = vec![Transform::default(); model.parts().len()];
         Self {
             model,
             poses,

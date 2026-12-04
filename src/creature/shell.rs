@@ -182,10 +182,9 @@ impl<'a> System<'a> for ShellSystem {
                 continue;
             };
 
-            let mut bare = (*model).clone();
             let mut pieces = Vec::new();
             for &part in &shell.parts {
-                let (Some(worn), Some(&(at, scale))) = (bare.parts.get_mut(part), placed.get(part))
+                let (Some(worn), Some(&(at, scale))) = (model.parts().get(part), placed.get(part))
                 else {
                     continue;
                 };
@@ -195,8 +194,8 @@ impl<'a> System<'a> for ShellSystem {
                         .into_iter()
                         .map(|s| (at, s)),
                 );
-                worn.primitives.clear();
             }
+            let bare = model.without(&shell.parts);
             let density = match shell.remains {
                 Remains::Thinner { .. } | Remains::Lower { .. } => shell.density,
                 Remains::Nothing => {
@@ -277,14 +276,14 @@ fn drawn(
             }
             PoseFrame::Entity => itself,
         };
-        let placed = (0..posed.model.parts.len())
+        let placed = (0..posed.model.parts().len())
             .map(|part| place(frame, &posed.poses.get(part).cloned().unwrap_or_default()))
             .collect();
         return Some((posed.model.clone(), placed));
     }
     let model = instance?.model.clone();
     let placed = model
-        .parts
+        .parts()
         .iter()
         .map(|part| place(itself, &part.local_transform))
         .collect();
@@ -440,7 +439,7 @@ fn piece(
     Shard {
         frame: Isometry3::from_parts(Translation3::from(origin), turn),
         shape: shape(&points),
-        look: Look { primitives: pieces },
+        look: Look::single_level(pieces),
     }
 }
 
@@ -498,19 +497,16 @@ fn boxed(
 
     // The box sits about the middle of what it boxes.
     let (mut low, mut high) = (Vector3::repeat(f32::MAX), Vector3::repeat(f32::MIN));
-    for vertex in shard.look.primitives.iter().flat_map(|p| &p.vertices) {
+    for vertex in shard.look.primitives().iter().flat_map(|p| &p.vertices) {
         low = low.inf(&vertex.pos);
         high = high.sup(&vertex.pos);
     }
     let centre = 0.5 * (low + high);
-    for vertex in shard
-        .look
-        .primitives
-        .iter_mut()
-        .flat_map(|p| &mut p.vertices)
-    {
+    let mut primitives = shard.look.primitives().to_vec();
+    for vertex in primitives.iter_mut().flat_map(|p| &mut p.vertices) {
         vertex.pos -= centre;
     }
+    shard.look = Look::single_level(primitives);
     shard.frame *= Translation3::from(centre);
     Some(shard)
 }
@@ -709,7 +705,7 @@ mod tests {
         let shell = shell();
         let shards = shatter(&shell, &Cracks::Anywhere { shards: 8 });
         assert_eq!(shards.len(), 8);
-        let dealt: usize = shards.iter().map(|s| triangles(&s.look.primitives)).sum();
+        let dealt: usize = shards.iter().map(|s| triangles(&s.look.primitives())).sum();
         assert_eq!(dealt, triangles(&shell));
         for shard in &shards {
             let out = shard.frame.rotation * Vector3::y();
@@ -739,7 +735,7 @@ mod tests {
             },
         );
         assert_eq!(halves.len(), 2);
-        let dealt: usize = halves.iter().map(|h| triangles(&h.look.primitives)).sum();
+        let dealt: usize = halves.iter().map(|h| triangles(&h.look.primitives())).sum();
         assert_eq!(dealt, triangles(&shell));
         for (half, side) in halves.iter().zip([1.0, -1.0]) {
             let out = half.frame.rotation * Vector3::y();
@@ -755,7 +751,7 @@ mod tests {
                 .map(across_seam)
                 .fold(f32::MAX, f32::min);
             assert!(rim > 0.0, "the dome stands clear of the seam: {rim}");
-            for vertex in half.look.primitives.iter().flat_map(|p| &p.vertices) {
+            for vertex in half.look.primitives().iter().flat_map(|p| &p.vertices) {
                 let drawn = across_seam(&vertex.pos);
                 assert!(drawn > -0.05, "drawn on its own side: {drawn}");
             }
@@ -774,7 +770,7 @@ mod tests {
             remains: Remains::Thinner { radius: 0.1 },
         };
         let posed = PosedModel {
-            model: Arc::new(Model::flat(vec![ModelPart::new(self::shell())])),
+            model: Arc::new(Model::single_level(vec![ModelPart::new(self::shell())])),
             poses: vec![Transform {
                 translation: Vector3::new(0.0, 0.6, 0.0),
                 ..Transform::default()
@@ -787,7 +783,7 @@ mod tests {
         assert!(world.read_storage::<Shell>().get(creature).is_none());
         assert_eq!((&world.read_storage::<Debris>()).join().count(), 6);
         let posed = world.read_storage::<PosedModel>();
-        let worn = &posed.get(creature).unwrap().model.parts[0];
+        let worn = &posed.get(creature).unwrap().model.parts()[0];
         assert!(worn.primitives.is_empty());
         let physics = world.read_resource::<PhysicsResource>();
         let rigid = physics.world.body(body).unwrap();
@@ -815,14 +811,14 @@ mod tests {
             density: 1000.0,
             remains: Remains::Lower { half_height: 0.02 },
         };
-        let model = Arc::new(Model::flat(vec![ModelPart::new(self::shell())]));
+        let model = Arc::new(Model::single_level(vec![ModelPart::new(self::shell())]));
         let slab = ColliderDesc::box_shape(Vector3::new(0.75, 0.05, 0.6));
         let (world, creature, body, mass) =
             broken(shell, slab, |c| c.with(ModelInstance::new(model)));
 
         assert_eq!((&world.read_storage::<Debris>()).join().count(), 4);
         let instances = world.read_storage::<ModelInstance>();
-        assert!(instances.get(creature).unwrap().model.parts[0]
+        assert!(instances.get(creature).unwrap().model.parts()[0]
             .primitives
             .is_empty());
         let physics = world.read_resource::<PhysicsResource>();
@@ -858,7 +854,7 @@ mod tests {
             density: 2400.0,
             remains: Remains::Nothing,
         };
-        let model = Arc::new(Model::flat(vec![ModelPart::new(self::shell())]));
+        let model = Arc::new(Model::single_level(vec![ModelPart::new(self::shell())]));
         let ball = ColliderDesc::sphere(0.25).density(2400.0);
         let (world, creature, body, mass) =
             broken(shell, ball, |c| c.with(ModelInstance::new(model)));

@@ -85,19 +85,12 @@ impl WeightedBall {
 
     /// Spawn it with the ball's centre at `centre`, drawn as `model`, which
     /// is built round the ball's centre with +Y the way up it rests.
-    pub fn spawn(&self, world: &mut World, centre: Point3<f32>, mut model: Model) -> Entity {
+    pub fn spawn(&self, world: &mut World, centre: Point3<f32>, model: Model) -> Entity {
         let (body, moved) = {
             let mut physics = world.write_resource::<PhysicsResource>();
             self.create_body(&mut physics.world, centre)
         };
-        for vertex in model
-            .parts
-            .iter_mut()
-            .flat_map(|part| part.primitives.iter_mut())
-            .flat_map(|primitive| primitive.vertices.iter_mut())
-        {
-            vertex.pos -= moved;
-        }
+        let model = model.translated(-moved);
 
         world
             .create_entity()

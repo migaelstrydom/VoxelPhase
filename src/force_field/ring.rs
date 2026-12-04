@@ -45,10 +45,9 @@ pub fn ring_model() -> &'static Arc<Model> {
     static MODEL: OnceLock<Arc<Model>> = OnceLock::new();
     MODEL.get_or_init(|| {
         let (vertices, indices) = torus();
-        Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
-            Mesh::new(vertices, indices),
-            MaterialId(0),
-        )])]))
+        Arc::new(Model::single_level(vec![ModelPart::new(vec![
+            MeshPrimitive::new(Mesh::new(vertices, indices), MaterialId(0)),
+        ])]))
     })
 }
 

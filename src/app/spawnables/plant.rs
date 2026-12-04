@@ -283,8 +283,8 @@ mod tests {
         let limb = &grown.plant.limbs.limbs[branch];
         let snapped = grown.drawing.bark(branch, LimbBase::Snapped, &limb.pose());
         assert_eq!(
-            drawn.map(|look| look.primitives[0].vertices.len()),
-            Some(snapped.primitives[0].vertices.len()),
+            drawn.map(|look| look.primitives()[0].vertices.len()),
+            Some(snapped.primitives()[0].vertices.len()),
             "the branch is not drawn snapped"
         );
         let flying = physics.world.body(broken_body).unwrap();

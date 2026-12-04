@@ -169,7 +169,7 @@ impl ContactShade {
 
 /// `parts` as one model, mottled and shaded where they meet.
 pub fn painted_model(parts: &[SculptedPart], mottle: &Mottle, shade: &ContactShade) -> Model {
-    Model::flat(vec![ModelPart::new(painted_meshes(parts, mottle, shade))])
+    Model::single_level(vec![ModelPart::new(painted_meshes(parts, mottle, shade))])
 }
 
 /// Each of `parts` as its own mesh, in their order, mottled and shaded

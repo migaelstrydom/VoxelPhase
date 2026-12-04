@@ -42,7 +42,7 @@ pub fn texture_seam<'a>(
     };
     let mut worst: Option<f32> = None;
     for (look, at) in looks {
-        for vertex in look.primitives.iter().flat_map(|p| p.vertices.iter()) {
+        for vertex in look.primitives().iter().flat_map(|p| p.vertices.iter()) {
             let want = project_at_scale(vertex.pos + at, vertex.normal, scale);
             let stray = (vertex.tex_coords - want).amax();
             worst = Some(worst.map_or(stray, |w: f32| w.max(stray)));
@@ -76,11 +76,13 @@ impl PiecePlacement {
 
 /// The look of a plain box with the given half-extents.
 pub fn cuboid_look(half_extents: Vector3<f32>, material: MaterialId) -> Arc<Look> {
-    Arc::new(Look::single(
-        generate_cube_vertices(half_extents, Colour::WHITE),
-        generate_cube_indices(),
+    Arc::new(Look::single_level(vec![MeshPrimitive::new(
+        Mesh::new(
+            generate_cube_vertices(half_extents, Colour::WHITE),
+            generate_cube_indices(),
+        ),
         material,
-    ))
+    )]))
 }
 
 /// Build a single-box model with the given half-extents.
@@ -93,7 +95,7 @@ pub fn cuboid_model(half_extents: Vector3<f32>, material: MaterialId) -> Arc<Mod
         material,
     )])];
 
-    Arc::new(Model::flat(parts))
+    Arc::new(Model::single_level(parts))
 }
 
 /// Build a compound model from multiple boxes, each at a local offset.
@@ -122,7 +124,7 @@ pub fn compound_cuboid_model(
         material,
     )])];
 
-    Arc::new(Model::flat(parts))
+    Arc::new(Model::single_level(parts))
 }
 
 /// Build a compound model from multiple boxes with per-box materials.
@@ -164,7 +166,7 @@ pub fn multi_material_compound_cuboid_model(
         .collect();
 
     let parts = vec![ModelPart::new(primitives)];
-    Arc::new(Model::flat(parts))
+    Arc::new(Model::single_level(parts))
 }
 
 /// A face definition for convex solid model/hull building.
@@ -248,7 +250,7 @@ pub fn convex_solid_model(
         Mesh::new(mesh_verts, mesh_indices),
         material,
     )])];
-    Arc::new(Model::flat(parts))
+    Arc::new(Model::single_level(parts))
 }
 
 /// Build a `ConvexHull` from vertices and face definitions.

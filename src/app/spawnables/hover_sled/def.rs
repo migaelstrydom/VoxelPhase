@@ -133,7 +133,7 @@ impl Spawnable for HoverSledDef {
                 material,
             })
             .collect();
-        let model = Arc::new(Model::flat(vec![ModelPart::new(primitives)]));
+        let model = Arc::new(Model::single_level(vec![ModelPart::new(primitives)]));
 
         let (hull, pods) = {
             let mut physics = world.write_resource::<PhysicsResource>();

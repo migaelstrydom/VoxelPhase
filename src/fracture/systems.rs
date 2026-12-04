@@ -185,7 +185,7 @@ fn flinder_of(
 ) -> Option<(Flinder, Arc<Model>)> {
     let model = looks.drawn(world, body)?;
     let rigid = world.body(body)?;
-    let meshes = model.parts.iter().flat_map(|part| &part.primitives);
+    let meshes = model.parts().iter().flat_map(|part| &part.primitives);
     let surface: f32 = meshes
         .clone()
         .map(|mesh| {
@@ -405,6 +405,8 @@ mod tests {
     use crate::fracture::{Bond, PartGraph};
     use crate::geometry::{generate_cube_indices, generate_cube_vertices};
     use crate::model::Look;
+    use crate::model::Mesh;
+    use crate::model::MeshPrimitive;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
     use crate::physics::{
@@ -602,11 +604,13 @@ mod tests {
                 toughness: Some(10.0),
             });
         }
-        let look = Arc::new(Look::single(
-            generate_cube_vertices(HALF, Colour::WHITE),
-            generate_cube_indices(),
+        let look = Arc::new(Look::single_level(vec![MeshPrimitive::new(
+            Mesh::new(
+                generate_cube_vertices(HALF, Colour::WHITE),
+                generate_cube_indices(),
+            ),
             MaterialId(0),
-        ));
+        )]));
         let looks = PartLooks::new(children.iter().map(|c| (*c, look.clone())));
         world.insert(PhysicsResource::new(
             physics_world,
@@ -746,7 +750,7 @@ mod tests {
         );
         let mut vertex_count = 0;
         for vertex in model
-            .parts
+            .parts()
             .iter()
             .flat_map(|part| &part.primitives)
             .flat_map(|primitive| &primitive.vertices)

@@ -214,7 +214,7 @@ impl BananaDef {
             seed: seed_from_position(self.pos, 1),
         }
         .paint(&mut peel);
-        Model::flat(vec![ModelPart::new(vec![peel])])
+        Model::single_level(vec![ModelPart::new(vec![peel])])
     }
 
     /// What it bursts into at `radius`, drawn in its peel and flesh

@@ -141,7 +141,7 @@ impl ScrollDef {
     /// sheet, in the palette whose ids are `ids`.
     pub fn model(proposition: Proposition, ids: &[MaterialId]) -> Model {
         let figure = proposition.figure();
-        Model::flat(vec![ModelPart {
+        Model::single_level(vec![ModelPart {
             local_transform: Transform::default(),
             primitives: vec![
                 recto_mesh(ids[RECTO]),
@@ -218,7 +218,7 @@ mod tests {
         let ids: Vec<MaterialId> = (0..5).map(MaterialId).collect();
         for proposition in Proposition::ALL {
             let model = ScrollDef::model(proposition, &ids);
-            for mesh in model.parts.iter().flat_map(|part| &part.primitives) {
+            for mesh in model.parts().iter().flat_map(|part| &part.primitives) {
                 assert!(!mesh.indices.is_empty(), "{proposition:?}");
                 let count = mesh.vertices.len() as u32;
                 assert!(mesh.indices.iter().all(|&i| i < count), "{proposition:?}");

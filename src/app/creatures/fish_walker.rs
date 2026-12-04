@@ -1065,7 +1065,7 @@ mod tests {
         let started = Instant::now();
         let dress = FishWalkerDef::sculpt();
         println!("a fish-walker is sculpted in {:?}", started.elapsed());
-        assert_eq!(dress.worn.len(), dress.model.parts.len());
+        assert_eq!(dress.worn.len(), dress.model.parts().len());
         let triangles = dress.triangles();
         println!("a fish-walker is {triangles} triangles");
         assert!(

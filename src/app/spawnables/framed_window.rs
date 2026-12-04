@@ -40,7 +40,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::fracture::{Bond, CompoundFracture, Cuttable, FaceMesher, PartGraph};
 use crate::glass::{BrittleSheet, ConvexPolygon, CrackWeb, CrazeRule, SheetFrame};
-use crate::model::{Look, Mesh, PartLooks};
+use crate::model::{Look, Mesh, MeshPrimitive, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
@@ -528,7 +528,10 @@ impl Spawnable for FramedWindowDef {
 fn hull_look(hull: &ConvexHull, material: MaterialId) -> Arc<Look> {
     let Mesh { vertices, indices } =
         hull_mesh(&PieceHull::new(hull, Vector3::zeros()), SurfaceUvs::Fitted);
-    Arc::new(Look::single(vertices, indices, material))
+    Arc::new(Look::single_level(vec![MeshPrimitive::new(
+        Mesh::new(vertices, indices),
+        material,
+    )]))
 }
 
 #[cfg(test)]

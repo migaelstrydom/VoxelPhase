@@ -251,7 +251,7 @@ impl Stone {
             };
             let placed = Matrix4::new_translation(&body.position().coords)
                 * body.rotation().to_homogeneous();
-            for part in &model.model.parts {
+            for part in model.model.parts() {
                 let transform = placed * part.local_transform.to_matrix();
                 for primitive in &part.primitives {
                     meshes.push(

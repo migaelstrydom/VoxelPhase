@@ -318,7 +318,7 @@ fn frame_model(
         append(&mut plastic_part, ball, &foot_indices);
     }
 
-    Arc::new(Model::flat(vec![
+    Arc::new(Model::single_level(vec![
         ModelPart::new(vec![plastic_part]),
         ModelPart::new(vec![legs]),
     ]))

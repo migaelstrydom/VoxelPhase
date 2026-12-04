@@ -120,7 +120,7 @@ impl Spawnable for BarrelDef {
 
         let (side_vertices, side_indices) = side_mesh(&PROFILE, MESH_SEGMENTS, MESH_RINGS);
         let (head_vertices, head_indices) = head_meshes(&PROFILE, MESH_SEGMENTS);
-        let model = Arc::new(Model::flat(vec![ModelPart::new(vec![
+        let model = Arc::new(Model::single_level(vec![ModelPart::new(vec![
             MeshPrimitive::new(Mesh::new(side_vertices, side_indices), materials[0]),
             MeshPrimitive::new(Mesh::new(head_vertices, head_indices), materials[1]),
         ])]));

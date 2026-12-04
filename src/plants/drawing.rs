@@ -97,8 +97,9 @@ impl PlantDrawing {
     /// `skin` drawn in `material`, moved from the plant's frame into the one
     /// at `at`.
     fn look(skin: &Skin, at: &Isometry3<f32>, material: MaterialId) -> Arc<Look> {
-        Arc::new(Look {
-            primitives: vec![skin.clone().moved(&at.inverse()).primitive(material)],
-        })
+        Arc::new(Look::single_level(vec![skin
+            .clone()
+            .moved(&at.inverse())
+            .primitive(material)]))
     }
 }

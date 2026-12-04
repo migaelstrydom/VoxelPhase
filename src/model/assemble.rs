@@ -25,6 +25,14 @@ pub struct PlacedMesh {
 /// Grouped in first-seen order so the model is stable across rebuilds rather
 /// than reshuffling with a hash map's iteration order.
 pub fn assemble_by_material(pieces: Vec<PlacedMesh>) -> Arc<Model> {
+    Arc::new(Model::single_level(vec![ModelPart::new(
+        merged_by_material(pieces),
+    )]))
+}
+
+/// Placed meshes merged into one primitive per material, in first-seen
+/// order.
+pub(super) fn merged_by_material(pieces: Vec<PlacedMesh>) -> Vec<MeshPrimitive> {
     let mut groups: Vec<(MaterialId, Vec<Vertex>, Vec<u32>)> = Vec::new();
     for piece in pieces {
         let slot = match groups.iter().position(|(m, _, _)| *m == piece.material) {
@@ -46,13 +54,10 @@ pub fn assemble_by_material(pieces: Vec<PlacedMesh>) -> Arc<Model> {
         indices.extend(piece.indices.iter().map(|index| index + base));
     }
 
-    let primitives = groups
+    groups
         .into_iter()
-        .map(|(material, vertices, indices)| MeshPrimitive {
-            mesh: Mesh { vertices, indices },
-            material,
+        .map(|(material, vertices, indices)| {
+            MeshPrimitive::new(Mesh::new(vertices, indices), material)
         })
-        .collect();
-
-    Arc::new(Model::flat(vec![ModelPart::new(primitives)]))
+        .collect()
 }

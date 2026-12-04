@@ -409,7 +409,7 @@ impl ModelRecipe for BrazierLook<'_> {
                 placed
             })
             .collect();
-        Model::flat(vec![ModelPart {
+        Model::single_level(vec![ModelPart {
             local_transform: Transform::default(),
             primitives,
         }])

@@ -608,7 +608,7 @@ mod contact_fracture {
             .unwrap()
             .colliders()
             .iter()
-            .map(|c| looks.get(*c).expect("every part is drawn").primitives[0].material)
+            .map(|c| looks.get(*c).expect("every part is drawn").primitives()[0].material)
             .collect();
         assert_eq!(&worn[..2], &[beam, beam], "the beams");
         assert!(worn[2..].iter().all(|m| *m == plank), "every plank");

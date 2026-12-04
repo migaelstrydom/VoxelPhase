@@ -105,12 +105,7 @@ pub fn dress_sculpted(kind: &'static str, sculpt: fn() -> Dress) -> Arc<Dress> {
 /// The model of the creatures of `kind`, as [`dress`] is for walkers.
 pub fn model(kind: &'static str, ids: &[MaterialId], sculpt: fn() -> Model) -> Arc<Model> {
     MODELS.get(kind, ids, sculpt, |model, ids| {
-        let mut model = model.clone();
-        let to_level = in_level(ids);
-        for primitive in model.parts.iter_mut().flat_map(|part| &mut part.primitives) {
-            primitive.material = to_level(primitive.material);
-        }
-        model
+        model.with_materials(in_level(ids))
     })
 }
 

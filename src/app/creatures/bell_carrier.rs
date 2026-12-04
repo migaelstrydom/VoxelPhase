@@ -992,8 +992,8 @@ mod tests {
         let started = Instant::now();
         let dress = BellCarrierDef::sculpt();
         println!("sculpted in {:?}", started.elapsed());
-        assert_eq!(dress.worn.len(), dress.model.parts.len());
-        for (worn, part) in dress.worn.iter().zip(&dress.model.parts) {
+        assert_eq!(dress.worn.len(), dress.model.parts().len());
+        for (worn, part) in dress.worn.iter().zip(dress.model.parts()) {
             let triangles: Vec<usize> = part
                 .primitives
                 .iter()

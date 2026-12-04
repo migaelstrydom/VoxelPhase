@@ -77,7 +77,7 @@ impl Spawnable for BeachBallDef {
             material,
         )])];
 
-        let model = Arc::new(Model::flat(parts));
+        let model = Arc::new(Model::single_level(parts));
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();

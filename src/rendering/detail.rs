@@ -47,7 +47,7 @@ impl DetailSelector {
     /// does.
     pub fn choose<'m>(&self, model: &'m Arc<Model>, distance: f32, scale: f32) -> &'m Arc<Model> {
         model
-            .coarser
+            .coarser()
             .iter()
             .rev()
             .find(|level| self.on_screen(level.deviation * scale, distance) <= MOST_DEVIATION_PX)
@@ -94,7 +94,7 @@ mod tests {
         }
 
         fn make(&self, _: Detail) -> Model {
-            Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
+            Model::single_level(vec![ModelPart::new(vec![MeshPrimitive::new(
                 Mesh::new(Vec::new(), Vec::new()),
                 MaterialId(0),
             )])])
@@ -122,7 +122,7 @@ mod tests {
                 0.0
             } else {
                 model
-                    .coarser
+                    .coarser()
                     .iter()
                     .find(|level| Arc::ptr_eq(&level.model, chosen))
                     .unwrap()

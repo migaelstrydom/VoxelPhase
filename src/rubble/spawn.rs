@@ -482,8 +482,7 @@ impl RubbleSpawnSystem {
 fn model_of(mesh: FragmentMesh) -> Arc<Model> {
     // The material is not read: a terrain mesh is drawn with the terrain's
     // surface.
-    Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
-        Mesh::new(mesh.vertices, mesh.indices),
-        MaterialId(0),
-    )])]))
+    Arc::new(Model::single_level(vec![ModelPart::new(vec![
+        MeshPrimitive::new(Mesh::new(mesh.vertices, mesh.indices), MaterialId(0)),
+    ])]))
 }

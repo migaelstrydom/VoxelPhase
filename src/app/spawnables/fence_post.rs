@@ -123,7 +123,7 @@ impl Spawnable for FencePostDef {
             MeshPrimitive::new(Mesh::new(barrel.0, barrel.1), bark_material),
             MeshPrimitive::new(Mesh::new(caps.0, caps.1), cross_material),
         ])];
-        let model = Arc::new(Model::flat(parts));
+        let model = Arc::new(Model::single_level(parts));
 
         // A prism of the mesh's own sides, not a capsule: a capsule's domed
         // top sits a full radius below the drawn flat one at its rim, and

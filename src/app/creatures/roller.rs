@@ -956,7 +956,7 @@ impl RollerDef {
         let pod = Pod::new();
         let husk = pod.husk();
         let [pith, seeds] = pod.seeds(&husk);
-        let pod = Model::flat(vec![ModelPart::new(vec![
+        let pod = Model::single_level(vec![ModelPart::new(vec![
             pod.husk_skin(&husk),
             pith,
             seeds,
@@ -974,12 +974,7 @@ impl RollerDef {
 
     /// `model` `scale` times as big, about its middle.
     fn scaled(model: &Model, scale: f32) -> Model {
-        let mut model = model.clone();
-        let meshes = model.parts.iter_mut().flat_map(|part| &mut part.primitives);
-        for vertex in meshes.flat_map(|mesh| &mut mesh.vertices) {
-            vertex.pos *= scale;
-        }
-        model
+        model.scaled(scale)
     }
 
     /// How this roller looks in a level whose bestiary materials are
@@ -1048,7 +1043,7 @@ impl Spawnable for RollerDef {
 
         let model = self.look(materials);
         let husk = Shell {
-            parts: (0..model.parts.len()).collect(),
+            parts: (0..model.parts().len()).collect(),
             cracks: Cracks::Halves {
                 seam: SEAM,
                 radius: self.radius,
@@ -1138,7 +1133,7 @@ mod tests {
 
     /// How far from the model's middle its furthest vertex in `paint` is.
     fn furthest(model: &Model, paint: Paint) -> f32 {
-        let meshes = model.parts.iter().flat_map(|part| &part.primitives);
+        let meshes = model.parts().iter().flat_map(|part| &part.primitives);
         meshes
             .filter(|mesh| mesh.material == paint.id())
             .flat_map(|mesh| &mesh.vertices)
@@ -1150,7 +1145,7 @@ mod tests {
     fn it_is_tens_of_thousands_of_triangles_and_rolls_on_thorns_sunk_into_the_ground() {
         let model = RollerDef::sculpt();
         let mut triangles = 0;
-        for mesh in model.parts.iter().flat_map(|part| &part.primitives) {
+        for mesh in model.parts().iter().flat_map(|part| &part.primitives) {
             println!(
                 "  {:?}: {} triangles",
                 mesh.material,
@@ -1211,6 +1206,6 @@ mod tests {
         let sculpted = RollerDef::sculpt();
         let big = RollerDef::sized(&sculpted, 0.9);
         assert!((furthest(&big, Paint::Horn) - 0.9 * DRAWN_OVER).abs() < 2e-3);
-        assert_eq!(big.parts.len(), sculpted.parts.len());
+        assert_eq!(big.parts().len(), sculpted.parts().len());
     }
 }

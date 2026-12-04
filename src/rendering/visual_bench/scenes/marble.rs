@@ -38,7 +38,7 @@ pub struct Marble;
 /// `look`'s meshes with its frame at `at`, in the temple's marble.
 fn meshes(look: &Look, texture: &TextureHandle, at: Vector3<f32>) -> Vec<SceneMesh> {
     let surface = TEMPLE_MARBLE.material(texture.clone()).surface_params();
-    look.primitives
+    look.primitives()
         .iter()
         .map(|primitive| {
             SceneMesh::new(primitive.vertices.clone(), primitive.indices.clone())
@@ -81,7 +81,7 @@ impl VisualScene for Marble {
         for sample in &samples {
             let corners = sample
                 .whole
-                .primitives
+                .primitives()
                 .iter()
                 .flat_map(|mesh| &mesh.vertices);
             let reach = corners.map(|vertex| vertex.pos.norm()).fold(0.0, f32::max);

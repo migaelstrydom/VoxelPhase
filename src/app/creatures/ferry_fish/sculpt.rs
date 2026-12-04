@@ -789,7 +789,7 @@ pub fn model() -> Model {
     for (eye_index, part) in EYE_PARTS.into_iter().enumerate() {
         parts[part] = ModelPart::new(vec![eye(eye_index)]);
     }
-    Model::flat(parts)
+    Model::single_level(parts)
 }
 
 #[cfg(test)]
@@ -804,7 +804,7 @@ mod tests {
     fn it_is_a_hundred_thousand_triangles_or_so_and_sits_about_its_middle() {
         let model = model();
         let all: Vec<MeshPrimitive> = model
-            .parts
+            .parts()
             .iter()
             .flat_map(|part| part.primitives.iter().cloned())
             .chain(mouth::muzzle().rest().iter().cloned())
@@ -823,7 +823,7 @@ mod tests {
             }
         }
         // Its back is sand and its belly pearl, apart.
-        let body = &model.parts[BODY].primitives;
+        let body = &model.parts()[BODY].primitives;
         assert_eq!(body[0].material, Paint::Skin.id());
         assert_eq!(body[1].material, Paint::Nacre.id());
         let facing = |mesh: &MeshPrimitive| {

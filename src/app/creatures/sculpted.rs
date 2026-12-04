@@ -63,7 +63,7 @@ mod tests {
         ];
         for (name, model, reach) in models {
             let meshes: Vec<_> = model
-                .parts
+                .parts()
                 .iter()
                 .flat_map(|part| &part.primitives)
                 .collect();

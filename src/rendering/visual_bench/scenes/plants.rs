@@ -154,7 +154,7 @@ impl Look {
             .map(|m| drawing.leaves(m, &plant_frame));
         let transform: Matrix4<f32> = pose.to_homogeneous();
         bark.chain(leaves)
-            .flat_map(|look| look.primitives.clone())
+            .flat_map(|look| look.primitives().to_vec())
             .map(|primitive| {
                 let mesh = SceneMesh::new(primitive.mesh.vertices, primitive.mesh.indices)
                     .with_transform(transform);

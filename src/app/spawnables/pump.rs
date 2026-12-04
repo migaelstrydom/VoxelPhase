@@ -271,15 +271,7 @@ impl Spawnable for PumpDef {
             (body, weld, moved)
         };
 
-        let mut model = self.model(materials);
-        for vertex in model
-            .parts
-            .iter_mut()
-            .flat_map(|part| part.primitives.iter_mut())
-            .flat_map(|primitive| primitive.vertices.iter_mut())
-        {
-            vertex.pos -= moved;
-        }
+        let model = self.model(materials).translated(-moved);
         let mut pump = self.pump();
         pump.recentre(moved);
 

@@ -252,7 +252,7 @@ mod tests {
                 MaterialId(0),
             );
             let folds: usize = model
-                .parts
+                .parts()
                 .iter()
                 .flat_map(|part| part.primitives.iter())
                 .map(|p| inside_out(&p.vertices, &p.indices))

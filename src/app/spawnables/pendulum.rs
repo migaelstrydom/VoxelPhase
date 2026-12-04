@@ -346,7 +346,7 @@ fn build_ball_model(radius: f32, material: MaterialId) -> Arc<Model> {
         material,
     )])];
 
-    Arc::new(Model::flat(parts))
+    Arc::new(Model::single_level(parts))
 }
 
 /// Build a textured sphere with a thin rope cylinder extending upward.
@@ -374,7 +374,7 @@ fn build_ball_with_rope_model(
         MeshPrimitive::new(Mesh::new(rope_verts, rope_indices), rope_material),
     ])];
 
-    Arc::new(Model::flat(parts))
+    Arc::new(Model::single_level(parts))
 }
 
 // ---------------------------------------------------------------------------

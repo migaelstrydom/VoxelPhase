@@ -280,7 +280,7 @@ impl PlatonicSolidDef {
     pub fn model(kind: PlatonicSolid, ids: &[MaterialId]) -> Model {
         let radius = Self::circumradius(kind);
         let shape = kind.polyhedron();
-        Model::flat(vec![ModelPart {
+        Model::single_level(vec![ModelPart {
             local_transform: Transform::default(),
             primitives: vec![
                 star_mesh(&shape, radius, ids[STAR]),
@@ -574,7 +574,7 @@ mod tests {
         for kind in PlatonicSolid::ALL {
             let model = PlatonicSolidDef::model(kind, &ids);
             let reach = PlatonicSolidDef::circumradius(kind) * RAY_TO + 1e-4;
-            for mesh in model.parts.iter().flat_map(|part| &part.primitives) {
+            for mesh in model.parts().iter().flat_map(|part| &part.primitives) {
                 assert!(!mesh.indices.is_empty(), "{kind:?} has an empty mesh");
                 let count = mesh.vertices.len() as u32;
                 assert!(mesh.indices.iter().all(|&i| i < count), "{kind:?}");

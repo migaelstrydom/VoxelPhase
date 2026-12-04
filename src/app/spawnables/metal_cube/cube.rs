@@ -142,7 +142,7 @@ impl Spawnable for MetalCubeDef {
 fn metal_cube_model(half_extents: Vector3<f32>, body: MaterialId, stamp: MaterialId) -> Arc<Model> {
     let (body_mesh, stamp_mesh) = metal_cube_meshes(half_extents);
     let primitive = MeshPrimitive::new;
-    Arc::new(Model::flat(vec![ModelPart::new(vec![
+    Arc::new(Model::single_level(vec![ModelPart::new(vec![
         primitive(body_mesh, body),
         primitive(stamp_mesh, stamp),
     ])]))

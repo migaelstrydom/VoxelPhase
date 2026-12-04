@@ -142,10 +142,9 @@ fn shard(material: VoxelMaterial, size: f32, rng: &mut impl Rng) -> Shard {
     let volume = 4.0 / 3.0 * half[0] * half[1] * half[2];
     // The material is not read: a terrain mesh is drawn with the terrain's
     // surface.
-    let model = Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
-        Mesh::new(vertices, indices.clone()),
-        MaterialId(0),
-    )])]));
+    let model = Arc::new(Model::single_level(vec![ModelPart::new(vec![
+        MeshPrimitive::new(Mesh::new(vertices, indices.clone()), MaterialId(0)),
+    ])]));
     Shard::new(model, points, &indices, volume * material.mass_density())
 }
 

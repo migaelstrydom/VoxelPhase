@@ -40,7 +40,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
-use crate::model::{Detail, Look, Mesh, PartLooks};
+use crate::model::{Detail, Look, Mesh, MeshPrimitive, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::{self, Spread};
@@ -190,7 +190,10 @@ impl IceBlock {
     pub fn spawn(&self, world: &mut World) -> Entity {
         let substance = ice();
         let (vertices, indices) = ice_block_mesh(self.half_extents, self.spread);
-        let look = Arc::new(Look::single(vertices, indices, self.material));
+        let look = Arc::new(Look::single_level(vec![MeshPrimitive::new(
+            Mesh::new(vertices, indices),
+            self.material,
+        )]));
 
         let mut physics = world.write_resource::<PhysicsResource>();
         let body_handle = physics.world.create_body(
@@ -275,7 +278,10 @@ impl FaceMesher for IceFaces {
 
     fn look(&self, hull: &ConvexHull, at: Vector3<f32>) -> Look {
         let (vertices, indices) = ice_hull_mesh(&PieceHull::new(hull, at), self.uvs);
-        Look::single(vertices, indices, self.material)
+        Look::single_level(vec![MeshPrimitive::new(
+            Mesh::new(vertices, indices),
+            self.material,
+        )])
     }
 }
 

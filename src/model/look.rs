@@ -15,29 +15,85 @@
 
 use std::sync::Arc;
 
+use nalgebra::Isometry3;
 use rustc_hash::FxHashMap;
 use specs::{Component, VecStorage};
 
-use super::assemble::{assemble_by_material, PlacedMesh};
-use super::mesh::Mesh;
-use super::parts::{MeshPrimitive, Model};
+use super::assemble::{merged_by_material, PlacedMesh};
+use super::parts::{MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderHandle, PhysicsWorld, RigidBodyHandle};
-use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
 
 /// What one collider looks like: mesh primitives in the collider's frame,
-/// each with its own material and its texture coordinates baked.
+/// each with its own material and its texture coordinates baked, and
+/// coarser stand-ins for them.
+///
+/// Made with its levels by a sculpture ([`Look::from_levels`]), or with
+/// none by something that makes it at runtime ([`Look::single_level`]): a
+/// piece cut off something, which has only its finest.
 #[derive(Clone, Default)]
 pub struct Look {
-    /// The meshes, in the collider's frame.
-    pub primitives: Vec<MeshPrimitive>,
+    primitives: Vec<MeshPrimitive>,
+    /// Coarser stand-ins, finest first: each its primitives, in the same
+    /// materials, and how far they stray from the finest, m.
+    coarser: Vec<(Vec<MeshPrimitive>, f32)>,
 }
 
 impl Look {
-    /// A look of one mesh in one material.
-    pub fn single(vertices: Vec<Vertex>, indices: Vec<u32>, material: MaterialId) -> Self {
+    /// A look with no coarser levels: for one made at runtime, never for a
+    /// sculpted one.
+    pub fn single_level(primitives: Vec<MeshPrimitive>) -> Self {
         Self {
-            primitives: vec![MeshPrimitive::new(Mesh::new(vertices, indices), material)],
+            primitives,
+            coarser: Vec::new(),
+        }
+    }
+
+    /// `finest`, with coarser stand-ins for it, finest first, each with how
+    /// far it strays from the finest, m.
+    ///
+    /// # Panics
+    ///
+    /// If a coarser level's primitives are not in the finest's materials, in
+    /// the same order.
+    pub fn from_levels(
+        finest: Vec<MeshPrimitive>,
+        coarser: Vec<(Vec<MeshPrimitive>, f32)>,
+    ) -> Self {
+        let materials = |primitives: &[MeshPrimitive]| {
+            primitives.iter().map(|p| p.material).collect::<Vec<_>>()
+        };
+        for (index, (level, _)) in coarser.iter().enumerate() {
+            assert_eq!(
+                materials(level),
+                materials(&finest),
+                "coarser level {index} of a look is in other materials"
+            );
+        }
+        Self {
+            primitives: finest,
+            coarser,
+        }
+    }
+
+    /// Its primitives, at its finest.
+    pub fn primitives(&self) -> &[MeshPrimitive] {
+        &self.primitives
+    }
+
+    /// How many coarser stand-ins it has.
+    pub fn coarser_levels(&self) -> usize {
+        self.coarser.len()
+    }
+
+    /// Its primitives at coarser level `level` (0 the finest), and how far
+    /// they stray: its coarsest, for a level coarser than it has.
+    pub fn at_level(&self, level: usize) -> (&[MeshPrimitive], f32) {
+        match level.min(self.coarser.len()) {
+            0 => (&self.primitives, 0.0),
+            coarser => {
+                let (primitives, deviation) = &self.coarser[coarser - 1];
+                (primitives, *deviation)
+            }
         }
     }
 }
@@ -122,25 +178,53 @@ impl PartLooks {
     /// The model of `body` as its colliders stand now: each look placed at
     /// its collider's offset, in the body's collider order, merged by
     /// material. `None` if nothing of the body is drawn.
+    ///
+    /// It has as many coarser levels as the look with most: each level is
+    /// every look at that level, or at its coarsest if it has fewer, and
+    /// strays as far as the farthest of them.
     pub fn drawn(&self, world: &PhysicsWorld, body: RigidBodyHandle) -> Option<Arc<Model>> {
         let body = world.body(body)?;
-        let pieces: Vec<PlacedMesh> = body
+        let placed: Vec<(&Look, Isometry3<f32>)> = body
             .colliders()
             .iter()
             .filter_map(|handle| {
-                let look = self.looks.get(handle)?;
-                let offset = world.collider(*handle)?.offset();
-                Some(look.primitives.iter().map(move |primitive| PlacedMesh {
-                    vertices: primitive.vertices.clone(),
-                    indices: primitive.indices.clone(),
-                    offset: offset.translation.vector,
-                    rotation: offset.rotation,
-                    material: primitive.material,
-                }))
+                Some((
+                    &**self.looks.get(handle)?,
+                    *world.collider(*handle)?.offset(),
+                ))
             })
-            .flatten()
             .collect();
-        (!pieces.is_empty()).then(|| assemble_by_material(pieces))
+        if placed.is_empty() {
+            return None;
+        }
+        let at_level = |level: usize| {
+            let mut deviation = 0.0f32;
+            let pieces = placed
+                .iter()
+                .flat_map(|(look, offset)| {
+                    let (primitives, strays) = look.at_level(level);
+                    deviation = deviation.max(strays);
+                    primitives.iter().map(move |primitive| PlacedMesh {
+                        vertices: primitive.vertices.clone(),
+                        indices: primitive.indices.clone(),
+                        offset: offset.translation.vector,
+                        rotation: offset.rotation,
+                        material: primitive.material,
+                    })
+                })
+                .collect();
+            (vec![ModelPart::new(merged_by_material(pieces))], deviation)
+        };
+        let levels = placed
+            .iter()
+            .map(|(look, _)| look.coarser_levels())
+            .max()
+            .unwrap_or(0);
+        let (finest, _) = at_level(0);
+        Some(Arc::new(Model::from_levels(
+            finest,
+            (1..=levels).map(at_level),
+        )))
     }
 }
 
@@ -149,7 +233,10 @@ mod tests {
     use nalgebra::{Point3, UnitQuaternion, Vector3, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::physics::{ColliderDesc, PhysicsConfig, RigidBodyDesc};
+    use crate::rendering::material::MaterialId;
+    use crate::rendering::vertex::Vertex;
 
     fn vertex(x: f32) -> Vertex {
         Vertex {
@@ -162,11 +249,10 @@ mod tests {
     }
 
     fn look(material: u32) -> Arc<Look> {
-        Arc::new(Look::single(
-            vec![vertex(0.0), vertex(0.1), vertex(0.2)],
-            vec![0, 1, 2],
+        Arc::new(Look::single_level(vec![MeshPrimitive::new(
+            Mesh::new(vec![vertex(0.0), vertex(0.1), vertex(0.2)], vec![0, 1, 2]),
             MaterialId(material),
-        ))
+        )]))
     }
 
     /// A share is the looks of the piece's colliders, the same looks, and
@@ -250,5 +336,42 @@ mod tests {
         let model = looks.drawn(&world, body).unwrap();
         assert_eq!(model.parts[0].primitives.len(), 2);
         assert_eq!(model.parts[0].primitives[0].vertices.len(), 6);
+    }
+
+    /// A body draws as many levels as its most detailed look has: a look
+    /// made at runtime, with none, is drawn at its finest in each, and each
+    /// level strays as far as the farthest look in it.
+    #[test]
+    fn a_body_draws_the_levels_of_its_looks() {
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let body = world.create_body(RigidBodyDesc::dynamic().position(Point3::origin()));
+        let [sculpted, cut] = [0.0, 1.0].map(|x| {
+            world
+                .attach_collider(
+                    body,
+                    ColliderDesc::sphere(0.3).offset_translation(Vector3::new(x, 0.0, 0.0)),
+                )
+                .unwrap()
+        });
+        let triangle = |count: usize| {
+            let mesh = Mesh::new(
+                vec![vertex(0.0); 3 * count],
+                (0..3 * count as u32).collect(),
+            );
+            vec![MeshPrimitive::new(mesh, MaterialId(1))]
+        };
+        let levelled =
+            Look::from_levels(triangle(4), vec![(triangle(2), 0.01), (triangle(1), 0.03)]);
+        let looks = PartLooks::new([(sculpted, Arc::new(levelled)), (cut, look(1))]);
+
+        let model = looks.drawn(&world, body).unwrap();
+        let triangles = |model: &Model| model.parts()[0].primitives[0].indices.len() / 3;
+        assert_eq!(triangles(&model), 5);
+        let coarser: Vec<(usize, f32)> = model
+            .coarser()
+            .iter()
+            .map(|level| (triangles(&level.model), level.deviation))
+            .collect();
+        assert_eq!(coarser, vec![(3, 0.01), (2, 0.03)]);
     }
 }

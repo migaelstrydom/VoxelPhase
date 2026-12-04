@@ -55,7 +55,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{Bond, CompoundFracture, Cuttable, PartGraph};
-use crate::model::{Look, PartLooks};
+use crate::model::{Look, Mesh, MeshPrimitive, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::Spread;
@@ -419,7 +419,10 @@ impl Spawnable for IglooDef {
             let (vertices, indices) = ice_piece_mesh(piece, uvs);
             looks.insert(
                 *child,
-                std::sync::Arc::new(Look::single(vertices, indices, material)),
+                std::sync::Arc::new(Look::single_level(vec![MeshPrimitive::new(
+                    Mesh::new(vertices, indices),
+                    material,
+                )])),
             );
             blocks_to_cut = blocks_to_cut.with(*child, piece.offset);
         }

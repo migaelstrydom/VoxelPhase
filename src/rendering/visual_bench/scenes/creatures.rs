@@ -100,7 +100,7 @@ impl Creature {
 fn posed_meshes(model: &Model, poses: &[Transform], aside: Vector3<f32>) -> Vec<SceneMesh> {
     let materials = creature_materials();
     let mut meshes = Vec::new();
-    for (index, part) in model.parts.iter().enumerate() {
+    for (index, part) in model.parts().iter().enumerate() {
         let pose = poses.get(index).cloned().unwrap_or_default();
         let matrix = pose.to_matrix();
         for mesh in &part.primitives {

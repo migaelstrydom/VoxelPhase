@@ -468,7 +468,7 @@ mod tests {
     #[test]
     fn its_dress_is_tens_of_thousands_of_triangles_and_every_part_is_worn() {
         let dress = EggWalkerDef::sculpt();
-        assert_eq!(dress.worn.len(), dress.model.parts.len());
+        assert_eq!(dress.worn.len(), dress.model.parts().len());
         let triangles = dress.triangles();
         println!("an egg-walker is {triangles} triangles");
         assert!(

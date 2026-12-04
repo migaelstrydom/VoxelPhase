@@ -157,7 +157,7 @@ impl FaceMesher for CarvedPieces {
         // The block's mesh in the piece's frame, which lies along the
         // texture's.
         let into_texture = block.frame;
-        let mut meshes: Vec<MeshPrimitive> = block.look.primitives.clone();
+        let mut meshes: Vec<MeshPrimitive> = block.look.primitives().to_vec();
         for vertex in meshes.iter_mut().flat_map(|mesh| &mut mesh.vertices) {
             vertex.pos = (into_texture * Point3::from(vertex.pos)).coords - at;
             vertex.normal = into_texture.rotation * vertex.normal;
@@ -182,7 +182,7 @@ impl FaceMesher for CarvedPieces {
             meshes.push(self.break_face(&rim, face.normal, at));
         }
         meshes.retain(|mesh| !mesh.indices.is_empty());
-        Look { primitives: meshes }
+        Look::single_level(meshes)
     }
 }
 
@@ -215,7 +215,10 @@ mod tests {
                 indices.extend([first, first + corner, first + corner + 1]);
             }
         }
-        Look::single(vertices, indices, STONE)
+        Look::single_level(vec![MeshPrimitive::new(
+            Mesh::new(vertices, indices),
+            STONE,
+        )])
     }
 
     /// A metre cube carved 5 cm proud of its hull, standing at `centre`.
@@ -238,7 +241,7 @@ mod tests {
 
     /// The area of `look`'s faces in `material`.
     fn area(look: &Look, material: MaterialId) -> f32 {
-        look.primitives
+        look.primitives()
             .iter()
             .filter(|mesh| mesh.material == material)
             .flat_map(|mesh| {
@@ -271,7 +274,7 @@ mod tests {
         // across it: the piece is cut where the hull was and nowhere else.
         assert!((area(&look, FRESH) - 1.1 * 1.1).abs() < 1.0e-3);
         assert!((area(&look, STONE) - (1.1 * 1.1 + 4.0 * 1.1 * 0.55)).abs() < 1.0e-3);
-        for vertex in look.primitives.iter().flat_map(|mesh| &mesh.vertices) {
+        for vertex in look.primitives().iter().flat_map(|mesh| &mesh.vertices) {
             assert!(vertex.pos.x + middle.x <= 1.0e-4, "carving past the break");
         }
     }

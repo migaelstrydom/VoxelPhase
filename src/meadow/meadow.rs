@@ -176,9 +176,9 @@ impl Meadow {
 
 /// The model of a tile's `sprigs`, in the world's frame.
 fn model_of(sprigs: &[Sprig], material: MaterialId) -> Arc<Model> {
-    Arc::new(Model::flat(vec![ModelPart::new(vec![sprig::mesh(
-        sprigs, material,
-    )])]))
+    Arc::new(Model::single_level(vec![ModelPart::new(vec![
+        sprig::mesh(sprigs, material),
+    ])]))
 }
 
 /// A mark of `sprigs`: what grows in which cell, and at what height.

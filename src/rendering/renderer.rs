@@ -861,11 +861,11 @@ impl Renderer {
         model: &'m Arc<Model>,
         world_transform: &Matrix4<f32>,
     ) -> EngineResult<&'m Arc<Model>> {
-        let (Some(selector), Some(coarsest)) = (self.detail, model.coarser.last()) else {
+        let (Some(selector), Some(coarsest)) = (self.detail, model.coarser().last()) else {
             return Ok(model);
         };
         let primitives = self.resident.model(&coarsest.model)?;
-        let placements = coarsest.model.parts.iter().flat_map(|part| {
+        let placements = coarsest.model.parts().iter().flat_map(|part| {
             let placed = world_transform * part.local_transform.to_matrix();
             part.primitives.iter().map(move |_| placed)
         });
@@ -905,7 +905,7 @@ impl Renderer {
 
         let reflects_surroundings =
             model
-                .parts
+                .parts()
                 .iter()
                 .flat_map(|part| &part.primitives)
                 .any(|primitive| {
@@ -926,7 +926,7 @@ impl Renderer {
             ..DrawOptions::OPAQUE
         };
 
-        for (part_idx, part) in model.parts.iter().enumerate() {
+        for (part_idx, part) in model.parts().iter().enumerate() {
             // Get the animated/modified transform for this part
             let part_transform = if part_idx < part_transforms.len() {
                 part.local_transform.compose(&part_transforms[part_idx])
@@ -990,7 +990,7 @@ impl Renderer {
         primitives.extend_from_slice(self.resident.model(model)?);
         let mut drawn = Ok(());
         let mut resident = primitives.iter().copied();
-        'parts: for part in &model.parts {
+        'parts: for part in model.parts() {
             let transform = world_transform * part.local_transform.to_matrix();
             for _ in &part.primitives {
                 let Some(uploaded) = resident.next() else {
@@ -1028,7 +1028,7 @@ impl Renderer {
         primitives: &[ResidentPrimitive],
         world_transform: &Matrix4<f32>,
     ) -> bool {
-        let placements = model.parts.iter().flat_map(|part| {
+        let placements = model.parts().iter().flat_map(|part| {
             let placed = world_transform * part.local_transform.to_matrix();
             part.primitives.iter().map(move |_| placed)
         });

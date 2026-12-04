@@ -110,7 +110,7 @@ pub fn pieces(
             let spin = Vector3::new(rng.gen(), rng.gen(), rng.gen())
                 .map(|c: f32| (c - 0.5) * 2.0 * PIECE_SPIN);
             let vertices: Vec<Vector3<f32>> = model
-                .parts
+                .parts()
                 .iter()
                 .flat_map(|part| &part.primitives)
                 .flat_map(|mesh| mesh.vertices.iter().map(|v| v.pos))
@@ -122,7 +122,7 @@ pub fn pieces(
             let fastest = SMALL_PIECE_SPEED.1 + (BIG_PIECE_SPEED.1 - SMALL_PIECE_SPEED.1) * big;
             let speed = rng.gen_range(slowest..fastest) * boost;
             let surface: f32 = model
-                .parts
+                .parts()
                 .iter()
                 .flat_map(|part| &part.primitives)
                 .map(|mesh| {

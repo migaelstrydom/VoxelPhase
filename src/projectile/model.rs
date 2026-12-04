@@ -79,5 +79,5 @@ pub fn build_grenade_model(
         ),
     ])];
 
-    Model::flat(parts)
+    Model::single_level(parts)
 }

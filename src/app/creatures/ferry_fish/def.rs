@@ -228,7 +228,7 @@ impl FerryFishDef {
                 rig.gulp();
             }
             rig.advance(wait, Self::default_speed(), None);
-            let mut poses = vec![Default::default(); model.parts.len()];
+            let mut poses = vec![Default::default(); model.parts().len()];
             rig.pose(&mut poses);
             let mut shaped: Vec<MeshPrimitive> = Vec::new();
             rig.shape(&mut shaped);

@@ -493,7 +493,8 @@ mod tests {
         world.insert(Time::fixed(0.02));
         world.insert(DamageQueue::default());
         let victim = world.create_entity().build();
-        let model = Model::flat(vec![ModelPart::new(Vec::new()), ModelPart::new(Vec::new())]);
+        let model =
+            Model::single_level(vec![ModelPart::new(Vec::new()), ModelPart::new(Vec::new())]);
         let trap = world
             .create_entity()
             .with(Position(Vector3::zeros()))

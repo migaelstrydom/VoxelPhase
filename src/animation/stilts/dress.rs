@@ -132,7 +132,7 @@ impl Dress {
             .map(|(worn, meshes)| (worn, ModelPart::new(meshes)))
             .unzip();
         Self {
-            model: Arc::new(Model::flat(parts)),
+            model: Arc::new(Model::single_level(parts)),
             worn,
             drape: None,
         }
@@ -152,12 +152,8 @@ impl Dress {
             crate::rendering::material::MaterialId,
         ) -> crate::rendering::material::MaterialId,
     ) -> Self {
-        let mut model = (*self.model).clone();
-        for primitive in model.parts.iter_mut().flat_map(|part| &mut part.primitives) {
-            primitive.material = material(primitive.material);
-        }
         Self {
-            model: Arc::new(model),
+            model: Arc::new(self.model.with_materials(&material)),
             worn: self.worn.clone(),
             drape: self.drape.as_ref().map(|drape| drape.recoloured(&material)),
         }
@@ -178,7 +174,7 @@ impl Dress {
         let draped = self.drape.iter().flat_map(|drape| drape.rest());
         let meshes = self
             .model
-            .parts
+            .parts()
             .iter()
             .flat_map(|part| &part.primitives)
             .chain(draped);

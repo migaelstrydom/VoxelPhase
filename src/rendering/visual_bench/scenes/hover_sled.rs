@@ -387,7 +387,7 @@ fn samples(phase: &Phase) -> Vec<PodSample> {
 
 /// The ring meshes for `looks`.
 fn rings(looks: &[PodLook], style: &FieldStyle) -> Vec<SceneMesh> {
-    let torus = &ring_model().parts[0].primitives[0];
+    let torus = &ring_model().parts()[0].primitives[0];
     ring_draws(looks, style)
         .into_iter()
         .map(|ring| {

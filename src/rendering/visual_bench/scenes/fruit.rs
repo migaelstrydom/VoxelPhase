@@ -59,7 +59,7 @@ impl Piece {
 
     fn positions(&self) -> impl Iterator<Item = Vector3<f32>> + '_ {
         self.model
-            .parts
+            .parts()
             .iter()
             .flat_map(|part| part.primitives.iter())
             .flat_map(|primitive| primitive.vertices.iter().map(|vertex| vertex.pos))
@@ -79,7 +79,7 @@ impl Piece {
     fn meshes(&self, centre: Point3<f32>) -> Vec<SceneMesh> {
         let pose = Isometry3::translation(centre.x, centre.y, centre.z).to_homogeneous();
         self.model
-            .parts
+            .parts()
             .iter()
             .flat_map(|part| part.primitives.iter())
             .map(|primitive| {

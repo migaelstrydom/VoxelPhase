@@ -113,7 +113,7 @@ impl Skin {
     /// The skin as a model of its own in `material`, uploaded once and drawn
     /// in its entity's frame wherever that goes.
     pub fn model(self, material: MaterialId) -> Arc<Model> {
-        Arc::new(Model::flat(vec![ModelPart::new(vec![
+        Arc::new(Model::single_level(vec![ModelPart::new(vec![
             self.primitive(material)
         ])]))
     }
