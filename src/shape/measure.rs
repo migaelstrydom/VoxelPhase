@@ -7,8 +7,10 @@
 //!                                     the farthest of either ──▶ the deviation
 //! ```
 //!
-//! The triangles searched are binned in a grid, and only those within
-//! `reach` of a sample are looked at: anything farther counts as `reach`.
+//! The triangles searched are binned in a grid of cells about the size of
+//! their edges, and each sample looks outward from its own cell, shell by
+//! shell, until no farther shell could hold anything nearer: a far sample
+//! costs only itself.
 
 use nalgebra::{Point3, Vector3};
 use rayon::prelude::*;
@@ -33,20 +35,13 @@ pub fn deviation_between(a: &Mesh, b: &Mesh, reach: f32) -> f32 {
 /// freely drawn to bound by a formula, whose meshes are cheap. `estimate`
 /// is where to start looking; the reach doubles until the measure falls
 /// inside it.
-pub fn measured_deviation(coarse: &Mesh, finest: &Mesh, estimate: f32) -> f32 {
-    let mut reach = estimate.max(1e-4) * 2.0;
-    loop {
-        let measured = deviation_between(coarse, finest, reach);
-        if measured < reach {
-            return measured;
-        }
-        reach *= 2.0;
-    }
+pub fn measured_deviation(coarse: &Mesh, finest: &Mesh) -> f32 {
+    deviation_between(coarse, finest, f32::INFINITY)
 }
 
 /// The farthest any sample of `from` lies from `to`, up to `reach`.
 fn farthest_from(from: &Mesh, to: &Mesh, reach: f32) -> f32 {
-    let bins = TriangleBins::new(to, reach);
+    let bins = TriangleBins::new(to);
     samples(from)
         .par_iter()
         .map(|&point| bins.distance(point, reach))
@@ -73,12 +68,15 @@ struct TriangleBins {
     triangles: Vec<Triangle>,
     cell: f32,
     bins: FxHashMap<[i32; 3], Vec<u32>>,
+    /// The corners of the box round every triangle.
+    low: Vector3<f32>,
+    high: Vector3<f32>,
 }
 
 impl TriangleBins {
-    /// Cells at least `reach` wide, and no narrower than a quarter of the
-    /// longest edge, so a big flat face fills few of them.
-    fn new(mesh: &Mesh, reach: f32) -> Self {
+    /// Cells twice as wide as its triangles' mean edge, so a cell holds a
+    /// few triangles and a long one lies in several.
+    fn new(mesh: &Mesh) -> Self {
         let triangles: Vec<Triangle> = mesh
             .indices
             .chunks_exact(3)
@@ -88,22 +86,21 @@ impl TriangleBins {
                 Triangle { v0, v1, v2 }
             })
             .collect();
-        let longest = triangles
+        let edges: f32 = triangles
             .iter()
-            .flat_map(|t| {
-                [
-                    (t.v1 - t.v0).norm(),
-                    (t.v2 - t.v1).norm(),
-                    (t.v0 - t.v2).norm(),
-                ]
-            })
-            .fold(0.0f32, f32::max);
-        let cell = reach.max(longest * 0.25).max(1e-6);
+            .map(|t| (t.v1 - t.v0).norm() + (t.v2 - t.v1).norm() + (t.v0 - t.v2).norm())
+            .sum();
+        let mean_edge = edges / (3 * triangles.len()).max(1) as f32;
+        let cell = (mean_edge * 2.0).max(1e-6);
         let mut bins: FxHashMap<[i32; 3], Vec<u32>> = FxHashMap::default();
+        let mut low = Vector3::repeat(f32::MAX);
+        let mut high = Vector3::repeat(f32::MIN);
         for (index, t) in triangles.iter().enumerate() {
-            let low = t.v0.coords.inf(&t.v1.coords).inf(&t.v2.coords);
-            let high = t.v0.coords.sup(&t.v1.coords).sup(&t.v2.coords);
-            for key in cells_between(low, high, cell) {
+            let t_low = t.v0.coords.inf(&t.v1.coords).inf(&t.v2.coords);
+            let t_high = t.v0.coords.sup(&t.v1.coords).sup(&t.v2.coords);
+            low = low.inf(&t_low);
+            high = high.sup(&t_high);
+            for key in cells_between(t_low, t_high, cell) {
                 bins.entry(key).or_default().push(index as u32);
             }
         }
@@ -111,22 +108,57 @@ impl TriangleBins {
             triangles,
             cell,
             bins,
+            low,
+            high,
         }
     }
 
-    /// How far `point` lies from the nearest triangle, up to `reach`.
+    /// How far `point` lies from the nearest triangle, up to `reach`: the
+    /// cells round its own looked in shell by shell, until the nearest
+    /// found is nearer than any farther shell could be.
     fn distance(&self, point: Vector3<f32>, reach: f32) -> f32 {
-        let around = Vector3::repeat(reach);
+        if self.triangles.is_empty() {
+            return reach;
+        }
+        let home = [0, 1, 2].map(|i| (point[i] / self.cell).floor() as i32);
+        // No shell past the one that takes in every triangle.
+        let outside = (point - point.sup(&self.low).inf(&self.high)).norm();
+        let span = ((self.high - self.low).max() + outside) / self.cell;
+        let last = (span.ceil() as i32 + 1).min((reach / self.cell).ceil() as i32 + 1);
         let mut nearest = reach;
-        for key in cells_between(point - around, point + around, self.cell) {
-            for &index in self.bins.get(&key).into_iter().flatten() {
-                let closest =
-                    closest_point_on_triangle(point.into(), &self.triangles[index as usize]);
-                nearest = nearest.min((closest.coords - point).norm());
+        for shell in 0..=last {
+            for key in shell_cells(home, shell) {
+                for &index in self.bins.get(&key).into_iter().flatten() {
+                    let closest =
+                        closest_point_on_triangle(point.into(), &self.triangles[index as usize]);
+                    nearest = nearest.min((closest.coords - point).norm());
+                }
+            }
+            // Anything in a farther shell is at least this far.
+            if nearest <= shell as f32 * self.cell {
+                break;
             }
         }
         nearest
     }
+}
+
+/// The cells `shell` cells from `home` along some axis, and no farther
+/// along any: the surface of a cube of cells round it.
+fn shell_cells(home: [i32; 3], shell: i32) -> impl Iterator<Item = [i32; 3]> {
+    let range = -shell..=shell;
+    range.clone().flat_map(move |x| {
+        let range = -shell..=shell;
+        range.clone().flat_map(move |y| {
+            (-shell..=shell).filter_map(move |z| {
+                (x.abs() == shell || y.abs() == shell || z.abs() == shell).then_some([
+                    home[0] + x,
+                    home[1] + y,
+                    home[2] + z,
+                ])
+            })
+        })
+    })
 }
 
 /// The cells of side `cell` that the box from `low` to `high` touches.

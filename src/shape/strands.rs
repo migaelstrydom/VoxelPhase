@@ -17,7 +17,7 @@ use std::sync::Arc;
 use nalgebra::Vector3;
 
 use super::measure::measured_deviation;
-use super::meshing::{sagitta, Divisions, Shape};
+use super::meshing::{Divisions, Shape};
 use super::sweep::Sweep;
 use crate::model::{Detail, Mesh};
 
@@ -90,19 +90,19 @@ impl Shape for Strands {
         mesh
     }
 
-    /// Measured on its meshes, starting from the sag of the sides round the
-    /// widest strand.
     fn deviation(&self, detail: Detail) -> f32 {
         if detail == Detail::FINEST {
             return 0.0;
         }
-        let widest = self
-            .strands
-            .iter()
-            .flat_map(|strand| strand.path.iter().map(|point| point.1))
-            .fold(0.0, f32::max);
-        let estimate = sagitta(widest, self.sides.at(detail));
-        measured_deviation(&self.mesh(detail), &self.mesh(Detail::FINEST), estimate)
+        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
+    }
+
+    /// Measured on its meshes.
+    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        measured_deviation(mesh, finest)
     }
 
     fn coarsest(&self) -> Detail {

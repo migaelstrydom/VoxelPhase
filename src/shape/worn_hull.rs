@@ -172,14 +172,20 @@ impl Shape for WornHull {
         self.made(self.divisions.at(detail))
     }
 
-    /// Measured: how far a coarser grid's chords cut across rounded arrises
-    /// and chips depends on the weathering, which says nothing of its shape.
     fn deviation(&self, detail: Detail) -> f32 {
         if detail == Detail::FINEST {
             return 0.0;
         }
-        let estimate = longest_edge(&self.hull) / self.divisions.at(detail) as f32 * 0.1;
-        measured_deviation(&self.mesh(detail), self.finest(), estimate)
+        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
+    }
+
+    /// Measured: how far a coarser grid's chords cut across rounded arrises
+    /// and chips depends on the weathering, which says nothing of its shape.
+    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        measured_deviation(mesh, finest)
     }
 
     fn coarsest(&self) -> Detail {

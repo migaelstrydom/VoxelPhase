@@ -171,16 +171,18 @@ impl Shape for Membrane {
         }
         mesh
     }
-
     fn deviation(&self, detail: Detail) -> f32 {
         if detail == Detail::FINEST {
             return 0.0;
         }
-        measured_deviation(
-            &self.mesh(detail),
-            &self.mesh(Detail::FINEST),
-            self.half_thick,
-        )
+        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
+    }
+
+    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        measured_deviation(mesh, finest)
     }
 
     fn coarsest(&self) -> Detail {

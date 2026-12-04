@@ -23,6 +23,14 @@ pub trait Shape: Send + Sync {
     /// the finest. A bound the catalogue's tests measure, so it must hold.
     fn deviation(&self, detail: Detail) -> f32;
 
+    /// How far `mesh`, its mesh at `detail`, strays from `finest`, its
+    /// finest mesh, m: what it declares, unless it measures itself, in
+    /// which case it measures these, already made, rather than meshing
+    /// itself again. What a sculpture asks, holding both.
+    fn strays(&self, detail: Detail, _mesh: &Mesh, _finest: &Mesh) -> f32 {
+        self.deviation(detail)
+    }
+
     /// The coarsest detail at which it still holds together and is still
     /// getting cheaper.
     fn coarsest(&self) -> Detail;

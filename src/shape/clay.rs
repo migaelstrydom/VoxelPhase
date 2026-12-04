@@ -665,16 +665,23 @@ impl Shape for Clay {
             .without_specks(SPECK_CELLS * self.spacing())
     }
 
+    fn deviation(&self, detail: Detail) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
+    }
+
     /// A cell of the grid it is cut from: a skin cut from surface nets
     /// strays from the form by less than half a cell, either way, wherever
     /// the form is thicker than a cell. Measured, if it said it has parts
     /// that are not.
-    fn deviation(&self, detail: Detail) -> f32 {
+    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
         let cell = detail.grain(self.spacing());
         if detail == Detail::FINEST {
             0.0
         } else if self.measured {
-            measured_deviation(&self.mesh(detail), &self.mesh(Detail::FINEST), cell)
+            measured_deviation(mesh, finest)
         } else {
             cell
         }

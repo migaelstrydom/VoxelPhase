@@ -409,7 +409,7 @@ pub fn figure_shape(figure: Figure, face: Face) -> ByDetail {
     let coarsest = Divisions::new(SHEET_COLUMNS, LEAST_SHEET_COLUMNS).coarsest();
     ByDetail::new(
         coarsest,
-        move |detail| measured_deviation(&measure(detail), &measure(Detail::FINEST), LINE_LIFT),
+        move |detail| measured_deviation(&measure(detail), &measure(Detail::FINEST)),
         make,
     )
 }

@@ -24,12 +24,6 @@ const MIN_SEGMENTS: u32 = 16;
 const MAX_SEGMENTS: u32 = 64;
 /// The fewest segments round any part at its coarsest.
 const LEAST_SEGMENTS: u32 = 8;
-/// Where to start looking for how far a warped part strays, as a multiple
-/// of its facets' sag on the ellipsoid: only a first guess, since a warp's
-/// lobes against a coarser grid stray by however much they do, which is
-/// measured.
-const WARP_STRETCH: f32 = 2.0;
-
 /// One ellipsoid of a sculpted form, in the form's frame (for a creature's
 /// body, +Z forward and +Y up).
 #[derive(Clone, Copy, Debug)]
@@ -221,8 +215,14 @@ impl Shape for Ovoid {
         mesh.rebuild_normals();
         mesh
     }
-
     fn deviation(&self, detail: Detail) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
+    }
+
+    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
         if detail == Detail::FINEST {
             return 0.0;
         }
@@ -230,11 +230,7 @@ impl Shape for Ovoid {
         if self.warps.is_empty() {
             sag
         } else {
-            measured_deviation(
-                &self.mesh(detail),
-                &self.mesh(Detail::FINEST),
-                sag * WARP_STRETCH,
-            )
+            measured_deviation(mesh, finest)
         }
     }
 

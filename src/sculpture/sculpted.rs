@@ -119,16 +119,15 @@ impl Sculpture {
                 self.carve(index, part, detail, made, &shaders, spacing)
             })
             .collect();
-        let deviation = self
-            .parts
-            .iter()
-            .flat_map(|part| {
-                let stretch = part.transform.scale.abs().max();
-                part.shapes.iter().map(move |placed| {
-                    stretch * placed.shape.deviation(detail.min(placed.shape.coarsest()))
-                })
+        let deviation = wanted
+            .par_iter()
+            .map(|&(part, index, at)| {
+                let stretch = self.parts[part].transform.scale.abs().max();
+                let shape = &self.parts[part].shapes[index].shape;
+                let finest = &made[&(part, index, Detail::FINEST)];
+                stretch * shape.strays(at, &made[&(part, index, at)], finest)
             })
-            .fold(0.0, f32::max);
+            .reduce(|| 0.0, f32::max);
         Level { parts, deviation }
     }
 

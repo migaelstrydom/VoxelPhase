@@ -122,14 +122,20 @@ impl Shape for Trimmed {
         (*self.made(detail)).clone()
     }
 
-    /// Measured: how far its shape strays, and how far the cut moves as
-    /// coarser triangles are kept or dropped whole.
     fn deviation(&self, detail: Detail) -> f32 {
         if detail == Detail::FINEST {
             return 0.0;
         }
-        let estimate = self.shape.deviation(detail);
-        measured_deviation(&self.made(detail), &self.made(Detail::FINEST), estimate)
+        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
+    }
+
+    /// Measured: how far its shape strays, and how far the cut moves as
+    /// coarser triangles are kept or dropped whole.
+    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        measured_deviation(mesh, finest)
     }
 
     fn coarsest(&self) -> Detail {

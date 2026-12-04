@@ -17,7 +17,7 @@ use std::f32::consts::TAU;
 use nalgebra::{Vector2, Vector3, Vector4};
 
 use super::measure::measured_deviation;
-use super::meshing::{perpendicular, sagitta, Divisions, Shape};
+use super::meshing::{perpendicular, Divisions, Shape};
 use crate::model::{Detail, Mesh};
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
@@ -269,23 +269,6 @@ impl Sweep {
             ..self.clone()
         }
     }
-
-    /// How far the middle of the sweep as made with `coarse` rings strays
-    /// from its middle as made with its own: the most any of its own
-    /// stations lies from the nearest span of the coarse ones.
-    fn path_error(&self, coarse: &Self) -> f32 {
-        let centres: Vec<Vector3<f32>> = coarse.stations().iter().map(|s| s.centre).collect();
-        let spans = centres.len() - if self.closed { 0 } else { 1 };
-        let span = |index: usize| (centres[index], centres[(index + 1) % centres.len()]);
-        self.stations()
-            .iter()
-            .map(|station| {
-                (0..spans)
-                    .map(|index| distance_to_segment(station.centre, span(index)))
-                    .fold(f32::MAX, f32::min)
-            })
-            .fold(0.0, f32::max)
-    }
 }
 
 impl Shape for Sweep {
@@ -296,18 +279,21 @@ impl Shape for Sweep {
         mesh
     }
 
-    /// Measured on its own meshes: where it bends, the sag of its sides
-    /// and the shortcut its middle takes compound on the outside of the
-    /// bend by as much as the path is drawn to bend. Starts from the sag of
-    /// its sides round its widest and how far its middle strays.
     fn deviation(&self, detail: Detail) -> f32 {
         if detail == Detail::FINEST {
             return 0.0;
         }
-        let coarse = self.at(detail);
-        let widest = self.path.iter().map(|point| point.1).fold(0.0, f32::max);
-        let estimate = sagitta(widest, coarse.sides) + self.path_error(&coarse);
-        measured_deviation(&self.mesh(detail), &self.mesh(Detail::FINEST), estimate)
+        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
+    }
+
+    /// Measured on its own meshes: where it bends, the sag of its sides
+    /// and the shortcut its middle takes compound on the outside of the
+    /// bend by as much as the path is drawn to bend.
+    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        measured_deviation(mesh, finest)
     }
 
     fn coarsest(&self) -> Detail {
@@ -318,14 +304,6 @@ impl Shape for Sweep {
         }
         sides.max(rings)
     }
-}
-
-/// How far `point` lies from the segment between the two ends of `span`.
-fn distance_to_segment(point: Vector3<f32>, span: (Vector3<f32>, Vector3<f32>)) -> f32 {
-    let (from, to) = span;
-    let run = to - from;
-    let along = (point - from).dot(&run) / run.norm_squared().max(1e-12);
-    (point - (from + run * along.clamp(0.0, 1.0))).norm()
 }
 
 /// The point `t` of the way from `p1` to `p2` on the smooth curve through
