@@ -156,8 +156,8 @@ impl Look {
         bark.chain(leaves)
             .flat_map(|look| look.primitives.clone())
             .map(|primitive| {
-                let mesh =
-                    SceneMesh::new(primitive.vertices, primitive.indices).with_transform(transform);
+                let mesh = SceneMesh::new(primitive.mesh.vertices, primitive.mesh.indices)
+                    .with_transform(transform);
                 if primitive.material == LOOK.bark {
                     mesh.with_surface(self.bark).with_texture(self.tile.clone())
                 } else {

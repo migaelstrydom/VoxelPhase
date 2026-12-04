@@ -23,7 +23,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::geometry::{generate_cylinder, generate_sphere_indices, generate_sphere_vertices};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
@@ -341,11 +341,10 @@ fn build_ball_model(radius: f32, material: MaterialId) -> Arc<Model> {
     let vertices = generate_sphere_vertices(radius, SPHERE_SEGMENTS, SPHERE_RINGS, Colour::WHITE);
     let indices = generate_sphere_indices(SPHERE_SEGMENTS, SPHERE_RINGS);
 
-    let parts = vec![ModelPart::new(vec![MeshPrimitive {
-        vertices,
-        indices,
+    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+        Mesh::new(vertices, indices),
         material,
-    }])];
+    )])];
 
     Arc::new(Model::flat(parts))
 }
@@ -371,16 +370,8 @@ fn build_ball_with_rope_model(
     );
 
     let parts = vec![ModelPart::new(vec![
-        MeshPrimitive {
-            vertices: ball_verts,
-            indices: ball_indices,
-            material: ball_material,
-        },
-        MeshPrimitive {
-            vertices: rope_verts,
-            indices: rope_indices,
-            material: rope_material,
-        },
+        MeshPrimitive::new(Mesh::new(ball_verts, ball_indices), ball_material),
+        MeshPrimitive::new(Mesh::new(rope_verts, rope_indices), rope_material),
     ])];
 
     Arc::new(Model::flat(parts))

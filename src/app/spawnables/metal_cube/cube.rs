@@ -32,7 +32,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
@@ -141,18 +141,12 @@ impl Spawnable for MetalCubeDef {
 /// and the stamped face as a primitive of its own.
 fn metal_cube_model(half_extents: Vector3<f32>, body: MaterialId, stamp: MaterialId) -> Arc<Model> {
     let (body_mesh, stamp_mesh) = metal_cube_meshes(half_extents);
-    let primitive = |(vertices, indices), material| MeshPrimitive {
-        vertices,
-        indices,
-        material,
-    };
+    let primitive = MeshPrimitive::new;
     Arc::new(Model::flat(vec![ModelPart::new(vec![
         primitive(body_mesh, body),
         primitive(stamp_mesh, stamp),
     ])]))
 }
-
-type Mesh = (Vec<Vertex>, Vec<u32>);
 
 /// The body of the cube, and its stamped face with the texture laid across
 /// exactly `0..1` from edge to edge of the flat, `v` running down.
@@ -194,7 +188,7 @@ impl MeshBuilder {
     }
 
     fn finish(self) -> Mesh {
-        (self.vertices, self.indices)
+        Mesh::new(self.vertices, self.indices)
     }
 }
 
@@ -206,10 +200,10 @@ mod tests {
     /// triangles whose texture runs corner to corner.
     #[test]
     fn the_stamp_covers_one_flat_face_exactly() {
-        let (body, (vertices, indices)) = metal_cube_meshes(Vector3::repeat(0.15));
-        assert_eq!(indices.len(), 6);
-        assert_eq!(body.1.len() / 3, 6 * 2 + 12 * 2 + 8 - 2);
-        for vertex in &vertices {
+        let (body, stamp) = metal_cube_meshes(Vector3::repeat(0.15));
+        assert_eq!(stamp.indices.len(), 6);
+        assert_eq!(body.indices.len() / 3, 6 * 2 + 12 * 2 + 8 - 2);
+        for vertex in &stamp.vertices {
             assert_eq!(vertex.normal, STAMPED_FACE);
             for uv in [vertex.tex_coords.x, vertex.tex_coords.y] {
                 assert!(uv.abs() < 1e-5 || (uv - 1.0).abs() < 1e-5, "uv {uv}");
@@ -221,8 +215,8 @@ mod tests {
     /// stamp reads mirrored.
     #[test]
     fn the_stamp_reads_the_right_way_round() {
-        let (_, (vertices, _)) = metal_cube_meshes(Vector3::repeat(0.15));
-        for vertex in &vertices {
+        let (_, stamp) = metal_cube_meshes(Vector3::repeat(0.15));
+        for vertex in &stamp.vertices {
             // Looking down -Z at the +Z face, +X is to the right and +Y up.
             assert_eq!(vertex.tex_coords.x > 0.5, vertex.pos.x > 0.0);
             assert_eq!(vertex.tex_coords.y > 0.5, vertex.pos.y < 0.0);

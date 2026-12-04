@@ -46,7 +46,7 @@ use crate::core::error::EngineResult;
 use crate::fire::components::FireSeat;
 use crate::geometry::Polyhedron;
 use crate::light_shaft::{LightShaft, ShaftLook};
-use crate::model::{Detail, MeshPrimitive, Model, ModelPart, ModelRecipe, Transform};
+use crate::model::{Detail, Mesh, MeshPrimitive, Model, ModelPart, ModelRecipe, Transform};
 use crate::objective::{Brazier, Goal};
 use crate::physics::{ColliderDesc, PhysicsWorld, RigidBodyDesc, RigidBodyHandle};
 use crate::rendering::colour::Colour;
@@ -401,10 +401,8 @@ impl ModelRecipe for BrazierLook<'_> {
         let primitives = levels[detail.steps() as usize]
             .iter()
             .map(|mesh| {
-                let mut placed = MeshPrimitive {
-                    material: self.ids[mesh.material.0 as usize],
-                    ..mesh.clone()
-                };
+                let mut placed =
+                    MeshPrimitive::new(mesh.clone().mesh, self.ids[mesh.material.0 as usize]);
                 for vertex in &mut placed.vertices {
                     vertex.pos -= self.origin;
                 }
@@ -435,14 +433,17 @@ impl ModelRecipe for BrazierLook<'_> {
 fn sculpt(detail: Detail) -> Vec<MeshPrimitive> {
     let bronze_slot = MaterialId(BRONZE as u32);
     let mut bronze = casting().skin_at(CASTING_GRAIN, detail, bronze_slot);
-    bronze.append(bowl(detail).skin_at(CASTING_GRAIN, detail, bronze_slot));
-    bronze.append(mouldings(bronze_slot, detail));
+    bronze.append(
+        bowl(detail)
+            .skin_at(CASTING_GRAIN, detail, bronze_slot)
+            .mesh,
+    );
+    bronze.append(mouldings(bronze_slot, detail).mesh);
     tarnish(&mut bronze);
 
     let mut charcoal = coals().skin_at(COALS_GRAIN, detail, MaterialId(CHARCOAL as u32));
     paint_coals(&mut charcoal);
-    let mut embers = charcoal.split_off(smouldering);
-    embers.material = MaterialId(EMBERS as u32);
+    let embers = MeshPrimitive::new(charcoal.split_off(smouldering), MaterialId(EMBERS as u32));
 
     vec![bronze, charcoal, embers]
 }
@@ -631,11 +632,7 @@ fn ring(
 /// The rolled lip, the band round the belly, the stretcher ring, and the
 /// three ring handles standing on the lip between the legs, at `detail`.
 fn mouldings(material: MaterialId, detail: Detail) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material,
-    };
+    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
     let lay = |strand: Strand, mesh: &mut MeshPrimitive| {
         strand.lay(mesh, |_| (Vector3::new(1.0, 1.0, 1.0), 1.0));
     };
@@ -695,7 +692,11 @@ fn mouldings(material: MaterialId, detail: Detail) -> MeshPrimitive {
         // Two lugs that hold it to the lip.
         for side in [-1.0, 1.0] {
             let lug = at(out, seat, lip_y + LIP_ROLL * 0.8) + tangent * side * 0.03;
-            mesh.append(Ellipsoid::ball(0.014, lug).mesh(Colour::WHITE, material));
+            mesh.append(
+                Ellipsoid::ball(0.014, lug)
+                    .mesh(Colour::WHITE, material)
+                    .mesh,
+            );
         }
     }
     mesh

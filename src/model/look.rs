@@ -19,6 +19,7 @@ use rustc_hash::FxHashMap;
 use specs::{Component, VecStorage};
 
 use super::assemble::{assemble_by_material, PlacedMesh};
+use super::mesh::Mesh;
 use super::parts::{MeshPrimitive, Model};
 use crate::physics::{ColliderHandle, PhysicsWorld, RigidBodyHandle};
 use crate::rendering::material::MaterialId;
@@ -36,11 +37,7 @@ impl Look {
     /// A look of one mesh in one material.
     pub fn single(vertices: Vec<Vertex>, indices: Vec<u32>, material: MaterialId) -> Self {
         Self {
-            primitives: vec![MeshPrimitive {
-                vertices,
-                indices,
-                material,
-            }],
+            primitives: vec![MeshPrimitive::new(Mesh::new(vertices, indices), material)],
         }
     }
 }

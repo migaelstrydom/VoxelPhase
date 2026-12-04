@@ -83,6 +83,7 @@ mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::vertex::Vertex;
 
     /// A square of two triangles lifted 1 m off the plane y = 0, its two
@@ -95,16 +96,18 @@ mod tests {
             normal: Vector3::new(0.0, 1.0, 1.0).normalize(),
             ao: 1.0,
         };
-        let blown = MeshPrimitive {
-            vertices: vec![
-                vertex(0.0, 0.0, 0.0),
-                vertex(1.0, 0.0, 0.0),
-                vertex(1.0, 1.0, 1.0),
-                vertex(0.0, 1.0, 1.0),
-            ],
-            indices: vec![0, 1, 2, 0, 2, 3],
-            material: MaterialId(0),
-        };
+        let blown = MeshPrimitive::new(
+            Mesh::new(
+                vec![
+                    vertex(0.0, 0.0, 0.0),
+                    vertex(1.0, 0.0, 0.0),
+                    vertex(1.0, 1.0, 1.0),
+                    vertex(0.0, 1.0, 1.0),
+                ],
+                vec![0, 1, 2, 0, 2, 3],
+            ),
+            MaterialId(0),
+        );
         let empty = blown
             .vertices
             .iter()
@@ -116,11 +119,7 @@ mod tests {
     #[test]
     fn it_moves_from_empty_to_blown_and_its_edge_stays_put() {
         let bulge = bulge();
-        let mut mesh = MeshPrimitive {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            material: MaterialId(0),
-        };
+        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), MaterialId(0));
         let height = |mesh: &MeshPrimitive| mesh.vertices[2].pos.y;
         for (full, expected) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (1.2, 1.2)] {
             bulge.shape(full, &Matrix4::identity(), &mut mesh);

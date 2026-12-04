@@ -40,7 +40,7 @@ use super::grade::{Grade, GradeRules, Measure};
 use super::shatter::Shatter;
 use crate::components::{Orientation, Position, RigidBodyComponent, TerrainMeshInstance, Velocity};
 use crate::flinders::{surface_area, Flight, Flinder};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::PhysicsImpulse;
 use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
@@ -480,10 +480,10 @@ impl RubbleSpawnSystem {
 
 /// A fragment's mesh as a one-primitive model.
 fn model_of(mesh: FragmentMesh) -> Arc<Model> {
-    Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive {
-        vertices: mesh.vertices,
-        indices: mesh.indices,
-        // Not read: a terrain mesh is drawn with the terrain's surface.
-        material: MaterialId(0),
-    }])]))
+    // The material is not read: a terrain mesh is drawn with the terrain's
+    // surface.
+    Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
+        Mesh::new(mesh.vertices, mesh.indices),
+        MaterialId(0),
+    )])]))
 }

@@ -26,7 +26,7 @@ use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
 
 use super::anatomy::{self, EyeLook};
 use crate::app::sculpt::{Clay, Ellipsoid, Lump, Mottle, Spots, VertexPaint};
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
@@ -380,11 +380,7 @@ impl Fin {
             indices.extend([p, p + count, q + count, p, q + count, q]);
         }
 
-        MeshPrimitive {
-            vertices,
-            indices,
-            material,
-        }
+        MeshPrimitive::new(Mesh::new(vertices, indices), material)
     }
 }
 

@@ -5,7 +5,7 @@
 use nalgebra::{UnitQuaternion, Vector3};
 
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 
@@ -112,11 +112,10 @@ impl Ellipsoid {
             vertex.pos = self.turn * vertex.pos.component_mul(&self.radii) + self.centre;
             vertex.normal = (self.turn * vertex.normal.component_div(&self.radii)).normalize();
         }
-        MeshPrimitive {
-            vertices,
-            indices: generate_sphere_indices(segments, rings),
+        MeshPrimitive::new(
+            Mesh::new(vertices, generate_sphere_indices(segments, rings)),
             material,
-        }
+        )
     }
 }
 

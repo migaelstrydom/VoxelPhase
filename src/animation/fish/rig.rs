@@ -306,6 +306,7 @@ mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::material::MaterialId;
     use crate::rendering::vertex::Vertex;
 
@@ -324,11 +325,7 @@ mod tests {
             vertices.push(vertex(0.0, along as f32));
             vertices.push(vertex(0.5, along as f32));
         }
-        let rest = MeshPrimitive {
-            vertices,
-            indices: Vec::new(),
-            material: MaterialId(0),
-        };
+        let rest = MeshPrimitive::new(Mesh::new(vertices, Vec::new()), MaterialId(0));
         let root = [(Vector3::zeros(), 0.0), (Vector3::new(0.0, 0.0, 4.0), 4.0)];
         RippledFin {
             ripple: Arc::new(Ripple::rooted(rest, &root)),

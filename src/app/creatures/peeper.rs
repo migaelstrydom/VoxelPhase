@@ -56,7 +56,7 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
@@ -314,11 +314,7 @@ fn eyeball() -> MeshPrimitive {
         }
         indices.extend([behind, at(rings - 1, segment + 1), at(rings - 1, segment)]);
     }
-    MeshPrimitive {
-        vertices,
-        indices,
-        material: Paint::Wet.id(),
-    }
+    MeshPrimitive::new(Mesh::new(vertices, indices), Paint::Wet.id())
 }
 
 /// The point on the unit ball `round` radians along the great circle
@@ -374,11 +370,7 @@ fn unburied(mesh: MeshPrimitive) -> MeshPrimitive {
         }
         indices.push(*slot);
     }
-    MeshPrimitive {
-        vertices,
-        indices,
-        material: mesh.material,
-    }
+    MeshPrimitive::new(Mesh::new(vertices, indices), mesh.material)
 }
 
 /// One lid of the eye: a slice of a ball a little larger than the eye that

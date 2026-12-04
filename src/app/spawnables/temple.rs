@@ -27,7 +27,7 @@ use crate::core::error::EngineResult;
 use crate::fracture::{
     BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher, PartGraph,
 };
-use crate::model::{Look, MeshPrimitive, Model, ModelPart, PartLooks};
+use crate::model::{Look, Mesh, MeshPrimitive, Model, ModelPart, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{MaterialId, SurfaceFinish};
@@ -846,11 +846,10 @@ fn fluted_column_model(
         indices.extend_from_slice(&[top_base, top_base + i + 1, top_base + i]);
     }
 
-    let parts = vec![ModelPart::new(vec![MeshPrimitive {
-        vertices: verts,
-        indices,
+    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+        Mesh::new(verts, indices),
         material,
-    }])];
+    )])];
     Arc::new(Model::flat(parts))
 }
 

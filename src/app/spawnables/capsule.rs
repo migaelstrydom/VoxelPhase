@@ -16,7 +16,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::geometry::generate_capsule;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
@@ -102,11 +102,10 @@ impl Spawnable for CapsuleDef {
             CAP_RINGS,
             Colour::WHITE,
         );
-        let parts = vec![ModelPart::new(vec![MeshPrimitive {
-            vertices,
-            indices,
+        let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+            Mesh::new(vertices, indices),
             material,
-        }])];
+        )])];
         let model = Arc::new(Model::flat(parts));
 
         let body_handle = {

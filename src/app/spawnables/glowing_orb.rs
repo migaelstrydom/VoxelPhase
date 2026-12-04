@@ -18,7 +18,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
 use crate::lighting::PointLight;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Emission, Material, MaterialId, SurfaceFinish};
@@ -126,11 +126,13 @@ impl Spawnable for GlowingOrbDef {
         let base = self.colour();
         let surface_colour = Colour::new(base.r * 0.25, base.g * 0.25, base.b * 0.25, 1.0);
 
-        let parts = vec![ModelPart::new(vec![MeshPrimitive {
-            vertices: generate_sphere_vertices(RADIUS, SEGMENTS, RINGS, surface_colour),
-            indices: generate_sphere_indices(SEGMENTS, RINGS),
-            material: materials[0],
-        }])];
+        let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+            Mesh::new(
+                generate_sphere_vertices(RADIUS, SEGMENTS, RINGS, surface_colour),
+                generate_sphere_indices(SEGMENTS, RINGS),
+            ),
+            materials[0],
+        )])];
 
         let model = Arc::new(Model::flat(parts));
 

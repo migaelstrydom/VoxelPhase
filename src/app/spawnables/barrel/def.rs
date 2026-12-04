@@ -26,7 +26,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{BulkShape, ColliderDesc, ColliderShape, RigidBodyDesc, Volume};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
@@ -121,16 +121,8 @@ impl Spawnable for BarrelDef {
         let (side_vertices, side_indices) = side_mesh(&PROFILE, MESH_SEGMENTS, MESH_RINGS);
         let (head_vertices, head_indices) = head_meshes(&PROFILE, MESH_SEGMENTS);
         let model = Arc::new(Model::flat(vec![ModelPart::new(vec![
-            MeshPrimitive {
-                vertices: side_vertices,
-                indices: side_indices,
-                material: materials[0],
-            },
-            MeshPrimitive {
-                vertices: head_vertices,
-                indices: head_indices,
-                material: materials[1],
-            },
+            MeshPrimitive::new(Mesh::new(side_vertices, side_indices), materials[0]),
+            MeshPrimitive::new(Mesh::new(head_vertices, head_indices), materials[1]),
         ])]));
 
         let body_handle = {

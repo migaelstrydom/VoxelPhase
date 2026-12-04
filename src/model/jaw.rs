@@ -94,6 +94,7 @@ mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::vertex::Vertex;
 
     fn vertex(y: f32, z: f32) -> Vertex {
@@ -109,11 +110,13 @@ mod tests {
     /// A lip above the hinge, a lip below, and the skin between them and
     /// the face, hinged across X at the origin.
     fn jaw() -> Jaw {
-        let mesh = MeshPrimitive {
-            vertices: vec![vertex(0.1, 0.3), vertex(-0.1, 0.3), vertex(-0.1, -0.2)],
-            indices: vec![0, 1, 2],
-            material: MaterialId(0),
-        };
+        let mesh = MeshPrimitive::new(
+            Mesh::new(
+                vec![vertex(0.1, 0.3), vertex(-0.1, 0.3), vertex(-0.1, -0.2)],
+                vec![0, 1, 2],
+            ),
+            MaterialId(0),
+        );
         Jaw::new(
             vec![mesh],
             vec![vec![0.0, 1.0, 0.5]],

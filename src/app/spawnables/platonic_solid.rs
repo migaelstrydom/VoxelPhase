@@ -42,7 +42,7 @@ use crate::core::error::EngineResult;
 use crate::creature::Collectable;
 use crate::geometry::{PlatonicSolid, Polyhedron};
 use crate::lighting::PointLight;
-use crate::model::{MeshPrimitive, Model, ModelPart, Transform};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::objective::{Hover, LevelProgress};
 use crate::particles::{Palette, ParticleEffectType, ParticleEmitter};
 use crate::rendering::colour::Colour;
@@ -361,11 +361,7 @@ fn faces_mesh(
     colour: Colour,
     material: MaterialId,
 ) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material,
-    };
+    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
     for (index, face) in shape.faces.iter().enumerate() {
         let normal = shape.face_normal(index);
         let first = mesh.vertices.len() as u32;
@@ -388,11 +384,7 @@ fn faces_mesh(
 /// The star: the solid at `radius` × [`STAR_BODY`], a point raised on
 /// every face to `radius` × [`STAR_POINTS`], each side flat.
 fn star_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material,
-    };
+    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
     for (index, face) in shape.faces.iter().enumerate() {
         let apex = shape.face_normal(index) * radius * STAR_POINTS;
         for i in 0..face.len() {
@@ -417,11 +409,7 @@ fn star_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimi
 
 /// A ray out through the middle of every face, tapering to nothing.
 fn rays_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material,
-    };
+    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
     for index in 0..shape.faces.len() {
         let out = shape.face_normal(index) * radius;
         Strand::through(vec![(out * RAY_FROM, RAY_ROOT), (out * RAY_TO, 0.0)])
@@ -434,11 +422,7 @@ fn rays_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimi
 
 /// An empty mesh in `material`.
 fn mesh_in(material: MaterialId) -> MeshPrimitive {
-    MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material,
-    }
+    MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material)
 }
 
 /// Two directions square to `axis` and to each other.
@@ -492,7 +476,7 @@ fn gilt_mesh(
     for corner in &shape.vertices {
         let out = corner.normalize();
         let at = out * radius;
-        mesh.append(Ellipsoid::ball(CUP_RADIUS, at).mesh(cup, material));
+        mesh.append(Ellipsoid::ball(CUP_RADIUS, at).mesh(cup, material).mesh);
         let (u, v) = square_to(out);
         let rim = at + out * PEARL_RISE * 0.6;
         let path = (0..=24)
@@ -522,7 +506,11 @@ fn gilt_mesh(
     for i in 0..beads {
         let a = TAU * i as f32 / beads as f32;
         let at = (u * a.cos() + v * a.sin()) * ring;
-        mesh.append(Ellipsoid::ball(RING_BEAD_RADIUS, at).mesh(cup, material));
+        mesh.append(
+            Ellipsoid::ball(RING_BEAD_RADIUS, at)
+                .mesh(cup, material)
+                .mesh,
+        );
     }
     mesh
 }
@@ -533,7 +521,11 @@ fn pearls_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPri
     for corner in &shape.vertices {
         let out = corner.normalize();
         let at = out * (radius + PEARL_RISE);
-        mesh.append(Ellipsoid::ball(PEARL_RADIUS, at).mesh(PEARL_COLOUR, material));
+        mesh.append(
+            Ellipsoid::ball(PEARL_RADIUS, at)
+                .mesh(PEARL_COLOUR, material)
+                .mesh,
+        );
     }
     mesh
 }

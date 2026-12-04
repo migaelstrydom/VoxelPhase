@@ -26,7 +26,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices, generate_tube};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{
     ColliderDesc, ConstraintKind, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Spring,
     SpringSlider,
@@ -297,17 +297,10 @@ fn frame_model(
         true,
         plastic_colour,
     );
-    let mut plastic_part = MeshPrimitive {
-        vertices: shifted(hoop_vertices),
-        indices: hoop_indices,
-        material: plastic,
-    };
+    let mut plastic_part =
+        MeshPrimitive::new(Mesh::new(shifted(hoop_vertices), hoop_indices), plastic);
 
-    let mut legs = MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material: chrome,
-    };
+    let mut legs = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), chrome);
     const FOOT_SEGMENTS: u32 = 16;
     const FOOT_RINGS: u32 = 10;
     let foot_indices = generate_sphere_indices(FOOT_SEGMENTS, FOOT_RINGS);

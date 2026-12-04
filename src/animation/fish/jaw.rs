@@ -138,6 +138,7 @@ mod tests {
     use nalgebra::{Vector2, Vector3, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::material::MaterialId;
     use crate::rendering::vertex::Vertex;
 
@@ -160,11 +161,7 @@ mod tests {
             normal: Vector3::z(),
             ao: 1.0,
         };
-        let mesh = MeshPrimitive {
-            vertices: vec![chin],
-            indices: Vec::new(),
-            material: MaterialId(0),
-        };
+        let mesh = MeshPrimitive::new(Mesh::new(vec![chin], Vec::new()), MaterialId(0));
         let jaw = Jaw::new(
             vec![mesh],
             vec![vec![1.0]],

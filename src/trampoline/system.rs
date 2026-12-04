@@ -6,7 +6,7 @@ use specs::{Component, Join, ReadExpect, ReadStorage, System, VecStorage, WriteS
 use super::bed_mesh::{bed_mesh, springs_mesh};
 use super::shape::TrampolineShape;
 use crate::components::ProceduralMesh;
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::physics::RigidBodyHandle;
 use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
@@ -49,16 +49,11 @@ impl Trampoline {
         let (vertices, indices) = bed_mesh(&self.shape, sag, self.ground_to_body);
         let (spring_vertices, spring_indices) = springs_mesh(&self.shape, sag, self.ground_to_body);
         vec![
-            MeshPrimitive {
-                vertices,
-                indices,
-                material: self.bed_material,
-            },
-            MeshPrimitive {
-                vertices: spring_vertices,
-                indices: spring_indices,
-                material: self.spring_material,
-            },
+            MeshPrimitive::new(Mesh::new(vertices, indices), self.bed_material),
+            MeshPrimitive::new(
+                Mesh::new(spring_vertices, spring_indices),
+                self.spring_material,
+            ),
         ]
     }
 }

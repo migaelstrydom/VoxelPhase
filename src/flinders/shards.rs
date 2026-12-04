@@ -131,6 +131,7 @@ impl Shard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Mesh;
     use crate::model::{MeshPrimitive, ModelPart};
     use crate::rendering::material::MaterialId;
     use crate::rendering::vertex::Vertex;
@@ -145,20 +146,22 @@ mod tests {
             Vector3::new(0.05, -0.05, -0.05),
         ];
         let indices = vec![0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2];
-        let model = Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive {
-            vertices: points
-                .iter()
-                .map(|&pos| Vertex {
-                    pos,
-                    color: nalgebra::Vector4::repeat(1.0),
-                    tex_coords: nalgebra::Vector2::zeros(),
-                    normal: pos.normalize(),
-                    ao: 1.0,
-                })
-                .collect(),
-            indices: indices.clone(),
-            material: MaterialId(0),
-        }])]));
+        let model = Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
+            Mesh::new(
+                points
+                    .iter()
+                    .map(|&pos| Vertex {
+                        pos,
+                        color: nalgebra::Vector4::repeat(1.0),
+                        tex_coords: nalgebra::Vector2::zeros(),
+                        normal: pos.normalize(),
+                        ao: 1.0,
+                    })
+                    .collect(),
+                indices.clone(),
+            ),
+            MaterialId(0),
+        )])]));
         Shard::new(model, points, &indices, 0.5)
     }
 

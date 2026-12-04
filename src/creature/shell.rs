@@ -34,7 +34,7 @@ use crate::components::{
 };
 use crate::fracture::Debris;
 use crate::harm::Harm;
-use crate::model::{Look, MeshPrimitive, Model, PartLooks, Transform};
+use crate::model::{Look, Mesh, MeshPrimitive, Model, PartLooks, Transform};
 use crate::physics::{ColliderDesc, ColliderShape, PhysicsWorld, RigidBodyDesc, RigidBodyHandle};
 use crate::systems::PhysicsResource;
 
@@ -390,8 +390,10 @@ fn gathered(
     let mut pieces: Vec<MeshPrimitive> = primitives
         .iter()
         .map(|primitive| MeshPrimitive {
-            vertices: Vec::new(),
-            indices: Vec::new(),
+            mesh: Mesh {
+                vertices: Vec::new(),
+                indices: Vec::new(),
+            },
             material: primitive.material,
         })
         .collect();

@@ -53,7 +53,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{AlertTelegraph, Brain, Cracks, Lunge, Perception, Remains, Roller, Shell};
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::{MeshPrimitive, Model, ModelPart, Transform};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -217,21 +217,13 @@ fn reach(clay: &Clay, toward: Vector3<f32>) -> f32 {
 }
 
 fn empty(paint: Paint) -> MeshPrimitive {
-    MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material: paint.id(),
-    }
+    MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), paint.id())
 }
 
 /// `mesh`'s triangles any of whose corners `keep` holds of, and the
 /// vertices they use.
 fn kept(mesh: &MeshPrimitive, keep: impl Fn(&Vertex) -> bool) -> MeshPrimitive {
-    let mut some = MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material: mesh.material,
-    };
+    let mut some = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), mesh.material);
     let mut slots = vec![u32::MAX; mesh.vertices.len()];
     for triangle in mesh.indices.chunks_exact(3) {
         if !triangle

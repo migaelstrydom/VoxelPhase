@@ -10,7 +10,7 @@ use nalgebra::{Unit, UnitQuaternion, Vector3, Vector4};
 use rand::Rng;
 
 use crate::flinders::{Shard, Shards};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::{surface_character, Vertex};
 use crate::terrain::VoxelMaterial;
@@ -140,12 +140,12 @@ fn shard(material: VoxelMaterial, size: f32, rng: &mut impl Rng) -> Shard {
     let indices: Vec<u32> = (0..vertices.len() as u32).collect();
     let points: Vec<Vector3<f32>> = vertices.iter().map(|v| v.pos).collect();
     let volume = 4.0 / 3.0 * half[0] * half[1] * half[2];
-    let model = Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive {
-        vertices,
-        indices: indices.clone(),
-        // Not read: a terrain mesh is drawn with the terrain's surface.
-        material: MaterialId(0),
-    }])]));
+    // The material is not read: a terrain mesh is drawn with the terrain's
+    // surface.
+    let model = Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
+        Mesh::new(vertices, indices.clone()),
+        MaterialId(0),
+    )])]));
     Shard::new(model, points, &indices, volume * material.mass_density())
 }
 

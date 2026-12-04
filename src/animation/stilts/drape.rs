@@ -399,6 +399,7 @@ mod tests {
     use nalgebra::{UnitQuaternion, Vector2, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::vertex::Vertex;
 
     const DT: f32 = 1.0 / 60.0;
@@ -437,11 +438,7 @@ mod tests {
                 }
             }
         }
-        let cloth = MeshPrimitive {
-            vertices,
-            indices,
-            material: MaterialId(0),
-        };
+        let cloth = MeshPrimitive::new(Mesh::new(vertices, indices), MaterialId(0));
         let freedom = |at: Vector3<f32>| ((SEWN - at.y) / 0.15).clamp(0.0, 1.0);
         Drape::new(vec![cloth], SEWN, freedom, CLEARANCE, 0.05)
     }

@@ -237,14 +237,11 @@ mod tests {
     use rustc_hash::FxHashMap;
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::material::MaterialId;
 
     fn laid(strand: &Strand) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            material: MaterialId(0),
-        };
+        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), MaterialId(0));
         strand.lay(&mut mesh, |along| (Vector3::repeat(along), 1.0));
         mesh
     }

@@ -288,9 +288,11 @@ pub(super) fn cheeks() -> Bulge {
             .add(Lump::ball(0.026, (0.04 * side, -0.09, 0.048)), FLESH);
     }
     // Only what stands proud of the face: the rest is the head's own skin.
-    let mut mesh = blown
-        .skin(CHEEK_GRAIN, Paint::Skin.id())
-        .split_off(|middle| face.distance(middle) > CHEEK_PROUD);
+    let mut skin = blown.skin(CHEEK_GRAIN, Paint::Skin.id());
+    let mut mesh = MeshPrimitive::new(
+        skin.split_off(|middle| face.distance(middle) > CHEEK_PROUD),
+        skin.material,
+    );
     // Where each point of it lies on the face when let down, how far proud
     // of that it is blown, and the way out of the face there.
     let let_down: Vec<(Vector3<f32>, f32, Vector3<f32>)> = mesh

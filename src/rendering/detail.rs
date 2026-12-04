@@ -81,6 +81,7 @@ pub fn largest_scale(transform: &Matrix4<f32>) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Mesh;
     use crate::model::{Detail, MeshPrimitive, ModelPart, ModelRecipe};
     use crate::rendering::material::MaterialId;
 
@@ -93,11 +94,10 @@ mod tests {
         }
 
         fn make(&self, _: Detail) -> Model {
-            Model::flat(vec![ModelPart::new(vec![MeshPrimitive {
-                vertices: Vec::new(),
-                indices: Vec::new(),
-                material: MaterialId(0),
-            }])])
+            Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
+                Mesh::new(Vec::new(), Vec::new()),
+                MaterialId(0),
+            )])])
         }
 
         fn deviation(&self, detail: Detail) -> f32 {

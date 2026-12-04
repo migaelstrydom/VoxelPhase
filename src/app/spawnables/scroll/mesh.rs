@@ -21,7 +21,7 @@ use super::figure::Figure;
 use super::texture::VERSO_SPAN;
 use crate::app::sculpt::{Ellipsoid, Strand};
 use crate::app::spawnables::shared::gilt::{GOLD, GOLD_BEAD};
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -165,11 +165,7 @@ fn quad(mesh: &mut MeshPrimitive, corners: [Vertex; 4]) {
 }
 
 fn mesh_in(material: MaterialId) -> MeshPrimitive {
-    MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        material,
-    }
+    MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material)
 }
 
 /// Across the sheet, column `i` of [`SHEET_COLUMNS`], m from its middle.
@@ -432,7 +428,8 @@ pub fn figure_mesh(figure: &Figure, face: Face, material: MaterialId) -> MeshPri
         let at = on_sheet(point, lift);
         mesh.append(
             Ellipsoid::new((DOT_RADIUS, DOT_RADIUS, DOT_DEPTH), (at.x, at.y, at.z))
-                .mesh(bead, material),
+                .mesh(bead, material)
+                .mesh,
         );
     }
     mesh

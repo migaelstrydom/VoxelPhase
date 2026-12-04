@@ -14,7 +14,7 @@ use std::f32::consts::TAU;
 use nalgebra::{Vector2, Vector3, Vector4};
 
 use super::sow::{share, Sprig, SprigKind};
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 
@@ -227,11 +227,7 @@ pub fn mesh(sprigs: &[Sprig], material: MaterialId) -> MeshPrimitive {
             SprigKind::Berry => gathered.berry(sprig.at, &mut chances),
         }
     }
-    MeshPrimitive {
-        vertices: gathered.vertices,
-        indices: gathered.indices,
-        material,
-    }
+    MeshPrimitive::new(Mesh::new(gathered.vertices, gathered.indices), material)
 }
 
 #[cfg(test)]

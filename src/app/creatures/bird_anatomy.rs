@@ -31,7 +31,7 @@ use crate::animation::FootSide;
 use crate::app::sculpt::{
     scatter, Blush, Clay, Ellipsoid, Grime, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
 };
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 
@@ -268,11 +268,7 @@ pub fn bristles(all: &[Bristle], colour: (f32, f32, f32), material: MaterialId) 
             indices.extend([corner(last, step), corner(last, step + 1), tip]);
         }
     }
-    MeshPrimitive {
-        vertices,
-        indices,
-        material,
-    }
+    MeshPrimitive::new(Mesh::new(vertices, indices), material)
 }
 
 /// +1 for the side whose inner edge lies toward −X, −1 for the other. The

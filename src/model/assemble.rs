@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use nalgebra::{UnitQuaternion, Vector3};
 
+use super::mesh::Mesh;
 use super::parts::{MeshPrimitive, Model, ModelPart};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -48,8 +49,7 @@ pub fn assemble_by_material(pieces: Vec<PlacedMesh>) -> Arc<Model> {
     let primitives = groups
         .into_iter()
         .map(|(material, vertices, indices)| MeshPrimitive {
-            vertices,
-            indices,
+            mesh: Mesh { vertices, indices },
             material,
         })
         .collect();

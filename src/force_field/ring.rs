@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use nalgebra::{Matrix4, Point3, Rotation3, Vector2, Vector3, Vector4};
 
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Emission, MaterialId, SurfaceFinish, SurfaceParams};
 use crate::rendering::vertex::Vertex;
@@ -45,11 +45,10 @@ pub fn ring_model() -> &'static Arc<Model> {
     static MODEL: OnceLock<Arc<Model>> = OnceLock::new();
     MODEL.get_or_init(|| {
         let (vertices, indices) = torus();
-        Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive {
-            vertices,
-            indices,
-            material: MaterialId(0),
-        }])]))
+        Arc::new(Model::flat(vec![ModelPart::new(vec![MeshPrimitive::new(
+            Mesh::new(vertices, indices),
+            MaterialId(0),
+        )])]))
     })
 }
 

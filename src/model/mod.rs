@@ -27,6 +27,7 @@ pub use bulge::Bulge;
 pub use detail::{Detail, DetailLevel, ModelRecipe};
 pub use jaw::Jaw;
 pub use look::{Look, PartLooks};
+pub use mesh::Mesh;
 pub use parts::{MeshPrimitive, Model, ModelPart};
 pub use ripple::{Hinge, Ripple};
 pub use slice::{cap, slice, RimEdge, Slice};

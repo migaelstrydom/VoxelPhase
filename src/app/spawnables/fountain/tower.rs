@@ -494,8 +494,8 @@ impl FountainDef {
             };
             for (look, offset) in looks {
                 placed.extend(look.primitives.into_iter().map(|mesh| PlacedMesh {
-                    vertices: mesh.vertices,
-                    indices: mesh.indices,
+                    vertices: mesh.mesh.vertices,
+                    indices: mesh.mesh.indices,
                     offset,
                     rotation: block.frame.rotation,
                     material: mesh.material,

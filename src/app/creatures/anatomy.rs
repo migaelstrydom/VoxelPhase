@@ -23,7 +23,7 @@ use crate::app::sculpt::{
     Blush, Clay, Ellipsoid, Grime, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
 };
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -538,11 +538,7 @@ pub fn eyeball(radius: f32, look: EyeLook) -> MeshPrimitive {
     for triangle in indices.chunks_exact_mut(3) {
         triangle.swap(1, 2);
     }
-    MeshPrimitive {
-        vertices,
-        indices,
-        material: Paint::Wet.id(),
-    }
+    MeshPrimitive::new(Mesh::new(vertices, indices), Paint::Wet.id())
 }
 
 /// A lid for an eye of `radius` at the origin looking along +Z: a cap of

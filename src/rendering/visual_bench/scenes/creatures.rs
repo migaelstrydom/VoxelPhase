@@ -193,7 +193,7 @@ impl Walker {
             .drape_into(&-aside, &UnitQuaternion::identity(), &mut draped);
         let materials = creature_materials();
         meshes.extend(draped.into_iter().map(|mesh| {
-            SceneMesh::new(mesh.vertices, mesh.indices)
+            SceneMesh::new(mesh.mesh.vertices, mesh.mesh.indices)
                 .with_surface(materials[mesh.material.0 as usize].surface_params())
         }));
         meshes

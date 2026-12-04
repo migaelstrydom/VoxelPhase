@@ -150,6 +150,7 @@ mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::vertex::Vertex;
 
     fn vertex(x: f32, y: f32, z: f32) -> Vertex {
@@ -165,17 +166,19 @@ mod tests {
     /// A strip of fin lying flat out along +X from a root along Z, with a
     /// second strip on the other side reaching out along −X.
     fn fins() -> MeshPrimitive {
-        MeshPrimitive {
-            vertices: vec![
-                vertex(0.0, 0.0, 0.0),
-                vertex(1.0, 0.0, 0.0),
-                vertex(0.0, 0.0, 2.0),
-                vertex(1.0, 0.0, 2.0),
-                vertex(-1.0, 0.0, 1.0),
-            ],
-            indices: vec![0, 1, 2, 1, 3, 2],
-            material: MaterialId(0),
-        }
+        MeshPrimitive::new(
+            Mesh::new(
+                vec![
+                    vertex(0.0, 0.0, 0.0),
+                    vertex(1.0, 0.0, 0.0),
+                    vertex(0.0, 0.0, 2.0),
+                    vertex(1.0, 0.0, 2.0),
+                    vertex(-1.0, 0.0, 1.0),
+                ],
+                vec![0, 1, 2, 1, 3, 2],
+            ),
+            MaterialId(0),
+        )
     }
 
     fn root() -> Vec<(Vector3<f32>, f32)> {

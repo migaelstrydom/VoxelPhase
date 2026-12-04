@@ -18,7 +18,7 @@
 use crate::geometry::{
     generate_fissured_shell, generate_sphere_indices, generate_sphere_vertices, FissuredShellConfig,
 };
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 
@@ -62,21 +62,21 @@ pub fn build_grenade_model(
     let core_radius = radius * CORE_RADIUS_FRACTION;
 
     let parts = vec![ModelPart::new(vec![
-        MeshPrimitive {
-            vertices: shell.vertices.clone(),
-            indices: shell.crust_indices,
-            material: materials.crust,
-        },
-        MeshPrimitive {
-            vertices: shell.vertices,
-            indices: shell.ember_indices,
-            material: materials.ember,
-        },
-        MeshPrimitive {
-            vertices: generate_sphere_vertices(core_radius, CORE_SEGMENTS, CORE_RINGS, core_colour),
-            indices: generate_sphere_indices(CORE_SEGMENTS, CORE_RINGS),
-            material: materials.core,
-        },
+        MeshPrimitive::new(
+            Mesh::new(shell.vertices.clone(), shell.crust_indices),
+            materials.crust,
+        ),
+        MeshPrimitive::new(
+            Mesh::new(shell.vertices, shell.ember_indices),
+            materials.ember,
+        ),
+        MeshPrimitive::new(
+            Mesh::new(
+                generate_sphere_vertices(core_radius, CORE_SEGMENTS, CORE_RINGS, core_colour),
+                generate_sphere_indices(CORE_SEGMENTS, CORE_RINGS),
+            ),
+            materials.core,
+        ),
     ])];
 
     Model::flat(parts)

@@ -22,7 +22,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
@@ -142,21 +142,9 @@ impl Spawnable for PlayWheelDef {
         let rim = generate_rim_mesh(half_thickness, self.radius, MESH_SEGMENTS);
 
         let parts = vec![ModelPart::new(vec![
-            MeshPrimitive {
-                vertices: top_cap.0,
-                indices: top_cap.1,
-                material: top_material,
-            },
-            MeshPrimitive {
-                vertices: bot_cap.0,
-                indices: bot_cap.1,
-                material: bot_material,
-            },
-            MeshPrimitive {
-                vertices: rim.0,
-                indices: rim.1,
-                material: rim_material,
-            },
+            MeshPrimitive::new(Mesh::new(top_cap.0, top_cap.1), top_material),
+            MeshPrimitive::new(Mesh::new(bot_cap.0, bot_cap.1), bot_material),
+            MeshPrimitive::new(Mesh::new(rim.0, rim.1), rim_material),
         ])];
         let model = Arc::new(Model::flat(parts));
 

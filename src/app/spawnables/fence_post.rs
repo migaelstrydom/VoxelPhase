@@ -22,7 +22,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
@@ -120,16 +120,8 @@ impl Spawnable for FencePostDef {
         let caps = generate_cap_meshes(self.half_height, self.radius, MESH_SEGMENTS);
 
         let parts = vec![ModelPart::new(vec![
-            MeshPrimitive {
-                vertices: barrel.0,
-                indices: barrel.1,
-                material: bark_material,
-            },
-            MeshPrimitive {
-                vertices: caps.0,
-                indices: caps.1,
-                material: cross_material,
-            },
+            MeshPrimitive::new(Mesh::new(barrel.0, barrel.1), bark_material),
+            MeshPrimitive::new(Mesh::new(caps.0, caps.1), cross_material),
         ])];
         let model = Arc::new(Model::flat(parts));
 

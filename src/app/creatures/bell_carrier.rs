@@ -35,7 +35,7 @@ use crate::app::sculpt::{scatter, Blush, Clay, Grime, Lump, Mottle, Relief, Vert
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
-use crate::model::MeshPrimitive;
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
@@ -156,11 +156,7 @@ impl Cut {
     /// Nothing yet of `skin`, to be drawn in `material`.
     fn of(skin: &MeshPrimitive, material: MaterialId, tint: fn(&Tarnish) -> Vector3<f32>) -> Self {
         Self {
-            mesh: MeshPrimitive {
-                vertices: Vec::new(),
-                indices: Vec::new(),
-                material,
-            },
+            mesh: MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material),
             kept: vec![None; skin.vertices.len()],
             made: FxHashMap::default(),
             tint,

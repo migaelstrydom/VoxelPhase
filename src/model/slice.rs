@@ -17,6 +17,7 @@
 use nalgebra::{Vector2, Vector3};
 use rustc_hash::FxHashMap;
 
+use super::mesh::Mesh;
 use super::parts::MeshPrimitive;
 use crate::rendering::vertex::Vertex;
 
@@ -123,11 +124,7 @@ impl<'a> Kept<'a> {
         Self {
             source,
             ahead,
-            mesh: MeshPrimitive {
-                vertices: Vec::new(),
-                indices: Vec::new(),
-                material: source.material,
-            },
+            mesh: MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), source.material),
             placed: vec![None; source.vertices.len()],
             crossings: FxHashMap::default(),
         }
@@ -316,6 +313,7 @@ mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::material::MaterialId;
 
     /// A box of half-size `half` about `centre`, each face its own four
@@ -344,11 +342,7 @@ mod tests {
                 indices.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
             }
         }
-        MeshPrimitive {
-            vertices,
-            indices,
-            material: MaterialId(0),
-        }
+        MeshPrimitive::new(Mesh::new(vertices, indices), MaterialId(0))
     }
 
     /// The volume a closed surface encloses, from its triangles.
@@ -449,9 +443,7 @@ mod tests {
         let half = Vector3::repeat(0.5);
         let mut mesh = box_mesh(Vector3::new(-2.0, 0.0, 0.0), half);
         let other = box_mesh(Vector3::new(2.0, 0.0, 0.0), half);
-        let shift = mesh.vertices.len() as u32;
-        mesh.vertices.extend(other.vertices);
-        mesh.indices.extend(other.indices.iter().map(|i| i + shift));
+        mesh.append(other.mesh);
 
         let sliced = slice(&mesh, Vector3::y(), 0.0);
         let (lid, indices) = cap(&sliced.rim, Vector3::y());

@@ -393,6 +393,7 @@ mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::rendering::material::MaterialId;
     use crate::rendering::vertex::Vertex;
 
@@ -623,15 +624,17 @@ mod tests {
             normal: Vector3::y(),
             ao: 1.0,
         };
-        let blown = MeshPrimitive {
-            vertices: vec![
-                vertex(0.0, 0.0, 0.0),
-                vertex(0.05, 0.0, 0.02),
-                vertex(0.0, 0.05, 0.02),
-            ],
-            indices: vec![0, 1, 2],
-            material: MaterialId(0),
-        };
+        let blown = MeshPrimitive::new(
+            Mesh::new(
+                vec![
+                    vertex(0.0, 0.0, 0.0),
+                    vertex(0.05, 0.0, 0.02),
+                    vertex(0.0, 0.05, 0.02),
+                ],
+                vec![0, 1, 2],
+            ),
+            MaterialId(0),
+        );
         let empty = blown
             .vertices
             .iter()

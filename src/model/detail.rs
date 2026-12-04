@@ -157,6 +157,7 @@ mod tests {
     use nalgebra::{Vector2, Vector3, Vector4};
 
     use super::*;
+    use crate::model::Mesh;
     use crate::model::MeshPrimitive;
     use crate::rendering::material::MaterialId;
     use crate::rendering::vertex::Vertex;
@@ -188,8 +189,10 @@ mod tests {
                 .materials
                 .iter()
                 .map(|&material| MeshPrimitive {
-                    vertices: vec![corner(); 3],
-                    indices: (0..triangles).flat_map(|_| [0, 1, 2]).collect(),
+                    mesh: Mesh {
+                        vertices: vec![corner(); 3],
+                        indices: (0..triangles).flat_map(|_| [0, 1, 2]).collect(),
+                    },
                     material: MaterialId(material),
                 })
                 .collect();

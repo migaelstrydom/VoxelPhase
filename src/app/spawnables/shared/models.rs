@@ -7,7 +7,7 @@ use smallvec::SmallVec;
 
 use crate::collision::convex_hull::{ConvexHull, HullFace};
 use crate::geometry::{generate_cube_indices, generate_cube_vertices};
-use crate::model::{Look, MeshPrimitive, Model, ModelPart};
+use crate::model::{Look, Mesh, MeshPrimitive, Model, ModelPart};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -247,11 +247,13 @@ pub fn cuboid_look(half_extents: Vector3<f32>, material: MaterialId) -> Arc<Look
 
 /// Build a single-box model with the given half-extents.
 pub fn cuboid_model(half_extents: Vector3<f32>, material: MaterialId) -> Arc<Model> {
-    let parts = vec![ModelPart::new(vec![MeshPrimitive {
-        vertices: generate_cube_vertices(half_extents, Colour::WHITE),
-        indices: generate_cube_indices(),
+    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+        Mesh::new(
+            generate_cube_vertices(half_extents, Colour::WHITE),
+            generate_cube_indices(),
+        ),
         material,
-    }])];
+    )])];
 
     Arc::new(Model::flat(parts))
 }
@@ -277,11 +279,10 @@ pub fn compound_cuboid_model(
         all_indices.extend(indices.iter().map(|i| i + base_idx));
     }
 
-    let parts = vec![ModelPart::new(vec![MeshPrimitive {
-        vertices: all_vertices,
-        indices: all_indices,
+    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+        Mesh::new(all_vertices, all_indices),
         material,
-    }])];
+    )])];
 
     Arc::new(Model::flat(parts))
 }
@@ -319,8 +320,7 @@ pub fn multi_material_compound_cuboid_model(
     let primitives = groups
         .into_iter()
         .map(|(material, vertices, indices)| MeshPrimitive {
-            vertices,
-            indices,
+            mesh: Mesh { vertices, indices },
             material,
         })
         .collect();
@@ -406,11 +406,10 @@ pub fn convex_solid_model(
         }
     }
 
-    let parts = vec![ModelPart::new(vec![MeshPrimitive {
-        vertices: mesh_verts,
-        indices: mesh_indices,
+    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+        Mesh::new(mesh_verts, mesh_indices),
         material,
-    }])];
+    )])];
     Arc::new(Model::flat(parts))
 }
 

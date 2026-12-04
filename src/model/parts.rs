@@ -1,18 +1,40 @@
 //! Models as flat lists of parts, each a set of mesh primitives under its
 //! own transform.
 
+use std::ops::{Deref, DerefMut};
+
 use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
 
 use super::detail::DetailLevel;
+use super::mesh::Mesh;
 use super::transform::Transform;
 
-/// A drawable unit: geometry + material reference.
+/// A mesh in a material: what a model's part draws. It reads and works as
+/// its mesh.
 #[derive(Clone)]
 pub struct MeshPrimitive {
-    pub vertices: Vec<Vertex>,
-    pub indices: Vec<u32>,
+    pub mesh: Mesh,
     pub material: MaterialId,
+}
+
+impl MeshPrimitive {
+    pub fn new(mesh: Mesh, material: MaterialId) -> Self {
+        Self { mesh, material }
+    }
+}
+
+impl Deref for MeshPrimitive {
+    type Target = Mesh;
+
+    fn deref(&self) -> &Mesh {
+        &self.mesh
+    }
+}
+
+impl DerefMut for MeshPrimitive {
+    fn deref_mut(&mut self) -> &mut Mesh {
+        &mut self.mesh
+    }
 }
 
 /// A part of a model with its own transform and mesh primitives.

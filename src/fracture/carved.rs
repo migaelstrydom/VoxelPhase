@@ -21,7 +21,7 @@ use nalgebra::{Isometry3, Point3, Vector2, Vector3, Vector4};
 
 use super::cutting::FaceMesher;
 use crate::collision::convex_hull::ConvexHull;
-use crate::model::{cap, slice, Look, MeshPrimitive};
+use crate::model::{cap, slice, Look, Mesh, MeshPrimitive};
 use crate::physics::ColliderDesc;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -141,11 +141,7 @@ impl CarvedPieces {
                 ao: 1.0,
             })
             .collect();
-        MeshPrimitive {
-            vertices,
-            indices,
-            material: self.breaks.material,
-        }
+        MeshPrimitive::new(Mesh::new(vertices, indices), self.breaks.material)
     }
 }
 

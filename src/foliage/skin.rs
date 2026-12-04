@@ -19,7 +19,7 @@ use rand::{Rng, SeedableRng};
 
 use super::shape::{FoliageShape, Lobe};
 use crate::geometry::{generate_ellipsoid_rings, generate_geodesic, Icosphere};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::perlin_3d;
@@ -107,11 +107,7 @@ impl Skin {
 
     /// The skin drawn in `material`, as one primitive of a model.
     pub fn primitive(self, material: MaterialId) -> MeshPrimitive {
-        MeshPrimitive {
-            vertices: self.vertices,
-            indices: self.indices,
-            material,
-        }
+        MeshPrimitive::new(Mesh::new(self.vertices, self.indices), material)
     }
 
     /// The skin as a model of its own in `material`, uploaded once and drawn

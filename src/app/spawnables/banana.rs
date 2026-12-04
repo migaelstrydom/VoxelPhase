@@ -21,7 +21,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
@@ -206,11 +206,7 @@ impl BananaDef {
     pub fn model(&self, material: MaterialId) -> Model {
         let shape = self.shape();
         let (vertices, indices) = shape.build_mesh();
-        let mut peel = MeshPrimitive {
-            vertices,
-            indices,
-            material,
-        };
+        let mut peel = MeshPrimitive::new(Mesh::new(vertices, indices), material);
         Mottle {
             frequency: MOTTLE_PATCHES / shape.length,
             value: MOTTLE_VALUE,

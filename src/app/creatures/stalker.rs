@@ -1004,7 +1004,8 @@ fn back_of_robe(rig: &StiltRigConfig, robe: &mut [MeshPrimitive]) -> Drape {
     let back = robe
         .iter_mut()
         .map(|mesh| {
-            let drape = mesh.clone().split_off(|at| draped(at, 0.0));
+            let drape =
+                MeshPrimitive::new(mesh.clone().split_off(|at| draped(at, 0.0)), mesh.material);
             mesh.split_off(|at| draped(at, ROBE_GRAIN));
             drape
         })

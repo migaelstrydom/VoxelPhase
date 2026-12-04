@@ -25,7 +25,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use super::parts::Ellipsoid;
-use crate::model::{Detail, MeshPrimitive};
+use crate::model::{Detail, Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
@@ -582,11 +582,7 @@ impl Clay {
                 }
             })
             .collect();
-        MeshPrimitive {
-            vertices,
-            indices,
-            material,
-        }
+        MeshPrimitive::new(Mesh::new(vertices, indices), material)
     }
 }
 

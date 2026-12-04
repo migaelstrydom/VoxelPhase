@@ -12,7 +12,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::geometry::{generate_magic_sphere_vertices, generate_sphere_indices, MagicSphereConfig};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
@@ -69,11 +69,13 @@ impl Spawnable for BeachBallDef {
             glow_intensity: rng.range(0.85, 1.15),
         };
 
-        let parts = vec![ModelPart::new(vec![MeshPrimitive {
-            vertices: generate_magic_sphere_vertices(RADIUS, SEGMENTS, RINGS, &config),
-            indices: generate_sphere_indices(SEGMENTS, RINGS),
+        let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
+            Mesh::new(
+                generate_magic_sphere_vertices(RADIUS, SEGMENTS, RINGS, &config),
+                generate_sphere_indices(SEGMENTS, RINGS),
+            ),
             material,
-        }])];
+        )])];
 
         let model = Arc::new(Model::flat(parts));
 

@@ -1,20 +1,33 @@
-//! Operations on a mesh: joining, splitting, re-shading, and the checks
-//! that say whether it holds together.
+//! A mesh, and every operation on one: joining, splitting, re-shading, and
+//! the checks that say whether it holds together.
 
 use std::collections::HashMap;
 
 use nalgebra::Vector3;
 use rustc_hash::FxHashSet;
 
-use super::parts::MeshPrimitive;
+use crate::rendering::vertex::Vertex;
 
 /// Grid that vertices sharing a position are welded on when normals are
 /// rebuilt, m: a sphere's seam and poles repeat vertices.
 const WELD_GRID: f32 = 1e-5;
 
-impl MeshPrimitive {
-    /// Add `more`'s triangles to its own, in its material.
-    pub fn append(&mut self, more: MeshPrimitive) {
+/// Triangles over vertices, in no material: what a shape makes, before a
+/// model puts it in one.
+#[derive(Clone, Default)]
+pub struct Mesh {
+    pub vertices: Vec<Vertex>,
+    /// Three to a triangle, wound counter-clockwise seen from outside.
+    pub indices: Vec<u32>,
+}
+
+impl Mesh {
+    pub fn new(vertices: Vec<Vertex>, indices: Vec<u32>) -> Self {
+        Self { vertices, indices }
+    }
+
+    /// Add `more`'s triangles to its own.
+    pub fn append(&mut self, more: Mesh) {
         let first = self.vertices.len() as u32;
         self.vertices.extend(more.vertices);
         self.indices
@@ -98,9 +111,9 @@ impl MeshPrimitive {
     }
 
     /// Take out the triangles whose middle `take` picks, as a mesh of their
-    /// own in the same material, leaving the rest. Each keeps only the
-    /// vertices its triangles use.
-    pub fn split_off(&mut self, take: impl Fn(Vector3<f32>) -> bool) -> MeshPrimitive {
+    /// own, leaving the rest. Each keeps only the vertices its triangles
+    /// use.
+    pub fn split_off(&mut self, take: impl Fn(Vector3<f32>) -> bool) -> Mesh {
         let (taken, kept): (Vec<&[u32]>, Vec<&[u32]>) =
             self.indices.chunks_exact(3).partition(|triangle| {
                 let middle = triangle
@@ -116,7 +129,7 @@ impl MeshPrimitive {
     }
 
     /// A mesh of just these triangles of this one.
-    fn gathered(&self, triangles: &[&[u32]]) -> MeshPrimitive {
+    fn gathered(&self, triangles: &[&[u32]]) -> Mesh {
         let mut renumbered = vec![u32::MAX; self.vertices.len()];
         let mut vertices = Vec::new();
         let mut indices = Vec::with_capacity(triangles.len() * 3);
@@ -128,11 +141,7 @@ impl MeshPrimitive {
             }
             indices.push(*slot);
         }
-        MeshPrimitive {
-            vertices,
-            indices,
-            material: self.material,
-        }
+        Mesh::new(vertices, indices)
     }
 }
 
@@ -141,8 +150,6 @@ mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
-    use crate::rendering::material::MaterialId;
-    use crate::rendering::vertex::Vertex;
 
     fn vertex(x: f32, z: f32, normal: Vector3<f32>) -> Vertex {
         Vertex {
@@ -155,17 +162,16 @@ mod tests {
     }
 
     /// One triangle of a flat square, its corners with `normal`.
-    fn half_square(far: bool, normal: Vector3<f32>) -> MeshPrimitive {
+    fn half_square(far: bool, normal: Vector3<f32>) -> Mesh {
         let corners = if far {
             [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
         } else {
             [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
         };
-        MeshPrimitive {
-            vertices: corners.iter().map(|&(x, z)| vertex(x, z, normal)).collect(),
-            indices: vec![0, 2, 1],
-            material: MaterialId(0),
-        }
+        Mesh::new(
+            corners.iter().map(|&(x, z)| vertex(x, z, normal)).collect(),
+            vec![0, 2, 1],
+        )
     }
 
     #[test]

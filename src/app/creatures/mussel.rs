@@ -48,7 +48,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{self, Cracks, Cycle, Hinge, Moment, Remains, SnapTrap, TrapPart, TrapRig};
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -188,8 +188,10 @@ fn parted(
 ) -> (MeshPrimitive, MeshPrimitive) {
     let picked: Vec<bool> = mesh.vertices.iter().map(|v| pick(v.pos)).collect();
     let empty = || MeshPrimitive {
-        vertices: Vec::new(),
-        indices: Vec::new(),
+        mesh: Mesh {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+        },
         material: mesh.material,
     };
     let mut halves = [empty(), empty()];
@@ -678,11 +680,7 @@ impl MusselDef {
     /// leans out over the lip; the upper's lies back along the nacre from
     /// just inside the lip.
     fn frill(shell: &Shell, upper: bool) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            material: Paint::Wet.id(),
-        };
+        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Wet.id());
         let (stations, ribs) = (384, 5);
         let (root, rim) = (Vector3::new(0.4, 0.17, 0.09), vector(FRILL));
         let turned = if upper { 1.7 } else { 0.0 };
@@ -718,11 +716,7 @@ impl MusselDef {
     /// The fringe of feelers along the mantle's edge: each up and out, and
     /// curling over at its tip.
     fn feelers(shell: &Shell) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            material: Paint::Wet.id(),
-        };
+        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Wet.id());
         let count = 96;
         let (dark, pale) = (vector(FRILL), Vector3::new(0.55, 0.3, 0.24));
         for index in 0..count {
@@ -975,11 +969,7 @@ impl MusselDef {
     /// Byssus: the threads it has moored itself to the ground by, spun from
     /// the tip of its foot and out over its lip.
     fn byssus(shell: &Shell) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            material: Paint::Horn.id(),
-        };
+        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Horn.id());
         let spun = vector(FOOT_END);
         // The way from the shell's middle out over the foot.
         let toward = (spun.x - MIDDLE.0).atan2(spun.z - MIDDLE.1);
@@ -1027,11 +1017,7 @@ impl MusselDef {
 
     /// The ligament in the hinge: a dark band where the valves meet.
     fn ligament(shell: &Shell) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            material: Paint::Horn.id(),
-        };
+        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Horn.id());
         let at = |x: f32| Vector3::new(x, SEAM + 0.004, shell.back() + 0.03);
         Strand::through(vec![(at(-0.5), 0.016), (at(-0.1), 0.024), (at(0.34), 0.02)])
             .sides(8)

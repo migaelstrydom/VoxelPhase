@@ -31,7 +31,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::force_field::{FieldStyle, ForceFieldVisual};
 use crate::lighting::PointLight;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{
     ColliderDesc, ColliderMaterial, ConstraintHandle, FrictionModel, PhysicsWorld, RigidBodyDesc,
     RigidBodyHandle, Spring, SuspensionAxis, SuspensionDesc,
@@ -126,8 +126,10 @@ impl Spawnable for HoverSledDef {
             .into_iter()
             .zip(materials)
             .map(|(part, &material)| MeshPrimitive {
-                vertices: part.vertices,
-                indices: part.indices,
+                mesh: Mesh {
+                    vertices: part.vertices,
+                    indices: part.indices,
+                },
                 material,
             })
             .collect();

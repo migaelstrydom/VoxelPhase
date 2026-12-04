@@ -33,7 +33,7 @@ use super::mouth;
 use crate::app::sculpt::{
     scatter, Clay, Ellipsoid, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
 };
-use crate::model::{MeshPrimitive, Model, ModelPart, Ripple};
+use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Ripple};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
@@ -260,16 +260,8 @@ fn split(
     }
     let [(kept, kept_indices, _), (rest, rest_indices, _)] = halves;
     (
-        MeshPrimitive {
-            vertices: kept,
-            indices: kept_indices,
-            material: mesh.material,
-        },
-        MeshPrimitive {
-            vertices: rest,
-            indices: rest_indices,
-            material,
-        },
+        MeshPrimitive::new(Mesh::new(kept, kept_indices), mesh.material),
+        MeshPrimitive::new(Mesh::new(rest, rest_indices), material),
     )
 }
 
