@@ -5,12 +5,19 @@
 //! ground, which only the weld stands in for; on release it meets the ground
 //! again, whole.
 //!
-//! Uses two materials: bark (barrel) and cross-section (caps with wood rings).
+//! Uses two materials: bark (round its side) and cross-section (the end
+//! grain of its caps, with wood rings).
+//!
+//! ```text
+//!   half_height, radius ──▶ side (Cylinder) + two caps (Disc) ──▶ sculpture,
+//!                           one per size (SculptCache)
+//!                       ──▶ prism hull of the side's faces ──▶ collider
+//! ```
 
-use std::f32::consts::TAU;
-use std::sync::Arc;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, UnitQuaternion, Vector2, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
@@ -22,19 +29,21 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
-use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{Cylinder, Disc};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 256;
-const MESH_SEGMENTS: u32 = 16;
+/// Sides round the post, drawn at its finest and in its collider.
+const SIDES: u32 = 16;
+/// Slots of its materials: the bark and the end grain.
+const BARK: Slot = Slot(0);
+const END_GRAIN: Slot = Slot(1);
 /// Fraction of the post buried below the terrain surface.
 const BURIED_FRACTION: f32 = 1.0 / 3.0;
 
@@ -71,6 +80,13 @@ impl FencePostDef {
     fn substance(&self) -> Substance {
         substance::PINE.with_density(self.density)
     }
+
+    /// The post sculpted, once a run for each size of post.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
+        let key = (millimetres(self.half_height), millimetres(self.radius));
+        SCULPTED.get(key, || sculpture(self.half_height, self.radius))
+    }
 }
 
 impl Spawnable for FencePostDef {
@@ -97,9 +113,6 @@ impl Spawnable for FencePostDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let bark_material = materials[0];
-        let cross_material = materials[1];
-
         let surface_y = {
             let terrain = world.read_resource::<TerrainWorld>();
             terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
@@ -116,20 +129,12 @@ impl Spawnable for FencePostDef {
         let center_y = surface_y - buried_depth + self.half_height;
         let initial_pos = Point3::new(self.pos.0, center_y, self.pos.1);
 
-        // Visual mesh: barrel + caps as separate primitives with different materials.
-        let barrel = generate_barrel_mesh(self.half_height, self.radius, MESH_SEGMENTS);
-        let caps = generate_cap_meshes(self.half_height, self.radius, MESH_SEGMENTS);
-
-        let parts = vec![ModelPart::new(vec![
-            MeshPrimitive::new(Mesh::new(barrel.0, barrel.1), bark_material),
-            MeshPrimitive::new(Mesh::new(caps.0, caps.1), cross_material),
-        ])];
-        let model = Arc::new(Model::single_level(parts));
+        let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));
 
         // A prism of the mesh's own sides, not a capsule: a capsule's domed
         // top sits a full radius below the drawn flat one at its rim, and
         // anything set on the post would balance on the dome and roll off.
-        let post = prism_hull(MESH_SEGMENTS as u16, self.radius, self.half_height);
+        let post = prism_hull(SIDES as u16, self.radius, self.half_height);
         let collider = ColliderDesc::convex_hull(Arc::new(post)).of(&self.substance());
 
         let (body_handle, anchor_handle, upright_handle) = {
@@ -185,113 +190,6 @@ impl Spawnable for FencePostDef {
             })
             .build()]
     }
-}
-
-// ---------------------------------------------------------------------------
-// Mesh generation
-// ---------------------------------------------------------------------------
-
-/// Barrel (cylinder sides) with outward normals. UV wraps texture around.
-fn generate_barrel_mesh(half_height: f32, radius: f32, segments: u32) -> (Vec<Vertex>, Vec<u32>) {
-    let colour_vec = Colour::WHITE.to_vec4();
-    let mut vertices = Vec::with_capacity(((segments + 1) * 2) as usize);
-    let mut indices = Vec::with_capacity((segments * 6) as usize);
-
-    // One column more than there are faces: the seam's two columns share a
-    // position and differ in u, 0 and 1, so the last face runs to the end of
-    // the texture rather than back across all of it.
-    for i in 0..=segments {
-        let angle = i as f32 * TAU / segments as f32;
-        let cos_a = angle.cos();
-        let sin_a = angle.sin();
-        let normal = Vector3::new(cos_a, 0.0, sin_a).normalize();
-        let u = i as f32 / segments as f32;
-
-        vertices.push(Vertex {
-            pos: Vector3::new(cos_a * radius, -half_height, sin_a * radius),
-            color: colour_vec,
-            tex_coords: Vector2::new(u, 1.0),
-            normal,
-            ao: 1.0,
-        });
-        vertices.push(Vertex {
-            pos: Vector3::new(cos_a * radius, half_height, sin_a * radius),
-            color: colour_vec,
-            tex_coords: Vector2::new(u, 0.0),
-            normal,
-            ao: 1.0,
-        });
-    }
-
-    for i in 0..segments {
-        let i0 = i * 2;
-        let i1 = i * 2 + 1;
-        let i2 = (i + 1) * 2;
-        let i3 = (i + 1) * 2 + 1;
-        indices.extend_from_slice(&[i0, i1, i2, i2, i1, i3]);
-    }
-
-    (vertices, indices)
-}
-
-/// Top and bottom disc caps with planar UV projection.
-fn generate_cap_meshes(half_height: f32, radius: f32, segments: u32) -> (Vec<Vertex>, Vec<u32>) {
-    let colour_vec = Colour::WHITE.to_vec4();
-    let cap_verts = (segments + 1) as usize;
-    let mut vertices = Vec::with_capacity(cap_verts * 2);
-    let mut indices = Vec::with_capacity((segments * 3 * 2) as usize);
-
-    // Top cap
-    let top_center = vertices.len() as u32;
-    vertices.push(Vertex {
-        pos: Vector3::new(0.0, half_height, 0.0),
-        color: colour_vec,
-        tex_coords: Vector2::new(0.5, 0.5),
-        normal: Vector3::y(),
-        ao: 1.0,
-    });
-    for i in 0..segments {
-        let angle = i as f32 * TAU / segments as f32;
-        vertices.push(Vertex {
-            pos: Vector3::new(angle.cos() * radius, half_height, angle.sin() * radius),
-            color: colour_vec,
-            tex_coords: Vector2::new(0.5 + angle.cos() * 0.5, 0.5 + angle.sin() * 0.5),
-            normal: Vector3::y(),
-            ao: 1.0,
-        });
-    }
-    for i in 0..segments {
-        let curr = top_center + 1 + i;
-        let next = top_center + 1 + (i + 1) % segments;
-        indices.extend_from_slice(&[top_center, next, curr]);
-    }
-
-    // Bottom cap
-    let bot_center = vertices.len() as u32;
-    vertices.push(Vertex {
-        pos: Vector3::new(0.0, -half_height, 0.0),
-        color: colour_vec,
-        tex_coords: Vector2::new(0.5, 0.5),
-        normal: -Vector3::y(),
-        ao: 1.0,
-    });
-    for i in 0..segments {
-        let angle = i as f32 * TAU / segments as f32;
-        vertices.push(Vertex {
-            pos: Vector3::new(angle.cos() * radius, -half_height, angle.sin() * radius),
-            color: colour_vec,
-            tex_coords: Vector2::new(0.5 + angle.cos() * 0.5, 0.5 - angle.sin() * 0.5),
-            normal: -Vector3::y(),
-            ao: 1.0,
-        });
-    }
-    for i in 0..segments {
-        let curr = bot_center + 1 + i;
-        let next = bot_center + 1 + (i + 1) % segments;
-        indices.extend_from_slice(&[bot_center, curr, next]);
-    }
-
-    (vertices, indices)
 }
 
 // ---------------------------------------------------------------------------
@@ -484,22 +382,104 @@ fn generate_cross_section_texture(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![(
+        "fence_post",
+        sculpture(
+            FencePostDef::default_half_height(),
+            FencePostDef::default_radius(),
+        ),
+    )]
+}
+
+/// A post of `half_height` and `radius` about its centre: bark round its
+/// side, end grain on its caps.
+///
+/// The bark runs once round from +X towards +Z in `u` and from the top down
+/// in `v`; each cap's end grain lies across it with `u` along +X and `v`
+/// along +Z seen from above, and along -Z on the bottom cap.
+fn sculpture(half_height: f32, radius: f32) -> Sculpture {
+    let top = Vector3::y() * half_height;
+    // A cylinder's texture runs from its start, round from its basis's
+    // first axis: run from the top down and turned a quarter, round from
+    // +X towards +Z.
+    let side = Cylinder::new(top, -top, radius, SIDES);
+    let side_turned = Isometry3::rotation(Vector3::y() * FRAC_PI_2);
+    let cap = Disc::new(radius, SIDES);
+    let bottom = Isometry3::from_parts(
+        Translation3::from(-top),
+        UnitQuaternion::from_axis_angle(&Vector3::x_axis(), PI),
+    );
+    Sculpture::new().part(
+        Part::new()
+            .shape_at(side, side_turned, BARK)
+            .shape_at(
+                cap.clone(),
+                Isometry3::translation(0.0, half_height, 0.0),
+                END_GRAIN,
+            )
+            .shape_at(cap, bottom, END_GRAIN),
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::Vector2;
+
     use super::*;
     use crate::geometry::widest_u_span;
+    use crate::model::Mesh;
+
+    const HALF_HEIGHT: f32 = 1.0;
+    const RADIUS: f32 = 0.1;
+
+    /// Each slot's finest mesh of a post 2 m tall.
+    fn meshes() -> Vec<(Slot, Mesh)> {
+        sculpture(HALF_HEIGHT, RADIUS)
+            .sculpt()
+            .meshes_at(0)
+            .map(|(_, slot, mesh)| (slot, mesh.clone()))
+            .collect()
+    }
 
     /// The texture goes once round: no face spans more than its own share of
     /// u, the seam's included.
     #[test]
     fn the_texture_wraps_once_round_without_a_backwards_face() {
-        let (vertices, indices) = generate_barrel_mesh(1.0, 0.1, 16);
-        let segments = (vertices.len() / 2 - 1) as f32;
-        assert!(widest_u_span(&vertices, &indices) <= 1.0 / segments + 1e-5);
+        let (_, side) = meshes()
+            .into_iter()
+            .find(|(slot, _)| *slot == BARK)
+            .unwrap();
+        assert!(widest_u_span(&side.vertices, &side.indices) <= 1.0 / SIDES as f32 + 1e-5);
+    }
+
+    /// The bark once round from +X towards +Z and from the top down; the
+    /// end grain across each cap, `v` along +Z on top and -Z below.
+    #[test]
+    fn its_textures_lie_where_they_always_did() {
+        for (slot, mesh) in meshes() {
+            for vertex in &mesh.vertices {
+                let p = vertex.pos;
+                let expected = if slot == BARK {
+                    let round = p.z.atan2(p.x).rem_euclid(TAU) / TAU;
+                    Vector2::new(round, (HALF_HEIGHT - p.y) / (2.0 * HALF_HEIGHT))
+                } else {
+                    let across = p.z.signum() * vertex.normal.y.signum();
+                    Vector2::new(
+                        0.5 + 0.5 * p.x / RADIUS,
+                        0.5 + 0.5 * across * p.z.abs() / RADIUS,
+                    )
+                };
+                let mut found = vertex.tex_coords;
+                if slot == BARK && found.x > 0.999 && expected.x < 0.001 {
+                    found.x = 0.0;
+                }
+                assert!(
+                    (found - expected).norm() < 1e-3,
+                    "{slot:?} at {p:?}: {found:?}, not {expected:?}"
+                );
+            }
+        }
     }
 }

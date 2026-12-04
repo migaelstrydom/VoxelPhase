@@ -5,11 +5,17 @@
 //! as a normal dynamic body.
 //!
 //! Uses three materials: painted top, painted bottom, and metallic rim.
+//!
+//! ```text
+//!   radius, thickness ──▶ rim (Cylinder) + two faces (Disc) ──▶ sculpture,
+//!                         one per size (SculptCache)
+//!                     ──▶ prism hull ──▶ collider
+//! ```
 
-use std::f32::consts::TAU;
-use std::sync::Arc;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, UnitVector3, Vector2, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, UnitVector3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
@@ -22,19 +28,18 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
-use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{Cylinder, Disc};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 256;
-const MESH_SEGMENTS: u32 = 32;
+/// Sides round the drawn wheel at its finest.
+const SIDES: u32 = 32;
 const NUM_COLOUR_SEGMENTS: u32 = 6;
 
 /// Restitution of the wheel's collider. Low bounce — it's meant to spin
@@ -42,6 +47,11 @@ const NUM_COLOUR_SEGMENTS: u32 = 6;
 const RESTITUTION: f32 = 0.2;
 /// Friction of the wheel's collider.
 const FRICTION: f32 = 0.5;
+
+/// Slots of its materials: the painted top, the painted bottom, the rim.
+const TOP: Slot = Slot(0);
+const BOTTOM: Slot = Slot(1);
+const RIM: Slot = Slot(2);
 
 #[derive(Deserialize)]
 pub struct PlayWheelDef {
@@ -82,6 +92,13 @@ impl PlayWheelDef {
             density: self.density,
         }
     }
+
+    /// The wheel sculpted, once a run for each size of wheel.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
+        let key = (millimetres(self.radius), millimetres(self.thickness));
+        SCULPTED.get(key, || sculpture(self.radius, self.thickness))
+    }
 }
 
 impl Spawnable for PlayWheelDef {
@@ -120,10 +137,6 @@ impl Spawnable for PlayWheelDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let top_material = materials[0];
-        let bot_material = materials[1];
-        let rim_material = materials[2];
-
         let surface_y = {
             let terrain = world.read_resource::<TerrainWorld>();
             terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
@@ -137,17 +150,7 @@ impl Spawnable for PlayWheelDef {
         let center_y = surface_y + self.hub_height;
         let initial_pos = Point3::new(self.pos.0, center_y, self.pos.1);
 
-        // Visual mesh: three primitives (top cap, bottom cap, rim barrel).
-        let top_cap = generate_disc_mesh(half_thickness, self.radius, MESH_SEGMENTS, true);
-        let bot_cap = generate_disc_mesh(half_thickness, self.radius, MESH_SEGMENTS, false);
-        let rim = generate_rim_mesh(half_thickness, self.radius, MESH_SEGMENTS);
-
-        let parts = vec![ModelPart::new(vec![
-            MeshPrimitive::new(Mesh::new(top_cap.0, top_cap.1), top_material),
-            MeshPrimitive::new(Mesh::new(bot_cap.0, bot_cap.1), bot_material),
-            MeshPrimitive::new(Mesh::new(rim.0, rim.1), rim_material),
-        ])];
-        let model = Arc::new(Model::single_level(parts));
+        let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));
 
         let hull = build_disc_hull(self.radius, half_thickness);
         let collider =
@@ -265,104 +268,38 @@ fn build_disc_hull(radius: f32, half_thickness: f32) -> crate::collision::Convex
 }
 
 // ---------------------------------------------------------------------------
-// Mesh generation
+// Look
 // ---------------------------------------------------------------------------
 
-/// Single disc cap (top or bottom).
-fn generate_disc_mesh(
-    half_thickness: f32,
-    radius: f32,
-    segments: u32,
-    top: bool,
-) -> (Vec<Vertex>, Vec<u32>) {
-    let colour_vec = Colour::WHITE.to_vec4();
-    let y = if top { half_thickness } else { -half_thickness };
-    let normal = if top { Vector3::y() } else { -Vector3::y() };
-
-    let mut vertices = Vec::with_capacity((segments + 1) as usize);
-    let mut indices = Vec::with_capacity((segments * 3) as usize);
-
-    // Center vertex
-    vertices.push(Vertex {
-        pos: Vector3::new(0.0, y, 0.0),
-        color: colour_vec,
-        tex_coords: Vector2::new(0.5, 0.5),
-        normal,
-        ao: 1.0,
-    });
-
-    for i in 0..segments {
-        let angle = i as f32 * TAU / segments as f32;
-        let cos_a = angle.cos();
-        let sin_a = angle.sin();
-        let uv_y = if top {
-            0.5 + sin_a * 0.5
-        } else {
-            0.5 - sin_a * 0.5
-        };
-        vertices.push(Vertex {
-            pos: Vector3::new(cos_a * radius, y, sin_a * radius),
-            color: colour_vec,
-            tex_coords: Vector2::new(0.5 + cos_a * 0.5, uv_y),
-            normal,
-            ao: 1.0,
-        });
-    }
-
-    for i in 0..segments {
-        let curr = 1 + i;
-        let next = 1 + (i + 1) % segments;
-        if top {
-            indices.extend_from_slice(&[0, next, curr]);
-        } else {
-            indices.extend_from_slice(&[0, curr, next]);
-        }
-    }
-
-    (vertices, indices)
-}
-
-/// Rim (barrel sides) of the disc.
-fn generate_rim_mesh(half_thickness: f32, radius: f32, segments: u32) -> (Vec<Vertex>, Vec<u32>) {
-    let colour_vec = Colour::WHITE.to_vec4();
-    let mut vertices = Vec::with_capacity(((segments + 1) * 2) as usize);
-    let mut indices = Vec::with_capacity((segments * 6) as usize);
-
-    // One column more than there are faces: the seam's two columns share a
-    // position and differ in u, 0 and 1, so the last face runs to the end of
-    // the texture rather than back across all of it.
-    for i in 0..=segments {
-        let angle = i as f32 * TAU / segments as f32;
-        let cos_a = angle.cos();
-        let sin_a = angle.sin();
-        let normal = Vector3::new(cos_a, 0.0, sin_a).normalize();
-        let u = i as f32 / segments as f32;
-
-        vertices.push(Vertex {
-            pos: Vector3::new(cos_a * radius, -half_thickness, sin_a * radius),
-            color: colour_vec,
-            tex_coords: Vector2::new(u, 1.0),
-            normal,
-            ao: 1.0,
-        });
-        vertices.push(Vertex {
-            pos: Vector3::new(cos_a * radius, half_thickness, sin_a * radius),
-            color: colour_vec,
-            tex_coords: Vector2::new(u, 0.0),
-            normal,
-            ao: 1.0,
-        });
-    }
-
-    for i in 0..segments {
-        let i0 = i * 2;
-        let i1 = i * 2 + 1;
-        let i2 = (i + 1) * 2;
-        let i3 = (i + 1) * 2 + 1;
-        indices.extend_from_slice(&[i0, i1, i2, i2, i1, i3]);
-    }
-
-    (vertices, indices)
+/// A wheel of `radius` and `thickness` about its centre: a painted face on
+/// top and below, a rim round it.
+///
+/// Each face's paint lies across it with `u` along +X and `v` along +Z seen
+/// from above, along -Z on the bottom face; the rim's runs once round from
+/// +X towards +Z in `u` and from the top down in `v`.
+fn sculpture(radius: f32, thickness: f32) -> Sculpture {
+    let half_thickness = thickness / 2.0;
+    let top = Vector3::y() * half_thickness;
+    // A cylinder's texture runs from its start, round from its basis's
+    // first axis: run from the top down and turned a quarter, round from
+    // +X towards +Z.
+    let rim = Cylinder::new(top, -top, radius, SIDES);
+    let rim_turned = Isometry3::rotation(Vector3::y() * FRAC_PI_2);
+    let face = Disc::new(radius, SIDES);
+    let below = Isometry3::from_parts(
+        Translation3::from(-top),
+        UnitQuaternion::from_axis_angle(&Vector3::x_axis(), PI),
+    );
+    Sculpture::new().part(
+        Part::new()
+            .shape_at(
+                face.clone(),
+                Isometry3::translation(0.0, half_thickness, 0.0),
+                TOP,
+            )
+            .shape_at(face, below, BOTTOM)
+            .shape_at(rim, rim_turned, RIM),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -551,22 +488,69 @@ fn generate_rim_texture(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![(
+        "play_wheel",
+        sculpture(
+            PlayWheelDef::default_radius(),
+            PlayWheelDef::default_thickness(),
+        ),
+    )]
 }
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::Vector2;
+
     use super::*;
     use crate::geometry::widest_u_span;
+    use crate::model::Mesh;
+
+    const RADIUS: f32 = 1.0;
+    const THICKNESS: f32 = 0.2;
+
+    /// Each slot's finest mesh of a wheel 2 m across.
+    fn meshes() -> Vec<(Slot, Mesh)> {
+        sculpture(RADIUS, THICKNESS)
+            .sculpt()
+            .meshes_at(0)
+            .map(|(_, slot, mesh)| (slot, mesh.clone()))
+            .collect()
+    }
 
     /// The texture goes once round: no face spans more than its own share of
     /// u, the seam's included.
     #[test]
     fn the_texture_wraps_once_round_without_a_backwards_face() {
-        let (vertices, indices) = generate_rim_mesh(0.1, 1.0, 32);
-        let segments = (vertices.len() / 2 - 1) as f32;
-        assert!(widest_u_span(&vertices, &indices) <= 1.0 / segments + 1e-5);
+        let (_, rim) = meshes().into_iter().find(|(slot, _)| *slot == RIM).unwrap();
+        assert!(widest_u_span(&rim.vertices, &rim.indices) <= 1.0 / SIDES as f32 + 1e-5);
+    }
+
+    /// The paint across each face, `v` along +Z on top and -Z below; the
+    /// rim's once round from +X towards +Z and from the top down.
+    #[test]
+    fn its_textures_lie_where_they_always_did() {
+        for (slot, mesh) in meshes() {
+            for vertex in &mesh.vertices {
+                let p = vertex.pos;
+                let expected = match slot {
+                    RIM => Vector2::new(
+                        p.z.atan2(p.x).rem_euclid(TAU) / TAU,
+                        (0.5 * THICKNESS - p.y) / THICKNESS,
+                    ),
+                    TOP => Vector2::new(0.5 + 0.5 * p.x / RADIUS, 0.5 + 0.5 * p.z / RADIUS),
+                    _ => Vector2::new(0.5 + 0.5 * p.x / RADIUS, 0.5 - 0.5 * p.z / RADIUS),
+                };
+                let mut found = vertex.tex_coords;
+                if slot == RIM && found.x > 0.999 && expected.x < 0.001 {
+                    found.x = 0.0;
+                }
+                assert!(
+                    (found - expected).norm() < 1e-3,
+                    "{slot:?} at {p:?}: {found:?}, not {expected:?}"
+                );
+            }
+        }
     }
 }
