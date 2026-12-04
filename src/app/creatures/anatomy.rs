@@ -23,14 +23,14 @@ use std::f32::consts::PI;
 
 use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3, Vector4};
 
-use super::look::InFrame;
+use super::look::{InFrame, Painted};
 use super::palette::Paint;
 use crate::animation::FootSide;
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
-use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief, Shape};
+use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spot, Spots, Tint, Veins};
+use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Relief, Shape};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Skin as it is pressed in clay (linear): pale, where the blood is near
@@ -661,6 +661,74 @@ pub fn eyelid(radius: f32, cover: f32, lower: bool, colour: (f32, f32, f32)) -> 
     mesh
 }
 
+/// Rings from the back of a sculpted eye to its front, and sides round it:
+/// enough to carry the iris painted on it.
+const EYE_RINGS: u32 = 64;
+const EYE_SIDES: u32 = 64;
+
+/// The paint of an eye coloured as `look` says, at `at`, the way out from
+/// its middle (the eye looking along +Z): the white run with blood from
+/// behind, the iris's fibres and the dark ring round it, the pupil.
+fn eye_colour(at: Vector3<f32>, look: &EyeLook) -> Vector3<f32> {
+    let white = Vector3::new(0.86, 0.82, 0.72);
+    let blood = Vector3::new(0.55, 0.06, 0.05);
+    let iris = Vector3::new(look.iris.0, look.iris.1, look.iris.2);
+    let off = at.z.clamp(-1.0, 1.0).acos();
+    let round = at.y.atan2(at.x);
+    let rim = look.iris_angle;
+    if off < rim * look.pupil_share {
+        Vector3::repeat(0.012)
+    } else if off < rim {
+        let out = (off / rim - look.pupil_share) / (1.0 - look.pupil_share);
+        let fibre = fbm_perlin_3d(round.cos() * 9.0, round.sin() * 9.0, out * 1.5, 3, 0.6, 91);
+        let ring = ((out - 0.78) / 0.22).clamp(0.0, 1.0);
+        iris * (1.25 - 0.5 * out + 0.45 * fibre) * (1.0 - 0.75 * ring * ring)
+    } else {
+        // Veins that thicken toward the back of the eye, and the whole
+        // white reddening there.
+        let behind = ((off - rim) / (PI * 0.75 - rim)).clamp(0.0, 1.0);
+        let field = fbm_perlin_3d(at.x * 3.2, at.y * 3.2, at.z * 3.2, 3, 0.55, 92);
+        let vein = (1.0 - field.abs() * 8.0).clamp(0.0, 1.0);
+        let red = look.bloodshot * (vein * vein * (0.25 + 0.75 * behind) + 0.35 * behind * behind);
+        white.lerp(&blood, red.clamp(0.0, 0.9))
+    }
+}
+
+/// `part` with an eyeball of `radius` placed by `at` in `slot`, as
+/// [`eyeball`] makes it: about its own middle, looking along +Z, the cornea
+/// standing a little proud of the ball, painted as `look` says.
+pub fn add_eyeball(part: Part, radius: f32, look: EyeLook, at: Isometry3<f32>, slot: Slot) -> Part {
+    let rim = look.iris_angle;
+    // From the back of the eye (−Z) round to the front of its cornea.
+    let profile = (0..=EYE_RINGS)
+        .map(|ring| {
+            let off = PI * (1.0 - ring as f32 / EYE_RINGS as f32);
+            let bulge = 1.0 + 0.07 * (1.0 - (off / (rim * 1.25)).min(1.0).powi(2)).max(0.0);
+            (radius * bulge * off.sin(), radius * bulge * off.cos())
+        })
+        .collect();
+    // A lathe turns about +Y; the eye looks along +Z.
+    let upright = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), PI / 2.0);
+    let painted = Painted(move |spot: &Spot, _| {
+        eye_colour(
+            spot.pos.try_normalize(1e-9).unwrap_or_else(Vector3::z),
+            &look,
+        )
+    });
+    part.shape_at(
+        Lathe::new(profile, EYE_SIDES),
+        at * Isometry3::from_parts(Vector3::zeros().into(), upright),
+        slot,
+    )
+    .tint(
+        slot,
+        InFrame {
+            tint: painted,
+            placed: at,
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -731,5 +799,46 @@ mod tests {
             face.dot(&((a + b + c) / 3.0)) > 0.0,
             "the eye is inside out"
         );
+    }
+
+    #[test]
+    fn a_sculpted_eye_looks_where_it_is_turned_and_faces_out() {
+        use crate::sculpture::Sculpture;
+
+        // Turned to look along +X.
+        let at = Isometry3::rotation(Vector3::y() * (PI / 2.0));
+        let sculpted = Sculpture::new()
+            .part(add_eyeball(
+                Part::new(),
+                0.05,
+                EyeLook::default(),
+                at,
+                Slot(0),
+            ))
+            .sculpt();
+        let eye = sculpted.rest_mesh(0, Slot(0));
+        let toward = |dir: Vector3<f32>| {
+            *eye.vertices
+                .iter()
+                .max_by(|a, b| {
+                    a.pos
+                        .normalize()
+                        .dot(&dir)
+                        .total_cmp(&b.pos.normalize().dot(&dir))
+                })
+                .unwrap()
+        };
+        let pupil = toward(Vector3::x());
+        assert!(pupil.color.x < 0.05, "no pupil ahead");
+        assert!(pupil.pos.norm() > 0.052, "no cornea standing proud");
+        assert!(toward(Vector3::z()).color.x > 0.6, "no white at the side");
+        for t in eye.indices.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| eye.vertices[i as usize].pos);
+            let face = (b - a).cross(&(c - a));
+            assert!(
+                face.dot(&((a + b + c) / 3.0)) >= -1e-9,
+                "the eye is inside out"
+            );
+        }
     }
 }
