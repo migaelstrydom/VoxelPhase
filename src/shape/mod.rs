@@ -8,7 +8,7 @@
 //!         ── coarsest() ────────▶ the coarsest Detail that still holds together
 //!
 //!   round, fewer divisions each step:  Ovoid · Sweep · Cylinder · Capsule · Dome
-//!                                      · Lathe · Sheet
+//!                                      · Lathe · Sheet · Disc
 //!   flat, one level:                   Block · BevelledBox · Faceted · HullSolid
 //!   cut from a grid, coarser grain:    Clay
 //!   anything else, declared:           ByDetail
@@ -21,6 +21,7 @@
 mod bevelled_box;
 mod by_detail;
 mod clay;
+mod disc;
 mod ellipsoid;
 mod hull;
 mod lathe;
@@ -37,6 +38,7 @@ pub(crate) use bevelled_box::distinct_normals;
 pub use bevelled_box::BevelledBox;
 pub use by_detail::ByDetail;
 pub use clay::{Clay, Lump, Relief};
+pub use disc::Disc;
 pub use ellipsoid::{Ellipsoid, Ovoid};
 pub(crate) use hull::planar_face_uvs;
 #[cfg(test)]
