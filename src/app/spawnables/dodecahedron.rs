@@ -1,18 +1,17 @@
 //! Dodecahedron spawnable — regular dodecahedron with ConvexHull collider.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::{convex_solid_model, SolidFace};
 use super::shared::textures::hue_to_rgb;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
 use super::{MaterialCtx, Spawnable};
-use crate::collision::convex_hull::{dodecahedron_hull, ConvexHull};
+use crate::collision::convex_hull::dodecahedron_hull;
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
@@ -20,11 +19,15 @@ use crate::core::error::EngineResult;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// Its one material, on every face.
+const FACES: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct DodecahedronDef {
@@ -72,7 +75,7 @@ impl Spawnable for DodecahedronDef {
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        let pixels = generate_marble_texture(seed_from_position(self.pos, 0));
+        let pixels = marble_texture(seed_from_position(self.pos, 0));
         let texture = ctx
             .textures
             .create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &pixels, true)?;
@@ -82,10 +85,9 @@ impl Spawnable for DodecahedronDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let material = materials[0];
 
         let hull = Arc::new(dodecahedron_hull(self.size));
-        let model = convex_solid_model(&hull.vertices, &solid_faces(&hull), material);
+        let model = Arc::new(sculpted(self.size).model(materials, Vector3::zeros()));
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -122,24 +124,8 @@ impl Spawnable for DodecahedronDef {
     }
 }
 
-/// The faces of `hull` as the model builder takes them.
-fn solid_faces(hull: &ConvexHull) -> Vec<SolidFace> {
-    hull.faces
-        .iter()
-        .map(|face| SolidFace {
-            vertex_indices: face.vertex_indices.iter().map(|&i| i as usize).collect(),
-            opposite_vertex: (0..hull.vertices.len())
-                .min_by(|&a, &b| {
-                    let along = |i: usize| hull.vertices[i].dot(&face.normal);
-                    along(a).total_cmp(&along(b))
-                })
-                .expect("a hull has vertices"),
-        })
-        .collect()
-}
-
 /// Procedural marble texture.
-fn generate_marble_texture(seed: u32) -> Vec<u8> {
+fn marble_texture(seed: u32) -> Vec<u8> {
     let rng = &mut TextureRng::new(seed);
     let size = TEXTURE_SIZE;
     let mut pixels = Vec::with_capacity((size * size * 4) as usize);
@@ -164,8 +150,23 @@ fn generate_marble_texture(seed: u32) -> Vec<u8> {
     pixels
 }
 
+/// The dodecahedron of edge `size`, sculpted once a run for each size (to the
+/// millimetre).
+fn sculpted(size: f32) -> Arc<Sculpted> {
+    static SCULPTED: LazyLock<SculptCache<i32>> = LazyLock::new(SculptCache::new);
+    SCULPTED.get((size * 1000.0).round() as i32, || sculpture(size))
+}
+
+/// Its look: the hull it collides as, its texture once across each face.
+fn sculpture(size: f32) -> Sculpture {
+    Sculpture::new().part(Part::new().shape(
+        HullSolid::new(dodecahedron_hull(size), SurfaceUvs::Fitted),
+        FACES,
+    ))
+}
+
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("dodecahedron", sculpture(DodecahedronDef::default_size()))]
 }
