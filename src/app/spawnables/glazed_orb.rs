@@ -2,13 +2,14 @@
 //! on top, the kind a painted garden floats on its lakes.
 //!
 //! ```text
-//!   GlazedOrbDef ──model──▶ SculptedParts ──painted_model──▶ Model
+//!   GlazedOrbDef ──model──▶ sculpture (one per radius) ──▶ Model
 //!                ──spawn──▶ WeightedBall: one sphere, floating, finial up
 //! ```
 //!
 //! `visual_bench fruit` shows it beside the fruit.
 
 use std::f32::consts::TAU;
+use std::sync::LazyLock;
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
@@ -16,15 +17,14 @@ use specs::{Entity, World};
 
 use super::shared::weighted_ball::WeightedBall;
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::core::error::EngineResult;
 use crate::model::Model;
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::{ContactShade, Mottle, Sculpture};
-use crate::shape::Ellipsoid;
+use crate::sculpture::{millimetres, ContactShade, Mottle, Part, SculptCache, Sculpture, Slot};
+use crate::shape::{Ellipsoid, Ovoid};
 use crate::utils::noise::scatter;
 
 /// Fired clay, hollow: hard, slick, and floating high.
@@ -52,6 +52,23 @@ const GILT: SurfaceFinish = SurfaceFinish {
 
 /// How many materials [`GlazedOrbDef::materials`] makes.
 const MATERIAL_COUNT: usize = 2;
+/// Slots of its materials: the glaze and the gilt.
+const GLAZE_SLOT: Slot = Slot(0);
+const GILT_SLOT: Slot = Slot(1);
+
+/// The lapis glaze and the gold (linear).
+const LAPIS: Colour = Colour {
+    r: 0.015,
+    g: 0.06,
+    b: 0.33,
+    a: 1.0,
+};
+const GOLD: Colour = Colour {
+    r: 1.0,
+    g: 0.62,
+    b: 0.18,
+    a: 1.0,
+};
 
 /// Rings of studs: each ring's elevation above the equator, radians, and
 /// how many studs it holds.
@@ -87,61 +104,62 @@ impl GlazedOrbDef {
     /// How an orb of `radius` looks, drawn in `materials` (registered from
     /// [`Self::materials`], in order), round its centre with its finial up.
     pub fn model(radius: f32, materials: &[MaterialId]) -> Model {
-        let r = radius;
-        let lapis = (Colour::new(0.015, 0.06, 0.33, 1.0), materials[0]);
-        let gold = (Colour::new(1.0, 0.62, 0.18, 1.0), materials[1]);
-        let sphere = Ellipsoid::ball(r, Vector3::zeros());
-        let scaled = |x: f32, y: f32, z: f32| (x * r, y * r, z * r);
+        static SCULPTED: LazyLock<SculptCache<i32>> = LazyLock::new(SculptCache::new);
+        let key = millimetres(radius);
+        SCULPTED
+            .get(key, || sculpture(radius))
+            .model(materials, Vector3::zeros())
+    }
+}
 
-        let mut parts = vec![
-            // A band round the equator.
-            SculptedPart::new(
-                Ellipsoid::new(scaled(1.015, 0.075, 1.015), (0.0, 0.0, 0.0)),
-                gold,
-            ),
-            // The finial: a collar on the crown, a stem, a ball and a point.
-            SculptedPart::new(
-                Ellipsoid::new(scaled(0.26, 0.06, 0.26), scaled(0.0, 0.975, 0.0)),
-                gold,
-            ),
-            SculptedPart::new(
-                Ellipsoid::new(scaled(0.04, 0.15, 0.04), scaled(0.0, 1.13, 0.0)),
-                gold,
-            ),
-            SculptedPart::new(Ellipsoid::ball(0.09 * r, Vector3::y() * 1.3 * r), gold),
-            SculptedPart::new(
-                Ellipsoid::new(scaled(0.022, 0.1, 0.022), scaled(0.0, 1.45, 0.0)),
-                gold,
-            ),
-        ];
-        for (ring, &(elevation, count)) in STUD_RINGS.iter().enumerate() {
-            for i in 0..count {
-                let key = (ring * 64 + i) as u32;
-                let azimuth = (i as f32 + 0.5 * ring as f32) / count as f32 * TAU;
-                let (point, normal) = sphere.surface_at(azimuth, elevation);
-                let stud = STUD_RADIUS * r * (1.0 + 0.15 * scatter(key, 0));
-                parts.push(SculptedPart::new(
-                    Ellipsoid::ball(stud, point - normal * stud * 0.4),
-                    gold,
-                ));
-            }
+/// An orb of `radius` about its centre: a lapis ball, a gilt band round its
+/// equator, rings of gilt studs, and a finial on its crown.
+fn sculpture(radius: f32) -> Sculpture {
+    let r = radius;
+    let sphere = Ellipsoid::ball(r, Vector3::zeros());
+    let scaled = |x: f32, y: f32, z: f32| (x * r, y * r, z * r);
+    let gilt = |part: Part, shape: Ellipsoid| part.shape(Ovoid::new(shape, GOLD), GILT_SLOT);
+
+    let mut part = Part::new();
+    // A band round the equator.
+    part = gilt(
+        part,
+        Ellipsoid::new(scaled(1.015, 0.075, 1.015), (0.0, 0.0, 0.0)),
+    );
+    // The finial: a collar on the crown, a stem, a ball and a point.
+    for finial in [
+        Ellipsoid::new(scaled(0.26, 0.06, 0.26), scaled(0.0, 0.975, 0.0)),
+        Ellipsoid::new(scaled(0.04, 0.15, 0.04), scaled(0.0, 1.13, 0.0)),
+        Ellipsoid::ball(0.09 * r, Vector3::y() * 1.3 * r),
+        Ellipsoid::new(scaled(0.022, 0.1, 0.022), scaled(0.0, 1.45, 0.0)),
+    ] {
+        part = gilt(part, finial);
+    }
+    for (ring, &(elevation, count)) in STUD_RINGS.iter().enumerate() {
+        for i in 0..count {
+            let key = (ring * 64 + i) as u32;
+            let azimuth = (i as f32 + 0.5 * ring as f32) / count as f32 * TAU;
+            let (point, normal) = sphere.surface_at(azimuth, elevation);
+            let stud = STUD_RADIUS * r * (1.0 + 0.15 * scatter(key, 0));
+            part = gilt(part, Ellipsoid::ball(stud, point - normal * stud * 0.4));
         }
-        parts.push(SculptedPart::new(sphere, lapis));
+    }
+    part = part.shape(Ovoid::new(sphere, LAPIS), GLAZE_SLOT);
 
-        // Glaze pools unevenly: a little lighter and darker, no warmer.
-        let mottle = Mottle {
-            frequency: 1.6 / r,
-            value: 0.3,
-            warmth: 0.0,
-            seed: 13,
-        };
-        let shade = ContactShade {
+    // Glaze pools unevenly: a little lighter and darker, no warmer.
+    let mottle = Mottle {
+        frequency: 1.6 / r,
+        value: 0.3,
+        warmth: 0.0,
+        seed: 13,
+    };
+    Sculpture::new()
+        .part(part.tint(GLAZE_SLOT, mottle).tint(GILT_SLOT, mottle))
+        .contact_shade(ContactShade {
             reach: 0.07 * r,
             depth: 0.55,
             floor: 0.35,
-        };
-        painted_model(&parts, &mottle, &shade)
-    }
+        })
 }
 
 impl Spawnable for GlazedOrbDef {
@@ -178,7 +196,7 @@ impl Spawnable for GlazedOrbDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("glazed_orb", sculpture(GlazedOrbDef::default_radius()))]
 }

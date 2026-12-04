@@ -16,7 +16,7 @@
 //! lies under water.
 
 use std::f32::consts::TAU;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
@@ -25,7 +25,6 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::shared::finish::ColliderSurface;
 use super::shared::rose_stone::{self, MATERIAL_COUNT, STONE};
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
@@ -34,8 +33,8 @@ use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::pump::{Spout, WaterPump};
 use crate::rendering::material::MaterialId;
-use crate::sculpture::Sculpture;
-use crate::shape::{Ellipsoid, Warp};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
@@ -54,6 +53,11 @@ const SPOUT_PITCH: f32 = 1.0;
 /// How far out from the pipe's axis a spout opens, as a share of the
 /// bulb's radius.
 const SPOUT_REACH: f32 = 0.5;
+
+/// Slots of its materials, in [`rose_stone::materials`]' order: the stone
+/// and the gilt.
+const STONE_SLOT: Slot = Slot(0);
+const GILT_SLOT: Slot = Slot(1);
 
 /// A pump standing in a pond.
 #[derive(Deserialize)]
@@ -106,28 +110,47 @@ impl PumpDef {
     /// [`rose_stone::materials`], in order), round its bulb's centre with
     /// its pipe up.
     pub fn model(&self, materials: &[MaterialId]) -> Model {
+        static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
+        let key = (millimetres(self.radius), millimetres(self.height));
+        SCULPTED
+            .get(key, || self.sculpture())
+            .model(materials, Vector3::zeros())
+    }
+
+    /// It round its bulb's centre with its pipe up: a lobed bulb, a
+    /// standpipe narrowing to a head, gilt where they meet and at each
+    /// spout.
+    fn sculpture(&self) -> Sculpture {
         let r = self.radius;
         let head = self.head();
-        let looks = rose_stone::Looks::of(materials);
-        let (rose, gold) = (looks.rose(), looks.gold());
+        let rose = rose_stone::ROSE;
+        let gold = rose_stone::GOLD;
         let pipe = PIPE_RADIUS * r;
         let foot = 0.8 * r;
-        let mut parts = vec![
-            // The bulb, lobed like a gourd.
-            SculptedPart::new(Ellipsoid::new((r, 0.92 * r, r), (0.0, 0.0, 0.0)), rose).warped(
+        let stone = |part: Part, shape: Ovoid| part.shape(shape, STONE_SLOT);
+        let gilt = |part: Part, shape: Ellipsoid| part.shape(Ovoid::new(shape, gold), GILT_SLOT);
+
+        let mut part = Part::new();
+        // The bulb, lobed like a gourd.
+        part = stone(
+            part,
+            Ovoid::new(Ellipsoid::new((r, 0.92 * r, r), (0.0, 0.0, 0.0)), rose).warped(
                 Warp::Scallop {
                     lobes: 8,
                     bulge: 0.06,
                     lift: 0.0,
                 },
             ),
-            // A collar where the pipe leaves it.
-            SculptedPart::new(
-                Ellipsoid::new((0.5 * r, 0.1 * r, 0.5 * r), (0.0, 0.9 * r, 0.0)),
-                gold,
-            ),
-            // The standpipe, narrowing as it rises.
-            SculptedPart::new(
+        );
+        // A collar where the pipe leaves it.
+        part = gilt(
+            part,
+            Ellipsoid::new((0.5 * r, 0.1 * r, 0.5 * r), (0.0, 0.9 * r, 0.0)),
+        );
+        // The standpipe, narrowing as it rises.
+        part = stone(
+            part,
+            Ovoid::new(
                 Ellipsoid::new(
                     (pipe, 0.5 * (head - foot) + pipe, pipe),
                     (0.0, 0.5 * (foot + head), 0.0),
@@ -138,37 +161,42 @@ impl PumpDef {
                 along: Vector3::y(),
                 tip: 0.75,
             }),
-            // A knop half-way up it.
-            SculptedPart::new(
+        );
+        // A knop half-way up it.
+        part = stone(
+            part,
+            Ovoid::new(
                 Ellipsoid::new(
                     (1.5 * pipe, 0.8 * pipe, 1.5 * pipe),
                     (0.0, 0.5 * (foot + head), 0.0),
                 ),
                 rose,
             ),
-            // The head the spouts open from, and a bud on top of it.
-            SculptedPart::new(
+        );
+        // The head the spouts open from, and a bud on top of it.
+        part = stone(
+            part,
+            Ovoid::new(
                 Ellipsoid::new(
                     (SPOUT_REACH * r, 0.3 * r, SPOUT_REACH * r),
                     (0.0, head, 0.0),
                 ),
                 rose,
             ),
-            SculptedPart::new(
-                Ellipsoid::new((0.2 * r, 0.3 * r, 0.2 * r), (0.0, head + 0.4 * r, 0.0)),
-                gold,
-            ),
-        ];
+        );
+        part = gilt(
+            part,
+            Ellipsoid::new((0.2 * r, 0.3 * r, 0.2 * r), (0.0, head + 0.4 * r, 0.0)),
+        );
         // A gilt mouth at each spout.
         for index in 0..SPOUTS {
             let at = Vector3::y() * head + Self::spout_facing(index) * SPOUT_REACH * r;
-            parts.push(SculptedPart::new(Ellipsoid::ball(0.11 * r, at), gold));
+            part = gilt(part, Ellipsoid::ball(0.11 * r, at));
         }
-        painted_model(
-            &parts,
-            &rose_stone::mottle(r),
-            &rose_stone::contact_shade(r),
-        )
+        let mottle = rose_stone::mottle(r);
+        Sculpture::new()
+            .part(part.tint(STONE_SLOT, mottle).tint(GILT_SLOT, mottle))
+            .contact_shade(rose_stone::contact_shade(r))
     }
 
     /// Its pump, in the frame of the bulb's centre.
@@ -517,7 +545,14 @@ mod tests {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let pump = PumpDef {
+        pos: (0.0, 0.0),
+        radius: PumpDef::default_radius(),
+        height: PumpDef::default_height(),
+        rate: PumpDef::default_rate(),
+        jet_speed: PumpDef::default_jet_speed(),
+    };
+    vec![("pump", pump.sculpture())]
 }
