@@ -167,7 +167,10 @@ shape is placed in its part by `shape_at(shape, isometry, slot)`.
 Colour that is not a material's (wear, blotches, soot, ash, moss) is a
 **tint** on a slot: `Mottle`, `Spots`, `Veins`, `Blush`, `Grime`, or the
 file's own `impl Tint`, which reads a `Spot` (position, normal, how open
-it is to the light) and gives a colour and how much of it covers there.
+it is to the light) and gives either a colour the paint is multiplied by
+and how much of it covers there (`mark`), or, for a colour of its own
+whatever was under it (rust, nacre, dried ends), the paint after it
+(`over`).
 Shade where shapes meet is `Sculpture::contact_shade`. Part of a slot that
 must be drawn in another material (embers in the coals) is
 `Part::split(from, take, into)`.

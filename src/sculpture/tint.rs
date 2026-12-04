@@ -3,7 +3,8 @@
 //! one tint paints every level of detail alike.
 //!
 //! ```text
-//!   Tint::mark(point) ──▶ (colour, cover)   Mottle · Blush · Grime · Spots · Veins
+//!   Tint::over(spot, paint) ──▶ paint        by default: × Tint::mark(spot)
+//!   Tint::mark(spot) ──▶ (colour, cover)     Mottle · Blush · Grime · Spots · Veins
 //!   at a coarser level, averaged over its grain round each vertex
 //!   ContactShade ──▶ occlusion where one shape comes near another
 //! ```
@@ -89,10 +90,25 @@ impl Spot {
 /// shape: for a form with no texture coordinates to carry a texture (clay,
 /// a sweep). `frequency` and the like are then per metre, and a mark shows
 /// only where the mesh is finer than it is.
+///
+/// A tint that multiplies the paint (darker here, warmer there) gives its
+/// [`Tint::mark`]; one that moves the paint toward a colour of its own,
+/// whatever was under it (rust on a husk, nacre in a shell), gives
+/// [`Tint::over`] instead.
 pub trait Tint: Send + Sync {
     /// The colour the mark multiplies the paint by at its heart (linear),
-    /// and how much of it covers `spot`, 0 to 1.
-    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32);
+    /// and how much of it covers `spot`, 0 to 1. None, unless it is given.
+    fn mark(&self, _spot: &Spot) -> (Vector3<f32>, f32) {
+        (Vector3::repeat(1.0), 0.0)
+    }
+
+    /// The paint at `spot` after the mark, `paint` the colour there before
+    /// it (linear): by default, multiplied by [`Tint::mark`] as far as it
+    /// covers.
+    fn over(&self, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
+        let (tint, cover) = self.mark(spot);
+        paint.component_mul(&Vector3::repeat(1.0).lerp(&tint, cover.clamp(0.0, 1.0)))
+    }
 
     /// Paint `mesh`'s vertex colours with the marks where its vertices sit.
     fn paint(&self, mesh: &mut Mesh) {
@@ -105,21 +121,21 @@ pub trait Tint: Send + Sync {
     /// whichever vertex lands on it.
     fn paint_blurred(&self, mesh: &mut Mesh, blur: f32) {
         for vertex in &mut mesh.vertices {
-            let wash = BLUR_SAMPLES
+            let paint = vertex.color.xyz();
+            let painted = BLUR_SAMPLES
                 .iter()
                 .map(|offset| {
                     let spot = Spot {
                         pos: vertex.pos + offset * blur,
                         ..Spot::of(vertex)
                     };
-                    let (tint, cover) = self.mark(&spot);
-                    Vector3::repeat(1.0).lerp(&tint, cover.clamp(0.0, 1.0))
+                    self.over(&spot, paint)
                 })
                 .sum::<Vector3<f32>>()
                 / BLUR_SAMPLES.len() as f32;
-            vertex.color.x *= wash.x;
-            vertex.color.y *= wash.y;
-            vertex.color.z *= wash.z;
+            vertex.color.x = painted.x;
+            vertex.color.y = painted.y;
+            vertex.color.z = painted.z;
         }
     }
 }
@@ -215,5 +231,40 @@ impl ContactShade {
         let t = (distance / self.reach).clamp(0.0, 1.0);
         let near = 1.0 - t * t * (3.0 - 2.0 * t);
         1.0 - self.depth * near
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::{Vector2, Vector4};
+
+    use super::*;
+
+    /// Rust over whatever is under it, deepest where it faces up.
+    struct Rust;
+
+    impl Tint for Rust {
+        fn over(&self, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
+            paint.lerp(&Vector3::new(0.4, 0.15, 0.05), spot.normal.y.max(0.0))
+        }
+    }
+
+    #[test]
+    fn a_tint_over_the_paint_reaches_its_own_colour_whatever_was_under_it() {
+        let vertex = |normal: Vector3<f32>| Vertex {
+            pos: Vector3::zeros(),
+            color: Vector4::new(0.9, 0.9, 0.9, 1.0),
+            tex_coords: Vector2::zeros(),
+            normal,
+            ao: 1.0,
+        };
+        let mut mesh = Mesh::new(vec![vertex(Vector3::y()), vertex(Vector3::x())], vec![]);
+        Rust.paint(&mut mesh);
+        let rusted = mesh.vertices[0].color.xyz();
+        assert!(
+            (rusted - Vector3::new(0.4, 0.15, 0.05)).norm() < 1e-6,
+            "{rusted:?}"
+        );
+        assert!((mesh.vertices[1].color.xyz() - Vector3::repeat(0.9)).norm() < 1e-6);
     }
 }
