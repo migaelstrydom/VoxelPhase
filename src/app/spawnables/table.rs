@@ -1,11 +1,12 @@
 //! Table spawnable — compound body with top slab + 4 legs.
 
+use std::sync::{Arc, LazyLock};
+
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::cuboid_look;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
@@ -16,15 +17,19 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{Bond, CompoundFracture, PartGraph};
-use crate::model::PartLooks;
+use crate::model::{PartLooks, Transform};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::Block;
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// The one material a table is made of.
+const WOOD: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct TableDef {
@@ -93,6 +98,51 @@ impl TableDef {
     fn total_height(&self) -> f32 {
         self.leg_he().y * 2.0 + self.top_he().y * 2.0
     }
+
+    /// Where the top sits in the frame the parts are laid out in.
+    fn top_at(&self) -> Vector3<f32> {
+        Vector3::new(0.0, self.total_height() * 0.5 - self.top_he().y, 0.0)
+    }
+
+    /// Where each leg sits in the frame the parts are laid out in.
+    fn leg_positions(&self) -> [Vector3<f32>; 4] {
+        let top_he = self.top_he();
+        let leg_he = self.leg_he();
+        let leg_y = -top_he.y;
+        let leg_x = top_he.x - leg_he.x;
+        let leg_z = top_he.z - leg_he.z;
+        [
+            Vector3::new(-leg_x, leg_y, -leg_z),
+            Vector3::new(leg_x, leg_y, -leg_z),
+            Vector3::new(-leg_x, leg_y, leg_z),
+            Vector3::new(leg_x, leg_y, leg_z),
+        ]
+    }
+
+    /// The table sculpted, once a run for each size of top and leg, to the
+    /// millimetre.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<[[i32; 3]; 2]>> = LazyLock::new(SculptCache::new);
+        let key = [
+            self.top_he().map(millimetres).into(),
+            self.leg_he().map(millimetres).into(),
+        ];
+        SCULPTED.get(key, || sculpture(self))
+    }
+
+    /// A table of these sizes, as the level file's defaults leave the rest.
+    fn sized(top_he: Vector3<f32>, leg_he: Vector3<f32>) -> Self {
+        let tuple = |v: Vector3<f32>| (v.x, v.y, v.z);
+        Self {
+            pos: (0.0, 0.0, 0.0),
+            yaw: 0.0,
+            top_half_extents: tuple(top_he),
+            leg_half_extents: tuple(leg_he),
+            density: Self::default_density(),
+            restitution: Self::default_restitution(),
+            friction: Self::default_friction(),
+        }
+    }
 }
 
 impl Spawnable for TableDef {
@@ -113,21 +163,11 @@ impl Spawnable for TableDef {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let top_he = self.top_he();
         let leg_he = self.leg_he();
-        let table_height = self.total_height();
+        let leg_positions = self.leg_positions();
+        // A look per part: the top, then each leg.
+        let mut part_looks = self.sculpted().looks(materials).into_iter().map(Arc::new);
+        let top_look = part_looks.next().expect("a table has a top");
 
-        let top_y = table_height * 0.5 - top_he.y;
-        let leg_y = -top_he.y;
-        let leg_x = top_he.x - leg_he.x;
-        let leg_z = top_he.z - leg_he.z;
-
-        let leg_positions = [
-            Vector3::new(-leg_x, leg_y, -leg_z),
-            Vector3::new(leg_x, leg_y, -leg_z),
-            Vector3::new(-leg_x, leg_y, leg_z),
-            Vector3::new(leg_x, leg_y, leg_z),
-        ];
-
-        let material = materials[0];
         let rotation = Yaw::degrees(self.yaw).rotation();
         let mut physics = world.write_resource::<PhysicsResource>();
         let body_handle = physics.world.create_body(
@@ -142,22 +182,23 @@ impl Spawnable for TableDef {
         let top = physics.world.attach_collider(
             body_handle,
             ColliderDesc::box_shape(top_he)
-                .offset_translation(Vector3::new(0.0, top_y, 0.0))
+                .offset_translation(self.top_at())
                 .with_physical_surface(self.surface()),
         );
         if let Some(top) = top {
-            looks.insert(top, cuboid_look(top_he, material));
+            looks.insert(top, top_look);
         }
         let legs: Vec<(ColliderHandle, Vector3<f32>)> = leg_positions
             .iter()
-            .filter_map(|&pos| {
+            .zip(part_looks)
+            .filter_map(|(&pos, look)| {
                 let leg = physics.world.attach_collider(
                     body_handle,
                     ColliderDesc::box_shape(leg_he)
                         .offset_translation(pos)
                         .with_physical_surface(self.surface()),
                 )?;
-                looks.insert(leg, cuboid_look(leg_he, material));
+                looks.insert(leg, look);
                 Some((leg, pos))
             })
             .collect();
@@ -270,7 +311,32 @@ fn generate_table_wood(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): a table of the default size.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let (top, leg) = (
+        TableDef::default_top_half_extents(),
+        TableDef::default_leg_half_extents(),
+    );
+    let default = TableDef::sized(
+        Vector3::new(top.0, top.1, top.2),
+        Vector3::new(leg.0, leg.1, leg.2),
+    );
+    vec![("table", sculpture(&default))]
+}
+
+/// A table: its top, then its four legs, each a part placed where its
+/// collider is laid out.
+fn sculpture(table: &TableDef) -> Sculpture {
+    let placed = |at: Vector3<f32>, half: Vector3<f32>| {
+        Part::new()
+            .transform(Transform {
+                translation: at,
+                ..Transform::default()
+            })
+            .shape(Block::new(half), WOOD)
+    };
+    table.leg_positions().into_iter().fold(
+        Sculpture::new().part(placed(table.top_at(), table.top_he())),
+        |sculpture, at| sculpture.part(placed(at, table.leg_he())),
+    )
 }

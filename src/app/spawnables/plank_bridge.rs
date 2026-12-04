@@ -6,12 +6,13 @@
 //! plank, every plank bonded to both beams where it crosses them, so it
 //! shatters on explosion.
 
+use std::sync::{Arc, LazyLock};
+
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::cuboid_look;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
@@ -22,15 +23,31 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{Bond, CompoundFracture, PartGraph};
-use crate::model::PartLooks;
+use crate::model::{PartLooks, Transform};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::Block;
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// The beams' material.
+const BEAM: Slot = Slot(0);
+/// The planks' material.
+const PLANK: Slot = Slot(1);
+
+/// Where the bridge's parts sit in the frame they are laid out in, the
+/// bottom of the beams at the bridge's centre.
+struct BridgeLayout {
+    /// Each beam's centre: the left, then the right.
+    beams: [Vector3<f32>; 2],
+    /// Each plank: its centre, half-extents and turn about `+Y`, in order
+    /// along the bridge.
+    planks: Vec<(Vector3<f32>, Vector3<f32>, UnitQuaternion<f32>)>,
+}
 
 #[derive(Deserialize)]
 pub struct PlankBridgeDef {
@@ -151,54 +168,11 @@ impl PlankBridgeDef {
         graph
     }
 
-    /// The one declaration of the bridge's timber physics. Beams and planks
-    /// share it, so the collider and the wood they're rendered with cannot
-    /// disagree about how bouncy or grippy this bridge is.
-    fn surface(&self) -> PhysicalSurface {
-        PhysicalSurface {
-            restitution: RESTITUTION,
-            friction: FRICTION,
-            density: self.density,
-        }
-    }
-}
-
-/// Restitution of the bridge's timber colliders. Wood, not rubber.
-const RESTITUTION: f32 = 0.05;
-/// Friction of the bridge's timber colliders.
-const FRICTION: f32 = 0.7;
-
-impl Spawnable for PlankBridgeDef {
-    fn material_count(&self) -> usize {
-        2
-    }
-
-    fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        let beam_pixels = generate_beam_wood(seed_from_position(self.pos, 0));
-        let beam_tex =
-            ctx.textures
-                .create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &beam_pixels, true)?;
-        let beam_mat = ctx
-            .materials
-            .register(Material::textured(beam_tex).with_derived_finish(self.surface()));
-
-        let plank_pixels = generate_plank_wood(seed_from_position(self.pos, 1));
-        let plank_tex =
-            ctx.textures
-                .create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &plank_pixels, true)?;
-        let plank_mat = ctx
-            .materials
-            .register(Material::textured(plank_tex).with_derived_finish(self.surface()));
-
-        Ok(vec![beam_mat, plank_mat])
-    }
-
-    fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let center = Point3::new(self.pos.0, self.pos.1, self.pos.2);
+    /// Where the beams and the planks go: the planks laid haphazardly,
+    /// by a hash of where the bridge stands.
+    fn layout(&self) -> BridgeLayout {
         let beam_he = self.beam_he();
         let plank_he = self.plank_he();
-        let beam_mat = materials[0];
-        let plank_mat = materials[1];
 
         let beam_y = beam_he.y;
         let plank_y = beam_he.y * 2.0 + plank_he.y;
@@ -258,7 +232,7 @@ impl Spawnable for PlankBridgeDef {
             }
         }
 
-        let planks: Vec<(Vector3<f32>, Vector3<f32>, UnitQuaternion<f32>)> = raw_planks
+        let planks = raw_planks
             .iter()
             .map(|p| {
                 let jitter_x = pseudo_range(p.hash, 1) * 0.12;
@@ -268,6 +242,113 @@ impl Spawnable for PlankBridgeDef {
                 (offset, varied_he, rotation)
             })
             .collect();
+
+        BridgeLayout {
+            beams: beam_offsets,
+            planks,
+        }
+    }
+
+    /// The bridge sculpted, once a run for each bridge the level file can
+    /// describe, to the millimetre: its layout follows from these alone.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<[i32; 11]>> = LazyLock::new(SculptCache::new);
+        let (beam, plank) = (self.beam_he(), self.plank_he());
+        let key = [
+            millimetres(self.pos.0),
+            millimetres(self.pos.1),
+            millimetres(self.pos.2),
+            millimetres(self.length),
+            millimetres(self.beam_spacing),
+            self.plank_count as i32,
+            millimetres(beam.x),
+            millimetres(beam.y),
+            millimetres(plank.x),
+            millimetres(plank.y),
+            millimetres(plank.z),
+        ];
+        SCULPTED.get(key, || self.sculpture())
+    }
+
+    /// The bridge: a part per beam, then one per plank, each placed where
+    /// its collider is laid out.
+    fn sculpture(&self) -> Sculpture {
+        let placed = |at: Vector3<f32>, rotation: UnitQuaternion<f32>, half, slot| {
+            Part::new()
+                .transform(Transform {
+                    translation: at,
+                    rotation,
+                    ..Transform::default()
+                })
+                .shape(Block::new(half), slot)
+        };
+        let layout = self.layout();
+        let beam_he = self.beam_he();
+        let beams = layout
+            .beams
+            .iter()
+            .map(|&at| placed(at, UnitQuaternion::identity(), beam_he, BEAM));
+        let planks = layout
+            .planks
+            .iter()
+            .map(|&(at, half, rotation)| placed(at, rotation, half, PLANK));
+        beams
+            .chain(planks)
+            .fold(Sculpture::new(), |sculpture, part| sculpture.part(part))
+    }
+
+    /// The one declaration of the bridge's timber physics. Beams and planks
+    /// share it, so the collider and the wood they're rendered with cannot
+    /// disagree about how bouncy or grippy this bridge is.
+    fn surface(&self) -> PhysicalSurface {
+        PhysicalSurface {
+            restitution: RESTITUTION,
+            friction: FRICTION,
+            density: self.density,
+        }
+    }
+}
+
+/// Restitution of the bridge's timber colliders. Wood, not rubber.
+const RESTITUTION: f32 = 0.05;
+/// Friction of the bridge's timber colliders.
+const FRICTION: f32 = 0.7;
+
+impl Spawnable for PlankBridgeDef {
+    fn material_count(&self) -> usize {
+        2
+    }
+
+    fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
+        let beam_pixels = generate_beam_wood(seed_from_position(self.pos, 0));
+        let beam_tex =
+            ctx.textures
+                .create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &beam_pixels, true)?;
+        let beam_mat = ctx
+            .materials
+            .register(Material::textured(beam_tex).with_derived_finish(self.surface()));
+
+        let plank_pixels = generate_plank_wood(seed_from_position(self.pos, 1));
+        let plank_tex =
+            ctx.textures
+                .create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &plank_pixels, true)?;
+        let plank_mat = ctx
+            .materials
+            .register(Material::textured(plank_tex).with_derived_finish(self.surface()));
+
+        Ok(vec![beam_mat, plank_mat])
+    }
+
+    fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        let center = Point3::new(self.pos.0, self.pos.1, self.pos.2);
+        let beam_he = self.beam_he();
+        // A look per part: each beam, then each plank.
+        let mut part_looks = self.sculpted().looks(materials).into_iter().map(Arc::new);
+
+        let BridgeLayout {
+            beams: beam_offsets,
+            planks,
+        } = self.layout();
 
         let orientation = Yaw::degrees(self.yaw).rotation();
 
@@ -284,21 +365,22 @@ impl Spawnable for PlankBridgeDef {
         let mut looks = PartLooks::default();
         let beams: Vec<ColliderHandle> = beam_offsets
             .iter()
-            .filter_map(|&offset| {
-                physics.world.attach_collider(
+            .zip(part_looks.by_ref())
+            .filter_map(|(&offset, look)| {
+                let beam = physics.world.attach_collider(
                     body_handle,
                     ColliderDesc::box_shape(beam_he)
                         .offset_translation(offset)
                         .with_physical_surface(self.surface()),
-                )
+                )?;
+                looks.insert(beam, look);
+                Some(beam)
             })
             .collect();
-        for beam in &beams {
-            looks.insert(*beam, cuboid_look(beam_he, beam_mat));
-        }
         let plank_colliders: Vec<ColliderHandle> = planks
             .iter()
-            .filter_map(|&(offset, varied_he, rotation)| {
+            .zip(part_looks)
+            .filter_map(|(&(offset, varied_he, rotation), look)| {
                 let plank = physics.world.attach_collider(
                     body_handle,
                     ColliderDesc::box_shape(varied_he)
@@ -306,7 +388,7 @@ impl Spawnable for PlankBridgeDef {
                         .offset_rotation(rotation)
                         .with_physical_surface(self.surface()),
                 )?;
-                looks.insert(plank, cuboid_look(varied_he, plank_mat));
+                looks.insert(plank, look);
                 Some(plank)
             })
             .collect();
@@ -457,9 +539,11 @@ fn nail_holes(u: f32, v: f32) -> f32 {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): a bridge of the default size.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let bridge: PlankBridgeDef =
+        ron::from_str("(pos: (0.0, 0.0, 0.0))").expect("a bridge of the defaults");
+    vec![("plank_bridge", bridge.sculpture())]
 }
 
 #[cfg(test)]
