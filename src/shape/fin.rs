@@ -200,11 +200,8 @@ impl Fin {
     }
 
     /// Worn through: each hole where it is and how far it reaches.
-    pub fn holed_at(mut self, holes: &[((f32, f32), (f32, f32))]) -> Self {
-        self.holes = holes
-            .iter()
-            .map(|&(at, reach)| FinHole { at, reach })
-            .collect();
+    pub fn holed_at(mut self, holes: &[FinHole]) -> Self {
+        self.holes = holes.to_vec();
         self
     }
 
@@ -492,7 +489,10 @@ mod tests {
         assert!(torn.reach(1.5) < 0.4 * whole.reach(1.5));
         assert!((torn.reach(0.5) - whole.reach(0.5)).abs() < 1e-6);
 
-        let holed = fan().holed_at(&[((1.5, 0.5), (0.3, 0.15))]);
+        let holed = fan().holed_at(&[FinHole {
+            at: (1.5, 0.5),
+            reach: (0.3, 0.15),
+        }]);
         let (whole, holed) = (whole.mesh(Detail::FINEST), holed.mesh(Detail::FINEST));
         assert!(closed(&holed), "a hole leaves an open edge");
         // A hole is a loop through the solid.
@@ -505,6 +505,9 @@ mod tests {
     #[test]
     fn a_fin_is_honest_about_its_levels() {
         assert_honest(&fan().torn(&[(1.5, 0.6, 0.7)]));
-        assert_honest(&fan().holed_at(&[((1.5, 0.5), (0.3, 0.15))]));
+        assert_honest(&fan().holed_at(&[FinHole {
+            at: (1.5, 0.5),
+            reach: (0.3, 0.15),
+        }]));
     }
 }

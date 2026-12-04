@@ -39,10 +39,10 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
-use crate::model::Model;
+use crate::model::{Detail, Model};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Mottle, Part, Sculpture, Slot, Spot, Tint};
-use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Relief};
+use crate::shape::{Clay, Ellipsoid, Fin, FinHole, FinPaint, FinRay, Lump, Relief};
 use crate::utils::noise::scatter;
 
 /// What it is made of, each its own slot: its trunk, gills and fins; its
@@ -265,7 +265,7 @@ fn add_teeth(
         warmth: 0.08,
         seed: 61,
     };
-    part.shape_at(clay.grain(TOOTH_GRAIN), at, slot)
+    part.shape_at(clay.grain(TOOTH_GRAIN).coarsest(Detail::FINEST), at, slot)
         .tint(
             slot,
             InFrame {
@@ -407,7 +407,7 @@ impl FishWalkerDef {
 
         let creased = Crevices { depth: 0.6 };
         let mut part = Part::new()
-            .shape(trunk.grain(TRUNK_GRAIN), TRUNK)
+            .shape(trunk.grain(TRUNK_GRAIN).coarsest(Detail::FINEST), TRUNK)
             .tint(TRUNK, hide((-0.31, 0.2)))
             .tint(TRUNK, creased);
         // Blood under the skin where the legs come through, and along
@@ -449,7 +449,7 @@ impl FishWalkerDef {
         let gills = Self::gills();
         let creased = Crevices { depth: 0.7 };
         part = part
-            .shape(gills.grain(GILL_GRAIN), GILLS)
+            .shape(gills.grain(GILL_GRAIN).coarsest(Detail::FINEST), GILLS)
             .tint(
                 GILLS,
                 Mottle {
@@ -634,7 +634,12 @@ impl FishWalkerDef {
 
         let creased = Crevices { depth: 0.5 };
         let mut part = Part::new()
-            .shape(clay.grain(HEAD_GRAIN), HEAD)
+            .shape(
+                clay.grain(HEAD_GRAIN)
+                    .may_close(1)
+                    .coarsest(Detail::coarsened(1)),
+                HEAD,
+            )
             .tint(HEAD, hide((-0.18, 0.15)))
             .tint(HEAD, creased);
         for side in [-1.0, 1.0] {
@@ -820,7 +825,11 @@ impl FishWalkerDef {
                     (floor.distance(at) < 0.003).then(|| (0.43 - at.z) / 0.12)
                 })),
             )
-            .shape_at(tongue.grain(JAW_GRAIN), at, TONGUE_SLOT)
+            .shape_at(
+                tongue.grain(JAW_GRAIN).coarsest(Detail::coarsened(1)),
+                at,
+                TONGUE_SLOT,
+            )
             .tint(
                 TONGUE_SLOT,
                 pivoted(Mottle {
@@ -837,16 +846,20 @@ impl FishWalkerDef {
             &[6],
             (LOWER_ROW, at),
         );
-        part.shape_at(Self::barbels().grain(BARBEL_GRAIN), at, BARBELS)
-            .tint(
-                BARBELS,
-                pivoted(Mottle {
-                    frequency: 50.0,
-                    value: 0.25,
-                    warmth: 0.2,
-                    seed: 75,
-                }),
-            )
+        part.shape_at(
+            Self::barbels().grain(BARBEL_GRAIN).coarsest(Detail::FINEST),
+            at,
+            BARBELS,
+        )
+        .tint(
+            BARBELS,
+            pivoted(Mottle {
+                frequency: 50.0,
+                value: 0.25,
+                warmth: 0.2,
+                seed: 75,
+            }),
+        )
     }
 
     /// `part` with the hook it once took, rusted into the corner of its
@@ -911,7 +924,7 @@ impl FishWalkerDef {
                 (0.62, 0.58, 0.44),
             );
         }
-        part.shape(iron.grain(0.0012), HOOK)
+        part.shape(iron.grain(0.0012).coarsest(Detail::FINEST), HOOK)
             .tint(
                 HOOK,
                 Mottle {
@@ -921,7 +934,7 @@ impl FishWalkerDef {
                     seed: 63,
                 },
             )
-            .shape(gut.grain(0.001), LINE)
+            .shape(gut.grain(0.001).coarsest(Detail::FINEST), LINE)
     }
 
     /// Its fins, in the head's frame: limp, and the worse for wear.
@@ -959,7 +972,10 @@ impl FishWalkerDef {
             .edged(0.2, 0.16)
             .bellied(0.004)
             .torn(&[(3.5, 0.9, 0.8), (6.0, 0.7, 0.45), (8.4, 1.1, 0.6)])
-            .holed_at(&[((1.5, 0.55), (0.22, 0.12))]);
+            .holed_at(&[FinHole {
+                at: (1.5, 0.55),
+                reach: (0.22, 0.12),
+            }]);
 
         // The tail: forked, the lower lobe bitten short.
         let tail = (0..15)
@@ -984,7 +1000,10 @@ impl FishWalkerDef {
                 (9.5, 0.6, 0.85),
                 (12.0, 0.5, 0.4),
             ])
-            .holed_at(&[((11.4, 0.5), (0.3, 0.1))]);
+            .holed_at(&[FinHole {
+                at: (11.4, 0.5),
+                reach: (0.3, 0.1),
+            }]);
 
         // The fin under the tail.
         let anal = (0..7)
