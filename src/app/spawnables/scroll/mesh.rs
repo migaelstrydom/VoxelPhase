@@ -19,12 +19,12 @@ use nalgebra::{Vector2, Vector3, Vector4};
 
 use super::figure::Figure;
 use super::texture::VERSO_SPAN;
-use crate::app::sculpt::{Ellipsoid, Strand};
 use crate::app::spawnables::shared::gilt::{GOLD, GOLD_BEAD};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::shape::{Ellipsoid, Sweep};
 
 /// The open sheet, from one roll to the other and from edge to edge, m.
 pub const SHEET_WIDTH: f32 = 0.5;
@@ -289,7 +289,7 @@ fn sillybos(mesh: &mut MeshPrimitive, axis: Vector3<f32>, radius: f32) {
         (rod + out * (radius * 0.5), TAG_CORD),
         (rod + out * 0.012, TAG_CORD),
     ];
-    Strand::through(path)
+    Sweep::through(path)
         .sides(5)
         .rings(3)
         .lay(mesh, |_| (CORD_COLOUR, 1.0));
@@ -370,7 +370,7 @@ pub fn knobs_mesh(material: MaterialId) -> MeshPrimitive {
                 .iter()
                 .map(|&(out, radius)| (end + Vector3::new(0.0, up * out, 0.0), radius))
                 .collect();
-            Strand::through(profile)
+            Sweep::through(profile)
                 .sides(20)
                 .rings(3)
                 .lay(&mut mesh, |_| (GOLD, 1.0));
@@ -411,7 +411,7 @@ pub fn figure_mesh(figure: &Figure, face: Face, material: MaterialId) -> MeshPri
             let pieces = (length / LINE_PIECE).ceil().max(1.0) as usize;
             path.extend((1..=pieces).map(|i| pair[0].lerp(&pair[1], i as f32 / pieces as f32)));
         }
-        Strand::through(
+        Sweep::through(
             path.into_iter()
                 .map(|p| (on_sheet(p, lift), radius))
                 .collect(),
@@ -428,7 +428,7 @@ pub fn figure_mesh(figure: &Figure, face: Face, material: MaterialId) -> MeshPri
         let at = on_sheet(point, lift);
         mesh.append(
             Ellipsoid::new((DOT_RADIUS, DOT_RADIUS, DOT_DEPTH), (at.x, at.y, at.z))
-                .mesh(bead, material)
+                .primitive(bead, material)
                 .mesh,
         );
     }

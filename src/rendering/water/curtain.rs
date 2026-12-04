@@ -189,7 +189,7 @@ impl Tongue {
 /// two whose lips run on into each other, the mean of theirs; down a
 /// curtain's middle, the mean of its two ends.
 #[derive(Debug, Clone)]
-struct Strand {
+struct Sweep {
     /// The water it follows: tongues, each with its share of the strand
     /// and how far its water is moved from the tongue's own, level (a free
     /// end's strand is its fall's arc moved to the end of the lip).
@@ -214,7 +214,7 @@ struct Weighed {
     shift: Vector2<f32>,
 }
 
-impl Strand {
+impl Sweep {
     /// A strand following `tongues` in equal shares, unmoved.
     fn of(tongues: &[Tongue]) -> Self {
         let weight = 1.0 / tongues.len() as f32;
@@ -226,7 +226,7 @@ impl Strand {
     }
 
     /// The strand halfway between `a` and `b`: half the water of each.
-    fn between(a: &Strand, b: &Strand) -> Self {
+    fn between(a: &Sweep, b: &Sweep) -> Self {
         let tongues = [a, b].into_iter().flat_map(|strand| &strand.tongues);
         Self::following(tongues.map(|&w| Weighed {
             weight: 0.5 * w.weight,
@@ -380,7 +380,7 @@ enum Face {
 pub(super) struct Curtain {
     /// The strands at its lip's two ends (`edge_ends`) and, between them,
     /// its middle.
-    strands: [Strand; 3],
+    strands: [Sweep; 3],
     /// When its fall began and stopped pouring (`RiverVertex::life`).
     life: Vector2<f32>,
     /// Whether it falls off the world into the void: it breaks up in the
@@ -408,11 +408,11 @@ impl Curtain {
             let along = along_edge(step, edge_ends(step)[end]);
             let along = Vector2::new(along.di as f32, along.dk as f32);
             let mut strand = match beside[end] {
-                Some(other) => Strand::of(&[own, Tongue::of(other)]),
+                Some(other) => Sweep::of(&[own, Tongue::of(other)]),
                 None => {
                     let corner = edge_middle + along * (0.5 * COLUMN_SIZE);
                     let at = corner + face * (fall.reach[end] * COLUMN_SIZE);
-                    let mut strand = Strand::of(&[own]);
+                    let mut strand = Sweep::of(&[own]);
                     strand.tongues[0].shift = at - Vector2::new(fall.lip.x, fall.lip.z);
                     strand.fray = thin;
                     strand.free = true;
@@ -431,9 +431,9 @@ impl Curtain {
         // water and a quarter of each fall beside it. Hung from its own
         // water alone, the curtains of a lip running across the lattice
         // stood out and back fall by fall, a row of teeth.
-        let middle = Strand {
+        let middle = Sweep {
             hung: hung.map(|h| h[1]),
-            ..Strand::between(&first, &last)
+            ..Sweep::between(&first, &last)
         };
         let stopped = fall
             .spent

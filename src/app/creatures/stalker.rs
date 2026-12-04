@@ -38,15 +38,14 @@ use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{Peck, StiltWalker};
 use crate::animation::stilts::{Carriage, Drape, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
-use crate::app::sculpt::{
-    scatter, Blush, Clay, Ellipsoid, Grime, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
-};
+use crate::app::sculpt::{scatter, Blush, Grime, Mottle, Spots, Veins, VertexPaint};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
 use crate::model::MeshPrimitive;
 use crate::rendering::material::MaterialId;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// The name its look is kept under.

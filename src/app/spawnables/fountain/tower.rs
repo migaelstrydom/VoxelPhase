@@ -31,7 +31,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::blocks::Block;
-use crate::app::sculpt::{painted_meshes, Ellipsoid, SculptedPart, Warp};
+use crate::app::sculpt::{painted_meshes, SculptedPart};
 use crate::app::spawnables::shared::finish::ColliderSurface;
 use crate::app::spawnables::shared::rose_stone::{self, MATERIAL_COUNT, STONE};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -48,6 +48,7 @@ use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc
 use crate::pump::{PipeSection, Plumbing, Spout};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
+use crate::shape::{Ellipsoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 

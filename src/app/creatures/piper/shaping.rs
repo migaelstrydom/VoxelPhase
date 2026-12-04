@@ -3,9 +3,9 @@
 
 use nalgebra::{UnitQuaternion, Vector3};
 
-use crate::app::sculpt::Clay;
 use crate::model::MeshPrimitive;
 use crate::rendering::vertex::Vertex;
+use crate::shape::Clay;
 
 /// A point given as three numbers, as a vector.
 pub(super) fn vector(point: (f32, f32, f32)) -> Vector3<f32> {

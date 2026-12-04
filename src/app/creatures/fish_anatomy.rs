@@ -25,10 +25,11 @@ use std::f32::consts::PI;
 use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
 
 use super::anatomy::{self, EyeLook};
-use crate::app::sculpt::{Clay, Ellipsoid, Lump, Mottle, Spots, VertexPaint};
+use crate::app::sculpt::{Mottle, Spots, VertexPaint};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::shape::{Clay, Ellipsoid, Lump};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// How wide a ray's ridge is, as a share of the gap to the next ray.

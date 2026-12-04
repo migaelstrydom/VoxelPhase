@@ -1,11 +1,11 @@
 //! What old stone's texture is baked from, and how big it is laid on.
 
-use crate::app::spawnables::shared::models::SurfaceUvs;
 use crate::app::spawnables::MaterialCtx;
 use crate::core::error::EngineResult;
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::{self, Pattern, Spread};
 use crate::rendering::substance::Substance;
+use crate::shape::SurfaceUvs;
 
 /// How much surface one tile of texture covers on a stone of
 /// [`REFERENCE_THICKNESS`], in metres.

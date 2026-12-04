@@ -29,9 +29,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::glass_sheet::GlassFaces;
-use super::shared::models::{
-    build_convex_hull, cuboid_look, hull_mesh, PieceHull, SolidFace, SurfaceUvs,
-};
+use super::shared::models::{build_convex_hull, cuboid_look, SolidFace};
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -42,11 +40,12 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::fracture::{Bond, CompoundFracture, Cuttable, FaceMesher, PartGraph};
 use crate::glass::{BrittleSheet, ConvexPolygon, CrackWeb, CrazeRule, SheetFrame};
-use crate::model::{Look, PartLooks};
+use crate::model::{Look, Mesh, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
+use crate::shape::{hull_mesh, PieceHull, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -527,7 +526,7 @@ impl Spawnable for FramedWindowDef {
 
 /// The look of a stone hull, drawn as it collides.
 fn hull_look(hull: &ConvexHull, material: MaterialId) -> Arc<Look> {
-    let (vertices, indices) =
+    let Mesh { vertices, indices } =
         hull_mesh(&PieceHull::new(hull, Vector3::zeros()), SurfaceUvs::Fitted);
     Arc::new(Look::single(vertices, indices, material))
 }

@@ -41,9 +41,7 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::likeness;
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
-use crate::app::sculpt::{
-    scatter, Clay, Ellipsoid, Lump, Mottle, Relief, Spots, Strand, VertexPaint,
-};
+use crate::app::sculpt::{scatter, Mottle, Spots, VertexPaint};
 use crate::app::spawnables::MaterialCtx;
 use crate::app::spawnables::Spawnable;
 use crate::character::CharacterIntent;
@@ -57,6 +55,7 @@ use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_perlin_3d;
@@ -740,7 +739,7 @@ impl Pod {
                 let thick = girth * (1.0 - 0.52 * 2.0 * left);
                 path = vec![(foot, girth), (end, thick)];
             }
-            Strand::through(path)
+            Sweep::through(path)
                 .sides(8)
                 .rings(3)
                 .lay(&mut mesh, |along| {
@@ -784,7 +783,7 @@ impl Pod {
             Vector3::new(0.12, 0.085, 0.05),
             Vector3::new(0.42, 0.33, 0.2),
         );
-        Strand::through(path)
+        Sweep::through(path)
             .sides(9)
             .rings(3)
             .lay(&mut mesh, |along| {
@@ -833,7 +832,7 @@ impl Pod {
                     (end(1.0), 1.5 * thick),
                 ]
             };
-            Strand::through(path)
+            Sweep::through(path)
                 .sides(5)
                 .rings(4)
                 .lay(&mut mesh, |along| {

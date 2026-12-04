@@ -656,9 +656,9 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
-    use crate::app::sculpt::{Clay, Lump};
     use crate::model::ModelPart;
     use crate::rendering::material::MaterialId;
+    use crate::shape::{Clay, Lump};
 
     /// A hollow ball of shell, 0.25 m to its outside, about its middle.
     fn shell() -> Vec<MeshPrimitive> {

@@ -28,7 +28,7 @@ use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::systems::PhysicsResource;
 
 use super::in_water::spawn_point_in_water;
-use crate::app::sculpt::Ellipsoid;
+use crate::shape::Ellipsoid;
 
 /// As dense as the water, so it neither sinks nor floats: buoyancy holds it
 /// where it swims and its fins only have to move it.
@@ -158,7 +158,7 @@ impl Spawnable for FishDef {
         let model = Arc::new(Model::flat(vec![ModelPart::new(
             parts
                 .iter()
-                .map(|(part, colour)| part.mesh(*colour, materials[0]))
+                .map(|(part, colour)| part.primitive(*colour, materials[0]))
                 .collect(),
         )]));
 

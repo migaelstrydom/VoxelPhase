@@ -18,7 +18,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::mesh::{weathered_box_mesh, weathered_hull_mesh};
-use crate::app::spawnables::shared::models::{PieceHull, PiecePlacement, SurfaceUvs};
+use crate::app::spawnables::shared::models::PiecePlacement;
 use crate::cleave::{BrittleSolid, CleaveRule};
 use crate::collision::convex_hull::{cube_hull, ConvexHull};
 use crate::components::{
@@ -29,6 +29,7 @@ use crate::model::{assemble_by_material, Look, Model, PartLooks, PlacedMesh};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{ColliderSubstance, Substance};
+use crate::shape::{PieceHull, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 /// How fast a block has to be going when it is stopped to crack, in m/s.

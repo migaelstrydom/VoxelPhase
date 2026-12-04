@@ -10,8 +10,9 @@ use nalgebra::Vector3;
 use crate::model::{MeshPrimitive, Model, ModelPart};
 use crate::utils::noise::fbm_perlin_3d;
 
-use super::parts::{Ellipsoid, SculptedPart};
+use super::parts::SculptedPart;
 use super::pattern::{Spots, Veins};
+use crate::shape::Ellipsoid;
 
 /// Salt that makes the warmth field independent of the value field.
 const WARMTH_SALT: u32 = 0x9e37;

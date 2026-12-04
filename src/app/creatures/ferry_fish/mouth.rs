@@ -22,8 +22,9 @@ use super::super::fish_anatomy::point;
 use super::super::palette::Paint;
 use super::form::{Deck, SAND};
 use super::sculpt::{carved, dressed, paint_skin, patch, placed, smooth, CREVICES};
-use crate::app::sculpt::{Clay, Ellipsoid, Lump, Mottle};
+use crate::app::sculpt::Mottle;
 use crate::model::{Jaw, MeshPrimitive};
+use crate::shape::{Clay, Ellipsoid, Lump};
 
 /// The crooked line of its mouth: the corner on −X and on +X, which its
 /// jaw turns on; how far forward and how high each lip pouts at its

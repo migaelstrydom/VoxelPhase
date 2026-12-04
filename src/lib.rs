@@ -51,6 +51,7 @@ pub mod rubble;
 pub mod rubble_viewer;
 pub mod section_capture;
 pub mod sensing;
+pub mod shape;
 pub mod skeleton;
 pub mod sled;
 pub mod stains;

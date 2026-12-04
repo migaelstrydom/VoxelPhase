@@ -34,9 +34,7 @@ use super::fish_anatomy::{
 use super::likeness;
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::{all_round, ground_under, Exhibit};
-use crate::app::sculpt::{
-    scatter, Blush, Clay, Ellipsoid, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
-};
+use crate::app::sculpt::{scatter, Blush, Mottle, Spots, Veins, VertexPaint};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
@@ -49,6 +47,7 @@ use crate::harm::{Band, Death, Harm, HarmConfig};
 use crate::model::{MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::systems::PhysicsResource;
 
 /// The name its look is kept under.

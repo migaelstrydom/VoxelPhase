@@ -6,7 +6,7 @@
 //!        │            shallow bowl and curling into volutes over its lip
 //!   bowl (Clay) ───── a shell cut level at the lip, sooted inside
 //!   mouldings ─────── rolled lip, belly band, a stretcher ring round the
-//!        │            legs, three ring handles standing on the lip (Strand)
+//!        │            legs, three ring handles standing on the lip (Sweep)
 //!   coals (Clay) ──── banked in the bowl; glow once it is lit
 //!        └──tarnish──▶ one bronze mesh + the coals, sculpted once a run at
 //!                      each detail down to its coarsest
@@ -36,7 +36,6 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{Clay, Ellipsoid, Lump, Relief, Strand};
 use crate::collision::convex_hull::ConvexHull;
 use crate::components::{
     MaterialModulation, ModelInstance, Orientation, Position, Renderable, RigidBodyComponent,
@@ -54,6 +53,7 @@ use crate::rendering::material::{
     Emission, Material, MaterialId, SurfaceFinish, SurfaceModulation,
 };
 use crate::rendering::reflection::Reflects;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
 use crate::systems::PhysicsResource;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
@@ -608,7 +608,7 @@ fn ring(
     radius: f32,
     thickness: f32,
     detail: Detail,
-) -> Strand {
+) -> Sweep {
     let normal = normal.normalize();
     let spare = if normal.y.abs() < 0.9 {
         Vector3::y()
@@ -624,7 +624,7 @@ fn ring(
             (centre + (u * a.cos() + v * a.sin()) * radius, thickness)
         })
         .collect();
-    Strand::through(path)
+    Sweep::through(path)
         .sides(detail.count(MOULDING_SIDES, LEAST_MOULDING_SIDES))
         .rings(1)
 }
@@ -633,7 +633,7 @@ fn ring(
 /// three ring handles standing on the lip between the legs, at `detail`.
 fn mouldings(material: MaterialId, detail: Detail) -> MeshPrimitive {
     let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
-    let lay = |strand: Strand, mesh: &mut MeshPrimitive| {
+    let lay = |strand: Sweep, mesh: &mut MeshPrimitive| {
         strand.lay(mesh, |_| (Vector3::new(1.0, 1.0, 1.0), 1.0));
     };
 
@@ -694,7 +694,7 @@ fn mouldings(material: MaterialId, detail: Detail) -> MeshPrimitive {
             let lug = at(out, seat, lip_y + LIP_ROLL * 0.8) + tangent * side * 0.03;
             mesh.append(
                 Ellipsoid::ball(0.014, lug)
-                    .mesh(Colour::WHITE, material)
+                    .primitive(Colour::WHITE, material)
                     .mesh,
             );
         }

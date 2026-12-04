@@ -29,8 +29,7 @@ use std::sync::Arc;
 use nalgebra::{Point3, UnitQuaternion, Vector2, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::super::shared::bevelled_box::bevelled_box;
-use super::super::shared::models::{hull_mesh, PieceHull, PiecePlacement, SurfaceUvs};
+use super::super::shared::models::PiecePlacement;
 use super::super::shared::textures::seed_from_position;
 use super::super::MaterialCtx;
 use crate::cleave::{BrittleSolid, CleaveRule};
@@ -41,12 +40,13 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
-use crate::model::{Look, PartLooks};
+use crate::model::{Detail, Look, Mesh, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::{self, Spread};
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::rendering::vertex::Vertex;
+use crate::shape::{hull_mesh, BevelledBox, PieceHull, Shape, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 pub const TEXTURE_SIZE: u32 = 256;
@@ -305,7 +305,10 @@ pub fn ice_cleaving() -> CleaveRule {
 /// the wrong object.
 pub fn ice_block_mesh(half_extents: Vector3<f32>, spread: Spread) -> (Vec<Vertex>, Vec<u32>) {
     let bevel = half_extents.min() * BEVEL_FRACTION;
-    bevelled_box(half_extents, bevel, uv_scale(spread))
+    let Mesh { vertices, indices } = BevelledBox::new(half_extents, bevel)
+        .uv_scale(uv_scale(spread))
+        .mesh(Detail::FINEST);
+    (vertices, indices)
 }
 
 /// The spread a piece of a compound ice object falls back to.
@@ -326,7 +329,12 @@ const PIECE_SPREAD: Spread = Spread::ONE;
 pub fn ice_piece_mesh(piece: &PiecePlacement, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u32>) {
     let scale = uvs.per_metre_or(uv_scale(PIECE_SPREAD));
     let bevel = piece.half_extents.min() * BEVEL_FRACTION;
-    let (mut vertices, indices) = bevelled_box(piece.half_extents, bevel, scale);
+    let Mesh {
+        mut vertices,
+        indices,
+    } = BevelledBox::new(piece.half_extents, bevel)
+        .uv_scale(scale)
+        .mesh(Detail::FINEST);
     let offset = texture_offset(piece.offset, scale);
     for vertex in &mut vertices {
         vertex.tex_coords += offset;
@@ -351,7 +359,9 @@ pub fn ice_hull_mesh(piece: &PieceHull, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u3
     // `extent_of` is a full dimension and [`BEVEL_FRACTION`] is authored
     // against a half-extent, so that a wedge wears the same width of facet
     // the block it came out of does.
-    hull_mesh(&PieceHull::new(&chamfered(piece.hull), piece.offset), uvs)
+    let Mesh { vertices, indices } =
+        hull_mesh(&PieceHull::new(&chamfered(piece.hull), piece.offset), uvs);
+    (vertices, indices)
 }
 
 /// A wedge's hull as it is drawn: the block's own faces cut back in full, the
@@ -414,7 +424,7 @@ fn texture_offset(offset: Vector3<f32>, scale: f32) -> Vector2<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::shared::bevelled_box::distinct_normals;
+    use crate::shape::distinct_normals;
 
     /// The bevels have to survive the block breaking. A wedge is drawn from
     /// its hull, and a hull cut by a plane has square edges — so a block that
@@ -423,7 +433,9 @@ mod tests {
     #[test]
     fn a_cleaved_wedge_is_still_drawn_with_bevels() {
         let wedge = crate::collision::convex_hull::cube_hull(Vector3::new(0.2, 0.15, 0.18));
-        let (plain, _) = hull_mesh(
+        let Mesh {
+            vertices: plain, ..
+        } = hull_mesh(
             &PieceHull::new(&wedge, Vector3::zeros()),
             SurfaceUvs::Fitted,
         );
@@ -563,7 +575,7 @@ mod tests {
         let big = crate::collision::convex_hull::cube_hull(Vector3::new(0.8, 0.8, 0.8));
         let small = crate::collision::convex_hull::cube_hull(Vector3::new(0.2, 0.2, 0.2));
         let density = |hull| {
-            let (vertices, indices) =
+            let Mesh { vertices, indices } =
                 hull_mesh(&PieceHull::new(hull, Vector3::zeros()), SurfaceUvs::Fitted);
             uv_density(&vertices, &indices)[0]
         };

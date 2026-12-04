@@ -1,38 +1,49 @@
-//! Strands: thorns, threads and stems, too thin or too sharp to cut from
-//! clay's grid at any spacing a creature can afford.
+//! Sweeps: a round section swept along a smooth path. Thorns, threads and
+//! stems, too thin or too sharp to cut from clay's grid at any spacing a
+//! creature can afford; a closed path makes a ring, a moulding, a rim.
 //!
 //! ```text
 //!   path (points, each with a radius) ──smoothed──▶ stations along a curve
 //!   station ──▶ a ring of vertices round it ──▶ a tube, capped at each end
-//!                                               it does not come to a point
+//!                                               it does not come to a point,
+//!                                               or joined end to start
 //! ```
 //!
-//! Like clay, a strand has no texture coordinates: its colour is given
+//! Like clay, a sweep has no texture coordinates: its colour is given
 //! along its length and rides on its vertices.
 
 use std::f32::consts::TAU;
 
 use nalgebra::{Vector2, Vector3, Vector4};
 
-use crate::model::MeshPrimitive;
+use super::measure::measured_deviation;
+use super::meshing::{sagitta, Divisions, Shape};
+use crate::model::{Detail, Mesh};
+use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
 
-/// A radius below which an end of a strand is a point and needs no cap, m.
+/// A radius below which an end of a sweep is a point and needs no cap, m.
 const POINT: f32 = 1e-4;
+/// The fewest sides round a sweep at its coarsest.
+const LEAST_SIDES: u32 = 4;
 
-/// Something long and round in section: a thorn, a thread, a stem.
+/// Something long and round in section: a thorn, a thread, a stem, a ring.
 #[derive(Clone, Debug)]
-pub struct Strand {
+pub struct Sweep {
     /// The points it runs through, and its radius at each, m.
     path: Vec<(Vector3<f32>, f32)>,
-    /// Sides round it.
+    /// Whether it runs on from its last point back to its first.
+    closed: bool,
+    /// Divisions round it.
     sides: u32,
     /// Rings of vertices from one point of the path to the next.
     rings: u32,
+    /// Its colour, as a shape.
+    colour: Colour,
 }
 
-/// One ring of a strand: where its middle is, the way the strand runs
-/// there, its radius, and how far along the strand it is, 0 to 1.
+/// One ring of a sweep: where its middle is, the way the sweep runs
+/// there, its radius, and how far along the sweep it is, 0 to 1.
 struct Station {
     centre: Vector3<f32>,
     tangent: Vector3<f32>,
@@ -40,15 +51,31 @@ struct Station {
     along: f32,
 }
 
-impl Strand {
-    /// A strand through `path`, curving smoothly from each point to the
-    /// next: points, each with the strand's radius there.
+impl Sweep {
+    /// A sweep through `path`, curving smoothly from each point to the
+    /// next: points, each with the sweep's radius there.
     pub fn through(path: Vec<(Vector3<f32>, f32)>) -> Self {
         Self {
             path,
+            closed: false,
             sides: 8,
             rings: 4,
+            colour: Colour::WHITE,
         }
+    }
+
+    /// A sweep round `path` and back to its start: a ring.
+    pub fn closed(path: Vec<(Vector3<f32>, f32)>) -> Self {
+        Self {
+            closed: true,
+            ..Self::through(path)
+        }
+    }
+
+    /// In `colour`, as a shape.
+    pub fn colour(mut self, colour: Colour) -> Self {
+        self.colour = colour;
+        self
     }
 
     /// With `sides` sides round it.
@@ -64,10 +91,10 @@ impl Strand {
         self
     }
 
-    /// Lay the strand onto `mesh`. `look` gives its colour (linear) and how
+    /// Lay the sweep onto `mesh`. `look` gives its colour (linear) and how
     /// open to the light it is (1 in the open) for a share of the way
     /// along it.
-    pub fn lay(&self, mesh: &mut MeshPrimitive, look: impl Fn(f32) -> (Vector3<f32>, f32)) {
+    pub fn lay(&self, mesh: &mut Mesh, look: impl Fn(f32) -> (Vector3<f32>, f32)) {
         let stations = self.stations();
         if stations.len() < 2 {
             return;
@@ -85,7 +112,7 @@ impl Strand {
             }
         };
 
-        // A side that keeps its place round the strand as the strand turns.
+        // A side that keeps its place round the sweep as the sweep turns.
         let mut side = perpendicular(stations[0].tangent);
         let mut rims = Vec::with_capacity(stations.len());
         for (index, station) in stations.iter().enumerate() {
@@ -93,7 +120,7 @@ impl Strand {
                 .try_normalize(1e-6)
                 .unwrap_or_else(|| perpendicular(station.tangent));
             let other = station.tangent.cross(&side);
-            // A strand that narrows has its skin leaning toward its tip.
+            // A sweep that narrows has its skin leaning toward its tip.
             let (before, after) = (
                 &stations[index.saturating_sub(1)],
                 &stations[(index + 1).min(stations.len() - 1)],
@@ -115,13 +142,22 @@ impl Strand {
             }
             rims.push(rim);
         }
-        for ring in 0..stations.len() as u32 - 1 {
+        let count = stations.len() as u32;
+        let joins = if self.closed { count } else { count - 1 };
+        for ring in 0..joins {
+            let following = (ring + 1) % count;
             for step in 0..sides {
                 let next = (step + 1) % sides;
                 let (a, b) = (first + ring * sides + step, first + ring * sides + next);
-                let (c, d) = (b + sides, a + sides);
+                let (c, d) = (
+                    first + following * sides + next,
+                    first + following * sides + step,
+                );
                 mesh.indices.extend([a, b, d, b, c, d]);
             }
+        }
+        if self.closed {
+            return;
         }
 
         // Each end that is not a point, closed flat.
@@ -149,7 +185,7 @@ impl Strand {
         }
     }
 
-    /// The rings the strand is skinned over, from its first point to its
+    /// The rings the sweep is skinned over, from its first point to its
     /// last.
     fn stations(&self) -> Vec<Station> {
         let points = &self.path;
@@ -159,7 +195,9 @@ impl Strand {
         // The path carried on past each end, so the curve arrives straight.
         let at = |index: isize| -> (Vector3<f32>, f32) {
             let last = points.len() as isize - 1;
-            if index < 0 {
+            if self.closed {
+                points[index.rem_euclid(last + 1) as usize]
+            } else if index < 0 {
                 (points[0].0 * 2.0 - points[1].0, points[0].1)
             } else if index > last {
                 let (end, before) = (points[last as usize], points[last as usize - 1]);
@@ -169,7 +207,8 @@ impl Strand {
             }
         };
         let mut placed: Vec<(Vector3<f32>, f32)> = Vec::new();
-        for span in 0..points.len() as isize - 1 {
+        let spans = points.len() as isize - if self.closed { 0 } else { 1 };
+        for span in 0..spans {
             let (p0, p1, p2, p3) = (at(span - 1), at(span), at(span + 1), at(span + 2));
             for step in 0..self.rings {
                 let t = step as f32 / self.rings as f32;
@@ -179,17 +218,29 @@ impl Strand {
                 ));
             }
         }
-        placed.push(points[points.len() - 1]);
+        if !self.closed {
+            placed.push(points[points.len() - 1]);
+        }
 
         let mut travelled = vec![0.0f32];
         for pair in placed.windows(2) {
             travelled.push(travelled[travelled.len() - 1] + (pair[1].0 - pair[0].0).norm());
         }
         let length = travelled[travelled.len() - 1].max(1e-9);
-        (0..placed.len())
+        let count = placed.len();
+        (0..count)
             .map(|index| {
-                let before = placed[index.saturating_sub(1)].0;
-                let after = placed[(index + 1).min(placed.len() - 1)].0;
+                let (before, after) = if self.closed {
+                    (
+                        placed[(index + count - 1) % count].0,
+                        placed[(index + 1) % count].0,
+                    )
+                } else {
+                    (
+                        placed[index.saturating_sub(1)].0,
+                        placed[(index + 1).min(count - 1)].0,
+                    )
+                };
                 Station {
                     centre: placed[index].0,
                     tangent: (after - before)
@@ -201,6 +252,80 @@ impl Strand {
             })
             .collect()
     }
+}
+
+impl Sweep {
+    /// Divisions round it at each detail.
+    fn sides_by_detail(&self) -> Divisions {
+        Divisions::new(self.sides, LEAST_SIDES)
+    }
+
+    /// Itself as made at `detail`: fewer sides, and fewer rings between
+    /// the points of its path.
+    fn at(&self, detail: Detail) -> Self {
+        Self {
+            sides: self.sides_by_detail().at(detail),
+            rings: detail.count(self.rings, 1),
+            ..self.clone()
+        }
+    }
+
+    /// How far the middle of the sweep as made with `coarse` rings strays
+    /// from its middle as made with its own: the most any of its own
+    /// stations lies from the nearest span of the coarse ones.
+    fn path_error(&self, coarse: &Self) -> f32 {
+        let centres: Vec<Vector3<f32>> = coarse.stations().iter().map(|s| s.centre).collect();
+        let spans = centres.len() - if self.closed { 0 } else { 1 };
+        let span = |index: usize| (centres[index], centres[(index + 1) % centres.len()]);
+        self.stations()
+            .iter()
+            .map(|station| {
+                (0..spans)
+                    .map(|index| distance_to_segment(station.centre, span(index)))
+                    .fold(f32::MAX, f32::min)
+            })
+            .fold(0.0, f32::max)
+    }
+}
+
+impl Shape for Sweep {
+    fn mesh(&self, detail: Detail) -> Mesh {
+        let colour = self.colour.to_vec4().xyz();
+        let mut mesh = Mesh::default();
+        self.at(detail).lay(&mut mesh, |_| (colour, 1.0));
+        mesh
+    }
+
+    /// Measured on its own meshes: where it bends, the sag of its sides
+    /// and the shortcut its middle takes compound on the outside of the
+    /// bend by as much as the path is drawn to bend. Starts from the sag of
+    /// its sides round its widest and how far its middle strays.
+    fn deviation(&self, detail: Detail) -> f32 {
+        if detail == Detail::FINEST {
+            return 0.0;
+        }
+        let coarse = self.at(detail);
+        let widest = self.path.iter().map(|point| point.1).fold(0.0, f32::max);
+        let estimate = sagitta(widest, coarse.sides) + self.path_error(&coarse);
+        measured_deviation(&self.mesh(detail), &self.mesh(Detail::FINEST), estimate)
+    }
+
+    fn coarsest(&self) -> Detail {
+        let sides = self.sides_by_detail().coarsest();
+        let mut rings = Detail::FINEST;
+        while rings.count(self.rings, 1) > 1 {
+            rings = rings.coarser();
+        }
+        sides.max(rings)
+    }
+}
+
+/// How far `point` lies from the segment between the two ends of `span`.
+fn distance_to_segment(point: Vector3<f32>, span: (Vector3<f32>, Vector3<f32>)) -> f32 {
+    let (from, to) = span;
+    let run = to - from;
+    let along = (point - from).dot(&run) / run.norm_squared().max(1e-12);
+    (point - (from + run * along.clamp(0.0, 1.0))).norm()
 }
 
 /// The point `t` of the way from `p1` to `p2` on the smooth curve through
@@ -237,17 +362,15 @@ mod tests {
     use rustc_hash::FxHashMap;
 
     use super::*;
-    use crate::model::Mesh;
-    use crate::rendering::material::MaterialId;
 
-    fn laid(strand: &Strand) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), MaterialId(0));
-        strand.lay(&mut mesh, |along| (Vector3::repeat(along), 1.0));
+    fn laid(sweep: &Sweep) -> Mesh {
+        let mut mesh = Mesh::default();
+        sweep.lay(&mut mesh, |along| (Vector3::repeat(along), 1.0));
         mesh
     }
 
     /// The volume a closed mesh encloses: positive if it faces outward.
-    fn enclosed(mesh: &MeshPrimitive) -> f32 {
+    fn enclosed(mesh: &Mesh) -> f32 {
         let volumes = mesh.indices.chunks_exact(3).map(|t| {
             let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize].pos);
             a.dot(&b.cross(&c)) / 6.0
@@ -256,8 +379,8 @@ mod tests {
     }
 
     #[test]
-    fn a_straight_strand_is_a_capped_tube_facing_out() {
-        let rod = Strand::through(vec![
+    fn a_straight_sweep_is_a_capped_tube_facing_out() {
+        let rod = Sweep::through(vec![
             (Vector3::new(1.0, 0.0, 0.0), 0.1),
             (Vector3::new(1.0, 2.0, 0.0), 0.1),
         ])
@@ -279,7 +402,7 @@ mod tests {
 
     #[test]
     fn a_thorn_comes_to_a_point_and_is_coloured_along_its_length() {
-        let thorn = Strand::through(vec![
+        let thorn = Sweep::through(vec![
             (Vector3::zeros(), 0.05),
             (Vector3::new(0.0, 0.2, 0.05), 0.02),
             (Vector3::new(0.0, 0.3, 0.2), 0.0),
@@ -315,5 +438,33 @@ mod tests {
         // by the count though closed in space.
         assert_eq!(open, 2 * 8, "{open} open edges");
         assert!(enclosed(&mesh) > 0.0, "the thorn is inside out");
+    }
+
+    #[test]
+    fn a_curling_tapered_sweep_is_honest_about_its_levels() {
+        let curl = Sweep::through(vec![
+            (Vector3::new(0.0, 0.0, 0.0), 0.03),
+            (Vector3::new(0.1, 0.15, 0.0), 0.025),
+            (Vector3::new(0.0, 0.3, 0.05), 0.015),
+            (Vector3::new(-0.1, 0.35, 0.0), 0.0),
+        ])
+        .sides(16)
+        .rings(8);
+        crate::shape::measure::assert_honest(&curl);
+    }
+
+    #[test]
+    fn a_ring_is_closed_and_honest_about_its_levels() {
+        let round: Vec<(Vector3<f32>, f32)> = (0..12)
+            .map(|step| {
+                let angle = step as f32 / 12.0 * TAU;
+                (Vector3::new(angle.cos(), 0.0, angle.sin()) * 0.3, 0.02)
+            })
+            .collect();
+        let ring = Sweep::closed(round).sides(12).rings(4);
+        let mesh = laid(&ring);
+        assert_eq!(mesh.euler_characteristic(), 0, "a ring is a torus");
+        assert!(enclosed(&mesh) > 0.0, "and faces out");
+        crate::shape::measure::assert_honest(&ring);
     }
 }

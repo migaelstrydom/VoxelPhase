@@ -36,7 +36,6 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::gilt::{gilt, GOLD, GOLD_BEAD};
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{Ellipsoid, Strand};
 use crate::components::{MaterialModulation, ModelInstance, Orientation, Position, Renderable};
 use crate::core::error::EngineResult;
 use crate::creature::Collectable;
@@ -52,6 +51,7 @@ use crate::rendering::material::{
 use crate::rendering::reflection::Reflects;
 use crate::rendering::transparency::Transparency;
 use crate::rendering::vertex::Vertex;
+use crate::shape::{Ellipsoid, Sweep};
 
 /// The colours of a solid's element, after Leonardo, whose treatise on
 /// painting gives red to fire, yellow to earth, green to water, blue to air
@@ -412,7 +412,7 @@ fn rays_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimi
     let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
     for index in 0..shape.faces.len() {
         let out = shape.face_normal(index) * radius;
-        Strand::through(vec![(out * RAY_FROM, RAY_ROOT), (out * RAY_TO, 0.0)])
+        Sweep::through(vec![(out * RAY_FROM, RAY_ROOT), (out * RAY_TO, 0.0)])
             .sides(6)
             .rings(3)
             .lay(&mut mesh, |_| (Vector3::new(1.0, 1.0, 1.0), 1.0));
@@ -449,7 +449,7 @@ fn gilt_mesh(
     let gold = |_| (GOLD, 1.0);
     for (a, b) in shape.edges() {
         let (from, to) = (shape.vertices[a] * radius, shape.vertices[b] * radius);
-        Strand::through(vec![(from, ROD_RADIUS), (to, ROD_RADIUS)])
+        Sweep::through(vec![(from, ROD_RADIUS), (to, ROD_RADIUS)])
             .sides(ROD_SIDES)
             .rings(1)
             .lay(&mut mesh, gold);
@@ -467,7 +467,7 @@ fn gilt_mesh(
                     (from + along * t + round, WIRE_RADIUS)
                 })
                 .collect();
-            Strand::through(path).sides(5).rings(1).lay(&mut mesh, gold);
+            Sweep::through(path).sides(5).rings(1).lay(&mut mesh, gold);
         }
     }
 
@@ -476,7 +476,11 @@ fn gilt_mesh(
     for corner in &shape.vertices {
         let out = corner.normalize();
         let at = out * radius;
-        mesh.append(Ellipsoid::ball(CUP_RADIUS, at).mesh(cup, material).mesh);
+        mesh.append(
+            Ellipsoid::ball(CUP_RADIUS, at)
+                .primitive(cup, material)
+                .mesh,
+        );
         let (u, v) = square_to(out);
         let rim = at + out * PEARL_RISE * 0.6;
         let path = (0..=24)
@@ -488,7 +492,7 @@ fn gilt_mesh(
                 )
             })
             .collect();
-        Strand::through(path).sides(6).rings(1).lay(&mut mesh, gold);
+        Sweep::through(path).sides(6).rings(1).lay(&mut mesh, gold);
     }
 
     // The ring, level as the solid is held, with its beads.
@@ -501,14 +505,14 @@ fn gilt_mesh(
             ((u * a.cos() + v * a.sin()) * ring, RING_THICKNESS)
         })
         .collect();
-    Strand::through(path).sides(8).rings(1).lay(&mut mesh, gold);
+    Sweep::through(path).sides(8).rings(1).lay(&mut mesh, gold);
     let beads = (TAU * ring / RING_BEAD_SPACING).round() as usize;
     for i in 0..beads {
         let a = TAU * i as f32 / beads as f32;
         let at = (u * a.cos() + v * a.sin()) * ring;
         mesh.append(
             Ellipsoid::ball(RING_BEAD_RADIUS, at)
-                .mesh(cup, material)
+                .primitive(cup, material)
                 .mesh,
         );
     }
@@ -523,7 +527,7 @@ fn pearls_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPri
         let at = out * (radius + PEARL_RISE);
         mesh.append(
             Ellipsoid::ball(PEARL_RADIUS, at)
-                .mesh(PEARL_COLOUR, material)
+                .primitive(PEARL_COLOUR, material)
                 .mesh,
         );
     }

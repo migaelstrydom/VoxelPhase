@@ -43,8 +43,9 @@ without being asked, and tests that refuse the old ways.**
         ▲
   shape/          geometry that can make itself at any Detail
     trait Shape { mesh(Detail) -> Mesh, deviation(Detail), coarsest() }
-    Ellipsoid · Sweep · Block · BevelledBox · Cylinder · Capsule · Dome ·
-    Lathe · Sheet · HullSolid · Polyhedron · Clay · Warped<S> · ByDetail
+    Ovoid · Sweep · Cylinder · Capsule · Dome · Lathe · Sheet   (round)
+    Block · BevelledBox · Faceted · HullSolid                  (flat)
+    Clay · ByDetail
         ▲
   sculpture/      composition: shapes in slots, placed, tinted
     Sculpture ──sculpt()──▶ Sculpted (every level, against slots, cached)
@@ -106,8 +107,11 @@ pub trait Shape: Send + Sync {
   (`Clay::new(..).grain(0.0065)`, `Ellipsoid::new(..).colour(..)`); a
   material is never its business.
 - **Tessellated shapes know their error exactly**: a round section of
-  radius r in n sides strays by its sagitta, r(1 − cos(π/n)); a detail
-  halves n down to a least count. Flat-faced shapes have no coarser form:
+  radius r in n sides strays by its sagitta, r(1 − cos(π/n)), a facet
+  of a ball by r(1 − cos a·cos b); a detail halves n down to a least
+  count (`Divisions`). A sweep, whose path bends however it was drawn,
+  measures its deviation on its own meshes (`measure`); a sheet measures
+  it on its surface. Flat-faced shapes have no coarser form:
   `coarsest()` is the finest, deviation zero.
 - **`ByDetail`** is the escape hatch, and the only one: a closure from
   `Detail` to `Mesh`, with its deviation and coarsest. Whatever reshapes
@@ -116,9 +120,12 @@ pub trait Shape: Send + Sync {
   something laid on another shape's surface, which is made in the same
   closure as its host so the two coarsen together (a scroll's figures on
   its sheet, pearls in their cups).
-- **One of each.** The spheres become one `Ellipsoid` (tessellated in
-  rings, geodesic or UV as asked); `geometry::tube` and `Strand` become
-  one `Sweep`, of which a ring is a closed path. A `Lathe` revolves a
+- **One of each.** `Ellipsoid` is geometry (a part's frame, a clay lump,
+  a region); the `Ovoid` is an ellipsoid as a shape, coloured and bent by
+  `Warp`s, and replaces the other sphere makers. `geometry::tube` and
+  `Strand` become one `Sweep`, of which a ring is a closed path
+  (`Sweep::closed`). `Faceted` is any convex solid by its corners and
+  faces (the Platonic solids). A `Lathe` revolves a
   profile (the barrel), a `Sheet` is a parametric surface (the scroll), a
   `HullSolid` meshes a `ConvexHull` with seamed texture coordinates, so a
   look and its collider are made from the same data. `geometry/` keeps
@@ -227,7 +234,7 @@ refused by the ratchet test.
    `Mesh` type, `MeshPrimitive` as a mesh in a material.
 2. **`shape/`**: the trait and the primitives above, each with a test
    of its declared deviation against its own mesh. Old generators stay
-   until their callers move.
+   until their callers move. (Done.)
 3. **`sculpture/`**: `Sculpture`, `Sculpted` (model, looks, meshes),
    slots, tints, the catalogue with a stub in every maker file and its
    tests, `Model::single_level` with private fields, the ratchet,

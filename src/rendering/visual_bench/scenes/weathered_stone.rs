@@ -22,7 +22,6 @@ use nalgebra::{Matrix4, Point3, Vector2, Vector3};
 use specs::{Join, World, WorldExt};
 
 use crate::app::breakage;
-use crate::app::spawnables::shared::models::PieceHull;
 use crate::app::spawnables::shared::models::PiecePlacement;
 use crate::app::spawnables::Spawnable;
 use crate::app::spawnables::{
@@ -45,6 +44,7 @@ use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
 use crate::resources::textures::TextureHandle;
+use crate::shape::PieceHull;
 use crate::systems::PhysicsResource;
 use crate::time::Time;
 

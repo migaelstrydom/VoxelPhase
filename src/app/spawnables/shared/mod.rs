@@ -1,4 +1,3 @@
-pub mod bevelled_box;
 pub mod finish;
 pub mod gilt;
 pub mod juicy;

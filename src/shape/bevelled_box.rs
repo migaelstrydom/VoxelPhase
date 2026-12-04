@@ -10,9 +10,66 @@
 
 use nalgebra::{Vector2, Vector3};
 
-use super::models::{dominant_axis, tangent_axes};
+use super::hull::{dominant_axis, tangent_axes};
+use super::meshing::Shape;
+use crate::model::{Detail, Mesh};
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
+
+/// A box with every edge cut back, as a shape: flat, so it has no coarser
+/// form.
+#[derive(Clone, Copy, Debug)]
+pub struct BevelledBox {
+    half: Vector3<f32>,
+    bevel: f32,
+    /// Texture coordinates per metre across its faces.
+    uv_scale: f32,
+    colour: Colour,
+}
+
+impl BevelledBox {
+    /// Of `half` extents, each edge cut back by `bevel`, its texture once a
+    /// metre, in white.
+    pub fn new(half: Vector3<f32>, bevel: f32) -> Self {
+        Self {
+            half,
+            bevel,
+            uv_scale: 1.0,
+            colour: Colour::WHITE,
+        }
+    }
+
+    /// With `per_metre` texture coordinates a metre across its faces.
+    pub fn uv_scale(mut self, per_metre: f32) -> Self {
+        self.uv_scale = per_metre;
+        self
+    }
+
+    /// In `colour`.
+    pub fn colour(mut self, colour: Colour) -> Self {
+        self.colour = colour;
+        self
+    }
+}
+
+impl Shape for BevelledBox {
+    fn mesh(&self, _detail: Detail) -> Mesh {
+        let (mut vertices, indices) = bevelled_box(self.half, self.bevel, self.uv_scale);
+        let colour = self.colour.to_vec4();
+        for vertex in &mut vertices {
+            vertex.color = colour;
+        }
+        Mesh::new(vertices, indices)
+    }
+
+    fn deviation(&self, _detail: Detail) -> f32 {
+        0.0
+    }
+
+    fn coarsest(&self) -> Detail {
+        Detail::FINEST
+    }
+}
 
 /// A rectangular prism of the given half-extents with every edge cut back by
 /// `bevel`.
@@ -28,7 +85,7 @@ use crate::rendering::vertex::Vertex;
 /// Flat-shaded: each face carries its own copies of its vertices with the
 /// face's own normal, because a shared normal would round the bevels off into
 /// exactly the soft edge they exist to avoid.
-pub fn bevelled_box(half: Vector3<f32>, bevel: f32, uv_scale: f32) -> (Vec<Vertex>, Vec<u32>) {
+fn bevelled_box(half: Vector3<f32>, bevel: f32, uv_scale: f32) -> (Vec<Vertex>, Vec<u32>) {
     let inner = half.map(|h| h - bevel);
     let mut builder = FaceBuilder::new(uv_scale);
 
@@ -208,9 +265,9 @@ fn axis_vector(axis: usize, sign: f32) -> Vector3<f32> {
     v
 }
 
-#[cfg(test)]
 /// The directions the faces of a mesh point in, one entry each.
-pub fn distinct_normals(vertices: &[Vertex]) -> Vec<Vector3<f32>> {
+#[cfg(test)]
+pub(crate) fn distinct_normals(vertices: &[Vertex]) -> Vec<Vector3<f32>> {
     let mut seen: Vec<Vector3<f32>> = Vec::new();
     for vertex in vertices {
         if !seen.iter().any(|n| (n - vertex.normal).norm() < 1e-3) {

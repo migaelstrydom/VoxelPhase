@@ -20,10 +20,10 @@ use std::sync::{Arc, OnceLock};
 use nalgebra::Vector3;
 
 use super::super::fish_anatomy::{point, surface_along, surface_within};
-use crate::app::sculpt::{Clay, Lump};
 use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
 use crate::collision::ConvexHull;
 use crate::geometry::convex_hull;
+use crate::shape::{Clay, Lump};
 
 /// Its skin before it is painted (linear): the olive sand of its back.
 pub const SAND: (f32, f32, f32) = (0.29, 0.245, 0.155);

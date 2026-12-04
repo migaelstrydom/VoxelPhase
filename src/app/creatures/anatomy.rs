@@ -19,12 +19,11 @@ use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
 
 use super::palette::Paint;
 use crate::animation::FootSide;
-use crate::app::sculpt::{
-    Blush, Clay, Ellipsoid, Grime, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
-};
+use crate::app::sculpt::{Blush, Grime, Mottle, Spots, Veins, VertexPaint};
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Skin as it is pressed in clay (linear): pale, where the blood is near

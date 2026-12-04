@@ -19,9 +19,10 @@ use rayon::prelude::*;
 
 use super::patina::patina;
 use super::surface::StoneSurface;
-use crate::app::spawnables::shared::models::{PieceHull, PiecePlacement, SurfaceUvs};
+use crate::app::spawnables::shared::models::PiecePlacement;
 use crate::collision::convex_hull::{cube_hull, ConvexHull};
 use crate::rendering::vertex::Vertex;
+use crate::shape::{PieceHull, SurfaceUvs};
 
 /// Spacing of the grid a face is tessellated into, as a fraction of the
 /// block's thickness. Fine enough that a rounded arris has several rows of

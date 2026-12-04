@@ -26,7 +26,6 @@ use crate::animation::FootSide;
 use crate::app::creatures::likeness;
 use crate::app::creatures::palette::{self, Paint, BESTIARY};
 use crate::app::creatures::sculpted::{all_round, ground_under, Exhibit};
-use crate::app::sculpt::Clay;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, ProceduralMesh, Renderable, RigidBodyComponent,
@@ -40,6 +39,7 @@ use crate::damage::{Health, Ragdoll};
 use crate::model::{Bulge, MeshPrimitive, Model, ModelPart, Transform};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
+use crate::shape::Clay;
 use crate::systems::PhysicsResource;
 
 /// The name its look is kept under.

@@ -190,14 +190,14 @@ pub fn warp_point(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::sculpt::Ellipsoid;
     use crate::rendering::colour::Colour;
     use crate::rendering::material::MaterialId;
+    use crate::shape::Ellipsoid;
 
     #[test]
     fn rebuilt_normals_of_an_unwarped_ellipsoid_match_its_own() {
         let part = Ellipsoid::new((0.3, 0.2, 0.4), (0.1, 0.0, -0.2)).yawed(0.4);
-        let analytic = part.mesh(Colour::WHITE, MaterialId(0));
+        let analytic = part.primitive(Colour::WHITE, MaterialId(0));
         let mut rebuilt = analytic.clone();
         rebuilt.rebuild_normals();
         let worst = analytic

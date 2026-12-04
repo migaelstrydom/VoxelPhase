@@ -14,7 +14,7 @@
 //!   MetalCubeDef ──▶ Metal ──┬──▶ substance ──┬──▶ ColliderDesc (box)
 //!                            │                ├──▶ body material ──┐
 //!                            └──▶ stamp ──────┴──▶ face material ──┤
-//!                    bevelled_box ──▶ body + stamped face ─────────┴──▶ Model
+//!                    BevelledBox  ──▶ body + stamped face ─────────┴──▶ Model
 //! ```
 
 use std::sync::Arc;
@@ -23,7 +23,6 @@ use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::super::shared::bevelled_box::bevelled_box;
 use super::super::shared::orientation::Yaw;
 use super::super::shared::textures::seed_from_position;
 use super::super::{MaterialCtx, Spawnable};
@@ -32,12 +31,13 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
+use crate::model::{Detail, Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::ColliderSubstance;
 use crate::rendering::vertex::Vertex;
+use crate::shape::{BevelledBox, Shape};
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -153,7 +153,9 @@ fn metal_cube_model(half_extents: Vector3<f32>, body: MaterialId, stamp: Materia
 fn metal_cube_meshes(half_extents: Vector3<f32>) -> (Mesh, Mesh) {
     let bevel = half_extents.min() * BEVEL_FRACTION;
     let uv_scale = 0.5 / half_extents.max();
-    let (vertices, indices) = bevelled_box(half_extents, bevel, uv_scale);
+    let Mesh { vertices, indices } = BevelledBox::new(half_extents, bevel)
+        .uv_scale(uv_scale)
+        .mesh(Detail::FINEST);
     let inner = half_extents - Vector3::repeat(bevel);
 
     let mut body = MeshBuilder::default();

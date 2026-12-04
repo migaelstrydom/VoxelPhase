@@ -256,9 +256,9 @@ fn hash_float(seed: u32, channel: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::shared::models::PieceHull;
     use crate::app::spawnables::stone::inside_out;
     use crate::app::spawnables::weathered_hull_mesh;
+    use crate::shape::PieceHull;
 
     /// Every stone of a trilithon, however it was distorted, is drawn with no
     /// fold in it.

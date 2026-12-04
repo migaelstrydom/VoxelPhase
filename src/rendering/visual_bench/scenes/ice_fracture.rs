@@ -22,7 +22,6 @@
 
 use nalgebra::{Point3, Vector2, Vector3};
 
-use crate::app::spawnables::shared::models::{PieceHull, SurfaceUvs};
 use crate::app::spawnables::{
     ice_block_mesh, ice_cleaving, ice_hull_mesh, ice_texture_spread, ice_uvs,
 };
@@ -38,6 +37,7 @@ use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
 use crate::resources::textures::TextureHandle;
+use crate::shape::{PieceHull, SurfaceUvs};
 
 /// Half-extents of the slab: the paving-slab proportions the pattern was
 /// reported wrong on, and wide enough that the spread gives it more than one

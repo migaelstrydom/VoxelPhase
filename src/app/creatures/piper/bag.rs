@@ -16,10 +16,9 @@ use super::frame::RADIUS;
 use super::pipes::Pipe;
 use super::shaping::{ease, surface, triple, turned_to, vector, wash};
 use crate::app::creatures::palette::Paint;
-use crate::app::sculpt::{
-    scatter, Clay, Ellipsoid, Grime, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
-};
+use crate::app::sculpt::{scatter, Grime, Mottle, Spots, Veins, VertexPaint};
 use crate::model::MeshPrimitive;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 
 /// Side of the grid the bag is skinned from, m, and the grid of its thread.
 const BAG_GRAIN: f32 = 0.016;

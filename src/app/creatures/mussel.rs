@@ -38,9 +38,7 @@ use super::likeness;
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::{all_round, ground_under, Exhibit};
 use crate::animation::FootSide;
-use crate::app::sculpt::{
-    scatter, Blush, Clay, Ellipsoid, Grime, Lump, Mottle, Relief, Spots, Strand, Veins, VertexPaint,
-};
+use crate::app::sculpt::{scatter, Blush, Grime, Mottle, Spots, Veins, VertexPaint};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, Renderable, RigidBodyComponent, Velocity,
@@ -52,6 +50,7 @@ use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -740,7 +739,7 @@ impl MusselDef {
                     0.0008,
                 ),
             ];
-            Strand::through(path)
+            Sweep::through(path)
                 .sides(5)
                 .rings(1)
                 .lay(&mut mesh, |along| {
@@ -1004,7 +1003,7 @@ impl MusselDef {
                 ),
                 (end, 3.2 * thick),
             ];
-            Strand::through(path)
+            Sweep::through(path)
                 .sides(5)
                 .rings(4)
                 .lay(&mut mesh, |along| {
@@ -1019,7 +1018,7 @@ impl MusselDef {
     fn ligament(shell: &Shell) -> MeshPrimitive {
         let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Horn.id());
         let at = |x: f32| Vector3::new(x, SEAM + 0.004, shell.back() + 0.03);
-        Strand::through(vec![(at(-0.5), 0.016), (at(-0.1), 0.024), (at(0.34), 0.02)])
+        Sweep::through(vec![(at(-0.5), 0.016), (at(-0.1), 0.024), (at(0.34), 0.02)])
             .sides(8)
             .rings(6)
             .lay(&mut mesh, |_| (Vector3::new(0.05, 0.03, 0.02), 0.7));

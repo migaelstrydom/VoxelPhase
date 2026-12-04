@@ -25,7 +25,7 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::shared::finish::ColliderSurface;
 use super::shared::rose_stone::{self, MATERIAL_COUNT, STONE};
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{painted_model, Ellipsoid, SculptedPart, Warp};
+use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
@@ -34,6 +34,7 @@ use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::pump::{Spout, WaterPump};
 use crate::rendering::material::MaterialId;
+use crate::shape::{Ellipsoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 

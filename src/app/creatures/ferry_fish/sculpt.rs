@@ -30,12 +30,11 @@ use super::super::fish_anatomy::{
 use super::super::palette::Paint;
 use super::form::{self, Deck, EYES, EYE_RADIUS, SAND, SNOUT, TAIL_ROOT};
 use super::mouth;
-use crate::app::sculpt::{
-    scatter, Clay, Ellipsoid, Lump, Mottle, Relief, Spots, Veins, VertexPaint,
-};
+use crate::app::sculpt::{scatter, Mottle, Spots, Veins, VertexPaint};
 use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Ripple};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// The parts of its model: the body, a wing each side, and an eye each.

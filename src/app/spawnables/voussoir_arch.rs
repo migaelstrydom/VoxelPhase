@@ -10,13 +10,14 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World};
 
-use super::shared::models::{build_convex_hull, SolidFace, SurfaceUvs};
+use super::shared::models::{build_convex_hull, SolidFace};
 use super::stone::{StoneBlock, StoneShape, StoneTexture};
 use super::{MaterialCtx, Spawnable};
 use crate::collision::convex_hull::ConvexHull;
 use crate::core::error::EngineResult;
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, Substance};
+use crate::shape::SurfaceUvs;
 
 #[derive(Deserialize)]
 pub struct VoussoirArchDef {
@@ -384,10 +385,10 @@ mod tests {
     /// each projection ray begins and measured along it.
     #[test]
     fn every_stone_whole_or_cracked_is_drawn_right_side_out() {
-        use crate::app::spawnables::shared::models::PieceHull;
         use crate::app::spawnables::stone::inside_out;
         use crate::app::spawnables::{stone_cleaving, weathered_hull_mesh};
         use crate::physics::ColliderShape;
+        use crate::shape::PieceHull;
 
         let arch = VoussoirArchDef {
             base: (44.0, 11.5, 44.0),

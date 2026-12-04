@@ -13,8 +13,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use crate::app::sculpt::{
-    painted_model, scatter, Clouds, ContactShade, Ellipsoid, Mottle, SculptedPart, SkinPattern,
-    Spots, Veins, Warp,
+    painted_model, scatter, Clouds, ContactShade, Mottle, SculptedPart, SkinPattern, Spots, Veins,
 };
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
@@ -29,6 +28,7 @@ use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::resources::textures::TextureManager;
+use crate::shape::{Ellipsoid, Warp};
 use crate::systems::PhysicsResource;
 
 use super::in_water::spawn_point_in_water;

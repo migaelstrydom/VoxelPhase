@@ -8,8 +8,9 @@ use super::pipes::Pipe;
 use super::shaping::{placed, triple, turned_to, wash};
 use crate::animation::FootSide;
 use crate::app::creatures::anatomy::{self, ANKLE_RISE, DIGIT_GRAIN, FLESH, FLUSH};
-use crate::app::sculpt::{Clay, Grime, Lump, Mottle, VertexPaint};
+use crate::app::sculpt::{Grime, Mottle, VertexPaint};
 use crate::model::MeshPrimitive;
+use crate::shape::{Clay, Lump};
 
 /// Side of the grid the legs and the arm are skinned from, m.
 const LIMB_GRAIN: f32 = 0.011;

@@ -15,8 +15,8 @@ use super::bag::CORE;
 use super::frame::{MUZZLE, RADIUS};
 use super::shaping::{ease, paint, placed, surface, triple, turned_to, vector};
 use crate::app::creatures::palette::Paint;
-use crate::app::sculpt::{Clay, Lump};
 use crate::model::MeshPrimitive;
+use crate::shape::{Clay, Lump};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Side of the grid a pipe is skinned from, m; a thin pipe's is finer.

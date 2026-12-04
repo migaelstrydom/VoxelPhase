@@ -26,7 +26,7 @@ use nalgebra::{Isometry3, Point3, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shared::models::{cuboid_look, hull_mesh, PieceHull, SurfaceUvs};
+use super::shared::models::cuboid_look;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -39,11 +39,12 @@ use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
 use crate::glass::{
     weld_along, BrittleSheet, ConvexPolygon, CrackWeb, CrazeRule, FatigueRule, HeldEdge, SheetFrame,
 };
-use crate::model::{Look, PartLooks};
+use crate::model::{Look, Mesh, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
+use crate::shape::{hull_mesh, PieceHull, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -304,7 +305,7 @@ impl FaceMesher for GlassFaces {
     }
 
     fn look(&self, hull: &ConvexHull, at: Vector3<f32>) -> Look {
-        let (vertices, indices) = hull_mesh(&PieceHull::new(hull, at), SurfaceUvs::Fitted);
+        let Mesh { vertices, indices } = hull_mesh(&PieceHull::new(hull, at), SurfaceUvs::Fitted);
         Look::single(vertices, indices, self.material)
     }
 }
