@@ -21,32 +21,71 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World};
 
-use super::anatomy;
+use super::anatomy::{self, LIMB_GRAIN};
 use super::fish_anatomy::{
-    crown, flay, glass_eye, moved, point, sided, surface_along, Crevices, Fin, FinPaint, GlassLook,
-    Hide, Ray, Runoff, RAW,
+    add_glass_eye, crown, point, sided, surface_along, Crevices, Flayed, GlassLook, Hide, Runoff,
+    RAW,
 };
-use super::likeness;
+use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
-use super::stilt_walker::{bare_legs, Peck, StiltWalker};
+use super::stilt_walker::{Peck, StiltWalker};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
-use crate::animation::FootPlacerConfig;
+use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
-use crate::model::MeshPrimitive;
+use crate::model::Model;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Blush, Mottle, Sculpture, Tint};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::sculpture::{Blush, Mottle, Part, Sculpture, Slot, Spot, Tint};
+use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Relief};
 use crate::utils::noise::scatter;
 
-/// The name its look is kept under.
-const KIND: &str = "fish_walker";
+/// What it is made of, each its own slot: its trunk, gills and fins; its
+/// head, upper teeth, hook and line; its jaw, tongue, lower teeth and
+/// barbels; its eyes; and its legs.
+const TRUNK: Slot = Slot(0);
+const GILLS: Slot = Slot(1);
+const FINS: Slot = Slot(2);
+const HEAD: Slot = Slot(3);
+const UPPER_ROW: Slot = Slot(4);
+const HOOK: Slot = Slot(5);
+const LINE: Slot = Slot(6);
+const JAW: Slot = Slot(7);
+const TONGUE_SLOT: Slot = Slot(8);
+const LOWER_ROW: Slot = Slot(9);
+const BARBELS: Slot = Slot(10);
+const EYE: Slot = Slot(11);
+const THIGH: Slot = Slot(12);
+const SHIN: Slot = Slot(13);
+const FOOT: Slot = Slot(14);
+
+/// The bestiary paint each slot is drawn in.
+const PAINTS: [Paint; 15] = [
+    HIDE,
+    Paint::Wet,
+    FIN,
+    HIDE,
+    Paint::Horn,
+    Paint::Husk,
+    Paint::Horn,
+    HIDE,
+    Paint::Wet,
+    Paint::Horn,
+    HIDE,
+    Paint::Wet,
+    Paint::Skin,
+    Paint::Skin,
+    Paint::Skin,
+];
+
+/// Its look, sculpted once a run: a part to each joint its dress is worn
+/// on, in [`FishWalkerDef::worn`]'s order.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Denser than water, so it keeps its feet on the bed of a lake.
 const DENSITY: f32 = 1300.0;
@@ -177,10 +216,17 @@ fn roll(
     clay
 }
 
-/// A row of a man's teeth along an arch from the gum at `height`, standing
-/// `tall` along `up` (+1 or −1): uneven, stained at the gum, one gone
-/// dark, with gaps where `missing` says.
-fn teeth(reach: (f32, f32), height: f32, up: f32, tall: f32, missing: &[usize]) -> MeshPrimitive {
+/// `part` with a row of a man's teeth in `slot` along an arch `reach` from
+/// the gum at `height`, standing `tall` along `up` (+1 or −1): uneven,
+/// stained at the gum, one gone dark, with gaps where `missing` says;
+/// moved by `at`.
+fn add_teeth(
+    part: Part,
+    (reach, height): ((f32, f32), f32),
+    (up, tall): (f32, f32),
+    missing: &[usize],
+    (slot, at): (Slot, Isometry3<f32>),
+) -> Part {
     let count = 9;
     let round = |tooth: usize| -TOOTH_SPAN + 2.0 * TOOTH_SPAN * tooth as f32 / (count - 1) as f32;
     let mut clay = Clay::new(0.0012);
@@ -207,24 +253,47 @@ fn teeth(reach: (f32, f32), height: f32, up: f32, tall: f32, missing: &[usize]) 
         let colour = if tooth == 6 { TARTAR } else { TOOTH };
         clay = clay.add(crown(root, lean, out, size), colour);
     }
-    let mut mesh = clay.skin(TOOTH_GRAIN, Paint::Horn.id());
     let tartar = point(TARTAR).component_div(&point(TOOTH));
-    for vertex in &mut mesh.vertices {
-        let from_gum = ((vertex.pos.y - height) * up / tall).clamp(0.0, 1.0);
+    let stained = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let from_gum = ((spot.pos.y - height) * up / tall).clamp(0.0, 1.0);
         let stain = (1.0 - from_gum / 0.5).max(0.0);
-        let wash = Vector3::repeat(1.0).lerp(&tartar, 0.85 * stain);
-        vertex.color.x *= wash.x;
-        vertex.color.y *= wash.y;
-        vertex.color.z *= wash.z;
-    }
-    Mottle {
+        paint.component_mul(&Vector3::repeat(1.0).lerp(&tartar, 0.85 * stain))
+    });
+    let mottle = Mottle {
         frequency: 160.0,
         value: 0.12,
         warmth: 0.08,
         seed: 61,
+    };
+    part.shape_at(clay.grain(TOOTH_GRAIN), at, slot)
+        .tint(
+            slot,
+            InFrame {
+                tint: stained,
+                placed: at,
+            },
+        )
+        .tint(
+            slot,
+            InFrame {
+                tint: mottle,
+                placed: at,
+            },
+        )
+}
+
+/// From the head's frame into the jaw's, about its pivot.
+fn to_pivot() -> Isometry3<f32> {
+    Isometry3::translation(-JAW_PIVOT.0, -JAW_PIVOT.1, -JAW_PIVOT.2)
+}
+
+/// `tint`, marked where it lay in the head's frame on what is moved into
+/// the jaw's.
+fn pivoted<T: Tint>(tint: T) -> InFrame<T> {
+    InFrame {
+        tint,
+        placed: to_pivot(),
     }
-    .paint(&mut mesh);
-    mesh
 }
 
 /// A carp's hide, between a belly at `span.0` and a back at `span.1`.
@@ -305,8 +374,9 @@ impl FishWalkerDef {
         )
     }
 
-    /// The trunk: scaled, opened for the legs, and painted.
-    fn trunk(rig: &StiltRigConfig) -> MeshPrimitive {
+    /// The body: the trunk, scaled, opened for the legs and painted; the
+    /// gills in the hollows behind the gill covers; and its fins.
+    fn body(rig: &StiltRigConfig) -> Part {
         let hips = Self::hips(rig);
         let mut clay = Self::trunk_form();
         let mut raw = Clay::new(0.0);
@@ -327,7 +397,7 @@ impl FishWalkerDef {
         for pair in scar.windows(2) {
             clay = clay.cut(Lump::limb(pair[0], pair[1], (0.009, 0.007)), 0.004);
         }
-        let clay = clay.relief(Relief::Shingles {
+        let trunk = clay.relief(Relief::Shingles {
             origin: Vector3::new(0.0, -0.06, 0.0),
             toward: -Vector3::z(),
             around: 22,
@@ -335,84 +405,103 @@ impl FishWalkerDef {
             depth: 0.005,
         });
 
-        let mut mesh = clay.skin(TRUNK_GRAIN, HIDE.id());
-        hide((-0.31, 0.2)).paint(&mut mesh);
-        Crevices {
-            depth: 0.6,
-            lift: 0.25,
-        }
-        .paint(&mut mesh);
+        let creased = Crevices { depth: 0.6 };
+        let mut part = Part::new()
+            .shape(trunk.grain(TRUNK_GRAIN), TRUNK)
+            .tint(TRUNK, hide((-0.31, 0.2)))
+            .tint(TRUNK, creased);
         // Blood under the skin where the legs come through, and along
         // the old gash.
         for side in [-1.0, 1.0] {
-            Blush {
-                at: Vector3::new(side * rig.hip_width, hips - 0.06, 0.0),
-                radius: 0.15,
-                tint: Vector3::new(1.0, 0.5, 0.48),
-            }
-            .paint(&mut mesh);
+            part = part.tint(
+                TRUNK,
+                Blush {
+                    at: Vector3::new(side * rig.hip_width, hips - 0.06, 0.0),
+                    radius: 0.15,
+                    tint: Vector3::new(1.0, 0.5, 0.48),
+                },
+            );
         }
         for at in scar {
-            Blush {
-                at: point(at),
-                radius: 0.03,
-                tint: Vector3::new(1.5, 0.7, 0.7),
-            }
-            .paint(&mut mesh);
+            part = part.tint(
+                TRUNK,
+                Blush {
+                    at: point(at),
+                    radius: 0.03,
+                    tint: Vector3::new(1.5, 0.7, 0.7),
+                },
+            );
         }
         // Inside the holes and the hollows it is raw, and dark further in.
-        flay(&mut mesh, |at, _| {
-            (raw.distance(at) < 0.004).then(|| {
-                if at.z > 0.05 {
-                    0.25
-                } else {
-                    (at.y - (hips - 0.06)) / 0.07
-                }
-            })
-        });
-        mesh
+        let mut part = part.tint(
+            TRUNK,
+            Flayed(move |at: Vector3<f32>, _| {
+                (raw.distance(at) < 0.004).then(|| {
+                    if at.z > 0.05 {
+                        0.25
+                    } else {
+                        (at.y - (hips - 0.06)) / 0.07
+                    }
+                })
+            }),
+        );
+
+        let gills = Self::gills();
+        let creased = Crevices { depth: 0.7 };
+        part = part
+            .shape(gills.grain(GILL_GRAIN), GILLS)
+            .tint(
+                GILLS,
+                Mottle {
+                    frequency: 40.0,
+                    value: 0.3,
+                    warmth: 0.1,
+                    seed: 57,
+                },
+            )
+            .tint(GILLS, creased);
+
+        for fin in Self::fins() {
+            part = part.shape(fin, FINS);
+        }
+        part.tint(
+            FINS,
+            Mottle {
+                frequency: 22.0,
+                value: 0.3,
+                warmth: 0.25,
+                seed: 68,
+            },
+        )
     }
 
-    /// The gills in the hollow behind one gill cover: raw combs.
-    fn gills(side: f32) -> MeshPrimitive {
+    /// The gills in the hollow behind each gill cover: raw combs.
+    fn gills() -> Clay {
         let mut clay = Clay::new(0.004);
-        for arch in 0..3 {
-            // Each further out than the last, as the cover over them is.
-            let x = 0.079 + 0.008 * arch as f32;
-            let z = 0.118 - 0.019 * arch as f32;
-            let bar = [
-                (x, 0.055, z + 0.008),
-                (x + 0.006, -0.02, z - 0.004),
-                (x, -0.09, z + 0.008),
-            ];
-            for pair in bar.windows(2) {
-                clay = clay.add(
-                    Lump::limb(sided(side, pair[0]), sided(side, pair[1]), (0.011, 0.011)),
-                    RAW,
-                );
+        for side in [-1.0, 1.0] {
+            for arch in 0..3 {
+                // Each further out than the last, as the cover over them is.
+                let x = 0.079 + 0.008 * arch as f32;
+                let z = 0.118 - 0.019 * arch as f32;
+                let bar = [
+                    (x, 0.055, z + 0.008),
+                    (x + 0.006, -0.02, z - 0.004),
+                    (x, -0.09, z + 0.008),
+                ];
+                for pair in bar.windows(2) {
+                    clay = clay.add(
+                        Lump::limb(sided(side, pair[0]), sided(side, pair[1]), (0.011, 0.011)),
+                        RAW,
+                    );
+                }
             }
         }
-        let mut mesh = clay
-            .relief(Relief::Folds {
-                along: Vector3::z(),
-                frequency: 70.0,
-                depth: 0.0035,
-                seed: 56,
-            })
-            .skin(GILL_GRAIN, Paint::Wet.id());
-        Mottle {
-            frequency: 40.0,
-            value: 0.3,
-            warmth: 0.1,
-            seed: 57,
-        }
-        .paint(&mut mesh);
-        Crevices {
-            depth: 0.7,
-            lift: 0.5,
-        }
-        .paint(&mut mesh);
-        mesh
+        clay.relief(Relief::Folds {
+            along: Vector3::z(),
+            frequency: 70.0,
+            depth: 0.0035,
+            seed: 56,
+        })
     }
 
     /// The bare mass of the head: what its features are set on.
@@ -511,8 +600,9 @@ impl FishWalkerDef {
         ]
     }
 
-    /// The head: its skull, lip and gum, sockets cut for the eyes.
-    fn head() -> MeshPrimitive {
+    /// The head: its skull, lip and gum, sockets cut for the eyes; its
+    /// upper teeth; and the hook in its mouth.
+    fn head() -> Part {
         let mut clay = Self::head_form();
         let mut mouth = Clay::new(0.0);
         for lump in Self::mouth() {
@@ -542,53 +632,71 @@ impl FishWalkerDef {
                 seed: 74,
             });
 
-        let mut mesh = clay.skin(HEAD_GRAIN, HIDE.id());
-        hide((-0.18, 0.15)).paint(&mut mesh);
-        Crevices {
-            depth: 0.5,
-            lift: 0.15,
-        }
-        .paint(&mut mesh);
+        let creased = Crevices { depth: 0.5 };
+        let mut part = Part::new()
+            .shape(clay.grain(HEAD_GRAIN), HEAD)
+            .tint(HEAD, hide((-0.18, 0.15)))
+            .tint(HEAD, creased);
         for side in [-1.0, 1.0] {
             // Sore round the eye, and along the edge of the gill cover.
-            Blush {
-                at: Self::on_skull(side, EYE_AT.0, EYE_AT.1),
-                radius: 0.042,
-                tint: Vector3::new(1.0, 0.6, 0.56),
-            }
-            .paint(&mut mesh);
-            Blush {
-                at: Vector3::new(side * 0.125, -0.03, 0.075),
-                radius: 0.05,
-                tint: Vector3::new(1.0, 0.45, 0.42),
-            }
-            .paint(&mut mesh);
+            part = part
+                .tint(
+                    HEAD,
+                    Blush {
+                        at: Self::on_skull(side, EYE_AT.0, EYE_AT.1),
+                        radius: 0.042,
+                        tint: Vector3::new(1.0, 0.6, 0.56),
+                    },
+                )
+                .tint(
+                    HEAD,
+                    Blush {
+                        at: Vector3::new(side * 0.125, -0.03, 0.075),
+                        radius: 0.05,
+                        tint: Vector3::new(1.0, 0.45, 0.42),
+                    },
+                );
         }
         // Where the hook went in.
-        Blush {
-            at: point(HOOK_AT),
-            radius: 0.028,
-            tint: Vector3::new(1.2, 0.45, 0.45),
-        }
-        .paint(&mut mesh);
+        part = part.tint(
+            HEAD,
+            Blush {
+                at: point(HOOK_AT),
+                radius: 0.028,
+                tint: Vector3::new(1.2, 0.45, 0.45),
+            },
+        );
         // Each socket is dark round its eye.
         for side in [-1.0, 1.0] {
             let socket = Self::eye_socket(side);
-            flay(&mut mesh, |at, _| {
-                ((at - socket).norm() < EYE_RADIUS + 0.004).then_some(0.7)
-            });
+            part = part.tint(
+                HEAD,
+                Flayed(move |at: Vector3<f32>, _| {
+                    ((at - socket).norm() < EYE_RADIUS + 0.004).then_some(0.7)
+                }),
+            );
         }
         // The roof of the mouth is raw, and dark toward the throat.
-        flay(&mut mesh, |at, normal| {
-            (mouth.distance(at) < 0.003 && normal.y < 0.3 && at.y > UPPER_GUM - 0.05)
-                .then(|| (0.43 - at.z) / 0.12)
-        });
-        mesh
+        let part = part.tint(
+            HEAD,
+            Flayed(move |at: Vector3<f32>, normal: Vector3<f32>| {
+                (mouth.distance(at) < 0.003 && normal.y < 0.3 && at.y > UPPER_GUM - 0.05)
+                    .then(|| (0.43 - at.z) / 0.12)
+            }),
+        );
+        let part = add_teeth(
+            part,
+            (UPPER_TEETH, UPPER_GUM),
+            (-1.0, 0.02),
+            &[2],
+            (UPPER_ROW, Isometry3::identity()),
+        );
+        Self::add_hook(part)
     }
 
     /// Barbels: a pair under the chin and a shorter pair behind them,
     /// hanging. In the head's frame, with the jaw shut.
-    fn barbels() -> MeshPrimitive {
+    fn barbels() -> Clay {
         let mut clay = Clay::new(0.002);
         let strands: [&[(f32, f32, f32)]; 2] = [
             &[
@@ -624,19 +732,12 @@ impl FishWalkerDef {
                 }
             }
         }
-        let mut mesh = clay.skin(BARBEL_GRAIN, HIDE.id());
-        Mottle {
-            frequency: 50.0,
-            value: 0.25,
-            warmth: 0.2,
-            seed: 75,
-        }
-        .paint(&mut mesh);
-        mesh
+        clay
     }
 
-    /// The lower jaw, its tongue and its teeth, about the jaw's pivot.
-    fn jaw() -> Vec<MeshPrimitive> {
+    /// The lower jaw, its tongue, its teeth and the barbels under its chin,
+    /// about the jaw's pivot.
+    fn jaw() -> Part {
         let mut clay = Clay::new(0.026)
             // The knuckle it turns on, which is the same whichever way it
             // is turned.
@@ -672,7 +773,7 @@ impl FishWalkerDef {
             LIP,
         );
         let trough = Lump::mass((0.03, 0.02, 0.06), (0.0, LOWER_GUM + 0.007, 0.36));
-        let clay = roll(
+        let flesh = roll(
             clay,
             LOWER_TEETH,
             LOWER_GUM - 0.002,
@@ -686,12 +787,7 @@ impl FishWalkerDef {
             depth: 0.0016,
             seed: 58,
         });
-        let mut flesh = clay.skin(JAW_GRAIN, HIDE.id());
-        hide((-0.18, 0.15)).paint(&mut flesh);
         let floor = Clay::new(0.0).add(trough, RAW);
-        flay(&mut flesh, |at, _| {
-            (floor.distance(at) < 0.003).then(|| (0.43 - at.z) / 0.12)
-        });
 
         // The tongue: too thick for the mouth, and lolling to the side
         // where a tooth is gone.
@@ -713,26 +809,49 @@ impl FishWalkerDef {
                 depth: 0.0016,
                 seed: 59,
             });
-        let mut tongue = tongue.skin(JAW_GRAIN, Paint::Wet.id());
-        Mottle {
-            frequency: 30.0,
-            value: 0.2,
-            warmth: 0.12,
-            seed: 60,
-        }
-        .paint(&mut tongue);
 
-        let lower = teeth(LOWER_TEETH, LOWER_GUM, 1.0, 0.017, &[6]);
-        let to_pivot = -point(JAW_PIVOT);
-        [flesh, tongue, lower, Self::barbels()]
-            .into_iter()
-            .map(|mesh| moved(mesh, UnitQuaternion::identity(), to_pivot))
-            .collect()
+        let at = to_pivot();
+        let part = Part::new()
+            .shape_at(flesh.grain(JAW_GRAIN), at, JAW)
+            .tint(JAW, pivoted(hide((-0.18, 0.15))))
+            .tint(
+                JAW,
+                pivoted(Flayed(move |at: Vector3<f32>, _| {
+                    (floor.distance(at) < 0.003).then(|| (0.43 - at.z) / 0.12)
+                })),
+            )
+            .shape_at(tongue.grain(JAW_GRAIN), at, TONGUE_SLOT)
+            .tint(
+                TONGUE_SLOT,
+                pivoted(Mottle {
+                    frequency: 30.0,
+                    value: 0.2,
+                    warmth: 0.12,
+                    seed: 60,
+                }),
+            );
+        let part = add_teeth(
+            part,
+            (LOWER_TEETH, LOWER_GUM),
+            (1.0, 0.017),
+            &[6],
+            (LOWER_ROW, at),
+        );
+        part.shape_at(Self::barbels().grain(BARBEL_GRAIN), at, BARBELS)
+            .tint(
+                BARBELS,
+                pivoted(Mottle {
+                    frequency: 50.0,
+                    value: 0.25,
+                    warmth: 0.2,
+                    seed: 75,
+                }),
+            )
     }
 
-    /// The hook it once took, rusted into the corner of its mouth, and a
-    /// length of the line it broke.
-    fn hook() -> Vec<MeshPrimitive> {
+    /// `part` with the hook it once took, rusted into the corner of its
+    /// mouth, and a length of the line it broke.
+    fn add_hook(part: Part) -> Part {
         let at = point(HOOK_AT);
         // The bend: through the lip, down, and round and up to the barb.
         let bend: [(f32, f32, f32); 7] = [
@@ -757,28 +876,20 @@ impl FishWalkerDef {
         }
         // The barb.
         let tip = at + point(bend[6]);
-        iron = iron.add(
-            Lump::Limb {
-                from: tip,
-                to: tip + Vector3::new(0.008, -0.01, 0.0),
-                radii: (0.0025, 0.001),
-            },
-            RUST,
-        );
-        let mut iron = iron
+        iron = iron
+            .add(
+                Lump::Limb {
+                    from: tip,
+                    to: tip + Vector3::new(0.008, -0.01, 0.0),
+                    radii: (0.0025, 0.001),
+                },
+                RUST,
+            )
             .relief(Relief::Lumps {
                 frequency: 260.0,
                 depth: 0.0007,
                 seed: 62,
-            })
-            .skin(0.0012, Paint::Husk.id());
-        Mottle {
-            frequency: 140.0,
-            value: 0.4,
-            warmth: 0.3,
-            seed: 63,
-        }
-        .paint(&mut iron);
+            });
 
         // The line: gut, kinked, hanging from the eye of the hook.
         let line: [(f32, f32, f32); 6] = [
@@ -800,11 +911,21 @@ impl FishWalkerDef {
                 (0.62, 0.58, 0.44),
             );
         }
-        vec![iron, gut.skin(0.001, Paint::Horn.id())]
+        part.shape(iron.grain(0.0012), HOOK)
+            .tint(
+                HOOK,
+                Mottle {
+                    frequency: 140.0,
+                    value: 0.4,
+                    warmth: 0.3,
+                    seed: 63,
+                },
+            )
+            .shape(gut.grain(0.001), LINE)
     }
 
     /// Its fins, in the head's frame: limp, and the worse for wear.
-    fn fins() -> Vec<MeshPrimitive> {
+    fn fins() -> Vec<Fin> {
         let trunk = Self::trunk_form();
         let paint = FinPaint {
             ray: (0.3, 0.25, 0.16),
@@ -827,7 +948,7 @@ impl FishWalkerDef {
                     0.13 - 0.085 * along
                 };
                 let flop = 0.25 + 0.5 * along + 0.12 * scatter(ray as u32, 11);
-                Ray::new(
+                FinRay::new(
                     root,
                     root + Vector3::new(flop * tall, 0.8 * tall, -0.55 * tall),
                 )
@@ -848,7 +969,7 @@ impl FishWalkerDef {
                 let spread = 0.95 * across;
                 let long = 0.1 + 0.11 * across.abs().powf(1.4);
                 let sway = 0.03 * (across * 2.2 + 0.4).sin();
-                Ray::new(
+                FinRay::new(
                     root,
                     root + Vector3::new(sway, spread.sin(), -spread.cos()) * long,
                 )
@@ -871,7 +992,7 @@ impl FishWalkerDef {
                 let along = share(ray, 7);
                 let root = under(0.0, -0.21 - 0.1 * along) + Vector3::y() * 0.01;
                 let long = 0.1 - 0.05 * along;
-                Ray::new(
+                FinRay::new(
                     root,
                     root + Vector3::new(-0.2 * long, -0.75 * long, -0.6 * long),
                 )
@@ -890,7 +1011,7 @@ impl FishWalkerDef {
                     let long = 0.15 - 0.05 * (across - 0.4).abs();
                     let way =
                         Vector3::new(side * 0.42, -swing.cos() * 0.85, -swing.sin() * 0.85 - 0.1);
-                    Ray::new(root, root + way * long).bowed(Vector3::new(side * 0.012, 0.0, 0.0))
+                    FinRay::new(root, root + way * long).bowed(Vector3::new(side * 0.012, 0.0, 0.0))
                 })
                 .collect()
         };
@@ -908,7 +1029,7 @@ impl FishWalkerDef {
                     let across = share(ray, 7);
                     let root = under(side * 0.06, 0.12 - 0.045 * across) + Vector3::y() * 0.01;
                     let long = 0.1 - 0.035 * across;
-                    Ray::new(
+                    FinRay::new(
                         root,
                         root + Vector3::new(side * 0.3, -0.7, -0.45 - 0.5 * across) * long,
                     )
@@ -916,78 +1037,78 @@ impl FishWalkerDef {
                 .collect()
         };
 
-        let mut fins = vec![
-            dorsal.mesh(7, 18, FIN.id()),
-            tail.mesh(6, 22, FIN.id()),
-            anal.mesh(6, 14, FIN.id()),
-            right.mesh(6, 16, FIN.id()),
-            left.mesh(6, 16, FIN.id()),
-            Fin::on(belly(1.0), paint, 76).mesh(6, 12, FIN.id()),
+        vec![
+            dorsal.divided(7, 18),
+            tail.divided(6, 22),
+            anal.divided(6, 14),
+            right.divided(6, 16),
+            left.divided(6, 16),
+            Fin::on(belly(1.0), paint, 76).divided(6, 12),
             Fin::on(belly(-1.0), paint, 77)
                 .torn(&[(2.5, 1.2, 0.7)])
-                .mesh(6, 12, FIN.id()),
-        ];
-        for fin in &mut fins {
-            Mottle {
-                frequency: 22.0,
-                value: 0.3,
-                warmth: 0.25,
-                seed: 68,
-            }
-            .paint(fin);
-        }
-        fins
+                .divided(6, 12),
+        ]
     }
 
     /// One eye, about its own middle and looking along +Z.
-    fn eye(blind: bool) -> MeshPrimitive {
-        glass_eye(
-            EYE_RADIUS,
-            GlassLook {
-                iris: (0.22, 0.15, 0.04),
-                iris_angle: 1.55,
-                pupil_share: 0.4,
-                bloodshot: 0.9,
-                film: if blind { 0.9 } else { 0.16 },
-            },
-        )
+    fn eye(blind: bool) -> Part {
+        let look = GlassLook {
+            iris: (0.22, 0.15, 0.04),
+            iris_angle: 1.55,
+            pupil_share: 0.4,
+            bloodshot: 0.9,
+            film: if blind { 0.9 } else { 0.16 },
+        };
+        add_glass_eye(Part::new(), EYE_RADIUS, look, Isometry3::identity(), EYE)
     }
 
-    /// Bare legs, slimed: what runs off a fish runs down them.
-    fn legs(rig: &StiltRigConfig) -> Vec<(Worn, Vec<MeshPrimitive>)> {
-        let mut legs = bare_legs(rig, THIGH_GIRTH, FOOT_LENGTH);
-        for (worn, meshes) in &mut legs {
-            // A thigh is wet from its top; a shin less, from its knee.
-            let (above, trail) = match worn.joint {
-                Joint::Thigh(_) => (-0.06, 0.3),
-                Joint::Shin(_) => (0.0, 0.16),
-                _ => continue,
-            };
-            for mesh in meshes {
+    /// Bare legs, slimed: what runs off a fish runs down them. A part to
+    /// each bone, as [`Self::worn`] wears them.
+    fn legs(rig: &StiltRigConfig) -> Vec<Part> {
+        let thigh = anatomy::thigh(rig.upper_leg_length, THIGH_GIRTH).grain(LIMB_GRAIN);
+        let shin = anatomy::shin(rig.lower_leg_length, THIGH_GIRTH).grain(LIMB_GRAIN);
+        // A thigh is wet from its top; a shin less, from its knee.
+        let slimed = |part: Part, slot: Slot, above: f32, trail: f32| {
+            part.tint(
+                slot,
                 Runoff {
                     above,
                     trail,
                     tint: Vector3::new(0.58, 0.64, 0.52),
                     seed: 70,
-                }
-                .paint(mesh);
-            }
+                },
+            )
+        };
+        let mut legs = Vec::new();
+        for side in [FootSide::Left, FootSide::Right] {
+            let bare = Isometry3::identity();
+            legs.push(slimed(
+                anatomy::add_flesh(Part::new(), thigh.clone(), bare, THIGH),
+                THIGH,
+                -0.06,
+                0.3,
+            ));
+            legs.push(slimed(
+                anatomy::add_flesh(Part::new(), shin.clone(), bare, SHIN),
+                SHIN,
+                0.0,
+                0.16,
+            ));
+            legs.push(anatomy::add_foot(
+                Part::new(),
+                FOOT_LENGTH,
+                side,
+                bare,
+                FOOT,
+            ));
         }
         legs
     }
 
-    /// Its dress, against the palette's slots.
-    pub fn sculpt() -> Dress {
-        let rig = Self::rig();
-        let mut body = vec![Self::trunk(&rig), Self::gills(1.0), Self::gills(-1.0)];
-        body.extend(Self::fins());
-
-        let mut head = vec![
-            Self::head(),
-            teeth(UPPER_TEETH, UPPER_GUM, -1.0, 0.02, &[2]),
-        ];
-        head.extend(Self::hook());
-
+    /// How each part of its look is worn, in part order: its body (its
+    /// flanks heave), head, jaw and eyes, then a thigh, a shin and a foot
+    /// each side.
+    fn worn() -> Vec<Worn> {
         let eye = |side: f32| Joint::SideEye {
             socket: Self::eye_socket(side),
             out: point(sided(side, EYE_OUT)),
@@ -1001,29 +1122,43 @@ impl FishWalkerDef {
                 rate: GASP_RATE,
             },
         };
-        let mut pieces = vec![
-            // Its flanks heave.
-            (Worn::on(Joint::Head).breathing(0.03), body),
-            (Worn::on(Joint::Head), head),
-            (Worn::on(jaw), Self::jaw()),
-            (Worn::on(eye(1.0)), vec![Self::eye(false)]),
-            (Worn::on(eye(-1.0)), vec![Self::eye(true)]),
+        let mut worn = vec![
+            Worn::on(Joint::Head).breathing(0.03),
+            Worn::on(Joint::Head),
+            Worn::on(jaw),
+            Worn::on(eye(1.0)),
+            Worn::on(eye(-1.0)),
         ];
-        pieces.extend(Self::legs(&rig));
-        Dress::of(pieces)
+        for side in [FootSide::Left, FootSide::Right] {
+            worn.extend([
+                Worn::on(Joint::Thigh(side)),
+                Worn::on(Joint::Shin(side)),
+                Worn::on(Joint::Foot(side)),
+            ]);
+        }
+        worn
     }
 
-    /// Its dress against the palette's slots, sculpted once: for tools
-    /// that draw it in the palette's own materials.
+    /// Its dress, of `model`, its look in some materials.
+    fn dressed(model: Arc<Model>) -> Dress {
+        Dress {
+            model,
+            worn: Self::worn(),
+            drape: None,
+        }
+    }
+
+    /// Its dress against the palette's slots: for tools that draw it in
+    /// the palette's own materials.
     pub fn dress() -> Arc<Dress> {
-        likeness::dress_sculpted(KIND, Self::sculpt)
+        Arc::new(Self::dressed(LOOK.exhibited()))
     }
 
     fn walker(&self, materials: &[MaterialId]) -> StiltWalker {
         StiltWalker {
             at: self.pos,
             rig: Self::rig(),
-            dress: likeness::dress(KIND, materials, Self::sculpt),
+            dress: Arc::new(Self::dressed(LOOK.model(materials))),
             speed: 3.2,
             sight_range: 22.0,
             density: DENSITY,
@@ -1041,6 +1176,21 @@ impl FishWalkerDef {
     }
 }
 
+/// Its look: a part to each joint it is worn on, in [`FishWalkerDef::worn`]'s
+/// order, each about its joint.
+fn sculpture() -> Sculpture {
+    let rig = FishWalkerDef::rig();
+    let sculpture = Sculpture::new()
+        .part(FishWalkerDef::body(&rig))
+        .part(FishWalkerDef::head())
+        .part(FishWalkerDef::jaw())
+        .part(FishWalkerDef::eye(false))
+        .part(FishWalkerDef::eye(true));
+    FishWalkerDef::legs(&rig)
+        .into_iter()
+        .fold(sculpture, Sculpture::part)
+}
+
 impl Spawnable for FishWalkerDef {
     fn material_count(&self) -> usize {
         Paint::ALL.len()
@@ -1056,9 +1206,9 @@ impl Spawnable for FishWalkerDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("fish_walker", sculpture())]
 }
 
 #[cfg(test)]
@@ -1070,8 +1220,9 @@ mod tests {
     #[test]
     fn its_dress_is_tens_of_thousands_of_triangles_and_every_part_is_worn() {
         let started = Instant::now();
-        let dress = FishWalkerDef::sculpt();
+        LOOK.sculpted();
         println!("a fish-walker is sculpted in {:?}", started.elapsed());
+        let dress = FishWalkerDef::dress();
         assert_eq!(dress.worn.len(), dress.model.parts().len());
         let triangles = dress.triangles();
         println!("a fish-walker is {triangles} triangles");

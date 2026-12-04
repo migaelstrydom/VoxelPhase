@@ -1,4 +1,4 @@
-//! The ferry fish's look, sculpted in clay against the bestiary's slots.
+//! The ferry fish's look, a sculpture in its body's frame.
 //!
 //! ```text
 //!   body   its back sand, spotted vermilion, each spot ringed pale and the
@@ -11,30 +11,30 @@
 //!   mouth  its muzzle, skinned finer and laid over its body: a
 //!          `Jaw` the rig opens (`mouth`)
 //!   fins   its fringe down either edge and its tail: `Ripple`s the rig
-//!          swings, drawn apart from the model
+//!          swings, drawn apart from the model (FINS, a part to a fin)
 //! ```
 //!
-//! Everything is sculpted in the frame `form` sets out and moved into the
-//! body's frame (`Deck::placed`) as it is finished. Where its body is too
-//! fine for its grid (its eyes, its mouth) a patch skinned finer is laid
-//! over it (`patch`), overlapping it in a band all round, so that neither
-//! shows a cut edge.
+//! Everything is described in the frame `form` sets out and placed in the
+//! body's (`placing`), its tints marked where it was described
+//! (`as_described`). Where its body is too fine for its grid (its eyes,
+//! its mouth) a patch skinned finer is laid over it (`patch`), overlapping
+//! it in a band all round and standing a hair proud of it, so that
+//! neither shows a cut edge.
 
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 
-use super::super::fish_anatomy::{
-    glass_eye, moved, point, surface_along, Crevices, Fin, FinPaint, GlassLook, Ray,
-};
+use super::super::fish_anatomy::{add_glass_eye, point, surface_along, Crevices, GlassLook};
+use super::super::look::{InFrame, Likeness, Painted};
 use super::super::palette::Paint;
 use super::form::{self, Deck, EYES, EYE_RADIUS, SAND, SNOUT, TAIL_ROOT};
 use super::mouth;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Ripple};
+use crate::model::{Model, Ripple};
 use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Mottle, Sculpture, Spot, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots, Tint, Veins};
+use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Proud, Relief, Trimmed};
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
@@ -44,10 +44,43 @@ pub const RIGHT_WING: usize = 1;
 pub const LEFT_WING: usize = 2;
 pub const EYE_PARTS: [usize; 2] = [3, 4];
 
+/// What its model is made of: its back, the patch skinned finer over its
+/// eyes, its belly (both split off by the way they face), its wings and
+/// its eyes.
+const BACK: Slot = Slot(0);
+const EYE_PATCH: Slot = Slot(1);
+const BELLY: Slot = Slot(2);
+const WING: Slot = Slot(3);
+const EYE: Slot = Slot(4);
+
+/// The bestiary paint each slot is drawn in. Its wings are horn, as the
+/// walking fish's fins are: the belly's nacre on a web this broad, bowed
+/// and beating catches the sun in a highlight a hundred times as bright as
+/// anything meant to bloom.
+const PAINTS: [Paint; 5] = [
+    Paint::Skin,
+    Paint::Skin,
+    Paint::Nacre,
+    Paint::Horn,
+    Paint::Wet,
+];
+
+/// Its body, wings and eyes, sculpted once a run.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
+
+/// Its fins, a part each in the rig's order (`FIN_PARTS`), all of skin.
+const FRINGE_SLOT: Slot = Slot(0);
+const FIN_PAINTS: [Paint; 1] = [Paint::Skin];
+static FINS: Likeness = Likeness::new(fins_sculpture, &FIN_PAINTS);
+
+/// Its fins, in the order the rig swings them: the fringe down its +X edge
+/// and down its −X edge, the fringe round its head each side, its tail.
+pub const FIN_PARTS: usize = 5;
+
 /// Side of the grid its body is skinned from, and the patches laid over
 /// it, m.
-const BODY_GRAIN: f32 = 0.017;
-const PATCH_GRAIN: f32 = 0.01;
+pub(super) const BODY_GRAIN: f32 = 0.017;
+pub(super) const PATCH_GRAIN: f32 = 0.01;
 /// How wide the band is, all round a patch, in which it lies over the skin
 /// of its body, and how far proud of that skin, m: enough that the patch
 /// is always the one seen there.
@@ -73,10 +106,7 @@ const LID_BEADS: usize = 22;
 const LID_BEAD: (f32, f32) = (0.026, 0.034);
 
 /// Paint settled in the creases of its skin.
-pub(super) const CREVICES: Crevices = Crevices {
-    depth: 0.55,
-    lift: 0.2,
-};
+pub(super) const CREVICES: Crevices = Crevices { depth: 0.55 };
 
 /// A fringe along an edge: where along its rim it starts and ends, how many
 /// rays it is stretched on, and how far its longest reaches out, m.
@@ -111,6 +141,26 @@ const BROW: Fringe = Fringe {
 /// Rays in its tail, and in each wing.
 const TAIL_RAYS: usize = 17;
 const WING_RAYS: usize = 9;
+
+/// From the frame it is described in into its body's.
+pub(super) fn placing() -> Isometry3<f32> {
+    Isometry3::from(Translation3::from(-Deck::get().centre))
+}
+
+/// `tint`, marked where it lay in the frame it is described in on what
+/// is placed in its body's.
+pub(super) fn as_described<T: Tint>(tint: T) -> InFrame<T> {
+    InFrame {
+        tint,
+        placed: placing(),
+    }
+}
+
+/// The bestiary's materials in the palette's own slots: for tools that
+/// draw it in them.
+pub fn palette() -> Vec<MaterialId> {
+    Paint::ALL.iter().map(|paint| paint.id()).collect()
+}
 
 /// The skin of its body over (`x`, `z`), anywhere along it.
 fn on_back(x: f32, z: f32) -> Vector3<f32> {
@@ -172,34 +222,47 @@ impl Speckle {
         nearest
     }
 
-    /// Paint `mesh`, by as much as `faces_up` gives for each vertex.
-    fn paint(&self, mesh: &mut MeshPrimitive, faces_up: impl Fn(&Vertex) -> f32) {
-        let (heart, ring) = (point(SPOT_HEART), point(SPOT_RING));
-        for vertex in &mut mesh.vertices {
-            let shown = faces_up(vertex).clamp(0.0, 1.0);
-            if shown <= 0.0 {
-                continue;
-            }
-            let (t, strength) = self.nearness(vertex.pos);
-            // A heart that fades out raggedly, as paint soaked into skin.
-            let ragged = 0.08
-                * fbm_perlin_3d(
-                    vertex.pos.x * 30.0,
-                    0.0,
-                    vertex.pos.z * 30.0,
-                    2,
-                    0.5,
-                    self.seed,
-                );
-            let within = (1.0 - smooth(0.6, 1.0, t + ragged)) * strength;
-            let round = (1.0 - ((t + ragged - 1.22) / 0.3).abs()).max(0.0) * strength;
-            let wash = Vector3::repeat(1.0)
-                .lerp(&ring, round * shown)
-                .lerp(&heart, within * shown);
-            vertex.color.x *= wash.x;
-            vertex.color.y *= wash.y;
-            vertex.color.z *= wash.z;
+    /// How it washes `paint`, shown by as much as `shown`.
+    fn wash(&self, at: Vector3<f32>, shown: f32, paint: Vector3<f32>) -> Vector3<f32> {
+        let shown = shown.clamp(0.0, 1.0);
+        if shown <= 0.0 {
+            return paint;
         }
+        let (heart, ring) = (point(SPOT_HEART), point(SPOT_RING));
+        let (t, strength) = self.nearness(at);
+        // A heart that fades out raggedly, as paint soaked into skin.
+        let ragged = 0.08 * fbm_perlin_3d(at.x * 30.0, 0.0, at.z * 30.0, 2, 0.5, self.seed);
+        let within = (1.0 - smooth(0.6, 1.0, t + ragged)) * strength;
+        let round = (1.0 - ((t + ragged - 1.22) / 0.3).abs()).max(0.0) * strength;
+        let wash = Vector3::repeat(1.0)
+            .lerp(&ring, round * shown)
+            .lerp(&heart, within * shown);
+        paint.component_mul(&wash)
+    }
+}
+
+/// [`Speckle`] shown by as much as its rule gives at each spot.
+struct Speckled<F> {
+    speckle: Speckle,
+    shown: F,
+}
+
+impl<F: Fn(&Spot) -> f32 + Send + Sync> Tint for Speckled<F> {
+    fn over(&self, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
+        self.speckle.wash(spot.pos, (self.shown)(spot), paint)
+    }
+}
+
+/// A tint's mark shown by as much as its rule gives at each spot.
+struct Where<T, F> {
+    tint: T,
+    shown: F,
+}
+
+impl<T: Tint, F: Fn(&Spot) -> f32 + Send + Sync> Tint for Where<T, F> {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let (tint, cover) = self.tint.mark(spot);
+        (tint, cover * (self.shown)(spot))
     }
 }
 
@@ -209,60 +272,25 @@ pub(super) fn smooth(from: f32, to: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How much a vertex is of its back rather than its belly, by the way it
+/// How much a spot is of its back rather than its belly, by the way it
 /// faces.
-fn of_the_back(vertex: &Vertex) -> f32 {
-    smooth(-0.6, -0.15, vertex.normal.y)
+fn of_the_back(spot: &Spot) -> f32 {
+    smooth(-0.6, -0.15, spot.normal.y)
 }
 
-/// Paint `mark` on `mesh`, by as much as `shown` gives for each vertex.
-fn paint_where(mesh: &mut MeshPrimitive, mark: &impl Tint, shown: impl Fn(&Vertex) -> f32) {
-    for vertex in &mut mesh.vertices {
-        let (tint, cover) = mark.mark(&Spot::of(vertex));
-        let wash = Vector3::repeat(1.0).lerp(&tint, (cover * shown(vertex)).clamp(0.0, 1.0));
-        vertex.color.x *= wash.x;
-        vertex.color.y *= wash.y;
-        vertex.color.z *= wash.z;
-    }
-}
-
-/// `mesh` moved from the frame it is sculpted in into its body's.
-pub(super) fn placed(mut mesh: MeshPrimitive) -> MeshPrimitive {
-    let deck = Deck::get();
-    for vertex in &mut mesh.vertices {
-        vertex.pos = deck.placed(vertex.pos);
-    }
-    mesh
-}
-
-/// The two halves of `mesh`: the triangles `keep` takes (by their
-/// vertices' indices), and the rest in `material`, each with only the
-/// vertices it uses.
-fn split(
-    mesh: &MeshPrimitive,
-    keep: impl Fn([usize; 3]) -> bool,
-    material: MaterialId,
-) -> (MeshPrimitive, MeshPrimitive) {
-    let mut halves = [
-        (Vec::new(), Vec::new(), vec![u32::MAX; mesh.vertices.len()]),
-        (Vec::new(), Vec::new(), vec![u32::MAX; mesh.vertices.len()]),
-    ];
-    for triangle in mesh.indices.chunks_exact(3) {
-        let corners = [0, 1, 2].map(|i| triangle[i] as usize);
-        let (vertices, indices, remap) = &mut halves[usize::from(!keep(corners))];
-        for &index in triangle {
-            if remap[index as usize] == u32::MAX {
-                remap[index as usize] = vertices.len() as u32;
-                vertices.push(mesh.vertices[index as usize]);
-            }
-            indices.push(remap[index as usize]);
-        }
-    }
-    let [(kept, kept_indices, _), (rest, rest_indices, _)] = halves;
-    (
-        MeshPrimitive::new(Mesh::new(kept, kept_indices), mesh.material),
-        MeshPrimitive::new(Mesh::new(rest, rest_indices), material),
-    )
+/// Whether the skin at `at`, in its body's frame, faces down enough to be
+/// its belly: by the way the broad form under it faces there.
+pub(super) fn is_belly(form: &Clay, at: Vector3<f32>) -> bool {
+    let at = at + Deck::get().centre;
+    let step = 0.004;
+    let slope =
+        |axis: Vector3<f32>| form.distance(at + axis * step) - form.distance(at - axis * step);
+    let facing = Vector3::new(
+        slope(Vector3::x()),
+        slope(Vector3::y()),
+        slope(Vector3::z()),
+    );
+    facing.try_normalize(1e-12).map_or(false, |n| n.y <= -0.25)
 }
 
 /// The edge of its gill cover, `t` from −1 (the −X edge) to 1: an arc
@@ -386,36 +414,42 @@ pub(super) fn carved() -> Clay {
     })
 }
 
-/// Paint its skin on `mesh`: pale as pearl beneath and the sand of its
-/// back above, mottled and spotted as a plaice's is; its lips left
-/// flushed.
-pub(super) fn paint_skin(mesh: &mut MeshPrimitive) {
+/// `part` with its skin painted on `slot`: pale as pearl beneath and the
+/// sand of its back above, mottled and spotted as a plaice's is; its lips
+/// left flushed.
+pub(super) fn paint_skin(part: Part, slot: Slot) -> Part {
     let pearl = point(PEARL);
     let lips = mouth::lips();
-    for vertex in &mut mesh.vertices {
-        let under = 1.0 - of_the_back(vertex);
-        let on_lips = lips.distance(vertex.pos) < 0.02;
-        if !on_lips {
-            let colour = vertex.color.xyz().lerp(&pearl, under);
-            vertex.color.x = colour.x;
-            vertex.color.y = colour.y;
-            vertex.color.z = colour.z;
-        }
-    }
-    Mottle {
-        frequency: 1.6,
-        value: 0.22,
-        warmth: 0.18,
-        seed: 203,
-    }
-    .paint(mesh);
-    Mottle {
-        frequency: 7.0,
-        value: 0.1,
-        warmth: 0.1,
-        seed: 204,
-    }
-    .paint(mesh);
+    let unlipped = lips.clone();
+    let mut part = part
+        .tint(
+            slot,
+            as_described(Painted(move |spot: &Spot, paint: Vector3<f32>| {
+                if unlipped.distance(spot.pos) < 0.02 {
+                    paint
+                } else {
+                    paint.lerp(&pearl, 1.0 - of_the_back(spot))
+                }
+            })),
+        )
+        .tint(
+            slot,
+            as_described(Mottle {
+                frequency: 1.6,
+                value: 0.22,
+                warmth: 0.18,
+                seed: 203,
+            }),
+        )
+        .tint(
+            slot,
+            as_described(Mottle {
+                frequency: 7.0,
+                value: 0.1,
+                warmth: 0.1,
+                seed: 204,
+            }),
+        );
     // A flatfish's mottle, the ground its spots lie on: dark blotches,
     // pale flecks between them, and freckles.
     let marks = [
@@ -431,83 +465,44 @@ pub(super) fn paint_skin(mesh: &mut MeshPrimitive) {
             tint: point(tint),
             salt,
         };
-        paint_where(mesh, &layer, of_the_back);
+        part = part.tint(
+            slot,
+            as_described(Where {
+                tint: layer,
+                shown: of_the_back,
+            }),
+        );
     }
-    Speckle::BACK.paint(mesh, |vertex| {
-        let on_lips = lips.distance(vertex.pos) < 0.03;
-        if on_lips {
-            0.0
-        } else {
-            smooth(0.2, 0.55, vertex.normal.y)
-        }
-    });
+    part.tint(
+        slot,
+        as_described(Speckled {
+            speckle: Speckle::BACK,
+            shown: move |spot: &Spot| {
+                if lips.distance(spot.pos) < 0.03 {
+                    0.0
+                } else {
+                    smooth(0.2, 0.55, spot.normal.y)
+                }
+            },
+        }),
+    )
 }
 
-/// `mesh` in its materials, moved into its body's frame: its back sand,
-/// its belly pearl, and the inside of its mouth (`inside`, by vertex) skin
-/// whichever way it faces, kept from the belly's sheen: the sky has no
-/// place in there.
-pub(super) fn dressed(mesh: &MeshPrimitive, inside: &[bool]) -> Vec<MeshPrimitive> {
-    let (skin, mouth) = split(
-        mesh,
-        |triangle| triangle.iter().filter(|&&i| inside[i]).count() < 2,
-        Paint::Skin.id(),
-    );
-    let (back, belly) = split(
-        &skin,
-        |triangle| {
-            triangle
-                .iter()
-                .map(|&i| skin.vertices[i].normal.y)
-                .sum::<f32>()
-                > -0.75
-        },
-        Paint::Nacre.id(),
-    );
-    [back, belly, mouth]
-        .into_iter()
-        .filter(|mesh| !mesh.indices.is_empty())
-        .map(placed)
-        .collect()
-}
-
-/// Where the middle of `triangle` of `mesh` is.
-fn middle_of(mesh: &MeshPrimitive, triangle: [usize; 3]) -> Vector3<f32> {
-    triangle
-        .iter()
-        .map(|&i| mesh.vertices[i].pos)
-        .sum::<Vector3<f32>>()
-        / 3.0
-}
-
-/// The skin of `form` over `region`, skinned finer than its body, to lay
-/// over the body's skin where `region` is taken out of it: skinned a
-/// little past the band it overlaps the body in, so that its cut edge falls
-/// outside what is kept; painted by `paint` whole; kept to the band; and
-/// stood a hair proud.
-pub(super) fn patch(
-    form: Clay,
-    region: Ellipsoid,
-    paint: impl FnOnce(&mut MeshPrimitive),
-) -> MeshPrimitive {
+/// The skin of `form` over `region`, skinned finer than its body (`grain`)
+/// to lay over the body's skin where `region` is taken out of it: skinned
+/// a little past the band it overlaps the body in, so that its cut edge
+/// falls outside what is kept; kept to the band; and stood a hair proud.
+pub(super) fn patch(form: Clay, region: Ellipsoid) -> Proud {
     let reach = Ellipsoid {
         radii: region.radii.add_scalar(PATCH_OVERLAP + 2.0 * PATCH_GRAIN),
         ..region
     };
-    let mut mesh = form
-        .within(Lump::Ball(reach))
-        .skin(PATCH_GRAIN, Paint::Skin.id());
-    paint(&mut mesh);
+    let skin = form.within(Lump::Ball(reach)).grain(PATCH_GRAIN);
     let keep = Clay::new(0.0).add(Lump::Ball(region), SAND);
-    let (mut patch, _) = split(
-        &mesh,
-        |triangle| keep.distance(middle_of(&mesh, triangle)) < PATCH_OVERLAP,
-        Paint::Skin.id(),
-    );
-    for vertex in &mut patch.vertices {
-        vertex.pos += vertex.normal * PATCH_PROUD;
-    }
-    patch
+    let kept = Trimmed::new(skin, 3, move |vertex| {
+        keep.distance(vertex.pos) < PATCH_OVERLAP
+    });
+    Proud::new(kept, PATCH_PROUD)
 }
 
 /// Round both its eyes: the lids and sockets they turn in, too fine for
@@ -523,10 +518,9 @@ fn eyes_region() -> Ellipsoid {
     }
 }
 
-/// Paint its body's skin on `mesh`: its skin, its lateral line paler than
-/// what it runs over, and the creases.
-fn paint_body(mesh: &mut MeshPrimitive) {
-    paint_skin(mesh);
+/// `part` with its body's skin painted on `slot`: its skin, its lateral
+/// line paler than what it runs over, and the creases.
+fn paint_body(part: Part, slot: Slot) -> Part {
     let line = LATERAL_LINE.windows(2).fold(Clay::new(0.0), |clay, pair| {
         clay.add(
             Lump::Limb {
@@ -537,63 +531,62 @@ fn paint_body(mesh: &mut MeshPrimitive) {
             SAND,
         )
     });
-    for vertex in &mut mesh.vertices {
-        if line.distance(vertex.pos) < 0.0 {
-            vertex.color.x *= 1.3;
-            vertex.color.y *= 1.28;
-            vertex.color.z *= 1.2;
-        }
-    }
-    CREVICES.paint(mesh);
+    paint_skin(part, slot)
+        .tint(
+            slot,
+            as_described(Painted(move |spot: &Spot, paint: Vector3<f32>| {
+                if line.distance(spot.pos) < 0.0 {
+                    paint.component_mul(&Vector3::new(1.3, 1.28, 1.2))
+                } else {
+                    paint
+                }
+            })),
+        )
+        .tint(slot, CREVICES)
 }
 
 /// Its body: carved, skinned and painted, without its eyes and muzzle; and
-/// its eyes skinned finer and laid over it. Its muzzle is the rig's to
-/// draw (`mouth::muzzle`).
-fn body() -> Vec<MeshPrimitive> {
+/// its eyes skinned finer and laid over it; its belly split off its back.
+/// Its muzzle is the rig's to draw (`mouth::muzzle`).
+fn body() -> Part {
     let whole = carved();
-    let mut mesh = whole.skin(BODY_GRAIN, Paint::Skin.id());
-    paint_body(&mut mesh);
     let patched = [mouth::muzzle_region(), eyes_region()]
         .into_iter()
         .fold(Clay::new(0.0), |clay, region| {
             clay.add(Lump::Ball(region), SAND)
         });
-    let (rest, _) = split(
-        &mesh,
-        |triangle| patched.distance(middle_of(&mesh, triangle)) > 0.0,
-        Paint::Skin.id(),
-    );
-    let mut meshes = dressed(&rest, &vec![false; rest.vertices.len()]);
-    let eyes = patch(whole, eyes_region(), paint_body);
-    meshes.extend(dressed(&eyes, &vec![false; eyes.vertices.len()]));
-    meshes
+    let rest = Trimmed::new(whole.clone().grain(BODY_GRAIN), 2, move |vertex| {
+        patched.distance(vertex.pos) > 0.0
+    });
+    let part = Part::new().shape_at(rest, placing(), BACK);
+    let part = paint_body(part, BACK);
+    let part = part.shape_at(patch(whole.clone(), eyes_region()), placing(), EYE_PATCH);
+    let part = paint_body(part, EYE_PATCH);
+    let broad = form::outline_form();
+    let under = broad.clone();
+    part.split(BACK, move |at| is_belly(&broad, at), BELLY)
+        .split(EYE_PATCH, move |at| is_belly(&under, at), BELLY)
 }
 
-/// Its eyes, each about its own middle in its body's frame: gold, clear,
+/// Its eye `eye`, about its own middle in its body's frame: gold, clear,
 /// and wet.
-fn eye(eye: usize) -> MeshPrimitive {
-    let mut mesh = glass_eye(
-        EYE_RADIUS,
-        GlassLook {
-            iris: (0.5, 0.36, 0.1),
-            iris_angle: 1.6,
-            pupil_share: 0.5,
-            bloodshot: 0.3,
-            film: 0.08,
-        },
-    );
-    mesh.material = Paint::Wet.id();
-    let deck = Deck::get();
-    moved(
-        mesh,
+fn eye(eye: usize) -> Part {
+    let look = GlassLook {
+        iris: (0.5, 0.36, 0.1),
+        iris_angle: 1.6,
+        pupil_share: 0.5,
+        bloodshot: 0.3,
+        film: 0.08,
+    };
+    let at = Isometry3::from_parts(
+        Translation3::from(Deck::get().placed(form::eye_centre(eye))),
         UnitQuaternion::face_towards(&form::eye_rest(eye), &Vector3::z()),
-        deck.placed(form::eye_centre(eye)),
-    )
+    );
+    add_glass_eye(Part::new(), EYE_RADIUS, look, at, EYE)
 }
 
 /// The rays of the wing on `side`, from its leading edge back.
-pub fn wing_rays(side: f32) -> Vec<Ray> {
+pub fn wing_rays(side: f32) -> Vec<FinRay> {
     let root = form::wing_root(side);
     (0..WING_RAYS)
         .map(|ray| {
@@ -603,7 +596,7 @@ pub fn wing_rays(side: f32) -> Vec<Ray> {
             let long = 2.05 - 1.25 * across.powf(1.3) + 0.04 * (across * 11.0).sin();
             let lift = 0.08 - 0.07 * across;
             let way = Vector3::new(side * sweep.cos(), lift, -sweep.sin()).normalize();
-            Ray::new(at, at + way * long).bowed(Vector3::new(
+            FinRay::new(at, at + way * long).bowed(Vector3::new(
                 0.0,
                 0.05 * long,
                 0.05 * long * (1.0 - across),
@@ -613,48 +606,56 @@ pub fn wing_rays(side: f32) -> Vec<Ray> {
 }
 
 /// The wing on `side`: a pale web on long rays, veined and faintly
-/// spotted, its root flushed. Horn, as the walking fish's fins are: the
-/// belly's nacre on a web this broad, bowed and beating catches the sun in
-/// a highlight a hundred times as bright as anything meant to bloom.
-fn wing(side: f32) -> MeshPrimitive {
+/// spotted, its root flushed.
+fn wing(side: f32) -> Part {
     let paint = FinPaint {
         ray: (0.8, 0.73, 0.6),
         web: (0.68, 0.54, 0.48),
         edge: (0.88, 0.84, 0.78),
     };
-    let mut web = Fin::on(wing_rays(side), paint, if side > 0.0 { 221 } else { 222 })
+    let web = Fin::on(wing_rays(side), paint, if side > 0.0 { 221 } else { 222 })
         .thick(0.014, 0.0035)
         .edged(0.1, 0.05)
         .bellied(-side * 0.035)
-        .mesh(9, 34, Paint::Horn.id());
-    Mottle {
-        frequency: 3.0,
-        value: 0.15,
-        warmth: 0.2,
-        seed: 223,
-    }
-    .paint(&mut web);
-    Veins {
-        frequency: 4.0,
-        width: 0.03,
-        tint: Vector3::new(0.85, 0.62, 0.6),
-        seed: 224,
-    }
-    .paint(&mut web);
-    Speckle {
-        cell: 0.4,
-        presence: 0.45,
-        radius: (0.03, 0.06),
-        seed: 225,
-    }
-    .paint(&mut web, |_| 0.35);
-    placed(web)
+        .divided(9, 34);
+    Part::new()
+        .shape_at(web, placing(), WING)
+        .tint(
+            WING,
+            as_described(Mottle {
+                frequency: 3.0,
+                value: 0.15,
+                warmth: 0.2,
+                seed: 223,
+            }),
+        )
+        .tint(
+            WING,
+            as_described(Veins {
+                frequency: 4.0,
+                width: 0.03,
+                tint: Vector3::new(0.85, 0.62, 0.6),
+                seed: 224,
+            }),
+        )
+        .tint(
+            WING,
+            as_described(Speckled {
+                speckle: Speckle {
+                    cell: 0.4,
+                    presence: 0.45,
+                    radius: (0.03, 0.06),
+                    seed: 225,
+                },
+                shown: |_: &Spot| 0.35,
+            }),
+        )
 }
 
 /// The rays of `fringe` down the edge on `side`, rooted along its rim:
 /// short at either end, longest behind its middle, lying out from the rim
 /// and swept back.
-fn fringe_rays(side: f32, fringe: Fringe) -> Vec<Ray> {
+fn fringe_rays(side: f32, fringe: Fringe) -> Vec<FinRay> {
     let count = fringe.rays;
     (0..count)
         .map(|ray| {
@@ -670,35 +671,33 @@ fn fringe_rays(side: f32, fringe: Fringe) -> Vec<Ray> {
                 + fringe.reach * (PI * t.powf(0.8)).sin().max(0.0).powf(0.75)
                 + 0.012 * scatter(ray as u32, 231);
             let way = (out * 0.94 - run * 0.34 - Vector3::y() * 0.05).normalize();
-            Ray::new(root, root + way * long).bowed(-run * 0.03 * long)
+            FinRay::new(root, root + way * long).bowed(-run * 0.03 * long)
         })
         .collect()
 }
 
-/// A fringe down the edge on `side`, as the rig ripples it.
-fn fringe(side: f32, extent: Fringe, seed: u32) -> Ripple {
-    let rays = fringe_rays(side, extent);
-    let root: Vec<(Vector3<f32>, f32)> = rays
-        .iter()
-        .map(|ray| (Deck::get().placed(ray.root), along(ray.root.z)))
-        .collect();
+/// The fringe down the edge on `side`, rooted along `fringe` (`seed` its
+/// raggedness): a part of its fins.
+fn fringe(side: f32, fringe: Fringe, seed: u32) -> Part {
     let paint = FinPaint {
         ray: (0.23, 0.19, 0.11),
         web: (0.3, 0.255, 0.16),
         edge: (0.46, 0.41, 0.3),
     };
-    let mut mesh = Fin::on(rays, paint, seed)
+    let fin = Fin::on(fringe_rays(side, fringe), paint, seed)
         .thick(0.006, 0.0022)
         .edged(0.035, 0.05)
         .bellied(0.006)
-        .mesh(2, 12, Paint::Skin.id());
-    Mottle {
-        frequency: 4.0,
-        value: 0.2,
-        warmth: 0.15,
-        seed: seed + 1,
-    }
-    .paint(&mut mesh);
+        .divided(2, 12);
+    let mut part = Part::new().shape_at(fin, placing(), FRINGE_SLOT).tint(
+        FRINGE_SLOT,
+        as_described(Mottle {
+            frequency: 4.0,
+            value: 0.2,
+            warmth: 0.15,
+            seed: seed + 1,
+        }),
+    );
     for (frequency, presence, radius, tint, salt) in [
         (5.0, 0.45, (0.25, 0.5), (0.72, 0.7, 0.66), 205),
         (11.0, 0.35, (0.18, 0.42), (1.25, 1.22, 1.12), 206),
@@ -710,98 +709,154 @@ fn fringe(side: f32, extent: Fringe, seed: u32) -> Ripple {
             tint: point(tint),
             salt,
         };
-        paint_where(&mut mesh, &layer, |vertex| vertex.normal.y.abs());
+        part = part.tint(
+            FRINGE_SLOT,
+            as_described(Where {
+                tint: layer,
+                shown: |spot: &Spot| spot.normal.y.abs(),
+            }),
+        );
     }
-    Speckle::BACK.paint(&mut mesh, |vertex| vertex.normal.y.max(0.0));
-    Ripple::rooted(placed(mesh), &root)
+    part.tint(
+        FRINGE_SLOT,
+        as_described(Speckled {
+            speckle: Speckle::BACK,
+            shown: |spot: &Spot| spot.normal.y.max(0.0),
+        }),
+    )
 }
 
-/// The fringe down its +X edge.
-pub fn dorsal() -> Ripple {
-    fringe(1.0, DORSAL, 241)
+/// Where a fringe's rays leave its body, each with its place along the
+/// wave, in its body's frame: the root the rig swings it on.
+fn fringe_root(side: f32, fringe: Fringe) -> Vec<(Vector3<f32>, f32)> {
+    fringe_rays(side, fringe)
+        .iter()
+        .map(|ray| (Deck::get().placed(ray.root), along(ray.root.z)))
+        .collect()
 }
 
-/// The fringe down its −X edge.
-pub fn anal() -> Ripple {
-    fringe(-1.0, ANAL, 243)
-}
-
-/// The fringe round its head on the +X side, before the wing.
-pub fn brow_right() -> Ripple {
-    fringe(1.0, BROW, 245)
-}
-
-/// The fringe round its head on the −X side, before the wing.
-pub fn brow_left() -> Ripple {
-    fringe(-1.0, BROW, 247)
-}
-
-/// Its tail: a round fan off the end of its stalk, flapped up and down
-/// whole.
-pub fn tail() -> Ripple {
-    let rays: Vec<Ray> = (0..TAIL_RAYS)
+/// The rays of its tail: a round fan off the end of its stalk.
+fn tail_rays() -> Vec<FinRay> {
+    (0..TAIL_RAYS)
         .map(|ray| {
             let across = ray as f32 / (TAIL_RAYS - 1) as f32 * 2.0 - 1.0;
             let root = Vector3::new(0.13 * across, 0.0, TAIL_ROOT + 0.04);
             let spread = 1.05 * across;
             let long = 0.7 + 0.16 * (1.0 - across * across) + 0.015 * scatter(ray as u32, 251);
             let way = Vector3::new(spread.sin(), -0.02, -spread.cos());
-            Ray::new(root, root + way * long).bowed(Vector3::new(0.0, 0.0, 0.02 * long))
+            FinRay::new(root, root + way * long).bowed(Vector3::new(0.0, 0.0, 0.02 * long))
         })
-        .collect();
+        .collect()
+}
+
+/// Its tail, flapped up and down whole: a part of its fins.
+fn tail() -> Part {
     let paint = FinPaint {
         ray: (0.22, 0.18, 0.1),
         web: (0.3, 0.25, 0.16),
         edge: (0.48, 0.42, 0.31),
     };
-    let mut mesh = Fin::on(rays, paint, 252)
+    let fin = Fin::on(tail_rays(), paint, 252)
         .thick(0.01, 0.003)
         .edged(0.1, 0.05)
-        .mesh(4, 16, Paint::Skin.id());
-    Mottle {
-        frequency: 4.0,
-        value: 0.2,
-        warmth: 0.15,
-        seed: 253,
-    }
-    .paint(&mut mesh);
-    Speckle::BACK.paint(&mut mesh, |vertex| vertex.normal.y.max(0.0));
-    let deck = Deck::get();
-    let root = [
-        (
-            deck.placed(Vector3::new(-0.2, 0.0, TAIL_ROOT)),
-            along(TAIL_ROOT),
-        ),
-        (
-            deck.placed(Vector3::new(0.2, 0.0, TAIL_ROOT)),
-            along(TAIL_ROOT),
-        ),
-    ];
-    Ripple::rooted(placed(mesh), &root)
+        .divided(4, 16);
+    Part::new()
+        .shape_at(fin, placing(), FRINGE_SLOT)
+        .tint(
+            FRINGE_SLOT,
+            as_described(Mottle {
+                frequency: 4.0,
+                value: 0.2,
+                warmth: 0.15,
+                seed: 253,
+            }),
+        )
+        .tint(
+            FRINGE_SLOT,
+            as_described(Speckled {
+                speckle: Speckle::BACK,
+                shown: |spot: &Spot| spot.normal.y.max(0.0),
+            }),
+        )
 }
 
-/// The whole model, against the palette's slots: its body, wings and
-/// eyes. Its muzzle is apart (`mouth::muzzle`).
-pub fn model() -> Model {
-    let mut parts = vec![ModelPart::new(Vec::new()); 5];
-    parts[BODY] = ModelPart::new(body());
-    parts[RIGHT_WING] = ModelPart::new(vec![wing(1.0)]);
-    parts[LEFT_WING] = ModelPart::new(vec![wing(-1.0)]);
+/// Where its tail roots, across the end of its stalk, in its body's frame.
+fn tail_root() -> Vec<(Vector3<f32>, f32)> {
+    let deck = Deck::get();
+    [-0.2, 0.2]
+        .map(|x| {
+            (
+                deck.placed(Vector3::new(x, 0.0, TAIL_ROOT)),
+                along(TAIL_ROOT),
+            )
+        })
+        .to_vec()
+}
+
+/// Its fins, a part each in the rig's order: the fringe down its +X edge
+/// and its −X edge, round its head on the +X side and the −X side, before
+/// the wings, and its tail.
+fn fins_sculpture() -> Sculpture {
+    Sculpture::new()
+        .part(fringe(1.0, DORSAL, 241))
+        .part(fringe(-1.0, ANAL, 243))
+        .part(fringe(1.0, BROW, 245))
+        .part(fringe(-1.0, BROW, 247))
+        .part(tail())
+}
+
+/// Its fins as the rig ripples them, in the rig's order, drawn in the
+/// level whose bestiary materials are `bestiary`.
+pub fn fins(bestiary: &[MaterialId]) -> Vec<Ripple> {
+    let model = FINS.model(bestiary);
+    let roots = [
+        fringe_root(1.0, DORSAL),
+        fringe_root(-1.0, ANAL),
+        fringe_root(1.0, BROW),
+        fringe_root(-1.0, BROW),
+        tail_root(),
+    ];
+    model
+        .parts()
+        .iter()
+        .zip(roots)
+        .map(|(part, root)| Ripple::rooted(part.primitives[0].clone(), &root))
+        .collect()
+}
+
+/// Its look: its body, wings and eyes, in the order of [`BODY`],
+/// [`RIGHT_WING`], [`LEFT_WING`] and [`EYE_PARTS`]. Its muzzle and fins
+/// are apart (`mouth::muzzle`, [`fins`]).
+fn sculpture() -> Sculpture {
+    let mut parts = vec![Part::new(); 5];
+    parts[BODY] = body();
+    parts[RIGHT_WING] = wing(1.0);
+    parts[LEFT_WING] = wing(-1.0);
     for (eye_index, part) in EYE_PARTS.into_iter().enumerate() {
-        parts[part] = ModelPart::new(vec![eye(eye_index)]);
+        parts[part] = eye(eye_index);
     }
-    Model::single_level(parts)
+    parts.into_iter().fold(Sculpture::new(), Sculpture::part)
+}
+
+/// Its model, in the level whose bestiary materials are `bestiary`.
+pub fn model(bestiary: &[MaterialId]) -> Arc<Model> {
+    LOOK.model(bestiary)
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![
+        ("ferry_fish", sculpture()),
+        ("ferry_fish_fins", fins_sculpture()),
+        ("ferry_fish_muzzle", mouth::sculpture()),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::MeshPrimitive;
 
     fn triangles(meshes: &[MeshPrimitive]) -> usize {
         meshes.iter().map(|mesh| mesh.indices.len() / 3).sum()
@@ -809,12 +864,21 @@ mod tests {
 
     #[test]
     fn it_is_a_hundred_thousand_triangles_or_so_and_sits_about_its_middle() {
-        let model = model();
+        let palette = palette();
+        let started = std::time::Instant::now();
+        let model = model(&palette);
+        println!("TIMING body {:?}", started.elapsed());
+        let started = std::time::Instant::now();
+        let _ = fins(&palette);
+        println!("TIMING fins {:?}", started.elapsed());
+        let started = std::time::Instant::now();
+        let _ = mouth::muzzle(&palette);
+        println!("TIMING muzzle {:?}", started.elapsed());
         let all: Vec<MeshPrimitive> = model
             .parts()
             .iter()
             .flat_map(|part| part.primitives.iter().cloned())
-            .chain(mouth::muzzle().rest().iter().cloned())
+            .chain(mouth::muzzle(&palette).rest().iter().cloned())
             .collect();
         let total = triangles(&all);
         println!("a ferry fish is {total} triangles");
@@ -831,34 +895,25 @@ mod tests {
         }
         // Its back is sand and its belly pearl, apart.
         let body = &model.parts()[BODY].primitives;
-        assert_eq!(body[0].material, Paint::Skin.id());
-        assert_eq!(body[1].material, Paint::Nacre.id());
+        let back = body.iter().find(|mesh| mesh.material == Paint::Skin.id());
+        let belly = body.iter().find(|mesh| mesh.material == Paint::Nacre.id());
         let facing = |mesh: &MeshPrimitive| {
             mesh.vertices.iter().map(|v| v.normal.y).sum::<f32>() / mesh.vertices.len() as f32
         };
-        assert!(
-            facing(&body[0]) > 0.4,
-            "its back faces {}",
-            facing(&body[0])
-        );
-        assert!(
-            facing(&body[1]) < -0.6,
-            "its belly faces {}",
-            facing(&body[1])
-        );
+        let (back, belly) = (facing(back.unwrap()), facing(belly.unwrap()));
+        assert!(back > 0.4, "its back faces {back}");
+        assert!(belly < -0.6, "its belly faces {belly}");
     }
 
     #[test]
     fn its_fins_root_on_its_body_and_reach_out_from_it() {
         let deck = Deck::get();
         let form = form::outline_form();
-        for (name, ripple) in [
-            ("dorsal", dorsal()),
-            ("anal", anal()),
-            ("brow right", brow_right()),
-            ("brow left", brow_left()),
-            ("tail", tail()),
-        ] {
+        let fins = fins(&palette());
+        for (name, ripple) in ["dorsal", "anal", "brow right", "brow left", "tail"]
+            .into_iter()
+            .zip(&fins)
+        {
             let farthest = ripple
                 .hinges()
                 .iter()
@@ -876,10 +931,8 @@ mod tests {
             }
         }
         // The wave runs from the front of the fringe to the tail.
-        let tail = tail();
-        let dorsal = dorsal();
-        let last = dorsal.hinges().iter().map(|h| h.along).fold(0.0, f32::max);
-        assert!(tail.hinges()[0].along > last - 0.5);
+        let last = fins[0].hinges().iter().map(|h| h.along).fold(0.0, f32::max);
+        assert!(fins[4].hinges()[0].along > last - 0.5);
     }
 
     #[test]

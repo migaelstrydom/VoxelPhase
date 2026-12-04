@@ -15,16 +15,36 @@
 //! that the edge stays on the body's skin however wide the jaw opens.
 
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 
 use nalgebra::{UnitQuaternion, Vector3};
 
 use super::super::fish_anatomy::point;
+use super::super::look::{Likeness, Painted};
 use super::super::palette::Paint;
 use super::form::{Deck, SAND};
-use super::sculpt::{carved, dressed, paint_skin, patch, placed, smooth, CREVICES};
-use crate::model::{Jaw, MeshPrimitive};
-use crate::sculpture::{Mottle, Tint};
+use super::sculpt::{as_described, carved, is_belly, paint_skin, patch, placing, smooth, CREVICES};
+use crate::model::Jaw;
+use crate::rendering::material::MaterialId;
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot};
 use crate::shape::{Clay, Ellipsoid, Lump};
+
+/// What its muzzle is made of: its skin and the ring through its lip, and
+/// split off its skin, the inside of its mouth (skin whichever way it
+/// faces, kept from the belly's sheen: the sky has no place in there) and
+/// what of its chin is belly.
+const SKIN: Slot = Slot(0);
+const RING: Slot = Slot(1);
+const MOUTH: Slot = Slot(2);
+const BELLY: Slot = Slot(3);
+const PAINTS: [Paint; 4] = [Paint::Skin, Paint::Bronze, Paint::Skin, Paint::Nacre];
+
+/// Which of the muzzle's meshes is its ring, which turns whole: its slots
+/// are drawn as its shapes name them and then as its splits do.
+const RING_MESH: usize = 1;
+
+/// Its muzzle, sculpted once a run.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// The crooked line of its mouth: the corner on −X and on +X, which its
 /// jaw turns on; how far forward and how high each lip pouts at its
@@ -235,42 +255,30 @@ impl Inside {
         inside.max(walls)
     }
 
-    /// Paint the inside of its mouth on `mesh`, raw at its lips and dark
-    /// down its gullet.
-    fn paint(&self, mesh: &mut MeshPrimitive) {
+    /// `paint` at `at` with the inside of its mouth painted, raw at its
+    /// lips and dark down its gullet.
+    fn paint(&self, at: Vector3<f32>, paint: Vector3<f32>) -> Vector3<f32> {
+        let shown = self.flesh(at);
+        if shown <= 0.0 {
+            return paint;
+        }
         let (raw, deep) = (point(MOUTH_RAW), point(MOUTH_DEEP));
         let (middle, half) = dropped_frame(REST_GAPE * 0.5);
-        for vertex in &mut mesh.vertices {
-            let shown = self.flesh(vertex.pos);
-            if shown > 0.0 {
-                let behind = LIPS_FRONT - (half.inverse() * (vertex.pos - middle)).z;
-                let flesh = raw.lerp(&deep, (behind / MOUTH_DEPTH).clamp(0.0, 1.0).sqrt());
-                let colour = vertex.color.xyz().lerp(&flesh, shown);
-                vertex.color.x = colour.x;
-                vertex.color.y = colour.y;
-                vertex.color.z = colour.z;
-            }
-        }
-    }
-
-    /// Which vertices of `mesh` are mostly the flesh of its mouth, in order.
-    fn of(&self, mesh: &MeshPrimitive) -> Vec<bool> {
-        mesh.vertices
-            .iter()
-            .map(|vertex| self.flesh(vertex.pos) > 0.5)
-            .collect()
+        let behind = LIPS_FRONT - (half.inverse() * (at - middle)).z;
+        let flesh = raw.lerp(&deep, (behind / MOUTH_DEPTH).clamp(0.0, 1.0).sqrt());
+        paint.lerp(&flesh, shown)
     }
 }
 
 /// The gilt ring through its lower lip, hung from it as sculpted.
-fn ring() -> MeshPrimitive {
+fn ring() -> Clay {
     let (radius, joints) = (0.075, 20);
     let middle = dropped(point(LOWER_LIP.0)) - Vector3::new(0.0, radius, 0.02);
     let at = |j: usize| {
         let angle = j as f32 / joints as f32 * TAU;
         middle + Vector3::new(0.0, angle.cos(), angle.sin()) * radius
     };
-    let clay = (0..joints).fold(Clay::new(0.004), |clay, j| {
+    (0..joints).fold(Clay::new(0.004), |clay, j| {
         clay.add(
             Lump::Limb {
                 from: at(j),
@@ -279,45 +287,65 @@ fn ring() -> MeshPrimitive {
             },
             GILT,
         )
-    });
-    let mut mesh = clay.skin(RING_GRAIN, Paint::Bronze.id());
-    Mottle {
-        frequency: 40.0,
-        value: 0.2,
-        warmth: 0.15,
-        seed: 206,
-    }
-    .paint(&mut mesh);
-    placed(mesh)
+    })
 }
 
-/// Its muzzle in its body's frame, against the palette's slots: its lips,
-/// chin and the inside of its mouth, laid over its body, and the ring
-/// through its lip, which turns whole with it; hinged across the corners of
-/// its mouth.
-pub fn muzzle() -> Jaw {
-    let inside = Inside::new();
-    let skin = patch(muzzle_form(), muzzle_region(), |mesh| {
-        paint_skin(mesh);
-        inside.paint(mesh);
-        CREVICES.paint(mesh);
-    });
-    let inside = inside.of(&skin);
-    let mut meshes = dressed(&skin, &inside);
+/// Its muzzle in its body's frame: its lips, chin and the inside of its
+/// mouth, laid over its body, and the ring through its lip.
+pub(super) fn sculpture() -> Sculpture {
+    let inside = Arc::new(Inside::new());
+    let form = muzzle_form();
+    let painted = inside.clone();
+    let part = Part::new().shape_at(patch(form.clone(), muzzle_region()), placing(), SKIN);
+    let part = paint_skin(part, SKIN)
+        .tint(
+            SKIN,
+            as_described(Painted(move |spot: &Spot, paint: Vector3<f32>| {
+                painted.paint(spot.pos, paint)
+            })),
+        )
+        .tint(SKIN, CREVICES)
+        .shape_at(ring().grain(RING_GRAIN), placing(), RING)
+        .tint(
+            RING,
+            as_described(Mottle {
+                frequency: 40.0,
+                value: 0.2,
+                warmth: 0.15,
+                seed: 206,
+            }),
+        );
     let centre = Deck::get().centre;
-    let mut shares: Vec<Vec<f32>> = meshes
+    Sculpture::new().part(
+        part.split(SKIN, move |at| inside.flesh(at + centre) > 0.5, MOUTH)
+            .split(SKIN, move |at| is_belly(&form, at), BELLY),
+    )
+}
+
+/// Its muzzle in its body's frame, drawn in the level whose bestiary
+/// materials are `bestiary`: its lips, chin and the inside of its mouth,
+/// and the ring through its lip, which turns whole with it; hinged across
+/// the corners of its mouth.
+pub fn muzzle(bestiary: &[MaterialId]) -> Jaw {
+    let model = LOOK.model(bestiary);
+    let meshes = model.parts()[0].primitives.clone();
+    let centre = Deck::get().centre;
+    let shares: Vec<Vec<f32>> = meshes
         .iter()
-        .map(|mesh| {
+        .enumerate()
+        .map(|(index, mesh)| {
             mesh.vertices
                 .iter()
-                .map(|vertex| share(vertex.pos + centre))
+                .map(|vertex| {
+                    if index == RING_MESH {
+                        1.0
+                    } else {
+                        share(vertex.pos + centre)
+                    }
+                })
                 .collect()
         })
         .collect();
-    let ring = ring();
-    shares.push(vec![1.0; ring.vertices.len()]);
-    meshes.push(ring);
-
     let [left, right] = MOUTH_CORNERS.map(point);
     let (middle, _) = mouth_frame();
     Jaw::new(
@@ -373,7 +401,8 @@ mod tests {
 
     #[test]
     fn opened_wide_its_lip_drops_and_its_edge_stays_on_its_body() {
-        let jaw = muzzle();
+        let jaw = muzzle(&super::super::sculpt::palette());
+
         let mut shaped = jaw.rest().to_vec();
         jaw.shape(0.5, &mut shaped);
         let deck = Deck::get();

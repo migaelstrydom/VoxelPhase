@@ -15,12 +15,13 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
-use super::super::likeness;
 use super::super::palette::{self, Paint, BESTIARY};
+
 use super::super::sculpted::Exhibit;
 use super::form::{self, Deck, EYE_REACH};
 use super::mouth;
-use super::sculpt::{self, EYE_PARTS, LEFT_WING, RIGHT_WING};
+use super::sculpt::{self, EYE_PARTS, FIN_PARTS, LEFT_WING, RIGHT_WING};
+
 use crate::animation::fish::{FinWave, FishRig, Gulps, RippledFin, RovingEye};
 use crate::app::spawnables::shared::finish::ColliderSurface;
 use crate::app::spawnables::{MaterialCtx, PoweredBody, Spawnable};
@@ -28,21 +29,22 @@ use crate::components::{PoseFrame, PosedModel, ProceduralMesh, Renderable};
 use crate::core::error::EngineResult;
 use crate::creature::{Wing, WingBeat};
 use crate::drive::Actuator;
-use crate::model::{Jaw, MeshPrimitive, Model, Ripple};
+use crate::model::{Jaw, MeshPrimitive, Ripple};
+
 use crate::physics::ColliderDesc;
 use crate::platform::{DeckSuspension, FacesTravel, MovingPlatform, RouteLoop, SeekMotion};
 use crate::rendering::material::MaterialId;
 use crate::rendering::physical_finish::PhysicalSurface;
 
-/// The names its look is kept under: its model, its muzzle, and each fin.
-const KIND: &str = "ferry_fish";
-const MUZZLE: &str = "ferry_fish/muzzle";
-const FINS: [(&str, fn() -> Ripple, f32); 5] = [
-    ("ferry_fish/dorsal", sculpt::dorsal, DORSAL_SWING),
-    ("ferry_fish/anal", sculpt::anal, DORSAL_SWING),
-    ("ferry_fish/brow_right", sculpt::brow_right, BROW_SWING),
-    ("ferry_fish/brow_left", sculpt::brow_left, BROW_SWING),
-    ("ferry_fish/tail", sculpt::tail, TAIL_SWING),
+/// How far each of its fins swings at cruising speed, in the order its
+/// fins are sculpted (`sculpt::fins`): the fringe down either edge, the
+/// short fringe round its head each side, and its tail.
+const FIN_SWINGS: [f32; FIN_PARTS] = [
+    DORSAL_SWING,
+    DORSAL_SWING,
+    BROW_SWING,
+    BROW_SWING,
+    TAIL_SWING,
 ];
 
 /// What it is made of: skin that holds a footing, and as heavy for its
@@ -153,11 +155,6 @@ impl FerryFishDef {
         }
     }
 
-    /// Its model against the palette's slots.
-    pub fn sculpt() -> Model {
-        sculpt::model()
-    }
-
     /// How its wings beat.
     fn wing_beat() -> WingBeat {
         let deck = Deck::get();
@@ -180,12 +177,15 @@ impl FerryFishDef {
     }
 
     /// Its rig, on `fins` and `muzzle`, cruising at `speed`.
-    fn rig(fins: Vec<Arc<Ripple>>, muzzle: Arc<Jaw>, speed: f32) -> FishRig {
+    fn rig(fins: Vec<Ripple>, muzzle: Jaw, speed: f32) -> FishRig {
         let deck = Deck::get();
         let fins = fins
             .into_iter()
-            .zip(FINS)
-            .map(|(ripple, (_, _, swing))| RippledFin { ripple, swing })
+            .zip(FIN_SWINGS)
+            .map(|(ripple, swing)| RippledFin {
+                ripple: Arc::new(ripple),
+                swing,
+            })
             .collect();
         let eyes = EYE_PARTS
             .into_iter()
@@ -200,19 +200,18 @@ impl FerryFishDef {
             })
             .collect();
         FishRig::new(fins, WAVE, Some(Self::wing_beat()), eyes, speed, SIGHT)
-            .with_jaw(muzzle, GULPS)
+            .with_jaw(Arc::new(muzzle), GULPS)
     }
 
     /// The states tools show it in: gliding, its wings at the top of a
     /// beat and at the bottom, with its fins rippling as they do at speed;
     /// and its mouth wide in a gulp.
     pub fn exhibits() -> Vec<Exhibit> {
-        let model = likeness::model_sculpted(KIND, Self::sculpt);
-        let fins = FINS
-            .iter()
-            .map(|(kind, sculpt, _)| likeness::ripple_sculpted(kind, *sculpt))
-            .collect();
-        let muzzle = likeness::jaw_sculpted(MUZZLE, mouth::muzzle);
+        let palette = sculpt::palette();
+        let model = sculpt::model(&palette);
+        let fins = sculpt::fins(&palette);
+        let muzzle = mouth::muzzle(&palette);
+
         let mut rig = Self::rig(fins, muzzle, Self::default_speed());
         // A wingbeat at cruise is about 1.3 s: shown a quarter apart.
         let beat = 1.0 / HARD_BEATS;
@@ -291,12 +290,10 @@ impl Spawnable for FerryFishDef {
             },
         );
 
-        let model = likeness::model(KIND, materials, Self::sculpt);
-        let fins: Vec<Arc<Ripple>> = FINS
-            .iter()
-            .map(|(kind, sculpt, _)| likeness::ripple(kind, materials, *sculpt))
-            .collect();
-        let muzzle = likeness::jaw(MUZZLE, materials, mouth::muzzle);
+        let model = sculpt::model(materials);
+        let fins = sculpt::fins(materials);
+        let muzzle = mouth::muzzle(materials);
+
         let rig = Self::rig(fins, muzzle, self.speed);
         let shaped = ProceduralMesh {
             primitives: rig.rest_meshes(),

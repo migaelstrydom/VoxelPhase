@@ -21,17 +21,15 @@
 //! turned on their roots by [`FlyerLocomotionSystem`](crate::creature::FlyerLocomotionSystem).
 
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::sync::Arc;
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::fish_anatomy::{
-    flay, glass_eye, moved, point, sided, surface_along, Crevices, Fin, FinPaint, GlassLook, Hide,
-    Ray, RAW,
+    add_glass_eye, point, sided, surface_along, Crevices, Flayed, GlassLook, Hide, RAW,
 };
-use super::likeness;
+use super::look::Likeness;
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::{all_round, ground_under, Exhibit};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -43,16 +41,51 @@ use crate::core::error::EngineResult;
 use crate::creature::{Brain, FlightPose, Flyer, MeleeAttack, Rush, RushAim, Wing, WingBeat};
 use crate::damage::Ragdoll;
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Blush, Mottle, Sculpture, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::sculpture::{Blush, Mottle, Part, Sculpture, Slot, Spots, Veins};
+use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Relief};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::scatter;
 
-/// The name its look is kept under.
-const KIND: &str = "flying_fish";
+/// What its body is made of, each its own slot: its trunk, the skin of
+/// its head and of its jaw, its teeth, gills, the blood run from it, its
+/// drool, its eyes and its fins; and of each wing, its web and its bones.
+const TRUNK: Slot = Slot(0);
+const HEAD: Slot = Slot(1);
+const JAW: Slot = Slot(2);
+const TEETH_SLOT: Slot = Slot(3);
+const GILLS: Slot = Slot(4);
+const LEAKS: Slot = Slot(5);
+const DROOL: Slot = Slot(6);
+const EYES: Slot = Slot(7);
+const FINS: Slot = Slot(8);
+const WEB: Slot = Slot(9);
+const BONES: Slot = Slot(10);
+
+/// The bestiary paint each slot is drawn in. Wet, the crown would only
+/// mirror the sky; and a wet eye is a mirror for the sky, and shows no
+/// pupil.
+const PAINTS: [Paint; 11] = [
+    Paint::Wet,
+    Paint::Skin,
+    Paint::Skin,
+    Paint::Horn,
+    Paint::Wet,
+    Paint::Wet,
+    Paint::Wet,
+    Paint::Horn,
+    Paint::Horn,
+    Paint::Skin,
+    Paint::Skin,
+];
+
+/// Side of the grid its gills are skinned from, m.
+const GILL_GRAIN: f32 = 0.003;
+
+/// Its look, sculpted once a run.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Radius of the ball it collides as, m.
 const RADIUS: f32 = 0.25;
@@ -243,8 +276,8 @@ impl FlyingFishDef {
         )
     }
 
-    /// The trunk: scaled and painted.
-    fn trunk() -> MeshPrimitive {
+    /// `part` with its trunk, scaled and painted.
+    fn add_trunk(part: Part) -> Part {
         let hollows = Clay::new(0.0)
             .add(Self::gill_hollow(1.0), RAW)
             .add(Self::gill_hollow(-1.0), RAW);
@@ -258,28 +291,28 @@ impl FlyingFishDef {
                 row: 0.017,
                 depth: 0.0036,
             });
-        let mut mesh = clay.skin(TRUNK_GRAIN, Paint::Wet.id());
-        TRUNK_HIDE.paint(&mut mesh);
-        Crevices {
-            depth: 0.6,
-            lift: 0.25,
-        }
-        .paint(&mut mesh);
+        let creased = Crevices { depth: 0.6 };
+        let mut part = part
+            .shape(clay.grain(TRUNK_GRAIN), TRUNK)
+            .tint(TRUNK, TRUNK_HIDE)
+            .tint(TRUNK, creased);
         // Chafed raw where the wings work.
         for side in [-1.0, 1.0] {
             for along in [-0.1, 0.0, 0.1] {
-                Blush {
-                    at: point(sided(side, WING_ROOT)) + Vector3::z() * along,
-                    radius: 0.07,
-                    tint: Vector3::new(1.15, 0.5, 0.46),
-                }
-                .paint(&mut mesh);
+                part = part.tint(
+                    TRUNK,
+                    Blush {
+                        at: point(sided(side, WING_ROOT)) + Vector3::z() * along,
+                        radius: 0.07,
+                        tint: Vector3::new(1.15, 0.5, 0.46),
+                    },
+                );
             }
         }
-        flay(&mut mesh, |at, _| {
-            (hollows.distance(at) < 0.003).then_some(0.3)
-        });
-        mesh
+        part.tint(
+            TRUNK,
+            Flayed(move |at: Vector3<f32>, _| (hollows.distance(at) < 0.003).then_some(0.3)),
+        )
     }
 
     /// The bare mass of the head: a wedge, deep at the gills and run out
@@ -373,9 +406,9 @@ impl FlyingFishDef {
         }
     }
 
-    /// The skin of the head, on `clay`: dried on the bone, pitted, and
-    /// painted as its plates are.
-    fn head_skin(clay: Clay) -> MeshPrimitive {
+    /// `part` with the skin of the head on `clay` in `slot`: dried on the
+    /// bone, pitted, and painted as its plates are.
+    fn add_head_skin(part: Part, clay: Clay, slot: Slot) -> Part {
         let clay = clay
             .relief(Relief::Lumps {
                 frequency: 26.0,
@@ -387,20 +420,15 @@ impl FlyingFishDef {
                 depth: 0.0012,
                 seed: 36,
             });
-        // Wet, the crown would only mirror the sky.
-        let mut mesh = clay.skin(HEAD_GRAIN, Paint::Skin.id());
-        HEAD_HIDE.paint(&mut mesh);
-        Crevices {
-            depth: 0.55,
-            lift: 0.2,
-        }
-        .paint(&mut mesh);
-        mesh
+        let creased = Crevices { depth: 0.55 };
+        part.shape(clay.grain(HEAD_GRAIN), slot)
+            .tint(slot, HEAD_HIDE)
+            .tint(slot, creased)
     }
 
-    /// The lower jaw, hung open: its two bones, the floor between them and
-    /// the knuckle it hangs from.
-    fn jaw() -> MeshPrimitive {
+    /// `part` with the lower jaw, hung open: its two bones, the floor
+    /// between them and the knuckle it hangs from.
+    fn add_jaw(part: Part) -> Part {
         let mut clay = Clay::new(0.02)
             .add(
                 Lump::Limb {
@@ -415,23 +443,26 @@ impl FlyingFishDef {
         for side in [-1.0, 1.0] {
             clay = strap(clay, |t| hung(lower_edge(side, t)), (0.012, 0.008));
         }
-        let mut mesh = Self::head_skin(clay.cut(Self::trough(), 0.005));
+        let part = Self::add_head_skin(part, clay.cut(Self::trough(), 0.005), JAW);
         // Dark wherever it is inside the mouth: its floor, and what of it
         // lies up under the upper jaw.
         let (trough, vault) = (
             Clay::new(0.0).add(Self::trough(), RAW),
             Clay::new(0.0).add(Self::vault(), RAW),
         );
-        flay(&mut mesh, |at, normal| {
-            let floor = trough.distance(at) < 0.003;
-            let within = vault.distance(at) < -0.002 && normal.y > 0.2;
-            (floor || within).then(|| 0.45 + (0.43 - at.z) / 0.2)
-        });
-        mesh
+        part.tint(
+            JAW,
+            Flayed(move |at: Vector3<f32>, normal: Vector3<f32>| {
+                let floor = trough.distance(at) < 0.003;
+                let within = vault.distance(at) < -0.002 && normal.y > 0.2;
+                (floor || within).then(|| 0.45 + (0.43 - at.z) / 0.2)
+            }),
+        )
     }
 
-    /// The head: plated, dark under the upper jaw, the eyes' sockets cut.
-    fn head() -> MeshPrimitive {
+    /// `part` with the head: plated, dark under the upper jaw, the eyes'
+    /// sockets cut.
+    fn add_head(part: Part) -> Part {
         let mut clay = Self::head_form().cut(Self::vault(), 0.005);
         let vault = Clay::new(0.0).add(Self::vault(), RAW);
         for side in [-1.0, 1.0] {
@@ -445,7 +476,7 @@ impl FlyingFishDef {
                 // A nostril.
                 .cut(Lump::ball(0.0045, sided(side, (0.02, 0.022, 0.392))), 0.002);
         }
-        let mut mesh = Self::head_skin(clay);
+        let mut part = Self::add_head_skin(part, clay, HEAD);
         for side in [-1.0, 1.0] {
             // Blood at the edge of the gill cover and the corner of the
             // mouth, and the gums.
@@ -453,61 +484,70 @@ impl FlyingFishDef {
                 (Vector3::new(side * 0.09, -0.02, 0.112), 0.05),
                 (upper_edge(side, 0.0), 0.03),
             ] {
-                Blush {
-                    at,
-                    radius,
-                    tint: Vector3::new(0.9, 0.36, 0.33),
-                }
-                .paint(&mut mesh);
+                part = part.tint(
+                    HEAD,
+                    Blush {
+                        at,
+                        radius,
+                        tint: Vector3::new(0.9, 0.36, 0.33),
+                    },
+                );
             }
             for step in 0..8 {
                 let t = 0.1 + 0.12 * step as f32;
-                Blush {
-                    at: upper_edge(side, t),
-                    radius: 0.011,
-                    tint: Vector3::new(0.95, 0.5, 0.46),
-                }
-                .paint(&mut mesh);
+                part = part.tint(
+                    HEAD,
+                    Blush {
+                        at: upper_edge(side, t),
+                        radius: 0.011,
+                        tint: Vector3::new(0.95, 0.5, 0.46),
+                    },
+                );
             }
             // The socket round the shrunken eye is dark.
             let socket = Self::eye_socket(side);
-            flay(&mut mesh, |at, _| {
-                let from_eye = (at - socket).norm() - EYE_RADIUS;
-                (from_eye < 0.006).then_some(0.75)
-            });
+            part = part.tint(
+                HEAD,
+                Flayed(move |at: Vector3<f32>, _| {
+                    let from_eye = (at - socket).norm() - EYE_RADIUS;
+                    (from_eye < 0.006).then_some(0.75)
+                }),
+            );
         }
         // The mouth is dark all the way in.
-        flay(&mut mesh, |at, _| {
-            (vault.distance(at) < 0.003).then(|| 0.45 + (0.43 - at.z) / 0.2)
-        });
-        mesh
+        part.tint(
+            HEAD,
+            Flayed(move |at: Vector3<f32>, _| {
+                (vault.distance(at) < 0.003).then(|| 0.45 + (0.43 - at.z) / 0.2)
+            }),
+        )
     }
 
-    /// The gills in the hollow behind one gill cover: a raw comb.
-    fn gills(side: f32) -> MeshPrimitive {
-        let mut mesh = Clay::new(0.004)
-            .add(
-                Lump::mass((0.012, 0.056, 0.018), sided(side, (0.066, -0.01, 0.118))),
-                RAW,
-            )
+    /// `part` with the gills in the hollow behind each gill cover: a raw
+    /// comb.
+    fn add_gills(part: Part) -> Part {
+        let clay = [-1.0, 1.0]
+            .into_iter()
+            .fold(Clay::new(0.004), |clay, side| {
+                clay.add(
+                    Lump::mass((0.012, 0.056, 0.018), sided(side, (0.066, -0.01, 0.118))),
+                    RAW,
+                )
+            })
             .relief(Relief::Folds {
                 along: Vector3::z(),
                 frequency: 130.0,
                 depth: 0.0024,
                 seed: 37,
-            })
-            .skin(0.003, Paint::Wet.id());
-        Crevices {
-            depth: 0.7,
-            lift: 0.5,
-        }
-        .paint(&mut mesh);
-        mesh
+            });
+        let creased = Crevices { depth: 0.7 };
+        part.shape(clay.grain(GILL_GRAIN), GILLS)
+            .tint(GILLS, creased)
     }
 
-    /// Its teeth: small, close-set and many, a few at the front grown
-    /// long.
-    fn teeth() -> MeshPrimitive {
+    /// `part` with its teeth: small, close-set and many, a few at the
+    /// front grown long.
+    fn add_teeth(part: Part) -> Part {
         let mut clay = Clay::new(0.0008);
         for tooth in 0..TEETH {
             let t = 0.12 + 0.86 * tooth as f32 / (TEETH - 1) as f32;
@@ -540,47 +580,40 @@ impl FlyingFishDef {
                 );
             }
         }
-        let mut mesh = clay.skin(TOOTH_GRAIN, Paint::Horn.id());
-        Mottle {
-            frequency: 90.0,
-            value: 0.25,
-            warmth: 0.2,
-            seed: 28,
-        }
-        .paint(&mut mesh);
-        mesh
+        part.shape(clay.grain(TOOTH_GRAIN), TEETH_SLOT).tint(
+            TEETH_SLOT,
+            Mottle {
+                frequency: 90.0,
+                value: 0.25,
+                warmth: 0.2,
+                seed: 28,
+            },
+        )
     }
 
-    /// Its eyes: flat in the sides of its head, lidless, filmed over, and
-    /// dried dull: a wet eye is a mirror for the sky, and shows no pupil.
-    fn eyes() -> Vec<MeshPrimitive> {
-        [-1.0, 1.0]
-            .into_iter()
-            .map(|side| {
-                let mut eye = glass_eye(
-                    EYE_RADIUS,
-                    GlassLook {
-                        iris: (0.16, 0.13, 0.06),
-                        iris_angle: 1.5,
-                        pupil_share: 0.42,
-                        bloodshot: 0.9,
-                        film: 0.14,
-                    },
-                );
-                eye.material = Paint::Horn.id();
-                let stare = Vector3::new(side, -0.05, 0.12);
-                moved(
-                    eye,
-                    UnitQuaternion::face_towards(&stare, &Vector3::y()),
-                    Self::eye_socket(side),
-                )
-            })
-            .collect()
+    /// `part` with its eyes: flat in the sides of its head, lidless,
+    /// filmed over, and dried dull.
+    fn add_eyes(part: Part) -> Part {
+        let look = GlassLook {
+            iris: (0.16, 0.13, 0.06),
+            iris_angle: 1.5,
+            pupil_share: 0.42,
+            bloodshot: 0.9,
+            film: 0.14,
+        };
+        [-1.0, 1.0].into_iter().fold(part, |part, side| {
+            let stare = Vector3::new(side, -0.05, 0.12);
+            let at = Isometry3::from_parts(
+                Translation3::from(Self::eye_socket(side)),
+                UnitQuaternion::face_towards(&stare, &Vector3::y()),
+            );
+            add_glass_eye(part, EYE_RADIUS, look, at, EYES)
+        })
     }
 
     /// What has run out of it: blood from under each gill cover, down the
     /// flank, and dried there.
-    fn leaks() -> MeshPrimitive {
+    fn leaks() -> Clay {
         let trunk = Self::trunk_form();
         let mut clay = Clay::new(0.004);
         for (side, runs) in [(1.0, 7), (-1.0, 4)] {
@@ -608,12 +641,12 @@ impl FlyingFishDef {
             let end = on_flank(runs);
             clay = clay.add(Lump::ball(0.0052, (end.x, end.y - 0.002, end.z)), GORE);
         }
-        clay.skin(0.0024, Paint::Wet.id())
+        clay.grain(0.0024)
     }
 
     /// A thread of slime let down from the tip of the slack jaw, blown
     /// back.
-    fn drool() -> MeshPrimitive {
+    fn drool() -> Clay {
         let tip = hung(lower_edge(1.0, 1.0)) - Vector3::y() * 0.008;
         let thread = [
             (0.0, 0.0, 0.0),
@@ -634,12 +667,12 @@ impl FlyingFishDef {
         }
         let bead = tip + point(thread[3]);
         clay.add(Lump::ball(0.0028, (bead.x, bead.y, bead.z)), SLIME)
-            .skin(0.0009, Paint::Wet.id())
+            .grain(0.0009)
     }
 
     /// Its fins: a crest of spines down the back, a tail and a pair of
     /// belly fins in ribbons, and what is left of the fin under the tail.
-    fn fins() -> Vec<MeshPrimitive> {
+    fn fins() -> Vec<Fin> {
         let trunk = Self::trunk_form();
         let paint = FinPaint {
             ray: (0.34, 0.3, 0.24),
@@ -658,7 +691,7 @@ impl FlyingFishDef {
                 let tall = 0.07 + 0.07 * (along * 3.0).min(1.0) - 0.07 * along
                     + 0.015 * scatter(ray as u32, 41);
                 let lean = 0.02 * scatter(ray as u32, 42);
-                Ray::new(root, root + Vector3::new(lean, 0.85 * tall, -0.6 * tall))
+                FinRay::new(root, root + Vector3::new(lean, 0.85 * tall, -0.6 * tall))
                     .bowed(Vector3::new(0.0, 0.0, -0.12 * tall))
             })
             .collect();
@@ -681,7 +714,7 @@ impl FlyingFishDef {
                     0.1 + 0.11 * across.powf(1.4)
                 };
                 let sway = 0.035 * (across * 2.6 + 0.3).sin();
-                Ray::new(
+                FinRay::new(
                     root,
                     root + Vector3::new(sway, spread.sin(), -spread.cos()) * long,
                 )
@@ -705,7 +738,7 @@ impl FlyingFishDef {
                     let long = 0.3 - 0.13 * across;
                     let way =
                         Vector3::new(side * (0.12 + 0.1 * across), -0.42 + 0.2 * across, -0.9);
-                    Ray::new(root, root + way.normalize() * long).bowed(Vector3::new(
+                    FinRay::new(root, root + way.normalize() * long).bowed(Vector3::new(
                         side * 0.02,
                         -0.035,
                         0.0,
@@ -728,34 +761,24 @@ impl FlyingFishDef {
                 let along = share(ray, 6);
                 let root = under(0.0, -0.2 - 0.1 * along) + Vector3::y() * 0.008;
                 let long = 0.075 - 0.035 * along;
-                Ray::new(root, root + Vector3::new(0.0, -0.75 * long, -0.65 * long))
+                FinRay::new(root, root + Vector3::new(0.0, -0.75 * long, -0.65 * long))
             })
             .collect();
         let anal = Fin::on(anal, paint, 47).torn(&[(2.5, 0.9, 0.7)]);
 
-        let mut fins = vec![
-            crest.mesh(6, 16, Paint::Horn.id()),
-            tail.mesh(6, 26, Paint::Horn.id()),
-            right.mesh(7, 30, Paint::Horn.id()),
-            left.mesh(7, 30, Paint::Horn.id()),
-            anal.mesh(6, 12, Paint::Horn.id()),
-        ];
-        for fin in &mut fins {
-            Mottle {
-                frequency: 24.0,
-                value: 0.3,
-                warmth: 0.25,
-                seed: 48,
-            }
-            .paint(fin);
-        }
-        fins
+        vec![
+            crest.divided(6, 16),
+            tail.divided(6, 26),
+            right.divided(7, 30),
+            left.divided(7, 30),
+            anal.divided(6, 12),
+        ]
     }
 
     /// The rays of the wing on `side`, where it is at rest: fanned from
     /// the shoulder, the first of them the arm at its leading edge and the
     /// last lying back along the flank.
-    fn wing_rays(side: f32) -> Vec<Ray> {
+    fn wing_rays(side: f32) -> Vec<FinRay> {
         (0..WING_RAYS)
             .map(|ray| {
                 let across = ray as f32 / (WING_RAYS - 1) as f32;
@@ -771,7 +794,7 @@ impl FlyingFishDef {
                 let droop = -0.1 - 0.12 * across;
                 let way = Vector3::new(side * sweep.cos(), droop, -sweep.sin());
                 // Each bowed up over the air under it, and back.
-                Ray::new(root, root + way * long).bowed(Vector3::new(
+                FinRay::new(root, root + way * long).bowed(Vector3::new(
                     0.0,
                     0.05 * long,
                     -0.06 * long * (1.0 - across),
@@ -781,7 +804,7 @@ impl FlyingFishDef {
     }
 
     /// The wing on `side`: its web, and the bones of its fingers.
-    fn wing(side: f32) -> Vec<MeshPrimitive> {
+    fn wing(side: f32) -> Part {
         let rays = Self::wing_rays(side);
         let paint = FinPaint {
             ray: BONE,
@@ -807,42 +830,52 @@ impl FlyingFishDef {
         };
         // A wing's front is under it on the right and over it on the
         // left: either way the web bellies up, full of air.
-        let mut web = Fin::on(rays.clone(), paint, if side > 0.0 { 81 } else { 82 })
+        let web = Fin::on(rays.clone(), paint, if side > 0.0 { 81 } else { 82 })
             .thick(0.006, 0.0012)
             .edged(0.16, 0.08)
             .bellied(-side * 0.022)
             .torn(tears)
             .holed_at(holes)
-            .mesh(14, 48, Paint::Skin.id());
-        Mottle {
-            frequency: 9.0,
-            value: 0.3,
-            warmth: 0.3,
-            seed: 83,
-        }
-        .paint(&mut web);
-        Veins {
-            frequency: 7.0,
-            width: 0.05,
-            tint: Vector3::new(0.5, 0.2, 0.18),
-            seed: 84,
-        }
-        .paint(&mut web);
-        Veins {
-            frequency: 19.0,
-            width: 0.035,
-            tint: Vector3::new(0.66, 0.36, 0.32),
-            seed: 85,
-        }
-        .paint(&mut web);
-        Spots {
-            frequency: 26.0,
-            presence: 0.3,
-            radius: (0.15, 0.42),
-            tint: Vector3::new(0.55, 0.45, 0.4),
-            salt: 86,
-        }
-        .paint(&mut web);
+            .divided(14, 48);
+        let part = Part::new()
+            .shape(web, WEB)
+            .tint(
+                WEB,
+                Mottle {
+                    frequency: 9.0,
+                    value: 0.3,
+                    warmth: 0.3,
+                    seed: 83,
+                },
+            )
+            .tint(
+                WEB,
+                Veins {
+                    frequency: 7.0,
+                    width: 0.05,
+                    tint: Vector3::new(0.5, 0.2, 0.18),
+                    seed: 84,
+                },
+            )
+            .tint(
+                WEB,
+                Veins {
+                    frequency: 19.0,
+                    width: 0.035,
+                    tint: Vector3::new(0.66, 0.36, 0.32),
+                    seed: 85,
+                },
+            )
+            .tint(
+                WEB,
+                Spots {
+                    frequency: 26.0,
+                    presence: 0.3,
+                    radius: (0.15, 0.42),
+                    tint: Vector3::new(0.55, 0.45, 0.4),
+                    salt: 86,
+                },
+            );
 
         // Bone: the arm along the leading edge, whole, and a knuckle or
         // two on every finger behind it.
@@ -894,48 +927,51 @@ impl FlyingFishDef {
             },
             TOOTH,
         );
-        let mut bones = bones
-            .relief(Relief::Lumps {
-                frequency: 60.0,
-                depth: 0.0012,
-                seed: 88,
-            })
-            .skin(BONE_GRAIN, Paint::Skin.id());
-        Mottle {
-            frequency: 30.0,
-            value: 0.25,
-            warmth: 0.2,
-            seed: 89,
+        let bones = bones.relief(Relief::Lumps {
+            frequency: 60.0,
+            depth: 0.0012,
+            seed: 88,
+        });
+        let creased = Crevices { depth: 0.4 };
+        part.shape(bones.grain(BONE_GRAIN), BONES)
+            .tint(
+                BONES,
+                Mottle {
+                    frequency: 30.0,
+                    value: 0.25,
+                    warmth: 0.2,
+                    seed: 89,
+                },
+            )
+            .tint(BONES, creased)
+    }
+
+    /// Its body: trunk, head and jaw, teeth, gills, eyes, what has run out
+    /// of it, and its fins.
+    fn body() -> Part {
+        let part = Self::add_teeth(Self::add_jaw(Self::add_head(Self::add_trunk(Part::new()))));
+        let mut part = Self::add_eyes(Self::add_gills(part))
+            .shape(Self::leaks(), LEAKS)
+            .shape(Self::drool(), DROOL);
+        for fin in Self::fins() {
+            part = part.shape(fin, FINS);
         }
-        .paint(&mut bones);
-        Crevices {
-            depth: 0.4,
-            lift: 0.2,
-        }
-        .paint(&mut bones);
-        vec![web, bones]
+        part.tint(
+            FINS,
+            Mottle {
+                frequency: 24.0,
+                value: 0.3,
+                warmth: 0.25,
+                seed: 48,
+            },
+        )
     }
 
     /// How it looks, against the palette's slots: its body, then a wing
     /// each side, each wing where it is at rest. Nose along +Z.
+    #[cfg(test)]
     pub fn sculpt() -> Model {
-        let mut body = vec![
-            Self::trunk(),
-            Self::head(),
-            Self::jaw(),
-            Self::teeth(),
-            Self::gills(1.0),
-            Self::gills(-1.0),
-            Self::leaks(),
-            Self::drool(),
-        ];
-        body.extend(Self::eyes());
-        body.extend(Self::fins());
-        let mut parts = vec![ModelPart::new(Vec::new()); 3];
-        parts[BODY] = ModelPart::new(body);
-        parts[RIGHT_WING] = ModelPart::new(Self::wing(1.0));
-        parts[LEFT_WING] = ModelPart::new(Self::wing(-1.0));
-        Model::single_level(parts)
+        (*LOOK.exhibited()).clone()
     }
 
     /// Its bite: a stoop, its body dropped straight at what it bites, its
@@ -976,7 +1012,8 @@ impl FlyingFishDef {
     /// at the bottom, and half way down between them; folded; and folded,
     /// tipped nose-down in a stoop.
     pub fn exhibits() -> Vec<Exhibit> {
-        let model = likeness::model_sculpted(KIND, Self::sculpt);
+        let model = LOOK.exhibited();
+
         let beat = Self::wing_beat();
         let beating = |phase| FlightPose {
             phase,
@@ -1052,7 +1089,8 @@ impl Spawnable for FlyingFishDef {
                 });
             (body, mass, level, gravity)
         };
-        let model: Arc<Model> = likeness::model(KIND, materials, Self::sculpt);
+        let model = LOOK.model(materials);
+
         // It circles what it hunts as tight as its wings turn it at full
         // speed (v²/a), with room to spare, and its bite is a stoop from
         // there: it hangs where it is, then drops on what it bites from the
@@ -1109,9 +1147,19 @@ impl Spawnable for FlyingFishDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("flying_fish", sculpture())]
+}
+
+/// Its look: its body, then a wing each side, in [`BODY`], [`RIGHT_WING`]
+/// and [`LEFT_WING`]'s order.
+fn sculpture() -> Sculpture {
+    let mut parts = vec![Part::new(); 3];
+    parts[BODY] = FlyingFishDef::body();
+    parts[RIGHT_WING] = FlyingFishDef::wing(1.0);
+    parts[LEFT_WING] = FlyingFishDef::wing(-1.0);
+    parts.into_iter().fold(Sculpture::new(), Sculpture::part)
 }
 
 #[cfg(test)]
@@ -1120,7 +1168,7 @@ mod tests {
 
     use super::*;
 
-    fn triangles(part: &ModelPart) -> usize {
+    fn triangles(part: &crate::model::ModelPart) -> usize {
         let meshes = part.primitives.iter();
         meshes.map(|mesh| mesh.indices.len() / 3).sum()
     }
@@ -1128,7 +1176,9 @@ mod tests {
     #[test]
     fn it_is_tens_of_thousands_of_triangles_with_a_wing_of_its_own_each_side() {
         let started = Instant::now();
+        LOOK.sculpted();
         let model = FlyingFishDef::sculpt();
+
         println!("a flying fish is sculpted in {:?}", started.elapsed());
         assert_eq!(model.parts().len(), 3);
         let total: usize = model.parts().iter().map(triangles).sum();
