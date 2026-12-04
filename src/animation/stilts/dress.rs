@@ -27,7 +27,7 @@ use std::sync::Arc;
 use nalgebra::Vector3;
 
 use crate::animation::FootSide;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::Model;
 
 use super::drape::Drape;
 
@@ -129,20 +129,6 @@ impl Dress {
     pub fn new(model: Arc<Model>, worn: Vec<Worn>) -> Self {
         Self {
             model,
-            worn,
-            drape: None,
-        }
-    }
-
-    /// A dress of these pieces: each a way of being worn, and the meshes
-    /// worn that way. For walkers whose look is not yet a sculpture.
-    pub fn of(pieces: Vec<(Worn, Vec<MeshPrimitive>)>) -> Self {
-        let (worn, parts): (Vec<Worn>, Vec<ModelPart>) = pieces
-            .into_iter()
-            .map(|(worn, meshes)| (worn, ModelPart::new(meshes)))
-            .unzip();
-        Self {
-            model: Arc::new(Model::single_level(parts)),
             worn,
             drape: None,
         }
