@@ -76,7 +76,7 @@ mesh by hand.
 holds the door: a model is either sculpted or explicitly single-level. The
 ratchet test then checks that no file making a look (under `app/` and
 `creature/`) calls `single_level`, builds a `Mesh` from raw vertices or
-uses an old maker, but the frozen allowlist of files not yet ported.
+uses an old maker, but the few that cut sculpted meshes into pieces.
 
 ### model/: one mesh type
 
@@ -209,11 +209,14 @@ Sculpting every look takes seconds, so these run in their own suite
 (`--features sculpture_scenarios`); the name check and the ratchet run
 with the unit tests.
 
-The **ratchet test** fails if a file under `app/` or `creature/` that is
-not on the frozen allowlist says any of the patterns only hand-building
-does (`single_level(`, `Mesh::new(`, `Vertex {`, `cuboid_model(`,
-`generate_sphere`, ...: `HAND_BUILT` in `app/sculptures.rs`). The allowlist is never edited during
-the fan-out (stale entries are harmless); step 5 empties it at once.
+The **door test** fails if a file under `app/` or `creature/` says any of
+the patterns only hand-building does (`single_level(`, `Mesh::new(`,
+`Vertex {`, `cuboid_model(`, `generate_sphere`, ...: `HAND_BUILT` in
+`app/sculptures.rs`), but for phrases that build nothing (`ALLOWED`: a
+function returning a mesh) and the files that cut sculpted meshes into
+pieces (`CUTTERS`: a creature's shell breaking into shards), each with
+its reason. During the port a frozen allowlist held the files not yet
+ported; step 5 removed it.
 
 ## Building a spawnable: the one way
 
@@ -262,6 +265,7 @@ refused by the ratchet test.
    leaves no hand-built mesh, its `sculptures()` is filled, its finest
    level looks as it did.
 5. **Close the door**: empty the allowlist; the old generators go.
+   (The allowlist is gone, 2026-12-04.)
 
 Plants (bark with whole and snapped variants swapped at runtime, a
 unique tree per seed, crowns) are not in step 4: they need variants per

@@ -6,10 +6,10 @@
 //! shapes honest about its levels (no farther from its finest than it
 //! says, never apart or worn through, each level cheaper), and the whole no
 //! farther from its finest at each level than it says. They also hold the
-//! door: no file that makes a look (under `app/` or `creature/`) builds a
-//! mesh by hand, but the files not yet ported, listed in `UNPORTED` and
-//! never added to. Meshes rebuilt as they move (rigs, drapes, the water,
-//! the terrain) are not looks, and are built by hand elsewhere.
+//! door: no file under `app/` or `creature/` builds a mesh by hand but
+//! those few, named in `CUTTERS`, that cut what was sculpted into pieces.
+//! Meshes rebuilt as they move (rigs, drapes, the water, the terrain) are
+//! not looks, and are built by hand elsewhere.
 
 use crate::sculpture::Sculpture;
 
@@ -58,87 +58,18 @@ const HAND_BUILT: &[&str] = &[
     "generate_fissured_shell",
 ];
 
-/// The files that built meshes by hand when sculptures came,
-/// and may until each is ported. Frozen: never add to it. An entry for a
-/// file that no longer builds by hand is harmless, and the list is emptied
-/// at once when the last is ported.
+/// Where a pattern of `HAND_BUILT` is said but nothing is built: a
+/// function that returns a mesh, an error about one.
 #[cfg(test)]
-const UNPORTED: &[&str] = &[
-    "src/app/creatures/anatomy.rs",
-    "src/app/creatures/bell_carrier.rs",
-    "src/app/creatures/bird_anatomy.rs",
-    "src/app/creatures/egg_walker.rs",
-    "src/app/creatures/ferry_fish/def.rs",
-    "src/app/creatures/ferry_fish/mouth.rs",
-    "src/app/creatures/ferry_fish/sculpt.rs",
-    "src/app/creatures/fish.rs",
-    "src/app/creatures/fish_anatomy.rs",
-    "src/app/creatures/fish_walker.rs",
-    "src/app/creatures/flying_fish.rs",
-    "src/app/creatures/mussel.rs",
-    "src/app/creatures/peeper.rs",
-    "src/app/creatures/piper/bag.rs",
-    "src/app/creatures/piper/def.rs",
-    "src/app/creatures/piper/head.rs",
-    "src/app/creatures/piper/pipes.rs",
-    "src/app/creatures/piper/shaping.rs",
-    "src/app/creatures/roller.rs",
-    "src/app/creatures/stalker.rs",
-    "src/app/creatures/turtle.rs",
-    "src/app/game_world.rs",
-    "src/app/spawnables/banana.rs",
-    "src/app/spawnables/barrel/def.rs",
-    "src/app/spawnables/barrel/mesh.rs",
-    "src/app/spawnables/beach_ball.rs",
-    "src/app/spawnables/box_object.rs",
-    "src/app/spawnables/capsule.rs",
-    "src/app/spawnables/dodecahedron.rs",
-    "src/app/spawnables/dolos.rs",
-    "src/app/spawnables/domino.rs",
-    "src/app/spawnables/fence_post.rs",
-    "src/app/spawnables/fountain/tower.rs",
-    "src/app/spawnables/framed_window.rs",
-    "src/app/spawnables/fruit.rs",
-    "src/app/spawnables/glass_sheet.rs",
-    "src/app/spawnables/glazed_orb.rs",
-    "src/app/spawnables/glowing_orb.rs",
-    "src/app/spawnables/hex_prism.rs",
-    "src/app/spawnables/house.rs",
-    "src/app/spawnables/hover_sled/def.rs",
-    "src/app/spawnables/hover_sled/shape.rs",
-    "src/app/spawnables/ice/block.rs",
-    "src/app/spawnables/ice/igloo.rs",
-    "src/app/spawnables/icosahedron.rs",
-    "src/app/spawnables/jack.rs",
-    "src/app/spawnables/jenga.rs",
-    "src/app/spawnables/metal_cube/cube.rs",
-    "src/app/spawnables/moving_platform.rs",
-    "src/app/spawnables/octahedron.rs",
-    "src/app/spawnables/pendulum.rs",
-    "src/app/spawnables/plank_bridge.rs",
-    "src/app/spawnables/platonic_solid.rs",
-    "src/app/spawnables/play_wheel.rs",
-    "src/app/spawnables/pump.rs",
-    "src/app/spawnables/pyramid.rs",
-    "src/app/spawnables/scroll/def.rs",
-    "src/app/spawnables/scroll/mesh.rs",
-    "src/app/spawnables/seesaw.rs",
-    "src/app/spawnables/shared/juicy.rs",
-    "src/app/spawnables/shared/models.rs",
-    "src/app/spawnables/stone/block.rs",
-    "src/app/spawnables/stone/mesh.rs",
-    "src/app/spawnables/table.rs",
-    "src/app/spawnables/temple.rs",
-    "src/app/spawnables/tetrahedron.rs",
-    "src/app/spawnables/tower.rs",
-    "src/app/spawnables/trampoline.rs",
-    "src/app/spawnables/trilithon.rs",
-    "src/app/spawnables/voussoir_arch.rs",
-    "src/app/spawnables/wall.rs",
-    "src/creature/lobber/body.rs",
+const ALLOWED: &[&str] = &["-> Mesh {", "EngineError::Mesh {"];
+
+/// The files that cut meshes already sculpted into pieces, and build no
+/// look: each says why. Add one only for a cut no sculpture can make.
+#[cfg(test)]
+const CUTTERS: &[(&str, &str)] = &[(
     "src/creature/shell.rs",
-    "src/creature/snap_trap.rs",
-];
+    "breaks each level of a sculpted shell into shards as it is struck",
+)];
 
 #[cfg(test)]
 mod tests {
@@ -146,16 +77,26 @@ mod tests {
 
     use super::*;
 
-    /// Whether `source` says `pattern` where a word starts: `Mesh {`, but
-    /// not `ProceduralMesh {`.
+    /// Whether `source` says `pattern` where a word starts (`Mesh {`, but
+    /// not `ProceduralMesh {`), other than inside a phrase `ALLOWED`.
     fn says(source: &str, pattern: &str) -> bool {
         let starts_a_word = pattern.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+        let allowed: Vec<(usize, usize)> = ALLOWED
+            .iter()
+            .flat_map(|phrase| {
+                source
+                    .match_indices(phrase)
+                    .map(|(at, _)| (at, at + phrase.len()))
+            })
+            .collect();
         source.match_indices(pattern).any(|(at, _)| {
-            !starts_a_word
+            let word = !starts_a_word
                 || source[..at]
                     .chars()
                     .next_back()
-                    .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+                    .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            let end = at + pattern.len();
+            word && !allowed.iter().any(|&(from, to)| from <= at && end <= to)
         })
     }
 
@@ -164,6 +105,8 @@ mod tests {
         assert!(says("let m = Mesh { vertices };", "Mesh {"));
         assert!(!says("ProceduralMesh { primitives }", "Mesh {"));
         assert!(says("model.skin(", ".skin("));
+        assert!(!says("fn finest(&self) -> Mesh {", "Mesh {"));
+        assert!(!says("EngineError::Mesh { path }", "Mesh {"));
     }
 
     #[test]
@@ -176,8 +119,7 @@ mod tests {
     }
 
     /// The door: a file under `app/` or `creature/` makes its looks as
-    /// sculptures, unless it is one of those not yet ported. `app/sculpt/`
-    /// is the old way itself, kept for those.
+    /// sculptures, unless it only cuts what was sculpted (`CUTTERS`).
     #[test]
     fn no_look_is_built_by_hand_but_what_is_not_yet_ported() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -196,9 +138,8 @@ mod tests {
                     .to_string_lossy()
                     .replace('\\', "/");
                 if !relative.ends_with(".rs")
-                    || relative.starts_with("src/app/sculpt/")
                     || relative == "src/app/sculptures.rs"
-                    || UNPORTED.contains(&relative.as_str())
+                    || CUTTERS.iter().any(|(file, _)| *file == relative)
                 {
                     continue;
                 }

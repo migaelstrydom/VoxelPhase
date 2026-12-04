@@ -181,10 +181,10 @@ must be drawn in another material (embers in the coals) is
 - **Build a mesh by hand.** No `Vertex { .. }`, `Mesh::new`,
   `MeshPrimitive`, `Model::single_level`, `cuboid_model` or
   `convex_solid_model`, no `geometry::generate_*`, no `.skin(..)` of clay,
-  none of `app::sculpt`. A test refuses any of them in a file under
-  `src/app/` or `src/creature/` that is not on its frozen list of files
-  not yet ported (`app/sculptures.rs`), and that list is never added to.
-  To check a file before running it:
+  none of `app::sculpt`. A test (`app/sculptures.rs`) refuses any of
+  them in a file under `src/app/` or `src/creature/`, but for the few
+  that only cut what was sculpted into pieces (`CUTTERS`, each with its
+  reason). To check a file before running it:
 
   ```bash
   grep -nE '(^|[^A-Za-z0-9_])(single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_(sphere|magic_sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell))|app::sculpt::|\.skin(_at)?\(' <file>
@@ -239,7 +239,7 @@ the same change as the code, so the next reader doesn't hit the same
 problem.
 
 A port that works round the guide in silence (a hand-built mesh, a
-loosened test, a file added to `UNPORTED`) is the debt this guide exists
+loosened test, a file added to `CUTTERS` to get past the door) is the debt this guide exists
 to prevent; one raised in your report is how the guide gets better.
 
 ### Physics hulls

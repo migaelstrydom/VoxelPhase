@@ -40,9 +40,9 @@
 //!
 //! The five on stilts share one rig, body and spawn (`stilt_walker`,
 //! `animation::stilts`): each is a set of proportions and a dress, the
-//! sculpted pieces the rig's joints carry. Every creature is sculpted in
-//! clay (`app::sculpt`) and painted in the level's one bestiary palette
-//! (`palette`), its likeness made once a run (`likeness`); the ones that are
+//! sculpted pieces the rig's joints carry. Every creature's look is a
+//! sculpture (`look`), drawn in the level's one bestiary palette
+//! (`palette`) and sculpted once a run; the ones that are
 //! not on stilts are a `PosedModel` their behaviour poses. `visual_bench
 //! bestiary` draws every creature, and each level in `levels/bestiary/`
 //! stands one of them on a lawn.
