@@ -124,7 +124,8 @@ impl TriangleBins {
         // No shell past the one that takes in every triangle.
         let outside = (point - point.sup(&self.low).inf(&self.high)).norm();
         let span = ((self.high - self.low).max() + outside) / self.cell;
-        let last = (span.ceil() as i32 + 1).min((reach / self.cell).ceil() as i32 + 1);
+        // Counted in floats, as an unbounded reach is infinitely many cells.
+        let last = span.min(reach / self.cell).ceil() as i32 + 1;
         let mut nearest = reach;
         for shell in 0..=last {
             for key in shell_cells(home, shell) {
@@ -186,6 +187,10 @@ pub(crate) fn assert_honest(shape: &dyn Shape) {
     for detail in shape.coarsest().up_to().skip(1) {
         let mesh = shape.mesh(detail);
         let declared = shape.deviation(detail);
+        assert!(
+            declared.is_finite(),
+            "at {detail:?}: declares {declared} m, which bounds nothing"
+        );
         let measured = deviation_between(&mesh, &finest, declared * 2.0 + 1e-3);
         assert!(
             measured <= declared * 1.001 + 1e-6,
@@ -241,5 +246,11 @@ mod tests {
     #[test]
     fn what_lies_beyond_reach_counts_as_reach() {
         assert_eq!(deviation_between(&square(0.0), &square(1.0), 0.1), 0.1);
+    }
+
+    #[test]
+    fn an_unbounded_measure_finds_how_far_a_mesh_lies() {
+        let strays = measured_deviation(&square(0.25), &square(0.0));
+        assert!((strays - 0.25).abs() < 1e-5, "{strays}");
     }
 }
