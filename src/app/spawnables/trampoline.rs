@@ -11,7 +11,7 @@
 //! by `trampoline::TrampolineBedSystem`, dipping and stretching as the bed
 //! rides.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
@@ -25,16 +25,15 @@ use crate::components::{
     ModelInstance, Orientation, Position, ProceduralMesh, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::geometry::{generate_sphere_indices, generate_sphere_vertices, generate_tube};
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
+use crate::model::Model;
 use crate::physics::{
     ColliderDesc, ConstraintKind, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Spring,
     SpringSlider,
 };
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::shape::{Ellipsoid, Ovoid, Sweep};
 use crate::systems::PhysicsResource;
 use crate::trampoline::{Trampoline, TrampolineShape, STEEL};
 
@@ -62,6 +61,15 @@ const BED_SIDES: u16 = 16;
 /// Box colliders round the hoop.
 const HOOP_SEGMENTS: u32 = 24;
 
+/// The legs' chrome.
+const CHROME: Slot = Slot(0);
+/// The hoop's and the feet's glossy plastic.
+const PLASTIC: Slot = Slot(1);
+/// Points of the drawn hoop's path, and rings of the sweep between each two:
+/// 96 rings round it at the finest.
+const HOOP_POINTS: u32 = 24;
+const HOOP_RINGS: u32 = 4;
+
 #[derive(Deserialize)]
 pub struct TrampolineDef {
     /// Ground point under the trampoline's centre: where its feet stand.
@@ -87,10 +95,16 @@ impl TrampolineDef {
         (rng.range(0.0, 6.0), rng.u32())
     }
 
-    /// The hoop's glossy plastic.
-    fn plastic(&self) -> Colour {
-        let rgb = hue_to_rgb(self.palette().0, 0.75, 0.95);
-        Colour::rgb(rgb.r, rgb.g, rgb.b)
+    /// The frame as drawn, about the frame body's centre of mass, which is
+    /// `ground_to_body` from the ground frame it is laid out in. Sculpted
+    /// once a run for each size and hue, to the millimetre and the
+    /// thousandth.
+    fn frame_model(&self, ground_to_body: Vector3<f32>, ids: &[MaterialId]) -> Arc<Model> {
+        static SCULPTED: LazyLock<SculptCache<[i32; 2]>> = LazyLock::new(SculptCache::new);
+        let hue = self.palette().0;
+        let key = [millimetres(self.radius), (hue * 1000.0).round() as i32];
+        let sculpted = SCULPTED.get(key, || frame_sculpture(&self.shape(), plastic_of(hue)));
+        Arc::new(sculpted.model(ids, -ground_to_body))
     }
 
     fn shape(&self) -> TrampolineShape {
@@ -145,7 +159,7 @@ impl Spawnable for TrampolineDef {
             build_bodies(&mut physics.world, &shape, &ground)
         };
 
-        let model = frame_model(&shape, ground_to_body, chrome, (plastic, self.plastic()));
+        let model = self.frame_model(ground_to_body, &[chrome, plastic]);
         let trampoline = Trampoline {
             frame,
             bed,
@@ -156,9 +170,8 @@ impl Spawnable for TrampolineDef {
         };
         // Drawn at rest until `TrampolineBedSystem` first runs, so a view
         // of the level as authored shows the bed.
-        let at_rest = ProceduralMesh {
-            primitives: trampoline.bed_primitives(0.0),
-        };
+        let mut at_rest = ProceduralMesh::default();
+        at_rest.primitives.extend(trampoline.bed_primitives(0.0));
         let frame_entity = body_entity(world, frame)
             .with(ModelInstance::new(model))
             .with(at_rest)
@@ -276,62 +289,44 @@ fn rod(start: Point3<f32>, end: Point3<f32>, radius: f32) -> ColliderDesc {
         .friction(0.6)
 }
 
-/// The frame as drawn: a glossy hoop with balls on its feet, chrome legs.
-/// Built in the ground frame and moved by `ground_to_body` into the body's.
-fn frame_model(
-    shape: &TrampolineShape,
-    ground_to_body: Vector3<f32>,
-    chrome: MaterialId,
-    (plastic, plastic_colour): (MaterialId, Colour),
-) -> Arc<Model> {
-    let shifted = |mut vertices: Vec<Vertex>| {
-        for vertex in &mut vertices {
-            vertex.pos += ground_to_body;
-        }
-        vertices
-    };
-
-    let (hoop_vertices, hoop_indices) = generate_tube(
-        &shape.hoop_path(96),
-        shape.hoop_tube_radius,
-        14,
-        true,
-        plastic_colour,
-    );
-    let mut plastic_part =
-        MeshPrimitive::new(Mesh::new(shifted(hoop_vertices), hoop_indices), plastic);
-
-    let mut legs = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), chrome);
-    const FOOT_SEGMENTS: u32 = 16;
-    const FOOT_RINGS: u32 = 10;
-    let foot_indices = generate_sphere_indices(FOOT_SEGMENTS, FOOT_RINGS);
-    for leg in 0..shape.leg_count {
-        let path = shape.leg_path(leg);
-        let (vertices, indices) = generate_tube(&path, shape.leg_tube_radius, 10, false, STEEL);
-        append(&mut legs, shifted(vertices), &indices);
-
-        let foot = path.last().expect("a leg has a foot").coords + ground_to_body;
-        let mut ball =
-            generate_sphere_vertices(shape.foot_radius, FOOT_SEGMENTS, FOOT_RINGS, plastic_colour);
-        for vertex in &mut ball {
-            vertex.pos += foot;
-        }
-        append(&mut plastic_part, ball, &foot_indices);
-    }
-
-    Arc::new(Model::single_level(vec![
-        ModelPart::new(vec![plastic_part]),
-        ModelPart::new(vec![legs]),
-    ]))
+/// The hoop's glossy plastic for a palette of `hue`.
+fn plastic_of(hue: f32) -> Colour {
+    let rgb = hue_to_rgb(hue, 0.75, 0.95);
+    Colour::rgb(rgb.r, rgb.g, rgb.b)
 }
 
-/// Append a mesh to a primitive, re-basing its indices.
-fn append(primitive: &mut MeshPrimitive, vertices: Vec<Vertex>, indices: &[u32]) {
-    let base = primitive.vertices.len() as u32;
-    primitive.vertices.extend(vertices);
-    primitive
-        .indices
-        .extend(indices.iter().map(|index| index + base));
+/// The frame as drawn, in its ground frame: a glossy hoop in `plastic` with
+/// balls on its feet, chrome legs.
+fn frame_sculpture(shape: &TrampolineShape, plastic: Colour) -> Sculpture {
+    let hoop = shape
+        .hoop_path(HOOP_POINTS)
+        .into_iter()
+        .map(|point| (point.coords, shape.hoop_tube_radius))
+        .collect();
+    let mut part = Part::new().shape(
+        Sweep::closed(hoop)
+            .sides(14)
+            .rings(HOOP_RINGS)
+            .colour(plastic),
+        PLASTIC,
+    );
+    for leg in 0..shape.leg_count {
+        let path = shape.leg_path(leg);
+        let foot = path.last().expect("a leg has a foot").coords;
+        // A ring at each point and none between: straight runs, as the
+        // colliders are.
+        let run = path
+            .into_iter()
+            .map(|point| (point.coords, shape.leg_tube_radius))
+            .collect();
+        part = part
+            .shape(Sweep::through(run).sides(10).rings(1).colour(STEEL), CHROME)
+            .shape(
+                Ovoid::new(Ellipsoid::ball(shape.foot_radius, foot), plastic),
+                PLASTIC,
+            );
+    }
+    Sculpture::new().part(part)
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +378,10 @@ fn generate_bed_fabric(hue: f32, seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): the frame of a trampoline of
+/// the default size. Its bed and springs are not a look: they are rebuilt
+/// every frame where the bed rides (`trampoline::TrampolineBedSystem`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let shape = TrampolineShape::with_radius(TrampolineDef::default_radius());
+    vec![("trampoline_frame", frame_sculpture(&shape, plastic_of(0.0)))]
 }
