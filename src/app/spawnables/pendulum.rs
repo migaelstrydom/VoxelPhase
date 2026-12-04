@@ -7,14 +7,13 @@
 //! released when the terrain beneath is destroyed.
 
 use std::f32::consts::PI;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::multi_material_compound_cuboid_model;
 use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
@@ -22,13 +21,13 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::geometry::{generate_cylinder, generate_sphere_indices, generate_sphere_vertices};
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
+use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::shape::{Block, Cylinder, Ellipsoid, Ovoid};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_2d_periodic;
@@ -37,8 +36,13 @@ use crate::utils::noise::fbm_2d_periodic;
 const FRAME_DENSITY: f32 = 7800.0;
 
 const TEXTURE_SIZE: u32 = 128;
-const SPHERE_SEGMENTS: u32 = 24;
-const SPHERE_RINGS: u32 = 16;
+
+/// The frame's material, in its own sculpture.
+const FRAME: Slot = Slot(0);
+/// The ball's material.
+const BALL: Slot = Slot(0);
+/// The rope's material, beside the ball's.
+const ROPE: Slot = Slot(1);
 const ROPE_RADIUS: f32 = 0.015;
 const ROPE_SEGMENTS: u32 = 6;
 
@@ -134,6 +138,45 @@ impl PendulumDef {
             / total_vol
     }
 
+    /// A pendulum at `pos` of the level file's defaults.
+    fn default_at(pos: (f32, f32)) -> Self {
+        Self {
+            pos,
+            frame_height: Self::default_frame_height(),
+            arm_length: Self::default_arm_length(),
+            rope_length: Self::default_rope_length(),
+            ball_radius: Self::default_ball_radius(),
+            ball_density: Self::default_ball_density(),
+        }
+    }
+
+    /// The frame's look, about its centre of mass. Sculpted once a run for
+    /// each frame, to the millimetre.
+    fn frame_model(&self, material: MaterialId) -> Arc<Model> {
+        static SCULPTED: LazyLock<SculptCache<[i32; 2]>> = LazyLock::new(SculptCache::new);
+        let key = [self.frame_height, self.arm_length].map(millimetres);
+        let sculpted = SCULPTED.get(key, || self.frame_sculpture());
+        Arc::new(sculpted.model(&[material], self.frame_com_from_base()))
+    }
+
+    /// The post and the arm, in the frame of the post's foot.
+    fn frame_sculpture(&self) -> Sculpture {
+        let at = |v: Vector3<f32>| Isometry3::translation(v.x, v.y, v.z);
+        Sculpture::new().part(
+            Part::new()
+                .shape_at(
+                    Block::new(self.post_half_extents()),
+                    at(self.post_center_from_base()),
+                    FRAME,
+                )
+                .shape_at(
+                    Block::new(self.arm_half_extents()),
+                    at(self.arm_center_from_base()),
+                    FRAME,
+                ),
+        )
+    }
+
     /// World-space position of the arm tip (where the ball hangs from).
     fn arm_tip_world(&self, frame_base: &Point3<f32>) -> Point3<f32> {
         Point3::new(
@@ -206,18 +249,7 @@ impl Spawnable for PendulumDef {
         let com = self.frame_com_from_base();
         let frame_world_pos = frame_base + com;
 
-        let frame_model = multi_material_compound_cuboid_model(&[
-            (
-                self.post_half_extents(),
-                self.post_center_from_base() - com,
-                frame_mat,
-            ),
-            (
-                self.arm_half_extents(),
-                self.arm_center_from_base() - com,
-                frame_mat,
-            ),
-        ]);
+        let frame_model = self.frame_model(frame_mat);
 
         let (frame_handle, frame_constraint) = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -283,8 +315,7 @@ impl Spawnable for PendulumDef {
         // it's close enough; at large angles the rope visually stretches
         // but the physics is still correct.
 
-        let ball_model =
-            build_ball_with_rope_model(self.ball_radius, self.rope_length, ball_mat, rope_mat);
+        let hanging = ball_model(self.ball_radius, self.rope_length, Some(rope_mat), ball_mat);
 
         let (ball_handle, ball_constraint) = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -320,12 +351,17 @@ impl Spawnable for PendulumDef {
             .with(Velocity(Vector3::zeros()))
             .with(Orientation::default())
             .with(RigidBodyComponent(ball_handle))
-            .with(ModelInstance::new(ball_model))
+            .with(ModelInstance::new(hanging))
             .with(Renderable)
             .with(TerrainAnchored {
                 constraints: vec![ball_constraint],
                 anchor_points: vec![anchor_check],
-                released_model: Some(build_ball_model(self.ball_radius, ball_mat)),
+                released_model: Some(ball_model(
+                    self.ball_radius,
+                    self.rope_length,
+                    None,
+                    ball_mat,
+                )),
             })
             .build();
 
@@ -337,45 +373,48 @@ impl Spawnable for PendulumDef {
 // Ball + rope model
 // ---------------------------------------------------------------------------
 
-/// Build a textured sphere model (no rope).
-fn build_ball_model(radius: f32, material: MaterialId) -> Arc<Model> {
-    let vertices = generate_sphere_vertices(radius, SPHERE_SEGMENTS, SPHERE_RINGS, Colour::WHITE);
-    let indices = generate_sphere_indices(SPHERE_SEGMENTS, SPHERE_RINGS);
-
-    let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
-        Mesh::new(vertices, indices),
-        material,
-    )])];
-
-    Arc::new(Model::single_level(parts))
-}
-
-/// Build a textured sphere with a thin rope cylinder extending upward.
-fn build_ball_with_rope_model(
+/// The ball's look, about its centre, drawn in `ball_material`: with a rope
+/// of `rope_material` up to the arm tip while it hangs, without once it is
+/// let go. Sculpted once a run for each ball, to the millimetre.
+///
+/// The rope is a static visual: it only looks correct when the ball hangs
+/// directly below the anchor. At small swing angles it's close enough.
+fn ball_model(
     radius: f32,
     rope_length: f32,
+    rope_material: Option<MaterialId>,
     ball_material: MaterialId,
-    rope_material: MaterialId,
 ) -> Arc<Model> {
-    let ball_verts = generate_sphere_vertices(radius, SPHERE_SEGMENTS, SPHERE_RINGS, Colour::WHITE);
-    let ball_indices = generate_sphere_indices(SPHERE_SEGMENTS, SPHERE_RINGS);
+    static SCULPTED: LazyLock<SculptCache<([i32; 2], bool)>> = LazyLock::new(SculptCache::new);
+    let roped = rope_material.is_some();
+    let key = ([radius, rope_length].map(millimetres), roped);
+    let sculpted = SCULPTED.get(key, || ball_sculpture(radius, roped.then_some(rope_length)));
+    let ids: Vec<MaterialId> = std::iter::once(ball_material)
+        .chain(rope_material)
+        .collect();
+    Arc::new(sculpted.model(&ids, Vector3::zeros()))
+}
 
-    let rope_start = Point3::new(0.0, radius, 0.0);
-    let rope_end = Point3::new(0.0, rope_length, 0.0);
-    let (rope_verts, rope_indices) = generate_cylinder(
-        rope_start,
-        rope_end,
-        ROPE_RADIUS,
-        ROPE_SEGMENTS,
-        Colour::WHITE,
+/// A ball of `radius` about its centre, with a rope from its top up to
+/// `rope_length` above its centre if it has one.
+fn ball_sculpture(radius: f32, rope_length: Option<f32>) -> Sculpture {
+    let ball = Part::new().shape(
+        Ovoid::new(Ellipsoid::ball(radius, Vector3::zeros()), Colour::WHITE),
+        BALL,
     );
-
-    let parts = vec![ModelPart::new(vec![
-        MeshPrimitive::new(Mesh::new(ball_verts, ball_indices), ball_material),
-        MeshPrimitive::new(Mesh::new(rope_verts, rope_indices), rope_material),
-    ])];
-
-    Arc::new(Model::single_level(parts))
+    let part = match rope_length {
+        Some(length) => ball.shape(
+            Cylinder::new(
+                Vector3::new(0.0, radius, 0.0),
+                Vector3::new(0.0, length, 0.0),
+                ROPE_RADIUS,
+                ROPE_SEGMENTS,
+            ),
+            ROPE,
+        ),
+        None => ball,
+    };
+    Sculpture::new().part(part)
 }
 
 // ---------------------------------------------------------------------------
@@ -454,7 +493,19 @@ fn generate_beach_ball_texture(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): the frame and the ball of a
+/// pendulum of the default size, hanging and let go.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let pendulum = PendulumDef::default_at((0.0, 0.0));
+    vec![
+        ("pendulum_frame", pendulum.frame_sculpture()),
+        (
+            "pendulum_ball",
+            ball_sculpture(pendulum.ball_radius, Some(pendulum.rope_length)),
+        ),
+        (
+            "pendulum_ball_let_go",
+            ball_sculpture(pendulum.ball_radius, None),
+        ),
+    ]
 }
