@@ -8,10 +8,11 @@
 //!         ── coarsest() ────────▶ the coarsest Detail that still holds together
 //!
 //!   round, fewer divisions each step:  Ovoid · Sweep · Cylinder · Capsule · Dome
-//!                                      · Lathe · Sheet · Disc
+//!                                      · Lathe · Sheet · Disc · Strands · Membrane
 //!   flat, one level:                   Block · BevelledBox · Faceted · HullSolid
 //!   a hull worn, a coarser grid:       WornHull
 //!   cut from a grid, coarser grain:    Clay
+//!   another, less what is never seen:  Trimmed
 //!   anything else, declared:           ByDetail
 //! ```
 //!
@@ -27,11 +28,14 @@ mod ellipsoid;
 mod hull;
 mod lathe;
 pub mod measure;
+mod membrane;
 mod meshing;
 mod round;
 mod sheet;
 mod solid;
+mod strands;
 mod sweep;
+mod trimmed;
 mod warp;
 mod worn_hull;
 
@@ -46,10 +50,13 @@ pub use ellipsoid::{Ellipsoid, Ovoid};
 pub(crate) use hull::project_at_scale;
 pub use hull::{hull_mesh, HullSolid, PieceHull, SurfaceUvs};
 pub use lathe::Lathe;
+pub use membrane::{Fold, Membrane};
 pub use meshing::{facet_sag, sagitta, Divisions, Shape};
 pub use round::{Capsule, Cylinder, Dome};
 pub use sheet::{Sheet, Surface};
 pub use solid::{Block, Faceted};
+pub use strands::Strands;
 pub use sweep::Sweep;
+pub use trimmed::Trimmed;
 pub use warp::{warp_point, Warp};
 pub use worn_hull::{WearGrid, Weathering, WornHull, WornPoint};

@@ -199,6 +199,32 @@ must be drawn in another material (embers in the coals) is
   tests measure. If one fails, declare more (or measure it, as `Sweep`
   does), never loosen the test.
 
+### Creatures
+
+A creature is sculpted the same way; `app/creatures/look.rs` says how,
+and `roller.rs` and `mussel.rs` are the examples.
+
+- **Its look.** One `sculpture()` with a slot per thing it is made of,
+  and a `PAINTS` row naming the bestiary paint each slot is drawn in. A
+  `static LOOK: Likeness` sculpts it once and gives the model at every
+  level: `LOOK.model(materials)` in game, `LOOK.exhibited()` on the
+  bench. Nothing recolours a level by hand. A creature drawn at another
+  size is `Model::scaled`, because a pose replaces its parts' transforms.
+- **Anatomy.** Limbs and feet are added to a `Part` by `anatomy::add_flesh`
+  and `add_foot`, which bring their skin tints with them (`InFrame` keeps
+  a tint in the limb's own frame). A colour worked out from the old
+  colour (wear, wetness) is a `Painted` tint.
+- **Deformers.** What bends or squashes reads its rest geometry from
+  `LOOK.sculpted().rest_mesh(part, slot)`, so a slot must hold exactly
+  what the deformer moves.
+- **Its shell.** What breaks on a deadly blow is a whole part, named in
+  `creature::Shell::parts`. The shell breaks every level of that part
+  into shards (or two domes), so the debris has levels too.
+- **What is never seen** (a valve's inside under the flesh, a seed sunk
+  in its bed) is cut away with `Trimmed`. Give it `without_specks` for
+  slivers the cut leaves and `may_close` for loops it opens. Don't cut
+  triangles out of a finished mesh.
+
 ### When this guide is wrong
 
 This guide is only as current as the last time someone checked it

@@ -36,6 +36,7 @@ use crate::fracture::Debris;
 use crate::harm::Harm;
 use crate::model::{Look, Mesh, MeshPrimitive, Model, PartLooks, Transform};
 use crate::physics::{ColliderDesc, ColliderShape, PhysicsWorld, RigidBodyDesc, RigidBodyHandle};
+use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
 
 /// How far a shard's box reaches across its face, as a share of the shard:
@@ -184,13 +185,11 @@ impl<'a> System<'a> for ShellSystem {
 
             let mut pieces = Vec::new();
             for &part in &shell.parts {
-                let (Some(worn), Some(&(at, scale))) = (model.parts().get(part), placed.get(part))
-                else {
+                let Some(&(at, scale)) = placed.get(part) else {
                     continue;
                 };
-                let primitives = scaled(&worn.primitives, scale);
                 pieces.extend(
-                    shatter(&primitives, &shell.cracks)
+                    shatter(&levels(&model, part, scale), &shell.cracks)
                         .into_iter()
                         .map(|s| (at, s)),
                 );
@@ -290,6 +289,28 @@ fn drawn(
     Some((model, placed))
 }
 
+/// One level of a shell part: its primitives, and how far they stray from
+/// the finest, m.
+type Level = (Vec<MeshPrimitive>, f32);
+
+/// Which piece a triangle with its middle at a point goes to.
+type Deal = Box<dyn Fn(Vector3<f32>) -> usize>;
+
+/// Every level of `part` of `model`, finest first, scaled by `scale`.
+fn levels(model: &Model, part: usize, scale: Vector3<f32>) -> Vec<Level> {
+    let stretch = scale.abs().max();
+    let finest = model.parts().get(part).map(|worn| (&worn.primitives, 0.0));
+    let coarser = model.coarser().iter().filter_map(|level| {
+        let worn = level.model.parts().get(part)?;
+        Some((&worn.primitives, level.deviation))
+    });
+    finest
+        .into_iter()
+        .chain(coarser)
+        .map(|(primitives, deviation)| (scaled(primitives, scale), deviation * stretch))
+        .collect()
+}
+
 /// `primitives` scaled by `scale`.
 fn scaled(primitives: &[MeshPrimitive], scale: Vector3<f32>) -> Vec<MeshPrimitive> {
     let mut scaled = primitives.to_vec();
@@ -302,10 +323,10 @@ fn scaled(primitives: &[MeshPrimitive], scale: Vector3<f32>) -> Vec<MeshPrimitiv
     scaled
 }
 
-/// The shell `primitives`, modelled about its middle, broken as `cracks`
-/// says.
-fn shatter(primitives: &[MeshPrimitive], cracks: &Cracks) -> Vec<Shard> {
-    let triangles: Vec<(usize, usize, Vector3<f32>)> = primitives
+/// The middle of each triangle of `primitives`, with the primitive and the
+/// triangle it is.
+fn centres(primitives: &[MeshPrimitive]) -> Vec<(usize, usize, Vector3<f32>)> {
+    primitives
         .iter()
         .enumerate()
         .flat_map(|(p, primitive)| {
@@ -322,54 +343,101 @@ fn shatter(primitives: &[MeshPrimitive], cracks: &Cracks) -> Vec<Shard> {
                     (p, t, centre)
                 })
         })
-        .collect();
+        .collect()
+}
+
+/// The shell `levels` (finest first), modelled about its middle, broken as
+/// `cracks` says: each piece placed and shaped by its finest triangles, and
+/// drawn at every level by the triangles of that level that lie where it
+/// is.
+fn shatter(levels: &[Level], cracks: &Cracks) -> Vec<Shard> {
+    let Some((finest, _)) = levels.first() else {
+        return Vec::new();
+    };
+    let triangles = centres(finest);
     if triangles.is_empty() {
         return Vec::new();
     }
-    let mine = |dealt: &[usize], piece: usize| {
-        let dealt = dealt.to_vec();
-        let triangles = triangles.iter().zip(dealt);
-        triangles
-            .filter(move |(_, dealt)| *dealt == piece)
-            .map(|(&(p, t, _), _)| (p, t))
-    };
-    match *cracks {
+    let (count, deal): (usize, Deal) = match *cracks {
         Cracks::Anywhere { shards } => {
-            let dealt = spread(&triangles, shards);
-            (0..shards)
-                .filter_map(|piece| boxed(primitives, mine(&dealt, piece)))
-                .collect()
+            let seeds = spread(&triangles, shards);
+            let nearest = move |centre: Vector3<f32>| {
+                let mut nearest = (0, f32::MAX);
+                for (index, seed) in seeds.iter().enumerate() {
+                    let d = (centre - seed).norm_squared();
+                    if d < nearest.1 {
+                        nearest = (index, d);
+                    }
+                }
+                nearest.0
+            };
+            (shards, Box::new(nearest))
         }
-        Cracks::Halves { seam, radius } => {
+        Cracks::Halves { seam, .. } => {
             let across = Vector3::new(seam.cos(), 0.0, -seam.sin());
-            let dealt: Vec<usize> = triangles
-                .iter()
-                .map(|(_, _, centre)| usize::from(centre.dot(&across) < 0.0))
-                .collect();
-            [across, -across]
-                .into_iter()
-                .enumerate()
-                .filter_map(|(piece, out)| half(primitives, mine(&dealt, piece), out, radius))
-                .collect()
+            (
+                2,
+                Box::new(move |centre| usize::from(centre.dot(&across) < 0.0)),
+            )
         }
-    }
+    };
+    let dealt: Vec<Vec<(usize, usize, usize)>> = levels
+        .iter()
+        .map(|(primitives, _)| {
+            centres(primitives)
+                .into_iter()
+                .map(|(p, t, centre)| (p, t, deal(centre)))
+                .collect()
+        })
+        .collect();
+    (0..count)
+        .filter_map(|piece| {
+            let at_level = |level: usize| {
+                let mine = dealt[level]
+                    .iter()
+                    .filter(|(_, _, dealt)| *dealt == piece)
+                    .map(|&(p, t, _)| (p, t));
+                gathered(&levels[level].0, mine)
+            };
+            let finest = at_level(0)?;
+            let (frame, shape, into) = match *cracks {
+                Cracks::Anywhere { .. } => boxed(&finest),
+                Cracks::Halves { seam, radius } => {
+                    let across = Vector3::new(seam.cos(), 0.0, -seam.sin());
+                    half([across, -across][piece], radius)
+                }
+            };
+            // Each coarser level in the finest's materials, down to the
+            // first that has lost one of them here.
+            let materials = |primitives: &[MeshPrimitive]| -> Vec<MaterialId> {
+                primitives.iter().map(|p| p.material).collect()
+            };
+            let coarser: Vec<Level> = (1..levels.len())
+                .map_while(|level| {
+                    let primitives = at_level(level)?;
+                    (materials(&primitives) == materials(&finest))
+                        .then(|| (moved(primitives, &into), levels[level].1))
+                })
+                .collect();
+            Some(Shard {
+                frame,
+                shape,
+                look: Look::from_levels(moved(finest, &into), coarser),
+            })
+        })
+        .collect()
 }
 
-/// Which of `count` seeds each of `triangles` is nearest: the seeds their
-/// own centres, the first triangle's and then each the farthest from those
-/// already chosen.
-fn spread(triangles: &[(usize, usize, Vector3<f32>)], count: usize) -> Vec<usize> {
-    let mut nearest = vec![0; triangles.len()];
+/// `count` seeds to deal `triangles` among: the first triangle's middle,
+/// and then each the middle farthest from those already chosen.
+fn spread(triangles: &[(usize, usize, Vector3<f32>)], count: usize) -> Vec<Vector3<f32>> {
     let mut distance = vec![f32::MAX; triangles.len()];
+    let mut seeds = Vec::new();
     let mut seed = triangles[0].2;
-    for index in 0..count.min(triangles.len()) {
-        for ((_, _, centre), (near, far)) in
-            triangles.iter().zip(nearest.iter_mut().zip(&mut distance))
-        {
-            let d = (centre - seed).norm_squared();
-            if d < *far {
-                (*near, *far) = (index, d);
-            }
+    for _ in 0..count.min(triangles.len()) {
+        seeds.push(seed);
+        for ((_, _, centre), far) in triangles.iter().zip(&mut distance) {
+            *far = far.min((centre - seed).norm_squared());
         }
         let farthest = distance
             .iter()
@@ -377,7 +445,7 @@ fn spread(triangles: &[(usize, usize, Vector3<f32>)], count: usize) -> Vec<usize
             .max_by(|a, b| a.1.total_cmp(b.1));
         seed = triangles[farthest.map_or(0, |(at, _)| at)].2;
     }
-    nearest
+    seeds
 }
 
 /// The triangles `mine` of `primitives` (each a primitive and a triangle in
@@ -388,13 +456,7 @@ fn gathered(
 ) -> Option<Vec<MeshPrimitive>> {
     let mut pieces: Vec<MeshPrimitive> = primitives
         .iter()
-        .map(|primitive| MeshPrimitive {
-            mesh: Mesh {
-                vertices: Vec::new(),
-                indices: Vec::new(),
-            },
-            material: primitive.material,
-        })
+        .map(|primitive| MeshPrimitive::new(Mesh::default(), primitive.material))
         .collect();
     let mut renumbered: Vec<Vec<u32>> = primitives
         .iter()
@@ -416,58 +478,43 @@ fn gathered(
     (!pieces.is_empty()).then_some(pieces)
 }
 
-/// `pieces` as a shard in the frame at `origin` with its y along `out` and
-/// its x along `across`, colliding as `shape` makes of its points there.
-fn piece(
-    mut pieces: Vec<MeshPrimitive>,
+/// `primitives` moved by `into`.
+fn moved(mut primitives: Vec<MeshPrimitive>, into: &Isometry3<f32>) -> Vec<MeshPrimitive> {
+    for vertex in primitives.iter_mut().flat_map(|piece| &mut piece.vertices) {
+        vertex.pos = into.transform_point(&Point3::from(vertex.pos)).coords;
+        vertex.normal = into.rotation * vertex.normal;
+    }
+    primitives
+}
+
+/// A shard's frame at `origin` with its y along `out` and its x along
+/// `across`, and what takes the part's frame into it.
+fn framed(
     origin: Vector3<f32>,
     out: Vector3<f32>,
     across: Vector3<f32>,
-    shape: impl FnOnce(&[Vector3<f32>]) -> ColliderShape,
-) -> Shard {
+) -> (Isometry3<f32>, Isometry3<f32>) {
     let axes = Matrix3::from_columns(&[across, out, across.cross(&out)]);
     let turn = UnitQuaternion::from_rotation_matrix(&Rotation3::from_matrix_unchecked(axes));
-    let back = turn.inverse();
-    for vertex in pieces.iter_mut().flat_map(|piece| &mut piece.vertices) {
-        vertex.pos = back * (vertex.pos - origin);
-        vertex.normal = back * vertex.normal;
-    }
-    let points: Vec<Vector3<f32>> = pieces
-        .iter()
-        .flat_map(|p| p.vertices.iter().map(|v| v.pos))
-        .collect();
-    Shard {
-        frame: Isometry3::from_parts(Translation3::from(origin), turn),
-        shape: shape(&points),
-        look: Look::single_level(pieces),
-    }
+    let frame = Isometry3::from_parts(Translation3::from(origin), turn);
+    (frame, frame.inverse())
 }
 
-/// The half of a ball of `radius` the triangles `mine` of `primitives` lie
-/// in, on the side of its middle `out` points to: a dome on the seam,
-/// standing out along y, about its own centre of mass.
-fn half(
-    primitives: &[MeshPrimitive],
-    mine: impl Iterator<Item = (usize, usize)>,
-    out: Vector3<f32>,
-    radius: f32,
-) -> Option<Shard> {
-    let pieces = gathered(primitives, mine)?;
+/// The half of a ball of `radius` on the side of its middle `out` points
+/// to: a dome on the seam, standing out along y, about its own centre of
+/// mass. Its frame, its collider, and what takes the part's frame into it.
+fn half(out: Vector3<f32>, radius: f32) -> (Isometry3<f32>, ColliderShape, Isometry3<f32>) {
     let dome = dome(radius - GAP, GAP);
     let centre = dome.centroid();
     let hull = Arc::new(dome.translated(-centre));
-    let shape = |_: &[Vector3<f32>]| ColliderShape::ConvexHull { hull };
-    Some(piece(pieces, out * centre.y, out, Vector3::y(), shape))
+    let (frame, into) = framed(out * centre.y, out, Vector3::y());
+    (frame, ColliderShape::ConvexHull { hull }, into)
 }
 
-/// A shard of the triangles `mine` of `primitives` (each a primitive and a
-/// triangle in it), boxed across its face and out of the shell from its
-/// middle; `None` for none.
-fn boxed(
-    primitives: &[MeshPrimitive],
-    mine: impl Iterator<Item = (usize, usize)>,
-) -> Option<Shard> {
-    let pieces = gathered(primitives, mine)?;
+/// A shard of `pieces`, boxed across its face and out of the shell from
+/// its middle, the box about the middle of what it boxes. Its frame, its
+/// collider, and what takes the part's frame into it.
+fn boxed(pieces: &[MeshPrimitive]) -> (Isometry3<f32>, ColliderShape, Isometry3<f32>) {
     let points: Vec<Vector3<f32>> = pieces
         .iter()
         .flat_map(|p| p.vertices.iter().map(|v| v.pos))
@@ -483,32 +530,23 @@ fn boxed(
             let side = out.cross(&Vector3::x()).try_normalize(1e-6);
             side.unwrap_or_else(Vector3::z)
         });
-    let mut shard = piece(pieces, middle, out, across, |points| {
-        let (mut low, mut high) = (Vector3::repeat(f32::MAX), Vector3::repeat(f32::MIN));
-        for point in points {
-            low = low.inf(point);
-            high = high.sup(point);
-        }
-        let reach = 0.5 * (high - low);
-        let half_extents = Vector3::new(reach.x * BOX_INSET, reach.y, reach.z * BOX_INSET)
-            .map(|half| (half - GAP).max(THINNEST_BOX));
-        ColliderShape::Box { half_extents }
-    });
-
-    // The box sits about the middle of what it boxes.
+    let (frame, into) = framed(middle, out, across);
     let (mut low, mut high) = (Vector3::repeat(f32::MAX), Vector3::repeat(f32::MIN));
-    for vertex in shard.look.primitives().iter().flat_map(|p| &p.vertices) {
-        low = low.inf(&vertex.pos);
-        high = high.sup(&vertex.pos);
+    for point in &points {
+        let local = into.transform_point(&Point3::from(*point)).coords;
+        low = low.inf(&local);
+        high = high.sup(&local);
     }
+    let reach = 0.5 * (high - low);
+    let half_extents = Vector3::new(reach.x * BOX_INSET, reach.y, reach.z * BOX_INSET)
+        .map(|half| (half - GAP).max(THINNEST_BOX));
     let centre = 0.5 * (low + high);
-    let mut primitives = shard.look.primitives().to_vec();
-    for vertex in primitives.iter_mut().flat_map(|p| &mut p.vertices) {
-        vertex.pos -= centre;
-    }
-    shard.look = Look::single_level(primitives);
-    shard.frame *= Translation3::from(centre);
-    Some(shard)
+    let shift = Translation3::from(centre);
+    (
+        frame * shift,
+        ColliderShape::Box { half_extents },
+        shift.inverse() * into,
+    )
 }
 
 /// The hull of a dome of `radius` standing up y from a flat rim `base` m
@@ -652,14 +690,23 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
-    use crate::model::ModelPart;
-    use crate::rendering::material::MaterialId;
+    use crate::sculpture::{Part, Sculpture, Slot};
     use crate::shape::{Clay, Lump};
 
-    /// A hollow ball of shell, 0.25 m to its outside, about its middle.
-    fn shell() -> Vec<MeshPrimitive> {
+    /// A hollow ball of shell, 0.25 m to its outside, about its middle, at
+    /// every level.
+    fn model() -> Model {
         let ball = Clay::new(0.0).add(Lump::ball(0.25, (0.0, 0.0, 0.0)), (1.0, 1.0, 1.0));
-        vec![ball.hollow(0.02).skin(0.02, MaterialId(0))]
+        let ball = ball.hollow(0.02).grain(0.02);
+        Sculpture::new()
+            .part(Part::new().shape(ball, Slot(0)))
+            .sculpt()
+            .model(&[MaterialId(0)], Vector3::zeros())
+    }
+
+    /// Its levels, as a shell breaks them.
+    fn shell() -> Vec<Level> {
+        levels(&model(), 0, Vector3::repeat(1.0))
     }
 
     fn triangles(primitives: &[MeshPrimitive]) -> usize {
@@ -705,8 +752,24 @@ mod tests {
         let shell = shell();
         let shards = shatter(&shell, &Cracks::Anywhere { shards: 8 });
         assert_eq!(shards.len(), 8);
-        let dealt: usize = shards.iter().map(|s| triangles(&s.look.primitives())).sum();
-        assert_eq!(dealt, triangles(&shell));
+        let dealt: usize = shards.iter().map(|s| triangles(s.look.primitives())).sum();
+        assert_eq!(dealt, triangles(&shell[0].0));
+        // Every coarser level they all have is dealt out among them; a
+        // shard whose patch a coarser level leaves bare is drawn no
+        // coarser than the level before it.
+        let common = shards
+            .iter()
+            .map(|s| s.look.coarser_levels())
+            .min()
+            .unwrap();
+        assert!(common >= 1);
+        for (level, (primitives, _)) in shell.iter().enumerate().skip(1).take(common) {
+            let dealt: usize = shards
+                .iter()
+                .map(|s| triangles(s.look.at_level(level).0))
+                .sum();
+            assert_eq!(dealt, triangles(primitives), "level {level}");
+        }
         for shard in &shards {
             let out = shard.frame.rotation * Vector3::y();
             let middle = shard.frame.translation.vector.normalize();
@@ -735,8 +798,11 @@ mod tests {
             },
         );
         assert_eq!(halves.len(), 2);
-        let dealt: usize = halves.iter().map(|h| triangles(&h.look.primitives())).sum();
-        assert_eq!(dealt, triangles(&shell));
+        let dealt: usize = halves.iter().map(|h| triangles(h.look.primitives())).sum();
+        assert_eq!(dealt, triangles(&shell[0].0));
+        assert!(halves
+            .iter()
+            .all(|h| h.look.coarser_levels() + 1 == shell.len()));
         for (half, side) in halves.iter().zip([1.0, -1.0]) {
             let out = half.frame.rotation * Vector3::y();
             assert!((out - Vector3::x() * side).norm() < 1e-5, "{out:?}");
@@ -770,7 +836,7 @@ mod tests {
             remains: Remains::Thinner { radius: 0.1 },
         };
         let posed = PosedModel {
-            model: Arc::new(Model::single_level(vec![ModelPart::new(self::shell())])),
+            model: Arc::new(model()),
             poses: vec![Transform {
                 translation: Vector3::new(0.0, 0.6, 0.0),
                 ..Transform::default()
@@ -811,7 +877,7 @@ mod tests {
             density: 1000.0,
             remains: Remains::Lower { half_height: 0.02 },
         };
-        let model = Arc::new(Model::single_level(vec![ModelPart::new(self::shell())]));
+        let model = Arc::new(model());
         let slab = ColliderDesc::box_shape(Vector3::new(0.75, 0.05, 0.6));
         let (world, creature, body, mass) =
             broken(shell, slab, |c| c.with(ModelInstance::new(model)));
@@ -854,7 +920,7 @@ mod tests {
             density: 2400.0,
             remains: Remains::Nothing,
         };
-        let model = Arc::new(Model::single_level(vec![ModelPart::new(self::shell())]));
+        let model = Arc::new(model());
         let ball = ColliderDesc::sphere(0.25).density(2400.0);
         let (world, creature, body, mass) =
             broken(shell, ball, |c| c.with(ModelInstance::new(model)));

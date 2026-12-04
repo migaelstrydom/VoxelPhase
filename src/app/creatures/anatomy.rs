@@ -7,7 +7,13 @@
 //!   hand                about its wrist, fingers along +Z, curling to −Y
 //!   eyeball             about its middle, looking along +Z
 //!   flesh()             a clay form skinned and painted as living skin
+//!   add_flesh(), add_foot()   the same as shapes in a sculpture's part, the
+//!                       skin's tints marked where the limb lay (`look::InFrame`)
 //! ```
+//!
+//! The meshes are the old way, kept for the creatures not yet sculptures;
+//! a sculpted creature adds the clay (`thigh`, `shin`, `foot_clay`) to its
+//! part with `add_flesh` or `add_foot`.
 //!
 //! Bosch's creatures unsettle because the parts are a person's and the
 //! whole is not, so these are modelled as a person's: a kneecap and a calf,
@@ -15,15 +21,16 @@
 
 use std::f32::consts::PI;
 
-use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
+use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3, Vector4};
 
+use super::look::InFrame;
 use super::palette::Paint;
 use crate::animation::FootSide;
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
-use crate::sculpture::{Blush, Grime, Mottle, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spots, Tint, Veins};
+use crate::shape::{Clay, Ellipsoid, Lump, Relief, Shape};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Skin as it is pressed in clay (linear): pale, where the blood is near
@@ -204,6 +211,28 @@ pub fn shin(length: f32, girth: f32) -> Clay {
 /// A bare foot `length` long, standing on y = 0 with the leg coming down
 /// onto its origin: toes toward +Z, the big toe on the inner side.
 pub fn foot(length: f32, side: FootSide) -> MeshPrimitive {
+    let mut mesh = flesh(&foot_clay(length, side), foot_grain(length));
+    walked_on(length).paint(&mut mesh);
+    mesh
+}
+
+/// The side of the grid a foot `length` long is skinned from, m: fine
+/// enough for its toes.
+pub fn foot_grain(length: f32) -> f32 {
+    DIGIT_GRAIN.max(0.02 * length)
+}
+
+/// The dirt a foot `length` long has walked in, about the foot.
+fn walked_on(length: f32) -> Grime {
+    Grime {
+        below: 0.012,
+        fade: 0.07 * length + 0.02,
+        tint: Vector3::new(0.42, 0.34, 0.27),
+    }
+}
+
+/// A bare foot `length` long as [`foot`] makes it, in clay.
+pub fn foot_clay(length: f32, side: FootSide) -> Clay {
     let l = length;
     let inner = inward(side);
     let ahead = FOOT_AHEAD * l;
@@ -285,15 +314,64 @@ pub fn foot(length: f32, side: FootSide) -> MeshPrimitive {
                 NAIL,
             );
     }
-    let mut mesh = flesh(&clay, DIGIT_GRAIN.max(0.02 * l));
-    // It has walked here.
-    Grime {
-        below: 0.012,
-        fade: 0.07 * l + 0.02,
-        tint: Vector3::new(0.42, 0.34, 0.27),
-    }
-    .paint(&mut mesh);
-    mesh
+    clay
+}
+
+/// `part` with `limb` placed by `at` in `slot`, its skin painted where the
+/// limb lay before it was placed, as [`flesh`] paints it.
+pub fn add_flesh(part: Part, limb: impl Shape + 'static, at: Isometry3<f32>, slot: Slot) -> Part {
+    part.shape_at(limb, at, slot)
+        .tint(
+            slot,
+            InFrame {
+                tint: SKIN_MOTTLE,
+                placed: at,
+            },
+        )
+        .tint(
+            slot,
+            InFrame {
+                tint: SKIN_BLOTCHES,
+                placed: at,
+            },
+        )
+        .tint(
+            slot,
+            InFrame {
+                tint: SKIN_VEINS,
+                placed: at,
+            },
+        )
+        .tint(
+            slot,
+            InFrame {
+                tint: SKIN_STUBBLE,
+                placed: at,
+            },
+        )
+        .tint(
+            slot,
+            InFrame {
+                tint: SKIN_MOLES,
+                placed: at,
+            },
+        )
+}
+
+/// `part` with a bare foot `length` long placed by `at` in `slot`, as
+/// [`foot`] makes and paints it.
+pub fn add_foot(part: Part, length: f32, side: FootSide, at: Isometry3<f32>, slot: Slot) -> Part {
+    // The gap between two toes may close at a coarser grid.
+    let foot = foot_clay(length, side)
+        .grain(foot_grain(length))
+        .may_close(1);
+    add_flesh(part, foot, at, slot).tint(
+        slot,
+        InFrame {
+            tint: walked_on(length),
+            placed: at,
+        },
+    )
 }
 
 /// The fingers: across the palm (shares of the hand's length, toward the

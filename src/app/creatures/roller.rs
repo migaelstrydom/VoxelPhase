@@ -34,11 +34,11 @@
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
-use nalgebra::{Point3, UnitQuaternion, Vector2, Vector3, Vector4};
+use nalgebra::{Point3, UnitQuaternion, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::likeness;
+use super::look::{Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
 use crate::app::spawnables::MaterialCtx;
@@ -50,19 +50,34 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{AlertTelegraph, Brain, Cracks, Lunge, Perception, Remains, Roller, Shell};
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Transform};
+use crate::model::{Detail, Model, Transform};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Mottle, Sculpture, Spots, Tint};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots};
+use crate::shape::{Clay, Ellipsoid, Fold, Lump, Membrane, Relief, Strands, Trimmed};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
-/// The name its look is kept under.
-const KIND: &str = "roller";
+/// Its slots: the husk, the pith its split shows, the seeds in it, the
+/// thorns, and the stem with its leaf and the threads across the split.
+const HUSK_SLOT: Slot = Slot(0);
+const PITH_SLOT: Slot = Slot(1);
+const SEEDS_SLOT: Slot = Slot(2);
+const HORN_SLOT: Slot = Slot(3);
+const STEM_SLOT: Slot = Slot(4);
+/// The bestiary paint each slot is drawn in.
+const PAINTS: [Paint; 5] = [
+    Paint::Husk,
+    Paint::Husk,
+    Paint::Wet,
+    Paint::Horn,
+    Paint::Husk,
+];
+
+/// Its look, drawn [`DRAWN_OVER`] bigger than the sphere it rolls as.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS).drawn_over(DRAWN_OVER);
 
 /// The radius of the sphere it rolls as at the size it is sculpted, m: a
 /// roller of another size is this one scaled.
@@ -101,6 +116,21 @@ const THORN_GIRTH: f32 = 0.021;
 /// Side of the grid the husk is skinned from, m, and the seeds.
 const HUSK_GRAIN: f32 = 0.009;
 const SEED_GRAIN: f32 = 0.0042;
+/// Side of the grid the bed of pith under the seeds is skinned from, m.
+const PITH_GRAIN: f32 = 0.007;
+/// Loops in the husk too narrow for a coarser grid to keep open: between
+/// the lips of its split and the rind, and round its bosses.
+const HUSK_LOOPS: u32 = 11;
+/// Loops between the seeds, pressed together, that a coarser grid closes.
+const SEED_LOOPS: u32 = 12;
+/// One step and two coarser than the finest: as coarse as the seeds keep
+/// apart, and as coarse as the husk goes.
+fn one_step() -> Detail {
+    Detail::FINEST.coarser()
+}
+fn two_steps() -> Detail {
+    one_step().coarser()
+}
 /// From one seed to the next along a row, and from row to row, m; and how
 /// far under the husk's skin the pith they are seated in lies.
 const SEED_PITCH: f32 = 0.0155;
@@ -214,34 +244,6 @@ fn reach(clay: &Clay, toward: Vector3<f32>) -> f32 {
         }
     }
     inside
-}
-
-fn empty(paint: Paint) -> MeshPrimitive {
-    MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), paint.id())
-}
-
-/// `mesh`'s triangles any of whose corners `keep` holds of, and the
-/// vertices they use.
-fn kept(mesh: &MeshPrimitive, keep: impl Fn(&Vertex) -> bool) -> MeshPrimitive {
-    let mut some = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), mesh.material);
-    let mut slots = vec![u32::MAX; mesh.vertices.len()];
-    for triangle in mesh.indices.chunks_exact(3) {
-        if !triangle
-            .iter()
-            .any(|index| keep(&mesh.vertices[*index as usize]))
-        {
-            continue;
-        }
-        for &index in triangle {
-            let slot = &mut slots[index as usize];
-            if *slot == u32::MAX {
-                *slot = some.vertices.len() as u32;
-                some.vertices.push(mesh.vertices[index as usize]);
-            }
-            some.indices.push(*slot);
-        }
-    }
-    some
 }
 
 /// One place along the split.
@@ -494,52 +496,10 @@ impl Pod {
         clay
     }
 
-    /// The husk's skin, painted: russet on one side and dried brown at
-    /// its ends, bruised, scabbed, scuffed on its bosses, dirt in its
-    /// furrows, grass-stained, and flushed and run with juice at the split.
-    fn husk_skin(&self, husk: &Clay) -> MeshPrimitive {
-        let mut mesh = husk.skin(HUSK_GRAIN, Paint::Husk.id());
-        Mottle {
-            frequency: 7.0,
-            value: 0.3,
-            warmth: 0.25,
-            seed: 22,
-        }
-        .paint(&mut mesh);
-        // Bruises, scabs, and the green of what it has rolled through.
-        Spots {
-            frequency: 5.5,
-            presence: 0.55,
-            radius: (0.25, 0.5),
-            tint: Vector3::new(0.42, 0.27, 0.3),
-            salt: 23,
-        }
-        .paint(&mut mesh);
-        Spots {
-            frequency: 24.0,
-            presence: 0.3,
-            radius: (0.12, 0.3),
-            tint: Vector3::new(0.45, 0.36, 0.28),
-            salt: 25,
-        }
-        .paint(&mut mesh);
-        Spots {
-            frequency: 8.0,
-            presence: 0.2,
-            radius: (0.2, 0.45),
-            tint: Vector3::new(0.6, 1.0, 0.45),
-            salt: 24,
-        }
-        .paint(&mut mesh);
-        // Pores.
-        Spots {
-            frequency: 64.0,
-            presence: 0.45,
-            radius: (0.25, 0.45),
-            tint: Vector3::new(0.55, 0.47, 0.4),
-            salt: 30,
-        }
-        .paint(&mut mesh);
+    /// The husk's skin, painted over its mottle and spots: russet on one
+    /// side and dried brown at its ends, dirt in its furrows, its bosses
+    /// rubbed pale, and flushed and run with juice at the split.
+    fn husk_wear(&self, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
         let (pith, juice) = (vector(PITH), vector(JUICE));
         let (dirt, russet, dry) = (
             Vector3::new(0.36, 0.28, 0.2),
@@ -547,47 +507,41 @@ impl Pod {
             Vector3::new(0.1, 0.065, 0.035),
         );
         let noise = |at: Vector3<f32>, seed: u32| fbm_perlin_3d(at.x, at.y, at.z, 3, 0.5, seed);
-        for vertex in &mut mesh.vertices {
-            let at = vertex.pos;
-            let out = at.normalize();
-            let mut colour = vertex.color.xyz();
-            // Fibres, lighter and darker, from stem to crown.
-            colour *= 1.0 + 0.4 * fbm_perlin_3d(at.x * 34.0, at.y * 3.5, at.z * 34.0, 2, 0.5, 31);
-            // Reddened on the side the sun had, and dried at stem and crown.
-            colour = colour.lerp(&russet, 0.65 * smooth(0.5 + 1.8 * noise(at * 1.7, 26)));
-            let ends = smooth((out.y.abs() - 0.72 + 0.12 * noise(at * 5.0, 27)) / 0.25);
-            colour = colour.lerp(&dry, 0.75 * ends);
-            // Dirt where it is closed in, and its bosses rubbed pale.
-            let closed = smooth((0.95 - vertex.ao) / 0.35);
-            colour = colour.component_mul(&Vector3::repeat(1.0).lerp(&dirt, closed));
-            let proud = at.norm() - reach(&self.body, out);
-            let rubbed = smooth((proud - 0.006) / 0.03) * (1.0 - closed);
-            colour = colour.lerp(&(pith * 0.6), 0.45 * rubbed);
-            // Flushed toward the split, as a fruit is that is ready, and
-            // run with what has come out of it.
-            let near = self.gash.distance(at);
-            let flush = smooth(1.0 - near / 0.14);
-            colour = colour
-                .component_mul(&Vector3::repeat(1.0).lerp(&Vector3::new(1.2, 0.5, 0.42), flush));
-            let run = smooth(1.0 - near / 0.12) * smooth((noise(at * 9.0, 28) - 0.02) / 0.16);
-            colour = colour.lerp(&(juice * 1.3), 0.8 * run);
-            // Its rind pale where it has torn, and soaked red deep in.
-            let torn = smooth(1.0 - (near - 0.002) / 0.012);
-            let parting = self.parting(out);
-            let deep = smooth((parting.skin - at.norm()) / (0.35 * parting.half + 0.006));
-            let raw = Vector3::new(0.4, 0.2, 0.1) * (0.8 + 0.4 * noise(at * 30.0, 29));
-            let rind = raw.lerp(&juice, deep);
-            colour = colour.lerp(&rind, torn);
-            vertex.color = Vector4::new(colour.x, colour.y, colour.z, 1.0);
-        }
-        mesh
+        let at = spot.pos;
+        let out = at.normalize();
+        let mut colour = paint;
+        // Fibres, lighter and darker, from stem to crown.
+        colour *= 1.0 + 0.4 * fbm_perlin_3d(at.x * 34.0, at.y * 3.5, at.z * 34.0, 2, 0.5, 31);
+        // Reddened on the side the sun had, and dried at stem and crown.
+        colour = colour.lerp(&russet, 0.65 * smooth(0.5 + 1.8 * noise(at * 1.7, 26)));
+        let ends = smooth((out.y.abs() - 0.72 + 0.12 * noise(at * 5.0, 27)) / 0.25);
+        colour = colour.lerp(&dry, 0.75 * ends);
+        // Dirt where it is closed in, and its bosses rubbed pale.
+        let closed = smooth((0.95 - spot.open) / 0.35);
+        colour = colour.component_mul(&Vector3::repeat(1.0).lerp(&dirt, closed));
+        let proud = at.norm() - reach(&self.body, out);
+        let rubbed = smooth((proud - 0.006) / 0.03) * (1.0 - closed);
+        colour = colour.lerp(&(pith * 0.6), 0.45 * rubbed);
+        // Flushed toward the split, as a fruit is that is ready, and run
+        // with what has come out of it.
+        let near = self.gash.distance(at);
+        let flush = smooth(1.0 - near / 0.14);
+        colour =
+            colour.component_mul(&Vector3::repeat(1.0).lerp(&Vector3::new(1.2, 0.5, 0.42), flush));
+        let run = smooth(1.0 - near / 0.12) * smooth((noise(at * 9.0, 28) - 0.02) / 0.16);
+        colour = colour.lerp(&(juice * 1.3), 0.8 * run);
+        // Its rind pale where it has torn, and soaked red deep in.
+        let torn = smooth(1.0 - (near - 0.002) / 0.012);
+        let parting = self.parting(out);
+        let deep = smooth((parting.skin - at.norm()) / (0.35 * parting.half + 0.006));
+        let raw = Vector3::new(0.4, 0.2, 0.1) * (0.8 + 0.4 * noise(at * 30.0, 29));
+        let rind = raw.lerp(&juice, deep);
+        colour.lerp(&rind, torn)
     }
 
-    /// What the split shows: a bed of pith, and the seeds seated in it in
-    /// rows, each flattened against the next, with here and there one gone.
-    fn seeds(&self, husk: &Clay) -> [MeshPrimitive; 2] {
-        // The bed: rounded across, its top a little under the husk's skin.
-        let bed = |parting: &Parting| (0.9 * parting.half).max(0.008);
+    /// The bed of pith the split shows: rounded across, its top a little
+    /// under the husk's skin.
+    fn pith(&self) -> Clay {
         let mut pith = Clay::new(0.01);
         for pair in self.split.windows(2) {
             let sunk = |parting: &Parting| parting.point(0.0, -(bed(parting) + PITH_SUNK));
@@ -600,12 +554,16 @@ impl Pod {
                 PITH,
             );
         }
-        let pith = pith.relief(Relief::Lumps {
+        pith.relief(Relief::Lumps {
             frequency: 36.0,
             depth: 0.003,
             seed: 35,
-        });
+        })
+    }
 
+    /// The seeds seated in the pith in rows, each flattened against the
+    /// next, with here and there one gone.
+    fn seeds(&self) -> Clay {
         let mut seeds = Clay::new(0.002);
         let mut key = 0;
         for pair in self.split.windows(2) {
@@ -659,61 +617,18 @@ impl Pod {
                 }
             }
         }
-
-        // The pith, less what is under the husk or faces into the pod.
-        let mut bedding = kept(&pith.skin(0.007, Paint::Husk.id()), |vertex| {
-            husk.distance(vertex.pos) > -0.004 && vertex.normal.dot(&vertex.pos.normalize()) > -0.2
-        });
-        let juice = vector(JUICE);
-        for vertex in &mut bedding.vertices {
-            // Soaked red round every seed, and paler between.
-            let soaked = smooth(1.0 - seeds.distance(vertex.pos) / 0.016);
-            let fibre = 0.8
-                + 0.4
-                    * fbm_perlin_3d(
-                        vertex.pos.x * 60.0,
-                        vertex.pos.y * 8.0,
-                        vertex.pos.z * 60.0,
-                        2,
-                        0.5,
-                        38,
-                    );
-            let colour = (vertex.color.xyz() * 0.8 * fibre).lerp(&(juice * 1.6), 0.9 * soaked);
-            vertex.color = Vector4::new(colour.x, colour.y, colour.z, 1.0);
-        }
-
-        // The seeds, less what of each is sunk in the pith.
-        let mut seated = kept(&seeds.skin(SEED_GRAIN, Paint::Wet.id()), |vertex| {
-            pith.distance(vertex.pos) > -0.003
-        });
-        // Each one near black where it is pressed against the next, and
-        // garnet on its crown, where the light gets into it.
-        for vertex in &mut seated.vertices {
-            let crown = smooth((vertex.normal.dot(&vertex.pos.normalize()) - 0.25) / 0.7);
-            let pressed = smooth((0.92 - vertex.ao) / 0.4);
-            let glow = Vector3::new(1.0 + 0.7 * crown, 1.0 + 1.8 * crown, 1.0 + 0.8 * crown);
-            let colour = vertex.color.xyz().component_mul(&glow) * (1.0 - 0.75 * pressed);
-            vertex.color = Vector4::new(colour.x, colour.y, colour.z, 1.0);
-        }
-        Mottle {
-            frequency: 26.0,
-            value: 0.35,
-            warmth: 0.15,
-            seed: 34,
-        }
-        .paint(&mut seated);
-        [bedding, seated]
+        seeds
     }
 
     /// Its thorns: horn, dark at the root and pale at the tip, hooked a
     /// little, some short and some broken to stumps.
-    fn horn(&self) -> MeshPrimitive {
-        let mut mesh = empty(Paint::Horn);
+    fn thorns(&self) -> Strands {
         let (root, shaft, point) = (
             Vector3::new(0.07, 0.04, 0.025),
             Vector3::new(0.33, 0.2, 0.08),
             Vector3::new(0.82, 0.7, 0.48),
         );
+        let mut strands = Strands::new(8, 3);
         for (index, thorn) in self.thorns.iter().enumerate() {
             let key = index as u32;
             // Most reach out to `R`; some stop short of it.
@@ -740,36 +655,31 @@ impl Pod {
                 let thick = girth * (1.0 - 0.52 * 2.0 * left);
                 path = vec![(foot, girth), (end, thick)];
             }
-            Sweep::through(path)
-                .sides(8)
-                .rings(3)
-                .lay(&mut mesh, |along| {
-                    let colour = if broken.is_some() {
-                        root.lerp(&shaft, along)
-                    } else if along < 0.45 {
-                        root.lerp(&shaft, along / 0.45)
-                    } else {
-                        shaft.lerp(&point, (along - 0.45) / 0.55)
-                    };
-                    (colour, 0.45 + 0.55 * smooth(along * 3.0))
-                });
+            let snapped = broken.is_some();
+            strands = strands.strand(path, move |along| {
+                let colour = if snapped {
+                    root.lerp(&shaft, along)
+                } else if along < 0.45 {
+                    root.lerp(&shaft, along / 0.45)
+                } else {
+                    shaft.lerp(&point, (along - 0.45) / 0.55)
+                };
+                (colour, 0.45 + 0.55 * smooth(along * 3.0))
+            });
         }
-        // Horn is streaked along its grain.
-        Mottle {
-            frequency: 55.0,
-            value: 0.2,
-            warmth: 0.12,
-            seed: 48,
-        }
-        .paint(&mut mesh);
-        mesh
+        strands
     }
 
-    /// Its stem, dried and snapped short, and a dead leaf curled on it.
-    fn stem(&self) -> MeshPrimitive {
-        let mut mesh = empty(Paint::Husk);
+    /// A point `(x, up, z)` from the top of the pod, where its stem leaves
+    /// it.
+    fn stem_top(&self) -> impl Fn(f32, f32, f32) -> Vector3<f32> {
         let top = reach(&self.body, Vector3::y());
-        let at = |x: f32, up: f32, z: f32| Vector3::new(x, top + up, z);
+        move |x, up, z| Vector3::new(x, top + up, z)
+    }
+
+    /// Its stem, dried and snapped short.
+    fn stem(&self) -> Strands {
+        let at = self.stem_top();
         // Gnarled: thick at each joint it grew by, and kinked there.
         let path = vec![
             (at(0.0, -0.03, 0.0), 0.03),
@@ -784,33 +694,35 @@ impl Pod {
             Vector3::new(0.12, 0.085, 0.05),
             Vector3::new(0.42, 0.33, 0.2),
         );
-        Sweep::through(path)
-            .sides(9)
-            .rings(3)
-            .lay(&mut mesh, |along| {
-                let ringed = 1.0 + 0.3 * (along * 52.0).sin();
-                let colour = if along > 0.995 {
-                    snapped
-                } else {
-                    bark * ringed
-                };
-                (colour, 0.5 + 0.5 * smooth(along * 2.5))
-            });
+        Strands::new(9, 3).strand(path, move |along| {
+            let ringed = 1.0 + 0.3 * (along * 52.0).sin();
+            let colour = if along > 0.995 {
+                snapped
+            } else {
+                bark * ringed
+            };
+            (colour, 0.5 + 0.5 * smooth(along * 2.5))
+        })
+    }
+
+    /// The dead leaf curled on its stem.
+    fn leaf(&self) -> Membrane {
+        let at = self.stem_top();
         Leaf {
             root: at(0.01, 0.012, -0.018),
             along: Vector3::new(-0.5, 0.0, -0.86).normalize(),
             length: 0.3,
             width: 0.16,
         }
-        .lay(&mut mesh);
-        mesh
+        .membrane()
+        .coarsest(two_steps())
     }
 
     /// Threads of pith still holding across the split, and one that has
     /// given way.
-    fn threads(&self) -> MeshPrimitive {
-        let mut mesh = empty(Paint::Husk);
+    fn threads(&self) -> Strands {
         let pith = vector(PITH) * 0.8;
+        let mut strands = Strands::new(5, 4);
         for (thread, place) in [5usize, 8, 9, 12].into_iter().enumerate() {
             let key = thread as u32;
             let parting = &self.split[place];
@@ -833,18 +745,37 @@ impl Pod {
                     (end(1.0), 1.5 * thick),
                 ]
             };
-            Sweep::through(path)
-                .sides(5)
-                .rings(4)
-                .lay(&mut mesh, |along| {
-                    let taut = 1.0 - (2.0 * along - 1.0).abs();
-                    (pith * (0.8 + 0.4 * taut), 1.0)
-                });
+            strands = strands.strand(path, move |along| {
+                let taut = 1.0 - (2.0 * along - 1.0).abs();
+                (pith * (0.8 + 0.4 * taut), 1.0)
+            });
         }
-        mesh
+        strands
     }
 }
 
+/// How deep the bed of pith is under a place along the split, m.
+fn bed(parting: &Parting) -> f32 {
+    (0.9 * parting.half).max(0.008)
+}
+
+/// The pith, soaked red round every seed, and paler between.
+fn soaked(seeds: &Clay, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
+    let juice = vector(JUICE);
+    let soaked = smooth(1.0 - seeds.distance(spot.pos) / 0.016);
+    let at = spot.pos;
+    let fibre = 0.8 + 0.4 * fbm_perlin_3d(at.x * 60.0, at.y * 8.0, at.z * 60.0, 2, 0.5, 38);
+    (paint * 0.8 * fibre).lerp(&(juice * 1.6), 0.9 * soaked)
+}
+
+/// A seed near black where it is pressed against the next, and garnet on
+/// its crown, where the light gets into it.
+fn garnet(spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
+    let crown = smooth((spot.normal.dot(&spot.pos.normalize()) - 0.25) / 0.7);
+    let pressed = smooth((0.92 - spot.open) / 0.4);
+    let glow = Vector3::new(1.0 + 0.7 * crown, 1.0 + 1.8 * crown, 1.0 + 0.8 * crown);
+    paint.component_mul(&glow) * (1.0 - 0.75 * pressed)
+}
 /// A dead leaf dried into a curl: twisted, crinkled, its edges rolled in
 /// over its midrib and rolled tightest at its tip.
 struct Leaf {
@@ -864,75 +795,61 @@ impl Leaf {
     /// Half how thick it is, m.
     const HALF_THICK: f32 = 0.0012;
 
-    /// Lay both its faces onto `mesh`.
-    fn lay(&self, mesh: &mut MeshPrimitive) {
+    /// The leaf as a membrane, both its faces.
+    fn membrane(&self) -> Membrane {
         let level = self.along.cross(&Vector3::y()).normalize();
         let (blade, scorched, vein) = (
             Vector3::new(0.17, 0.085, 0.028),
             Vector3::new(0.05, 0.03, 0.015),
             Vector3::new(0.38, 0.25, 0.1),
         );
-        for face in [1.0f32, -1.0] {
-            let first = mesh.vertices.len() as u32;
-            for row in 0..=Self::ROWS {
-                let u = row as f32 / Self::ROWS as f32;
-                // Its midrib arches off the pod, clear of the bosses, and
-                // its tip turns up again.
+        let (root, along, length, width) = (self.root, self.along, self.length, self.width);
+        Membrane::new(
+            Self::ROWS,
+            Self::COLUMNS,
+            Self::HALF_THICK,
+            move |at: Vector2<f32>| {
+                let u = at.x;
+                // Its midrib arches off the pod, clear of the bosses, and its
+                // tip turns up again.
                 let arch = 0.3 * (PI * u.powf(0.8)).sin() + 0.1 * u * u * u;
-                let midrib = self.root
-                    + self.along * self.length * u * (1.0 - 0.12 * u)
-                    + Vector3::y() * self.length * arch;
+                let midrib =
+                    root + along * length * u * (1.0 - 0.12 * u) + Vector3::y() * length * arch;
                 // Twisted along its length as it dried.
                 let twist = 0.55 * (3.1 * u + 0.4).sin();
                 let side = level * twist.cos() + Vector3::y() * twist.sin();
                 let up = Vector3::y() * twist.cos() - level * twist.sin();
-                // Broad near its stalk, drawn out to a point, its edge
-                // toothed and torn.
+                // Broad near its stalk, drawn out to a point, its edge toothed
+                // and torn.
                 let half = 0.5
-                    * self.width
+                    * width
                     * (PI * u.powf(0.62)).sin().max(0.0).powf(0.8)
                     * (1.0 + 0.07 * (u * 75.0).sin() + 0.1 * (u * 19.0 + 1.0).sin());
                 let curl = 0.5 + 2.0 * u * u;
                 let bow = half.max(1e-5) / curl;
-                for column in 0..=Self::COLUMNS {
-                    let v = column as f32 / Self::COLUMNS as f32 * 2.0 - 1.0;
-                    let turned = v * curl;
-                    let normal = up * turned.cos() - side * turned.sin();
-                    let crinkle = 0.004 * (v * 8.0 + u * 27.0).sin() * (u * 16.0).cos();
-                    let pos = midrib
+                let v = at.y * 2.0 - 1.0;
+                let turned = v * curl;
+                let normal = up * turned.cos() - side * turned.sin();
+                let crinkle = 0.004 * (v * 8.0 + u * 27.0).sin() * (u * 16.0).cos();
+                // Veins off the midrib toward its edge, and scorched where it is
+                // thinnest.
+                let ribbed = ((v.abs() * 1.3 - u * 2.2) * 15.0).sin().abs();
+                let veined = smooth(1.0 - ribbed / 0.3).max(smooth(1.0 - v.abs() * 7.0));
+                let patchy = fbm_perlin_3d(u * 6.0, v * 3.0, 0.0, 3, 0.5, 61);
+                let colour = (blade * (1.0 + 0.6 * patchy))
+                    .lerp(&scorched, smooth(v.abs() * 1.5 - 0.55))
+                    .lerp(&vein, 0.6 * veined);
+                Fold {
+                    at: midrib
                         + side * bow * turned.sin()
                         + up * bow * (1.0 - turned.cos())
-                        + normal * (crinkle + face * Self::HALF_THICK);
-                    // Veins off the midrib toward its edge, and scorched
-                    // where it is thinnest.
-                    let ribbed = ((v.abs() * 1.3 - u * 2.2) * 15.0).sin().abs();
-                    let veined = smooth(1.0 - ribbed / 0.3).max(smooth(1.0 - v.abs() * 7.0));
-                    let patchy = fbm_perlin_3d(u * 6.0, v * 3.0, 0.0, 3, 0.5, 61);
-                    let mut colour = blade * (1.0 + 0.6 * patchy);
-                    colour = colour.lerp(&scorched, smooth(v.abs() * 1.5 - 0.55));
-                    colour = colour.lerp(&vein, 0.6 * veined);
-                    mesh.vertices.push(Vertex {
-                        pos,
-                        color: Vector4::new(colour.x, colour.y, colour.z, 1.0),
-                        tex_coords: Vector2::zeros(),
-                        normal: normal * face,
-                        ao: if face > 0.0 { 0.9 } else { 0.6 },
-                    });
+                        + normal * crinkle,
+                    normal: Some(normal),
+                    colour,
+                    open: [0.9, 0.6],
                 }
-            }
-            let across = Self::COLUMNS + 1;
-            for row in 0..Self::ROWS {
-                for column in 0..Self::COLUMNS {
-                    let a = first + row * across + column;
-                    let (b, c, d) = (a + 1, a + across + 1, a + across);
-                    if face > 0.0 {
-                        mesh.indices.extend([a, b, d, b, c, d]);
-                    } else {
-                        mesh.indices.extend([a, d, b, b, d, c]);
-                    }
-                }
-            }
-        }
+            },
+        )
     }
 }
 
@@ -950,42 +867,15 @@ impl RollerDef {
         25.0
     }
 
-    /// Its look against the palette's slots, rolling as a sphere of
-    /// [`SCULPTED_RADIUS`] and drawn [`DRAWN_OVER`] bigger: one rigid
-    /// part, about the middle of that sphere.
-    pub fn sculpt() -> Model {
-        let pod = Pod::new();
-        let husk = pod.husk();
-        let [pith, seeds] = pod.seeds(&husk);
-        let pod = Model::single_level(vec![ModelPart::new(vec![
-            pod.husk_skin(&husk),
-            pith,
-            seeds,
-            pod.horn(),
-            pod.stem(),
-            pod.threads(),
-        ])]);
-        Self::scaled(&pod, DRAWN_OVER)
-    }
-
-    /// `sculpted` as a roller of `radius`.
-    fn sized(sculpted: &Model, radius: f32) -> Model {
-        Self::scaled(sculpted, radius / SCULPTED_RADIUS)
-    }
-
-    /// `model` `scale` times as big, about its middle.
-    fn scaled(model: &Model, scale: f32) -> Model {
-        model.scaled(scale)
-    }
-
     /// How this roller looks in a level whose bestiary materials are
-    /// `materials`. Every roller of the sculpted size shares one model.
+    /// `materials`. Every roller of the sculpted size shares one model; one
+    /// of another size is that one scaled.
     fn look(&self, materials: &[MaterialId]) -> Arc<Model> {
-        let sculpted = likeness::model(KIND, materials, Self::sculpt);
+        let model = LOOK.model(materials);
         if (self.radius - SCULPTED_RADIUS).abs() < 1e-4 {
-            sculpted
+            model
         } else {
-            Arc::new(Self::sized(&sculpted, self.radius))
+            Arc::new(model.scaled(self.radius / SCULPTED_RADIUS))
         }
     }
 
@@ -997,7 +887,7 @@ impl RollerDef {
     /// The states it is shown in by tools: it has only the one, so it is
     /// shown as it comes to rest on each of its sides.
     pub fn exhibits() -> Vec<Exhibit> {
-        let model = likeness::model_sculpted(KIND, Self::sculpt);
+        let model = LOOK.exhibited();
         let turned = |name, pitch: f32, yaw: f32| Exhibit {
             name,
             model: model.clone(),
@@ -1129,9 +1019,128 @@ impl Spawnable for RollerDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("roller", sculpture())]
+}
+
+/// Its look, rolling as a sphere of [`SCULPTED_RADIUS`] about its middle,
+/// before it is drawn [`DRAWN_OVER`] bigger: one rigid part.
+fn sculpture() -> Sculpture {
+    let pod = Arc::new(Pod::new());
+    let husk = pod.husk();
+    let (pith, seeds) = (pod.pith(), pod.seeds());
+    // The pith, less what is under the husk or faces into the pod; the
+    // seeds, less what of each is sunk in the pith.
+    let bedding = {
+        let husk = husk.clone();
+        Trimmed::new(pith.clone().grain(PITH_GRAIN), 1, move |vertex| {
+            husk.distance(vertex.pos) > -0.004 && vertex.normal.dot(&vertex.pos.normalize()) > -0.2
+        })
+    };
+    let seated = {
+        let pith = pith.clone();
+        Trimmed::new(
+            seeds.clone().grain(SEED_GRAIN).coarsest(one_step()),
+            1,
+            move |vertex| pith.distance(vertex.pos) > -0.003,
+        )
+        .without_specks(3.0 * SEED_GRAIN)
+        .may_close(SEED_LOOPS)
+    };
+    let worn = pod.clone();
+    Sculpture::new().part(
+        Part::new()
+            .shape(
+                husk.grain(HUSK_GRAIN).measured().may_close(HUSK_LOOPS),
+                HUSK_SLOT,
+            )
+            .shape(bedding, PITH_SLOT)
+            .shape(seated, SEEDS_SLOT)
+            .shape(pod.thorns(), HORN_SLOT)
+            .shape(pod.stem(), STEM_SLOT)
+            .shape(pod.leaf(), STEM_SLOT)
+            .shape(pod.threads(), STEM_SLOT)
+            .tint(
+                HUSK_SLOT,
+                Mottle {
+                    frequency: 7.0,
+                    value: 0.3,
+                    warmth: 0.25,
+                    seed: 22,
+                },
+            )
+            // Bruises, scabs, and the green of what it has rolled through.
+            .tint(
+                HUSK_SLOT,
+                Spots {
+                    frequency: 5.5,
+                    presence: 0.55,
+                    radius: (0.25, 0.5),
+                    tint: Vector3::new(0.42, 0.27, 0.3),
+                    salt: 23,
+                },
+            )
+            .tint(
+                HUSK_SLOT,
+                Spots {
+                    frequency: 24.0,
+                    presence: 0.3,
+                    radius: (0.12, 0.3),
+                    tint: Vector3::new(0.45, 0.36, 0.28),
+                    salt: 25,
+                },
+            )
+            .tint(
+                HUSK_SLOT,
+                Spots {
+                    frequency: 8.0,
+                    presence: 0.2,
+                    radius: (0.2, 0.45),
+                    tint: Vector3::new(0.6, 1.0, 0.45),
+                    salt: 24,
+                },
+            )
+            // Pores.
+            .tint(
+                HUSK_SLOT,
+                Spots {
+                    frequency: 64.0,
+                    presence: 0.45,
+                    radius: (0.25, 0.45),
+                    tint: Vector3::new(0.55, 0.47, 0.4),
+                    salt: 30,
+                },
+            )
+            .tint(
+                HUSK_SLOT,
+                Painted(move |spot: &Spot, paint| worn.husk_wear(spot, paint)),
+            )
+            .tint(
+                PITH_SLOT,
+                Painted(move |spot: &Spot, paint| soaked(&seeds, spot, paint)),
+            )
+            .tint(SEEDS_SLOT, Painted(garnet))
+            .tint(
+                SEEDS_SLOT,
+                Mottle {
+                    frequency: 26.0,
+                    value: 0.35,
+                    warmth: 0.15,
+                    seed: 34,
+                },
+            )
+            // Horn is streaked along its grain.
+            .tint(
+                HORN_SLOT,
+                Mottle {
+                    frequency: 55.0,
+                    value: 0.2,
+                    warmth: 0.12,
+                    seed: 48,
+                },
+            ),
+    )
 }
 
 #[cfg(test)]
@@ -1150,7 +1159,7 @@ mod tests {
 
     #[test]
     fn it_is_tens_of_thousands_of_triangles_and_rolls_on_thorns_sunk_into_the_ground() {
-        let model = RollerDef::sculpt();
+        let model = LOOK.exhibited();
         let mut triangles = 0;
         for mesh in model.parts().iter().flat_map(|part| &part.primitives) {
             println!(
@@ -1210,8 +1219,15 @@ mod tests {
 
     #[test]
     fn a_roller_of_another_size_is_the_same_pod_scaled() {
-        let sculpted = RollerDef::sculpt();
-        let big = RollerDef::sized(&sculpted, 0.9);
+        let sculpted = LOOK.exhibited();
+        let big = RollerDef {
+            pos: (0.0, 0.0),
+            radius: 0.9,
+            speed: RollerDef::default_speed(),
+            spin_up_time: RollerDef::default_spin_up_time(),
+            sight_range: RollerDef::default_sight_range(),
+        }
+        .look(&Paint::ALL.map(Paint::id));
         assert!((furthest(&big, Paint::Horn) - 0.9 * DRAWN_OVER).abs() < 2e-3);
         assert_eq!(big.parts().len(), sculpted.parts().len());
     }

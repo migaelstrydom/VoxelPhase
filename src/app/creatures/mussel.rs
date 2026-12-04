@@ -29,12 +29,12 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector2, Vector3, Vector4};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::anatomy::{self, LIMB_GRAIN};
-use super::likeness;
+use super::look::{Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::{all_round, ground_under, Exhibit};
 use crate::animation::FootSide;
@@ -45,18 +45,59 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{self, Cracks, Cycle, Hinge, Moment, Remains, SnapTrap, TrapPart, TrapRig};
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
+use crate::model::{Detail, Mesh};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Blush, Grime, Mottle, Sculpture, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
+use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Veins};
+use crate::shape::{Clay, Ellipsoid, Fold, Lump, Membrane, Relief, Shape, Strands, Trimmed};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
-/// The name its look is kept under.
-const KIND: &str = "mussel";
+/// Its slots, by part: the lower valve's outside, nacre, and its ligament
+/// and byssus; the mantle and its fringe (frill and feelers); the mound,
+/// its foot and the pearl; the muscle; the upper valve's outside, nacre,
+/// scar, barnacles and frill; and each leg's thigh, shin and foot.
+const LOWER_SHELL: Slot = Slot(0);
+const LOWER_NACRE: Slot = Slot(1);
+const CORDS: Slot = Slot(2);
+const MANTLE_SLOT: Slot = Slot(3);
+const FRINGE: Slot = Slot(4);
+const MOUND_SLOT: Slot = Slot(5);
+const FOOT_SLOT: Slot = Slot(6);
+const PEARL_SLOT: Slot = Slot(7);
+const MUSCLE_SLOT: Slot = Slot(8);
+const UPPER_SHELL: Slot = Slot(9);
+const UPPER_NACRE: Slot = Slot(10);
+const SCAR: Slot = Slot(11);
+const BARNACLES: Slot = Slot(12);
+const UPPER_FRILL: Slot = Slot(13);
+const THIGH_SLOT: Slot = Slot(14);
+const SHIN_SLOT: Slot = Slot(15);
+const LEG_FOOT_SLOT: Slot = Slot(16);
+/// The bestiary paint each slot is drawn in.
+const PAINTS: [Paint; 17] = [
+    Paint::Shell,
+    Paint::Nacre,
+    Paint::Horn,
+    Paint::Wet,
+    Paint::Wet,
+    Paint::Wet,
+    Paint::Wet,
+    Paint::Nacre,
+    Paint::Wet,
+    Paint::Shell,
+    Paint::Nacre,
+    Paint::Shell,
+    Paint::Shell,
+    Paint::Wet,
+    Paint::Skin,
+    Paint::Skin,
+    Paint::Skin,
+];
+
+/// Its look, lying shut.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Half the slab it collides as: the lower valve alone, low enough to step
 /// onto. The upper one is only drawn, or nothing could walk into the trap.
@@ -179,128 +220,6 @@ fn surface(clay: &Clay, from: Vector3<f32>, toward: Vector3<f32>) -> Vector3<f32
     from + toward * inside
 }
 
-/// `mesh` in two: the triangles at least `corners` of whose corners `pick`
-/// holds of, and the rest.
-fn parted(
-    mesh: &MeshPrimitive,
-    corners: usize,
-    pick: impl Fn(Vector3<f32>) -> bool,
-) -> (MeshPrimitive, MeshPrimitive) {
-    let picked: Vec<bool> = mesh.vertices.iter().map(|v| pick(v.pos)).collect();
-    let empty = || MeshPrimitive {
-        mesh: Mesh {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-        },
-        material: mesh.material,
-    };
-    let mut halves = [empty(), empty()];
-    let mut placed = [
-        vec![u32::MAX; mesh.vertices.len()],
-        vec![u32::MAX; mesh.vertices.len()],
-    ];
-    for triangle in mesh.indices.chunks_exact(3) {
-        let votes = triangle.iter().filter(|i| picked[**i as usize]).count();
-        let half = if votes >= corners { 0 } else { 1 };
-        for &index in triangle {
-            let slot = &mut placed[half][index as usize];
-            if *slot == u32::MAX {
-                *slot = halves[half].vertices.len() as u32;
-                halves[half].vertices.push(mesh.vertices[index as usize]);
-            }
-            halves[half].indices.push(*slot);
-        }
-    }
-    let [picked, rest] = halves;
-    (picked, rest)
-}
-
-/// `mesh` without the triangles most of whose corners are `hidden`.
-fn seen(mesh: &MeshPrimitive, hidden: impl Fn(Vector3<f32>) -> bool) -> MeshPrimitive {
-    parted(mesh, 2, |at| !hidden(at)).0
-}
-
-/// A point of a [`sheet`].
-struct SheetPoint {
-    /// Where it is.
-    at: Vector3<f32>,
-    /// Its colour (linear).
-    colour: Vector3<f32>,
-    /// How open to the light it is, 1 in the open.
-    open: f32,
-}
-
-/// Half how thick a sheet is, m.
-const SHEET_HALF_THICK: f32 = 0.0015;
-
-/// A thin sheet of `rows` by `columns` points laid onto `mesh`, both its
-/// faces: `point` gives each one. If it is a `ring`, its last row is joined
-/// to its first.
-fn sheet(
-    mesh: &mut MeshPrimitive,
-    (rows, columns): (usize, usize),
-    ring: bool,
-    point: impl Fn(usize, usize) -> SheetPoint,
-) {
-    let points: Vec<SheetPoint> = (0..rows * columns)
-        .map(|index| point(index / columns, index % columns))
-        .collect();
-    let at = |row: usize, column: usize| points[row * columns + column].at;
-    // The way each point faces: square to the sheet as its neighbours lie.
-    let facing = |row: usize, column: usize| {
-        let (before, after) = if ring {
-            ((row + rows - 1) % rows, (row + 1) % rows)
-        } else {
-            (row.saturating_sub(1), (row + 1).min(rows - 1))
-        };
-        let along = at(after, column) - at(before, column);
-        let across = at(row, (column + 1).min(columns - 1)) - at(row, column.saturating_sub(1));
-        along
-            .cross(&across)
-            .try_normalize(1e-9)
-            .unwrap_or_else(Vector3::y)
-    };
-    for face in [1.0f32, -1.0] {
-        let first = mesh.vertices.len() as u32;
-        for row in 0..rows {
-            for column in 0..columns {
-                let point = &points[row * columns + column];
-                let normal = facing(row, column) * face;
-                mesh.vertices.push(Vertex {
-                    pos: point.at + normal * SHEET_HALF_THICK,
-                    color: Vector4::new(point.colour.x, point.colour.y, point.colour.z, 1.0),
-                    tex_coords: Vector2::zeros(),
-                    normal,
-                    ao: point.open,
-                });
-            }
-        }
-        let joined = if ring { rows } else { rows - 1 };
-        for row in 0..joined {
-            let next = (row + 1) % rows;
-            for column in 0..columns - 1 {
-                let corner = |row: usize, column: usize| first + (row * columns + column) as u32;
-                let (a, b) = (corner(row, column), corner(row, column + 1));
-                let (c, d) = (corner(next, column + 1), corner(next, column));
-                if face > 0.0 {
-                    mesh.indices.extend([a, d, b, b, d, c]);
-                } else {
-                    mesh.indices.extend([a, b, d, b, c, d]);
-                }
-            }
-        }
-    }
-}
-
-/// A mesh moved by `to`.
-fn placed(mut mesh: MeshPrimitive, to: &Isometry3<f32>) -> MeshPrimitive {
-    for vertex in &mut mesh.vertices {
-        vertex.pos = (to * Point3::from(vertex.pos)).coords;
-        vertex.normal = to.rotation * vertex.normal;
-    }
-    mesh
-}
-
 /// A turn about the x axis.
 fn pitch(angle: f32) -> UnitQuaternion<f32> {
     UnitQuaternion::from_axis_angle(&Vector3::x_axis(), angle)
@@ -316,10 +235,29 @@ fn noise(at: Vector3<f32>, seed: u32) -> f32 {
     fbm_perlin_3d(at.x, at.y, at.z, 3, 0.5, seed)
 }
 
+/// One step and two coarser than the finest: as coarse as the valves'
+/// thin walls hold together, and as coarse as its flesh goes.
+fn one_step() -> Detail {
+    Detail::FINEST.coarser()
+}
+fn two_steps() -> Detail {
+    one_step().coarser()
+}
+
+/// Half how thick a frill is, m.
+const SHEET_HALF_THICK: f32 = 0.0015;
+
 /// The whole shell as it lies shut, before it is hollowed and parted into
 /// its valves.
+#[derive(Clone)]
 struct Shell {
     solid: Clay,
+}
+
+/// One valve as its shapes: its weathered outside, and its nacre.
+struct Valve {
+    outside: Trimmed,
+    nacre: Trimmed,
 }
 
 impl Shell {
@@ -373,8 +311,9 @@ impl Shell {
         surface(&self.solid, Vector3::new(0.0, SEAM, -0.3), -Vector3::z()).z
     }
 
-    /// One valve: its weathered outside, and its nacre.
-    fn valve(&self, upper: bool) -> [MeshPrimitive; 2] {
+    /// One valve: its outside and its nacre, each keeping only the
+    /// triangles that are wholly its own.
+    fn valve(&self, upper: bool) -> Valve {
         let away = if upper { -1.0 } else { 1.0 };
         // Chips out of its lip: where round it, and how big.
         let chips: &[(f32, f32)] = if upper {
@@ -412,8 +351,9 @@ impl Shell {
         let grain = if upper { UPPER_GRAIN } else { LOWER_GRAIN };
         // The nacre is what faces into the shell; the lip itself, where the
         // valves meet, is the outside's.
-        let within = |at: Vector3<f32>| {
-            let depth = -self.solid.distance(at);
+        let solid = self.solid.clone();
+        let within = move |at: Vector3<f32>| {
+            let depth = -solid.distance(at);
             let lip = (at.y - SEAM).abs() < 0.005;
             depth > if lip { WALL } else { 0.5 * WALL }
         };
@@ -429,8 +369,9 @@ impl Shell {
         // over the nacre's edge, and each keeps only the triangles that
         // are wholly its own: none of one shows as teeth along the other.
         let wall = WALL + NACRE;
-        let ringed = half(ringed, wall + 0.003).skin(grain, Paint::Shell.id());
-        let (_, mut outside) = parted(&ringed, 3, within);
+        let ringed = half(ringed, wall + 0.003).grain(grain).coarsest(one_step());
+        let outside_within = within.clone();
+        let outside = Trimmed::new(ringed, 1, move |vertex| !outside_within(vertex.pos));
         // The nacre has its own growth lines: broad, and too shallow to
         // see but for what they do to its shine.
         let lined = self.solid.clone().relief(Relief::Rings {
@@ -440,86 +381,114 @@ impl Shell {
             seed: 73,
         });
         let fine = if upper { NACRE_GRAIN } else { LOWER_GRAIN };
-        let lined = half(lined, wall).skin(fine, Paint::Nacre.id());
-        let (mut nacre, _) = parted(&lined, 3, within);
-        weather(&mut outside);
-        lustre(&mut nacre);
-        [outside, nacre]
+        let lined = half(lined, wall).grain(fine).coarsest(one_step());
+        let nacre = Trimmed::new(lined, 3, move |vertex| within(vertex.pos));
+        Valve { outside, nacre }
     }
 }
 
 /// The outside of a valve: blue-black in bands as it grew, browner toward
 /// its lip, worn to chalk about the beak, and flaked.
-fn weather(mesh: &mut MeshPrimitive) {
+fn weathered(at: Vector3<f32>) -> Vector3<f32> {
     let skin = vector(PERIOSTRACUM);
     let violet = Vector3::new(0.05, 0.03, 0.075);
     let horn = Vector3::new(0.085, 0.06, 0.03);
     let chalk = Vector3::new(0.33, 0.34, 0.43);
     let prism = Vector3::new(0.16, 0.2, 0.32);
-    for vertex in &mut mesh.vertices {
-        let at = vertex.pos;
-        let out = (at - vector(UMBO)).norm();
-        // Bands as it grew: each year's a little bluer, or more violet, or
-        // gone to brown.
-        let band = fbm_perlin_3d(out * 26.0, 0.0, 0.0, 3, 0.6, 61);
-        let hue = fbm_perlin_3d(out * 9.0, 7.3, 0.0, 2, 0.5, 68);
-        let mut colour = skin.lerp(&violet, smooth(0.5 + 1.6 * hue)) * (1.0 + 0.8 * band);
-        colour = colour.lerp(&horn, 0.75 * smooth((band - 0.22) / 0.2));
-        colour = colour.lerp(&horn, 0.5 * smooth((out - 0.85) / 0.4));
-        // Worn through to chalk about the beak, where it is oldest.
-        let worn = smooth(1.0 - (out + 0.22 * noise(at * 6.0, 62) - 0.16) / 0.3);
-        let pitted = 1.0 - 0.45 * smooth((noise(at * 38.0, 70) - 0.05) / 0.2);
-        colour = colour.lerp(&(chalk * pitted), 0.85 * worn);
-        // Flaked in small scabs, the layer under it showing.
-        let flaked = smooth((noise(at * 30.0, 63) - 0.27) / 0.05)
-            * smooth(0.6 + 1.5 * noise(at * 3.5, 69))
-            * (1.0 - worn);
-        colour = colour.lerp(&prism, 0.6 * flaked);
-        vertex.color.x = colour.x;
-        vertex.color.y = colour.y;
-        vertex.color.z = colour.z;
-    }
-    Mottle {
-        frequency: 9.0,
-        value: 0.2,
-        warmth: -0.08,
-        seed: 64,
-    }
-    .paint(mesh);
-    Grime {
-        below: GROUND + 0.02,
-        fade: 0.14,
-        tint: Vector3::new(0.55, 0.45, 0.3),
-    }
-    .paint(mesh);
+    let out = (at - vector(UMBO)).norm();
+    // Bands as it grew: each year's a little bluer, or more violet, or gone
+    // to brown.
+    let band = fbm_perlin_3d(out * 26.0, 0.0, 0.0, 3, 0.6, 61);
+    let hue = fbm_perlin_3d(out * 9.0, 7.3, 0.0, 2, 0.5, 68);
+    let mut colour = skin.lerp(&violet, smooth(0.5 + 1.6 * hue)) * (1.0 + 0.8 * band);
+    colour = colour.lerp(&horn, 0.75 * smooth((band - 0.22) / 0.2));
+    colour = colour.lerp(&horn, 0.5 * smooth((out - 0.85) / 0.4));
+    // Worn through to chalk about the beak, where it is oldest.
+    let worn = smooth(1.0 - (out + 0.22 * noise(at * 6.0, 62) - 0.16) / 0.3);
+    let pitted = 1.0 - 0.45 * smooth((noise(at * 38.0, 70) - 0.05) / 0.2);
+    colour = colour.lerp(&(chalk * pitted), 0.85 * worn);
+    // Flaked in small scabs, the layer under it showing.
+    let flaked = smooth((noise(at * 30.0, 63) - 0.27) / 0.05)
+        * smooth(0.6 + 1.5 * noise(at * 3.5, 69))
+        * (1.0 - worn);
+    colour.lerp(&prism, 0.6 * flaked)
+}
+
+/// `part` with the outside of a valve in `slot` weathered, mottled and
+/// stained by the ground.
+fn weather(part: Part, slot: Slot) -> Part {
+    part.tint(slot, Painted(|spot: &Spot, _| weathered(spot.pos)))
+        .tint(
+            slot,
+            Mottle {
+                frequency: 9.0,
+                value: 0.2,
+                warmth: -0.08,
+                seed: 64,
+            },
+        )
+        .tint(
+            slot,
+            Grime {
+                below: GROUND + 0.02,
+                fade: 0.14,
+                tint: Vector3::new(0.55, 0.45, 0.3),
+            },
+        )
 }
 
 /// The inside of a valve: pearl, laid down in bands that shift between
 /// rose and green, going to violet at the lip.
-fn lustre(mesh: &mut MeshPrimitive) {
+fn lustre(at: Vector3<f32>) -> Vector3<f32> {
     let margin = Vector3::new(0.07, 0.08, 0.2);
-    for vertex in &mut mesh.vertices {
-        let at = vertex.pos;
-        let out = (at - vector(UMBO)).norm();
-        let band = fbm_perlin_3d(out * 13.0, 3.1, 0.0, 2, 0.5, 65) + 0.5 * noise(at * 4.0, 66);
-        let rose = band.clamp(-1.0, 1.0);
-        let green = noise(at * 6.0, 67);
-        let pearl = Vector3::new(
-            0.82 + 0.15 * rose,
-            0.81 - 0.12 * rose + 0.09 * green,
-            0.86 - 0.13 * green,
-        );
-        let deep = smooth(((at.y - SEAM).abs() + 0.02 * noise(at * 10.0, 68)) / 0.085);
-        // Stained where the mantle has shrunk back from it.
-        let stained = smooth((noise(at * 2.6, 69) - 0.12) / 0.3) * (1.0 - 0.6 * deep);
-        let pearl = pearl.component_mul(
-            &Vector3::repeat(1.0).lerp(&Vector3::new(0.72, 0.66, 0.5), 0.55 * stained),
-        );
-        let colour = margin.lerp(&pearl, deep);
-        vertex.color.x = colour.x;
-        vertex.color.y = colour.y;
-        vertex.color.z = colour.z;
-    }
+    let out = (at - vector(UMBO)).norm();
+    let band = fbm_perlin_3d(out * 13.0, 3.1, 0.0, 2, 0.5, 65) + 0.5 * noise(at * 4.0, 66);
+    let rose = band.clamp(-1.0, 1.0);
+    let green = noise(at * 6.0, 67);
+    let pearl = Vector3::new(
+        0.82 + 0.15 * rose,
+        0.81 - 0.12 * rose + 0.09 * green,
+        0.86 - 0.13 * green,
+    );
+    let deep = smooth(((at.y - SEAM).abs() + 0.02 * noise(at * 10.0, 68)) / 0.085);
+    // Stained where the mantle has shrunk back from it.
+    let stained = smooth((noise(at * 2.6, 69) - 0.12) / 0.3) * (1.0 - 0.6 * deep);
+    let pearl = pearl
+        .component_mul(&Vector3::repeat(1.0).lerp(&Vector3::new(0.72, 0.66, 0.5), 0.55 * stained));
+    margin.lerp(&pearl, deep)
+}
+
+/// Paint flesh in `slot` as wet, living meat: uneven, faintly veined, and
+/// pored.
+fn wet(part: Part, slot: Slot, seed: u32) -> Part {
+    part.tint(
+        slot,
+        Mottle {
+            frequency: 8.0,
+            value: 0.2,
+            warmth: 0.18,
+            seed,
+        },
+    )
+    .tint(
+        slot,
+        Veins {
+            frequency: 9.0,
+            width: 0.03,
+            tint: Vector3::new(0.7, 0.42, 0.45),
+            seed: seed + 1,
+        },
+    )
+    .tint(
+        slot,
+        Spots {
+            frequency: 40.0,
+            presence: 0.25,
+            radius: (0.15, 0.35),
+            tint: Vector3::new(0.8, 0.62, 0.55),
+            salt: seed + 2,
+        },
+    )
 }
 
 impl MusselDef {
@@ -648,46 +617,76 @@ impl MusselDef {
             })
     }
 
-    fn mantle(shell: &Shell) -> MeshPrimitive {
-        let mesh = Self::mantle_clay().skin(FLESH_GRAIN, Paint::Wet.id());
+    /// The lower valve, less what is under the ground or under its flesh,
+    /// the ligament in its hinge and the byssus threads out of it.
+    fn lower(shell: &Shell) -> Part {
+        let Valve { outside, nacre } = shell.valve(false);
+        let flesh = Self::mantle_clay();
+        // Where the valve is cut level with the ground and chipped, a
+        // coarser grid closes loops along the cut.
+        let outside =
+            Trimmed::new(outside, 2, |vertex| vertex.pos.y >= GROUND - 0.008).may_close(6);
+        let nacre = Trimmed::new(nacre, 2, move |vertex| {
+            let at = vertex.pos;
+            !(at.y < SEAM - 0.045 && flesh.distance(at + Vector3::y() * 0.02) < 0.0)
+        })
+        .without_specks(0.09)
+        .may_close(4);
+        let part = Part::new()
+            .shape(outside, LOWER_SHELL)
+            .shape(nacre, LOWER_NACRE)
+            .shape(Self::ligament(shell), CORDS)
+            .shape(Self::byssus(shell), CORDS)
+            .tint(LOWER_NACRE, Painted(|spot: &Spot, _| lustre(spot.pos)));
+        weather(part, LOWER_SHELL)
+    }
+
+    /// The flesh lining the lower valve, its frill and its feelers.
+    fn mantle(shell: &Shell) -> Part {
         // What of it lies in the shell's wall, or under the mound, is never
         // seen.
         let mound = Ellipsoid::new((0.19, 0.1, 0.16), (0.05, SEAM, -0.08));
-        let mut mesh = seen(&mesh, |at| {
-            (at.y < SEAM && shell.solid.distance(at) > -WALL - 0.004)
-                || mound.distance_outside(at) < 0.0
-        });
-        wet(&mut mesh, 73);
-        // Browner toward its edge, and dark in the bottom of each fold.
-        let edge = Vector3::new(0.55, 0.36, 0.3);
-        for vertex in &mut mesh.vertices {
+        let solid = shell.solid.clone();
+        let mantle = Trimmed::new(Self::mantle_clay().grain(FLESH_GRAIN), 2, move |vertex| {
             let at = vertex.pos;
-            let inside = -shell.solid.distance(Vector3::new(at.x, SEAM, at.z));
+            !((at.y < SEAM && solid.distance(at) > -WALL - 0.004)
+                || mound.distance_outside(at) < 0.0)
+        })
+        .without_specks(0.11)
+        .may_close(1);
+        // Browner toward its edge, and dark in the bottom of each fold.
+        let solid = shell.solid.clone();
+        let edged = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+            let edge = Vector3::new(0.55, 0.36, 0.3);
+            let at = spot.pos;
+            let inside = -solid.distance(Vector3::new(at.x, SEAM, at.z));
             let toward_edge = smooth(1.0 - inside / 0.17);
-            let folded = smooth((0.93 - vertex.ao) / 0.3);
+            let folded = smooth((0.93 - spot.open) / 0.3);
             let tint = Vector3::repeat(1.0)
                 .lerp(&edge, 0.8 * toward_edge)
                 .lerp(&Vector3::new(0.5, 0.25, 0.22), 0.7 * folded);
-            vertex.color.x *= tint.x;
-            vertex.color.y *= tint.y;
-            vertex.color.z *= tint.z;
-        }
-        mesh
+            paint.component_mul(&tint)
+        });
+        let part = Part::new()
+            .shape(mantle, MANTLE_SLOT)
+            .shape(Self::frill(shell, false), FRINGE)
+            .shape(Self::feelers(shell), FRINGE);
+        wet(part, MANTLE_SLOT, 73).tint(MANTLE_SLOT, edged)
     }
 
     /// The frill along a mantle's edge: a thin sheet thrown into ruffles,
     /// dark at its rim. The lower valve's stands up from the mantle and
     /// leans out over the lip; the upper's lies back along the nacre from
     /// just inside the lip.
-    fn frill(shell: &Shell, upper: bool) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Wet.id());
-        let (stations, ribs) = (384, 5);
+    fn frill(shell: &Shell, upper: bool) -> Membrane {
+        let (stations, ribs) = (384, 4);
         let (root, rim) = (Vector3::new(0.4, 0.17, 0.09), vector(FRILL));
         let turned = if upper { 1.7 } else { 0.0 };
-        sheet(&mut mesh, (stations, ribs), true, |station, rib| {
-            let round = station as f32 / stations as f32 * TAU;
+        let shell = shell.clone();
+        Membrane::new(stations, ribs, SHEET_HALF_THICK, move |at: Vector2<f32>| {
+            let round = at.x * TAU;
             // From its root, 0, to its free edge, 1.
-            let t = rib as f32 / (ribs - 1) as f32;
+            let t = at.y;
             // Its ruffles grow toward its edge, and no two are alike; nor
             // is it as broad all the way round.
             let ruffle = (round * 47.0 + 3.5 * (round * 6.0 + turned).sin()).sin()
@@ -704,21 +703,24 @@ impl MusselDef {
                     + Vector3::y() * (-0.02 + 0.064 * broad * t * (1.0 - 0.25 * t))
             };
             let patchy = 1.0 + 0.3 * noise(at * 30.0, 92);
-            SheetPoint {
+            let open = 0.5 + 0.5 * t;
+            Fold {
                 at,
+                normal: None,
                 colour: root.lerp(&rim, t.powf(0.8)) * patchy,
-                open: 0.5 + 0.5 * t,
+                open: [open, open],
             }
-        });
-        mesh
+        })
+        .ring()
+        .coarsest(two_steps())
     }
 
     /// The fringe of feelers along the mantle's edge: each up and out, and
     /// curling over at its tip.
-    fn feelers(shell: &Shell) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Wet.id());
+    fn feelers(shell: &Shell) -> Strands {
         let count = 96;
         let (dark, pale) = (vector(FRILL), Vector3::new(0.55, 0.3, 0.24));
+        let mut feelers = Strands::new(5, 1);
         for index in 0..count {
             let round = (index as f32 + 0.4 * scatter(index, 93)) / count as f32 * TAU;
             let out = Vector3::new(round.sin(), 0.0, round.cos());
@@ -740,20 +742,17 @@ impl MusselDef {
                     0.0008,
                 ),
             ];
-            Sweep::through(path)
-                .sides(5)
-                .rings(1)
-                .lay(&mut mesh, |along| {
-                    (dark.lerp(&pale, along), 0.5 + 0.5 * along)
-                });
+            feelers = feelers.strand(path, move |along| {
+                (dark.lerp(&pale, along), 0.5 + 0.5 * along)
+            });
         }
-        mesh
+        feelers
     }
 
     /// The body: a mound with the pearl seated in it, and the foot: a firm
     /// tongue, orange where it leaves the mound and cream at its tip,
     /// grooved along its top.
-    fn body() -> Vec<MeshPrimitive> {
+    fn body() -> Part {
         let pearl_at = vector(PEARL_AT);
         let mound = Clay::new(0.1)
             .add(Lump::mass((0.23, 0.13, 0.2), (0.05, SEAM, -0.08)), MOUND)
@@ -774,15 +773,6 @@ impl MusselDef {
                 seed: 74,
             })
             .cut(Lump::ball(PEARL_RADIUS + 0.003, tuple(pearl_at)), 0.014);
-        let mut mound = mound.skin(FLESH_GRAIN, Paint::Wet.id());
-        wet(&mut mound, 75);
-        // Raw where it holds the pearl.
-        Blush {
-            at: pearl_at,
-            radius: PEARL_RADIUS * 1.7,
-            tint: Vector3::new(0.75, 0.36, 0.4),
-        }
-        .paint(&mut mound);
 
         let (root, tip) = (Vector3::new(-0.04, SEAM + 0.055, 0.0), vector(FOOT_END));
         let knee = Vector3::new(-0.17, SEAM + 0.07, 0.25);
@@ -817,23 +807,6 @@ impl MusselDef {
                 ),
                 0.012,
             );
-        let mut foot = foot.skin(0.009, Paint::Wet.id());
-        Mottle {
-            frequency: 16.0,
-            value: 0.16,
-            warmth: 0.14,
-            seed: 82,
-        }
-        .paint(&mut foot);
-        // Freckled brown along its back.
-        Spots {
-            frequency: 55.0,
-            presence: 0.4,
-            radius: (0.2, 0.42),
-            tint: Vector3::new(0.55, 0.4, 0.3),
-            salt: 84,
-        }
-        .paint(&mut foot);
 
         // The pearl: not quite round.
         let pearl = Clay::new(0.04)
@@ -845,22 +818,57 @@ impl MusselDef {
                 ),
                 PEARL,
             );
-        let mut pearl = pearl.skin(0.011, Paint::Nacre.id());
-        Mottle {
-            frequency: 14.0,
-            value: 0.04,
-            warmth: 0.06,
-            seed: 78,
-        }
-        .paint(&mut pearl);
-        vec![mound, foot, pearl]
+
+        let part = Part::new()
+            .shape(mound.grain(FLESH_GRAIN), MOUND_SLOT)
+            .shape(foot.grain(0.009), FOOT_SLOT)
+            .shape(pearl.grain(0.011), PEARL_SLOT);
+        wet(part, MOUND_SLOT, 75)
+            // Raw where it holds the pearl.
+            .tint(
+                MOUND_SLOT,
+                Blush {
+                    at: pearl_at,
+                    radius: PEARL_RADIUS * 1.7,
+                    tint: Vector3::new(0.75, 0.36, 0.4),
+                },
+            )
+            .tint(
+                FOOT_SLOT,
+                Mottle {
+                    frequency: 16.0,
+                    value: 0.16,
+                    warmth: 0.14,
+                    seed: 82,
+                },
+            )
+            // Freckled brown along its back.
+            .tint(
+                FOOT_SLOT,
+                Spots {
+                    frequency: 55.0,
+                    presence: 0.4,
+                    radius: (0.2, 0.42),
+                    tint: Vector3::new(0.55, 0.4, 0.3),
+                    salt: 84,
+                },
+            )
+            .tint(
+                PEARL_SLOT,
+                Mottle {
+                    frequency: 14.0,
+                    value: 0.04,
+                    warmth: 0.06,
+                    seed: 78,
+                },
+            )
     }
 
     /// The muscle that shuts it, as it is stretched with the shell wide
     /// open: rooted at its origin and running `length` up +Y. A pale column
     /// of cords drawn taut, a little waisted, and spread where it takes
     /// hold of each valve.
-    fn adductor(length: f32) -> MeshPrimitive {
+    fn adductor(length: f32) -> Part {
         let cords = 7;
         let waist = 0.5 * length;
         let mut clay = Clay::new(0.014).add(
@@ -892,30 +900,89 @@ impl MusselDef {
             depth: 0.003,
             seed: 79,
         });
-        let mut mesh = clay.skin(0.009, Paint::Wet.id());
-        Mottle {
-            frequency: 12.0,
-            value: 0.1,
-            warmth: 0.1,
-            seed: 80,
-        }
-        .paint(&mut mesh);
         // Pink between its cords, and flushed where it is rooted.
-        for vertex in &mut mesh.vertices {
-            let between = smooth((0.95 - vertex.ao) * 2.2);
-            let rooted = smooth(((vertex.pos.y / length - 0.5).abs() - 0.3) / 0.2);
+        let flushed = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+            let between = smooth((0.95 - spot.open) * 2.2);
+            let rooted = smooth(((spot.pos.y / length - 0.5).abs() - 0.3) / 0.2);
             let tint = Vector3::repeat(1.0)
                 .lerp(&Vector3::new(0.9, 0.55, 0.5), between)
                 .lerp(&Vector3::new(0.95, 0.62, 0.55), 0.7 * rooted);
-            vertex.color.x *= tint.x;
-            vertex.color.y *= tint.y;
-            vertex.color.z *= tint.z;
-        }
-        mesh
+            paint.component_mul(&tint)
+        });
+        Part::new()
+            .shape(clay.grain(0.009), MUSCLE_SLOT)
+            .tint(
+                MUSCLE_SLOT,
+                Mottle {
+                    frequency: 12.0,
+                    value: 0.1,
+                    warmth: 0.1,
+                    seed: 80,
+                },
+            )
+            .tint(MUSCLE_SLOT, flushed)
     }
 
-    /// Barnacles crusted on the upper valve.
-    fn barnacles(shell: &Shell) -> MeshPrimitive {
+    /// The upper valve: its outside, its nacre with the scar where the
+    /// muscle holds it, barnacles, and its own frill.
+    fn upper(shell: &Shell) -> Part {
+        let Valve { outside, nacre } = shell.valve(true);
+        // The scar where the muscle holds the upper valve: the nacre is
+        // stained round it, and under it worn dull.
+        let (_, hold) = Self::adductor_ends(shell);
+        let scarred = move |at: Vector3<f32>| {
+            let off = Vector3::new(at.x - hold.x, 0.0, at.z - hold.z).norm();
+            at.y > SEAM && off < 0.115 + 0.05 * noise(at * 13.0, 109)
+        };
+        let scar = Trimmed::new(nacre.clone(), 2, move |vertex| scarred(vertex.pos));
+        let nacre = Trimmed::new(nacre, 2, move |vertex| !scarred(vertex.pos)).without_specks(0.02);
+        let part = Part::new()
+            .shape(outside.may_close(4), UPPER_SHELL)
+            .shape(nacre, UPPER_NACRE)
+            .shape(scar, SCAR)
+            .shape(Self::barnacles(shell), BARNACLES)
+            .shape(Self::frill(shell, true), UPPER_FRILL)
+            .tint(UPPER_NACRE, Painted(|spot: &Spot, _| lustre(spot.pos)))
+            .tint(
+                UPPER_NACRE,
+                Blush {
+                    at: hold,
+                    radius: 0.24,
+                    tint: Vector3::new(0.42, 0.4, 0.5),
+                },
+            )
+            .tint(
+                SCAR,
+                Painted(|spot: &Spot, _| {
+                    let chalk = 0.5 + 0.14 * noise(spot.pos * 24.0, 111);
+                    Vector3::new(0.92, 0.9, 1.08) * chalk
+                }),
+            )
+            .tint(
+                BARNACLES,
+                Mottle {
+                    frequency: 30.0,
+                    value: 0.3,
+                    warmth: 0.12,
+                    seed: 84,
+                },
+            )
+            // Dark in each one's mouth and where it sits on the shell.
+            .tint(
+                BARNACLES,
+                Painted(|spot: &Spot, paint: Vector3<f32>| {
+                    let shut_in = smooth((1.0 - spot.open) * 2.2);
+                    paint.component_mul(
+                        &Vector3::repeat(1.0).lerp(&Vector3::new(0.3, 0.3, 0.26), shut_in),
+                    )
+                }),
+            );
+        weather(part, UPPER_SHELL)
+    }
+
+    /// Barnacles crusted on the upper valve, less what of them is under
+    /// the shell's skin.
+    fn barnacles(shell: &Shell) -> Trimmed {
         let stone = (0.4, 0.37, 0.31);
         let mut clay = Clay::new(0.006);
         // Where each cluster is, how many are in it and how far it spreads.
@@ -945,35 +1012,22 @@ impl MusselDef {
                     .cut(Lump::ball(0.4 * size, tuple(top + up * 0.18 * size)), 0.002);
             }
         }
-        // What of them is under the shell's skin is never seen.
-        let mesh = clay.skin(0.008, Paint::Shell.id());
-        let mut mesh = seen(&mesh, |at| shell.solid.distance(at) < -0.008);
-        Mottle {
-            frequency: 30.0,
-            value: 0.3,
-            warmth: 0.12,
-            seed: 84,
-        }
-        .paint(&mut mesh);
-        // Dark in each one's mouth and where it sits on the shell.
-        for vertex in &mut mesh.vertices {
-            let shut_in = smooth((1.0 - vertex.ao) * 2.2);
-            let stain = Vector3::repeat(1.0).lerp(&Vector3::new(0.3, 0.3, 0.26), shut_in);
-            vertex.color.x *= stain.x;
-            vertex.color.y *= stain.y;
-            vertex.color.z *= stain.z;
-        }
-        mesh
+        let solid = shell.solid.clone();
+        Trimmed::new(
+            clay.grain(0.008).coarsest(Detail::FINEST),
+            2,
+            move |vertex| solid.distance(vertex.pos) >= -0.008,
+        )
     }
 
     /// Byssus: the threads it has moored itself to the ground by, spun from
     /// the tip of its foot and out over its lip.
-    fn byssus(shell: &Shell) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Horn.id());
+    fn byssus(shell: &Shell) -> Strands {
         let spun = vector(FOOT_END);
         // The way from the shell's middle out over the foot.
         let toward = (spun.x - MIDDLE.0).atan2(spun.z - MIDDLE.1);
         let threads = 24;
+        let mut strands = Strands::new(5, 4);
         for thread in 0..threads {
             // A hank of them, fanning as they go, and no two alike.
             let source = toward + 0.14 * scatter(thread, 88);
@@ -1004,38 +1058,32 @@ impl MusselDef {
                 ),
                 (end, 3.2 * thick),
             ];
-            Sweep::through(path)
-                .sides(5)
-                .rings(4)
-                .lay(&mut mesh, |along| {
-                    let colour = Vector3::new(0.22, 0.13, 0.04) * (0.6 + 0.6 * along);
-                    (colour, 1.0)
-                });
+            strands = strands.strand(path, |along| {
+                (Vector3::new(0.22, 0.13, 0.04) * (0.6 + 0.6 * along), 1.0)
+            });
         }
-        mesh
+        strands
     }
 
     /// The ligament in the hinge: a dark band where the valves meet.
-    fn ligament(shell: &Shell) -> MeshPrimitive {
-        let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), Paint::Horn.id());
+    fn ligament(shell: &Shell) -> Strands {
         let at = |x: f32| Vector3::new(x, SEAM + 0.004, shell.back() + 0.03);
-        Sweep::through(vec![(at(-0.5), 0.016), (at(-0.1), 0.024), (at(0.34), 0.02)])
-            .sides(8)
-            .rings(6)
-            .lay(&mut mesh, |_| (Vector3::new(0.05, 0.03, 0.02), 0.7));
-        mesh
+        Strands::new(8, 6).strand(
+            vec![(at(-0.5), 0.016), (at(-0.1), 0.024), (at(0.34), 0.02)],
+            |_| (Vector3::new(0.05, 0.03, 0.02), 0.7),
+        )
     }
 
     /// One leg of its catch, limp: out between the shut valves at `held`,
     /// and sloping from there until it rests on the ground.
-    fn leg(side: FootSide, held: Vector3<f32>, lie: &Lie) -> Vec<MeshPrimitive> {
+    fn leg(side: FootSide, held: Vector3<f32>, lie: &Lie) -> Part {
         let outward = match side {
             FootSide::Left => 1.0,
             FootSide::Right => -1.0,
         };
-        let thigh = anatomy::flesh(&anatomy::thigh(THIGH, LEG_GIRTH), LIMB_GRAIN);
-        let shin = anatomy::flesh(&anatomy::shin(SHIN, LEG_GIRTH), 1.2 * LIMB_GRAIN);
-        let foot = anatomy::foot(FOOT_LENGTH, side);
+        let thigh = anatomy::thigh(THIGH, LEG_GIRTH).grain(LIMB_GRAIN);
+        let shin = anatomy::shin(SHIN, LEG_GIRTH).grain(1.2 * LIMB_GRAIN);
+        let foot = anatomy::foot_clay(FOOT_LENGTH, side).grain(anatomy::foot_grain(FOOT_LENGTH));
         // Where its hip, knee and sole are for a leg sloping `droop` radians
         // down from the lips: turned from standing to lying on its back,
         // out along +Z.
@@ -1054,13 +1102,15 @@ impl MusselDef {
                 ) * Translation3::new(0.0, -ANKLE, 0.0);
             [hip, knee, sole]
         };
+        // It droops until its shin or its foot rests on the ground.
+        let (shin_mesh, foot_mesh) = (shin.mesh(Detail::FINEST), foot.mesh(Detail::FINEST));
         let lowest = |droop: f32| {
             let [_, knee, sole] = frames(droop);
-            let low = |mesh: &MeshPrimitive, to: &Isometry3<f32>| {
+            let low = |mesh: &Mesh, to: &Isometry3<f32>| {
                 let heights = mesh.vertices.iter().map(|v| (to * Point3::from(v.pos)).y);
                 heights.fold(f32::MAX, f32::min)
             };
-            low(&shin, &knee).min(low(&foot, &sole))
+            low(&shin_mesh, &knee).min(low(&foot_mesh, &sole))
         };
         let (mut clear, mut sunk) = (-0.3, 0.9);
         for _ in 0..16 {
@@ -1073,120 +1123,51 @@ impl MusselDef {
         }
         let [hip, knee, sole] = frames(clear);
 
-        let thigh = placed(thigh, &hip);
-        let mut meshes = vec![
-            // What of the thigh is well inside the shell is never seen.
-            seen(&thigh, |at| at.z < held.z - 0.04),
-            placed(shin, &knee),
-            placed(foot, &sole),
-        ];
-        for mesh in &mut meshes {
-            // The blood has gone out of it and pooled where it lies,
-            Mottle {
-                frequency: 5.0,
-                value: 0.1,
-                warmth: -0.22,
-                seed: 108,
-            }
-            .paint(mesh);
-            Grime {
-                below: GROUND + 0.015,
-                fade: 0.06,
-                tint: Vector3::new(0.62, 0.44, 0.5),
-            }
-            .paint(mesh);
-            for vertex in &mut mesh.vertices {
-                let pale = Vector3::new(0.47, 0.42, 0.42);
-                let colour = vertex.color.xyz().lerp(&pale, 0.18);
-                // and it is bruised where the lips have it.
-                let bitten = smooth(1.0 - (vertex.pos.z - held.z).abs() / 0.085);
-                let bruise = Vector3::new(0.5, 0.26, 0.4);
-                let colour =
-                    colour.component_mul(&Vector3::repeat(1.0).lerp(&bruise, 0.85 * bitten));
-                vertex.color.x = colour.x;
-                vertex.color.y = colour.y;
-                vertex.color.z = colour.z;
-            }
-        }
-        meshes
-    }
-
-    /// Its look against the palette's slots, lying shut: one part to each
-    /// part of [`Self::rig`].
-    pub fn sculpt() -> Model {
-        let shell = Shell::new();
-        let rig = Self::rig();
-
-        // The lower valve, less what is under the ground or under its
-        // flesh.
-        let [outside, nacre] = shell.valve(false);
-        let flesh = Self::mantle_clay();
-        let lower = vec![
-            seen(&outside, |at| at.y < GROUND - 0.008),
-            seen(&nacre, |at| {
-                at.y < SEAM - 0.045 && flesh.distance(at + Vector3::y() * 0.02) < 0.0
-            }),
-            Self::ligament(&shell),
-            Self::byssus(&shell),
-        ];
-
-        let mantle = vec![
-            Self::mantle(&shell),
-            Self::frill(&shell, false),
-            Self::feelers(&shell),
-        ];
-
-        let mut muscle = Vec::new();
-        if let TrapPart::Muscle { length, .. } = rig.parts[3] {
-            muscle.push(Self::adductor(length));
-        }
-
-        let [outside, mut nacre] = shell.valve(true);
-        // The scar where the muscle holds the upper valve: the nacre is
-        // stained round it, and under it worn dull.
-        let (_, hold) = Self::adductor_ends(&shell);
-        Blush {
-            at: hold,
-            radius: 0.24,
-            tint: Vector3::new(0.42, 0.4, 0.5),
-        }
-        .paint(&mut nacre);
-        let (mut scar, nacre) = parted(&nacre, 2, |at| {
-            let off = Vector3::new(at.x - hold.x, 0.0, at.z - hold.z).norm();
-            at.y > SEAM && off < 0.115 + 0.05 * noise(at * 13.0, 109)
+        // What of the thigh is well inside the shell is never seen.
+        let thigh = Trimmed::new(thigh, 2, move |vertex| {
+            (hip * Point3::from(vertex.pos)).z >= held.z - 0.04
         });
-        scar.material = Paint::Shell.id();
-        for vertex in &mut scar.vertices {
-            let chalk = 0.5 + 0.14 * noise(vertex.pos * 24.0, 111);
-            vertex.color.x = 0.92 * chalk;
-            vertex.color.y = 0.9 * chalk;
-            vertex.color.z = 1.08 * chalk;
+        let part = anatomy::add_flesh(Part::new(), thigh, hip, THIGH_SLOT);
+        let part = anatomy::add_flesh(part, shin, knee, SHIN_SLOT);
+        let mut part = anatomy::add_foot(part, FOOT_LENGTH, side, sole, LEG_FOOT_SLOT);
+        for slot in [THIGH_SLOT, SHIN_SLOT, LEG_FOOT_SLOT] {
+            // The blood has gone out of it and pooled where it lies,
+            part = part
+                .tint(
+                    slot,
+                    Mottle {
+                        frequency: 5.0,
+                        value: 0.1,
+                        warmth: -0.22,
+                        seed: 108,
+                    },
+                )
+                .tint(
+                    slot,
+                    Grime {
+                        below: GROUND + 0.015,
+                        fade: 0.06,
+                        tint: Vector3::new(0.62, 0.44, 0.5),
+                    },
+                )
+                // and it is bruised where the lips have it.
+                .tint(
+                    slot,
+                    Painted(move |spot: &Spot, paint: Vector3<f32>| {
+                        let pale = Vector3::new(0.47, 0.42, 0.42);
+                        let colour = paint.lerp(&pale, 0.18);
+                        let bitten = smooth(1.0 - (spot.pos.z - held.z).abs() / 0.085);
+                        let bruise = Vector3::new(0.5, 0.26, 0.4);
+                        colour.component_mul(&Vector3::repeat(1.0).lerp(&bruise, 0.85 * bitten))
+                    }),
+                );
         }
-        let upper = vec![
-            outside,
-            nacre,
-            scar,
-            Self::barnacles(&shell),
-            Self::frill(&shell, true),
-        ];
-
-        let mut parts = vec![
-            ModelPart::new(lower),
-            ModelPart::new(mantle),
-            ModelPart::new(Self::body()),
-            ModelPart::new(muscle),
-            ModelPart::new(upper),
-        ];
-        for (side, x, lie) in Self::legs() {
-            let held = Self::held(&shell, x);
-            parts.push(ModelPart::new(Self::leg(side, held, &lie)));
-        }
-        Model::single_level(parts)
+        part
     }
 
     /// The states it is shown in by tools.
     pub fn exhibits() -> Vec<Exhibit> {
-        let model = likeness::model_sculpted(KIND, Self::sculpt);
+        let model = LOOK.exhibited();
         let rig = Self::rig();
         let state = |name, moment: &Moment, reach| Exhibit {
             name,
@@ -1203,6 +1184,27 @@ impl MusselDef {
     }
 }
 
+/// Its look, lying shut: one part to each part of [`MusselDef::rig`].
+fn sculpture() -> Sculpture {
+    let shell = Shell::new();
+    let rig = MusselDef::rig();
+    let length = match rig.parts[3] {
+        TrapPart::Muscle { length, .. } => length,
+        _ => unreachable!("its fourth part is the muscle"),
+    };
+    let mut sculpture = Sculpture::new()
+        .part(MusselDef::lower(&shell))
+        .part(MusselDef::mantle(&shell))
+        .part(MusselDef::body())
+        .part(MusselDef::adductor(length))
+        .part(MusselDef::upper(&shell));
+    for (side, x, lie) in MusselDef::legs() {
+        let held = MusselDef::held(&shell, x);
+        sculpture = sculpture.part(MusselDef::leg(side, held, &lie));
+    }
+    sculpture
+}
+
 /// How a limp leg lies, radians: swung aside, rolled outward about its own
 /// length, bent at the knee, and its foot dropped at the ankle.
 struct Lie {
@@ -1210,32 +1212,6 @@ struct Lie {
     roll: f32,
     knee: f32,
     ankle: f32,
-}
-
-/// Paint flesh as wet, living meat: uneven, faintly veined, and pored.
-fn wet(mesh: &mut MeshPrimitive, seed: u32) {
-    Mottle {
-        frequency: 8.0,
-        value: 0.2,
-        warmth: 0.18,
-        seed,
-    }
-    .paint(mesh);
-    Veins {
-        frequency: 9.0,
-        width: 0.03,
-        tint: Vector3::new(0.7, 0.42, 0.45),
-        seed: seed + 1,
-    }
-    .paint(mesh);
-    Spots {
-        frequency: 40.0,
-        presence: 0.25,
-        radius: (0.15, 0.35),
-        tint: Vector3::new(0.8, 0.62, 0.55),
-        salt: seed + 2,
-    }
-    .paint(mesh);
 }
 
 impl Spawnable for MusselDef {
@@ -1272,7 +1248,7 @@ impl Spawnable for MusselDef {
         };
         let trap = SnapTrap::new(BITE_RADIUS, BITE, CYCLE, Self::rig());
         let posed = PosedModel {
-            model: likeness::model(KIND, materials, Self::sculpt),
+            model: LOOK.model(materials),
             poses: trap.poses(),
             frame: PoseFrame::Entity,
         };
@@ -1314,9 +1290,9 @@ impl Spawnable for MusselDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("mussel", sculpture())]
 }
 
 #[cfg(test)]
@@ -1325,7 +1301,7 @@ mod tests {
 
     #[test]
     fn it_is_tens_of_thousands_of_triangles_with_a_part_for_each_part_of_its_rig() {
-        let model = MusselDef::sculpt();
+        let model = LOOK.exhibited();
         assert_eq!(model.parts().len(), MusselDef::rig().parts.len());
         let meshes = model.parts().iter().flat_map(|part| &part.primitives);
         let mut triangles = 0;

@@ -60,6 +60,7 @@ mod flying_fish;
 mod heart_critter;
 mod in_water;
 mod likeness;
+mod look;
 mod mussel;
 mod palette;
 mod peeper;
