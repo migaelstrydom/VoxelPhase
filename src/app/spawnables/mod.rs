@@ -108,7 +108,9 @@ pub use shared::rose_stone::materials as rose_stone_materials;
 pub use shrub::ShrubDef;
 pub use spawnable::{MaterialCtx, Spawnable};
 pub use stack::{StackDef, StackItemDef};
-pub use stone::{stone_cleaving, weathered_box_mesh, weathered_hull_mesh, StoneTexture};
+pub use stone::{
+    stone_cleaving, weathered_stone, weathered_stone_box, StoneTexture, STONE as WEATHERED_STONE,
+};
 pub use table::TableDef;
 pub use temple::{TempleDef, MARBLE as TEMPLE_MARBLE, MARBLE_PATTERN as TEMPLE_MARBLE_PATTERN};
 pub use tetrahedron::TetrahedronDef;

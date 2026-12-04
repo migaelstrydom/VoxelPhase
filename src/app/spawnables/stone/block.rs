@@ -4,7 +4,7 @@
 //! ```text
 //!   StoneBlock ──▶ body + collider (hull or box, as authored)
 //!       │
-//!       ├──▶ PartLooks         weathered_hull_mesh / weathered_box_mesh
+//!       ├──▶ PartLooks         the weathered sculpture's look (stone::mesh)
 //!       ├──▶ CompoundFracture  (a compound of one part)
 //!       └──▶ BrittleSolid      one cut, when the block is stopped as hard
 //!                              as a long fall stops it; its pieces made by
@@ -17,15 +17,16 @@ use std::sync::Arc;
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::mesh::{weathered_box_mesh, weathered_hull_mesh};
-use crate::app::spawnables::shared::models::PiecePlacement;
+use super::mesh::weathered_stone;
+use super::texture::StoneTexture;
 use crate::cleave::{BrittleSolid, CleaveRule};
 use crate::collision::convex_hull::{cube_hull, ConvexHull};
+use crate::collision::hull_split::{split_hull, Plane};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
-use crate::model::{assemble_by_material, Look, Mesh, MeshPrimitive, Model, PartLooks, PlacedMesh};
+use crate::model::{Look, Model, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{ColliderSubstance, Substance};
@@ -118,17 +119,7 @@ impl StoneBlock {
             uvs: self.uvs,
             whole: Arc::new(hull.translated(anchor)),
         };
-        let look = match &self.shape {
-            StoneShape::Hull(hull) => faces.look(hull, anchor),
-            StoneShape::Box(half_extents) => {
-                let (vertices, indices) =
-                    weathered_box_mesh(&PiecePlacement::new(*half_extents, anchor), self.uvs);
-                Look::single_level(vec![MeshPrimitive::new(
-                    Mesh::new(vertices, indices),
-                    self.material,
-                )])
-            }
-        };
+        let look = faces.look(&hull, anchor);
 
         let mut physics = world.write_resource::<PhysicsResource>();
         let body_handle = physics.world.create_body(
@@ -193,15 +184,16 @@ impl FaceMesher for StoneFaces {
         ColliderDesc::convex_hull(hull).of(&self.substance)
     }
 
+    /// The piece weathered where it keeps the block's surface and raw where
+    /// it broke: a sculpture of one part, sculpted as it is cut.
     fn look(&self, hull: &ConvexHull, at: Vector3<f32>) -> Look {
-        let (vertices, indices) = weathered_hull_mesh(
+        weathered_stone(
             &PieceHull::new(hull, at).within(Some(&self.whole)),
             self.uvs,
-        );
-        Look::single_level(vec![MeshPrimitive::new(
-            Mesh::new(vertices, indices),
-            self.material,
-        )])
+        )
+        .sculpt()
+        .looks(&[self.material])
+        .swap_remove(0)
     }
 }
 
@@ -215,16 +207,10 @@ pub fn weathered_model(
     uvs: SurfaceUvs,
     material: MaterialId,
 ) -> Arc<Model> {
-    let whole = hull.translated(anchor);
-    let (vertices, indices) =
-        weathered_hull_mesh(&PieceHull::new(hull, anchor).within(Some(&whole)), uvs);
-    assemble_by_material(vec![PlacedMesh {
-        vertices,
-        indices,
-        offset: Vector3::zeros(),
-        rotation: UnitQuaternion::identity(),
-        material,
-    }])
+    let model = weathered_stone(&PieceHull::new(hull, anchor), uvs)
+        .sculpt()
+        .model(&[material], Vector3::zeros());
+    Arc::new(model)
 }
 
 /// How a stone block of `mass` kilograms cracks: once, clean through, and
@@ -239,9 +225,33 @@ pub fn stone_cleaving(mass: f32) -> CleaveRule {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). A block, dressed square, and a
+/// piece cracked off one, raw where it broke.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let half = Vector3::new(0.3, 0.25, 0.6);
+    let block = cube_hull(half);
+    let uvs = StoneTexture::WEATHERED.uvs(2.0 * half.min());
+    let crack = Plane {
+        normal: Vector3::new(0.2, 0.3, 1.0).normalize(),
+        offset: 0.05,
+    };
+    let piece = split_hull(&block, crack)
+        .expect("the crack crosses the block")
+        .front;
+    let centre = piece.centroid();
+    vec![
+        (
+            "stone_block",
+            weathered_stone(&PieceHull::new(&block, Vector3::zeros()), uvs),
+        ),
+        (
+            "stone_block_piece",
+            weathered_stone(
+                &PieceHull::new(&piece.translated(-centre), centre).within(Some(&block)),
+                uvs,
+            ),
+        ),
+    ]
 }
 
 #[cfg(test)]

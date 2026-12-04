@@ -1,4 +1,4 @@
-//! The colour centuries leave on a stone, painted per vertex.
+//! The colour centuries leave on a stone, a tint read per vertex.
 //!
 //! A stone's texture is what the stone *is* — its grain, its pores, the
 //! hairline cracks in it — and it is the same on every face. What makes a
@@ -16,9 +16,12 @@
 //! "Up" is the stone frame's +y — the block as it was set. A block that has
 //! fallen over carries its streaks sideways, as a real one would.
 
-use nalgebra::{Vector3, Vector4};
+use std::sync::Arc;
 
-use super::surface::Wear;
+use nalgebra::Vector3;
+
+use super::surface::{StoneSurface, Wear};
+use crate::sculpture::{Spot, Tint};
 use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -62,24 +65,44 @@ const STREAK_SEED: u32 = 2273;
 const LICHEN_SEED: u32 = 2551;
 const ORANGE_SEED: u32 = 2749;
 
-/// The colour multiplier and sky occlusion of the stone at `p`, whose
-/// outward normal is `normal`, worn as `wear` says, in a block `thickness`
-/// thick.
-pub fn patina(
+/// The patina as a tint on a piece of stone: read where each vertex sits
+/// in the stone's frame, on the surface it was worn to.
+pub struct Patina {
+    /// The piece's worn surface, in the stone's frame.
+    pub surface: Arc<StoneSurface>,
+    /// Where the piece's own origin sits in the stone's frame.
+    pub offset: Vector3<f32>,
+}
+
+impl Tint for Patina {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let p = spot.pos + self.offset;
+        let wear = self.surface.wear(&p);
+        (
+            colour(&p, &spot.normal, &wear, self.surface.thickness()),
+            1.0,
+        )
+    }
+}
+
+/// The colour multiplier of the stone at `p`, whose outward normal is
+/// `normal`, worn as `wear` says, in a block `thickness` thick.
+pub fn colour(
     p: &Vector3<f32>,
     normal: &Vector3<f32>,
     wear: &Wear,
     thickness: f32,
-) -> (Vector4<f32>, f32) {
-    let old = weathered(p, normal, wear, thickness);
-    let colour = old.lerp(&FRESH, wear.fresh);
+) -> Vector3<f32> {
+    weathered(p, normal, wear, thickness).lerp(&FRESH, wear.fresh)
+}
 
-    // The bottom of a hollow sees less of the sky than its rim; a break is
-    // fresh and flat and sees all of it.
+/// How much of the sky the stone sees where it is worn as `wear` says.
+///
+/// The bottom of a hollow sees less of the sky than its rim; a break is
+/// fresh and flat and sees all of it.
+pub fn occlusion(wear: &Wear) -> f32 {
     let hollow_occlusion = 1.0 - 0.3 * smoothstep(0.55, 0.95, wear.hollow);
-    let occlusion = hollow_occlusion + (1.0 - hollow_occlusion) * wear.fresh;
-
-    (Vector4::new(colour.x, colour.y, colour.z, 1.0), occlusion)
+    hollow_occlusion + (1.0 - hollow_occlusion) * wear.fresh
 }
 
 /// The colour of old surface.
@@ -138,7 +161,7 @@ fn weathered(p: &Vector3<f32>, normal: &Vector3<f32>, wear: &Wear, thickness: f3
 mod tests {
     use super::*;
 
-    fn luminance(c: &Vector4<f32>) -> f32 {
+    fn luminance(c: &Vector3<f32>) -> f32 {
         0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z
     }
 
@@ -150,8 +173,8 @@ mod tests {
         for i in 0..200 {
             let p = Vector3::new(i as f32 * 0.037, 0.2, i as f32 * 0.051);
             let wear = Wear::default();
-            top += luminance(&patina(&p, &Vector3::y(), &wear, 0.5).0);
-            bottom += luminance(&patina(&p, &-Vector3::y(), &wear, 0.5).0);
+            top += luminance(&colour(&p, &Vector3::y(), &wear, 0.5));
+            bottom += luminance(&colour(&p, &-Vector3::y(), &wear, 0.5));
         }
         assert!(bottom < top * 0.85, "top {top} bottom {bottom}");
     }
@@ -164,12 +187,12 @@ mod tests {
         for i in 0..200 {
             let p = Vector3::new(i as f32 * 0.043, i as f32 * 0.029, 0.1);
             let normal = Vector3::x();
-            old += luminance(&patina(&p, &normal, &Wear::default(), 0.5).0);
+            old += luminance(&colour(&p, &normal, &Wear::default(), 0.5));
             let broken = Wear {
                 fresh: 1.0,
                 ..Wear::default()
             };
-            fresh += luminance(&patina(&p, &normal, &broken, 0.5).0);
+            fresh += luminance(&colour(&p, &normal, &broken, 0.5));
         }
         assert!(fresh > old * 1.05, "fresh {fresh} old {old}");
     }

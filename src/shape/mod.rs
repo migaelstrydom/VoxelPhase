@@ -10,6 +10,7 @@
 //!   round, fewer divisions each step:  Ovoid · Sweep · Cylinder · Capsule · Dome
 //!                                      · Lathe · Sheet · Disc
 //!   flat, one level:                   Block · BevelledBox · Faceted · HullSolid
+//!   a hull worn, a coarser grid:       WornHull
 //!   cut from a grid, coarser grain:    Clay
 //!   anything else, declared:           ByDetail
 //! ```
@@ -32,6 +33,7 @@ mod sheet;
 mod solid;
 mod sweep;
 mod warp;
+mod worn_hull;
 
 #[cfg(test)]
 pub(crate) use bevelled_box::distinct_normals;
@@ -51,3 +53,4 @@ pub use sheet::{Sheet, Surface};
 pub use solid::{Block, Faceted};
 pub use sweep::Sweep;
 pub use warp::{warp_point, Warp};
+pub use worn_hull::{WearGrid, Weathering, WornHull, WornPoint};

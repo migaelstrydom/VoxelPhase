@@ -1,28 +1,37 @@
-//! Drawing a stone block as weathered stone rather than as its collider.
+//! Drawing a stone block as weathered stone rather than as its collider: a
+//! sculpture of one part, the hull worn down to its [`StoneSurface`] and
+//! tinted with its patina.
 //!
 //! ```text
-//!   hull ──▶ tessellate each face ──▶ project every point onto ──▶ normal, UV,
-//!            (one grid density for      StoneSurface               patina, AO
-//!             the whole piece)
+//!   hull ──▶ WornHull (StoneWeathering: project onto ──▶ normal, occlusion)
+//!                      StoneSurface, nudged off creases
+//!        ──▶ tinted by Patina (streaks, lichen, grime; a break painted clean)
 //! ```
 //!
 //! The collider stays the few-faced hull it always was; only the drawing is
-//! dense. Faces are tessellated separately — so each keeps its own texture
-//! layout — but every point on an edge two faces share is computed from that
-//! edge alone, and everything after that is a function of position alone, so
-//! the two faces meet without a crack however far the weathering moved them.
+//! dense, and coarser levels cut the faces into a coarser grid.
 
-use std::collections::HashMap;
+use std::sync::Arc;
 
-use nalgebra::{Vector2, Vector3, Vector4};
-use rayon::prelude::*;
+use nalgebra::Vector3;
 
-use super::patina::patina;
+use super::patina::{occlusion, Patina};
 use super::surface::StoneSurface;
 use crate::app::spawnables::shared::models::PiecePlacement;
-use crate::collision::convex_hull::{cube_hull, ConvexHull};
+use crate::collision::convex_hull::cube_hull;
+#[cfg(test)]
+use crate::model::{Detail, Mesh};
+#[cfg(test)]
 use crate::rendering::vertex::Vertex;
-use crate::shape::{PieceHull, SurfaceUvs};
+#[cfg(test)]
+use crate::sculpture::Tint;
+use crate::sculpture::{Part, Sculpture, Slot};
+#[cfg(test)]
+use crate::shape::Shape;
+use crate::shape::{PieceHull, SurfaceUvs, WearGrid, Weathering, WornHull, WornPoint};
+
+/// The one slot of a stone's sculpture: the stone.
+pub const STONE: Slot = Slot(0);
 
 /// Spacing of the grid a face is tessellated into, as a fraction of the
 /// block's thickness. Fine enough that a rounded arris has several rows of
@@ -30,7 +39,7 @@ use crate::shape::{PieceHull, SurfaceUvs};
 /// already draws.
 const SPACING: f32 = 0.05;
 
-/// Most vertices one piece may be drawn with.
+/// Most vertices one piece may be drawn with at its finest.
 ///
 /// Every model is re-uploaded each frame, so the drawing's density is paid for
 /// every frame by every stone, not once. At this ceiling a thirteen-stone arch
@@ -39,7 +48,7 @@ const MAX_VERTICES: usize = 4500;
 
 /// Coarsest grid a face is ever cut into: enough that a small wedge still
 /// has its arrises rounded.
-const MIN_DIVISIONS: usize = 3;
+const MIN_DIVISIONS: u32 = 3;
 
 /// How far a vertex on the crease between a break and old surface is moved
 /// into its own face before its normal is read, as a fraction of thickness.
@@ -47,251 +56,73 @@ const MIN_DIVISIONS: usize = 3;
 /// ought to be sharp is shaded soft.
 const CREASE_NUDGE: f32 = 0.008;
 
-/// A weathered stone piece drawn from its hull, so a cleaved block's wedges
-/// are drawn by the same code as the block.
-pub fn weathered_hull_mesh(piece: &PieceHull, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u32>) {
-    weathered_mesh(piece.hull, piece.offset, piece.whole, uvs)
+/// A piece of weathered stone, in its own frame, as a sculpture of one
+/// part in [`STONE`]: a cleaved block's wedges are drawn by the same code as
+/// the block.
+pub fn weathered_stone(piece: &PieceHull, uvs: SurfaceUvs) -> Sculpture {
+    let (shape, patina) = worn(piece, uvs);
+    Sculpture::new().part(Part::new().shape(shape, STONE).tint(STONE, patina))
 }
 
 /// A weathered stone box, for a block whose collider is a box.
-pub fn weathered_box_mesh(piece: &PiecePlacement, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u32>) {
-    weathered_mesh(&cube_hull(piece.half_extents), piece.offset, None, uvs)
+pub fn weathered_stone_box(piece: &PiecePlacement, uvs: SurfaceUvs) -> Sculpture {
+    weathered_stone(
+        &PieceHull::new(&cube_hull(piece.half_extents), piece.offset),
+        uvs,
+    )
 }
 
-/// One tessellated face: its grid points and the triangles over them.
-struct FaceGrid {
-    normal: Vector3<f32>,
-    centre: Vector3<f32>,
-    /// Points on the hull face, in the stone's frame.
-    points: Vec<Vector3<f32>>,
-    triangles: Vec<[u32; 3]>,
+/// The piece's worn shape, and the patina it is tinted with.
+fn worn(piece: &PieceHull, uvs: SurfaceUvs) -> (WornHull, Patina) {
+    let framed = piece.hull.translated(piece.offset);
+    let surface = Arc::new(StoneSurface::new(&framed, piece.whole));
+    let thickness = surface.thickness();
+    let grid = WearGrid {
+        spacing: SPACING * thickness,
+        most_vertices: MAX_VERTICES,
+        least: MIN_DIVISIONS,
+    };
+    let weathering = StoneWeathering {
+        surface: surface.clone(),
+        nudge: CREASE_NUDGE * thickness,
+    };
+    let shape =
+        WornHull::new(piece.hull.clone(), Arc::new(weathering), uvs, grid).offset(piece.offset);
+    let patina = Patina {
+        surface,
+        offset: piece.offset,
+    };
+    (shape, patina)
 }
 
-/// One grid point once it has been weathered.
-struct ShadedPoint {
-    /// On the weathered surface, in the stone's frame.
-    position: Vector3<f32>,
-    normal: Vector3<f32>,
-    /// The patina, as a multiplier on the texture.
-    colour: Vector4<f32>,
-    /// How much of the sky the point sees.
-    occlusion: f32,
+/// How a stone's hull is worn: each point projected onto its weathered
+/// surface, its normal read a nudge into its own face where it sits on the
+/// crease between a break and old surface.
+struct StoneWeathering {
+    surface: Arc<StoneSurface>,
+    /// How far a crease point is moved into its face before its normal is
+    /// read, m. See [`CREASE_NUDGE`].
+    nudge: f32,
 }
 
-/// `hull` in its own frame, sitting at `offset` in the stone's frame; `whole`
-/// is the block it was cut from, in the stone's frame.
-fn weathered_mesh(
-    hull: &ConvexHull,
-    offset: Vector3<f32>,
-    whole: Option<&ConvexHull>,
-    uvs: SurfaceUvs,
-) -> (Vec<Vertex>, Vec<u32>) {
-    let framed = hull.translated(offset);
-    let surface = StoneSurface::new(&framed, whole);
-    let divisions = divisions_for(&framed, surface.thickness());
-    let faces: Vec<FaceGrid> = framed
-        .faces
-        .iter()
-        .filter(|face| face.vertex_indices.len() >= 3)
-        .map(|face| {
-            let corners: Vec<Vector3<f32>> = face
-                .vertex_indices
-                .iter()
-                .map(|&i| framed.vertices[i as usize])
-                .collect();
-            tessellate(&corners, face.normal, divisions)
-        })
-        .collect();
-
-    // The expensive part — each point's projection, normal and patina — is
-    // independent of every other, so it is done side by side.
-    let nudge = CREASE_NUDGE * surface.thickness();
-    let shaded: Vec<Vec<ShadedPoint>> = faces
-        .par_iter()
-        .map(|face| {
-            face.points
-                .iter()
-                .map(|on_hull| {
-                    let position = surface.project(on_hull);
-                    let wear = surface.wear(&position);
-                    let toward_centre = face.centre - on_hull;
-                    let read_at = if wear.fresh > 0.02
-                        && wear.fresh < 0.98
-                        && toward_centre.magnitude() > nudge
-                    {
-                        surface.project(&(on_hull + toward_centre.normalize() * nudge))
-                    } else {
-                        position
-                    };
-                    let normal = surface.normal(&read_at);
-                    let (colour, occlusion) =
-                        patina(&position, &normal, &wear, surface.thickness());
-                    ShadedPoint {
-                        position,
-                        normal,
-                        colour,
-                        occlusion,
-                    }
-                })
-                .collect()
-        })
-        .collect();
-
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
-    for (face, points) in faces.iter().zip(shaded) {
-        let base = vertices.len() as u32;
-        let positions: Vec<Vector3<f32>> = points.iter().map(|p| p.position).collect();
-        let face_uvs: Vec<Vector2<f32>> = uvs.face_uvs(&positions, face.normal);
-        for (point, uv) in points.into_iter().zip(face_uvs) {
-            vertices.push(Vertex {
-                pos: point.position - offset,
-                color: point.colour,
-                tex_coords: uv,
-                normal: point.normal,
-                ao: point.occlusion,
-            });
-        }
-        for triangle in &face.triangles {
-            indices.extend(triangle.iter().map(|i| base + i));
+impl Weathering for StoneWeathering {
+    fn wear(&self, on_hull: Vector3<f32>, face_centre: Vector3<f32>) -> WornPoint {
+        let surface = &self.surface;
+        let pos = surface.project(&on_hull);
+        let wear = surface.wear(&pos);
+        let toward_centre = face_centre - on_hull;
+        let read_at =
+            if wear.fresh > 0.02 && wear.fresh < 0.98 && toward_centre.magnitude() > self.nudge {
+                surface.project(&(on_hull + toward_centre.normalize() * self.nudge))
+            } else {
+                pos
+            };
+        WornPoint {
+            pos,
+            normal: surface.normal(&read_at),
+            open: occlusion(&wear),
         }
     }
-    (vertices, indices)
-}
-
-/// How many segments every hull edge is cut into.
-///
-/// One number for the whole piece, because an edge is shared by two faces and
-/// both must cut it the same way. Set by the longest edge at [`SPACING`], then
-/// brought down if that would spend more than [`MAX_VERTICES`].
-fn divisions_for(hull: &ConvexHull, thickness: f32) -> usize {
-    let longest = hull
-        .faces
-        .iter()
-        .flat_map(|face| {
-            let n = face.vertex_indices.len();
-            (0..n).map(move |i| (face.vertex_indices[i], face.vertex_indices[(i + 1) % n]))
-        })
-        .map(|(a, b)| (hull.vertices[a as usize] - hull.vertices[b as usize]).magnitude())
-        .fold(0.0f32, f32::max);
-    let wanted = (longest / (SPACING * thickness)).ceil() as usize;
-
-    let fan_triangles: usize = hull
-        .faces
-        .iter()
-        .map(|face| fan_size(face.vertex_indices.len()))
-        .sum();
-    let points_per_triangle = |n: usize| (n + 1) * (n + 2) / 2;
-    let mut divisions = wanted.max(MIN_DIVISIONS);
-    while divisions > MIN_DIVISIONS && fan_triangles * points_per_triangle(divisions) > MAX_VERTICES
-    {
-        divisions -= 1;
-    }
-    divisions
-}
-
-/// Most corners a face may have and still be fanned from its first corner.
-const FAN_FROM_CORNER: usize = 4;
-
-/// How many triangles [`tessellate`] fans a face of `corners` corners into.
-fn fan_size(corners: usize) -> usize {
-    if corners <= FAN_FROM_CORNER {
-        corners.saturating_sub(2)
-    } else {
-        corners
-    }
-}
-
-/// A face cut into a fan of triangles, each triangle cut into a grid
-/// `divisions` to a side.
-///
-/// A triangle or a quad is fanned from its first corner. A face of more
-/// corners is fanned from its centre instead: fanned from a corner, it is cut
-/// into slivers whose finest cells crowd into that corner — on the arris, where
-/// the weathering moves points furthest and cells that small fold over.
-fn tessellate(corners: &[Vector3<f32>], normal: Vector3<f32>, divisions: usize) -> FaceGrid {
-    let n = divisions;
-    let centre = corners.iter().sum::<Vector3<f32>>() / corners.len() as f32;
-    let fan: Vec<(Vector3<f32>, Vector3<f32>, Vector3<f32>)> = if corners.len() <= FAN_FROM_CORNER {
-        (1..corners.len() - 1)
-            .map(|k| (corners[0], corners[k], corners[k + 1]))
-            .collect()
-    } else {
-        (0..corners.len())
-            .map(|k| (centre, corners[k], corners[(k + 1) % corners.len()]))
-            .collect()
-    };
-    let mut points: Vec<Vector3<f32>> = Vec::new();
-    let mut index_of: HashMap<[u32; 3], u32> = HashMap::new();
-    let mut triangles = Vec::new();
-
-    let mut point = |p: Vector3<f32>| -> u32 {
-        let key = [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
-        *index_of.entry(key).or_insert_with(|| {
-            points.push(p);
-            points.len() as u32 - 1
-        })
-    };
-
-    for (a, b, c) in fan {
-        // `grid[i][j]` is the point `i` steps towards `b` and `j` towards `c`.
-        let grid: Vec<Vec<u32>> = (0..=n)
-            .map(|i| {
-                (0..=n - i)
-                    .map(|j| {
-                        point(if j == 0 {
-                            edge_point(a, b, i, n)
-                        } else if i == 0 {
-                            edge_point(a, c, j, n)
-                        } else if i + j == n {
-                            edge_point(b, c, j, n)
-                        } else {
-                            a + (b - a) * (i as f32 / n as f32) + (c - a) * (j as f32 / n as f32)
-                        })
-                    })
-                    .collect()
-            })
-            .collect();
-        for (i, row) in grid.iter().enumerate().take(n) {
-            let next = &grid[i + 1];
-            for j in 0..n - i {
-                triangles.push([row[j], next[j], row[j + 1]]);
-                if i + j + 1 < n {
-                    triangles.push([next[j], next[j + 1], row[j + 1]]);
-                }
-            }
-        }
-    }
-
-    FaceGrid {
-        normal,
-        centre,
-        points,
-        triangles,
-    }
-}
-
-/// The `step`th of `n` points along the edge from `from` to `to`, computed the
-/// same way whichever end it is walked from.
-///
-/// The two faces sharing an edge walk it in opposite directions; interpolating
-/// from whichever end each started at would put their points a rounding error
-/// apart, and a rounding error is a crack a pixel wide.
-fn edge_point(from: Vector3<f32>, to: Vector3<f32>, step: usize, n: usize) -> Vector3<f32> {
-    // The ends exactly, not by interpolation: `b + (a - b)` need not be `a`.
-    if step == 0 {
-        return from;
-    }
-    if step == n {
-        return to;
-    }
-    let forward = (from.x, from.y, from.z) <= (to.x, to.y, to.z);
-    let (start, end, step) = if forward {
-        (from, to, step)
-    } else {
-        (to, from, n - step)
-    };
-    start + (end - start) * (step as f32 / n as f32)
 }
 
 /// Triangles of a drawing that face the opposite way to the surface they sit
@@ -308,24 +139,44 @@ pub fn inside_out(vertices: &[Vertex], indices: &[u32]) -> usize {
         .count()
 }
 
+/// The finest drawing of a piece, as the sculpture makes it, without
+/// sculpting its coarser levels: for tests that look at many pieces.
+#[cfg(test)]
+pub fn finest_mesh(piece: &PieceHull, uvs: SurfaceUvs) -> Mesh {
+    let (shape, patina) = worn(piece, uvs);
+    let mut mesh = shape.mesh(Detail::FINEST);
+    patina.paint(&mut mesh);
+    mesh
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
+    use crate::collision::convex_hull::ConvexHull;
     use crate::collision::hull_split::{split_hull, Plane};
 
     fn slab() -> ConvexHull {
         cube_hull(Vector3::new(0.6, 0.25, 0.3))
     }
 
+    fn drawn(hull: &ConvexHull, at: Vector3<f32>, whole: Option<&ConvexHull>) -> Mesh {
+        finest_mesh(
+            &PieceHull::new(hull, at).within(whole),
+            SurfaceUvs::PerMetre(1.0),
+        )
+    }
+
     /// Every edge of the drawing must be shared by exactly two triangles, or
     /// the stone has a crack through it that shows the sky.
-    fn assert_closed(vertices: &[Vertex], indices: &[u32]) {
+    fn assert_closed(mesh: &Mesh) {
         let key = |v: &Vertex| [v.pos.x.to_bits(), v.pos.y.to_bits(), v.pos.z.to_bits()];
         let mut edges: HashMap<([u32; 3], [u32; 3]), i32> = HashMap::new();
-        for tri in indices.chunks(3) {
+        for tri in mesh.indices.chunks(3) {
             for e in 0..3 {
-                let a = key(&vertices[tri[e] as usize]);
-                let b = key(&vertices[tri[(e + 1) % 3] as usize]);
+                let a = key(&mesh.vertices[tri[e] as usize]);
+                let b = key(&mesh.vertices[tri[(e + 1) % 3] as usize]);
                 if a == b {
                     continue;
                 }
@@ -345,18 +196,18 @@ mod tests {
         let hull = cube_hull(Vector3::new(0.2, 0.1, 0.12));
         for k in 0..60 {
             let offset = Vector3::new(k as f32 * 1.37, 0.3 + k as f32 * 0.71, k as f32 * -2.1);
-            let (vertices, indices) =
-                weathered_mesh(&hull, offset, None, SurfaceUvs::PerMetre(1.0));
-            assert_eq!(inside_out(&vertices, &indices), 0, "placement {k}");
+            let mesh = drawn(&hull, offset, None);
+            assert_eq!(
+                inside_out(&mesh.vertices, &mesh.indices),
+                0,
+                "placement {k}"
+            );
         }
     }
 
     #[test]
     fn a_weathered_block_is_watertight() {
-        let hull = slab();
-        let (vertices, indices) =
-            weathered_mesh(&hull, Vector3::zeros(), None, SurfaceUvs::PerMetre(1.0));
-        assert_closed(&vertices, &indices);
+        assert_closed(&drawn(&slab(), Vector3::zeros(), None));
     }
 
     #[test]
@@ -372,9 +223,7 @@ mod tests {
         .expect("splits");
         let centre = split.front.centroid();
         let piece = split.front.translated(-centre);
-        let (vertices, indices) =
-            weathered_mesh(&piece, centre, Some(&whole), SurfaceUvs::PerMetre(1.0));
-        assert_closed(&vertices, &indices);
+        assert_closed(&drawn(&piece, centre, Some(&whole)));
     }
 
     #[test]
@@ -384,16 +233,11 @@ mod tests {
             Vector3::new(2.5, 1.6, 1.5),
             Vector3::new(0.3, 0.3, 0.3),
         ] {
-            let (vertices, _) = weathered_mesh(
-                &cube_hull(half),
-                Vector3::zeros(),
-                None,
-                SurfaceUvs::PerMetre(1.0),
-            );
+            let mesh = drawn(&cube_hull(half), Vector3::zeros(), None);
             assert!(
-                vertices.len() <= MAX_VERTICES,
+                mesh.vertices.len() <= MAX_VERTICES,
                 "{half:?} drew {} vertices",
-                vertices.len()
+                mesh.vertices.len()
             );
         }
     }
@@ -409,8 +253,9 @@ mod tests {
         for step in 0..8 {
             let at = Vector3::new(step as f32 * 3.7, step as f32 * 1.3, step as f32 * -2.9);
             let surface = StoneSurface::new(&hull.translated(at), None);
-            let (vertices, _) = weathered_mesh(&hull, at, None, SurfaceUvs::PerMetre(1.0));
-            let dots: Vec<f32> = vertices
+            let mesh = drawn(&hull, at, None);
+            let dots: Vec<f32> = mesh
+                .vertices
                 .iter()
                 .map(|v| v.normal.dot(&-surface.inward(&(v.pos + at))))
                 .collect();
@@ -422,6 +267,27 @@ mod tests {
                 "{under} of {} normals lean past square",
                 dots.len()
             );
+        }
+    }
+
+    /// Every coarser level of a voussoir-sized block is still right side
+    /// out: a fold at a distance is a hole at a distance.
+    #[test]
+    fn every_level_is_right_side_out() {
+        let sculpted = weathered_stone(
+            &PieceHull::new(&slab(), Vector3::new(3.0, 1.0, -2.0)),
+            SurfaceUvs::PerMetre(1.0),
+        )
+        .sculpt();
+        assert!(sculpted.levels() > 1);
+        for level in 0..sculpted.levels() {
+            for (_, _, mesh) in sculpted.meshes_at(level) {
+                assert_eq!(
+                    inside_out(&mesh.vertices, &mesh.indices),
+                    0,
+                    "level {level}"
+                );
+            }
         }
     }
 }

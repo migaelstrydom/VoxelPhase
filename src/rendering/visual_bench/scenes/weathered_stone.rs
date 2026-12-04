@@ -25,13 +25,15 @@ use crate::app::breakage;
 use crate::app::spawnables::shared::models::PiecePlacement;
 use crate::app::spawnables::Spawnable;
 use crate::app::spawnables::{
-    stone_cleaving, weathered_box_mesh, weathered_hull_mesh, StoneTexture, VoussoirArchDef,
+    stone_cleaving, weathered_stone, weathered_stone_box, StoneTexture, VoussoirArchDef,
+    WEATHERED_STONE,
 };
 use crate::cleave::CleavePiece;
 use crate::collision::convex_hull::ConvexHull;
 use crate::components::{ModelInstance, RigidBodyComponent};
 use crate::core::error::EngineResult;
 use crate::debug::DebugLines;
+use crate::model::Mesh;
 use crate::physics::bench_harness::geometry::FlatQuadGeometry;
 use crate::physics::stepping::{SequentialStepper, Stepper};
 use crate::physics::ColliderShape;
@@ -156,11 +158,11 @@ impl Stone {
     fn whole(&self, hull: &ConvexHull, at: Vector3<f32>) -> SceneMesh {
         let anchor = SITE + at;
         let whole = hull.translated(anchor);
-        let (vertices, indices) = weathered_hull_mesh(
+        let stone = weathered_stone(
             &PieceHull::new(hull, anchor).within(Some(&whole)),
             self.arch.surface_uvs(),
         );
-        self.mesh(vertices, indices, anchor)
+        self.mesh(stone.sculpt().rest_mesh(0, WEATHERED_STONE), anchor)
     }
 
     /// The block cracked by the stone's own rule, its halves drawn as the
@@ -181,12 +183,15 @@ impl Stone {
             centre,
         } in pieces
         {
-            let (vertices, indices) = weathered_hull_mesh(
+            let stone = weathered_stone(
                 &PieceHull::new(&piece, anchor + centre).within(Some(&whole)),
                 self.arch.surface_uvs(),
             );
             let apart = centre.normalize() * opened * 0.5;
-            meshes.push(self.mesh(vertices, indices, anchor + centre + apart));
+            meshes.push(self.mesh(
+                stone.sculpt().rest_mesh(0, WEATHERED_STONE),
+                anchor + centre + apart,
+            ));
         }
         meshes
     }
@@ -211,9 +216,8 @@ impl Stone {
             arch.abutment_height / 2.0,
             0.0,
         );
-        let (vertices, indices) =
-            weathered_box_mesh(&PiecePlacement::new(half, SITE + at), arch.surface_uvs());
-        meshes.push(self.mesh(vertices, indices, SITE + at));
+        let stone = weathered_stone_box(&PiecePlacement::new(half, SITE + at), arch.surface_uvs());
+        meshes.push(self.mesh(stone.sculpt().rest_mesh(0, WEATHERED_STONE), SITE + at));
         meshes
     }
 
@@ -266,8 +270,8 @@ impl Stone {
         meshes
     }
 
-    fn mesh(&self, vertices: Vec<Vertex>, indices: Vec<u32>, at: Vector3<f32>) -> SceneMesh {
-        SceneMesh::new(vertices, indices)
+    fn mesh(&self, mesh: Mesh, at: Vector3<f32>) -> SceneMesh {
+        SceneMesh::new(mesh.vertices, mesh.indices)
             .at(at)
             .with_texture(self.texture.clone())
             .with_surface(self.surface)

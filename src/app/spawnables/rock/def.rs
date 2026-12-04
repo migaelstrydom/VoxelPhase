@@ -26,7 +26,7 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use super::carving::{thickness, RockCarving};
 use crate::app::spawnables::shared::textures::{seed_from_ground, TextureRng};
-use crate::app::spawnables::stone::{weathered_model, StoneTexture};
+use crate::app::spawnables::stone::{weathered_model, weathered_stone, StoneTexture};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
@@ -36,6 +36,7 @@ use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::Sculpture;
+use crate::shape::PieceHull;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
@@ -236,9 +237,16 @@ impl Ground {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). Each rock is its own stone,
+/// carved from its seed and worn where it stands; this is one of the
+/// default size at the origin.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let hull = RockCarving::GARDEN.carve(RockDef::default_size(), 0);
+    let uvs = StoneTexture::WEATHERED.uvs(thickness(&hull));
+    vec![(
+        "rock",
+        weathered_stone(&PieceHull::new(&hull, Vector3::zeros()), uvs),
+    )]
 }
 
 #[cfg(test)]

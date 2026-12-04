@@ -385,8 +385,8 @@ mod tests {
     /// each projection ray begins and measured along it.
     #[test]
     fn every_stone_whole_or_cracked_is_drawn_right_side_out() {
-        use crate::app::spawnables::stone::inside_out;
-        use crate::app::spawnables::{stone_cleaving, weathered_hull_mesh};
+        use crate::app::spawnables::stone::{finest_mesh, inside_out};
+        use crate::app::spawnables::stone_cleaving;
         use crate::physics::ColliderShape;
         use crate::shape::PieceHull;
 
@@ -399,11 +399,15 @@ mod tests {
             let (hull, offset) = arch.voussoir(i);
             let anchor = centre + offset;
             let whole = hull.translated(anchor);
-            let (v, idx) = weathered_hull_mesh(
+            let mesh = finest_mesh(
                 &PieceHull::new(&hull, anchor).within(Some(&whole)),
                 arch.surface_uvs(),
             );
-            assert_eq!(inside_out(&v, &idx), 0, "voussoir {i} is folded whole");
+            assert_eq!(
+                inside_out(&mesh.vertices, &mesh.indices),
+                0,
+                "voussoir {i} is folded whole"
+            );
 
             let shape = ColliderShape::ConvexHull {
                 hull: Arc::new(hull.clone()),
@@ -420,11 +424,15 @@ mod tests {
                 for piece in pieces {
                     // Shrunk as the cleave system shrinks it.
                     let drawn = piece.hull.scaled(0.996);
-                    let (v, idx) = weathered_hull_mesh(
+                    let mesh = finest_mesh(
                         &PieceHull::new(&drawn, anchor + piece.centre).within(Some(&whole)),
                         arch.surface_uvs(),
                     );
-                    assert_eq!(inside_out(&v, &idx), 0, "voussoir {i} cut {salt} is folded");
+                    assert_eq!(
+                        inside_out(&mesh.vertices, &mesh.indices),
+                        0,
+                        "voussoir {i} cut {salt} is folded"
+                    );
                 }
             }
         }

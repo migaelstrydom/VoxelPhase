@@ -17,7 +17,7 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::textures::seed_from_ground;
-use super::stone::{weathered_model, StoneTexture};
+use super::stone::{weathered_model, weathered_stone, StoneTexture};
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
@@ -27,6 +27,7 @@ use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::Sculpture;
+use crate::shape::PieceHull;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
@@ -273,9 +274,22 @@ fn build_egg_hull(egg: &EggParams) -> crate::collision::ConvexHull {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). Each menhir wears its own
+/// stone, read where it stands; this is the default one at the origin.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let egg = EggParams {
+        half_height: MenhirDef::default_half_height(),
+        bottom_radius: MenhirDef::default_bottom_radius(),
+        top_radius: MenhirDef::default_top_radius(),
+    };
+    let thickness = 2.0 * egg.bottom_radius.min(egg.top_radius);
+    vec![(
+        "menhir",
+        weathered_stone(
+            &PieceHull::new(&build_egg_hull(&egg), Vector3::zeros()),
+            StoneTexture::WEATHERED.uvs(thickness),
+        ),
+    )]
 }
 
 #[cfg(test)]

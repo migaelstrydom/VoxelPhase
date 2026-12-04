@@ -256,8 +256,7 @@ fn hash_float(seed: u32, channel: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::stone::inside_out;
-    use crate::app::spawnables::weathered_hull_mesh;
+    use crate::app::spawnables::stone::{finest_mesh, inside_out};
     use crate::shape::PieceHull;
 
     /// Every stone of a trilithon, however it was distorted, is drawn with no
@@ -287,11 +286,11 @@ mod tests {
                 let hull = build_convex_hull(&vertices, &cuboid_faces());
                 let anchor = Vector3::new(15.0, 1.2, -5.0);
                 let whole = hull.translated(anchor);
-                let (v, idx) = weathered_hull_mesh(
+                let mesh = finest_mesh(
                     &PieceHull::new(&hull, anchor).within(Some(&whole)),
                     StoneTexture::WEATHERED.uvs(2.0 * half_extents.min()),
                 );
-                assert_eq!(inside_out(&v, &idx), 0, "seed {seed}");
+                assert_eq!(inside_out(&mesh.vertices, &mesh.indices), 0, "seed {seed}");
             }
         }
     }
