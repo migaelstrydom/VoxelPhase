@@ -1,0 +1,257 @@
+# Modelling: shapes, sculptures and levels of detail
+
+Status: reviewed and revised 2026-12-04 (branch `modelling`); step 1 under way. Builds on levels of
+detail by recipe (`docs/DETAIL_LEVELS.md`).
+
+## Why
+
+Every spawnable and creature builds its own meshes, its own way:
+
+- **Spheres are made seven ways** in models: `geometry::sphere` (UV, and
+  a "magic" variant), `icosphere`, `generate_geodesic`,
+  `ellipsoid_rings`, `geometry::dome`, the bark's `dome`
+  (`plants/bark.rs`), and `sculpt::Ellipsoid` over the UV sphere. Clay's `Lump::Ball` and two private `ball`s describe balls again
+  as distance fields.
+- **Two tube sweepers** (`geometry::tube`, `sculpt::Strand`), and rings
+  made by hand besides (the force field's torus, the ferry fish's mouth,
+  the play wheel's disc).
+- **Two mesh types**: 40 functions return `(Vec<Vertex>, Vec<u32>)`, 94
+  return `MeshPrimitive`. Mesh operations are spread over
+  `model/parts.rs`, `model/slice.rs`, `sculpt/warp.rs`
+  (`rebuild_normals`), `foliage/skin.rs` (`smooth_normals`) and
+  `spawnables/shared/models.rs`; `append` is written out four times.
+- **Small helpers copied**: `smoothstep` in 14 files, one-off hashes in
+  about ten.
+- **37 files make models with `Model::flat`** (about 14 of them runtime
+  makers outside `app/`), each with its own caching
+  (`OnceLock`), material remapping and post-processing, and none with
+  levels of detail but the brazier, whose recipe is written by hand.
+
+Spawnables are about to be built by many agents in parallel. Each will copy
+whatever it finds nearest. The goal is that the nearest thing is always
+right: **one obvious way to build a model, which gives levels of detail
+without being asked, and tests that refuse the old ways.**
+
+## Architecture
+
+```text
+  model/          what is drawn
+    Mesh (vertices, indices + every operation on them)
+    MeshPrimitive = a Mesh in a material
+    Model, Look   fields private: made from a recipe, or named as runtime
+    Detail, ModelRecipe, DetailLevel
+        ▲
+  shape/          geometry that can make itself at any Detail
+    trait Shape { mesh(Detail) -> Mesh, deviation(Detail), coarsest() }
+    Ellipsoid · Sweep · Block · BevelledBox · Cylinder · Capsule · Dome ·
+    Lathe · Sheet · HullSolid · Polyhedron · Clay · Warped<S> · ByDetail
+        ▲
+  sculpture/      composition: shapes in slots, placed, tinted
+    Sculpture ──sculpt()──▶ Sculpted (every level, against slots, cached)
+         .model(ids, origin) ──▶ Model with its levels
+         .looks(ids, origin) ──▶ a Look per part, with levels
+         .meshes(part, slot)  ──▶ the finest Mesh, for a deformer
+    VertexPaint (tint only): Mottle, Grime, Blush, ContactShade, …
+        ▲
+  app/spawnables, app/creatures   describe, never build
+```
+
+Data flows one way: a spawnable describes a `Sculpture`; the sculpture
+meshes each shape at each detail, tints it, groups it by part and slot,
+and hands back models, looks, or a deformer's rest mesh. Nothing below
+`sculpture/` knows about spawnables, and nothing in a spawnable builds a
+mesh by hand.
+
+### What makes models, and the one door each comes through
+
+| Kind | Examples | How it makes its model |
+|---|---|---|
+| Sculpted | every spawnable and creature look | `Sculpted::model` / `looks`: levels of detail |
+| Runtime | cut and shattered pieces (`fracture`, `FaceMesher`), rubble, flinders, terrain fragments, the meadow, foliage skins, creature shell debris, stilt dresses | `Model::single_level` / `Look::single_level`: no levels, named as such |
+| Deformed | jaws, bulges, ripples, drapes, a trampoline's bed | rest mesh from `Sculpted::meshes`; deformed each frame |
+| Not models | terrain, water, particles, debug, `ProceduralMesh` | their own paths |
+
+`Model`'s and `Look`'s fields become private, so the compiler, not a grep,
+holds the door: a model is either sculpted or explicitly single-level. The
+ratchet test then checks only *who* calls `single_level` and who builds a
+`Mesh` from raw vertices: the runtime modules, and the frozen allowlist of
+files not yet ported.
+
+### model/: one mesh type
+
+`Mesh` is vertices and indices, with every operation on them (`append`,
+`transformed`, `rebuild_normals`, `split_off`, `pieces`,
+`euler_characteristic`). It replaces the `(Vec<Vertex>, Vec<u32>)` tuple
+(45 functions, and `barrel`'s `MeshData` alias). `MeshPrimitive` is a
+`Mesh` in a material, and dereferences to its mesh, so the operations and
+the 1000-odd `.vertices`/`.indices` reads need no change.
+
+`smoothstep` lives in `utils/math.rs`. Copies are replaced only where they
+compute the same thing, so nothing tuned changes look. (Done: step 1.)
+
+### shape/: geometry that knows its own error
+
+```rust
+pub trait Shape: Send + Sync {
+    /// Its mesh at `detail`, in its own frame, coloured as it was described.
+    fn mesh(&self, detail: Detail) -> Mesh;
+    /// How far its surface at `detail` may stray from its finest, m.
+    fn deviation(&self, detail: Detail) -> f32;
+    /// The coarsest detail at which it still holds together.
+    fn coarsest(&self) -> Detail;
+}
+```
+
+- **A shape is a description.** Its colour and grain are its own fields
+  (`Clay::new(..).grain(0.0065)`, `Ellipsoid::new(..).colour(..)`); a
+  material is never its business.
+- **Tessellated shapes know their error exactly**: a round section of
+  radius r in n sides strays by its sagitta, r(1 − cos(π/n)); a detail
+  halves n down to a least count. Flat-faced shapes have no coarser form:
+  `coarsest()` is the finest, deviation zero.
+- **`ByDetail`** is the escape hatch, and the only one: a closure from
+  `Detail` to `Mesh`, with its deviation and coarsest. Whatever reshapes
+  geometry by detail goes here, where its deviation is declared and
+  measured: a wall thickened at coarser grains (the brazier's bowl), or
+  something laid on another shape's surface, which is made in the same
+  closure as its host so the two coarsen together (a scroll's figures on
+  its sheet, pearls in their cups).
+- **One of each.** The spheres become one `Ellipsoid` (tessellated in
+  rings, geodesic or UV as asked); `geometry::tube` and `Strand` become
+  one `Sweep`, of which a ring is a closed path. A `Lathe` revolves a
+  profile (the barrel), a `Sheet` is a parametric surface (the scroll), a
+  `HullSolid` meshes a `ConvexHull` with seamed texture coordinates, so a
+  look and its collider are made from the same data. `geometry/` keeps
+  only what is not a mesh maker (the hull, the Platonic definitions).
+- **The whole set lands before the fan-out.** Agents porting spawnables
+  do not add shapes; a missing one is reported and added once.
+
+### sculpture/: composition that is a recipe for free
+
+```rust
+pub fn sculpture() -> Sculpture {
+    Sculpture::new()
+        .part(Part::new()
+            .shape(casting(), BRONZE)
+            .shape(bowl(), BRONZE)                 // a ByDetail
+            .shape(Sweep::ring(lip, LIP_ROLL), BRONZE)
+            .tint(BRONZE, Tarnish))
+        .part(Part::new()
+            .shape(coals(), CHARCOAL)
+            .tint(CHARCOAL, Embers)
+            .split(CHARCOAL, smouldering, EMBERS))
+}
+
+static SCULPTED: OnceLock<Sculpted> = OnceLock::new();
+let sculpted = SCULPTED.get_or_init(|| sculpture().sculpt());
+let model = sculpted.model(ids, centre_of_mass);   // Model with its levels
+```
+
+- **Slots, not materials.** Shapes go into slots (`Slot`, an index into
+  the spawnable's material list); ids are given only at the end, with the
+  origin the model is drawn about. Sculpting, the expensive part, runs
+  once a run; a level load only remaps ids and offsets vertices.
+- **A sculpture is a `ModelRecipe`.** `make(detail)` meshes every shape
+  at `detail`, tints, splits, and appends by slot into each part.
+  `deviation` is the largest of its shapes'. `coarsest` is the coarsest
+  any shape reaches; a shape asked for more than it can give repeats its
+  coarsest mesh (shared, not copied), so a toe that would break apart
+  stays whole while the leg it is on coarsens. Every level has the same
+  parts and primitives by construction. A split's two sides always come
+  from the same level.
+- **Tints only tint.** `VertexPaint` (already in `sculpt/paint.rs`) marks
+  colour by position, so one tint paints every level alike, and can
+  never move a vertex. It is given the level's grain and fades marks
+  finer than it, so fine speckle does not alias into a pop between
+  levels. `ContactShade` and `shade_relief` capture the forms they shade
+  by when they are made, so a tint needs nothing global.
+- **Placing.** `.shape_at(shape, isometry, slot)`; a part has a
+  `Transform` as a `ModelPart` does, for posed models.
+- **Compounds.** `Sculpted::looks(ids, origin)` gives an `Arc<Look>` per
+  part with its levels; `PartLooks::drawn` assembles a model level by
+  level. A piece cut at runtime is single-level, and the body it is on is
+  drawn at its finest until it has come apart.
+- **Deformers.** `Sculpted::meshes(part, slot)` gives the finest mesh of
+  a part's slot, for a `Jaw`, `Bulge`, `Ripple` or `Drape` to deform. In
+  V1 deformed parts are drawn at their finest.
+
+### Tests every sculpture gets without writing them
+
+Every maker file has one function, `pub fn sculptures() -> Vec<(&'static
+str, Sculpture)>`, and `app/sculptures.rs` calls every one of them. Step 3
+writes all of these, stubs returning nothing for files not yet ported, so
+that porting a file edits only that file. From the catalogue:
+
+- **Holds together**: each shape at each detail has as many pieces as at
+  its finest and has not worn through (`euler_characteristic`, with the
+  slack a shape declares for coils that close).
+- **Deviation is measured, not trusted**: for a sample of each level's
+  vertices, the distance to the finest mesh must be within the declared
+  deviation. Declaring zero, or a formula that is wrong, fails.
+- **Levels get cheaper**: each level has fewer triangles than the last.
+- `visual_bench sculptures` draws every sculpture's levels side by side.
+
+The **ratchet test** fails if a file under `app/` that is not on the
+frozen allowlist calls `Model::single_level`, `Look::single_level`, or
+builds a `Mesh` from raw vertices. The allowlist is never edited during
+the fan-out (stale entries are harmless); step 5 empties it at once.
+
+## Building a spawnable: the one way
+
+This is what `src/app/spawnables/README.md` will say, replacing its
+"Geometry and models" section:
+
+1. **Describe the look** in the file's `fn sculpture(..) -> Sculpture`,
+   from shapes in `crate::shape` and tints in `crate::sculpture`. If a
+   shape you need is missing, stop and report it; do not write a mesh.
+2. **Fill in the file's `sculptures()`** with every distinct look it can
+   have (one entry per kind or variant). The catalogue tests and the
+   `visual_bench sculptures` sheet then cover it.
+3. **Cache it**: `OnceLock<Sculpted>` for a look that does not depend on
+   level parameters; a `SculptCache` keyed by them otherwise.
+4. **Get the model with `sculpted.model(ids, origin)`**, `.looks(ids,
+   origin)` for a compound, `.meshes(part, slot)` for a deformer's rest
+   mesh. The origin is the body's centre of mass from the ground point;
+   never edit vertices after.
+5. **Check**: `cargo test --profile quick --lib sculpture`, and look at
+   its levels in `visual_bench sculptures`.
+
+Anything else (a vertex loop, a `(Vec<Vertex>, Vec<u32>)` function,
+`single_level`) does not compile outside the runtime modules, or is
+refused by the ratchet test.
+
+## Steps
+
+1. **Mesh operations and helpers into one place**: `MeshPrimitive`'s
+   operations in `model/mesh.rs`, one `smoothstep`. (Done.) Then the
+   `Mesh` type, `MeshPrimitive` as a mesh in a material.
+2. **`shape/`**: the trait and the primitives above, each with a test
+   of its declared deviation against its own mesh. Old generators stay
+   until their callers move.
+3. **`sculpture/`**: `Sculpture`, `Sculpted` (model, looks, meshes),
+   slots, tints, the catalogue with a stub in every maker file and its
+   tests, `Model::single_level` with private fields, the ratchet,
+   `visual_bench sculptures`, the README. The brazier is ported as the
+   proof. Then a survey of every maker: any shape still missing lands
+   here, before the fan-out.
+4. **Port the makers**, in batches listed by file, so no two agents
+   share one: the spawnables, then the creatures (with `creature/shell`,
+   `snap_trap`, `lobber`, `animation/stilts/dress`). Each port: the file
+   leaves no hand-built mesh, its `sculptures()` is filled, its finest
+   level looks as it did.
+5. **Close the door**: empty the allowlist; the old generators go.
+
+Plants (bark with whole and snapped variants swapped at runtime, a
+unique tree per seed, crowns) are not in step 4: they need variants per
+part and their own crown reduction, and a tree per seed would build every
+level per instance at load. They wait for their own design.
+
+## Open
+
+- Coarser levels for runtime pieces (fracture, cleave).
+- Shapes whose whole extent is below a level's deviation could drop out.
+- Level-load cost: sculpting every level adds about a seventh to a clay
+  look's sculpting time (each step samples an eighth as much); measured
+  per batch in step 4.
+- Per-pass choice (probes coarsest, shadows by texel) and dithered
+  transitions (`docs/DETAIL_LEVELS.md`).
