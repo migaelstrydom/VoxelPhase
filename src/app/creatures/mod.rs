@@ -1,5 +1,8 @@
 //! Creature definitions — the bestiary.
 //!
+//! A creature's look is a sculpture, made as a spawnable's is: the one way
+//! is in `src/app/spawnables/README.md`, "Geometry and models".
+//!
 //! Creatures implement [`Spawnable`](crate::app::spawnables::Spawnable), the
 //! same trait props use. There is no separate `CreatureDef`: the contract a
 //! creature needs is exactly the contract a spawnable already has — declare
@@ -47,6 +50,7 @@
 mod anatomy;
 mod bell_carrier;
 mod bird_anatomy;
+pub(crate) mod catalogue;
 mod egg_walker;
 mod ferry_fish;
 mod fish;

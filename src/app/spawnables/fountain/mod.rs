@@ -9,4 +9,5 @@
 mod blocks;
 mod tower;
 
+pub(crate) use tower::sculptures;
 pub use tower::FountainDef;

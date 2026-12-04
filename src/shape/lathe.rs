@@ -8,6 +8,10 @@
 //!
 //! Texture runs once round it in `u`, and along the profile in `v` by the
 //! distance walked up it, so a texture keeps its scale on a bulge.
+//!
+//! A point given twice in a row is a crease: the ring below it is shaded
+//! as the span below, the ring above as the span above (a column's rim,
+//! where its cap meets its side).
 
 use std::f32::consts::TAU;
 
@@ -25,7 +29,8 @@ const LEAST_SIDES: u32 = 6;
 #[derive(Clone, Debug)]
 pub struct Lathe {
     /// The outline, bottom to top: radius out from the axis and height, m.
-    /// An end at radius zero closes it there.
+    /// An end at radius zero closes it there; a point given twice is a
+    /// crease.
     profile: Vec<(f32, f32)>,
     sides: Divisions,
     /// Texture repeats per metre up the profile.
@@ -58,7 +63,8 @@ impl Lathe {
     }
 
     /// Out from the axis and up, square to the profile at each of its
-    /// points: the mean of the two spans' at a point between them.
+    /// points: the mean of the two spans' at a point between them, or the
+    /// one that is not of zero length at a crease.
     fn profile_normals(&self) -> Vec<Vector2<f32>> {
         let points: Vec<Vector2<f32>> = self
             .profile
@@ -68,14 +74,12 @@ impl Lathe {
         let last = points.len() - 1;
         let across = |from: usize, to: usize| {
             let run = points[to] - points[from];
-            Vector2::new(run.y, -run.x)
-                .try_normalize(1e-9)
-                .unwrap_or_else(Vector2::x)
+            Vector2::new(run.y, -run.x).try_normalize(1e-9)
         };
         (0..=last)
             .map(|index| {
-                let before = (index > 0).then(|| across(index - 1, index));
-                let after = (index < last).then(|| across(index, index + 1));
+                let before = (index > 0).then(|| across(index - 1, index)).flatten();
+                let after = (index < last).then(|| across(index, index + 1)).flatten();
                 match (before, after) {
                     (Some(a), Some(b)) => (a + b).try_normalize(1e-9).unwrap_or(b),
                     (Some(a), None) => a,
@@ -174,6 +178,39 @@ mod tests {
             "the bulge faces out: {:?}",
             side.normal
         );
+    }
+
+    #[test]
+    fn a_point_given_twice_is_a_crease() {
+        let column = Lathe::new(
+            vec![
+                (0.0, 0.0),
+                (0.2, 0.0),
+                (0.2, 0.0),
+                (0.2, 1.0),
+                (0.2, 1.0),
+                (0.0, 1.0),
+            ],
+            16,
+        );
+        let mesh = column.mesh(Detail::FINEST);
+        let at_rim = |y: f32| {
+            mesh.vertices
+                .iter()
+                .filter(|v| v.pos.y == y && v.pos.z > 0.19)
+                .map(|v| v.normal)
+                .collect::<Vec<_>>()
+        };
+        let rim = at_rim(0.0);
+        assert!(
+            rim.iter().any(|n| n.y < -0.999),
+            "the cap's ring faces down: {rim:?}"
+        );
+        assert!(
+            rim.iter().any(|n| n.z > 0.999),
+            "the side's ring faces out: {rim:?}"
+        );
+        assert_honest(&column);
     }
 
     #[test]

@@ -1,9 +1,13 @@
+//! Everything a level can place: each spawnable in its own file or
+//! folder, and how to build one (looks as sculptures) in `README.md`.
+
 mod banana;
 mod barrel;
 mod beach_ball;
 mod box_object;
 mod brazier;
 mod capsule;
+pub(crate) mod catalogue;
 mod cypress;
 mod dodecahedron;
 mod dolos;

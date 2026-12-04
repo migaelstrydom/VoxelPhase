@@ -27,6 +27,7 @@ use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -210,4 +211,10 @@ fn corners(he: &Vector3<f32>) -> impl Iterator<Item = Vector3<f32>> + '_ {
             if i & 4 == 0 { -he.z } else { he.z },
         )
     })
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

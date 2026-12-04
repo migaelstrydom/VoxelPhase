@@ -23,7 +23,7 @@ use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::{ContactShade, Mottle};
+use crate::sculpture::{ContactShade, Mottle, Sculpture};
 use crate::shape::Ellipsoid;
 use crate::utils::noise::scatter;
 
@@ -175,4 +175,10 @@ impl Spawnable for GlazedOrbDef {
         let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         vec![ball.spawn(world, centre, Self::model(self.radius, materials))]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

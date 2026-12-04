@@ -34,6 +34,7 @@ use crate::physics::{
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 use crate::trampoline::{Trampoline, TrampolineShape, STEEL};
 
@@ -379,4 +380,10 @@ fn generate_bed_fabric(hue: f32, seed: u32) -> Vec<u8> {
         }
     }
     pixels
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

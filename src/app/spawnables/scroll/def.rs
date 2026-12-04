@@ -24,6 +24,7 @@ use crate::rendering::material::{
 };
 use crate::rendering::reflection::Reflects;
 use crate::resources::textures::TextureManager;
+use crate::sculpture::Sculpture;
 
 /// The name the scrolls' materials are shared under in a level: every
 /// scroll is the same papyrus and the same gold.
@@ -204,6 +205,12 @@ impl Spawnable for ScrollDef {
             )
             .build()]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

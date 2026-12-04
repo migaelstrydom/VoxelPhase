@@ -149,6 +149,7 @@ pub(crate) fn assert_honest(shape: &dyn Shape) {
     assert!(!finest.indices.is_empty(), "nothing at the finest");
     assert_eq!(shape.deviation(Detail::FINEST), 0.0);
     let pieces = finest.pieces();
+    let euler = finest.euler_characteristic();
     let mut triangles = finest.indices.len();
     for detail in shape.coarsest().up_to().skip(1) {
         let mesh = shape.mesh(detail);
@@ -159,6 +160,12 @@ pub(crate) fn assert_honest(shape: &dyn Shape) {
             "at {detail:?}: strays {measured} m, declared {declared} m"
         );
         assert_eq!(mesh.pieces(), pieces, "at {detail:?}: comes apart");
+        let strays = (mesh.euler_characteristic() - euler).abs();
+        assert!(
+            strays <= shape.topology_slack(),
+            "at {detail:?}: Euler characteristic {} against {euler}: worn through",
+            mesh.euler_characteristic()
+        );
         assert!(
             mesh.indices.len() < triangles,
             "at {detail:?}: no cheaper than the detail before"

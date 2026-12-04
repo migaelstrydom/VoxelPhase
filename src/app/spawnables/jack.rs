@@ -19,6 +19,7 @@ use crate::core::error::EngineResult;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 use super::shared::textures::hue_to_rgb;
@@ -176,4 +177,10 @@ fn generate_jack_metal(seed: u32) -> Vec<u8> {
         }
     }
     pixels
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

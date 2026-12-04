@@ -28,7 +28,7 @@ use super::anatomy::{self, EyeLook};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Mottle, Spots, Tint};
+use crate::sculpture::{Mottle, Spot, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump};
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -621,7 +621,8 @@ pub struct Runoff {
 }
 
 impl Tint for Runoff {
-    fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32) {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let point = spot.pos;
         // Streaks: noise drawn out along the fall, so each runs its own
         // length down.
         let streak = fbm_perlin_3d(

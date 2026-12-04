@@ -54,7 +54,7 @@ use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Mottle, Spots, Tint};
+use crate::sculpture::{Mottle, Sculpture, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -1126,6 +1126,12 @@ impl Spawnable for RollerDef {
             )
             .build()]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

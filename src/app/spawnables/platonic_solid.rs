@@ -51,6 +51,7 @@ use crate::rendering::material::{
 use crate::rendering::reflection::Reflects;
 use crate::rendering::transparency::Transparency;
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::Sculpture;
 use crate::shape::{Ellipsoid, Sweep};
 
 /// The colours of a solid's element, after Leonardo, whose treatise on
@@ -532,6 +533,12 @@ fn pearls_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPri
         );
     }
     mesh
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

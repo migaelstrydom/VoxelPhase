@@ -53,4 +53,5 @@ mod limbs;
 mod pipes;
 mod shaping;
 
+pub(crate) use def::sculptures;
 pub use def::PiperDef;

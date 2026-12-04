@@ -48,6 +48,7 @@ use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc
 use crate::pump::{PipeSection, Plumbing, Spout};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
+use crate::sculpture::Sculpture;
 use crate::shape::{Ellipsoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -704,6 +705,12 @@ impl FountainDef {
             })
             .build()
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

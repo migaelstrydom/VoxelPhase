@@ -38,6 +38,7 @@ use crate::physics::{
 };
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
+use crate::sculpture::Sculpture;
 use crate::sled::{Glide, HoverSled};
 use crate::systems::PhysicsResource;
 
@@ -210,4 +211,10 @@ pub(super) fn build(
         })
         .collect();
     (hull, pods)
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

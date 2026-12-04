@@ -32,5 +32,6 @@ mod figure;
 mod mesh;
 mod texture;
 
+pub(crate) use def::sculptures;
 pub use def::ScrollDef;
 pub use figure::Proposition;

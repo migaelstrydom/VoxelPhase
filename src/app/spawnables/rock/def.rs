@@ -35,6 +35,7 @@ use crate::core::error::EngineResult;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
@@ -232,6 +233,12 @@ impl Ground {
             .map(|p| p.y)
             .fold(f32::INFINITY, f32::min)
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

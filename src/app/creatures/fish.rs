@@ -25,6 +25,7 @@ use crate::model::{Model, ModelPart};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 use super::in_water::spawn_point_in_water;
@@ -199,4 +200,10 @@ impl Spawnable for FishDef {
             .with(swimmer)
             .build()]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

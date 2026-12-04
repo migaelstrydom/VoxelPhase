@@ -43,6 +43,7 @@ rubble_scenarios = []
 level_scenarios = []
 traversal_scenarios = []
 foliage_scenarios = []
+sculpture_scenarios = []
 
 
 [dev-dependencies]

@@ -17,7 +17,7 @@ use std::f32::consts::TAU;
 use nalgebra::{Vector2, Vector3, Vector4};
 
 use super::measure::measured_deviation;
-use super::meshing::{sagitta, Divisions, Shape};
+use super::meshing::{perpendicular, sagitta, Divisions, Shape};
 use crate::model::{Detail, Mesh};
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
@@ -343,16 +343,6 @@ fn catmull_rom(
         + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2
         + (p1 * 3.0 - p0 - p2 * 3.0 + p3) * t3)
         * 0.5
-}
-
-/// Some unit vector square to `direction`.
-fn perpendicular(direction: Vector3<f32>) -> Vector3<f32> {
-    let aside = if direction.x.abs() < 0.8 {
-        Vector3::x()
-    } else {
-        Vector3::y()
-    };
-    direction.cross(&aside).normalize()
 }
 
 #[cfg(test)]

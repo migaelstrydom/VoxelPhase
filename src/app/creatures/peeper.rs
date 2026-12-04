@@ -56,7 +56,7 @@ use crate::harm::HarmConfig;
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Blush, Grime, Mottle, Spots, Tint};
+use crate::sculpture::{Blush, Grime, Mottle, Sculpture, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
@@ -1150,6 +1150,12 @@ impl Spawnable for PeeperDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         self.walker(materials).spawn(world)
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

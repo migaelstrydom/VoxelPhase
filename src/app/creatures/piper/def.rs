@@ -39,6 +39,7 @@ use crate::damage::{Health, Ragdoll};
 use crate::model::{Bulge, MeshPrimitive, Model, ModelPart, Transform};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
+use crate::sculpture::Sculpture;
 use crate::shape::Clay;
 use crate::systems::PhysicsResource;
 
@@ -333,6 +334,12 @@ impl Spawnable for PiperDef {
             .with(Ragdoll::new(vec![keep_upright]))
             .build()]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

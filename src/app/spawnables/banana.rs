@@ -28,7 +28,7 @@ use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Mottle, Tint};
+use crate::sculpture::{Mottle, Sculpture, Tint};
 use crate::stains::StainKind;
 use crate::systems::PhysicsResource;
 use crate::utils::math::smoothstep;
@@ -704,6 +704,12 @@ fn generate_peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
     }
 
     pixels
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

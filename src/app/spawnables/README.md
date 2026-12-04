@@ -60,13 +60,13 @@ Every spawnable needs a subset of these (copy what you need):
 
 ```rust
 use std::f32::consts::TAU;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use nalgebra::{Point3, UnitQuaternion, UnitVector3, Vector2, Vector3, Vector4};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shared::models::{build_convex_hull, convex_solid_model, SolidFace};
+use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -74,11 +74,12 @@ use crate::components::{
     TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{MeshPrimitive, Model, ModelPart};
+use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
-use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint};
+use crate::shape::{BevelledBox, Block, Cylinder, Faceted, Lathe, Ovoid, Sweep};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_2d_periodic;
@@ -86,95 +87,127 @@ use crate::utils::noise::fbm_2d_periodic;
 
 ## Geometry and models
 
-### Shared model builders (`shared/models.rs`)
+Every look is a **sculpture**: shapes (`crate::shape`) placed in parts,
+each shape in a material slot, tinted (`crate::sculpture`). A sculpture is
+a recipe: `sculpt()` makes it at every level of detail, so a spawnable is
+drawn coarser far away without writing anything for it. The design is in
+`docs/MODELLING_DESIGN.md`; the brazier (`brazier.rs`) is the worked
+example.
 
-- `cuboid_model(half_extents, material)` — single axis-aligned box.
-  Returns `Arc<Model>`.
-- `compound_cuboid_model(boxes, material)` — multiple boxes, one material.
-  `boxes` is `&[(Vector3<f32>, MaterialId)]` — each entry is `(half_extents, offset)`.
-- `multi_material_compound_cuboid_model(boxes)` — multiple boxes, per-box
-  materials. `boxes` is `&[(Vector3<f32>, Vector3<f32>, MaterialId)]` —
-  `(half_extents, offset, material)`.
-- `multi_material_rotated_compound_cuboid_model(boxes)` — same but with per-box
-  rotation quaternions. `boxes` is
-  `&[(Vector3<f32>, Vector3<f32>, UnitQuaternion<f32>, MaterialId)]`.
-- `convex_solid_model(vertices, faces, material)` — arbitrary convex shape from
-  vertex + face definitions. Uses per-face planar UV projection.
-  `vertices: &[Vector3<f32>]`, `faces: &[SolidFace]`, `material: MaterialId`.
-  Returns `Arc<Model>`.
-- `build_convex_hull(vertices, faces)` — builds a `ConvexHull` for the physics
-  collider from the same vertex/face data. Returns `ConvexHull` (wrap in
-  `Arc::new()` for `ColliderDesc::convex_hull()`).
+### The one way
 
-All model functions return `Arc<Model>`.
+1. **Describe the look** in the file's own `fn sculpture(..) -> Sculpture`,
+   from the shapes below, in slots `Slot(0)`, `Slot(1)`, ... (one per
+   material the spawnable's `materials()` lists, in that order):
 
-### Prefer boxes over convex hulls
+   ```rust
+   const STONE: Slot = Slot(0);
+   const BRONZE: Slot = Slot(1);
 
-Use `ColliderDesc::box_shape` + `cuboid_model` when the shape is a box. Box
-colliders are cheaper than convex hulls in the narrowphase and solver. Only use
-`ColliderDesc::convex_hull` for genuinely non-box shapes (columns, wedges,
-arches, polyhedra).
+   fn sculpture(def: &PlinthDef) -> Sculpture {
+       Sculpture::new().part(
+           Part::new()
+               .shape(BevelledBox::new(def.half, 0.02), STONE)
+               .shape_at(Cylinder::new(a, b, 0.03, 16).capped(), ring, BRONZE)
+               .tint(STONE, Mottle { .. })
+               .tint(BRONZE, Tarnish),
+       )
+   }
+   ```
 
-### Face definitions for convex shapes
+2. **List every look the file makes** in its `sculptures()` (already
+   there, empty): one `(name, sculpture)` per kind or variant it can be
+   built as, the name the file's own name or `file_variant`. That is all
+   it takes for the catalogue's tests and bench sheet to cover it. Never
+   edit `catalogue.rs`.
 
-`SolidFace` defines a face by vertex indices plus an `opposite_vertex` — the
-index of any vertex known to be on the interior side of the face. This is used
-to ensure outward-facing normals and correct winding.
+3. **Sculpt it once**: a look that does not depend on the level file in a
+   `static OnceLock<Sculpted>`; one that does (sizes, kinds) in a
+   `static SculptCache<Key>`, keyed by what changes it (quantise floats to
+   millimetres in the key).
 
-```rust
-SolidFace {
-    vertex_indices: vec![0, 1, 2, 3],  // CCW when viewed from outside
-    opposite_vertex: 5,                 // any vertex behind this face
-}
-```
+4. **Take what the spawnable draws from the `Sculpted`**:
+   - one body: `sculpted.model(&ids, origin)`, `origin` the body's centre
+     of mass in the sculpture's frame (the model is drawn about it);
+   - a compound (a part per collider, `PartLooks`): `sculpted.looks(&ids)`,
+     a look per part in its own frame;
+   - a mesh something reshapes as it runs (a bed, a drape, a jaw):
+     `sculpted.rest_mesh(part, slot)`, and reshape that.
 
-### Triangle winding order
+   Never edit a model's vertices afterwards: move it with `origin`,
+   recolour it with a tint, change a material with `ids`.
 
-The Vulkan pipeline is configured with:
-- **Front face:** `COUNTER_CLOCKWISE` (in clip space)
-- **Cull mode:** `BACK`
+5. **Check it**:
+   ```bash
+   cargo test --profile quick --lib --features sculpture_scenarios app::sculptures
+   cargo test --profile quick --lib app::sculptures   # the door: no hand-built mesh
+   cargo run --profile quick --bin visual_bench -- sculptures   # its levels side by side
+   ```
+   and the file's own scenes (`visual_bench`, `level_viewer`) to see its
+   finest level looks as it did.
 
-Because the projection matrix flips Y for Vulkan, **vertices that appear
-clockwise in world space become counter-clockwise in clip space**. This means:
+### The shapes
 
-- The cube index pattern per quad (vertices 0-3) is: `[0, 2, 1, 0, 3, 2]`
-- When building custom meshes, match this convention or triangles will be
-  invisible (back-face culled).
-- `convex_solid_model` handles winding automatically via the `opposite_vertex`
-  mechanism — you don't need to worry about it when using `SolidFace`.
-- If you build a custom mesh (like the temple's fluted column model with
-  cylindrical UVs), you must get the winding right yourself.
+| Shape | For |
+|---|---|
+| `Block`, `BevelledBox` | boxes, sharp or with rounded edges |
+| `Faceted` | any flat-faced convex solid: corners and faces |
+| `HullSolid` | a physics `ConvexHull` drawn as it is (pieces of something broken) |
+| `Cylinder` (`.capped()`), `Capsule`, `Dome` | rods, posts, discs, pills, caps |
+| `Lathe` | anything turned: a profile of (radius, height) about +Y; a point given twice is a crease |
+| `Sweep` (`Sweep::closed` for a ring) | tubes along a path, of changing thickness: handles, horns, rope, rims |
+| `Ovoid` | balls and eggs (`Ellipsoid`), optionally `warped` |
+| `Clay` (`.grain(..)`) | sculpted organic forms: lumps smoothly blended, cut, carved, with relief |
+| `Sheet` | a surface over the unit square: paper, cloth, leaves, sails |
+| `ByDetail` | a shape built by another for each detail, with the deviation it owns up to |
 
-### Custom mesh building
+Each is white unless given `.colour(..)`; its material is its slot's. A
+shape is placed in its part by `shape_at(shape, isometry, slot)`.
 
-For shapes that need custom UV mapping (cylinders, spheres, etc.) where
-`convex_solid_model`'s planar UV projection isn't suitable, build the mesh
-directly using `Vertex`, `MeshPrimitive`, `ModelPart`, and `Model`:
+Colour that is not a material's (wear, blotches, soot, ash, moss) is a
+**tint** on a slot: `Mottle`, `Spots`, `Veins`, `Blush`, `Grime`, or the
+file's own `impl Tint`, which reads a `Spot` (position, normal, how open
+it is to the light) and gives a colour and how much of it covers there.
+Shade where shapes meet is `Sculpture::contact_shade`. Part of a slot that
+must be drawn in another material (embers in the coals) is
+`Part::split(from, take, into)`.
 
-```rust
-let parts = vec![ModelPart::new(vec![
-    MeshPrimitive {
-        vertices: my_vertices,   // Vec<Vertex>
-        indices: my_indices,     // Vec<u32>
-        material: my_material,   // MaterialId
-    },
-])];
-let model = Arc::new(Model::flat(parts));
-```
+### What a sculpture must not do
 
-`Vertex` fields:
-```rust
-Vertex {
-    pos: Vector4::new(x, y, z, 1.0),    // local-space position
-    color: Colour::WHITE.to_vec4(),      // vertex colour (usually white with textures)
-    tex_coords: Vector2::new(u, v),      // UV coordinates
-    normal: Vector3::new(nx, ny, nz),    // surface normal
-}
-```
+- **Build a mesh by hand.** No `Vertex { .. }`, `Mesh::new`,
+  `MeshPrimitive`, `Model::single_level`, `cuboid_model` or
+  `convex_solid_model`, no `geometry::generate_*`, no `.skin(..)` of clay,
+  none of `app::sculpt`. A test refuses any of them in a file under
+  `src/app/` or `src/creature/` that is not on its frozen list of files
+  not yet ported (`app/sculptures.rs`), and that list is never added to.
+  To check a file before running it:
 
-Multiple `MeshPrimitive`s in one `ModelPart` share a single draw call but can
-have different materials. Use this for multi-material objects (e.g. fence post
-barrel + caps).
+  ```bash
+  grep -nE 'single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|\.skin(_at)?\(|app::sculpt|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_[a-z_]+' <file>
+  ```
+
+- **Write a shape into a maker file.** If none of the shapes above makes
+  what you need, the shape is missing: add it to `src/shape/` as its own
+  file (an `impl Shape`, with an `assert_honest` test that its deviation
+  holds), or ask for it. Never work round it with a mesh.
+
+- **Guess a deviation.** A shape's `deviation(detail)` is a bound the
+  tests measure. If one fails, declare more (or measure it, as `Sweep`
+  does), never loosen the test.
+
+### Physics hulls
+
+The collider is not the look: build it from the same dimensions, not from
+the mesh.
+
+- Use `ColliderDesc::box_shape` when the shape is a box: box colliders are
+  cheaper than convex hulls in the narrowphase and solver. Only use
+  `ColliderDesc::convex_hull` for genuinely non-box shapes (columns,
+  wedges, arches, polyhedra).
+- `build_convex_hull(vertices, faces)` (`shared/models.rs`) builds a
+  `ConvexHull` from corners and `SolidFace`s. A `SolidFace` is a face's
+  corner indices plus an `opposite_vertex`, any corner on the inside of
+  the face, which settles which way it faces.
 
 ## Procedural textures
 
@@ -389,9 +422,9 @@ value must match or you get a one-frame visual pop.
   `ColliderHandle`s `attach_collider` returned, never by their place in the
   body's collider list. `plank_bridge.rs` and `ice/igloo.rs` show it.
 - **Give a compound `PartLooks`, not a model of your own.** A look per drawn
-  collider, in the collider's own frame, with its material and texture
-  coordinates baked (`shared::models::cuboid_look` for a plain box); build
-  the spawn-time `ModelInstance` from it with `PartLooks::drawn`. A piece that
+  collider, in the collider's own frame: a part of the sculpture per
+  collider, and `sculpted.looks(&ids)` (Geometry and models); build the
+  spawn-time `ModelInstance` from them with `PartLooks::drawn`. A piece that
   breaks off takes its looks with it, so it looks exactly as it did on the
   object, and `PartDrawSystem` redraws whatever changed.
 
@@ -422,7 +455,9 @@ Things to know when you build one:
   (`IceFaces`: chamfered wedges at the block's texture density),
   `stone/block.rs` (`StoneFaces`: weathered old faces, raw breaks) and
   `glass_sheet.rs` (`GlassFaces`) show it. A new look for broken stuff lives
-  in the spawnable's file, not in `shared/models.rs`.
+  in the spawnable's file, not in `shared/models.rs`: a one-part sculpture
+  of the piece's `HullSolid`, tinted as the object was, sculpted when the
+  piece is cut, and its look taken with `looks(&ids)`.
 - **Anything with a mesh of its own cracks through `fracture::CarvedPieces`.**
   It is a ready-made `FaceMesher`: give it each breakable block as a
   `CarvedBlock` (the convex hull it is cut as, its frame, and the `Look` it
@@ -570,11 +605,11 @@ Optional components:
 
 | Pattern | Example file | Key feature |
 |---------|-------------|-------------|
-| Simple free body | `tetrahedron.rs` | ConvexHull collider + `convex_solid_model` |
+| A look as a sculpture | `brazier.rs` | Clay, a bowl by detail, swept rings, tints and a split; `OnceLock<Sculpted>` |
+| Simple free body | `tetrahedron.rs` | ConvexHull collider |
 | Terrain-anchored | `fence_post.rs` | Fixed + TerrainAnchored |
-| Custom mesh | `fence_post.rs` | Hand-built barrel + cap meshes with `MeshPrimitive` |
 | Multi-entity | `pyramid.rs` | Grid of independent bodies from one spawnable |
 | Compound body | `table.rs` | Multiple colliders on one body + fracture |
 | Welded compound with a pump | `fountain/` | Sculpted parts as `PartLooks`, bonds at the necks, a tie into the bed, `pump::Plumbing`, hull blocks that cleave and keep their carving (`BrittleSolid` + `fracture::CarvedPieces`) |
-| Box-based | `box_object.rs` | `cuboid_model` + `ColliderDesc::box_shape` |
-| Swept curved mesh | `banana.rs` | Parametric surface + capsule-chain compound collider |
+| Box-based | `box_object.rs` | `ColliderDesc::box_shape` |
+| Curved body | `banana.rs` | Capsule-chain compound collider |

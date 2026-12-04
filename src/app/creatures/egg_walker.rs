@@ -34,7 +34,7 @@ use crate::creature::{Brain, Cracks, Remains, Shell};
 use crate::harm::{Band, HarmConfig};
 use crate::model::MeshPrimitive;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Grime, Mottle, Spots, Tint};
+use crate::sculpture::{Grime, Mottle, Sculpture, Spots, Tint};
 use crate::shape::{Clay, Lump, Relief};
 
 /// The name its look is kept under.
@@ -459,6 +459,12 @@ impl Spawnable for EggWalkerDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         self.walker(materials).spawn(world)
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

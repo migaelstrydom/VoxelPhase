@@ -19,6 +19,7 @@ use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -437,3 +438,9 @@ fn gable_geometry(
 // ---------------------------------------------------------------------------
 // Procedural textures
 // ---------------------------------------------------------------------------
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
+}

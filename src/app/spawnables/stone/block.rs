@@ -29,6 +29,7 @@ use crate::model::{assemble_by_material, Look, Mesh, MeshPrimitive, Model, PartL
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{ColliderSubstance, Substance};
+use crate::sculpture::Sculpture;
 use crate::shape::{PieceHull, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
@@ -235,6 +236,12 @@ pub fn stone_cleaving(mass: f32) -> CleaveRule {
         tilt: CRACK_TILT,
         min_volume: MIN_PIECE_VOLUME,
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

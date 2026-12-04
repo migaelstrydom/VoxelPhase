@@ -22,6 +22,7 @@ use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Emission, Material, MaterialId, SurfaceFinish};
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 const RADIUS: f32 = 0.5;
@@ -176,4 +177,10 @@ impl Spawnable for GlowingOrbDef {
             .with(PointLight::new(base, LIGHT_INTENSITY, LIGHT_RANGE))
             .build()]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

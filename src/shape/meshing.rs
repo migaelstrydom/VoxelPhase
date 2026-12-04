@@ -27,6 +27,14 @@ pub trait Shape: Send + Sync {
     /// getting cheaper.
     fn coarsest(&self) -> Detail;
 
+    /// How far its Euler characteristic may stray from the finest's at a
+    /// coarser level: zero for a shape whose topology never changes; two
+    /// for each loop a coarser grid may close up (the eye of a volute). A
+    /// wall worn through strays by far more.
+    fn topology_slack(&self) -> i64 {
+        0
+    }
+
     /// Roughly how far `point`, in its frame, lies outside it, m (negative
     /// inside), if it can say: what shade baked where shapes meet is
     /// judged by.
@@ -67,6 +75,16 @@ impl Divisions {
         }
         detail
     }
+}
+
+/// Some unit vector square to `direction`.
+pub(super) fn perpendicular(direction: Vector3<f32>) -> Vector3<f32> {
+    let aside = if direction.x.abs() < 0.8 {
+        Vector3::x()
+    } else {
+        Vector3::y()
+    };
+    direction.cross(&aside).normalize()
 }
 
 /// How far inside a circle of `radius` the middle of each side of a regular

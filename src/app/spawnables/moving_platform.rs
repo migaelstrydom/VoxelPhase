@@ -44,6 +44,7 @@ use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::platform::{DeckSuspension, MovingPlatform, RouteLoop, SeekMotion};
 use crate::rendering::material::MaterialId;
 use crate::rendering::physical_finish::PhysicalSurface;
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 /// The deck's material, and the home of the default density.
@@ -286,4 +287,10 @@ impl PoweredBody {
             .with(BodyMotion::default())
             .with(platform)
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

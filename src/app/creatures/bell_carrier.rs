@@ -37,7 +37,7 @@ use crate::creature::Brain;
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Blush, Grime, Mottle, Tint};
+use crate::sculpture::{Blush, Grime, Mottle, Sculpture, Tint};
 use crate::shape::{Clay, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
@@ -980,6 +980,12 @@ impl Spawnable for BellCarrierDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         self.walker(materials).spawn(world)
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

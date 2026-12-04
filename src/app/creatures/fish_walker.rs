@@ -41,7 +41,7 @@ use crate::creature::Brain;
 use crate::harm::HarmConfig;
 use crate::model::MeshPrimitive;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Blush, Mottle, Tint};
+use crate::sculpture::{Blush, Mottle, Sculpture, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::scatter;
 
@@ -1053,6 +1053,12 @@ impl Spawnable for FishWalkerDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         self.walker(materials).spawn(world)
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

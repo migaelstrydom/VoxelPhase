@@ -18,6 +18,7 @@ use crate::fire::components::Flammable;
 use crate::level::BoxStyle;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
+use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 use specs::{Builder, WorldExt};
@@ -109,4 +110,10 @@ impl Spawnable for TowerDef {
 
         entities
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }

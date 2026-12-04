@@ -23,3 +23,4 @@ mod mouth;
 mod sculpt;
 
 pub use def::FerryFishDef;
+pub(crate) use sculpt::sculptures;

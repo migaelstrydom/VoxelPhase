@@ -30,7 +30,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::sync::{Arc, OnceLock};
 
-use nalgebra::{Point3, Vector3, Vector4};
+use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
@@ -45,7 +45,7 @@ use crate::core::error::EngineResult;
 use crate::fire::components::FireSeat;
 use crate::geometry::Polyhedron;
 use crate::light_shaft::{LightShaft, ShaftLook};
-use crate::model::{Detail, Mesh, MeshPrimitive, Model, ModelPart, ModelRecipe, Transform};
+use crate::model::{Detail, Model};
 use crate::objective::{Brazier, Goal};
 use crate::physics::{ColliderDesc, PhysicsWorld, RigidBodyDesc, RigidBodyHandle};
 use crate::rendering::colour::Colour;
@@ -53,15 +53,16 @@ use crate::rendering::material::{
     Emission, Material, MaterialId, SurfaceFinish, SurfaceModulation,
 };
 use crate::rendering::reflection::Reflects;
-use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
+use crate::sculpture::{Part, Sculpted, Sculpture, Slot, Spot, Tint};
+use crate::shape::{ByDetail, Clay, Ellipsoid, Lump, Ovoid, Relief, Shape, Sweep};
 use crate::systems::PhysicsResource;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Slots of its materials.
-const BRONZE: usize = 0;
-const CHARCOAL: usize = 1;
-const EMBERS: usize = 2;
+const BRONZE: Slot = Slot(0);
+const CHARCOAL: Slot = Slot(1);
+const EMBERS: Slot = Slot(2);
 
 /// How high the bowl's widest ring is, m, and the bowl's half-width there
 /// and depth below it.
@@ -123,19 +124,22 @@ const BAND_RADIUS: f32 = 0.007;
 const HANDLE_RADIUS: f32 = 0.068;
 const HANDLE_THICKNESS: f32 = 0.0105;
 
-/// Sides round a moulding, and stations round a ring, at the finest; and
-/// the fewest either is cut down to at a coarser detail.
+/// Sides round a moulding at the finest; points a ring is drawn through,
+/// and rings of vertices from each to the next at the finest.
 const MOULDING_SIDES: u32 = 12;
-const RING_STATIONS: u32 = 48;
-const LEAST_MOULDING_SIDES: u32 = 6;
-const LEAST_RING_STATIONS: u32 = 12;
+const RING_POINTS: usize = 12;
+const RING_ROUNDING: u32 = 4;
 
 /// Side of the grid each casting is skinned from, m.
 const CASTING_GRAIN: f32 = 0.0065;
 const COALS_GRAIN: f32 = 0.0075;
 
-/// The coarsest it is made at, to stand in for it far away.
+/// How coarse the bowl is made at most, to stand in for it far away.
 const COARSEST: Detail = Detail::coarsened(2);
+
+/// Loops in the casting a coarser grid may close: the eye of each leg's
+/// volute.
+const VOLUTE_EYES: u32 = 3;
 
 /// Bronze where it is rubbed bright, where it has only aged, and where it
 /// has darkened in the hollows; the soot in the bowl (linear). On a metal
@@ -241,11 +245,17 @@ impl BrazierDef {
         Self::model_about(ids, Vector3::zeros())
     }
 
+    /// The brazier sculpted, once a run.
+    fn sculpted() -> &'static Sculpted {
+        static SCULPTED: OnceLock<Sculpted> = OnceLock::new();
+        SCULPTED.get_or_init(|| sculpture().sculpt())
+    }
+
     /// Its model as [`Self::model`] makes it, but about `origin` (from its
     /// ground point) rather than its ground point: about its body's centre
     /// of mass, for the body it is drawn on.
     fn model_about(ids: &[MaterialId], origin: Vector3<f32>) -> Model {
-        Model::from_recipe(&BrazierLook { ids, origin })
+        Self::sculpted().model(ids, origin)
     }
 
     /// The shaft of light over its bowl, from its ground point, looking as
@@ -382,70 +392,28 @@ fn tripod_hull() -> ConvexHull {
     build_convex_hull(&shape.vertices, &faces)
 }
 
-/// The brazier's look, in the materials whose ids are `ids`, about
-/// `origin` (from its ground point).
-struct BrazierLook<'a> {
-    ids: &'a [MaterialId],
-    origin: Vector3<f32>,
+/// Every look it has, for the sculpture catalogue's tests and bench sheet.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    vec![("brazier", sculpture())]
 }
 
-impl ModelRecipe for BrazierLook<'_> {
-    fn coarsest(&self) -> Detail {
-        COARSEST
-    }
-
-    /// Sculpted at every detail the first time any is asked for.
-    fn make(&self, detail: Detail) -> Model {
-        static SCULPTED: OnceLock<Vec<Vec<MeshPrimitive>>> = OnceLock::new();
-        let levels = SCULPTED.get_or_init(|| COARSEST.up_to().map(sculpt).collect());
-        let primitives = levels[detail.steps() as usize]
-            .iter()
-            .map(|mesh| {
-                let mut placed =
-                    MeshPrimitive::new(mesh.clone().mesh, self.ids[mesh.material.0 as usize]);
-                for vertex in &mut placed.vertices {
-                    vertex.pos -= self.origin;
-                }
-                placed
-            })
-            .collect();
-        Model::single_level(vec![ModelPart {
-            local_transform: Transform::default(),
-            primitives,
-        }])
-    }
-
-    /// A clay skin's vertex lies within its cell, so it strays from the
-    /// surface by at most about a cell (the coarser of the two grains);
-    /// the bowl's inner face is also moved in by however much its wall was
-    /// thickened.
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        let grain = detail.grain(CASTING_GRAIN.max(COALS_GRAIN));
-        grain.max(bowl_wall(detail) - BOWL_WALL)
-    }
-}
-
-/// The whole brazier against its slots at `detail`: one bronze mesh, and
-/// the coals.
-fn sculpt(detail: Detail) -> Vec<MeshPrimitive> {
-    let bronze_slot = MaterialId(BRONZE as u32);
-    let mut bronze = casting().skin_at(CASTING_GRAIN, detail, bronze_slot);
-    bronze.append(
-        bowl(detail)
-            .skin_at(CASTING_GRAIN, detail, bronze_slot)
-            .mesh,
-    );
-    bronze.append(mouldings(bronze_slot, detail).mesh);
-    tarnish(&mut bronze);
-
-    let mut charcoal = coals().skin_at(COALS_GRAIN, detail, MaterialId(CHARCOAL as u32));
-    paint_coals(&mut charcoal);
-    let embers = MeshPrimitive::new(charcoal.split_off(smouldering), MaterialId(EMBERS as u32));
-
-    vec![bronze, charcoal, embers]
+/// The brazier: the bronze, cast as one with its bowl and mouldings, and
+/// the coals banked in it, the smouldering ones split off to glow.
+fn sculpture() -> Sculpture {
+    let bronze = Part::new().shape(casting(), BRONZE).shape(bowl(), BRONZE);
+    let bronze = mouldings()
+        .into_iter()
+        .fold(bronze, |part, moulding| part.shape(moulding, BRONZE));
+    let bronze = lugs()
+        .into_iter()
+        .fold(bronze, |part, lug| part.shape(lug, BRONZE));
+    Sculpture::new().part(
+        bronze
+            .tint(BRONZE, Tarnish)
+            .shape(coals(), CHARCOAL)
+            .tint(CHARCOAL, Ash)
+            .split(CHARCOAL, smouldering, EMBERS),
+    )
 }
 
 /// A smooth line through `points` (out, up, thickness), sampled `steps`
@@ -555,6 +523,8 @@ fn casting() -> Clay {
     }
     // The paws stand flat on their discs.
     clay.cut(Lump::half_space(Vector3::zeros(), Vector3::y()), 0.0)
+        .grain(CASTING_GRAIN)
+        .may_close(VOLUTE_EYES)
 }
 
 /// Where the leg's line crosses height `y`: how far out it is, and how
@@ -570,8 +540,19 @@ fn point_on_leg(line: &[(f32, f32, f32)], y: f32) -> (f32, f32) {
     (line[0].0, line[0].2)
 }
 
-/// The bowl: a shell cut level at its lip.
-fn bowl(detail: Detail) -> Clay {
+/// The bowl: a shell cut level at its lip. At a coarser detail its inner
+/// face is moved in by however much its wall is thickened, and strays by
+/// up to a cell of the grid on top of that.
+fn bowl() -> ByDetail {
+    ByDetail::new(
+        COARSEST,
+        |detail| detail.grain(CASTING_GRAIN) + bowl_wall(detail) - BOWL_WALL,
+        |detail| bowl_at(detail).mesh(detail),
+    )
+}
+
+/// The bowl as cast for `detail`, its wall thick enough for that grain.
+fn bowl_at(detail: Detail) -> Clay {
     let centre = (0.0, BOWL_Y, 0.0);
     let wall = bowl_wall(detail);
     let inner = (BOWL_RADIUS - wall, BOWL_DEPTH - wall, BOWL_RADIUS - wall);
@@ -585,6 +566,7 @@ fn bowl(detail: Detail) -> Clay {
             Lump::half_space(Vector3::new(0.0, BOWL_Y + LIP_RISE, 0.0), -Vector3::y()),
             0.003,
         )
+        .grain(CASTING_GRAIN)
 }
 
 /// How thick the bowl is cast at `detail`, m: as authored, or thick enough
@@ -600,15 +582,8 @@ fn bowl_radius_at(y: f32) -> f32 {
     BOWL_RADIUS * (1.0 - h * h).sqrt()
 }
 
-/// A ring of `radius` about `centre`, in the plane square to `normal`, at
-/// `detail`.
-fn ring(
-    centre: Vector3<f32>,
-    normal: Vector3<f32>,
-    radius: f32,
-    thickness: f32,
-    detail: Detail,
-) -> Sweep {
+/// A ring of `radius` about `centre`, in the plane square to `normal`.
+fn ring(centre: Vector3<f32>, normal: Vector3<f32>, radius: f32, thickness: f32) -> Sweep {
     let normal = normal.normalize();
     let spare = if normal.y.abs() < 0.9 {
         Vector3::y()
@@ -617,67 +592,45 @@ fn ring(
     };
     let u = normal.cross(&spare).normalize();
     let v = normal.cross(&u);
-    let stations = detail.count(RING_STATIONS, LEAST_RING_STATIONS);
-    let path = (0..=stations)
+    let path = (0..RING_POINTS)
         .map(|i| {
-            let a = TAU * i as f32 / stations as f32;
+            let a = TAU * i as f32 / RING_POINTS as f32;
             (centre + (u * a.cos() + v * a.sin()) * radius, thickness)
         })
         .collect();
-    Sweep::through(path)
-        .sides(detail.count(MOULDING_SIDES, LEAST_MOULDING_SIDES))
-        .rings(1)
+    Sweep::closed(path)
+        .sides(MOULDING_SIDES)
+        .rings(RING_ROUNDING)
 }
 
 /// The rolled lip, the band round the belly, the stretcher ring, and the
-/// three ring handles standing on the lip between the legs, at `detail`.
-fn mouldings(material: MaterialId, detail: Detail) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
-    let lay = |strand: Sweep, mesh: &mut MeshPrimitive| {
-        strand.lay(mesh, |_| (Vector3::new(1.0, 1.0, 1.0), 1.0));
-    };
-
+/// three ring handles standing on the lip between the legs.
+fn mouldings() -> Vec<Sweep> {
     let lip_y = BOWL_Y + LIP_RISE;
-    lay(
+    let band_y = BOWL_Y - BAND_DROP;
+    let (stretcher, _) = point_on_leg(&smooth(&LEG, LEG_STEPS), STRETCHER_Y);
+    let mut rings = vec![
         ring(
             Vector3::new(0.0, lip_y, 0.0),
             Vector3::y(),
             bowl_radius_at(lip_y) - BOWL_WALL * 0.5,
             LIP_ROLL,
-            detail,
         ),
-        &mut mesh,
-    );
-    let band_y = BOWL_Y - BAND_DROP;
-    lay(
         ring(
             Vector3::new(0.0, band_y, 0.0),
             Vector3::y(),
             bowl_radius_at(band_y),
             BAND_RADIUS,
-            detail,
         ),
-        &mut mesh,
-    );
-    let line = smooth(&LEG, LEG_STEPS);
-    let (stretcher, _) = point_on_leg(&line, STRETCHER_Y);
-    lay(
         ring(
             Vector3::new(0.0, STRETCHER_Y, 0.0),
             Vector3::y(),
             stretcher,
             STRETCHER_RADIUS,
-            detail,
         ),
-        &mut mesh,
-    );
-
+    ];
     for index in 0..3 {
-        // Halfway round between two legs.
-        let between = leg_direction(index) + leg_direction((index + 1) % 3);
-        let out = between.normalize();
-        let tangent = Vector3::y().cross(&out);
-        let seat = bowl_radius_at(lip_y) - BOWL_WALL * 0.5;
+        let (out, seat) = handle_seat(index);
         let centre = at(
             out,
             seat,
@@ -685,21 +638,32 @@ fn mouldings(material: MaterialId, detail: Detail) -> MeshPrimitive {
         );
         // Seen face on from outside: the ring's plane is square to the way
         // out.
-        lay(
-            ring(centre, out, HANDLE_RADIUS, HANDLE_THICKNESS, detail),
-            &mut mesh,
-        );
-        // Two lugs that hold it to the lip.
-        for side in [-1.0, 1.0] {
-            let lug = at(out, seat, lip_y + LIP_ROLL * 0.8) + tangent * side * 0.03;
-            mesh.append(
-                Ellipsoid::ball(0.014, lug)
-                    .primitive(Colour::WHITE, material)
-                    .mesh,
-            );
-        }
+        rings.push(ring(centre, out, HANDLE_RADIUS, HANDLE_THICKNESS));
     }
-    mesh
+    rings
+}
+
+/// The two lugs that hold each handle to the lip.
+fn lugs() -> Vec<Ovoid> {
+    let lip_y = BOWL_Y + LIP_RISE;
+    (0..3)
+        .flat_map(|index| {
+            let (out, seat) = handle_seat(index);
+            let tangent = Vector3::y().cross(&out);
+            [-1.0, 1.0].map(|side| {
+                let lug = at(out, seat, lip_y + LIP_ROLL * 0.8) + tangent * side * 0.03;
+                Ovoid::new(Ellipsoid::ball(0.014, lug), Colour::WHITE)
+            })
+        })
+        .collect()
+}
+
+/// Where handle `index` stands: the way out to it, halfway round between
+/// two legs, and how far out its seat on the lip is.
+fn handle_seat(index: usize) -> (Vector3<f32>, f32) {
+    let between = leg_direction(index) + leg_direction((index + 1) % 3);
+    let lip_y = BOWL_Y + LIP_RISE;
+    (between.normalize(), bowl_radius_at(lip_y) - BOWL_WALL * 0.5)
 }
 
 /// The coals banked in the bowl: a bed, and lumps heaped on it, highest in
@@ -740,6 +704,7 @@ fn coals() -> Clay {
         depth: 0.008,
         seed: 17,
     })
+    .grain(COALS_GRAIN)
 }
 
 /// A number from smooth noise at `p`, about -1 to 1.
@@ -750,21 +715,23 @@ fn noise(p: Vector3<f32>, scale: f32, seed: u32) -> f32 {
 /// What the years and the fire have done to the bronze: bright where it
 /// stands proud and is handled (the lip, the volutes, the toes), darker in
 /// the hollows, black with soot inside the bowl.
-fn tarnish(mesh: &mut MeshPrimitive) {
-    let inner = Vector3::new(
-        BOWL_RADIUS - BOWL_WALL,
-        BOWL_DEPTH - BOWL_WALL,
-        BOWL_RADIUS - BOWL_WALL,
-    );
-    let lip_y = BOWL_Y + LIP_RISE;
-    for vertex in &mut mesh.vertices {
-        let p = vertex.pos;
-        let closed = ((1.0 - vertex.ao) / 0.75).clamp(0.0, 1.0);
+struct Tarnish;
+
+impl Tint for Tarnish {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let inner = Vector3::new(
+            BOWL_RADIUS - BOWL_WALL,
+            BOWL_DEPTH - BOWL_WALL,
+            BOWL_RADIUS - BOWL_WALL,
+        );
+        let lip_y = BOWL_Y + LIP_RISE;
+        let p = spot.pos;
+        let closed = ((1.0 - spot.open) / 0.75).clamp(0.0, 1.0);
         let blotch = noise(p, 6.0, 31);
         let fine = noise(p, 45.0, 32);
         let handled = smoothstep(lip_y - 0.03, lip_y + 0.02, p.y) + smoothstep(0.08, 0.02, p.y);
         let rubbed =
-            (0.45 + 0.3 * blotch + 0.1 * fine + 0.25 * vertex.normal.y.max(0.0) + 0.35 * handled
+            (0.45 + 0.3 * blotch + 0.1 * fine + 0.25 * spot.normal.y.max(0.0) + 0.35 * handled
                 - 1.2 * closed)
                 .clamp(0.0, 1.0);
         let mut bronze = AGED
@@ -780,7 +747,7 @@ fn tarnish(mesh: &mut MeshPrimitive) {
             let toward_lip = smoothstep(lip_y - 0.05, lip_y - 0.005, p.y);
             bronze = SOOT.lerp(&bronze, toward_lip * 0.6);
         }
-        vertex.color = Vector4::new(bronze.x, bronze.y, bronze.z, 1.0);
+        (bronze, 1.0)
     }
 }
 
@@ -791,13 +758,13 @@ fn smouldering(p: Vector3<f32>) -> bool {
 }
 
 /// Charcoal, whitened with ash where it faces up.
-fn paint_coals(mesh: &mut MeshPrimitive) {
-    for vertex in &mut mesh.vertices {
-        let ash = (smoothstep(0.3, 0.95, vertex.normal.y)
-            * (0.5 + 0.5 * noise(vertex.pos, 30.0, 41)))
-        .clamp(0.0, 1.0);
-        let c = CHARCOAL_COLOUR.lerp(&ASH, ash * 0.3);
-        vertex.color = Vector4::new(c.x, c.y, c.z, 1.0);
+struct Ash;
+
+impl Tint for Ash {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let ash = (smoothstep(0.3, 0.95, spot.normal.y) * (0.5 + 0.5 * noise(spot.pos, 30.0, 41)))
+            .clamp(0.0, 1.0);
+        (CHARCOAL_COLOUR.lerp(&ASH, ash * 0.3), 1.0)
     }
 }
 
@@ -805,6 +772,7 @@ fn paint_coals(mesh: &mut MeshPrimitive) {
 mod tests {
     use super::*;
     use crate::debug::DebugLines;
+    use crate::model::Mesh;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::PhysicsConfig;
 
@@ -856,41 +824,17 @@ mod tests {
         assert!(drift.norm() < 0.02, "it moved by {drift:?}");
     }
 
-    /// Every level holds together as the finest does: at every detail it
-    /// is made at, each clay form is in as many pieces, and its Euler
-    /// characteristic has fallen by no more than the eyes of the volutes
-    /// closing (one handle, 2, a leg), so no wall has worn through.
-    #[test]
-    fn every_level_holds_together() {
-        let forms: [(&str, fn(Detail) -> Clay, f32, i64); 3] = [
-            ("casting", |_| casting(), CASTING_GRAIN, 3 * 2),
-            ("bowl", bowl, CASTING_GRAIN, 0),
-            ("coals", |_| coals(), COALS_GRAIN, 0),
-        ];
-        for (name, form, grain, closings) in forms {
-            let skin = |detail| form(detail).skin_at(grain, detail, MaterialId(0));
-            let finest = skin(Detail::FINEST);
-            let (pieces, euler) = (finest.pieces(), finest.euler_characteristic());
-            for detail in COARSEST.up_to().skip(1) {
-                let mesh = skin(detail);
-                assert_eq!(mesh.pieces(), pieces, "{name} at {detail:?} has broken up");
-                let fallen = euler - mesh.euler_characteristic();
-                assert!(
-                    fallen <= closings,
-                    "{name} at {detail:?} has worn through: Euler characteristic {} against {euler}",
-                    mesh.euler_characteristic()
-                );
-            }
-        }
-    }
-
     /// The sculpture is whole: indices name vertices, nothing strays far
     /// from the brazier, and the coals sit inside the bowl.
     #[test]
     fn the_sculpture_is_whole() {
-        let meshes = sculpt(Detail::FINEST);
+        let sculpted = BrazierDef::sculpted();
+        let meshes: Vec<(Slot, &Mesh)> = sculpted
+            .meshes_at(0)
+            .map(|(_, slot, mesh)| (slot, mesh))
+            .collect();
         assert_eq!(meshes.len(), 3);
-        for mesh in &meshes {
+        for (_, mesh) in &meshes {
             assert!(!mesh.indices.is_empty());
             let count = mesh.vertices.len() as u32;
             assert!(mesh.indices.iter().all(|&i| i < count));
@@ -905,11 +849,10 @@ mod tests {
                 assert!(out < BrazierDef::FOOTPRINT_RADIUS + 0.01);
             }
         }
-        for vertex in meshes[CHARCOAL]
-            .vertices
+        let coals = meshes
             .iter()
-            .chain(&meshes[EMBERS].vertices)
-        {
+            .filter(|(slot, _)| [CHARCOAL, EMBERS].contains(slot));
+        for vertex in coals.flat_map(|(_, mesh)| &mesh.vertices) {
             let out = Vector3::new(vertex.pos.x, 0.0, vertex.pos.z).norm();
             assert!(out < BOWL_RADIUS - BOWL_WALL, "a coal lies {out} m out");
             assert!(

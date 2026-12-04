@@ -46,6 +46,7 @@ use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::{self, Spread};
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::Sculpture;
 use crate::shape::{hull_mesh, BevelledBox, PieceHull, Shape, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
@@ -425,6 +426,12 @@ fn texture_offset(offset: Vector3<f32>, scale: f32) -> Vector2<f32> {
         (offset.x + offset.y * 0.5) * scale,
         (offset.z + offset.y * 0.5) * scale,
     )
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

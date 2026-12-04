@@ -33,7 +33,7 @@ use super::mouth;
 use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Ripple};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Mottle, Spots, Tint, Veins};
+use crate::sculpture::{Mottle, Sculpture, Spot, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
@@ -218,7 +218,7 @@ fn of_the_back(vertex: &Vertex) -> f32 {
 /// Paint `mark` on `mesh`, by as much as `shown` gives for each vertex.
 fn paint_where(mesh: &mut MeshPrimitive, mark: &impl Tint, shown: impl Fn(&Vertex) -> f32) {
     for vertex in &mut mesh.vertices {
-        let (tint, cover) = mark.mark(vertex.pos);
+        let (tint, cover) = mark.mark(&Spot::of(vertex));
         let wash = Vector3::repeat(1.0).lerp(&tint, (cover * shown(vertex)).clamp(0.0, 1.0));
         vertex.color.x *= wash.x;
         vertex.color.y *= wash.y;
@@ -791,6 +791,12 @@ pub fn model() -> Model {
         parts[part] = ModelPart::new(vec![eye(eye_index)]);
     }
     Model::single_level(parts)
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

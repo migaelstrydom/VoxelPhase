@@ -49,7 +49,7 @@ use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Blush, Grime, Mottle, Spots, Tint, Veins};
+use crate::sculpture::{Blush, Grime, Mottle, Sculpture, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_perlin_3d;
@@ -1311,6 +1311,12 @@ impl Spawnable for MusselDef {
             })
             .build()]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]

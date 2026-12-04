@@ -2,14 +2,15 @@
 //! its axis, a dome. Each has fewer sides at each step coarser, and strays
 //! by the sag of its facets.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Point3, Vector2, Vector3};
 
-use super::meshing::{facet_sag, sagitta, Divisions, Shape};
+use super::meshing::{facet_sag, perpendicular, sagitta, Divisions, Shape};
 use crate::geometry::{generate_capsule, generate_cylinder, generate_dome, DomeSpec};
 use crate::model::{Detail, Mesh};
 use crate::rendering::colour::Colour;
+use crate::rendering::vertex::Vertex;
 
 /// The fewest sides round anything round at its coarsest.
 const LEAST_SIDES: u32 = 6;
@@ -23,6 +24,8 @@ pub struct Cylinder {
     end: Vector3<f32>,
     radius: f32,
     sides: Divisions,
+    /// Whether each end is closed by a flat disc.
+    capped: bool,
     colour: Colour,
 }
 
@@ -35,8 +38,16 @@ impl Cylinder {
             end,
             radius,
             sides: Divisions::new(sides, LEAST_SIDES),
+            capped: false,
             colour: Colour::WHITE,
         }
+    }
+
+    /// With each end closed by a flat disc, its texture laid flat across it
+    /// once per diameter.
+    pub fn capped(mut self) -> Self {
+        self.capped = true;
+        self
     }
 
     /// In `colour`.
@@ -44,18 +55,60 @@ impl Cylinder {
         self.colour = colour;
         self
     }
+
+    /// The disc closing the end at `centre`, facing `out`, of `sides`.
+    fn cap(&self, centre: Vector3<f32>, out: Vector3<f32>, sides: u32) -> Mesh {
+        let u = perpendicular(out);
+        let v = out.cross(&u);
+        let colour = self.colour.to_vec4();
+        let rim = |i: u32| {
+            let (sin, cos) = (TAU * i as f32 / sides as f32).sin_cos();
+            (
+                u * cos + v * sin,
+                Vector2::new(0.5 + 0.5 * cos, 0.5 + 0.5 * sin),
+            )
+        };
+        let mut vertices = vec![Vertex {
+            pos: centre,
+            color: colour,
+            tex_coords: Vector2::new(0.5, 0.5),
+            normal: out,
+            ao: 1.0,
+        }];
+        vertices.extend((0..sides).map(|i| {
+            let (way, uv) = rim(i);
+            Vertex {
+                pos: centre + way * self.radius,
+                color: colour,
+                tex_coords: uv,
+                normal: out,
+                ao: 1.0,
+            }
+        }));
+        let indices = (0..sides)
+            .flat_map(|i| [0, 1 + i, 1 + (i + 1) % sides])
+            .collect();
+        Mesh::new(vertices, indices)
+    }
 }
 
 impl Shape for Cylinder {
     fn mesh(&self, detail: Detail) -> Mesh {
+        let sides = self.sides.at(detail);
         let (vertices, indices) = generate_cylinder(
             Point3::from(self.start),
             Point3::from(self.end),
             self.radius,
-            self.sides.at(detail),
+            sides,
             self.colour,
         );
-        Mesh::new(vertices, indices)
+        let mut mesh = Mesh::new(vertices, indices);
+        if self.capped {
+            let axis = (self.end - self.start).normalize();
+            mesh.append(self.cap(self.start, -axis, sides));
+            mesh.append(self.cap(self.end, axis, sides));
+        }
+        mesh
     }
 
     fn deviation(&self, detail: Detail) -> f32 {
@@ -181,6 +234,26 @@ mod tests {
     #[test]
     fn a_leaning_cylinder_is_honest_about_its_levels() {
         let rod = Cylinder::new(Vector3::zeros(), Vector3::new(0.2, 0.5, 0.1), 0.08, 32);
+        assert_honest(&rod);
+    }
+
+    #[test]
+    fn a_capped_cylinder_is_closed_and_faces_out() {
+        let rod = Cylinder::new(Vector3::zeros(), Vector3::new(0.2, 0.5, 0.1), 0.08, 32).capped();
+        let mesh = rod.mesh(Detail::FINEST);
+        let volume: f32 = mesh
+            .indices
+            .chunks_exact(3)
+            .map(|t| {
+                let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[t[i] as usize].pos);
+                a.dot(&b.cross(&c)) / 6.0
+            })
+            .sum();
+        let solid: f32 = PI * 0.08 * 0.08 * Vector3::new(0.2f32, 0.5, 0.1).norm();
+        assert!(
+            (volume - solid).abs() < solid * 0.02,
+            "encloses {volume} m³, not {solid}"
+        );
         assert_honest(&rod);
     }
 

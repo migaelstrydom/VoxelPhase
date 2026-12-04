@@ -418,6 +418,8 @@ pub struct Clay {
     grain: Option<f32>,
     /// The coarsest detail at which it still holds together, as a shape.
     coarsest: Detail,
+    /// Loops a coarser grid may close up, as a shape.
+    closing: u32,
 }
 
 impl Clay {
@@ -432,6 +434,7 @@ impl Clay {
             blend,
             grain: None,
             coarsest: COARSEST,
+            closing: 0,
         }
     }
 
@@ -440,6 +443,13 @@ impl Clay {
     /// triangles for half the spacing.
     pub fn grain(mut self, spacing: f32) -> Self {
         self.grain = Some(spacing);
+        self
+    }
+
+    /// As a shape, whose `loops` narrowest loops (the eye of a volute) a
+    /// coarser grid may close up.
+    pub fn may_close(mut self, loops: u32) -> Self {
+        self.closing = loops;
         self
     }
 
@@ -645,6 +655,10 @@ impl Shape for Clay {
 
     fn coarsest(&self) -> Detail {
         self.coarsest
+    }
+
+    fn topology_slack(&self) -> i64 {
+        2 * self.closing as i64
     }
 }
 

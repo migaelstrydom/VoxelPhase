@@ -1,6 +1,6 @@
 # Modelling: shapes, sculptures and levels of detail
 
-Status: reviewed and revised 2026-12-04 (branch `modelling`); step 1 under way. Builds on levels of
+Status: steps 1–3 built 2026-12-04 (branch `modelling`); step 4 under way. Builds on levels of
 detail by recipe (`docs/DETAIL_LEVELS.md`).
 
 ## Why
@@ -50,9 +50,9 @@ without being asked, and tests that refuse the old ways.**
   sculpture/      composition: shapes in slots, placed, tinted
     Sculpture ──sculpt()──▶ Sculpted (every level, against slots, cached)
          .model(ids, origin) ──▶ Model with its levels
-         .looks(ids, origin) ──▶ a Look per part, with levels
-         .meshes(part, slot)  ──▶ the finest Mesh, for a deformer
-    VertexPaint (tint only): Mottle, Grime, Blush, ContactShade, …
+         .looks(ids)          ──▶ a Look per part, with levels
+         .rest_mesh(part, slot) ──▶ the finest Mesh, for a deformer
+    Tint (colour only, read at a Spot): Mottle, Grime, Blush, …
         ▲
   app/spawnables, app/creatures   describe, never build
 ```
@@ -68,15 +68,15 @@ mesh by hand.
 | Kind | Examples | How it makes its model |
 |---|---|---|
 | Sculpted | every spawnable and creature look | `Sculpted::model` / `looks`: levels of detail |
-| Runtime | cut and shattered pieces (`fracture`, `FaceMesher`), rubble, flinders, terrain fragments, the meadow, foliage skins, creature shell debris, stilt dresses | `Model::single_level` / `Look::single_level`: no levels, named as such |
-| Deformed | jaws, bulges, ripples, drapes, a trampoline's bed | rest mesh from `Sculpted::meshes`; deformed each frame |
+| Runtime | cut and shattered pieces (`fracture`; a spawnable's `FaceMesher` sculpts its piece's `HullSolid`), rubble, flinders, terrain fragments, the meadow, foliage skins, creature shell debris, stilt dresses | `Model::single_level` / `Look::single_level`: no levels, named as such |
+| Deformed | jaws, bulges, ripples, drapes, a trampoline's bed | rest mesh from `Sculpted::rest_mesh`; deformed each frame |
 | Not models | terrain, water, particles, debug, `ProceduralMesh` | their own paths |
 
 `Model`'s and `Look`'s fields become private, so the compiler, not a grep,
 holds the door: a model is either sculpted or explicitly single-level. The
-ratchet test then checks only *who* calls `single_level` and who builds a
-`Mesh` from raw vertices: the runtime modules, and the frozen allowlist of
-files not yet ported.
+ratchet test then checks that no file making a look (under `app/` and
+`creature/`) calls `single_level`, builds a `Mesh` from raw vertices or
+uses an old maker, but the frozen allowlist of files not yet ported.
 
 ### model/: one mesh type
 
@@ -123,15 +123,20 @@ pub trait Shape: Send + Sync {
 - **One of each.** `Ellipsoid` is geometry (a part's frame, a clay lump,
   a region); the `Ovoid` is an ellipsoid as a shape, coloured and bent by
   `Warp`s, and replaces the other sphere makers. `geometry::tube` and
-  `Strand` become one `Sweep`, of which a ring is a closed path
+  the old `Strand` become one `Sweep`, of which a ring is a closed path
   (`Sweep::closed`). `Faceted` is any convex solid by its corners and
   faces (the Platonic solids). A `Lathe` revolves a
   profile (the barrel), a `Sheet` is a parametric surface (the scroll), a
   `HullSolid` meshes a `ConvexHull` with seamed texture coordinates, so a
-  look and its collider are made from the same data. `geometry/` keeps
+  look and its collider are made from the same data. A `Cylinder` may be
+  `capped()`; a lathe's profile point given twice is a crease (a column's
+  rim). `geometry/` keeps
   only what is not a mesh maker (the hull, the Platonic definitions).
-- **The whole set lands before the fan-out.** Agents porting spawnables
-  do not add shapes; a missing one is reported and added once.
+- **The set is surveyed before the fan-out** (step 3 added caps and
+  creases for it). A shape still missing is added by the agent that needs
+  it, in a file of its own under `src/shape/` with its honesty test, and
+  named in its report, so a port never stalls; duplicates are caught when
+  the batches merge. It is never written into a maker file.
 
 ### sculpture/: composition that is a recipe for free
 
@@ -166,26 +171,28 @@ let model = sculpted.model(ids, centre_of_mass);   // Model with its levels
   stays whole while the leg it is on coarsens. Every level has the same
   parts and primitives by construction. A split's two sides always come
   from the same level.
-- **Tints only tint.** `VertexPaint` (already in `sculpt/paint.rs`) marks
-  colour by position, so one tint paints every level alike, and can
-  never move a vertex. It is given the level's grain and fades marks
+- **Tints only tint.** A `Tint` marks colour at a `Spot` (a vertex's
+  position, normal and openness to the light), so one tint paints every
+  level alike, and can never move a vertex. It is given the level's grain and fades marks
   finer than it, so fine speckle does not alias into a pop between
   levels. `ContactShade` and `shade_relief` capture the forms they shade
   by when they are made, so a tint needs nothing global.
 - **Placing.** `.shape_at(shape, isometry, slot)`; a part has a
   `Transform` as a `ModelPart` does, for posed models.
-- **Compounds.** `Sculpted::looks(ids, origin)` gives an `Arc<Look>` per
-  part with its levels; `PartLooks::drawn` assembles a model level by
+- **Compounds.** `Sculpted::looks(ids)` gives a `Look` per part, in the
+  part's own frame, with its levels; `PartLooks::drawn` assembles a model level by
   level. A piece cut at runtime is single-level, and the body it is on is
   drawn at its finest until it has come apart.
-- **Deformers.** `Sculpted::meshes(part, slot)` gives the finest mesh of
+- **Deformers.** `Sculpted::rest_mesh(part, slot)` gives the finest mesh of
   a part's slot, for a `Jaw`, `Bulge`, `Ripple` or `Drape` to deform. In
   V1 deformed parts are drawn at their finest.
 
 ### Tests every sculpture gets without writing them
 
-Every maker file has one function, `pub fn sculptures() -> Vec<(&'static
-str, Sculpture)>`, and `app/sculptures.rs` calls every one of them. Step 3
+Every maker file has one function, `pub(crate) fn sculptures() ->
+Vec<(&'static str, Sculpture)>`, which `app/spawnables/catalogue.rs` and
+`app/creatures/catalogue.rs` gather and `app/sculptures.rs` joins (the
+maker modules are private). Step 3
 writes all of these, stubs returning nothing for files not yet ported, so
 that porting a file edits only that file. From the catalogue:
 
@@ -198,9 +205,14 @@ that porting a file edits only that file. From the catalogue:
 - **Levels get cheaper**: each level has fewer triangles than the last.
 - `visual_bench sculptures` draws every sculpture's levels side by side.
 
-The **ratchet test** fails if a file under `app/` that is not on the
-frozen allowlist calls `Model::single_level`, `Look::single_level`, or
-builds a `Mesh` from raw vertices. The allowlist is never edited during
+Sculpting every look takes seconds, so these run in their own suite
+(`--features sculpture_scenarios`); the name check and the ratchet run
+with the unit tests.
+
+The **ratchet test** fails if a file under `app/` or `creature/` that is
+not on the frozen allowlist says any of the patterns only hand-building
+does (`single_level(`, `Mesh::new(`, `Vertex {`, `cuboid_model(`,
+`generate_sphere`, ...: `HAND_BUILT` in `app/sculptures.rs`). The allowlist is never edited during
 the fan-out (stale entries are harmless); step 5 empties it at once.
 
 ## Building a spawnable: the one way
@@ -216,12 +228,13 @@ This is what `src/app/spawnables/README.md` will say, replacing its
    `visual_bench sculptures` sheet then cover it.
 3. **Cache it**: `OnceLock<Sculpted>` for a look that does not depend on
    level parameters; a `SculptCache` keyed by them otherwise.
-4. **Get the model with `sculpted.model(ids, origin)`**, `.looks(ids,
-   origin)` for a compound, `.meshes(part, slot)` for a deformer's rest
+4. **Get the model with `sculpted.model(ids, origin)`**, `.looks(ids)`
+   for a compound, `.rest_mesh(part, slot)` for a deformer's rest
    mesh. The origin is the body's centre of mass from the ground point;
    never edit vertices after.
-5. **Check**: `cargo test --profile quick --lib sculpture`, and look at
-   its levels in `visual_bench sculptures`.
+5. **Check**: `cargo test --profile quick --lib --features
+   sculpture_scenarios app::sculptures`, and look at its levels in
+   `visual_bench sculptures`.
 
 Anything else (a vertex loop, a `(Vec<Vertex>, Vec<u32>)` function,
 `single_level`) does not compile outside the runtime modules, or is
@@ -240,10 +253,12 @@ refused by the ratchet test.
    tests, `Model::single_level` with private fields, the ratchet,
    `visual_bench sculptures`, the README. The brazier is ported as the
    proof. Then a survey of every maker: any shape still missing lands
-   here, before the fan-out.
+   here, before the fan-out. (Done.)
 4. **Port the makers**, in batches listed by file, so no two agents
    share one: the spawnables, then the creatures (with `creature/shell`,
-   `snap_trap`, `lobber`, `animation/stilts/dress`). Each port: the file
+   `snap_trap`, `lobber`, `animation/stilts/dress`). `stilts/dress` is
+   outside the ratchet's reach (`animation/` is mostly deformers) and is
+   ported by name. Each port: the file
    leaves no hand-built mesh, its `sculptures()` is filled, its finest
    level looks as it did.
 5. **Close the door**: empty the allowlist; the old generators go.

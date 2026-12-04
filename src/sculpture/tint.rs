@@ -12,6 +12,7 @@ use nalgebra::Vector3;
 
 use super::pattern::{Spots, Veins};
 use crate::model::{Mesh, MeshPrimitive};
+use crate::rendering::vertex::Vertex;
 use crate::shape::Ellipsoid;
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -46,7 +47,8 @@ pub struct Mottle {
 }
 
 impl Tint for Mottle {
-    fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32) {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let point = spot.pos;
         let at = point * self.frequency;
         let value = 1.0 + self.value * fbm_perlin_3d(at.x, at.y, at.z, 3, 0.5, self.seed);
         let warmth = self.warmth
@@ -62,14 +64,35 @@ impl Tint for Mottle {
     }
 }
 
+/// Where a tint marks: a vertex as it lies, which a tint reads and never
+/// moves.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    pub pos: Vector3<f32>,
+    pub normal: Vector3<f32>,
+    /// How open it is to the light, 0 to 1: its baked occlusion.
+    pub open: f32,
+}
+
+impl Spot {
+    /// Where `vertex` lies.
+    pub fn of(vertex: &Vertex) -> Self {
+        Self {
+            pos: vertex.pos,
+            normal: vertex.normal,
+            open: vertex.ao,
+        }
+    }
+}
+
 /// Colour marked on a mesh's vertices where they sit, and never their
 /// shape: for a form with no texture coordinates to carry a texture (clay,
 /// a sweep). `frequency` and the like are then per metre, and a mark shows
 /// only where the mesh is finer than it is.
 pub trait Tint: Send + Sync {
     /// The colour the mark multiplies the paint by at its heart (linear),
-    /// and how much of it covers `point`, 0 to 1.
-    fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32);
+    /// and how much of it covers `spot`, 0 to 1.
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32);
 
     /// Paint `mesh`'s vertex colours with the marks where its vertices sit.
     fn paint(&self, mesh: &mut Mesh) {
@@ -85,7 +108,11 @@ pub trait Tint: Send + Sync {
             let wash = BLUR_SAMPLES
                 .iter()
                 .map(|offset| {
-                    let (tint, cover) = self.mark(vertex.pos + offset * blur);
+                    let spot = Spot {
+                        pos: vertex.pos + offset * blur,
+                        ..Spot::of(vertex)
+                    };
+                    let (tint, cover) = self.mark(&spot);
                     Vector3::repeat(1.0).lerp(&tint, cover.clamp(0.0, 1.0))
                 })
                 .sum::<Vector3<f32>>()
@@ -98,13 +125,15 @@ pub trait Tint: Send + Sync {
 }
 
 impl Tint for Spots {
-    fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32) {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let point = spot.pos;
         (self.tint, self.cover(point))
     }
 }
 
 impl Tint for Veins {
-    fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32) {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let point = spot.pos;
         (self.tint, self.cover(point))
     }
 }
@@ -122,7 +151,8 @@ pub struct Blush {
 }
 
 impl Tint for Blush {
-    fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32) {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let point = spot.pos;
         let t = ((point - self.at).norm() / self.radius).min(1.0);
         (self.tint, 1.0 - t * t * (3.0 - 2.0 * t))
     }
@@ -141,7 +171,8 @@ pub struct Grime {
 }
 
 impl Tint for Grime {
-    fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32) {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let point = spot.pos;
         let t = ((point.y - self.below) / self.fade).clamp(0.0, 1.0);
         (self.tint, 1.0 - t * t * (3.0 - 2.0 * t))
     }

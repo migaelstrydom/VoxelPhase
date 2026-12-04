@@ -26,7 +26,7 @@ use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Clouds, ContactShade, Mottle, SkinPattern, Spots, Veins};
+use crate::sculpture::{Clouds, ContactShade, Mottle, Sculpture, SkinPattern, Spots, Veins};
 use crate::shape::{Ellipsoid, Warp};
 use crate::stains::StainKind;
 use crate::utils::noise::scatter;
@@ -548,6 +548,12 @@ impl Spawnable for FruitDef {
         let _ = world.write_storage::<Burstable>().insert(fruit, burstable);
         vec![fruit]
     }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    Vec::new()
 }
 
 #[cfg(test)]
