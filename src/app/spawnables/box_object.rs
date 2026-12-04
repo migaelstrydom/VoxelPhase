@@ -1,13 +1,16 @@
 //! Box-family spawnables: Box, Crate, HeavyCrate, Plank.
 //!
-//! All share the cuboid model and box-style material system.
+//! All share one look, a plain box (`box_model`), and the box-style material
+//! system; the other spawnables built of plain boxes (towers, walls, jenga,
+//! dominoes, pyramids, the house, moving platforms) draw theirs with it too.
+
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::cuboid_model;
 use super::shared::orientation::Yaw;
 use super::shared::textures::*;
 use super::{MaterialCtx, Spawnable};
@@ -17,17 +20,22 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::fire::components::Flammable;
 use crate::level::BoxStyle;
+use crate::model::Model;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId, MaterialManagerBuilder};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::shape::Block;
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
 
 use specs::{Builder, WorldExt};
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// The one material a plain box is drawn in.
+const FACES: Slot = Slot(0);
 
 /// Every box in the family shares this feel; only density separates them.
 /// Densities here are gameplay values rather than physical ones — a crate at
@@ -118,6 +126,24 @@ pub fn create_box_material_for_style(
 }
 
 // ---------------------------------------------------------------------------
+// The plain box's look
+// ---------------------------------------------------------------------------
+
+/// A plain box of `half` extents about its centre, drawn in `material`, the
+/// texture once across each face: the look of every box-built spawnable.
+/// Sculpted once a run for each size, to the millimetre.
+pub fn box_model(half: Vector3<f32>, material: MaterialId) -> Arc<Model> {
+    static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
+    let sculpted = SCULPTED.get(half.map(millimetres).into(), || box_sculpture(half));
+    Arc::new(sculpted.model(&[material], Vector3::zeros()))
+}
+
+/// A plain box of `half` extents about its centre, in one slot.
+pub(crate) fn box_sculpture(half: Vector3<f32>) -> Sculpture {
+    Sculpture::new().part(Part::new().shape(Block::new(half), FACES))
+}
+
+// ---------------------------------------------------------------------------
 // Shared spawn helper
 // ---------------------------------------------------------------------------
 
@@ -131,7 +157,7 @@ fn spawn_box_entity(
     surface: PhysicalSurface,
     flammable: bool,
 ) -> Entity {
-    let model = cuboid_model(half_extents, material);
+    let model = box_model(half_extents, material);
 
     let body_handle = {
         let mut physics = world.write_resource::<PhysicsResource>();
@@ -644,9 +670,10 @@ fn generate_warning_box(rng: &mut TextureRng) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). One, the plain box, at a
+/// crate's size; every box-built spawnable draws its boxes with it.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("box_object", box_sculpture(Vector3::repeat(0.5)))]
 }
 
 #[cfg(test)]

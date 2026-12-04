@@ -4,9 +4,8 @@ use nalgebra::Vector3;
 use serde::Deserialize;
 use specs::Entity;
 
-use super::box_object::{crate_surface_at, create_box_material_for_style};
+use super::box_object::{box_model, crate_surface_at, create_box_material_for_style};
 use super::shared::finish::ColliderSurface;
-use super::shared::models::cuboid_model;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -98,7 +97,7 @@ impl Spawnable for BoxWallDef {
                     self.base,
                     Vector3::new(x - self.base.0, y - self.base.1, 0.0),
                 );
-                let model = cuboid_model(he, materials[mat_idx]);
+                let model = box_model(he, materials[mat_idx]);
 
                 let body_handle = {
                     let mut physics = world.write_resource::<PhysicsResource>();
@@ -139,7 +138,8 @@ impl Spawnable for BoxWallDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). None of its own: its boxes
+/// are `box_object`'s plain box.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     Vec::new()
 }

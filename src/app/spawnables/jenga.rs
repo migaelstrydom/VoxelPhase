@@ -8,8 +8,8 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
+use super::box_object::box_model;
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::cuboid_model;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
 use super::shared::textures::*;
@@ -130,7 +130,7 @@ impl Spawnable for JengaDef {
                 };
 
                 let pos = Point3::new(x, y, z);
-                let model = cuboid_model(he, materials[mat_idx]);
+                let model = box_model(he, materials[mat_idx]);
 
                 let orientation = if rotated {
                     Orientation(yaw_90)
@@ -253,7 +253,8 @@ fn generate_jenga_wood_texture(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). None of its own: its boxes
+/// are `box_object`'s plain box.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     Vec::new()
 }

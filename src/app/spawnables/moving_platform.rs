@@ -29,9 +29,8 @@ use nalgebra::{Point3, UnitQuaternion, UnitVector3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, EntityBuilder, World, WorldExt};
 
-use super::box_object::create_box_material_for_style;
+use super::box_object::{box_model, create_box_material_for_style};
 use super::shared::finish::ColliderSurface;
-use super::shared::models::cuboid_model;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
@@ -176,7 +175,7 @@ impl Spawnable for MovingPlatformDef {
             self.half_extents.1,
             self.half_extents.2,
         );
-        let model = cuboid_model(half_extents, materials[0]);
+        let model = box_model(half_extents, materials[0]);
         let body = PoweredBody {
             at: Point3::from(from),
             facing: UnitQuaternion::identity(),
@@ -290,7 +289,8 @@ impl PoweredBody {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). None of its own: its boxes
+/// are `box_object`'s plain box.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     Vec::new()
 }

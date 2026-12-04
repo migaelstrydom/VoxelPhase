@@ -7,8 +7,8 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::Entity;
 
+use super::box_object::box_model;
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::cuboid_model;
 use super::shared::textures::*;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -117,7 +117,7 @@ impl Spawnable for DominoDef {
                 self.base.1 + he.y,
                 self.base.2 + dir_z * offset,
             );
-            let model = cuboid_model(he, materials[i]);
+            let model = box_model(he, materials[i]);
 
             let body_handle = {
                 let mut physics = world.write_resource::<PhysicsResource>();
@@ -290,7 +290,8 @@ fn pip_pattern(u: f32, v: f32, pips: u32) -> f32 {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). None of its own: its boxes
+/// are `box_object`'s plain box.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     Vec::new()
 }

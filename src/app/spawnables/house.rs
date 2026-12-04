@@ -2,24 +2,27 @@
 //! and window openings. Built from individual OBB and convex-hull pieces
 //! so every part can be knocked loose independently.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shared::models::{build_convex_hull, convex_solid_model, cuboid_model, SolidFace};
+use super::box_object::box_model;
+use super::shared::models::{build_convex_hull, SolidFace};
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::fire::components::Flammable;
+use crate::model::Model;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::shape::{Faceted, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -108,7 +111,7 @@ impl Spawnable for HouseDef {
                          he: Vector3<f32>,
                          mat: MaterialId,
                          flammable: bool| {
-            let model = cuboid_model(he, mat);
+            let model = box_model(he, mat);
             let body_handle = {
                 let mut physics = world.write_resource::<PhysicsResource>();
                 let body_desc = RigidBodyDesc::dynamic()
@@ -143,7 +146,7 @@ impl Spawnable for HouseDef {
                                  rotation: UnitQuaternion<f32>,
                                  mat: MaterialId,
                                  flammable: bool| {
-            let model = cuboid_model(he, mat);
+            let model = box_model(he, mat);
             let body_handle = {
                 let mut physics = world.write_resource::<PhysicsResource>();
                 let body_desc = RigidBodyDesc::dynamic()
@@ -175,15 +178,14 @@ impl Spawnable for HouseDef {
         let spawn_hull = |world: &mut World,
                           entities: &mut Vec<Entity>,
                           world_verts: &[Vector3<f32>],
-                          faces: &[SolidFace],
                           mat: MaterialId| {
             let centroid =
                 world_verts.iter().copied().sum::<Vector3<f32>>() / world_verts.len() as f32;
             let local_verts: Vec<_> = world_verts.iter().map(|v| v - centroid).collect();
 
             let pos = Point3::new(centroid.x, centroid.y, centroid.z);
-            let hull = Arc::new(build_convex_hull(&local_verts, faces));
-            let model = convex_solid_model(&local_verts, faces, mat);
+            let hull = Arc::new(build_convex_hull(&local_verts, &gable_faces()));
+            let model = gable_model(&local_verts, mat);
 
             let body_handle = {
                 let mut physics = world.write_resource::<PhysicsResource>();
@@ -329,9 +331,8 @@ impl Spawnable for HouseDef {
             let z_outer = pz + z_sign * (wz + wt);
             let z_inner = pz + z_sign * (wz - wt);
 
-            let (verts, faces) =
-                gable_geometry(px, wall_top, wall_top + peak_h, wx + wt, z_outer, z_inner);
-            spawn_hull(world, &mut entities, &verts, &faces, brick);
+            let verts = gable_corners(px, wall_top, wall_top + peak_h, wx + wt, z_outer, z_inner);
+            spawn_hull(world, &mut entities, &verts, brick);
         }
 
         // === Pitched roof (two rotated OBB slabs) ===
@@ -381,19 +382,19 @@ impl Spawnable for HouseDef {
 // Geometry
 // ---------------------------------------------------------------------------
 
-/// Vertices and faces for a gable triangle (triangular prism, thin in Z).
+/// The corners of a gable triangle (a triangular prism, thin in Z).
 ///
 /// The triangle spans from `(cx - half_w, base_y)` to `(cx + half_w, base_y)`
 /// with a peak at `(cx, peak_y)`, extruded between `z_a` and `z_b`.
-fn gable_geometry(
+fn gable_corners(
     cx: f32,
     base_y: f32,
     peak_y: f32,
     half_w: f32,
     z_a: f32,
     z_b: f32,
-) -> (Vec<Vector3<f32>>, Vec<SolidFace>) {
-    let vertices = vec![
+) -> Vec<Vector3<f32>> {
+    vec![
         // Front triangle (z_a)
         Vector3::new(cx - half_w, base_y, z_a), // 0: bottom-left
         Vector3::new(cx + half_w, base_y, z_a), // 1: bottom-right
@@ -402,9 +403,12 @@ fn gable_geometry(
         Vector3::new(cx - half_w, base_y, z_b), // 3: bottom-left
         Vector3::new(cx + half_w, base_y, z_b), // 4: bottom-right
         Vector3::new(cx, peak_y, z_b),          // 5: peak
-    ];
+    ]
+}
 
-    let faces = vec![
+/// The faces of a gable, over the corners [`gable_corners`] gives.
+fn gable_faces() -> Vec<SolidFace> {
+    vec![
         // Front face (z_a side).
         SolidFace {
             vertex_indices: vec![0, 1, 2],
@@ -430,17 +434,64 @@ fn gable_geometry(
             vertex_indices: vec![1, 4, 5, 2],
             opposite_vertex: 0,
         },
-    ];
-
-    (vertices, faces)
+    ]
 }
 
 // ---------------------------------------------------------------------------
-// Procedural textures
+// Looks
 // ---------------------------------------------------------------------------
 
+/// The one material a gable is drawn in.
+const GABLE_FACES: Slot = Slot(0);
+
+/// A gable of `corners` (as [`gable_corners`] lays them out, about the
+/// body's centre), drawn in `material`. Sculpted once a run for each shape,
+/// to the millimetre.
+fn gable_model(corners: &[Vector3<f32>], material: MaterialId) -> Arc<Model> {
+    static SCULPTED: LazyLock<SculptCache<Vec<[i32; 3]>>> = LazyLock::new(SculptCache::new);
+    let key = corners
+        .iter()
+        .map(|corner| corner.map(millimetres).into())
+        .collect();
+    let sculpted = SCULPTED.get(key, || gable_sculpture(corners.to_vec()));
+    Arc::new(sculpted.model(&[material], Vector3::zeros()))
+}
+
+/// A gable of `corners`, each face's texture stretched across it once.
+fn gable_sculpture(corners: Vec<Vector3<f32>>) -> Sculpture {
+    let faces = gable_faces()
+        .iter()
+        .map(|face| wound_outward(&corners, face))
+        .collect();
+    Sculpture::new().part(Part::new().shape(
+        Faceted::new(corners, faces, SurfaceUvs::Fitted),
+        GABLE_FACES,
+    ))
+}
+
+/// `face`'s corners in the order that winds it outward: as listed, or with
+/// all but the first reversed. Its first corner and first edge, which lay
+/// its texture, stay those of the corners as listed.
+fn wound_outward(corners: &[Vector3<f32>], face: &SolidFace) -> Vec<usize> {
+    let round = &face.vertex_indices;
+    let (a, b, c) = (corners[round[0]], corners[round[1]], corners[round[2]]);
+    let mut wound = round.clone();
+    if (b - a)
+        .cross(&(c - a))
+        .dot(&(a - corners[face.opposite_vertex]))
+        < 0.0
+    {
+        wound[1..].reverse();
+    }
+    wound
+}
+
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). The gable of a house of
+/// unit half-extents (its boxes are `box_object`'s plain box).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![(
+        "house_gable",
+        gable_sculpture(gable_corners(0.0, -0.25, 0.5, 1.12, 0.12, -0.12)),
+    )]
 }

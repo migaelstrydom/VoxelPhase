@@ -8,8 +8,8 @@ use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::Entity;
 
+use super::box_object::box_model;
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::cuboid_model;
 use super::shared::textures::*;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -108,7 +108,7 @@ impl Spawnable for PyramidDef {
                     let x = start_x + col as f32 * block_w;
                     let z = start_z + row as f32 * block_d;
                     let pos = Point3::new(x, y, z);
-                    let model = cuboid_model(he, materials[mat_idx]);
+                    let model = box_model(he, materials[mat_idx]);
 
                     let body_handle = {
                         let mut physics = world.write_resource::<PhysicsResource>();
@@ -214,7 +214,8 @@ fn generate_sandstone(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`). None of its own: its boxes
+/// are `box_object`'s plain box.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     Vec::new()
 }
