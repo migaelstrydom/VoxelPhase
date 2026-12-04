@@ -3,36 +3,35 @@
 //! left standing in it.
 //!
 //! ```text
-//!   BirdLeg ── drumstick, tarsus, foot   modelled for the stilt rig's bones
-//!      │                                 (`animation::stilts::Joint`) on a rig
-//!      │                                 whose knees break backward: the rig's
-//!      │                                 knee is a bird's hock
-//!      └────── legs()                    both legs, each part on its bone
-//!   plucked()        a clay form skinned and painted as plucked skin
-//!   shade_relief()   dirt in the creases of a relief, wear on its crests
-//!   bristles()       stiff hairs, quills and threads, as one mesh
+//!   BirdLeg ── drumstick, tarsus, foot   added to a part each, modelled for
+//!      │                                 the stilt rig's bones (`animation::
+//!      │                                 stilts::Joint`) on a rig whose knees
+//!      │                                 break backward: the rig's knee is a
+//!      │                                 bird's hock
+//!      └────── legs()                    both legs, each a part on its bone
+//!   add_plucked()    a shape in a part, painted as plucked skin
+//!   ReliefShade      a tint: dirt in the creases of a relief, wear on its crests
+//!   bristles()       stiff hairs, quills and threads, as one shape (`Strands`)
 //!   surface_toward() where a form's surface is, walking out of it or
 //!   surface_inward() into it, to root something there
 //!   cord()           a tendon, a vein or a roll of skin pressed onto a form
-//!   placed()         a mesh modelled in one place, set in another
 //! ```
 //!
 //! A bird's leg is not a man's turned round. What bends backward is its
 //! ankle; above that is a drumstick, meat at the top and bare shank below,
 //! and under it one long bone in plates of scale down to four toes.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
+use std::sync::Arc;
 
-use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
+use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 
-use super::palette::Paint;
+use super::look::InFrame;
 use crate::animation::stilts::{Joint, StiltRigConfig, Worn};
 use crate::animation::FootSide;
-use crate::model::{Mesh, MeshPrimitive};
-use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Blush, Grime, Mottle, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::model::Detail;
+use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spot, Spots, Tint, Veins};
+use crate::shape::{Clay, Ellipsoid, Lump, Relief, Shape, Strands};
 use crate::utils::noise::scatter;
 
 /// Plucked skin as it is pressed in clay (linear): sallow, with the blood
@@ -81,40 +80,101 @@ const SORES: Spots = Spots {
     salt: 145,
 };
 
-/// `clay` skinned from a grid of `grain` metres and painted as the skin of
-/// a plucked bird.
-pub fn plucked(clay: &Clay, grain: f32) -> MeshPrimitive {
-    let mut mesh = clay.skin(grain, Paint::Skin.id());
-    PLUCKED_MOTTLE.paint(&mut mesh);
-    PLUCKED_BLOTCHES.paint(&mut mesh);
-    PLUCKED_VEINS.paint(&mut mesh);
-    FOLLICLES.paint(&mut mesh);
-    SORES.paint(&mut mesh);
-    mesh
+/// `part` with `shape` placed by `at` in `slot`, painted as the skin of a
+/// plucked bird where it lay before it was placed.
+pub fn add_plucked(
+    part: Part,
+    shape: impl Shape + 'static,
+    at: Isometry3<f32>,
+    slot: Slot,
+) -> Part {
+    let part = part.shape_at(shape, at, slot);
+    let part = part.tint(
+        slot,
+        InFrame {
+            tint: PLUCKED_MOTTLE,
+            placed: at,
+        },
+    );
+    let part = part.tint(
+        slot,
+        InFrame {
+            tint: PLUCKED_BLOTCHES,
+            placed: at,
+        },
+    );
+    let part = part.tint(
+        slot,
+        InFrame {
+            tint: PLUCKED_VEINS,
+            placed: at,
+        },
+    );
+    let part = part.tint(
+        slot,
+        InFrame {
+            tint: FOLLICLES,
+            placed: at,
+        },
+    );
+    part.tint(
+        slot,
+        InFrame {
+            tint: SORES,
+            placed: at,
+        },
+    )
 }
 
-/// Paint `mesh` by how far its relief stands above or below `smooth`, the
-/// same form before the relief was raised on it: `crease` where it is sunk
-/// `depths.0` metres or more, `crest` where it stands `depths.1` or more
-/// proud, and between them in between. Each multiplies the paint (linear).
-pub fn shade_relief(
-    mesh: &mut MeshPrimitive,
-    smooth: &Clay,
+/// Where a relief is sunk or stands proud of the smooth form it was raised
+/// on: `crease` where it is sunk `depths.0` metres or more, `crest` where it
+/// stands `depths.1` or more proud, and between them in between, each
+/// multiplying the paint (linear), as far as `cover` says at each point.
+pub struct ReliefShade {
+    /// The form before the relief was raised on it.
+    smooth: Clay,
+    /// How far sunk is a crease and how far proud a crest, m.
     depths: (f32, f32),
+    /// The tints of a crease and of a crest (linear).
     crease: Vector3<f32>,
     crest: Vector3<f32>,
-) {
-    for vertex in &mut mesh.vertices {
-        // On the raised surface, the smooth form's distance is the raising.
-        let raised = smooth.distance(vertex.pos);
-        let t = ((raised - depths.0) / (depths.1 - depths.0)).clamp(0.0, 1.0);
-        let tint = crease.lerp(&crest, t * t * (3.0 - 2.0 * t));
-        vertex.color.x *= tint.x;
-        vertex.color.y *= tint.y;
-        vertex.color.z *= tint.z;
+    /// How much of the shade shows at a point, 0 to 1.
+    cover: Arc<dyn Fn(Vector3<f32>) -> f32 + Send + Sync>,
+}
+
+impl ReliefShade {
+    /// Shade over the whole of a relief raised on `smooth`.
+    pub fn new(
+        smooth: Clay,
+        depths: (f32, f32),
+        crease: Vector3<f32>,
+        crest: Vector3<f32>,
+    ) -> Self {
+        Self {
+            smooth,
+            depths,
+            crease,
+            crest,
+            cover: Arc::new(|_| 1.0),
+        }
+    }
+
+    /// Showing only as far as `cover` says at each point, 0 to 1.
+    pub fn covering(mut self, cover: impl Fn(Vector3<f32>) -> f32 + Send + Sync + 'static) -> Self {
+        self.cover = Arc::new(cover);
+        self
     }
 }
 
+impl Tint for ReliefShade {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        // On the raised surface, the smooth form's distance is the raising.
+        let raised = self.smooth.distance(spot.pos);
+        let t = ((raised - self.depths.0) / (self.depths.1 - self.depths.0)).clamp(0.0, 1.0);
+        let tint = self.crease.lerp(&self.crest, t * t * (3.0 - 2.0 * t));
+        (tint, (self.cover)(spot.pos).clamp(0.0, 1.0))
+    }
+}
 /// The point where `clay`'s surface is met walking from `inside`, a point
 /// within it, the way `toward` points, no further than `reach` metres.
 pub fn surface_toward(
@@ -178,20 +238,6 @@ pub fn cord(mut clay: Clay, points: &[(Vector3<f32>, f32)], colour: (f32, f32, f
     clay
 }
 
-/// `mesh` turned by `turn` about its origin and then moved by `shift`: a
-/// part modelled where it is easiest to, set where it belongs.
-pub fn placed(
-    mut mesh: MeshPrimitive,
-    turn: UnitQuaternion<f32>,
-    shift: Vector3<f32>,
-) -> MeshPrimitive {
-    for vertex in &mut mesh.vertices {
-        vertex.pos = turn * vertex.pos + shift;
-        vertex.normal = turn * vertex.normal;
-    }
-    mesh
-}
-
 /// A stiff hair, a quill or a thread.
 #[derive(Clone, Copy, Debug)]
 pub struct Bristle {
@@ -205,70 +251,38 @@ pub struct Bristle {
     pub thick: f32,
 }
 
-/// Rings and sides a bristle is drawn with.
-const BRISTLE_RINGS: usize = 4;
-const BRISTLE_SIDES: usize = 5;
+/// Sides round a bristle, and how far along it its rings lie: the last
+/// at its point.
+const BRISTLE_SIDES: u32 = 5;
+const BRISTLE_RINGS: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
 /// How much of the light a bristle keeps at its root, in among the others.
 const BRISTLE_ROOT_SHADE: f32 = 0.55;
 
-/// `all` as one mesh in `colour` (linear) and `material`.
-pub fn bristles(all: &[Bristle], colour: (f32, f32, f32), material: MaterialId) -> MeshPrimitive {
-    let mut vertices = Vec::with_capacity(all.len() * (BRISTLE_RINGS * BRISTLE_SIDES + 1));
-    let mut indices = Vec::new();
-    for bristle in all {
-        let base = vertices.len() as u32;
-        let at = |t: f32| bristle.root + bristle.grows * t + bristle.bend * (t * t);
-        let along_at = |t: f32| {
-            (bristle.grows + bristle.bend * (2.0 * t))
-                .try_normalize(1e-9)
-                .unwrap_or_else(Vector3::y)
-        };
-        // A side to start the rings from, square to the bristle.
-        let spare = if along_at(0.0).y.abs() < 0.9 {
-            Vector3::y()
-        } else {
-            Vector3::x()
-        };
-        let vertex = |pos: Vector3<f32>, normal: Vector3<f32>, t: f32| Vertex {
-            pos,
-            color: Vector4::new(colour.0, colour.1, colour.2, 1.0),
-            tex_coords: Vector2::zeros(),
-            normal,
-            ao: BRISTLE_ROOT_SHADE + (1.0 - BRISTLE_ROOT_SHADE) * t,
-        };
-        for ring in 0..BRISTLE_RINGS {
-            let t = ring as f32 / BRISTLE_RINGS as f32;
-            let along = along_at(t);
-            let side = along.cross(&spare).normalize();
-            let other = along.cross(&side);
-            let radius = bristle.thick * (1.0 - 0.8 * t);
-            for step in 0..BRISTLE_SIDES {
-                let angle = step as f32 / BRISTLE_SIDES as f32 * TAU;
-                let out = side * angle.cos() + other * angle.sin();
-                vertices.push(vertex(at(t) + out * radius, out, t));
-            }
-        }
-        vertices.push(vertex(at(1.0), along_at(1.0), 1.0));
-
-        let sides = BRISTLE_SIDES as u32;
-        let corner = |ring: u32, step: u32| base + ring * sides + step % sides;
-        for ring in 0..BRISTLE_RINGS as u32 - 1 {
-            for step in 0..sides {
-                let (a, b) = (corner(ring, step), corner(ring, step + 1));
-                let (c, d) = (corner(ring + 1, step), corner(ring + 1, step + 1));
-                indices.extend([a, b, c, c, b, d]);
-            }
-        }
-        let (last, tip) = (
-            BRISTLE_RINGS as u32 - 1,
-            base + BRISTLE_RINGS as u32 * sides,
-        );
-        for step in 0..sides {
-            indices.extend([corner(last, step), corner(last, step + 1), tip]);
-        }
-    }
-    MeshPrimitive::new(Mesh::new(vertices, indices), material)
+/// `all` as one shape in `colour` (linear), darker toward their roots.
+pub fn bristles(all: &[Bristle], colour: (f32, f32, f32)) -> Strands {
+    let colour = Vector3::new(colour.0, colour.1, colour.2);
+    all.iter()
+        .fold(Strands::new(BRISTLE_SIDES, 1), |strands, bristle| {
+            let path = BRISTLE_RINGS
+                .iter()
+                .map(|&t| {
+                    let at = bristle.root + bristle.grows * t + bristle.bend * (t * t);
+                    let radius = if t < 1.0 {
+                        bristle.thick * (1.0 - 0.8 * t)
+                    } else {
+                        0.0
+                    };
+                    (at, radius)
+                })
+                .collect();
+            strands.strand(path, move |along| {
+                (
+                    colour,
+                    BRISTLE_ROOT_SHADE + (1.0 - BRISTLE_ROOT_SHADE) * along,
+                )
+            })
+        })
 }
 
 /// +1 for the side whose inner edge lies toward −X, −1 for the other. The
@@ -376,38 +390,37 @@ impl BirdLeg {
         }
     }
 
-    /// `smooth` raised into scales, skinned and painted as hide wherever
-    /// `bare` says the leg is bare of plucked skin: 1 for scaled hide, 0
-    /// for skin, whose scales are only gooseflesh.
-    fn hide_of(
-        &self,
-        smooth: &Clay,
-        grain: f32,
-        bare: impl Fn(Vector3<f32>) -> f32,
-    ) -> MeshPrimitive {
-        let mut mesh = plucked(&smooth.clone().relief(self.scales()), grain);
-        let plucked: Vec<_> = mesh.vertices.iter().map(|vertex| vertex.color).collect();
-        shade_relief(
-            &mut mesh,
-            smooth,
-            (-0.1 * self.shank, 0.0),
-            SCALE_CREASE,
-            SCALE_CROWN,
-        );
-        for (vertex, plucked) in mesh.vertices.iter_mut().zip(plucked) {
-            let bare = bare(vertex.pos).clamp(0.0, 1.0);
-            vertex.color = plucked.lerp(&vertex.color, bare);
-        }
-        mesh
+    /// `smooth` raised into scales, as a shape skinned from a grid of
+    /// `grain` metres.
+    fn scaled(&self, smooth: &Clay, grain: f32) -> Clay {
+        smooth.clone().relief(self.scales()).grain(grain)
     }
 
-    /// The upper leg, `length` long: the hip at its origin and the hock
-    /// `length` below it, its back toward −Z. Meat under plucked skin at
-    /// the top, then bare shank with the tendon standing off behind it, down
-    /// to the knob of the hock.
-    pub fn drumstick(&self, length: f32) -> MeshPrimitive {
+    /// `part` with `scaled`, `smooth` raised into scales, in `slot`, painted as hide
+    /// wherever `bare` says the leg is bare of plucked skin: 1 for scaled
+    /// hide, 0 for skin, whose scales are only gooseflesh.
+    fn add_hide(
+        &self,
+        part: Part,
+        smooth: Clay,
+        scaled: Clay,
+        bare: impl Fn(Vector3<f32>) -> f32 + Send + Sync + 'static,
+        slot: Slot,
+    ) -> Part {
+        add_plucked(part, scaled, Isometry3::identity(), slot).tint(
+            slot,
+            ReliefShade::new(smooth, (-0.1 * self.shank, 0.0), SCALE_CREASE, SCALE_CROWN)
+                .covering(bare),
+        )
+    }
+
+    /// The upper leg, `length` long, before its scales are raised: the hip
+    /// at its origin and the hock `length` below it, its back toward −Z.
+    /// Meat under plucked skin at the top, then bare shank with the tendon
+    /// standing off behind it, down to the knob of the hock.
+    fn drumstick(&self, length: f32) -> Clay {
         let (l, g, s) = (length, self.girth, self.shank);
-        let smooth = Clay::new(0.5 * g)
+        Clay::new(0.5 * g)
             .add(
                 Lump::limb((0.0, 0.0, 0.0), (0.0, -0.4 * l, 0.0), (0.8 * g, 0.4 * g)),
                 self.skin,
@@ -444,24 +457,33 @@ impl BirdLeg {
             .add(
                 Lump::ball(0.85 * s, (0.0, -l - 0.2 * s, -1.25 * s)),
                 self.hide,
-            );
-        // Skin over the meat, giving way to hide where the shank begins.
-        let mut mesh = self.hide_of(&smooth, self.drumstick_grain, |at| (-at.y / l - 0.26) / 0.2);
-        // A joint that has carried it too far: swollen and red.
-        Blush {
-            at: Vector3::new(0.0, -l, -0.5 * s),
-            radius: 4.0 * s,
-            tint: Vector3::new(1.0, 0.7, 0.66),
-        }
-        .paint(&mut mesh);
-        mesh
+            )
     }
 
-    /// The lower leg, `length` long: the hock at its origin and the ground
-    /// `length` below it, its back toward −Z. One long bone with a row of
-    /// plates down its front and a tendon down its back, ending where the
-    /// toes spread from.
-    pub fn tarsus(&self, length: f32) -> MeshPrimitive {
+    /// `part` with the upper leg, `length` long, in `slot`: skin over the
+    /// meat, giving way to hide where the shank begins.
+    pub fn add_drumstick(&self, part: Part, length: f32, slot: Slot) -> Part {
+        let (l, s) = (length, self.shank);
+        let bare = move |at: Vector3<f32>| (-at.y / l - 0.26) / 0.2;
+        let smooth = self.drumstick(l);
+        let scaled = self.scaled(&smooth, self.drumstick_grain);
+        self.add_hide(part, smooth, scaled, bare, slot)
+            // A joint that has carried it too far: swollen and red.
+            .tint(
+                slot,
+                Blush {
+                    at: Vector3::new(0.0, -l, -0.5 * s),
+                    radius: 4.0 * s,
+                    tint: Vector3::new(1.0, 0.7, 0.66),
+                },
+            )
+    }
+
+    /// The lower leg, `length` long, before its scales are raised: the hock
+    /// at its origin and the ground `length` below it, its back toward −Z.
+    /// One long bone with a row of plates down its front and a tendon down
+    /// its back, ending where the toes spread from.
+    fn tarsus(&self, length: f32) -> Clay {
         let (l, s) = (length, self.shank);
         let ankle = -l + self.ankle_height();
         let mut smooth = Clay::new(0.6 * s)
@@ -496,13 +518,20 @@ impl BirdLeg {
                 self.hide,
             );
         }
-        self.hide_of(&smooth, self.grain, |_| 1.0)
+        smooth
+    }
+
+    /// `part` with the lower leg, `length` long, in `slot`.
+    pub fn add_tarsus(&self, part: Part, length: f32, slot: Slot) -> Part {
+        let smooth = self.tarsus(length);
+        let scaled = self.scaled(&smooth, self.grain);
+        self.add_hide(part, smooth, scaled, |_| 1.0, slot)
     }
 
     /// The foot, standing on y = 0 with the leg coming down onto its
-    /// origin: three toes spread forward (+Z) and one behind, each jointed
-    /// and padded and ending in a claw. The skin, then the claws.
-    pub fn foot(&self, side: FootSide) -> Vec<MeshPrimitive> {
+    /// origin, before its scales are raised: three toes spread forward (+Z)
+    /// and one behind, each jointed and padded. Its flesh, then its claws.
+    fn foot(&self, side: FootSide) -> (Clay, Clay) {
         let s = self.shank;
         let outer = -inward(side);
         let ball = Vector3::new(0.0, self.ankle_height(), 0.0);
@@ -571,35 +600,62 @@ impl BirdLeg {
                     self.claw,
                 );
         }
-        let mut skin = self.hide_of(&smooth, self.grain, |_| 1.0);
-        // It has walked here.
-        Grime {
-            below: 0.6 * s,
-            fade: 2.6 * s,
-            tint: Vector3::new(0.5, 0.42, 0.34),
-        }
-        .paint(&mut skin);
-        let mut claws = claws.skin(0.6 * self.grain, Paint::Horn.id());
-        Mottle {
-            frequency: 60.0,
-            value: 0.3,
-            warmth: 0.12,
-            seed: 152,
-        }
-        .paint(&mut claws);
-        vec![skin, claws]
+        (smooth, claws)
+    }
+
+    /// The claws as a shape: their points are finer than a coarser grid's
+    /// cells, which would lose them.
+    fn claws(&self, claws: Clay) -> Clay {
+        claws.grain(0.6 * self.grain).coarsest(Detail::FINEST)
+    }
+
+    /// `part` with the foot on `side`, its flesh in `skin` and its claws in
+    /// `claw`.
+    pub fn add_foot(&self, part: Part, side: FootSide, skin: Slot, claw: Slot) -> Part {
+        let s = self.shank;
+        let (smooth, claws) = self.foot(side);
+        // The gaps between the toes, and where they meet the pad, may
+        // close or open at a coarser grid, and the toes thin there, and
+        // come apart at one coarser still.
+        let scaled = self
+            .scaled(&smooth, self.grain)
+            .may_close(2)
+            .measured()
+            .coarsest(Detail::coarsened(1));
+        self.add_hide(part, smooth, scaled, |_| 1.0, skin)
+            // It has walked here.
+            .tint(
+                skin,
+                Grime {
+                    below: 0.6 * s,
+                    fade: 2.6 * s,
+                    tint: Vector3::new(0.5, 0.42, 0.34),
+                },
+            )
+            .shape(self.claws(claws), claw)
+            .tint(
+                claw,
+                Mottle {
+                    frequency: 60.0,
+                    value: 0.3,
+                    warmth: 0.12,
+                    seed: 152,
+                },
+            )
     }
 
     /// Both legs for a walker of proportions `rig`: drumsticks, shanks and
-    /// feet, each worn on its own bone.
-    pub fn legs(&self, rig: &StiltRigConfig) -> Vec<(Worn, Vec<MeshPrimitive>)> {
-        let drumstick = self.drumstick(rig.upper_leg_length);
-        let tarsus = self.tarsus(rig.lower_leg_length);
+    /// feet, each a part worn on its own bone, their skin in `skin` and
+    /// their claws in `claw`.
+    pub fn legs(&self, rig: &StiltRigConfig, skin: Slot, claw: Slot) -> Vec<(Worn, Part)> {
         let mut legs = Vec::new();
         for side in [FootSide::Left, FootSide::Right] {
-            legs.push((Worn::on(Joint::Thigh(side)), vec![drumstick.clone()]));
-            legs.push((Worn::on(Joint::Shin(side)), vec![tarsus.clone()]));
-            legs.push((Worn::on(Joint::Foot(side)), self.foot(side)));
+            let drumstick = self.add_drumstick(Part::new(), rig.upper_leg_length, skin);
+            let tarsus = self.add_tarsus(Part::new(), rig.lower_leg_length, skin);
+            let foot = self.add_foot(Part::new(), side, skin, claw);
+            legs.push((Worn::on(Joint::Thigh(side)), drumstick));
+            legs.push((Worn::on(Joint::Shin(side)), tarsus));
+            legs.push((Worn::on(Joint::Foot(side)), foot));
         }
         legs
     }
@@ -608,6 +664,8 @@ impl BirdLeg {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Mesh;
+    use crate::rendering::vertex::Vertex;
 
     const LEG: BirdLeg = BirdLeg {
         girth: 0.05,
@@ -620,7 +678,7 @@ mod tests {
         drumstick_grain: 0.0045,
     };
 
-    fn span(mesh: &MeshPrimitive, axis: usize) -> (f32, f32) {
+    fn span(mesh: &Mesh, axis: usize) -> (f32, f32) {
         mesh.vertices
             .iter()
             .fold((f32::MAX, f32::MIN), |(low, high), v| {
@@ -630,23 +688,27 @@ mod tests {
 
     #[test]
     fn a_leg_reaches_from_hip_to_ground_and_stands_on_its_toes() {
-        let (low, _) = span(&LEG.drumstick(0.5), 1);
+        let drumstick = LEG.scaled(&LEG.drumstick(0.5), LEG.drumstick_grain);
+        let (low, _) = span(&drumstick.mesh(Detail::FINEST), 1);
         assert!((-0.56..-0.5).contains(&low), "a drumstick ends at {low}");
-        let (low, high) = span(&LEG.tarsus(0.5), 1);
+        let tarsus = LEG.scaled(&LEG.tarsus(0.5), LEG.grain);
+        let (low, high) = span(&tarsus.mesh(Detail::FINEST), 1);
         assert!((-0.51..-0.46).contains(&low), "a shank ends at {low}");
         assert!(high > 0.01, "no hock on it");
 
-        let foot = LEG.foot(FootSide::Left);
-        let (sole, _) = span(&foot[0], 1);
+        let (flesh, claws) = LEG.foot(FootSide::Left);
+        let flesh = LEG.scaled(&flesh, LEG.grain).mesh(Detail::FINEST);
+        let claws = LEG.claws(claws).mesh(Detail::FINEST);
+        let (sole, _) = span(&flesh, 1);
         assert!(sole.abs() < 0.006, "its sole is at {sole}");
         // The middle toe and its claw reach furthest forward, and there is
         // a toe behind.
-        let (back, _) = span(&foot[0], 2);
-        let (_, front) = span(&foot[1], 2);
+        let (back, _) = span(&flesh, 2);
+        let (_, front) = span(&claws, 2);
         assert!((0.19..0.25).contains(&front), "its claws reach {front}");
         assert!(back < -0.06, "no hind toe: {back}");
         // The hind toe is set to the inside: −X for a left foot.
-        let hindmost = foot[0]
+        let hindmost = flesh
             .vertices
             .iter()
             .min_by(|a, b| a.pos.z.total_cmp(&b.pos.z))
@@ -659,27 +721,35 @@ mod tests {
     }
 
     #[test]
-    fn bristles_taper_from_their_roots_and_face_outward() {
+    fn bristles_reach_their_tips_and_are_shaded_at_their_roots() {
+        let root = Vector3::new(1.0, 0.0, 0.0);
         let mesh = bristles(
             &[Bristle {
-                root: Vector3::new(1.0, 0.0, 0.0),
+                root,
                 grows: Vector3::new(0.0, 0.1, 0.0),
                 bend: Vector3::new(0.02, 0.0, 0.0),
                 thick: 0.004,
             }],
             (0.1, 0.1, 0.1),
-            Paint::Horn.id(),
+        )
+        .mesh(Detail::FINEST);
+        let tip = Vector3::new(1.02, 0.1, 0.0);
+        let nearest = mesh
+            .vertices
+            .iter()
+            .map(|v| (v.pos - tip).norm())
+            .fold(f32::MAX, f32::min);
+        assert!(
+            nearest < 1e-5,
+            "its tip is {nearest} from where it grows to"
         );
-        let tip = mesh.vertices.last().unwrap().pos;
-        assert!((tip - Vector3::new(1.02, 0.1, 0.0)).norm() < 1e-5);
-        for triangle in mesh.indices.chunks_exact(3) {
-            let [a, b, c] = [0, 1, 2].map(|k| mesh.vertices[triangle[k] as usize]);
-            let face = (b.pos - a.pos).cross(&(c.pos - a.pos));
-            assert!(
-                face.dot(&(a.normal + b.normal + c.normal)) > 0.0,
-                "a face is inside out"
-            );
-        }
+        let from_root = |v: &&Vertex| (v.pos - root).norm();
+        let rooted = mesh
+            .vertices
+            .iter()
+            .min_by(|a, b| from_root(a).total_cmp(&from_root(b)))
+            .unwrap();
+        assert!(rooted.ao < 0.6, "no shade at its root");
     }
 
     #[test]
@@ -689,14 +759,14 @@ mod tests {
             size: 0.03,
             depth: 0.006,
         });
-        let mut mesh = scaled.skin(0.004, Paint::Skin.id());
-        shade_relief(
-            &mut mesh,
-            &smooth,
+        let mut mesh = scaled.grain(0.004).mesh(Detail::FINEST);
+        ReliefShade::new(
+            smooth,
             (-0.006, 0.0),
             Vector3::repeat(0.2),
             Vector3::repeat(1.0),
-        );
+        )
+        .paint(&mut mesh);
         let (sunk, proud): (Vec<&Vertex>, Vec<&Vertex>) =
             mesh.vertices.iter().partition(|v| v.pos.norm() < 0.097);
         let mean = |set: &[&Vertex]| set.iter().map(|v| v.color.x).sum::<f32>() / set.len() as f32;

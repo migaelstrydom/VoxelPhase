@@ -25,15 +25,16 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World};
 
 use super::anatomy::{self, EyeLook, DIGIT_GRAIN};
 use super::bird_anatomy::{
-    bristles, cord, placed, plucked, shade_relief, surface_inward, surface_toward, BirdLeg, Bristle,
+    add_plucked, bristles, cord, surface_inward, surface_toward, BirdLeg, Bristle, ReliefShade,
 };
 use super::likeness;
+use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{Peck, StiltWalker};
 use crate::animation::stilts::{Carriage, Drape, Dress, Drive, Joint, StiltRigConfig, Worn};
@@ -42,15 +43,51 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
-use crate::model::MeshPrimitive;
+use crate::model::{Detail, MeshPrimitive};
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Blush, Grime, Mottle, Sculpture, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Veins};
+use crate::shape::{Clay, Ellipsoid, Lump, Relief, Scaled, Trimmed};
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
 /// The name its look is kept under.
 const KIND: &str = "stalker";
+
+/// Its slots, each named for what it holds.
+const SKIN: Slot = Slot(0);
+const WET: Slot = Slot(1);
+const HORN_SLOT: Slot = Slot(2);
+const BEAK_SLOT: Slot = Slot(3);
+const HOOK_SLOT: Slot = Slot(4);
+const DOWN_SLOT: Slot = Slot(5);
+const TIN_SLOT: Slot = Slot(6);
+const WOOD: Slot = Slot(7);
+const CLOTH: Slot = Slot(8);
+const LINING: Slot = Slot(9);
+const THREADS: Slot = Slot(10);
+const COWL_SLOT: Slot = Slot(11);
+
+/// The bestiary paint each slot is drawn in.
+const PAINTS: [Paint; 12] = [
+    Paint::Skin,
+    Paint::Wet,
+    Paint::Horn,
+    Paint::Horn,
+    Paint::Horn,
+    Paint::Feather,
+    Paint::Tin,
+    Paint::Wood,
+    Paint::Cloth,
+    Paint::Cloth,
+    Paint::Cloth,
+    Paint::Cloth,
+];
+
+/// Its look, and the back of its robe that hangs as a drape, each sculpted
+/// once a run.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
+static DRAPE_LOOK: Likeness = Likeness::new(drape_sculpture, &PAINTS);
 
 /// Heavier than a peeper: a blast staggers it without throwing it.
 const DENSITY: f32 = 600.0;
@@ -113,6 +150,10 @@ const RUST: Vector3<f32> = Vector3::new(0.42, 0.2, 0.09);
 /// Cloth of the robe and of the cowl over it (linear).
 const ROBE: (f32, f32, f32) = (0.036, 0.031, 0.03);
 const COWL: (f32, f32, f32) = (0.17, 0.042, 0.034);
+/// Threads hanging from the robe's torn hem, and what closes its inside
+/// from sight (linear).
+const THREAD: (f32, f32, f32) = (0.12, 0.1, 0.08);
+const UNSEEN: Vector3<f32> = Vector3::new(0.012, 0.01, 0.01);
 /// The beads it tells, and the key hung on them (linear).
 const BEAD: (f32, f32, f32) = (0.14, 0.07, 0.035);
 const KEY: (f32, f32, f32) = (0.42, 0.4, 0.37);
@@ -183,9 +224,10 @@ fn beak_set() -> (UnitQuaternion<f32>, Vector3<f32>) {
     )
 }
 
-/// One half of the beak, modelled along +Z from its root: `upper` the half
-/// above the seam, with its ridge and nostrils, or else the half below.
-fn beak_half(upper: bool) -> MeshPrimitive {
+/// One half of the beak, modelled along +Z from its root, before its
+/// layers show: `upper` the half above the seam, with its ridge and
+/// nostrils, or else the half below. How long it is, and the horn.
+fn beak_half(upper: bool) -> (f32, Clay) {
     let long = if upper {
         BEAK_LENGTH
     } else {
@@ -262,83 +304,107 @@ fn beak_half(upper: bool) -> MeshPrimitive {
             0.001,
         );
     }
-    // It grows in layers, and they show as lines along it.
-    const GROOVE: f32 = 0.0013;
-    let grooved = horn.clone().relief(Relief::Folds {
+    (long, horn)
+}
+
+/// How deep the lines its layers of horn leave along it are, m.
+const GROOVE: f32 = 0.0013;
+
+/// One half of the beak, as [`beak_half`] models it, with the lines its
+/// layers leave: as a shape.
+fn grooved(upper: bool, horn: Clay) -> Clay {
+    horn.relief(Relief::Folds {
         along: Vector3::z(),
         frequency: 46.0,
         depth: GROOVE,
         seed: if upper { 301 } else { 302 },
-    });
-    let mut mesh = grooved.skin(BEAK_GRAIN, Paint::Horn.id());
-    for vertex in &mut mesh.vertices {
-        // Yellow at the root, bone along its middle, and dark at the tip
-        // with what it has been driven into.
-        let along = vertex.pos.z / long;
-        let stain = fbm_perlin_3d(
-            vertex.pos.x * 40.0,
-            vertex.pos.y * 40.0,
-            vertex.pos.z * 9.0,
-            3,
-            0.5,
-            303,
-        );
+    })
+    .grain(BEAK_GRAIN)
+    // Its tip and its chipped edge are finer than a coarser grid's cells.
+    .measured()
+}
+
+/// `part` with one half of the beak placed by `at`, in `BEAK_SLOT`: yellow at
+/// the root, bone along its middle, dark at the tip with what it has been
+/// driven into, and the inside of its mouth on the face that meets the
+/// other half.
+fn add_beak_half(part: Part, upper: bool, at: Isometry3<f32>) -> Part {
+    let (long, horn) = beak_half(upper);
+    let up = if upper { 1.0 } else { -1.0 };
+    let horned = Painted(move |spot: &Spot, _paint: Vector3<f32>| {
+        let pos = spot.pos;
+        let along = pos.z / long;
+        let stain = fbm_perlin_3d(pos.x * 40.0, pos.y * 40.0, pos.z * 9.0, 3, 0.5, 303);
         // Streaks along it, as horn has that grows from its root.
-        let streak = fbm_perlin_3d(
-            vertex.pos.x * 75.0,
-            vertex.pos.y * 75.0,
-            vertex.pos.z * 3.5,
-            2,
-            0.5,
-            308,
-        );
+        let streak = fbm_perlin_3d(pos.x * 75.0, pos.y * 75.0, pos.z * 3.5, 2, 0.5, 308);
         let colour = HORN_ROOT
             .lerp(&HORN, ease(0.02, 0.3, along + 0.1 * stain))
             .lerp(&HORN_TIP, ease(0.45, 0.95, along + 0.22 * stain))
             .lerp(&GORE, 0.7 * ease(0.7, 0.9, along + 0.3 * stain.abs()))
             * (1.0 + 0.3 * streak);
         // Dark along the edge it cuts with.
-        let edge = 1.0 - 0.45 * ease(0.009, 0.002, up * vertex.pos.y);
-        let colour = colour * edge;
-        // The face that meets the other half is the inside of its mouth.
-        let within = ease(0.5, 0.85, -up * vertex.normal.y) * ease(0.004, 0.001, up * vertex.pos.y);
-        let colour = colour.lerp(&MOUTH, within);
-        vertex.color.x = colour.x;
-        vertex.color.y = colour.y;
-        vertex.color.z = colour.z;
-    }
-    shade_relief(
-        &mut mesh,
-        &horn,
+        let colour = colour * (1.0 - 0.45 * ease(0.009, 0.002, up * pos.y));
+        let within = ease(0.5, 0.85, -up * spot.normal.y) * ease(0.004, 0.001, up * pos.y);
+        colour.lerp(&MOUTH, within)
+    });
+    let layers = ReliefShade::new(
+        horn.clone(),
         (-GROOVE, GROOVE),
         Vector3::new(0.62, 0.56, 0.5),
         Vector3::new(1.08, 1.06, 1.02),
     );
-    Mottle {
+    let mottle = Mottle {
         frequency: 16.0,
         value: 0.22,
         warmth: 0.1,
         seed: 304,
-    }
-    .paint(&mut mesh);
+    };
     // Cracks, and the dirt in them.
-    Veins {
+    let cracks = Veins {
         frequency: 17.0,
         width: 0.02,
         tint: Vector3::new(0.5, 0.44, 0.4),
         seed: 305,
-    }
-    .paint(&mut mesh);
-    mesh
+    };
+    part.shape_at(grooved(upper, horn), at, BEAK_SLOT)
+        .tint(
+            BEAK_SLOT,
+            InFrame {
+                tint: horned,
+                placed: at,
+            },
+        )
+        .tint(
+            BEAK_SLOT,
+            InFrame {
+                tint: layers,
+                placed: at,
+            },
+        )
+        .tint(
+            BEAK_SLOT,
+            InFrame {
+                tint: mottle,
+                placed: at,
+            },
+        )
+        .tint(
+            BEAK_SLOT,
+            InFrame {
+                tint: cracks,
+                placed: at,
+            },
+        )
 }
 
-/// The upper half of the beak, the hook at its tip and the roof of its
-/// mouth, in the head's frame.
-fn upper_beak() -> Vec<MeshPrimitive> {
+/// `part` with the upper half of the beak, the hook at its tip (`HOOK_SLOT`) and
+/// the roof of its mouth (`WET`), in the head's frame.
+fn add_upper_beak(part: Part) -> Part {
     let (turn, root) = beak_set();
+    let at = Isometry3::from_parts(Translation3::from(root), turn);
     let long = BEAK_LENGTH;
     // The tip turns down past the lower half, to a point.
-    let mut hook = Clay::new(0.006)
+    let hook = Clay::new(0.006)
         .add(
             limb(
                 Vector3::new(0.0, 0.006, long - 0.05),
@@ -355,14 +421,15 @@ fn upper_beak() -> Vec<MeshPrimitive> {
             ),
             (HORN_TIP.x, HORN_TIP.y, HORN_TIP.z),
         )
-        .skin(0.002, Paint::Horn.id());
-    Mottle {
+        .grain(0.002)
+        // Its point is finer than a coarser grid's cells.
+        .measured();
+    let mottle = Mottle {
         frequency: 60.0,
         value: 0.25,
         warmth: 0.1,
         seed: 306,
-    }
-    .paint(&mut hook);
+    };
     // The roof of its mouth: wet, and seen only when the beak gapes. Shut,
     // it lies inside the lower half.
     let palate = Clay::new(0.0)
@@ -379,12 +446,17 @@ fn upper_beak() -> Vec<MeshPrimitive> {
             depth: 0.001,
             seed: 309,
         })
-        .skin(0.006, Paint::Wet.id());
-    vec![
-        placed(beak_half(true), turn, root),
-        placed(hook, turn, root),
-        placed(palate, turn, root),
-    ]
+        .grain(0.006);
+    add_beak_half(part, true, at)
+        .shape_at(hook, at, HOOK_SLOT)
+        .tint(
+            HOOK_SLOT,
+            InFrame {
+                tint: mottle,
+                placed: at,
+            },
+        )
+        .shape_at(palate, at, WET)
 }
 
 /// Where the jaw hinges, in the head's frame.
@@ -393,11 +465,11 @@ fn jaw_pivot() -> Vector3<f32> {
     turn * JAW_HINGE + root
 }
 
-/// The lower half of the beak and the tongue lying in it, about the jaw's
-/// hinge.
-fn lower_beak() -> Vec<MeshPrimitive> {
+/// `part` with the lower half of the beak and the tongue lying in it
+/// (`WET`), about the jaw's hinge.
+fn add_lower_beak(part: Part) -> Part {
     let (turn, root) = beak_set();
-    let about_hinge = root - jaw_pivot();
+    let at = Isometry3::from_parts(Translation3::from(root - jaw_pivot()), turn);
     let tongue = Clay::new(0.008)
         .add(
             limb(
@@ -420,17 +492,15 @@ fn lower_beak() -> Vec<MeshPrimitive> {
             depth: 0.0012,
             seed: 307,
         })
-        .skin(0.004, Paint::Wet.id());
-    vec![
-        placed(beak_half(false), turn, about_hinge),
-        placed(tongue, turn, about_hinge),
-    ]
+        .grain(0.004);
+    add_beak_half(part, false, at).shape_at(tongue, at, WET)
 }
 
-/// The skull: bare, scabbed skin over a small cranium, a mound round each
-/// eye under a heavy brow, and the dark of its gullet behind the beak. Its
-/// skin, its gullet, then the down left on it. In the head's frame.
-fn skull() -> Vec<MeshPrimitive> {
+/// `part` with the skull: bare, scabbed skin over a small cranium, a mound
+/// round each eye under a heavy brow (`SKIN`), the dark of its gullet
+/// behind the beak (`WET`), and the down left on it (`DOWN_SLOT`). In the
+/// head's frame.
+fn add_skull(part: Part) -> Part {
     let mut smooth = Clay::new(0.03)
         .add(
             Lump::mass((0.07, 0.075, 0.09), (0.0, 0.01, -0.03)),
@@ -489,57 +559,6 @@ fn skull() -> Vec<MeshPrimitive> {
     for side in [-1.0, 1.0] {
         smooth = smooth.cut(ball(1.03 * LID_RADIUS, socket(side)), 0.003);
     }
-    const WART: f32 = 0.0018;
-    let warty = smooth
-        .clone()
-        .relief(Relief::Scales {
-            size: 0.0105,
-            depth: WART,
-        })
-        .relief(Relief::Lumps {
-            frequency: 55.0,
-            depth: 0.0016,
-            seed: 311,
-        });
-    let mut skin = plucked(&warty, 0.0045);
-    shade_relief(
-        &mut skin,
-        &smooth,
-        (-WART, 0.0),
-        Vector3::new(0.6, 0.5, 0.5),
-        Vector3::new(1.05, 1.0, 0.96),
-    );
-    // Scabs, where it has been at itself.
-    Spots {
-        frequency: 55.0,
-        presence: 0.3,
-        radius: (0.2, 0.45),
-        tint: Vector3::new(0.34, 0.24, 0.22),
-        salt: 312,
-    }
-    .paint(&mut skin);
-    // Raw round the root of the beak and round the eyes.
-    Blush {
-        at: Vector3::new(0.0, -0.01, 0.09),
-        radius: 0.085,
-        tint: Vector3::new(0.9, 0.5, 0.48),
-    }
-    .paint(&mut skin);
-    for side in [-1.0, 1.0] {
-        Blush {
-            at: socket(side),
-            radius: 0.038,
-            tint: Vector3::new(0.5, 0.36, 0.42),
-        }
-        .paint(&mut skin);
-    }
-
-    let gullet = Clay::new(0.0)
-        .add(
-            ball(0.034, Vector3::new(0.0, -0.016, 0.07)),
-            (MOUTH.x, MOUTH.y, MOUTH.z),
-        )
-        .skin(0.005, Paint::Wet.id());
 
     // A few wisps of down on its nape, where it cannot reach to pull them.
     let middle = Vector3::new(0.0, 0.0, -0.03);
@@ -558,7 +577,72 @@ fn skull() -> Vec<MeshPrimitive> {
             thick: 0.0009,
         });
     }
-    vec![skin, gullet, bristles(&wisps, DOWN, Paint::Feather.id())]
+
+    const WART: f32 = 0.0018;
+    let warty = smooth
+        .clone()
+        .relief(Relief::Scales {
+            size: 0.0105,
+            depth: WART,
+        })
+        .relief(Relief::Lumps {
+            frequency: 55.0,
+            depth: 0.0016,
+            seed: 311,
+        })
+        .grain(0.0045)
+        // The rim of a socket may close at a coarser grid, and its brows
+        // and wrinkles thin there.
+        .may_close(1)
+        .measured();
+    let gullet = Clay::new(0.0)
+        .add(
+            ball(0.034, Vector3::new(0.0, -0.016, 0.07)),
+            (MOUTH.x, MOUTH.y, MOUTH.z),
+        )
+        .grain(0.005);
+    let mut part = add_plucked(part, warty, Isometry3::identity(), SKIN)
+        .tint(
+            SKIN,
+            ReliefShade::new(
+                smooth,
+                (-WART, 0.0),
+                Vector3::new(0.6, 0.5, 0.5),
+                Vector3::new(1.05, 1.0, 0.96),
+            ),
+        )
+        // Scabs, where it has been at itself.
+        .tint(
+            SKIN,
+            Spots {
+                frequency: 55.0,
+                presence: 0.3,
+                radius: (0.2, 0.45),
+                tint: Vector3::new(0.34, 0.24, 0.22),
+                salt: 312,
+            },
+        )
+        // Raw round the root of the beak and round the eyes.
+        .tint(
+            SKIN,
+            Blush {
+                at: Vector3::new(0.0, -0.01, 0.09),
+                radius: 0.085,
+                tint: Vector3::new(0.9, 0.5, 0.48),
+            },
+        );
+    for side in [-1.0, 1.0] {
+        part = part.tint(
+            SKIN,
+            Blush {
+                at: socket(side),
+                radius: 0.038,
+                tint: Vector3::new(0.5, 0.36, 0.42),
+            },
+        );
+    }
+    part.shape(gullet, WET)
+        .shape(bristles(&wisps, DOWN), DOWN_SLOT)
 }
 
 /// One lid of one eye, about that eye's middle: a slice of a ball a little
@@ -595,14 +679,15 @@ impl Lid {
         }
     }
 
-    /// Its skin.
-    fn mesh(&self) -> MeshPrimitive {
+    /// `part` with its skin, in `SKIN`.
+    fn add_to(&self, part: Part) -> Part {
         let up = (self.back - self.edge).signum();
+        let edge = self.edge;
         let above = |lift: f32| Vector3::new(0.0, lift.cos(), -lift.sin());
         // A roll of skin along its edge, and a fold above that.
         let mut slice = Clay::new(0.001).add(ball(LID_RADIUS, Vector3::zeros()), LID_SKIN);
         for (over, thick) in [(0.1f32, 0.0014f32), (0.42, 0.0012)] {
-            let lift = self.edge + up * over;
+            let lift = edge + up * over;
             let roll: Vec<_> = (-6..=6)
                 .map(|step| {
                     let round = step as f32 * 0.24;
@@ -617,37 +702,27 @@ impl Lid {
             slice = cord(slice, &roll, LID_SKIN);
         }
         let slice = slice
-            .cut(
-                Lump::half_space(Vector3::zeros(), above(self.edge) * up),
-                0.0008,
-            )
+            .cut(Lump::half_space(Vector3::zeros(), above(edge) * up), 0.0008)
             .cut(
                 Lump::half_space(Vector3::zeros(), -above(self.back) * up),
                 0.0,
             );
-        let mut skin = anatomy::flesh(&slice, 0.0014);
-        // Kept only where it lies clear of the eye, and raw along its
-        // edge.
-        skin.indices = skin
-            .indices
-            .chunks_exact(3)
-            .filter(|triangle| {
-                triangle
-                    .iter()
-                    .any(|index| skin.vertices[*index as usize].pos.norm() > 0.9 * EYE_RADIUS)
-            })
-            .flatten()
-            .copied()
-            .collect();
-        for vertex in &mut skin.vertices {
-            let out = vertex.pos.normalize();
-            let from_edge = (out.y.atan2(out.z) - self.edge) * up;
+        // Kept only where it lies clear of the eye.
+        let skin = Trimmed::new(slice.grain(0.0014), 1, |vertex| {
+            vertex.pos.norm() > 0.9 * EYE_RADIUS
+        });
+        // Raw along its edge.
+        let raw = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+            let out = spot.pos.normalize();
+            let from_edge = (out.y.atan2(out.z) - edge) * up;
             let raw = 1.0 - ease(0.0, 0.14, from_edge);
-            vertex.color.x *= 1.0 - 0.08 * raw;
-            vertex.color.y *= 1.0 - 0.5 * raw;
-            vertex.color.z *= 1.0 - 0.48 * raw;
-        }
-        skin
+            paint.component_mul(&Vector3::new(
+                1.0 - 0.08 * raw,
+                1.0 - 0.5 * raw,
+                1.0 - 0.48 * raw,
+            ))
+        });
+        anatomy::add_flesh(part, skin, Isometry3::identity(), SKIN).tint(SKIN, raw)
     }
 }
 
@@ -770,61 +845,71 @@ fn funnel() -> Clay {
     funnel
 }
 
-/// The hat: a tin funnel upside down, its spout in the air, dented, its
-/// rim rolled, rust running down it; set on the crown askew. In the head's
-/// frame.
-fn hat() -> MeshPrimitive {
-    let beaten = funnel().relief(Relief::Lumps {
-        frequency: 13.0,
-        depth: 0.002,
-        seed: 321,
-    });
-    let mut mesh = beaten.skin(HAT_GRAIN, Paint::Tin.id());
-    for vertex in &mut mesh.vertices {
+/// The hat as a shape: the funnel beaten out of true.
+fn hat() -> Clay {
+    funnel()
+        .relief(Relief::Lumps {
+            frequency: 13.0,
+            depth: 0.002,
+            seed: 321,
+        })
+        .grain(HAT_GRAIN)
+        // Its tin, thinned by the dents, would wear through at a coarser
+        // grid.
+        .coarsest(Detail::FINEST)
+}
+
+/// `part` with the hat in `TIN_SLOT`: a tin funnel upside down, its spout in the
+/// air, dented, its rim rolled, rust running down it; set on the crown
+/// askew. In the head's frame.
+fn add_hat(part: Part) -> Part {
+    // Jammed on askew: tipped back and to one side.
+    let askew = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.16)
+        * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -0.17);
+    let at = Isometry3::from_parts(Translation3::new(0.004, 0.04, -0.03), askew);
+    let weathered = Painted(|spot: &Spot, paint: Vector3<f32>| {
+        let pos = spot.pos;
         // Dull inside, where no weather reaches and nothing rubs.
-        let axis_out = Vector3::new(vertex.pos.x, 0.0, vertex.pos.z);
-        let inside = vertex.normal.dot(&axis_out) < 0.0 && vertex.pos.y < HAT_CONE;
-        if inside {
-            vertex.color.x *= 0.25;
-            vertex.color.y *= 0.24;
-            vertex.color.z *= 0.22;
-            continue;
+        let axis_out = Vector3::new(pos.x, 0.0, pos.z);
+        if spot.normal.dot(&axis_out) < 0.0 && pos.y < HAT_CONE {
+            return paint.component_mul(&Vector3::new(0.25, 0.24, 0.22));
         }
         // Rust in runs down it, thickest low down where the wet sits.
-        let run = fbm_perlin_3d(
-            vertex.pos.x * 34.0,
-            vertex.pos.y * 5.0,
-            vertex.pos.z * 34.0,
-            3,
-            0.55,
-            322,
-        );
-        let low = 1.0 - ease(0.0, 0.2, vertex.pos.y);
+        let run = fbm_perlin_3d(pos.x * 34.0, pos.y * 5.0, pos.z * 34.0, 3, 0.55, 322);
+        let low = 1.0 - ease(0.0, 0.2, pos.y);
         let rust = ease(0.02, 0.5, run + 0.45 * low - 0.1);
-        let wash = Vector3::repeat(1.0).lerp(&RUST, 0.9 * rust);
-        vertex.color.x *= wash.x;
-        vertex.color.y *= wash.y;
-        vertex.color.z *= wash.z;
-    }
-    Spots {
+        paint.component_mul(&Vector3::repeat(1.0).lerp(&RUST, 0.9 * rust))
+    });
+    let pits = Spots {
         frequency: 70.0,
         presence: 0.35,
         radius: (0.15, 0.4),
         tint: Vector3::new(0.45, 0.3, 0.2),
         salt: 323,
-    }
-    .paint(&mut mesh);
-    // Jammed on askew: tipped back and to one side.
-    let askew = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.16)
-        * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -0.17);
-    placed(mesh, askew, Vector3::new(0.004, 0.04, -0.03))
+    };
+    part.shape_at(hat(), at, TIN_SLOT)
+        .tint(
+            TIN_SLOT,
+            InFrame {
+                tint: weathered,
+                placed: at,
+            },
+        )
+        .tint(
+            TIN_SLOT,
+            InFrame {
+                tint: pits,
+                placed: at,
+            },
+        )
 }
 
-/// The neck: bare and plucked, the skin of it fallen in rolls, a windpipe
-/// down its front, a crop hanging low on it and two wattles under the jaw.
-/// Its skin, then the down left on it. In the neck's frame, the head's
+/// `part` with the neck: bare and plucked, the skin of it fallen in rolls,
+/// a windpipe down its front, a crop hanging low on it and two wattles
+/// under the jaw (`SKIN`), and the down left on it (`DOWN_SLOT`). In the
+/// neck's frame, the head's
 /// middle `rig.neck_length` up it.
-fn neck(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
+fn add_neck(part: Part, rig: &StiltRigConfig) -> Part {
     let top = rig.neck_length;
     // The line it follows, as (height, how far forward, how thick): out of
     // the collar, back, and up under the skull.
@@ -910,35 +995,6 @@ fn neck(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
             Lump::mass((0.0065, 0.026, 0.018), (-0.011, top - 0.098, 0.034)),
             CROP,
         );
-    const PIMPLE: f32 = 0.0016;
-    let pimpled = smooth.clone().relief(Relief::Scales {
-        size: 0.014,
-        depth: PIMPLE,
-    });
-    let mut skin = plucked(&pimpled, 0.0062);
-    shade_relief(
-        &mut skin,
-        &smooth,
-        (-PIMPLE, 0.0),
-        Vector3::new(0.66, 0.56, 0.56),
-        Vector3::new(1.06, 0.98, 0.94),
-    );
-    Spots {
-        frequency: 48.0,
-        presence: 0.22,
-        radius: (0.2, 0.45),
-        tint: Vector3::new(0.4, 0.28, 0.26),
-        salt: 336,
-    }
-    .paint(&mut skin);
-    // Grey with dirt where it goes into the collar.
-    Grime {
-        below: 0.02,
-        fade: 0.1,
-        tint: Vector3::new(0.6, 0.56, 0.52),
-    }
-    .paint(&mut skin);
-
     let mut wisps = Vec::new();
     for wisp in 0..46u32 {
         let height = 0.08 + 0.36 * (0.5 + 0.5 * scatter(wisp, 337));
@@ -953,7 +1009,45 @@ fn neck(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
             thick: 0.0009,
         });
     }
-    vec![skin, bristles(&wisps, DOWN, Paint::Feather.id())]
+
+    const PIMPLE: f32 = 0.0016;
+    let pimpled = smooth
+        .clone()
+        .relief(Relief::Scales {
+            size: 0.014,
+            depth: PIMPLE,
+        })
+        .grain(0.0062);
+    add_plucked(part, pimpled, Isometry3::identity(), SKIN)
+        .tint(
+            SKIN,
+            ReliefShade::new(
+                smooth,
+                (-PIMPLE, 0.0),
+                Vector3::new(0.66, 0.56, 0.56),
+                Vector3::new(1.06, 0.98, 0.94),
+            ),
+        )
+        .tint(
+            SKIN,
+            Spots {
+                frequency: 48.0,
+                presence: 0.22,
+                radius: (0.2, 0.45),
+                tint: Vector3::new(0.4, 0.28, 0.26),
+                salt: 336,
+            },
+        )
+        // Grey with dirt where it goes into the collar.
+        .tint(
+            SKIN,
+            Grime {
+                below: 0.02,
+                fade: 0.1,
+                tint: Vector3::new(0.6, 0.56, 0.52),
+            },
+        )
+        .shape(bristles(&wisps, DOWN), DOWN_SLOT)
 }
 
 /// The skirt of the robe: where its middle is and how wide and how deep it
@@ -988,31 +1082,23 @@ fn round_on_skirt(rig: &StiltRigConfig, at: Vector3<f32>) -> f32 {
     ((at.x - middle.x) / wide).atan2((at.z - middle.z) / deep)
 }
 
-/// Take the back of `robe` below the hips off it, to hang as a drape the
-/// legs push out.
-fn back_of_robe(rig: &StiltRigConfig, robe: &mut [MeshPrimitive]) -> Drape {
-    let behind = |at: Vector3<f32>| round_on_skirt(rig, at).abs() - (PI - DRAPE_ROUND);
-    // A margin in metres, round the skirt where it is narrowest is the
-    // most radians it takes.
+/// Whether `at`, in the hips' frame, is on the back of the robe below the
+/// hips, which hangs as a drape the legs push out: `margin` metres in from
+/// that edge.
+fn draped(rig: &StiltRigConfig, at: Vector3<f32>, margin: f32) -> bool {
+    let behind = round_on_skirt(rig, at).abs() - (PI - DRAPE_ROUND);
+    // A margin in metres, round the skirt where it is narrowest is the most
+    // radians it takes.
     let (_, narrowest, _) = skirt(rig, 0.0);
-    let draped = |at: Vector3<f32>, margin: f32| {
-        at.y < DRAPE_SEWN - margin && behind(at) > margin / narrowest
-    };
-    // The robe keeps the drape's edge as well, a cell wide, where the drape
-    // hardly moves: drawn in two frames, the two would otherwise crack
-    // apart along the seam and show what is behind.
-    let back = robe
-        .iter_mut()
-        .map(|mesh| {
-            let drape =
-                MeshPrimitive::new(mesh.clone().split_off(|at| draped(at, 0.0)), mesh.material);
-            mesh.split_off(|at| draped(at, ROBE_GRAIN));
-            drape
-        })
-        .collect();
-    let freedom = |at: Vector3<f32>| {
-        ease(DRAPE_SEWN, DRAPE_SEWN - DRAPE_EASE_DOWN, at.y)
-            * ease(0.0, DRAPE_EASE_ROUND, behind(at))
+    at.y < DRAPE_SEWN - margin && behind > margin / narrowest
+}
+
+/// The back of the robe below the hips, `back` its cloth at rest, hung as a
+/// drape the legs push out.
+fn back_of_robe(rig: StiltRigConfig, back: Vec<MeshPrimitive>) -> Drape {
+    let freedom = move |at: Vector3<f32>| {
+        let behind = round_on_skirt(&rig, at).abs() - (PI - DRAPE_ROUND);
+        ease(DRAPE_SEWN, DRAPE_SEWN - DRAPE_EASE_DOWN, at.y) * ease(0.0, DRAPE_EASE_ROUND, behind)
     };
     Drape::new(
         back,
@@ -1023,215 +1109,266 @@ fn back_of_robe(rig: &StiltRigConfig, robe: &mut [MeshPrimitive]) -> Drape {
     )
 }
 
-/// The robe: heavy cloth falling in pleats from a hunched back to a hem
-/// that is longer behind, torn and trailing threads, and one sleeve. Its
-/// cloth, what closes it from sight within, then its threads. In the hips'
-/// frame.
-fn robe(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
-    let shoulder = rig.haunch_height;
-    // The hem: a plane lower behind than in front.
-    let hem_at = Vector3::new(0.0, -0.5, -0.1);
-    let hem_slope = 0.45;
-    let hem_height = |z: f32| hem_at.y + (z - hem_at.z) * hem_slope;
-    let sleeve_from = Vector3::new(0.13, shoulder - 0.13, 0.0);
-    let sleeve_to = Vector3::new(0.09, 0.13, 0.165);
+/// Where the robe's hem is in front, and how far it climbs for each metre
+/// toward the front: it is longer behind.
+const HEM_AT: Vector3<f32> = Vector3::new(0.0, -0.5, -0.1);
+const HEM_SLOPE: f32 = 0.45;
+/// How far above its hem the robe's inside can be seen from outside, m:
+/// above that it is not kept, but in the sleeve.
+const SEEN_WITHIN: f32 = 0.24;
 
-    // The body under the cloth: the hunch of its back and shoulders, and
-    // the skirt as a plain cone.
-    let (top, _, _) = skirt(rig, 0.0);
-    let (low, _, _) = skirt(rig, 1.3);
-    let body = Clay::new(0.08)
-        .add(
-            Lump::mass((0.17, 0.12, 0.16), (0.0, shoulder - 0.08, -0.05)),
-            ROBE,
-        )
-        .add(
-            Lump::mass((0.13, 0.1, 0.12), (0.0, shoulder - 0.03, -0.13)),
-            ROBE,
-        )
-        .add(limb(top, low, (0.135, 0.3)), ROBE);
-    // The pleats: tubes of cloth from under the cowl to past the hem, each
-    // its own width.
-    const PLEATS: u32 = 15;
-    let mut solid = body.clone().smoothing(0.032);
-    for pleat in 0..PLEATS {
-        let round = (pleat as f32 + 0.3 * scatter(pleat, 341)) / PLEATS as f32 * TAU;
-        let full = 1.0 + 0.3 * scatter(pleat, 342);
-        let thick = |down: f32| (0.026 + 0.036 * down) * full;
-        // It breaks once on the way down, and falls a little aside of
-        // where it began.
-        let kink = 0.45 + 0.25 * (0.5 + 0.5 * scatter(pleat, 343));
-        let sway = 0.06 * scatter(pleat, 337);
-        let tube = [
-            (on_skirt(rig, round, 0.0, 0.01), thick(0.0)),
-            (on_skirt(rig, round + sway, kink, 0.01), thick(kink)),
-            (on_skirt(rig, round + 0.4 * sway, 1.3, 0.01), thick(1.3)),
-        ];
-        solid = cord(solid, &tube, ROBE);
-    }
-    let skirts = solid.clone();
-    let sleeve = Clay::new(0.0).add(limb(sleeve_from, sleeve_to, (0.08, 0.052)), ROBE);
-    let solid = solid
-        .smoothing(0.04)
-        .add(limb(sleeve_from, sleeve_to, (0.08, 0.052)), ROBE);
-    let mut draped = solid
-        .clone()
-        .hollow(ROBE_THICK)
-        .cut(
-            Lump::half_space(hem_at, Vector3::new(0.0, 1.0, -hem_slope)),
-            0.006,
-        )
-        // The sleeve's mouth.
-        .cut(
-            ball(
-                0.046,
-                sleeve_to + (sleeve_to - sleeve_from).normalize() * 0.036,
-            ),
-            0.006,
-        );
-    // The hem is torn: bites out of it, and rents running up from it. Each
-    // as how far round the skirt it is.
-    for bite in 0..9u32 {
-        let round = (bite as f32 + 0.4 * scatter(bite, 344)) / 9.0 * TAU;
-        let rough = on_skirt(rig, round, 1.0, 0.0);
-        let at = Vector3::new(rough.x, hem_height(rough.z) - 0.02, rough.z);
-        let size = 0.035 + 0.035 * (0.5 + 0.5 * scatter(bite, 345));
-        draped = draped.cut(ball(size, at), 0.004);
-    }
-    for (round, long) in [(0.6f32, 0.22f32), (2.3, 0.34), (3.7, 0.18), (5.2, 0.27)] {
-        let rough = on_skirt(rig, round, 1.0, 0.0);
-        let from = Vector3::new(rough.x, hem_height(rough.z) - 0.04, rough.z);
-        let to = on_skirt(rig, round + 0.05, 1.0 - 1.3 * long, 0.0);
-        draped = draped.cut(limb(from, to, (0.035, 0.004)), 0.003);
-    }
-    // Crumpled, as cloth is that has been slept in.
-    let crumpled = draped.clone().relief(Relief::Lumps {
-        frequency: 21.0,
-        depth: 0.0045,
-        seed: 346,
-    });
-    let mut cloth = crumpled.skin(ROBE_GRAIN, Paint::Cloth.id());
-
-    // Its inside is kept only as far up as it can be seen from outside,
-    // and all the way up the sleeve.
-    const SEEN_WITHIN: f32 = 0.24;
-    let within = |at: Vector3<f32>| solid.distance(at) < -0.5 * ROBE_THICK;
-    let lost = |at: Vector3<f32>| {
-        within(at) && at.y > hem_height(at.z) + SEEN_WITHIN && sleeve.distance(at) > 0.01
-    };
-    cloth.indices = cloth
-        .indices
-        .chunks_exact(3)
-        .filter(|triangle| {
-            !triangle
-                .iter()
-                .all(|index| lost(cloth.vertices[*index as usize].pos))
-        })
-        .flatten()
-        .copied()
-        .collect();
-
-    // Faded in patches, greasy in others.
-    Mottle {
-        frequency: 3.2,
-        value: 0.3,
-        warmth: 0.18,
-        seed: 347,
-    }
-    .paint(&mut cloth);
-    Mottle {
-        frequency: 26.0,
-        value: 0.16,
-        warmth: 0.05,
-        seed: 348,
-    }
-    .paint(&mut cloth);
-    for vertex in &mut cloth.vertices {
-        // Dark inside, where no light gets up under it.
-        if within(vertex.pos) {
-            vertex.color.x *= 0.3;
-            vertex.color.y *= 0.3;
-            vertex.color.z *= 0.3;
-            continue;
-        }
-        // Rubbed pale along the crown of each pleat, and dark with grease
-        // in the valleys between.
-        let proud = ease(0.0, 0.05, body.distance(vertex.pos));
-        let wear = 0.65 + 0.6 * proud;
-        // Dust and dried mud up from the hem: paler than the cloth.
-        let above_hem = vertex.pos.y - hem_height(vertex.pos.z);
-        let mud = 1.0 - ease(0.0, 0.22, above_hem);
-        let wash = Vector3::repeat(wear).lerp(&Vector3::new(2.4, 2.0, 1.5), 0.6 * mud * mud);
-        vertex.color.x *= wash.x;
-        vertex.color.y *= wash.y;
-        vertex.color.z *= wash.z;
-    }
-
-    // What closes it from sight above that: a slice of the same shape
-    // across it, drawn in so that it lies within the cloth, of which only
-    // the underside is kept.
-    let ceiling = hem_at + Vector3::y() * (SEEN_WITHIN - 0.02);
-    let across = Vector3::new(0.0, 1.0, -hem_slope);
-    let mut lid = skirts
-        .cut(Lump::half_space(ceiling, across), 0.0)
-        .cut(
-            Lump::half_space(ceiling + Vector3::y() * 0.06, -across),
-            0.0,
-        )
-        .skin(0.024, Paint::Cloth.id());
-    lid.indices = lid
-        .indices
-        .chunks_exact(3)
-        .filter(|triangle| {
-            triangle
-                .iter()
-                .all(|index| lid.vertices[*index as usize].normal.y < 0.3)
-        })
-        .flatten()
-        .copied()
-        .collect();
-    let (middle, _, _) = skirt(rig, 0.6);
-    for vertex in &mut lid.vertices {
-        vertex.pos.x = middle.x + LID_DRAWN_IN * (vertex.pos.x - middle.x);
-        vertex.pos.z = middle.z + LID_DRAWN_IN * (vertex.pos.z - middle.z);
-        vertex.color = nalgebra::Vector4::new(0.012, 0.01, 0.01, 1.0);
-    }
-
-    // Threads hanging from the torn hem.
-    let mut threads = Vec::new();
-    for thread in 0..90u32 {
-        let round = thread as f32 / 90.0 * TAU + 0.05 * scatter(thread, 349);
-        let rough = on_skirt(rig, round, 1.0, 0.0);
-        let height = hem_height(rough.z) + 0.012;
-        let inward = Vector3::new(-round.sin(), 0.0, -round.cos());
-        let outside = Vector3::new(rough.x, height, rough.z) - inward * 0.14;
-        // Nothing to hang from where the hem is bitten away.
-        let Some(root) = surface_inward(&crumpled, outside, inward, 0.24) else {
-            continue;
-        };
-        let long = 0.025 + 0.07 * (0.5 + 0.5 * scatter(thread, 350)).powi(2);
-        threads.push(Bristle {
-            root,
-            grows: Vector3::new(0.0, -long, 0.0),
-            bend: Vector3::new(
-                0.25 * long * scatter(thread, 351),
-                0.0,
-                -0.3 * long + 0.2 * long * scatter(thread, 352),
-            ),
-            thick: 0.0014,
-        });
-    }
-    vec![
-        cloth,
-        lid,
-        bristles(&threads, (0.12, 0.1, 0.08), Paint::Cloth.id()),
-    ]
+/// The height of the robe's hem `z` along the hips' frame.
+fn hem_height(z: f32) -> f32 {
+    HEM_AT.y + (z - HEM_AT.z) * HEM_SLOPE
 }
 
-/// The cowl: a short cape of faded red over the shoulders, falling in
-/// pleats to a ragged hem that stands off the robe, its hood in a heap
-/// behind the neck and a thick collar round it. In the hips' frame.
-fn cowl(rig: &StiltRigConfig) -> MeshPrimitive {
+/// The robe's forms: heavy cloth falling in pleats from a hunched back to a
+/// hem that is longer behind, torn and trailing threads, and one sleeve. In
+/// the hips' frame.
+struct Robe {
+    /// The body under the cloth: the hunch of its back and shoulders, and
+    /// the skirt as a plain cone.
+    body: Clay,
+    /// The cloth as a solid: the body with its pleats and sleeve.
+    solid: Clay,
+    /// The sleeve alone.
+    sleeve: Clay,
+    /// The cloth: hollowed, hemmed, torn and crumpled.
+    cloth: Clay,
+    /// What closes the cloth from sight above where its inside is seen: a
+    /// slice of its pleated skirts across it.
+    ceiling: Clay,
+    /// The point the ceiling is drawn in toward, so that it lies within the
+    /// cloth.
+    middle: Vector3<f32>,
+    /// Threads hanging from the torn hem.
+    threads: Vec<Bristle>,
+}
+
+impl Robe {
+    /// The robe of a walker of proportions `rig`.
+    fn new(rig: &StiltRigConfig) -> Self {
+        let shoulder = rig.haunch_height;
+        let sleeve_from = Vector3::new(0.13, shoulder - 0.13, 0.0);
+        let sleeve_to = Vector3::new(0.09, 0.13, 0.165);
+
+        let (top, _, _) = skirt(rig, 0.0);
+        let (low, _, _) = skirt(rig, 1.3);
+        let body = Clay::new(0.08)
+            .add(
+                Lump::mass((0.17, 0.12, 0.16), (0.0, shoulder - 0.08, -0.05)),
+                ROBE,
+            )
+            .add(
+                Lump::mass((0.13, 0.1, 0.12), (0.0, shoulder - 0.03, -0.13)),
+                ROBE,
+            )
+            .add(limb(top, low, (0.135, 0.3)), ROBE);
+        // The pleats: tubes of cloth from under the cowl to past the hem,
+        // each its own width.
+        const PLEATS: u32 = 15;
+        let mut solid = body.clone().smoothing(0.032);
+        for pleat in 0..PLEATS {
+            let round = (pleat as f32 + 0.3 * scatter(pleat, 341)) / PLEATS as f32 * TAU;
+            let full = 1.0 + 0.3 * scatter(pleat, 342);
+            let thick = |down: f32| (0.026 + 0.036 * down) * full;
+            // It breaks once on the way down, and falls a little aside of
+            // where it began.
+            let kink = 0.45 + 0.25 * (0.5 + 0.5 * scatter(pleat, 343));
+            let sway = 0.06 * scatter(pleat, 337);
+            let tube = [
+                (on_skirt(rig, round, 0.0, 0.01), thick(0.0)),
+                (on_skirt(rig, round + sway, kink, 0.01), thick(kink)),
+                (on_skirt(rig, round + 0.4 * sway, 1.3, 0.01), thick(1.3)),
+            ];
+            solid = cord(solid, &tube, ROBE);
+        }
+        let skirts = solid.clone();
+        let sleeve = Clay::new(0.0).add(limb(sleeve_from, sleeve_to, (0.08, 0.052)), ROBE);
+        let solid = solid
+            .smoothing(0.04)
+            .add(limb(sleeve_from, sleeve_to, (0.08, 0.052)), ROBE);
+        let mut draped = solid
+            .clone()
+            .hollow(ROBE_THICK)
+            .cut(
+                Lump::half_space(HEM_AT, Vector3::new(0.0, 1.0, -HEM_SLOPE)),
+                0.006,
+            )
+            // The sleeve's mouth.
+            .cut(
+                ball(
+                    0.046,
+                    sleeve_to + (sleeve_to - sleeve_from).normalize() * 0.036,
+                ),
+                0.006,
+            );
+        // The hem is torn: bites out of it, and rents running up from it.
+        // Each as how far round the skirt it is.
+        for bite in 0..9u32 {
+            let round = (bite as f32 + 0.4 * scatter(bite, 344)) / 9.0 * TAU;
+            let rough = on_skirt(rig, round, 1.0, 0.0);
+            let at = Vector3::new(rough.x, hem_height(rough.z) - 0.02, rough.z);
+            let size = 0.035 + 0.035 * (0.5 + 0.5 * scatter(bite, 345));
+            draped = draped.cut(ball(size, at), 0.004);
+        }
+        for (round, long) in [(0.6f32, 0.22f32), (2.3, 0.34), (3.7, 0.18), (5.2, 0.27)] {
+            let rough = on_skirt(rig, round, 1.0, 0.0);
+            let from = Vector3::new(rough.x, hem_height(rough.z) - 0.04, rough.z);
+            let to = on_skirt(rig, round + 0.05, 1.0 - 1.3 * long, 0.0);
+            draped = draped.cut(limb(from, to, (0.035, 0.004)), 0.003);
+        }
+        // Crumpled, as cloth is that has been slept in.
+        let cloth = draped.relief(Relief::Lumps {
+            frequency: 21.0,
+            depth: 0.0045,
+            seed: 346,
+        });
+
+        // A slice of the skirts across the robe, of which only the
+        // underside is kept.
+        let ceiling = HEM_AT + Vector3::y() * (SEEN_WITHIN - 0.02);
+        let across = Vector3::new(0.0, 1.0, -HEM_SLOPE);
+        let ceiling = skirts.cut(Lump::half_space(ceiling, across), 0.0).cut(
+            Lump::half_space(ceiling + Vector3::y() * 0.06, -across),
+            0.0,
+        );
+        let (middle, _, _) = skirt(rig, 0.6);
+
+        let mut threads = Vec::new();
+        for thread in 0..90u32 {
+            let round = thread as f32 / 90.0 * TAU + 0.05 * scatter(thread, 349);
+            let rough = on_skirt(rig, round, 1.0, 0.0);
+            let height = hem_height(rough.z) + 0.012;
+            let inward = Vector3::new(-round.sin(), 0.0, -round.cos());
+            let outside = Vector3::new(rough.x, height, rough.z) - inward * 0.14;
+            // Nothing to hang from where the hem is bitten away.
+            let Some(root) = surface_inward(&cloth, outside, inward, 0.24) else {
+                continue;
+            };
+            let long = 0.025 + 0.07 * (0.5 + 0.5 * scatter(thread, 350)).powi(2);
+            threads.push(Bristle {
+                root,
+                grows: Vector3::new(0.0, -long, 0.0),
+                bend: Vector3::new(
+                    0.25 * long * scatter(thread, 351),
+                    0.0,
+                    -0.3 * long + 0.2 * long * scatter(thread, 352),
+                ),
+                thick: 0.0014,
+            });
+        }
+        Self {
+            body,
+            solid,
+            sleeve,
+            cloth,
+            ceiling,
+            middle,
+            threads,
+        }
+    }
+
+    /// `part` with as much of the robe as `keep` holds of, by where it is:
+    /// its cloth in `CLOTH`, what closes it from sight within in `LINING`,
+    /// and its threads in `THREADS`.
+    fn add_to(
+        &self,
+        part: Part,
+        keep: impl Fn(Vector3<f32>) -> bool + Clone + Send + Sync + 'static,
+    ) -> Part {
+        let kept = move |vertex: &Vertex| keep(vertex.pos);
+        // Its inside is kept only as far up as it can be seen from outside,
+        // and all the way up the sleeve.
+        let (solid, sleeve) = (self.solid.clone(), self.sleeve.clone());
+        let seen = move |vertex: &Vertex| {
+            let at = vertex.pos;
+            let lost = solid.distance(at) < -0.5 * ROBE_THICK
+                && at.y > hem_height(at.z) + SEEN_WITHIN
+                && sleeve.distance(at) > 0.01;
+            !lost
+        };
+        let cloth = Trimmed::new(
+            Trimmed::new(
+                // Its cloth is no thicker than a coarser grid's cell, and
+                // would wear through.
+                self.cloth
+                    .clone()
+                    .grain(ROBE_GRAIN)
+                    .coarsest(Detail::FINEST),
+                1,
+                seen,
+            ),
+            2,
+            kept.clone(),
+        );
+        let (solid, body) = (self.solid.clone(), self.body.clone());
+        let worn = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+            let at = spot.pos;
+            // Dark inside, where no light gets up under it.
+            if solid.distance(at) < -0.5 * ROBE_THICK {
+                return paint * 0.3;
+            }
+            // Rubbed pale along the crown of each pleat, and dark with
+            // grease in the valleys between.
+            let proud = ease(0.0, 0.05, body.distance(at));
+            let wear = 0.65 + 0.6 * proud;
+            // Dust and dried mud up from the hem: paler than the cloth.
+            let mud = 1.0 - ease(0.0, 0.22, at.y - hem_height(at.z));
+            paint.component_mul(
+                &Vector3::repeat(wear).lerp(&Vector3::new(2.4, 2.0, 1.5), 0.6 * mud * mud),
+            )
+        });
+        // Drawn in so that it lies within the cloth.
+        let lining = Trimmed::new(
+            Scaled::new(
+                Trimmed::new(
+                    self.ceiling
+                        .clone()
+                        .grain(0.024)
+                        .coarsest(Detail::coarsened(1)),
+                    3,
+                    |vertex| vertex.normal.y < 0.3,
+                ),
+                self.middle,
+                Vector3::new(LID_DRAWN_IN, 1.0, LID_DRAWN_IN),
+            ),
+            2,
+            kept.clone(),
+        );
+        let threads = Trimmed::new(bristles(&self.threads, THREAD), 2, kept);
+        part.shape(cloth, CLOTH)
+            // Faded in patches, greasy in others.
+            .tint(
+                CLOTH,
+                Mottle {
+                    frequency: 3.2,
+                    value: 0.3,
+                    warmth: 0.18,
+                    seed: 347,
+                },
+            )
+            .tint(
+                CLOTH,
+                Mottle {
+                    frequency: 26.0,
+                    value: 0.16,
+                    warmth: 0.05,
+                    seed: 348,
+                },
+            )
+            .tint(CLOTH, worn)
+            .shape(lining, LINING)
+            .tint(LINING, Painted(|_: &Spot, _| UNSEEN))
+            .shape(threads, THREADS)
+    }
+}
+
+/// `part` with the cowl in `COWL_SLOT`: a short cape of faded red over the
+/// shoulders, falling in pleats to a ragged hem that stands off the robe,
+/// its hood in a heap behind the neck and a thick collar round it. In the
+/// hips' frame.
+fn add_cowl(part: Part, rig: &StiltRigConfig) -> Part {
     let shoulder = rig.haunch_height;
     let neck_at = Vector3::new(0.0, shoulder + 0.03, -0.03);
     let hem_middle = Vector3::new(0.0, shoulder - 0.33, -0.08);
@@ -1307,82 +1444,91 @@ fn cowl(rig: &StiltRigConfig) -> MeshPrimitive {
         let size = 0.025 + 0.03 * (0.5 + 0.5 * scatter(bite, 357));
         cape = cape.cut(ball(size, at), 0.004);
     }
-    let crumpled = cape.clone().relief(Relief::Lumps {
-        frequency: 24.0,
-        depth: 0.0045,
-        seed: 358,
+    let crumpled = cape
+        .relief(Relief::Lumps {
+            frequency: 24.0,
+            depth: 0.0045,
+            seed: 358,
+        })
+        .grain(0.012)
+        // A bite out of its hem may close at a coarser grid.
+        .may_close(1);
+    // Rubbed pale along the crown of each pleat, and dark between them.
+    let worn = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        paint * (0.55 + 0.75 * ease(0.0, 0.035, under.distance(spot.pos)))
     });
-    let mut cloth = crumpled.skin(0.012, Paint::Cloth.id());
-    Mottle {
-        frequency: 7.0,
-        value: 0.34,
-        warmth: 0.12,
-        seed: 359,
-    }
-    .paint(&mut cloth);
-    Mottle {
-        frequency: 30.0,
-        value: 0.18,
-        warmth: 0.04,
-        seed: 360,
-    }
-    .paint(&mut cloth);
-    for vertex in &mut cloth.vertices {
-        // Rubbed pale along the crown of each pleat, and dark between them.
-        let proud = ease(0.0, 0.035, under.distance(vertex.pos));
-        let wear = 0.55 + 0.75 * proud;
-        vertex.color.x *= wear;
-        vertex.color.y *= wear;
-        vertex.color.z *= wear;
-    }
-    // Black with grease round the collar, and faded along its hem.
-    Blush {
-        at: Vector3::new(0.0, shoulder + 0.02, -0.02),
-        radius: 0.2,
-        tint: Vector3::new(0.4, 0.42, 0.45),
-    }
-    .paint(&mut cloth);
-    Grime {
-        below: shoulder - 0.26,
-        fade: 0.12,
-        tint: Vector3::new(1.45, 1.5, 1.4),
-    }
-    .paint(&mut cloth);
-    cloth
+    part.shape(crumpled, COWL_SLOT)
+        .tint(
+            COWL_SLOT,
+            Mottle {
+                frequency: 7.0,
+                value: 0.34,
+                warmth: 0.12,
+                seed: 359,
+            },
+        )
+        .tint(
+            COWL_SLOT,
+            Mottle {
+                frequency: 30.0,
+                value: 0.18,
+                warmth: 0.04,
+                seed: 360,
+            },
+        )
+        .tint(COWL_SLOT, worn)
+        // Black with grease round the collar, and faded along its hem.
+        .tint(
+            COWL_SLOT,
+            Blush {
+                at: Vector3::new(0.0, shoulder + 0.02, -0.02),
+                radius: 0.2,
+                tint: Vector3::new(0.4, 0.42, 0.45),
+            },
+        )
+        .tint(
+            COWL_SLOT,
+            Grime {
+                below: shoulder - 0.26,
+                fade: 0.12,
+                tint: Vector3::new(1.45, 1.5, 1.4),
+            },
+        )
 }
 
-/// What it has that is a man's: a hand out of the sleeve, hanging, and a
-/// string of beads through its fingers with a key at the end. The hand,
-/// the beads, then the key. In the hips' frame.
-fn hand_and_beads() -> Vec<MeshPrimitive> {
+/// `part` with what it has that is a man's: a hand out of the sleeve,
+/// hanging (`SKIN`), and a string of beads through its fingers (`WOOD`)
+/// with a key at the end (`TIN_SLOT`). In the hips' frame.
+fn add_hand_and_beads(part: Part) -> Part {
     const SIZE: f32 = 0.19;
     let wrist = Vector3::new(0.092, 0.155, 0.158);
     // Fingers down, the palm turned back toward the body.
     let hanging = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), -0.25)
         * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), FRAC_PI_2 - 0.25);
-    let mut hand = anatomy::flesh(&anatomy::hand(SIZE, 0.8, FootSide::Right), DIGIT_GRAIN);
+    let at = Isometry3::from_parts(Translation3::from(wrist), hanging);
     // The sleeve hides where the wrist ends, so only a little of it is
     // kept.
-    hand.indices = hand
-        .indices
-        .chunks_exact(3)
-        .filter(|triangle| {
-            triangle
-                .iter()
-                .any(|index| hand.vertices[*index as usize].pos.z > -0.1 * SIZE)
-        })
-        .flatten()
-        .copied()
-        .collect();
-    for vertex in &mut hand.vertices {
-        // Bloodless, and black under the nails.
-        let along = (vertex.pos.z / SIZE - 0.6).clamp(0.0, 1.0);
+    let hand = Trimmed::new(
+        // Its fingers come apart at a coarser grid.
+        anatomy::hand(SIZE, 0.8, FootSide::Right)
+            .grain(DIGIT_GRAIN)
+            .coarsest(Detail::FINEST),
+        1,
+        |vertex| vertex.pos.z > -0.1 * SIZE,
+    );
+    // Bloodless, and black under the nails.
+    let bloodless = Painted(|spot: &Spot, paint: Vector3<f32>| {
+        let along = (spot.pos.z / SIZE - 0.6).clamp(0.0, 1.0);
         let dirt = 1.0 - 0.4 * along;
-        vertex.color.x *= 0.86 * dirt;
-        vertex.color.y *= 0.9 * dirt;
-        vertex.color.z *= 0.92 * dirt;
-    }
-    let hand = placed(hand, hanging, wrist);
+        paint.component_mul(&(Vector3::new(0.86, 0.9, 0.92) * dirt))
+    });
+    let part = anatomy::add_flesh(part, hand, at, SKIN).tint(
+        SKIN,
+        InFrame {
+            tint: bloodless,
+            placed: at,
+        },
+    );
 
     // The beads: a string over the fingers, hanging in a loop.
     let hold = wrist + hanging * Vector3::new(0.0, -0.012, 0.5 * SIZE);
@@ -1405,7 +1551,6 @@ fn hand_and_beads() -> Vec<MeshPrimitive> {
         let size = if bead % 9 == 4 { 0.0082 } else { 0.0062 };
         string = string.add(ball(size, at), BEAD);
     }
-    let string = string.skin(0.003, Paint::Wood.id());
 
     // The key, on a short cord from the bottom of the loop.
     let top = low - Vector3::y() * 0.012;
@@ -1428,15 +1573,22 @@ fn hand_and_beads() -> Vec<MeshPrimitive> {
             KEY,
         );
     }
-    let mut key = key.skin(0.0016, Paint::Tin.id());
-    Mottle {
-        frequency: 90.0,
-        value: 0.3,
-        warmth: 0.25,
-        seed: 361,
-    }
-    .paint(&mut key);
-    vec![hand, string, key]
+    // Beads that barely touch part at a coarser grid; the key's wire is
+    // thinner than its cells.
+    part.shape(string.grain(0.003).coarsest(Detail::FINEST), WOOD)
+        .shape(
+            key.grain(0.0016).measured().coarsest(Detail::coarsened(1)),
+            TIN_SLOT,
+        )
+        .tint(
+            TIN_SLOT,
+            Mottle {
+                frequency: 90.0,
+                value: 0.3,
+                warmth: 0.25,
+                seed: 361,
+            },
+        )
 }
 
 /// A stalker.
@@ -1474,16 +1626,13 @@ impl StalkerDef {
         }
     }
 
-    /// Its dress, against the palette's slots.
-    pub fn sculpt() -> Dress {
+    /// Its parts, each with how it is worn, in the order its model's parts
+    /// lie.
+    fn pieces() -> Vec<(Worn, Part)> {
         let rig = Self::rig();
-        let mut head = skull();
-        head.extend(upper_beak());
-        head.push(hat());
-        let mut body = robe(&rig);
-        let drape = back_of_robe(&rig, &mut body);
-        body.push(cowl(&rig));
-        body.extend(hand_and_beads());
+        let body = Robe::new(&rig).add_to(Part::new(), move |at| !draped(&rig, at, ROBE_GRAIN));
+        let body = add_hand_and_beads(add_cowl(body, &rig));
+        let head = add_hat(add_upper_beak(add_skull(Part::new())));
         let jaw = Joint::Hinge {
             pivot: jaw_pivot(),
             axis: Vector3::x(),
@@ -1491,32 +1640,47 @@ impl StalkerDef {
         };
         let mut pieces = vec![
             (Worn::on(Joint::Hips).breathing(0.012), body),
-            (Worn::on(Joint::Neck), neck(&rig)),
+            (Worn::on(Joint::Neck), add_neck(Part::new(), &rig)),
             (Worn::on(Joint::Head), head),
-            (Worn::on(jaw), lower_beak()),
+            (Worn::on(jaw), add_lower_beak(Part::new())),
         ];
         // Pale eyes, close-set: a man's, and no kinder for it.
-        let eye = anatomy::eyeball(
-            EYE_RADIUS,
-            EyeLook {
-                iris: (0.4, 0.5, 0.54),
-                iris_angle: 0.5,
-                pupil_share: 0.32,
-                bloodshot: 0.8,
-            },
-        );
-        let (upper, lower) = (UPPER_LID.mesh(), LOWER_LID.mesh());
+        let look = EyeLook {
+            iris: (0.4, 0.5, 0.54),
+            iris_angle: 0.5,
+            pupil_share: 0.32,
+            bloodshot: 0.8,
+        };
         for side in [1.0, -1.0] {
             let turning = Joint::Eye {
                 socket: socket(side),
                 swivel: EYE_SWIVEL,
             };
-            pieces.push((Worn::on(turning), vec![eye.clone()]));
-            pieces.push((Worn::on(UPPER_LID.hinge(side)), vec![upper.clone()]));
-            pieces.push((Worn::on(LOWER_LID.hinge(side)), vec![lower.clone()]));
+            let eye =
+                anatomy::add_eyeball(Part::new(), EYE_RADIUS, look, Isometry3::identity(), WET);
+            pieces.push((Worn::on(turning), eye));
+            pieces.push((
+                Worn::on(UPPER_LID.hinge(side)),
+                UPPER_LID.add_to(Part::new()),
+            ));
+            pieces.push((
+                Worn::on(LOWER_LID.hinge(side)),
+                LOWER_LID.add_to(Part::new()),
+            ));
         }
-        pieces.extend(LEGS.legs(&rig));
-        Dress::of(pieces).draped(drape)
+        pieces.extend(LEGS.legs(&rig, SKIN, HORN_SLOT));
+        pieces
+    }
+
+    /// Its dress, against the palette's slots.
+    pub fn sculpt() -> Dress {
+        let back = DRAPE_LOOK.exhibited().parts()[0].primitives.clone();
+        Dress {
+            model: LOOK.exhibited(),
+            worn: Self::pieces().into_iter().map(|(worn, _)| worn).collect(),
+            drape: None,
+        }
+        .draped(back_of_robe(Self::rig(), back))
     }
 
     /// Its dress against the palette's slots, sculpted once: for tools
@@ -1562,9 +1726,28 @@ impl Spawnable for StalkerDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![
+        ("stalker", sculpture()),
+        ("stalker_drape", drape_sculpture()),
+    ]
+}
+
+/// Its look: a part for each joint it wears one on.
+fn sculpture() -> Sculpture {
+    StalkerDef::pieces()
+        .into_iter()
+        .fold(Sculpture::new(), |sculpture, (_, part)| {
+            sculpture.part(part)
+        })
+}
+
+/// The back of its robe below the hips, at rest, which hangs as a drape the
+/// legs push out: one part, in the hips' frame.
+fn drape_sculpture() -> Sculpture {
+    let rig = StalkerDef::rig();
+    Sculpture::new().part(Robe::new(&rig).add_to(Part::new(), move |at| draped(&rig, at, 0.0)))
 }
 
 #[cfg(test)]
@@ -1572,6 +1755,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::shape::Shape;
 
     #[test]
     fn its_dress_is_tens_of_thousands_of_triangles_and_every_part_is_worn() {
@@ -1611,7 +1795,7 @@ mod tests {
         }
         // Skinned, it has one way through it and no more: in at the rim
         // and out at the spout.
-        let mesh = hat();
+        let mesh = hat().mesh(Detail::FINEST);
         let mut edges = std::collections::HashSet::new();
         for triangle in mesh.indices.chunks_exact(3) {
             for k in 0..3 {
@@ -1637,21 +1821,23 @@ mod tests {
 
     #[test]
     fn its_beak_reaches_ahead_of_its_head_and_its_jaw_hangs_from_its_root() {
-        let upper = upper_beak();
-        let tip = upper[0]
+        let (turn, root) = beak_set();
+        let half = |upper: bool| grooved(upper, beak_half(upper).1).mesh(Detail::FINEST);
+        let tip = half(true)
             .vertices
             .iter()
-            .map(|vertex| vertex.pos.z)
+            .map(|vertex| (turn * vertex.pos + root).z)
             .fold(f32::MIN, f32::max);
         assert!((0.6..0.7).contains(&tip), "its beak reaches {tip}");
         // About its hinge, the lower half starts just ahead of the origin
         // and lies below the seam.
-        let lower = &lower_beak()[0];
-        let (back, top) = lower
+        let about_hinge = root - jaw_pivot();
+        let (back, top) = half(false)
             .vertices
             .iter()
-            .fold((f32::MAX, f32::MIN), |(back, top), vertex| {
-                (back.min(vertex.pos.z), top.max(vertex.pos.y))
+            .map(|vertex| turn * vertex.pos + about_hinge)
+            .fold((f32::MAX, f32::MIN), |(back, top), at| {
+                (back.min(at.z), top.max(at.y))
             });
         assert!((-0.03..0.03).contains(&back), "its jaw starts at {back}");
         assert!(top < 0.02, "its jaw rises to {top}");

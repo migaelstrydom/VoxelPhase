@@ -33,18 +33,19 @@
 //!   legs     a wader's                                           (the bones)
 //! ```
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
-use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World};
 
 use super::anatomy;
 use super::bird_anatomy::{
-    bristles, cord, placed, plucked, shade_relief, surface_toward, BirdLeg, Bristle, PLUCKED,
+    add_plucked, bristles, cord, surface_toward, BirdLeg, Bristle, ReliefShade, PLUCKED,
 };
 use super::likeness;
+use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{Peck, StiltWalker};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
@@ -53,16 +54,29 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
-use crate::model::{Mesh, MeshPrimitive};
+use crate::model::Detail;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Blush, Grime, Mottle, Sculpture, Spots, Tint};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
+use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Relief, Trimmed};
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
 /// The name its look is kept under.
 const KIND: &str = "peeper";
+
+/// Its slots: skin (plucked, of its lids and socket, and of its legs),
+/// what is wet (the eye, the muscles that grip it, the lids' margins), and
+/// horn (lashes, quills and claws).
+const SKIN: Slot = Slot(0);
+const WET: Slot = Slot(1);
+const HORN: Slot = Slot(2);
+
+/// The bestiary paint each slot is drawn in.
+const PAINTS: [Paint; 3] = [Paint::Skin, Paint::Wet, Paint::Horn];
+
+/// Its look, sculpted once a run.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Spindly. A peeper is legs and air, and a blast should send it
 /// cartwheeling — being thrown about is most of what makes it fun to
@@ -100,7 +114,7 @@ const CORNEA_REACH: f32 = 1.3;
 /// enough to carry a vein.
 const EYE_RINGS: [usize; 4] = [4, 20, 30, 32];
 const EYE_FRONT: f32 = 1.5;
-const EYE_SEGMENTS: usize = 176;
+const EYE_SEGMENTS: u32 = 176;
 /// Half the width of the edge between the pupil and the iris and between
 /// the iris and the white, radians: a ring is laid either side of each.
 const EYE_EDGE: f32 = 0.004;
@@ -249,10 +263,21 @@ fn eye_paint(off: f32, round: f32) -> Vector3<f32> {
     colour.lerp(&(BLOOD * 0.8), 0.9 * blot)
 }
 
-/// The eye: a ball about its own middle, looking along +Z, drawn as rings
+/// The eye's paint, by where on the ball a spot is: its pupil, its iris and
+/// its white, read about its axis (+Z) in its own frame.
+struct EyePaint;
+
+impl Tint for EyePaint {
+    fn over(&self, spot: &Spot, _paint: Vector3<f32>) -> Vector3<f32> {
+        let out = spot.pos.try_normalize(1e-9).unwrap_or_else(Vector3::z);
+        eye_paint(out.z.clamp(-1.0, 1.0).acos(), out.y.atan2(out.x))
+    }
+}
+
+/// The eye: a ball about its own middle, looking along +Z, turned as rings
 /// about that axis so that the pupil and the iris have clean edges and the
-/// front of it is finer than the back.
-fn eyeball() -> MeshPrimitive {
+/// front of it is finer than the back, the cornea swelling over the iris.
+fn eyeball() -> Lathe {
     let pupil = IRIS_ANGLE * PUPIL_SHARE;
     // The rings' angles from the axis, a pair close either side of each
     // edge.
@@ -268,53 +293,31 @@ fn eyeball() -> MeshPrimitive {
             offs.push(span.0 + (span.1 - span.0) * ring as f32 / (rings - 1) as f32);
         }
     }
-    // The first is the pole in front and the last the pole behind.
-    let (first, last) = (offs.remove(0), offs.pop().unwrap_or(PI));
-
     let swelling = IRIS_ANGLE * CORNEA_REACH;
-    let point = |off: f32, round: f32| {
-        let (sin_off, cos_off) = off.sin_cos();
-        let (sin, cos) = round.sin_cos();
-        let out = Vector3::new(sin_off * cos, sin_off * sin, cos_off);
-        // The way round the ball from the axis: the cornea's swelling
-        // tips the surface that way.
-        let away = Vector3::new(cos_off * cos, cos_off * sin, -sin_off);
-        let x = (off / swelling).min(1.0);
-        let swell = 1.0 + CORNEA * (1.0 - x * x).powi(2);
-        let slope = -4.0 * CORNEA * (1.0 - x * x) * x / swelling;
-        let colour = eye_paint(off, round);
-        Vertex {
-            pos: out * EYE_RADIUS * swell,
-            color: Vector4::new(colour.x, colour.y, colour.z, 1.0),
-            tex_coords: Vector2::zeros(),
-            normal: (out * swell - away * slope).normalize(),
-            ao: 1.0,
-        }
-    };
+    // Bottom to top of the lathe: from the pole behind to the pole in
+    // front.
+    let profile = offs
+        .iter()
+        .rev()
+        .map(|&off| {
+            let x = (off / swelling).min(1.0);
+            let swell = EYE_RADIUS * (1.0 + CORNEA * (1.0 - x * x).powi(2));
+            (swell * off.sin().max(0.0), swell * off.cos())
+        })
+        .collect();
+    Lathe::new(profile, EYE_SEGMENTS)
+}
 
-    let mut vertices = vec![point(first, 0.0)];
-    for off in &offs {
-        for segment in 0..EYE_SEGMENTS {
-            vertices.push(point(*off, segment as f32 / EYE_SEGMENTS as f32 * TAU));
-        }
-    }
-    vertices.push(point(last, 0.0));
-
-    let segments = EYE_SEGMENTS as u32;
-    let rings = offs.len() as u32;
-    let at = |ring: u32, segment: u32| 1 + ring * segments + segment % segments;
-    let behind = 1 + rings * segments;
-    let mut indices = Vec::new();
-    for segment in 0..segments {
-        indices.extend([0, at(0, segment), at(0, segment + 1)]);
-        for ring in 0..rings - 1 {
-            let (a, b) = (at(ring, segment), at(ring, segment + 1));
-            let (c, d) = (at(ring + 1, segment), at(ring + 1, segment + 1));
-            indices.extend([a, c, b, b, c, d]);
-        }
-        indices.extend([behind, at(rings - 1, segment + 1), at(rings - 1, segment)]);
-    }
-    MeshPrimitive::new(Mesh::new(vertices, indices), Paint::Wet.id())
+/// `part` with the eye in `WET`, turned from the lathe's +Y to look along
+/// +Z.
+fn add_eye(part: Part) -> Part {
+    let upright = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), FRAC_PI_2);
+    part.shape_at(
+        eyeball(),
+        Isometry3::from_parts(Translation3::identity(), upright),
+        WET,
+    )
+    .tint(WET, EyePaint)
 }
 
 /// The point on the unit ball `round` radians along the great circle
@@ -350,27 +353,6 @@ fn fold(lift: f32, radius: f32, thick: f32, sway: f32, seed: f32) -> Vec<(Vector
             )
         })
         .collect()
-}
-
-/// `mesh` without the triangles that lie wholly `BURIED` or deeper inside
-/// the eye, where nothing can see them.
-fn unburied(mesh: MeshPrimitive) -> MeshPrimitive {
-    let shows = |index: &u32| mesh.vertices[*index as usize].pos.norm() > EYE_RADIUS - BURIED;
-    let mut renumbered = vec![u32::MAX; mesh.vertices.len()];
-    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
-    let seen = mesh
-        .indices
-        .chunks_exact(3)
-        .filter(|triangle| triangle.iter().any(shows));
-    for &index in seen.flatten() {
-        let slot = &mut renumbered[index as usize];
-        if *slot == u32::MAX {
-            *slot = vertices.len() as u32;
-            vertices.push(mesh.vertices[index as usize]);
-        }
-        indices.push(*slot);
-    }
-    MeshPrimitive::new(Mesh::new(vertices, indices), mesh.material)
 }
 
 /// One lid of the eye: a slice of a ball a little larger than the eye that
@@ -431,18 +413,16 @@ impl Lid {
         }
     }
 
-    /// Its skin, the wet margin inside its edge, and its lashes.
-    fn meshes(&self) -> Vec<MeshPrimitive> {
-        let level = self.level();
-        level
-            .into_iter()
-            .map(|mesh| placed(mesh, self.roll(), Vector3::zeros()))
-            .collect()
+    /// How it is set on its hinge: rolled off the level.
+    fn set(&self) -> Isometry3<f32> {
+        Isometry3::from_parts(Translation3::identity(), self.roll())
     }
 
-    /// The same, before it is rolled off the level: turning about X.
-    fn level(&self) -> Vec<MeshPrimitive> {
-        let up = self.up();
+    /// `part` with its skin, the wet margin inside its edge, and its
+    /// lashes, each modelled turning about X and then rolled off the level.
+    fn add_to(&self, part: Part) -> Part {
+        let at = self.set();
+        let (up, edge) = (self.up(), self.edge);
         let seed = self.seed as f32;
         // A slice of a ball with a roll of flesh along its edge and two
         // folds above that, cut off at the edge and where it ends.
@@ -455,13 +435,13 @@ impl Lid {
             (0.25, 0.0065, 0.011, 0.035),
             (0.52, 0.006, 0.009, 0.05),
         ] {
-            let lift = self.edge + up * above;
+            let lift = edge + up * above;
             let roll = fold(lift, LID_RADIUS - sunk, thick, sway, seed + above);
             slice = cord(slice, &roll, LID_SKIN);
         }
         let smooth = slice
             .cut(
-                Lump::half_space(Vector3::zeros(), above_arc(self.edge) * up),
+                Lump::half_space(Vector3::zeros(), above_arc(edge) * up),
                 0.004,
             )
             .cut(
@@ -477,41 +457,59 @@ impl Lid {
             depth: CREASE,
             seed: self.seed,
         });
-        let mut skin = unburied(anatomy::flesh(&creased, LID_GRAIN));
-        shade_relief(
-            &mut skin,
-            &smooth,
+        let skin = Trimmed::new(creased.grain(LID_GRAIN), 1, unburied);
+        let shade = ReliefShade::new(
+            smooth,
             (-CREASE, CREASE),
             Vector3::new(0.76, 0.66, 0.66),
             Vector3::new(1.05, 1.02, 1.0),
         );
-        for vertex in &mut skin.vertices {
-            // Raw at its margin, and the whole face of its edge with it.
-            let out = vertex.pos.normalize();
-            let from_edge = (out.y.atan2(out.z) - self.edge) * up;
-            let under = ease(EYE_RADIUS + 0.011, EYE_RADIUS + 0.005, vertex.pos.norm());
+        // Raw at its margin, and the whole face of its edge with it.
+        let raw = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+            let out = spot.pos.normalize();
+            let from_edge = (out.y.atan2(out.z) - edge) * up;
+            let under = ease(EYE_RADIUS + 0.011, EYE_RADIUS + 0.005, spot.pos.norm());
             let raw = (0.8 * (1.0 - ease(0.0, 0.05, from_edge))).max(under);
-            vertex.color.x *= 1.0 - 0.1 * raw;
-            vertex.color.y *= 1.0 - 0.6 * raw;
-            vertex.color.z *= 1.0 - 0.58 * raw;
-        }
+            paint.component_mul(&Vector3::new(
+                1.0 - 0.1 * raw,
+                1.0 - 0.6 * raw,
+                1.0 - 0.58 * raw,
+            ))
+        });
         // The bag of it: bruised where the blood has pooled.
-        Blush {
-            at: on_arc(self.edge + up * 0.4, 0.25) * LID_RADIUS,
+        let bag = Blush {
+            at: on_arc(edge + up * 0.4, 0.25) * LID_RADIUS,
             radius: 0.17,
             tint: Vector3::new(0.72, 0.62, 0.8),
-        }
-        .paint(&mut skin);
+        };
+        let part = anatomy::add_flesh(part, skin, at, SKIN)
+            .tint(
+                SKIN,
+                InFrame {
+                    tint: shade,
+                    placed: at,
+                },
+            )
+            .tint(
+                SKIN,
+                InFrame {
+                    tint: raw,
+                    placed: at,
+                },
+            )
+            .tint(
+                SKIN,
+                InFrame {
+                    tint: bag,
+                    placed: at,
+                },
+            );
 
         // Wet where it lies against the eye.
-        let margin = fold(
-            self.edge - up * 0.004,
-            EYE_RADIUS + 0.006,
-            0.0062,
-            0.0,
-            seed,
-        );
-        let margin = cord(Clay::new(0.004), &margin, RAW).skin(0.0045, Paint::Wet.id());
+        let margin = fold(edge - up * 0.004, EYE_RADIUS + 0.006, 0.0062, 0.0, seed);
+        let margin = cord(Clay::new(0.004), &margin, RAW)
+            .grain(0.0045)
+            .coarsest(Detail::FINEST);
 
         let mut lashes = Vec::new();
         for place in 0..self.lashes {
@@ -522,8 +520,8 @@ impl Lid {
                 continue;
             }
             let round = LASH_REACH * (2.0 * share - 1.0) + 0.03 * scatter(place, self.seed + 1);
-            let out = on_arc(self.edge + up * 0.012, round);
-            let over = -above_arc(self.edge) * up;
+            let out = on_arc(edge + up * 0.012, round);
+            let over = -above_arc(edge) * up;
             let long = 0.02 + 0.03 * (0.5 + 0.5 * scatter(place, self.seed + 2)).powi(2);
             let grows = out * (0.75 + 0.3 * scatter(place, self.seed + 3))
                 + over * 0.7
@@ -535,14 +533,21 @@ impl Lid {
                 thick: 0.0012,
             });
         }
-        vec![skin, margin, bristles(&lashes, LASH, Paint::Horn.id())]
+        part.shape_at(margin, at, WET)
+            .shape_at(bristles(&lashes, LASH), at, HORN)
     }
 }
 
-/// The socket: creased skin drawn over the ball, which the lids slide
-/// under, open in front where the eye looks out and torn open behind,
-/// where the ball lies bare. In the head's frame.
-fn socket() -> MeshPrimitive {
+/// Whether a vertex of a lid's or the socket's skin can be seen: not if it
+/// lies `BURIED` or deeper inside the eye.
+fn unburied(vertex: &Vertex) -> bool {
+    vertex.pos.norm() > EYE_RADIUS - BURIED
+}
+
+/// `part` with the socket in `SKIN`: creased skin drawn over the ball,
+/// which the lids slide under, open in front where the eye looks out and
+/// torn open behind, where the ball lies bare. In the head's frame.
+fn add_socket(part: Part) -> Part {
     let r = EYE_RADIUS;
     let outer = SOCKET_RADIUS;
     // What the eye looks out through, and the tears behind.
@@ -629,41 +634,41 @@ fn socket() -> MeshPrimitive {
         depth: CREASE,
         seed: 235,
     });
-    let mut skin = unburied(anatomy::flesh(&creased, SOCKET_GRAIN));
-    shade_relief(
-        &mut skin,
-        &smooth,
+    let skin = Trimmed::new(creased.grain(SOCKET_GRAIN), 1, unburied);
+    let shade = ReliefShade::new(
+        smooth,
         (-CREASE, CREASE),
         Vector3::new(0.8, 0.72, 0.7),
         Vector3::new(1.04, 1.02, 1.0),
     );
-    AGE_SPOTS.paint(&mut skin);
-    for vertex in &mut skin.vertices {
-        let front = opening.distance_outside(vertex.pos);
+    let worn = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let front = opening.distance_outside(spot.pos);
         let torn = tears
             .iter()
-            .map(|tear| tear.distance_outside(vertex.pos))
+            .map(|tear| tear.distance_outside(spot.pos))
             .fold(f32::MAX, f32::min);
         // Dark round the eye, as skin is that has not slept.
         let tired = 1.0 - ease(0.0, 0.085, front);
-        vertex.color.x *= 1.0 - 0.3 * tired;
-        vertex.color.y *= 1.0 - 0.42 * tired;
-        vertex.color.z *= 1.0 - 0.34 * tired;
         // Raw where it is torn, and the flesh under the skin laid open
         // there.
-        let under = ease(outer - 0.004, outer - 0.011, vertex.pos.norm());
+        let under = ease(outer - 0.004, outer - 0.011, spot.pos.norm());
         let raw = (1.0 - ease(0.0, 0.022, torn)).max(under * ease(0.0, 0.03, front));
-        vertex.color.x *= 1.0 - 0.15 * raw;
-        vertex.color.y *= 1.0 - 0.68 * raw;
-        vertex.color.z *= 1.0 - 0.68 * raw;
-    }
-    skin
+        paint.component_mul(&Vector3::new(
+            (1.0 - 0.3 * tired) * (1.0 - 0.15 * raw),
+            (1.0 - 0.42 * tired) * (1.0 - 0.68 * raw),
+            (1.0 - 0.34 * tired) * (1.0 - 0.68 * raw),
+        ))
+    });
+    anatomy::add_flesh(part, skin, Isometry3::identity(), SKIN)
+        .tint(SKIN, shade)
+        .tint(SKIN, AGE_SPOTS)
+        .tint(SKIN, worn)
 }
 
-/// The muscles that grip the ball where the socket is torn open: straps
-/// from under the socket's edge, down the bare back of the eye, to a knot
-/// low behind it. In the head's frame.
-fn grip() -> MeshPrimitive {
+/// `part` with the muscles that grip the ball where the socket is torn
+/// open, in `WET`: straps from under the socket's edge, down the bare back
+/// of the eye, to a knot low behind it. In the head's frame.
+fn add_grip(part: Part) -> Part {
     let r = EYE_RADIUS;
     let gather = KNOT_WAY.normalize();
     // The way from the eye's middle to where each strap comes out from
@@ -722,27 +727,32 @@ fn grip() -> MeshPrimitive {
         .collect();
     clay = cord(clay, &vein, VEIN);
 
-    let mut mesh = clay
+    let muscle = clay
         .relief(Relief::Lumps {
             frequency: 55.0,
             depth: 0.001,
             seed: 241,
         })
-        .skin(0.0075, Paint::Wet.id());
-    Mottle {
-        frequency: 30.0,
-        value: 0.16,
-        warmth: 0.1,
-        seed: 242,
-    }
-    .paint(&mut mesh);
-    mesh
+        .grain(0.0075)
+        // The straps, apart where they leave the socket, run together at
+        // a coarser grid.
+        .coarsest(Detail::FINEST);
+    part.shape(muscle, WET).tint(
+        WET,
+        Mottle {
+            frequency: 30.0,
+            value: 0.16,
+            warmth: 0.1,
+            seed: 242,
+        },
+    )
 }
 
-/// The neck: a windpipe and cords under thin plucked skin, from the
-/// shoulder up to the underside of the socket and to the knot behind it.
-/// In the neck's frame, the eye's middle `rig.neck_length` up it.
-fn neck(rig: &StiltRigConfig) -> MeshPrimitive {
+/// `part` with the neck in `SKIN`: a windpipe and cords under thin plucked
+/// skin, from the shoulder up to the underside of the socket and to the
+/// knot behind it. In the neck's frame, the eye's middle `rig.neck_length`
+/// up it.
+fn add_neck(part: Part, rig: &StiltRigConfig) -> Part {
     let head = Vector3::y() * rig.neck_length;
     let knot = head + KNOT_WAY.normalize() * (EYE_RADIUS + 0.018);
     let throat = head - Vector3::y() * (SOCKET_RADIUS - 0.012);
@@ -849,29 +859,36 @@ fn neck(rig: &StiltRigConfig) -> MeshPrimitive {
         .collect();
     clay = cord(clay, &vein, VEIN);
 
-    let mut mesh = plucked(
-        &clay.relief(Relief::Lumps {
+    let skin = clay
+        .relief(Relief::Lumps {
             frequency: 55.0,
             depth: 0.0013,
             seed: 251,
-        }),
-        0.005,
-    );
+        })
+        .grain(0.005)
+        // Its cords and veins are thinner than a coarser grid's cells, and
+        // the gap behind one may close; coarser still, they come apart.
+        .measured()
+        .may_close(1)
+        .coarsest(Detail::coarsened(1));
     // Rawer toward the eye, where the skin gives out.
     let top = knot.y;
-    for vertex in &mut mesh.vertices {
-        let raw = 0.8 * ease(top - 0.13, top, vertex.pos.y);
-        vertex.color.x *= 1.0 - 0.15 * raw;
-        vertex.color.y *= 1.0 - 0.6 * raw;
-        vertex.color.z *= 1.0 - 0.6 * raw;
-    }
-    mesh
+    let raw = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let raw = 0.8 * ease(top - 0.13, top, spot.pos.y);
+        paint.component_mul(&Vector3::new(
+            1.0 - 0.15 * raw,
+            1.0 - 0.6 * raw,
+            1.0 - 0.6 * raw,
+        ))
+    });
+    add_plucked(part, skin, Isometry3::identity(), SKIN).tint(SKIN, raw)
 }
 
-/// The rump: a plucked carcass carried tail down, its breast and keel, the
-/// stump the neck stands on, the stub of its tail and two wings that never
-/// grew. Its skin, then the quills left in it. In the hips' frame.
-fn rump(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
+/// `part` with the rump: a plucked carcass carried tail down, its breast
+/// and keel, the stump the neck stands on, the stub of its tail and two
+/// wings that never grew, in `SKIN`; and the quills left in it, in `HORN`.
+/// In the hips' frame.
+fn add_rump(part: Part, rig: &StiltRigConfig) -> Part {
     let hip = rig.hip_width;
     let carcass = Ellipsoid::new((0.086, 0.078, 0.145), (0.0, 0.055, -0.055)).pitched(-0.3);
     let mut smooth = Clay::new(0.045)
@@ -965,40 +982,6 @@ fn rump(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
             .collect();
         smooth = cord(smooth, &fold, PLUCKED);
     }
-    // Gooseflesh.
-    const PIMPLE: f32 = 0.003;
-    let pimpled = smooth.clone().relief(Relief::Scales {
-        size: 0.014,
-        depth: PIMPLE,
-    });
-    let mut skin = plucked(&pimpled, 0.0055);
-    shade_relief(
-        &mut skin,
-        &smooth,
-        (-PIMPLE, 0.0),
-        Vector3::new(0.7, 0.6, 0.6),
-        Vector3::new(1.06, 0.98, 0.9),
-    );
-    // Chafed raw about the tail, and bruised along one flank.
-    Blush {
-        at: Vector3::new(0.0, 0.03, -0.2),
-        radius: 0.09,
-        tint: Vector3::new(1.0, 0.62, 0.6),
-    }
-    .paint(&mut skin);
-    Blush {
-        at: Vector3::new(0.085, 0.03, -0.03),
-        radius: 0.08,
-        tint: Vector3::new(0.66, 0.58, 0.78),
-    }
-    .paint(&mut skin);
-    // Fouled underneath.
-    Grime {
-        below: -0.03,
-        fade: 0.07,
-        tint: Vector3::new(0.62, 0.52, 0.42),
-    }
-    .paint(&mut skin);
 
     // The quills it has kept: a few long ones in its tail, and broken
     // stubs over its back.
@@ -1029,7 +1012,55 @@ fn rump(rig: &StiltRigConfig) -> Vec<MeshPrimitive> {
             thick: 0.0018,
         });
     }
-    vec![skin, bristles(&quills, QUILL, Paint::Horn.id())]
+
+    // Gooseflesh.
+    const PIMPLE: f32 = 0.003;
+    let pimpled = smooth
+        .clone()
+        .relief(Relief::Scales {
+            size: 0.014,
+            depth: PIMPLE,
+        })
+        .grain(0.0055)
+        // Its ribs and wing bones are thinner than a coarser grid's cells.
+        .coarsest(Detail::coarsened(1));
+    add_plucked(part, pimpled, Isometry3::identity(), SKIN)
+        .tint(
+            SKIN,
+            ReliefShade::new(
+                smooth,
+                (-PIMPLE, 0.0),
+                Vector3::new(0.7, 0.6, 0.6),
+                Vector3::new(1.06, 0.98, 0.9),
+            ),
+        )
+        // Chafed raw about the tail, and bruised along one flank.
+        .tint(
+            SKIN,
+            Blush {
+                at: Vector3::new(0.0, 0.03, -0.2),
+                radius: 0.09,
+                tint: Vector3::new(1.0, 0.62, 0.6),
+            },
+        )
+        .tint(
+            SKIN,
+            Blush {
+                at: Vector3::new(0.085, 0.03, -0.03),
+                radius: 0.08,
+                tint: Vector3::new(0.66, 0.58, 0.78),
+            },
+        )
+        // Fouled underneath.
+        .tint(
+            SKIN,
+            Grime {
+                below: -0.03,
+                fade: 0.07,
+                tint: Vector3::new(0.62, 0.52, 0.42),
+            },
+        )
+        .shape(bristles(&quills, QUILL), HORN)
 }
 
 /// A stalking creature that pecks.
@@ -1091,23 +1122,36 @@ impl PeeperDef {
         }
     }
 
-    /// Its dress, against the palette's slots.
-    pub fn sculpt() -> Dress {
+    /// Its parts, each with how it is worn, in the order its model's parts
+    /// lie.
+    fn pieces() -> Vec<(Worn, Part)> {
         let rig = Self::rig();
         let eye = Joint::Eye {
             socket: Vector3::zeros(),
             swivel: EYE_SWIVEL,
         };
         let mut pieces = vec![
-            (Worn::on(Joint::Hips).breathing(0.045), rump(&rig)),
-            (Worn::on(Joint::Neck), vec![neck(&rig)]),
-            (Worn::on(Joint::Head), vec![socket(), grip()]),
-            (Worn::on(eye), vec![eyeball()]),
-            (Worn::on(UPPER_LID.hinge()), UPPER_LID.meshes()),
-            (Worn::on(LOWER_LID.hinge()), LOWER_LID.meshes()),
+            (
+                Worn::on(Joint::Hips).breathing(0.045),
+                add_rump(Part::new(), &rig),
+            ),
+            (Worn::on(Joint::Neck), add_neck(Part::new(), &rig)),
+            (Worn::on(Joint::Head), add_grip(add_socket(Part::new()))),
+            (Worn::on(eye), add_eye(Part::new())),
+            (Worn::on(UPPER_LID.hinge()), UPPER_LID.add_to(Part::new())),
+            (Worn::on(LOWER_LID.hinge()), LOWER_LID.add_to(Part::new())),
         ];
-        pieces.extend(LEGS.legs(&rig));
-        Dress::of(pieces)
+        pieces.extend(LEGS.legs(&rig, SKIN, HORN));
+        pieces
+    }
+
+    /// Its dress, against the palette's slots.
+    pub fn sculpt() -> Dress {
+        Dress {
+            model: LOOK.exhibited(),
+            worn: Self::pieces().into_iter().map(|(worn, _)| worn).collect(),
+            drape: None,
+        }
     }
 
     /// Its dress against the palette's slots, sculpted once: for tools
@@ -1153,9 +1197,18 @@ impl Spawnable for PeeperDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("peeper", sculpture())]
+}
+
+/// Its look: a part for each joint it wears one on.
+fn sculpture() -> Sculpture {
+    PeeperDef::pieces()
+        .into_iter()
+        .fold(Sculpture::new(), |sculpture, (_, part)| {
+            sculpture.part(part)
+        })
 }
 
 #[cfg(test)]
@@ -1184,12 +1237,20 @@ mod tests {
 
     #[test]
     fn its_eye_is_dark_at_its_pupil_and_wound_to_face_outward() {
-        let eye = eyeball();
-        assert!(eye.vertices[0].color.x < 0.05, "no pupil ahead");
+        let eye = Sculpture::new()
+            .part(add_eye(Part::new()))
+            .sculpt()
+            .rest_mesh(0, WET);
+        let front = eye
+            .vertices
+            .iter()
+            .max_by(|a, b| a.pos.z.total_cmp(&b.pos.z))
+            .unwrap();
+        assert!(front.color.x < 0.05, "no pupil ahead");
         for triangle in eye.indices.chunks_exact(3) {
             let [a, b, c] = [0, 1, 2].map(|k| eye.vertices[triangle[k] as usize].pos);
             let face = (b - a).cross(&(c - a));
-            assert!(face.dot(&(a + b + c)) >= 0.0, "the eye is inside out");
+            assert!(face.dot(&(a + b + c)) >= -1e-9, "the eye is inside out");
         }
     }
 
