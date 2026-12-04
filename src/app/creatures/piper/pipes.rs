@@ -13,9 +13,10 @@ use nalgebra::Vector3;
 
 use super::bag::CORE;
 use super::frame::{MUZZLE, RADIUS};
-use super::shaping::{ease, paint, placed, surface, triple, turned_to, vector};
-use crate::app::creatures::palette::Paint;
-use crate::model::MeshPrimitive;
+use super::shaping::{closed, ease, placing, surface, triple, turned_to, vector};
+use crate::app::creatures::look::{InFrame, Painted};
+use crate::model::Detail;
+use crate::sculpture::{Part, Slot, Spot};
 use crate::shape::{Clay, Lump};
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -43,6 +44,7 @@ enum Mouth {
 }
 
 /// A pipe of dark turned wood, jointed and ferruled in brass.
+#[derive(Clone, Copy)]
 pub(super) struct Pipe {
     /// Where it starts and where its mouth is, in the piper's frame.
     pub(super) foot: Vector3<f32>,
@@ -67,7 +69,7 @@ impl Pipe {
     }
 
     /// Its wood, about its foot with +Y along it.
-    fn wood(&self) -> MeshPrimitive {
+    fn wood(&self) -> Clay {
         let (g, long) = (self.girth, self.long());
         let dark = triple(WOOD);
         // Under a bell the shaft stops at the bulb the brass is fitted to.
@@ -153,22 +155,30 @@ impl Pipe {
             let at = long * (0.3 + 0.52 * hole as f32 / self.holes.max(2) as f32);
             wood = wood.cut(Lump::ball(0.42 * g, (0.0, at, 1.02 * g)), 0.001);
         }
-        let mut mesh = wood.skin(PIPE_GRAIN.min(0.5 * g), Paint::Wood.id());
-        // Grain that runs the length of it, pale where hands have polished
-        // the high places, black with old oil in the turnings.
-        paint(&mut mesh, |vertex| {
-            let p = vertex.pos;
-            let streak = fbm_perlin_3d(p.x * 90.0, p.y * 6.0, p.z * 90.0, 3, 0.5, 71);
-            let proud = ease(1.15 * g, 1.6 * g, p.xz().norm());
-            let lit = (0.45 + 0.45 * streak + 0.35 * proud).clamp(0.0, 1.0);
-            WOOD.lerp(&WOOD_GRAIN, lit) * (0.35 + 0.65 * vertex.ao)
-        });
-        mesh
+        let wood = wood.grain(PIPE_GRAIN.min(0.5 * g)).measured().may_close(4);
+        // A coarser grid opens a finger hole into the bore, past one step
+        // through the pipe.
+        if self.holes > 0 {
+            wood.coarsest(Detail::coarsened(1))
+        } else {
+            wood
+        }
+    }
+
+    /// The paint of its wood at `spot`, about its foot with +Y along it:
+    /// grain that runs the length of it, pale where hands have polished
+    /// the high places, black with old oil in the turnings.
+    fn wood_paint(&self, spot: &Spot) -> Vector3<f32> {
+        let (g, p) = (self.girth, spot.pos);
+        let streak = fbm_perlin_3d(p.x * 90.0, p.y * 6.0, p.z * 90.0, 3, 0.5, 71);
+        let proud = ease(1.15 * g, 1.6 * g, p.xz().norm());
+        let lit = (0.45 + 0.45 * streak + 0.35 * proud).clamp(0.0, 1.0);
+        WOOD.lerp(&WOOD_GRAIN, lit) * (0.35 + 0.65 * spot.open)
     }
 
     /// Its brass, about its foot with +Y along it: a ferrule over each
     /// joint and on its stock, and its bell if it has one.
-    fn brass(&self) -> Vec<MeshPrimitive> {
+    fn brass(&self) -> Vec<Clay> {
         let (g, long) = (self.girth, self.long());
         let white = (1.0, 1.0, 1.0);
         let mut ferrules = Clay::new(0.1 * g);
@@ -198,7 +208,7 @@ impl Pipe {
         }
         let mut brass = Vec::new();
         if any {
-            brass.push(ferrules.skin(PIPE_GRAIN.min(0.5 * g), Paint::Bronze.id()));
+            brass.push(ferrules.grain(PIPE_GRAIN.min(0.5 * g)));
         }
         if let Mouth::Flared(rim) = self.mouth {
             // The bell: a stack of discs that widens to the rim and past
@@ -217,36 +227,59 @@ impl Pipe {
             let bell = bell
                 .hollow(wall)
                 .cut(Lump::ball(far, (0.0, long + far, 0.0)), 0.003);
-            brass.push(bell.skin(PIPE_GRAIN.min(0.5 * wall), Paint::Bronze.id()));
-        }
-        for mesh in &mut brass {
-            paint(mesh, |vertex| {
-                let p = vertex.pos;
-                let inward = -vertex.normal.dot(&Vector3::new(p.x, 0.0, p.z).normalize());
-                if inward > 0.3 {
-                    return BORE;
-                }
-                let worn = fbm_perlin_3d(p.x * 40.0, p.y * 40.0, p.z * 40.0, 2, 0.5, 73);
-                let closed = (1.0 - vertex.ao) / 0.75;
-                BRASS.lerp(
-                    &BRASS_DULL,
-                    (0.25 + 0.45 * worn + 1.2 * closed).clamp(0.0, 1.0),
-                )
-            });
+            // Its wall is two cells of its grid thick: a coarser grid
+            // would wear through it.
+            brass.push(
+                bell.grain(PIPE_GRAIN.min(0.5 * wall))
+                    .coarsest(Detail::FINEST),
+            );
         }
         brass
     }
 
-    /// The pipe where it stands on the piper.
-    pub(super) fn meshes(&self) -> Vec<MeshPrimitive> {
-        let turn = turned_to(self.tip - self.foot, Vector3::z());
-        let mut meshes = vec![self.wood()];
-        meshes.extend(self.brass());
-        meshes
-            .into_iter()
-            .map(|mesh| placed(mesh, turn, self.foot))
-            .collect()
+    /// `part` with the pipe where it stands on the piper: its wood in
+    /// `wood`, its brass in `brass`.
+    pub(super) fn add_to(&self, part: Part, wood: Slot, brass: Slot) -> Part {
+        let placed = placing(turned_to(self.tip - self.foot, Vector3::z()), self.foot);
+        let grained = *self;
+        let mut part = part.shape_at(self.wood(), placed, wood).tint(
+            wood,
+            InFrame {
+                tint: Painted(move |spot: &Spot, _| grained.wood_paint(spot)),
+                placed,
+            },
+        );
+        let fittings = self.brass();
+        if fittings.is_empty() {
+            return part;
+        }
+        for fitting in fittings {
+            part = part.shape_at(fitting, placed, brass);
+        }
+        part.tint(
+            brass,
+            InFrame {
+                tint: Painted(|spot: &Spot, _| brass_paint(spot)),
+                placed,
+            },
+        )
     }
+}
+
+/// The paint of a pipe's brass at `spot`, about the pipe's foot with +Y
+/// along it: dulled where it is rubbed least and in its corners, dark down
+/// its bore.
+fn brass_paint(spot: &Spot) -> Vector3<f32> {
+    let p = spot.pos;
+    let inward = -spot.normal.dot(&Vector3::new(p.x, 0.0, p.z).normalize());
+    if inward > 0.3 {
+        return BORE;
+    }
+    let worn = fbm_perlin_3d(p.x * 40.0, p.y * 40.0, p.z * 40.0, 2, 0.5, 73);
+    BRASS.lerp(
+        &BRASS_DULL,
+        (0.25 + 0.45 * worn + 1.2 * closed(spot)).clamp(0.0, 1.0),
+    )
 }
 
 /// The drones that stand out of the top of the bag: the bass, whose

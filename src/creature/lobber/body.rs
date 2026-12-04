@@ -390,12 +390,10 @@ fn set(poses: &mut [Transform], part: usize, pose: Transform) {
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::{Vector2, Vector4};
-
     use super::*;
-    use crate::model::Mesh;
     use crate::rendering::material::MaterialId;
-    use crate::rendering::vertex::Vertex;
+    use crate::sculpture::{Part, Sculpture, Slot};
+    use crate::shape::Lathe;
 
     /// A lobber whose model is a bag (part 0) about a ball 0.4 m across,
     /// a head on top of it (part 1), an eye in that (part 2), legs (part
@@ -615,32 +613,23 @@ mod tests {
 
     #[test]
     fn its_cheeks_blow_out_of_its_head_and_go_where_it_goes() {
-        // One triangle: its first corner on the face at every size, its
-        // others 2 cm proud of it when blown.
-        let vertex = |x: f32, z: f32, proud: f32| Vertex {
-            pos: Vector3::new(x, 0.5 + proud, z),
-            color: Vector4::repeat(1.0),
-            tex_coords: Vector2::zeros(),
-            normal: Vector3::y(),
-            ao: 1.0,
-        };
-        let blown = MeshPrimitive::new(
-            Mesh::new(
-                vec![
-                    vertex(0.0, 0.0, 0.0),
-                    vertex(0.05, 0.0, 0.02),
-                    vertex(0.0, 0.05, 0.02),
-                ],
-                vec![0, 1, 2],
-            ),
-            MaterialId(0),
-        );
+        // A low cone: its rim on the face at every size, its tip 2 cm
+        // proud of it when blown.
+        let cone = Lathe::new(vec![(0.05, 0.5), (0.0, 0.52)], 8);
+        let blown = Sculpture::new()
+            .part(Part::new().shape(cone, Slot(0)))
+            .sculpt()
+            .model(&[MaterialId(0)], Vector3::zeros())
+            .parts()[0]
+            .primitives[0]
+            .clone();
+        let lying = |at: Vector3<f32>| Vector3::new(at.x, 0.5, at.z);
         let empty = blown
             .vertices
             .iter()
-            .map(|vertex| (Vector3::new(vertex.pos.x, 0.5, vertex.pos.z), Vector3::y()))
+            .map(|vertex| (lying(vertex.pos), Vector3::y()))
             .collect();
-        let bulge = Bulge::new(blown, empty);
+        let bulge = Bulge::new(blown.clone(), empty);
         let mut body = body();
         body.cheeks = Some(Cheeks {
             bulge: Arc::new(bulge),
@@ -649,20 +638,22 @@ mod tests {
         });
         let mut poses = vec![Transform::default(); 5];
         let mut shaped = Vec::new();
-        let mut proud = |blown: f32, fullness: f32| {
-            let mut now = resting(fullness);
-            now.blown = blown;
-            body.pose(&mut poses, &mut shaped, &now);
-            let head = &poses[1];
-            let face = |at: Vector3<f32>| placed(head, at);
-            let edge = shaped[0].vertices[0].pos;
-            assert!((edge - face(Vector3::new(0.0, 0.5, 0.0))).norm() < 1e-5);
-            shaped[0].vertices[1].pos.y - face(Vector3::new(0.05, 0.5, 0.0)).y
-        };
         for fullness in [0.0, 1.0] {
-            assert!(proud(0.0, fullness).abs() < 1e-5);
-            assert!((proud(1.0, fullness) - 0.02).abs() < 1e-5);
-            assert!((proud(0.5, fullness) - 0.01).abs() < 1e-5);
+            for blowing in [0.0, 0.5, 1.0] {
+                let mut now = resting(fullness);
+                now.blown = blowing;
+                body.pose(&mut poses, &mut shaped, &now);
+                let head = &poses[1];
+                for (vertex, sculpted) in shaped[0].vertices.iter().zip(&blown.vertices) {
+                    let proud = sculpted.pos.y - 0.5;
+                    let want = placed(head, lying(sculpted.pos) + Vector3::y() * proud * blowing);
+                    assert!(
+                        (vertex.pos - want).norm() < 1e-5,
+                        "at {blowing} blown, {:?} is not at {want:?}",
+                        vertex.pos
+                    );
+                }
+            }
         }
     }
 }

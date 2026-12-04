@@ -1,15 +1,17 @@
 //! The piper's limbs: two small legs folded under the bag, and the hand
 //! that fingers the chanter on an arm out of the bag's side.
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 
 use super::frame::RADIUS;
 use super::pipes::Pipe;
-use super::shaping::{placed, triple, turned_to, wash};
+use super::shaping::{placing, triple, turned_to, washed};
+use super::slots::{ARM, HAND, LEGS};
 use crate::animation::FootSide;
 use crate::app::creatures::anatomy::{self, ANKLE_RISE, DIGIT_GRAIN, FLESH, FLUSH};
-use crate::model::MeshPrimitive;
-use crate::sculpture::{Grime, Mottle, Tint};
+use crate::app::creatures::look::InFrame;
+use crate::model::Detail;
+use crate::sculpture::{Grime, Mottle, Part};
 use crate::shape::{Clay, Lump};
 
 /// Side of the grid the legs and the arm are skinned from, m.
@@ -18,12 +20,12 @@ const LIMB_GRAIN: f32 = 0.011;
 /// legs, as limbs are that are sat on and never stretched.
 const LIVID: Vector3<f32> = Vector3::new(1.0, 0.76, 0.66);
 
-/// A leg folded under the bag: the thigh out of the bag's side, the
-/// shin doubled back under it, the foot flat and turned out.
-pub(super) fn leg(side: FootSide) -> Vec<MeshPrimitive> {
-    let out = match side {
-        FootSide::Left => 1.0,
-        FootSide::Right => -1.0,
+/// `part` with a leg folded under the bag: the thigh out of the bag's
+/// side, the shin doubled back under it, the foot flat and turned out.
+pub(super) fn add_leg(part: Part, side: FootSide) -> Part {
+    let (out, [thigh_slot, shin_slot, foot_slot]) = match side {
+        FootSide::Left => (1.0, LEGS[0]),
+        FootSide::Right => (-1.0, LEGS[1]),
     };
     let girth = 0.054;
     let splay: f32 = 0.55 * out;
@@ -37,38 +39,47 @@ pub(super) fn leg(side: FootSide) -> Vec<MeshPrimitive> {
     let ankle = sole + Vector3::y() * ANKLE_RISE;
     let shin_length = (knee - ankle).norm() + ANKLE_RISE;
 
-    let mut thigh = anatomy::flesh(&anatomy::thigh((knee - hip).norm(), girth), LIMB_GRAIN);
-    let mut shin = anatomy::flesh(&anatomy::shin(shin_length, girth), LIMB_GRAIN);
+    let thigh_at = placing(turned_to(hip - knee, Vector3::y() + toes * 0.4), hip);
+    let shin_at = placing(turned_to(knee - ankle, toes), knee);
+    let foot_at = placing(
+        UnitQuaternion::from_axis_angle(&Vector3::y_axis(), splay),
+        sole,
+    );
+    let thigh = anatomy::thigh((knee - hip).norm(), girth).grain(LIMB_GRAIN);
+    let shin = anatomy::shin(shin_length, girth)
+        .grain(LIMB_GRAIN)
+        .measured();
+    let mut part = anatomy::add_flesh(part, thigh, thigh_at, thigh_slot);
+    part = anatomy::add_flesh(part, shin, shin_at, shin_slot);
     // Legs that have borne the bag a long time without moving.
-    for mesh in [&mut thigh, &mut shin] {
-        Mottle {
-            frequency: 9.0,
-            value: 0.2,
-            warmth: -0.16,
-            seed: 93,
-        }
-        .paint(mesh);
-        wash(mesh, |_| LIVID);
+    for (slot, placed) in [(thigh_slot, thigh_at), (shin_slot, shin_at)] {
+        part = part
+            .tint(
+                slot,
+                InFrame {
+                    tint: Mottle {
+                        frequency: 9.0,
+                        value: 0.2,
+                        warmth: -0.16,
+                        seed: 93,
+                    },
+                    placed,
+                },
+            )
+            .tint(slot, washed(LIVID));
     }
-    Grime {
-        below: -shin_length + 0.05,
-        fade: 0.12,
-        tint: Vector3::new(0.5, 0.42, 0.34),
-    }
-    .paint(&mut shin);
-    vec![
-        placed(thigh, turned_to(hip - knee, Vector3::y() + toes * 0.4), hip),
-        placed(shin, turned_to(knee - ankle, toes), knee),
-        placed(
-            {
-                let mut foot = anatomy::foot(0.165, side);
-                wash(&mut foot, |_| LIVID);
-                foot
+    part = part.tint(
+        shin_slot,
+        InFrame {
+            tint: Grime {
+                below: -shin_length + 0.05,
+                fade: 0.12,
+                tint: Vector3::new(0.5, 0.42, 0.34),
             },
-            UnitQuaternion::from_axis_angle(&Vector3::y_axis(), splay),
-            sole,
-        ),
-    ]
+            placed: shin_at,
+        },
+    );
+    anatomy::add_foot(part, 0.165, side, foot_at, foot_slot).tint(foot_slot, washed(LIVID))
 }
 
 /// Where the arm that fingers the chanter bends, in the piper's frame.
@@ -79,13 +90,6 @@ pub(super) struct ArmJoints {
     pub(super) elbow: Vector3<f32>,
     /// The shoulder, in the bag.
     pub(super) shoulder: Vector3<f32>,
-}
-
-/// The arm's hand, forearm and upper arm, in the piper's frame.
-pub(super) struct Arm {
-    pub(super) hand: MeshPrimitive,
-    pub(super) forearm: MeshPrimitive,
-    pub(super) upper_arm: MeshPrimitive,
 }
 
 /// Size of the hand, m, and how far each joint of its fingers curls round
@@ -130,21 +134,22 @@ pub(super) fn arm_joints(chanter: &Pipe) -> ArmJoints {
     hold(chanter).1
 }
 
-/// The hand that fingers the chanter, and the arm it is on, out of the
-/// bag's side.
-pub(super) fn arm(chanter: &Pipe) -> Arm {
-    let (
-        turn,
-        ArmJoints {
-            wrist,
-            elbow,
-            shoulder,
-        },
-    ) = hold(chanter);
+/// `part` with the hand that fingers `chanter`.
+pub(super) fn add_hand(part: Part, chanter: &Pipe) -> Part {
+    let (turn, ArmJoints { wrist, .. }) = hold(chanter);
+    let hand = anatomy::hand(HAND_SIZE, HAND_CURL, FootSide::Left)
+        .grain(1.2 * DIGIT_GRAIN)
+        .coarsest(Detail::FINEST);
+    anatomy::add_flesh(part, hand, placing(turn, wrist), HAND).tint(HAND, washed(LIVID))
+}
+
+/// The forearm of the hand on `chanter`, out of the bag's side: thin at
+/// the wrist and thick with muscle below the elbow. It starts over the end
+/// of the hand's wrist and is a little wider there, so the hand runs into
+/// it.
+pub(super) fn forearm(chanter: &Pipe) -> Part {
+    let (turn, ArmJoints { wrist, elbow, .. }) = hold(chanter);
     let fingers = turn * Vector3::z();
-    // The forearm is thin at the wrist and thick with muscle below the
-    // elbow. It starts over the end of the hand's wrist and is a little
-    // wider there, so the hand runs into it.
     let cuff = wrist - fingers * 0.29 * HAND_SIZE;
     let belly = elbow + (cuff - elbow) * 0.38;
     let forearm = Clay::new(0.025)
@@ -157,25 +162,29 @@ pub(super) fn arm(chanter: &Pipe) -> Arm {
             FLESH,
         )
         .add(Lump::ball(0.026, triple(elbow)), FLUSH);
-    let upper_arm = Clay::new(0.025).add(
+    skin(forearm)
+}
+
+/// The upper arm of the hand on `chanter`, from the elbow into the bag.
+pub(super) fn upper_arm(chanter: &Pipe) -> Part {
+    let ArmJoints {
+        elbow, shoulder, ..
+    } = hold(chanter).1;
+    skin(Clay::new(0.025).add(
         Lump::limb(triple(elbow), triple(shoulder), (0.027, 0.036)),
         FLESH,
-    );
-    let mut hand = anatomy::flesh(
-        &anatomy::hand(HAND_SIZE, HAND_CURL, FootSide::Left),
-        1.2 * DIGIT_GRAIN,
-    );
-    wash(&mut hand, |_| LIVID);
-    let skin = |clay: &Clay| {
-        let mut mesh = anatomy::flesh(clay, LIMB_GRAIN);
-        wash(&mut mesh, |_| LIVID);
-        mesh
-    };
-    Arm {
-        hand: placed(hand, turn, wrist),
-        forearm: skin(&forearm),
-        upper_arm: skin(&upper_arm),
-    }
+    ))
+}
+
+/// A part of the arm's `clay` in its skin.
+fn skin(clay: Clay) -> Part {
+    anatomy::add_flesh(
+        Part::new(),
+        clay.grain(LIMB_GRAIN).measured(),
+        Isometry3::identity(),
+        ARM,
+    )
+    .tint(ARM, washed(LIVID))
 }
 
 #[cfg(test)]

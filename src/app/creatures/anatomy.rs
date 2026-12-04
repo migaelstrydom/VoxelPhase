@@ -729,6 +729,22 @@ pub fn add_eyeball(part: Part, radius: f32, look: EyeLook, at: Isometry3<f32>, s
     )
 }
 
+/// The paint of living skin at `spot`, `paint` the colour there before it,
+/// as [`flesh`] paints it: for skin painted where it lay before it was
+/// stretched (a cheek blown out of a face).
+pub fn skin_over(spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
+    let tints: [&dyn Tint; 5] = [
+        &SKIN_MOTTLE,
+        &SKIN_BLOTCHES,
+        &SKIN_VEINS,
+        &SKIN_STUBBLE,
+        &SKIN_MOLES,
+    ];
+    tints
+        .iter()
+        .fold(paint, |paint, tint| tint.over(spot, paint))
+}
+
 /// Sides round a sculpted eyelid at its finest, and points along each arc
 /// of its profile.
 const LID_SIDES: u32 = 48;

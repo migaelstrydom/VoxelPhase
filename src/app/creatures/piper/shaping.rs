@@ -1,10 +1,10 @@
 //! Placing, projecting and painting: what every part of the piper's
 //! sculpture is put together with.
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 
-use crate::model::MeshPrimitive;
-use crate::rendering::vertex::Vertex;
+use crate::app::creatures::look::Painted;
+use crate::sculpture::{Spot, Tint};
 use crate::shape::Clay;
 
 /// A point given as three numbers, as a vector.
@@ -23,17 +23,20 @@ pub(super) fn ease(low: f32, high: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A mesh turned by `turn` and then moved by `shift`.
-pub(super) fn placed(
-    mut mesh: MeshPrimitive,
-    turn: UnitQuaternion<f32>,
-    shift: Vector3<f32>,
-) -> MeshPrimitive {
-    for vertex in &mut mesh.vertices {
-        vertex.pos = turn * vertex.pos + shift;
-        vertex.normal = turn * vertex.normal;
-    }
-    mesh
+/// The placing that turns by `turn` and then moves by `shift`.
+pub(super) fn placing(turn: UnitQuaternion<f32>, shift: Vector3<f32>) -> Isometry3<f32> {
+    Isometry3::from_parts(Translation3::from(shift), turn)
+}
+
+/// A tint that multiplies the paint by `tint`.
+pub(super) fn washed(tint: Vector3<f32>) -> impl Tint {
+    Painted(move |_: &Spot, paint: Vector3<f32>| paint.component_mul(&tint))
+}
+
+/// How closed in a spot is, 0 open to 1 as closed as clay's occlusion
+/// gets.
+pub(super) fn closed(spot: &Spot) -> f32 {
+    (1.0 - spot.open) / 0.75
 }
 
 /// The turn that sets +Y along `up` and +Z as near `forward` as that
@@ -78,24 +81,4 @@ pub(super) fn way_out(form: &Clay, point: Vector3<f32>) -> Option<Vector3<f32>> 
         slope(Vector3::z()),
     )
     .try_normalize(1e-9)
-}
-
-/// Multiply a mesh's paint by `tint`.
-pub(super) fn wash(mesh: &mut MeshPrimitive, tint: impl Fn(&Vertex) -> Vector3<f32>) {
-    for vertex in &mut mesh.vertices {
-        let tint = tint(vertex);
-        vertex.color.x *= tint.x;
-        vertex.color.y *= tint.y;
-        vertex.color.z *= tint.z;
-    }
-}
-
-/// Paint a mesh's vertices outright.
-pub(super) fn paint(mesh: &mut MeshPrimitive, colour: impl Fn(&Vertex) -> Vector3<f32>) {
-    for vertex in &mut mesh.vertices {
-        let colour = colour(vertex);
-        vertex.color.x = colour.x;
-        vertex.color.y = colour.y;
-        vertex.color.z = colour.z;
-    }
 }

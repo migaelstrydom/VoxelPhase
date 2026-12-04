@@ -43,6 +43,7 @@
 //!   limbs    the folded legs, and the hand and arm on the chanter
 //!   frame    the measures the parts are placed by
 //!   shaping  placing, projecting and painting, shared by the above
+//!   slots    what each slot of its sculpture is, and the paint it is in
 //! ```
 
 mod bag;
@@ -52,6 +53,7 @@ mod head;
 mod limbs;
 mod pipes;
 mod shaping;
+mod slots;
 
 pub(crate) use def::sculptures;
 pub use def::PiperDef;

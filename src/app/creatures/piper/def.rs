@@ -2,9 +2,10 @@
 //! sculpture is put together into.
 //!
 //! ```text
-//!   bag, pipes, head, limbs ──sculpt──▶ Model: BAG, LEGS, HEAD, EYES,
-//!                                              DRONES, CHANTER
-//!   head ──cheeks──▶ Bulge: the cheeks blown out of the face
+//!   bag, pipes, head, limbs ──sculpture──▶ LOOK: BAG, LEGS, HEAD, EYES,
+//!                                          DRONES, CHANTER, FOREARM, UPPER_ARM
+//!   head ──cheeks──▶ Bulge: the cheeks blown out of the face, from a
+//!                    sculpture of their own
 //!   body() ──▶ LobberBody: which parts swell, ride the bag, puff and look
 //!   spawn ──▶ a damped ball kept upright, a PosedModel in its own frame,
 //!             its cheeks a ProceduralMesh, all-round perception, a
@@ -20,10 +21,12 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::bag::{COLLAR, CORE, THROAT};
 use super::frame::{MUZZLE, RADIUS};
 use super::pipes::Pipe;
-use super::shaping::{placed, surface, vector};
+use super::shaping::{surface, vector};
+use super::slots::{BRASS, LIP_WOOD, PAINTS, WOOD};
 use super::{bag, head, limbs, pipes};
 use crate::animation::FootSide;
 use crate::app::creatures::likeness;
+use crate::app::creatures::look::Likeness;
 use crate::app::creatures::palette::{self, Paint, BESTIARY};
 use crate::app::creatures::sculpted::{all_round, ground_under, Exhibit};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -36,15 +39,23 @@ use crate::creature::{
     Cheeks, Gaze, Lobber, LobberBody, Puffing, Rider, Showing, Strut, Swell, Throw,
 };
 use crate::damage::{Health, Ragdoll};
-use crate::model::{Bulge, MeshPrimitive, Model, ModelPart, Transform};
+#[cfg(test)]
+use crate::model::Model;
+use crate::model::{Bulge, MeshPrimitive, Transform};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, Sculpture};
 use crate::shape::Clay;
 use crate::systems::PhysicsResource;
 
-/// The name its look is kept under.
+/// The name its cheeks are kept under.
 const KIND: &str = "piper";
+
+/// Its look: its parts at [`BAG`], [`LEGS`], [`HEAD`], [`EYES`],
+/// [`DRONES`], [`CHANTER`], [`FOREARM`] and [`UPPER_ARM`], about the
+/// middle of the ball it collides as. Its cheeks are apart from it
+/// ([`head::cheeks`]).
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Kilograms to the cubic metre: a bag of air and skin.
 const DENSITY: f32 = 500.0;
@@ -158,43 +169,12 @@ impl PiperDef {
         pipes::small_pipes(belly, lips, blow)
     }
 
-    /// How it looks, against the palette's slots, about the middle of the
-    /// ball it collides as: its parts at [`BAG`], [`LEGS`], [`HEAD`],
-    /// [`EYES`], [`DRONES`], [`CHANTER`], [`FOREARM`] and [`UPPER_ARM`].
-    /// Its cheeks are apart from it ([`head::cheeks`]).
+    /// Its model against the palette's slots, every level, about the
+    /// middle of the ball it collides as: for the test that every sculpted
+    /// creature is whole. Its cheeks are apart from it ([`head::cheeks`]).
+    #[cfg(test)]
     pub fn sculpt() -> Model {
-        let belly = bag::belly();
-        let drones = pipes::drones(&belly);
-        let small = Self::small_pipes(&belly);
-        let stocks: Vec<&Pipe> = drones
-            .iter()
-            .chain(&small)
-            .filter(|pipe| pipe.stock.is_some())
-            .collect();
-
-        let form = bag::form(&belly, &stocks);
-        let in_head = |mesh: MeshPrimitive| placed(mesh, head::bow(), vector(head::HEAD));
-
-        let mut parts: [Vec<MeshPrimitive>; PARTS] = Default::default();
-        parts[BAG] = vec![bag::hide(&form), bag::thread(&belly)];
-        parts[LEGS] = limbs::leg(FootSide::Left);
-        parts[LEGS].extend(limbs::leg(FootSide::Right));
-        // The blowpipe is held in the lips: it goes where the head goes,
-        // its stock sliding in and out of the bag.
-        parts[HEAD] = vec![in_head(head::head()), in_head(head::neck())];
-        parts[HEAD].extend(small[1..].iter().flat_map(Pipe::meshes));
-        for eye in EYES {
-            parts[eye] = vec![head::eye()];
-        }
-        for (drone, part) in drones.iter().zip(DRONES) {
-            parts[part] = drone.meshes();
-        }
-        let arm = limbs::arm(&small[0]);
-        parts[CHANTER] = small[0].meshes();
-        parts[CHANTER].push(arm.hand);
-        parts[FOREARM] = vec![arm.forearm];
-        parts[UPPER_ARM] = vec![arm.upper_arm];
-        Model::single_level(parts.into_iter().map(ModelPart::new).collect())
+        LOOK.exhibited().as_ref().clone()
     }
 
     /// Its parts' poses and its cheeks, blown out of `cheeks`, `fullness`
@@ -224,7 +204,7 @@ impl PiperDef {
 
     /// The states it is shown in by tools.
     pub fn exhibits() -> Vec<Exhibit> {
-        let model = likeness::model_sculpted(KIND, Self::sculpt);
+        let model = LOOK.exhibited();
         let cheeks = likeness::bulge_sculpted(KIND, head::cheeks);
         // Whoever is looking at it, it is looking back.
         let watcher = Some(Vector3::new(2.4, 1.0, 3.6));
@@ -322,7 +302,7 @@ impl Spawnable for PiperDef {
             .with(Orientation::default())
             .with(RigidBodyComponent(body))
             .with(PosedModel {
-                model: likeness::model(KIND, materials, Self::sculpt),
+                model: LOOK.model(materials),
                 poses,
                 frame: PoseFrame::Entity,
             })
@@ -336,26 +316,69 @@ impl Spawnable for PiperDef {
     }
 }
 
+/// How it looks, against its slots: one part to each part of its model.
+fn sculpture() -> Sculpture {
+    let belly = bag::belly();
+    let drones = pipes::drones(&belly);
+    let small = PiperDef::small_pipes(&belly);
+    let stocks: Vec<&Pipe> = drones
+        .iter()
+        .chain(&small)
+        .filter(|pipe| pipe.stock.is_some())
+        .collect();
+    let form = bag::form(&belly, &stocks);
+
+    // In the order of the model's parts, BAG to UPPER_ARM.
+    let bag = bag::add_thread(bag::add_hide(Part::new(), form), &belly);
+    let legs = limbs::add_leg(limbs::add_leg(Part::new(), FootSide::Left), FootSide::Right);
+    // The blowpipe is held in the lips: it goes where the head goes, its
+    // stock sliding in and out of the bag.
+    let head = small[1].add_to(head::add_head(Part::new()), WOOD, BRASS);
+    let head = small[2].add_to(head, LIP_WOOD, BRASS);
+    let mut sculpture = Sculpture::new().part(bag).part(legs).part(head);
+    for _ in EYES {
+        sculpture = sculpture.part(head::add_eye(Part::new()));
+    }
+    for drone in &drones {
+        sculpture = sculpture.part(drone.add_to(Part::new(), WOOD, BRASS));
+    }
+    let chanter = small[0].add_to(Part::new(), WOOD, BRASS);
+    sculpture
+        .part(limbs::add_hand(chanter, &small[0]))
+        .part(limbs::forearm(&small[0]))
+        .part(limbs::upper_arm(&small[0]))
+}
+
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![
+        ("piper", sculpture()),
+        ("piper_cheeks", head::cheeks_sculpture()),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
+    use crate::app::creatures::piper::slots::{CHEEKS, LEGS as LEG_SLOTS};
+    use crate::sculpture::Sculpted;
+
+    /// The finest triangles of each part of `sculpted`.
+    fn triangles(sculpted: &Sculpted) -> Vec<usize> {
+        let mut each = Vec::new();
+        for (part, _, mesh) in sculpted.meshes_at(0) {
+            each.resize(each.len().max(part + 1), 0);
+            each[part] += mesh.indices.len() / 3;
+        }
+        each
+    }
 
     #[test]
     fn it_is_tens_of_thousands_of_triangles_with_a_pose_for_every_part() {
-        let started = Instant::now();
-        let model = PiperDef::sculpt();
-        println!("sculpted in {:?}", started.elapsed());
-        assert_eq!(model.parts().len(), PARTS);
-        let mut triangles = 0;
-        for (part, name) in model.parts().iter().zip([
+        let each = triangles(LOOK.sculpted());
+        assert_eq!(each.len(), PARTS);
+        for (count, name) in each.iter().zip([
             "bag",
             "legs",
             "head",
@@ -368,17 +391,16 @@ mod tests {
             "forearm",
             "upper arm",
         ]) {
-            let each: Vec<usize> = part
-                .primitives
-                .iter()
-                .map(|m| m.indices.len() / 3)
-                .collect();
-            println!("  {name}: {each:?}");
-            triangles += each.iter().sum::<usize>();
+            println!("  {name}: {count}");
         }
-        let cheeks = head::cheeks().blown().indices.len() / 3;
+        let cheeks = head::CHEEK_LOOK
+            .sculpted()
+            .rest_mesh(0, CHEEKS)
+            .indices
+            .len()
+            / 3;
         println!("  cheeks: {cheeks}");
-        triangles += cheeks;
+        let triangles = each.iter().sum::<usize>() + cheeks;
         println!("a piper is {triangles} triangles");
         assert!(
             (30_000..200_000).contains(&triangles),
@@ -388,22 +410,22 @@ mod tests {
 
     #[test]
     fn its_tallest_drone_ends_at_the_muzzle_and_it_sits_on_the_ground() {
+        let sculpted = LOOK.sculpted();
         let belly = bag::belly();
         let bass = &pipes::drones(&belly)[0];
-        let rim = bass
-            .meshes()
+        let rim = sculpted
+            .rest_mesh(DRONES[0], BRASS)
+            .vertices
             .iter()
-            .flat_map(|mesh| &mesh.vertices)
             .map(|vertex| vertex.pos.y)
             .fold(f32::MIN, f32::max);
         assert!((rim - MUZZLE).abs() < 0.02, "its mouth is at {rim}");
         assert!(bass.tip.xz().norm() < 1e-6);
 
-        let model = PiperDef::sculpt();
-        let low = model.parts()[LEGS]
-            .primitives
+        let low = LEG_SLOTS
             .iter()
-            .flat_map(|mesh| &mesh.vertices)
+            .flatten()
+            .flat_map(|slot| sculpted.rest_mesh(LEGS, *slot).vertices)
             .map(|vertex| vertex.pos.y)
             .fold(f32::MAX, f32::min);
         assert!((low + RADIUS).abs() < 0.015, "its feet are at {low}");

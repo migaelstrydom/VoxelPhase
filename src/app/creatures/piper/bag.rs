@@ -14,10 +14,11 @@ use nalgebra::Vector3;
 
 use super::frame::RADIUS;
 use super::pipes::Pipe;
-use super::shaping::{ease, surface, triple, turned_to, vector, wash};
-use crate::app::creatures::palette::Paint;
-use crate::model::MeshPrimitive;
-use crate::sculpture::{Grime, Mottle, Spots, Tint, Veins};
+use super::shaping::{closed, ease, surface, triple, turned_to, vector};
+use super::slots::{BAG_HIDE, BAG_THREAD};
+use crate::app::creatures::look::Painted;
+use crate::model::Detail;
+use crate::sculpture::{Grime, Mottle, Part, Spot, Spots, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::scatter;
 
@@ -210,9 +211,9 @@ fn seam(belly: &Clay) -> Vec<(Vector3<f32>, Vector3<f32>)> {
         .collect()
 }
 
-/// The bag's thread: a stitch over the seam's welt between each of its
-/// swellings, and the cord its neck is tied off with.
-pub(super) fn thread(belly: &Clay) -> MeshPrimitive {
+/// `part` with the bag's thread: a stitch over the seam's welt between
+/// each of its swellings, and the cord its neck is tied off with.
+pub(super) fn add_thread(part: Part, belly: &Clay) -> Part {
     let mut thread = Clay::new(0.002);
     let seam = seam(belly);
     for (stitch, pair) in seam.windows(2).enumerate().skip(1) {
@@ -261,76 +262,94 @@ pub(super) fn thread(belly: &Clay) -> MeshPrimitive {
             )
             .add(Lump::ball(0.009, triple(end)), THREAD);
     }
-    let mut mesh = thread.skin(THREAD_GRAIN, Paint::Husk.id());
-    Mottle {
-        frequency: 60.0,
-        value: 0.3,
-        warmth: 0.1,
-        seed: 77,
-    }
-    .paint(&mut mesh);
-    mesh
+    part.shape(
+        thread.grain(THREAD_GRAIN).coarsest(Detail::FINEST),
+        BAG_THREAD,
+    )
+    .tint(
+        BAG_THREAD,
+        Mottle {
+            frequency: 60.0,
+            value: 0.3,
+            warmth: 0.1,
+            seed: 77,
+        },
+    )
 }
 
-/// The bag's skin, painted: blotched, run with veins, dark and
-/// bruise-coloured in its creases, pale where it is drawn tight, and
+/// `part` with the bag's skin, painted: blotched, run with veins, dark
+/// and bruise-coloured in its creases, pale where it is drawn tight, and
 /// dirty where it sits.
-pub(super) fn hide(bag: &Clay) -> MeshPrimitive {
-    let mut mesh = bag.skin(BAG_GRAIN, Paint::Horn.id());
-    // Great patches where the blood sits, and where it does not.
-    Mottle {
-        frequency: 2.6,
-        value: 0.24,
-        warmth: 0.22,
-        seed: 78,
-    }
-    .paint(&mut mesh);
-    Mottle {
-        frequency: 9.0,
-        value: 0.14,
-        warmth: 0.1,
-        seed: 79,
-    }
-    .paint(&mut mesh);
-    // The great veins, blue under the skin.
-    Veins {
-        frequency: 3.6,
-        width: 0.045,
-        tint: Vector3::new(0.46, 0.42, 0.74),
-        seed: 80,
-    }
-    .paint(&mut mesh);
-    Veins {
-        frequency: 7.5,
-        width: 0.03,
-        tint: Vector3::new(0.72, 0.6, 0.78),
-        seed: 87,
-    }
-    .paint(&mut mesh);
-    Spots {
-        frequency: 9.0,
-        presence: 0.2,
-        radius: (0.2, 0.42),
-        tint: Vector3::new(0.7, 0.52, 0.5),
-        salt: 88,
-    }
-    .paint(&mut mesh);
-    wash(&mut mesh, |vertex| {
-        let closed = (1.0 - vertex.ao) / 0.75;
-        // Blood pools in a crease; a swelling's crown is drawn thin.
-        let crease = Vector3::repeat(1.0).lerp(&Vector3::new(0.36, 0.2, 0.3), closed);
-        let drawn = 0.3 * ease(0.2, 0.95, vertex.normal.y) * (1.0 - closed);
-        crease.component_mul(&Vector3::new(
-            1.0 + 0.35 * drawn,
-            1.0 + 1.0 * drawn,
-            1.0 + 0.8 * drawn,
-        ))
-    });
-    Grime {
-        below: -RADIUS + 0.04,
-        fade: 0.2,
-        tint: Vector3::new(0.48, 0.4, 0.33),
-    }
-    .paint(&mut mesh);
-    mesh
+pub(super) fn add_hide(part: Part, bag: Clay) -> Part {
+    part.shape(bag.grain(BAG_GRAIN).measured().may_close(4), BAG_HIDE)
+        // Great patches where the blood sits, and where it does not.
+        .tint(
+            BAG_HIDE,
+            Mottle {
+                frequency: 2.6,
+                value: 0.24,
+                warmth: 0.22,
+                seed: 78,
+            },
+        )
+        .tint(
+            BAG_HIDE,
+            Mottle {
+                frequency: 9.0,
+                value: 0.14,
+                warmth: 0.1,
+                seed: 79,
+            },
+        )
+        // The great veins, blue under the skin.
+        .tint(
+            BAG_HIDE,
+            Veins {
+                frequency: 3.6,
+                width: 0.045,
+                tint: Vector3::new(0.46, 0.42, 0.74),
+                seed: 80,
+            },
+        )
+        .tint(
+            BAG_HIDE,
+            Veins {
+                frequency: 7.5,
+                width: 0.03,
+                tint: Vector3::new(0.72, 0.6, 0.78),
+                seed: 87,
+            },
+        )
+        .tint(
+            BAG_HIDE,
+            Spots {
+                frequency: 9.0,
+                presence: 0.2,
+                radius: (0.2, 0.42),
+                tint: Vector3::new(0.7, 0.52, 0.5),
+                salt: 88,
+            },
+        )
+        .tint(
+            BAG_HIDE,
+            Painted(|spot: &Spot, paint: Vector3<f32>| {
+                let closed = closed(spot);
+                // Blood pools in a crease; a swelling's crown is drawn thin.
+                let crease = Vector3::repeat(1.0).lerp(&Vector3::new(0.36, 0.2, 0.3), closed);
+                let drawn = 0.3 * ease(0.2, 0.95, spot.normal.y) * (1.0 - closed);
+                paint.component_mul(&crease.component_mul(&Vector3::new(
+                    1.0 + 0.35 * drawn,
+                    1.0 + 1.0 * drawn,
+                    1.0 + 0.8 * drawn,
+                )))
+            }),
+        )
+        .tint(
+            BAG_HIDE,
+            Grime {
+                below: -RADIUS + 0.04,
+                fade: 0.2,
+                tint: Vector3::new(0.48, 0.4, 0.33),
+            },
+        )
 }

@@ -9,14 +9,15 @@
 
 use std::f32::consts::TAU;
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 
-use super::shaping::{ease, placed, surface, triple, turned_to, vector, wash, way_out};
+use super::shaping::{closed, ease, placing, surface, triple, turned_to, vector, way_out};
+use super::slots::{CHEEKS, CHEEK_PAINTS, EYE, HEAD_SKIN, NECK};
 use crate::app::creatures::anatomy::{self, EyeLook, FLESH, FLUSH};
-use crate::app::creatures::palette::Paint;
-use crate::model::{Bulge, MeshPrimitive};
-use crate::sculpture::{Blush, Mottle, Spots, Tint};
-use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::app::creatures::look::{InFrame, Likeness, Painted};
+use crate::model::{Bulge, Detail};
+use crate::sculpture::{Blush, Mottle, Part, Sculpture, Spot, Spots, Tint};
+use crate::shape::{Clay, Ellipsoid, Lump, Relief, Trimmed};
 use crate::utils::noise::scatter;
 
 /// Side of the grid the head is skinned from, m, and the grids of its
@@ -55,9 +56,46 @@ pub(super) fn in_head(point: (f32, f32, f32)) -> Vector3<f32> {
     vector(HEAD) + bow() * vector(point)
 }
 
+/// The placing of the head's own frame on the piper.
+pub(super) fn placed() -> Isometry3<f32> {
+    placing(bow(), vector(HEAD))
+}
+
+/// `part` with the head and its neck: bald, its brows drawn up in the
+/// middle, lids stretched round eyes that start from it, its lips a ring
+/// round the pipe, a vein standing on its temple; the neck from under the
+/// jaw down into the bag's collar.
+pub(super) fn add_head(part: Part) -> Part {
+    let at = placed();
+    let part = anatomy::add_flesh(
+        part,
+        head_clay().grain(HEAD_GRAIN).measured().may_close(1),
+        at,
+        HEAD_SKIN,
+    )
+    .tint(
+        HEAD_SKIN,
+        InFrame {
+            tint: Painted(paint_head),
+            placed: at,
+        },
+    );
+    anatomy::add_flesh(part, neck_clay().grain(NECK_GRAIN), at, NECK).tint(
+        NECK,
+        Painted(|spot: &Spot, paint: Vector3<f32>| {
+            let closed = closed(spot);
+            paint.component_mul(&Vector3::new(
+                1.02 - 0.3 * closed,
+                0.92 - 0.45 * closed,
+                0.86 - 0.4 * closed,
+            ))
+        }),
+    )
+}
+
 /// The neck, in the head's own frame: from under the jaw down into the
 /// bag's collar, further than the bag ever sinks.
-pub(super) fn neck() -> MeshPrimitive {
+fn neck_clay() -> Clay {
     let mut neck = Clay::new(0.02).add(
         Lump::limb((0.0, -0.1, -0.04), (0.0, -0.37, -0.11), (0.054, 0.064)),
         FLESH,
@@ -74,26 +112,7 @@ pub(super) fn neck() -> MeshPrimitive {
             FLESH,
         );
     }
-    let neck = neck.add(Lump::ball(0.02, (0.0, -0.2, 0.0)), FLUSH);
-    let mut mesh = anatomy::flesh(&neck, NECK_GRAIN);
-    wash(&mut mesh, |vertex| {
-        let closed = (1.0 - vertex.ao) / 0.75;
-        Vector3::new(
-            1.02 - 0.3 * closed,
-            0.92 - 0.45 * closed,
-            0.86 - 0.4 * closed,
-        )
-    });
-    mesh
-}
-
-/// The head, in its own frame: bald, its brows drawn up in the middle,
-/// lids stretched round eyes that start from it, its lips a ring round
-/// the pipe, a vein standing on its temple.
-pub(super) fn head() -> MeshPrimitive {
-    let mut mesh = anatomy::flesh(&head_clay(), HEAD_GRAIN);
-    paint_head(&mut mesh);
-    mesh
+    neck.add(Lump::ball(0.02, (0.0, -0.2, 0.0)), FLUSH)
 }
 
 /// The head's form, with the cheeks let down.
@@ -235,11 +254,12 @@ fn head_clay() -> Clay {
     head
 }
 
-/// Paint the head's skin, or flesh blown out of it, by where it is on the
-/// head.
-fn paint_head(mesh: &mut MeshPrimitive) {
-    // Red with the effort where the blood is near the skin, dark
-    // round eyes that do not shut, and an old man's spots on the skull.
+/// The paint of the head's skin, or of flesh blown out of it, at `spot`
+/// in the head's own frame, `paint` the colour there before it: red with
+/// the effort where the blood is near the skin, dark round eyes that do
+/// not shut, an old man's spots on the skull, and dark in its creases.
+fn paint_head(spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
+    let mut paint = paint;
     for (at, radius, tint) in [
         ((0.0, -0.034, 0.108), 0.04, (1.0, 0.72, 0.7)),
         ((0.088, 0.0, -0.01), 0.05, (1.0, 0.7, 0.7)),
@@ -248,35 +268,35 @@ fn paint_head(mesh: &mut MeshPrimitive) {
         ((-0.04, -0.012, 0.08), 0.042, (0.74, 0.6, 0.72)),
         ((0.0, 0.1, 0.03), 0.11, (1.06, 0.95, 0.9)),
     ] {
-        Blush {
+        paint = Blush {
             at: vector(at),
             radius,
             tint: vector(tint),
         }
-        .paint(mesh);
+        .over(spot, paint);
     }
-    Spots {
+    let paint = Spots {
         frequency: 30.0,
         presence: 0.2,
         radius: (0.14, 0.32),
         tint: Vector3::new(0.62, 0.46, 0.38),
         salt: 91,
     }
-    .paint(mesh);
-    wash(mesh, |vertex| {
-        let closed = (1.0 - vertex.ao) / 0.75;
-        Vector3::new(
-            1.06 - 0.3 * closed,
-            0.96 - 0.5 * closed,
-            0.9 - 0.45 * closed,
-        )
-    });
+    .over(spot, paint);
+    let closed = closed(spot);
+    paint.component_mul(&Vector3::new(
+        1.06 - 0.3 * closed,
+        0.96 - 0.5 * closed,
+        0.9 - 0.45 * closed,
+    ))
 }
 
-/// The cheeks, in the piper's frame: the face blown out round the pipe as
-/// far as skin goes, the blood driven to the crown of each, and the face
-/// they lie in when they are let down.
-pub(super) fn cheeks() -> Bulge {
+/// The cheeks: the face blown out round the pipe as far as skin goes,
+/// only what stands proud of the face, in the piper's frame. Painted as
+/// the face is where each point of it lies on the face let down, which
+/// stretching does not move; flushed and mottled toward the crown of each,
+/// where it is drawn thinnest.
+pub(super) fn cheeks_sculpture() -> Sculpture {
     let face = head_clay();
     let mut blown = face.clone().smoothing(CHEEK_BLEND);
     for side in [-1.0, 1.0] {
@@ -287,72 +307,73 @@ pub(super) fn cheeks() -> Bulge {
             )
             .add(Lump::ball(0.026, (0.04 * side, -0.09, 0.048)), FLESH);
     }
-    // Only what stands proud of the face: the rest is the head's own skin.
-    let mut skin = blown.skin(CHEEK_GRAIN, Paint::Skin.id());
-    let mut mesh = MeshPrimitive::new(
-        skin.split_off(|middle| face.distance(middle) > CHEEK_PROUD),
-        skin.material,
+    // Only its finest is ever drawn, reshaped as the bulge.
+    let proud = face.clone();
+    let cheeks = Trimmed::new(
+        blown.grain(CHEEK_GRAIN).coarsest(Detail::FINEST),
+        2,
+        move |vertex| proud.distance(vertex.pos) > CHEEK_PROUD,
     );
-    // Where each point of it lies on the face when let down, how far proud
-    // of that it is blown, and the way out of the face there.
-    let let_down: Vec<(Vector3<f32>, f32, Vector3<f32>)> = mesh
+    let at = placed();
+    let painted = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let proud = face.distance(spot.pos).max(0.0);
+        let out = way_out(&face, spot.pos).unwrap_or_else(Vector3::z);
+        let lain = Spot {
+            pos: spot.pos - out * proud,
+            ..*spot
+        };
+        let painted = paint_head(&lain, anatomy::skin_over(&lain, paint));
+        let flushed = Mottle {
+            frequency: 45.0,
+            value: 0.12,
+            warmth: 0.2,
+            seed: 92,
+        }
+        .over(&lain, painted)
+        .component_mul(&CHEEK_FLUSH);
+        painted.lerp(&flushed, ease(0.003, 0.025, proud))
+    });
+    Sculpture::new().part(Part::new().shape_at(cheeks, at, CHEEKS).tint(
+        CHEEKS,
+        InFrame {
+            tint: painted,
+            placed: at,
+        },
+    ))
+}
+
+/// The cheeks, as their look is kept.
+pub(super) static CHEEK_LOOK: Likeness = Likeness::new(cheeks_sculpture, &CHEEK_PAINTS);
+
+/// The cheeks, in the piper's frame, against the palette's slots: blown as
+/// sculpted, and let down each point of them lies a little under the face
+/// it was blown out of, facing as the face does.
+pub(super) fn cheeks() -> Bulge {
+    let model = CHEEK_LOOK.exhibited();
+    let blown = model.parts()[0].primitives[0].clone();
+    let face = head_clay();
+    let at = placed();
+    let empty = blown
         .vertices
         .iter()
         .map(|vertex| {
-            let proud = face.distance(vertex.pos).max(0.0);
-            let out = way_out(&face, vertex.pos).unwrap_or_else(Vector3::z);
-            (vertex.pos - out * proud, proud, out)
+            let local = at.inverse_transform_point(&Point3::from(vertex.pos)).coords;
+            let proud = face.distance(local).max(0.0);
+            let out = way_out(&face, local).unwrap_or_else(Vector3::z);
+            let sunk = local - out * (proud * (1.0 + CHEEK_SINK));
+            (
+                at.transform_point(&Point3::from(sunk)).coords,
+                at.rotation * out,
+            )
         })
         .collect();
-
-    // Painted as the face is where it lay on the face, which stretching
-    // does not move; flushed and mottled toward the crown of each, where
-    // it is drawn thinnest.
-    let blown_at: Vec<Vector3<f32>> = mesh.vertices.iter().map(|vertex| vertex.pos).collect();
-    for (vertex, (on_face, _, _)) in mesh.vertices.iter_mut().zip(&let_down) {
-        vertex.pos = *on_face;
-    }
-    anatomy::paint_skin(&mut mesh);
-    paint_head(&mut mesh);
-    let mut flushed = mesh.clone();
-    Mottle {
-        frequency: 45.0,
-        value: 0.12,
-        warmth: 0.2,
-        seed: 92,
-    }
-    .paint(&mut flushed);
-    wash(&mut flushed, |_| CHEEK_FLUSH);
-    for (((vertex, flushed), (_, proud, _)), at) in mesh
-        .vertices
-        .iter_mut()
-        .zip(&flushed.vertices)
-        .zip(&let_down)
-        .zip(blown_at)
-    {
-        vertex.color = vertex
-            .color
-            .lerp(&flushed.color, ease(0.003, 0.025, *proud));
-        vertex.pos = at;
-    }
-
-    // Let down, each point of it lies a little under the face it was
-    // blown out of, facing as the face does.
-    let (turn, shift) = (bow(), vector(HEAD));
-    let empty: Vec<(Vector3<f32>, Vector3<f32>)> = let_down
-        .iter()
-        .zip(&mesh.vertices)
-        .map(|((_, proud, out), vertex)| {
-            let sunk = vertex.pos - *out * (*proud * (1.0 + CHEEK_SINK));
-            (turn * sunk + shift, turn * out)
-        })
-        .collect();
-    Bulge::new(placed(mesh, turn, shift), empty)
+    Bulge::new(blown, empty)
 }
 
-/// One of its eyes.
-pub(super) fn eye() -> MeshPrimitive {
-    anatomy::eyeball(
+/// `part` with one of its eyes, about its own middle, looking along +Z.
+pub(super) fn add_eye(part: Part) -> Part {
+    anatomy::add_eyeball(
+        part,
         EYE_RADIUS,
         EyeLook {
             iris: (0.3, 0.26, 0.16),
@@ -360,6 +381,8 @@ pub(super) fn eye() -> MeshPrimitive {
             pupil_share: 0.34,
             bloodshot: 1.0,
         },
+        Isometry3::identity(),
+        EYE,
     )
 }
 
