@@ -218,6 +218,10 @@ fn log_render_profile(profile: &RenderProfile, debug_log: &mut DebugLog) {
     );
     debug_log.add("Render/Count/triangles", counters.triangles.to_string());
     debug_log.add(
+        "Render/Count/coarser_models",
+        counters.coarser_models.to_string(),
+    );
+    debug_log.add(
         "Render/Count/shadow_casters",
         counters.shadow_casters.to_string(),
     );

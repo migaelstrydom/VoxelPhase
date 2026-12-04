@@ -25,7 +25,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use super::parts::Ellipsoid;
-use crate::model::MeshPrimitive;
+use crate::model::{Detail, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
@@ -42,7 +42,8 @@ const MOST_SAMPLES: usize = 60_000_000;
 const COLOUR_CARRY: f32 = 0.6;
 
 /// Distances along the normal at which a vertex's occlusion is judged, in
-/// cells, and how much of the light a wholly closed-in vertex keeps.
+/// cells of the finest grid the form is skinned at (whatever detail it is
+/// made at), and how much of the light a wholly closed-in vertex keeps.
 const OCCLUSION_REACH: [f32; 4] = [1.5, 3.0, 6.0, 12.0];
 const OCCLUSION_FLOOR: f32 = 0.25;
 
@@ -519,14 +520,25 @@ impl Clay {
     /// `material`. Finer is smoother and carries more painted detail, at
     /// four times the triangles for half the spacing.
     pub fn skin(&self, spacing: f32, material: MaterialId) -> MeshPrimitive {
+        self.skin_at(spacing, Detail::FINEST, material)
+    }
+
+    /// The skin [`Self::skin`] cuts at `spacing`, made at `detail`: cut from
+    /// a grid coarsened by it, but shaded as the finest is, so that its
+    /// occlusion reaches as far and it darkens in the same places.
+    pub fn skin_at(&self, spacing: f32, detail: Detail, material: MaterialId) -> MeshPrimitive {
         let (low, high) = self.bounds();
         let extent = high - low;
-        // Opened up if the grid would be too big to hold.
         let cells = |h: f32| extent.map(|side| (side / h).ceil() as usize + 2 * COARSE);
-        let mut h = spacing;
-        while cells(h).iter().map(|n| n + 1).product::<usize>() > MOST_SAMPLES {
-            h *= 1.15;
-        }
+        // Opened up if the grid would be too big to hold.
+        let opened = |mut h: f32| {
+            while cells(h).iter().map(|n| n + 1).product::<usize>() > MOST_SAMPLES {
+                h *= 1.15;
+            }
+            h
+        };
+        let h = opened(detail.grain(spacing));
+        let shading_cell = opened(spacing);
         // Whole coarse cells, with one to spare all round.
         let dims = cells(h).map(|n| n.div_ceil(COARSE) * COARSE);
         let origin = low - Vector3::repeat(COARSE as f32 * h);
@@ -554,7 +566,7 @@ impl Clay {
                 let mut closed = 0.0;
                 let mut weight = 0.0;
                 for (step, cells) in OCCLUSION_REACH.iter().enumerate() {
-                    let reach = cells * h;
+                    let reach = cells * shading_cell;
                     let w = 0.5f32.powi(step as i32);
                     closed +=
                         w * (1.0 - self.distance(pos + normal * reach) / reach).clamp(0.0, 1.0);

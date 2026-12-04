@@ -5,7 +5,8 @@
 //! hang as they hover, each held on a corner; the brazier is shown waiting
 //! (its embers banked, a pale shaft of light over it) and lit (its coals
 //! glowing, its shaft gold and its firelight on, but not the fire itself,
-//! which is simulated only in the game), close to and from across a level.
+//! which is simulated only in the game), close to and from across a level;
+//! and its levels of detail side by side, close to.
 
 use nalgebra::{Isometry3, Matrix4, Point3, Translation3, UnitQuaternion, Vector3};
 
@@ -29,6 +30,9 @@ const SPACING: f32 = 1.1;
 
 /// Where the brazier stands, behind the row of solids.
 const BRAZIER_AT: Vector3<f32> = Vector3::new(0.0, 0.0, -2.2);
+
+/// How far apart its levels of detail stand when shown side by side, m.
+const LEVEL_SPACING: f32 = 1.2;
 
 /// The brazier's firelight: where it is from the brazier's ground point,
 /// how far it reaches and how bright it is (as the game's fire light).
@@ -62,7 +66,18 @@ impl Drawn {
 
     /// Its meshes placed by `pose`, its glow scaled by `glow`.
     pub(super) fn meshes(&self, pose: Matrix4<f32>, glow: f32) -> Vec<SceneMesh> {
-        self.model
+        self.level_meshes(&self.model, pose, glow)
+    }
+
+    /// Its levels of detail, the finest first.
+    fn levels(&self) -> impl Iterator<Item = &Model> {
+        std::iter::once(&self.model).chain(self.model.coarser.iter().map(|level| &*level.model))
+    }
+
+    /// The meshes of `level`, one of its levels of detail, placed by `pose`,
+    /// its glow scaled by `glow`.
+    fn level_meshes(&self, level: &Model, pose: Matrix4<f32>, glow: f32) -> Vec<SceneMesh> {
+        level
             .parts
             .iter()
             .flat_map(|part| part.primitives.iter())
@@ -126,6 +141,21 @@ impl VisualScene for Objective {
                 if lit { 1.0 } else { BANKED },
             )
         };
+        // Its levels of detail side by side, finest on the left, close
+        // enough to see what each stand-in gives up.
+        let levels: Vec<SceneMesh> = brazier
+            .levels()
+            .enumerate()
+            .flat_map(|(index, level)| {
+                let at = BRAZIER_AT + Vector3::x() * (index as f32 - 1.0) * LEVEL_SPACING;
+                brazier.level_meshes(
+                    level,
+                    Isometry3::translation(at.x, at.y, at.z).to_homogeneous(),
+                    BANKED,
+                )
+            })
+            .collect();
+
         // The shaft over it, as the brazier's own system aims it.
         let shaft = |lit: bool| {
             let stage = if lit {
@@ -244,6 +274,18 @@ impl VisualScene for Objective {
                 &firelit,
             ),
         ]);
+        shots.push(
+            SceneShot::new(
+                "brazier_levels",
+                SceneCamera::looking_at(
+                    Point3::from(BRAZIER_AT + Vector3::new(0.0, 1.6, 3.4)),
+                    brazier_middle,
+                )
+                .with_fov(48.0),
+            )
+            .with_environment(day.clone())
+            .with_meshes(levels.into_iter().chain([ground()])),
+        );
         Ok(shots)
     }
 }

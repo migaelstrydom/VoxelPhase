@@ -2,10 +2,12 @@
 //! own transform.
 
 use nalgebra::Vector3;
+use rustc_hash::FxHashSet;
 
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 
+use super::detail::DetailLevel;
 use super::transform::Transform;
 
 /// A drawable unit: geometry + material reference.
@@ -27,6 +29,46 @@ pub struct ModelPart {
 }
 
 impl MeshPrimitive {
+    /// How many pieces its triangles make: sets that share no vertex with
+    /// one another.
+    pub fn pieces(&self) -> usize {
+        let mut parent: Vec<u32> = (0..self.vertices.len() as u32).collect();
+        fn root(parent: &mut [u32], mut v: u32) -> u32 {
+            while parent[v as usize] != v {
+                parent[v as usize] = parent[parent[v as usize] as usize];
+                v = parent[v as usize];
+            }
+            v
+        }
+        for triangle in self.indices.chunks_exact(3) {
+            let first = root(&mut parent, triangle[0]);
+            for &corner in &triangle[1..] {
+                let other = root(&mut parent, corner);
+                parent[other as usize] = first;
+            }
+        }
+        let roots: FxHashSet<u32> = self.indices.iter().map(|&v| root(&mut parent, v)).collect();
+        roots.len()
+    }
+
+    /// Vertices less edges plus triangles, counting only the vertices its
+    /// triangles use: 2 for each closed surface, less 2 for each hole
+    /// through one. A coarser make of the same form that differs from it
+    /// has broken apart, merged, or worn through somewhere.
+    pub fn euler_characteristic(&self) -> i64 {
+        let mut used = vec![false; self.vertices.len()];
+        let mut edges = FxHashSet::default();
+        for triangle in self.indices.chunks_exact(3) {
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                let (a, b) = (triangle[a], triangle[b]);
+                used[a as usize] = true;
+                edges.insert((a.min(b), a.max(b)));
+            }
+        }
+        let vertices = used.iter().filter(|&&used| used).count() as i64;
+        vertices - edges.len() as i64 + (self.indices.len() / 3) as i64
+    }
+
     /// Take out the triangles whose middle `take` picks, as a mesh of their
     /// own in the same material, leaving the rest. Each keeps only the
     /// vertices its triangles use.
@@ -81,11 +123,17 @@ impl ModelPart {
 pub struct Model {
     /// Flat array of parts.
     pub parts: Vec<ModelPart>,
+    /// Coarser stand-ins for it, finest first: empty unless it was made by a
+    /// [`super::ModelRecipe`] that can make it coarser.
+    pub coarser: Vec<DetailLevel>,
 }
 
 impl Model {
     /// Create a model from a list of parts.
     pub fn flat(parts: Vec<ModelPart>) -> Self {
-        Self { parts }
+        Self {
+            parts,
+            coarser: Vec::new(),
+        }
     }
 }

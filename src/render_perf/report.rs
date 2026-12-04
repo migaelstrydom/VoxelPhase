@@ -93,6 +93,9 @@ fn metrics() -> Vec<Metric> {
         Metric::count("triangles (k)", |f| {
             f.profile.counters.triangles as f64 / 1000.0
         }),
+        Metric::count("coarser models", |f| {
+            f.profile.counters.coarser_models as f64
+        }),
         Metric::count("particles", |f| f.profile.counters.particles as f64),
         Metric::count("probes", |f| f.profile.counters.probes as f64),
         Metric::count("  probe faces", |f| f.profile.counters.probe_faces as f64),

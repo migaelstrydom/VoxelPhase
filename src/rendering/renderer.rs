@@ -28,6 +28,7 @@ use crate::lighting::ActiveLights;
 use crate::model::{MeshPrimitive, Model, Transform};
 use crate::particles::{ParticlePool, ParticleRenderer};
 use crate::rendering::descriptors::DescriptorManager;
+use crate::rendering::detail::{largest_scale, DetailSelector};
 use crate::rendering::frame::{DrawInfo, LightUbo, SceneLighting, SceneUbo};
 use crate::rendering::geometry_draw::{GeometryDraw, GeometryRecorder, SharedBindings};
 use crate::rendering::in_flight::{FrameSlot, InFlightFrame, PerFrame};
@@ -282,6 +283,9 @@ pub struct Renderer {
     /// because sorting blended draws needs it and a draw call has no reason
     /// to be handed it again.
     camera_pos: Vector3<f32>,
+    /// Chooses each model's level of detail from the camera `update_scene`
+    /// was last told of; until then, every model is drawn at its finest.
+    detail: Option<DetailSelector>,
     /// What the camera can see this frame, a little widened. Only objects in
     /// it ask for a reflection probe.
     probe_view: ViewVolume,
@@ -487,6 +491,7 @@ impl Renderer {
             water_divide: WaterDivide::none(),
             water_footprint: None,
             camera_pos: Vector3::zeros(),
+            detail: None,
             probe_view: ViewVolume::EVERYTHING,
             camera_view: ViewVolume::EVERYTHING,
             lighting: SceneLighting::default(),
@@ -755,6 +760,11 @@ impl Renderer {
         self.camera_pos = *camera_pos;
         self.probe_view = ViewVolume::new(view, proj, PROBE_VIEW_MARGIN);
         self.camera_view = ViewVolume::new(view, proj, 1.0);
+        self.detail = Some(DetailSelector::new(
+            proj,
+            *camera_pos,
+            self.targets.extent.height,
+        ));
 
         let sun_direction = self.sky_renderer.sun_direction();
         let lighting = SceneLighting {
@@ -844,6 +854,7 @@ impl Renderer {
         modulation: SurfaceModulation,
         owner: Option<ProbeOwner>,
     ) -> EngineResult<()> {
+        let model = self.level_to_draw(model, world_transform)?;
         let mut primitives = std::mem::take(&mut self.primitive_scratch);
         primitives.clear();
         primitives.extend_from_slice(self.resident.model(model)?);
@@ -860,6 +871,41 @@ impl Renderer {
         );
         self.primitive_scratch = primitives;
         drawn
+    }
+
+    /// Which of `model`'s levels of detail to draw at `world_transform`:
+    /// the finest, unless it has coarser levels and the scene's camera is
+    /// far enough away for one to stand in for it.
+    ///
+    /// How near the model comes is judged by its coarsest level's bounds,
+    /// so that a model only ever seen from far away never uploads its
+    /// finest. The coarsest strays from the finest by no more than its
+    /// deviation, which is too little to matter to the choice.
+    fn level_to_draw<'m>(
+        &mut self,
+        model: &'m Arc<Model>,
+        world_transform: &Matrix4<f32>,
+    ) -> EngineResult<&'m Arc<Model>> {
+        let (Some(selector), Some(coarsest)) = (self.detail, model.coarser.last()) else {
+            return Ok(model);
+        };
+        let primitives = self.resident.model(&coarsest.model)?;
+        let placements = coarsest.model.parts.iter().flat_map(|part| {
+            let placed = world_transform * part.local_transform.to_matrix();
+            part.primitives.iter().map(move |_| placed)
+        });
+        let distance = placements
+            .zip(primitives)
+            .map(|(placed, primitive)| {
+                let sphere = BoundingSphere::around(&primitive.bounds, &placed);
+                selector.distance_to(&sphere.centre, sphere.radius)
+            })
+            .fold(f32::INFINITY, f32::min);
+        let chosen = selector.choose(model, distance, largest_scale(world_transform));
+        if !Arc::ptr_eq(chosen, model) {
+            self.profile.counters.coarser_models += 1;
+        }
+        Ok(chosen)
     }
 
     /// The body of [`Self::draw_model`], over the model's resident

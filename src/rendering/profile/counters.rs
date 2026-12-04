@@ -15,6 +15,9 @@ pub struct RenderCounters {
     /// Triangles across every mesh draw, counted once however many times the
     /// draw is recorded.
     pub triangles: u64,
+    /// Models drawn at one of their coarser levels of detail, in place of
+    /// their finest.
+    pub coarser_models: u32,
     /// Draws replayed into the sun shadow pass.
     pub shadow_casters: u32,
     /// Particles sorted, built and drawn.
