@@ -51,7 +51,9 @@ use crate::rendering::vertex::Vertex;
 use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
-use crate::terrain::{generate_terrain, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame};
+use crate::terrain::{
+    generate_terrain, merge, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame,
+};
 
 /// Fine enough that a 0.7 m layer is nearly three voxels thick, so no ring is
 /// thinner than the mesh can resolve.
@@ -184,9 +186,7 @@ fn build() -> (Vec<Vertex>, Vec<u32>) {
     rebuilt.clear();
     segment.update(&mut rebuilt);
 
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
-    segment.append_render_data(&mut vertices, &mut indices);
+    let (vertices, indices) = merge(segment.render_chunks().map(|(_, chunk)| chunk));
     (vertices, indices)
 }
 

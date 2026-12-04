@@ -58,7 +58,7 @@ use crate::rendering::water::WaterScene;
 use crate::resources::manager::ResourceManager;
 use crate::resources::textures::TextureManager;
 use crate::systems::{entity_rotation, probe_owner};
-use crate::terrain::{self, BlastConfig, TerrainWorld};
+use crate::terrain::{self, BlastConfig, MergedTerrain, TerrainWorld};
 use crate::water::{Disturbance, Disturbances, WaterWorld};
 
 use super::shots::ViewerShot;
@@ -84,6 +84,9 @@ pub struct LevelViewer {
     /// Holds the spawned objects, the terrain and the water. Never
     /// dispatched.
     world: World,
+
+    /// The terrain as the one mesh it is drawn as.
+    merged_terrain: MergedTerrain,
 
     /// Keeps the transfer service alive for the texture manager's lifetime.
     _resources: ResourceManager,
@@ -137,6 +140,7 @@ impl LevelViewer {
             texture_manager,
             material_manager,
             world,
+            merged_terrain: MergedTerrain::default(),
             _resources: resources,
         })
     }
@@ -300,12 +304,13 @@ impl LevelViewer {
             .texture()
             .unwrap_or_else(|| self.material_manager.fallback_texture());
 
+        let (vertices, indices) = self.merged_terrain.of(&terrain);
         self.renderer.draw_versioned_mesh(
             cb,
             VersionedMeshId::TERRAIN,
             terrain.render_version(),
-            terrain.render_vertices(),
-            terrain.render_indices(),
+            vertices,
+            indices,
             &Matrix4::identity(),
             texture,
             terrain::surface::surface_params(),

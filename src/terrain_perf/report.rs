@@ -108,7 +108,7 @@ pub fn blast_table(run: &TerrainRun) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "{:>3} {:>22} {:>6} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+        "{:>3} {:>22} {:>6} {:>5} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
         "#",
         "site",
         "chunks",
@@ -118,7 +118,6 @@ pub fn blast_table(run: &TerrainRun) -> String {
         "build",
         "commit",
         "adjacency",
-        "concat",
         "total",
         "wall"
     );
@@ -126,7 +125,7 @@ pub fn blast_table(run: &TerrainRun) -> String {
         let t = blast.timings.unwrap_or_default();
         let _ = writeln!(
             out,
-            "{:>3} {:>22} {:>6} {:>5} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
+            "{:>3} {:>22} {:>6} {:>5} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
             index,
             format!(
                 "({:.1}, {:.1}, {:.1})",
@@ -139,7 +138,6 @@ pub fn blast_table(run: &TerrainRun) -> String {
             as_ms(t.build),
             as_ms(t.commit),
             as_ms(t.adjacency),
-            as_ms(t.concat),
             as_ms(t.total()),
             as_ms(blast.wall)
         );

@@ -1,19 +1,22 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use crate::terrain::TerrainWorld;
+use crate::terrain::{merge, TerrainWorld};
 
-/// A hash of everything a rebuild produces: the render buffers bit for bit,
+/// A hash of everything a rebuild produces: the render geometry bit for bit,
 /// and every segment's adjacency links.
 ///
 /// A change meant only to make rebuilding faster must leave this alone. The
-/// render buffers are hashed in order, since draw order is part of the output.
+/// chunks' geometry is hashed as one mesh, merged in the order the terrain
+/// hands its chunks out, so the hash is the one the level's single render
+/// buffer had before chunks were drawn apart.
 /// Adjacency is a hash map whose iteration order depends on insertion history,
 /// which a change of scheduling may legitimately alter, so its links are hashed
 /// one by one and combined with an order-independent sum.
 pub fn terrain_fingerprint(terrain: &TerrainWorld) -> u64 {
     let mut hasher = DefaultHasher::new();
-    for vertex in terrain.render_vertices() {
+    let (vertices, indices) = merge(terrain.render_chunks().map(|(_, chunk)| chunk));
+    for vertex in &vertices {
         let values = vertex
             .pos
             .iter()
@@ -25,7 +28,7 @@ pub fn terrain_fingerprint(terrain: &TerrainWorld) -> u64 {
             hasher.write_u32(value.to_bits());
         }
     }
-    for &index in terrain.render_indices() {
+    for &index in &indices {
         hasher.write_u32(index);
     }
 

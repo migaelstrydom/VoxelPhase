@@ -90,7 +90,6 @@ impl Meadow {
         if self.grown_from == Some(version) {
             return Vec::new();
         }
-        let (vertices, indices) = (terrain.render_vertices(), terrain.render_indices());
         let flat = |region: &AABB| Plot {
             min: Vector2::new(region.min.x, region.min.z),
             max: Vector2::new(region.max.x, region.max.z),
@@ -98,7 +97,11 @@ impl Meadow {
         let plots: Vec<Plot> = terrain.changed_regions().iter().map(flat).collect();
         let touched: Vec<TileCoord> = if self.grown_from.is_none() || plots.is_empty() {
             let before: Vec<TileCoord> = self.sown.keys().copied().collect();
-            self.sown = sow(vertices, indices, &self.config);
+            let meshes: Vec<MeshPiece> = terrain
+                .render_chunks()
+                .map(|(_, chunk)| (chunk.vertices.as_slice(), chunk.indices.as_slice()))
+                .collect();
+            self.sown = sow(&meshes, &self.config);
             before
                 .into_iter()
                 .chain(self.sown.keys().copied())

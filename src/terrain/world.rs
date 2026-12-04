@@ -5,7 +5,7 @@
 //!              │            TerrainWorld             │
 //!              │  StaticGeometry + ProbeTarget       │
 //!              │  segment broadphase + dispatch      │
-//!              │  concatenated render buffers        │
+//!              │  render geometry, chunk by chunk    │
 //!              └──────────────┬──────────────────────┘
 //!                             │  world query → per-segment local query
 //!              ┌──────────────┼──────────────┐
@@ -29,7 +29,6 @@
 use nalgebra::{Point3, Vector3};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use super::adjacency::{AdjacencyTimings, DefectiveEdge};
@@ -38,34 +37,16 @@ use super::chunk::{ChunkCoord, ChunkTriangleRef};
 use super::chunk_rebuild::ChunkBuildTimings;
 use super::excavation::Excavation;
 use super::fragment::Fragment;
-use super::render_cache::ChunkRenderData;
-use super::segment::{ConcatTimings, Segment};
+use super::render_cache::{next_revision, ChunkRenderData};
+use super::segment::Segment;
 use super::surface;
 use super::voxel::VoxelMaterial;
 use crate::collision::ray_triangle::{ray_triangle, RayHit};
 use crate::collision::{MeshPatch, PatchTriangle, SurfaceId, Triangle, AABB};
 use crate::core::error::EngineResult;
 use crate::physics::{StaticGeometry, StaticSurface};
-use crate::rendering::vertex::Vertex;
 use crate::resources::textures::{TextureHandle, TextureManager};
 use crate::sensing::{ProbeHit, ProbeTarget};
-
-/// Headroom left in the concatenated render buffers, as a fraction (1/N) of the
-/// level's current size, so that terrain edits do not reallocate them.
-const RENDER_BUFFER_SLACK_DIVISOR: usize = 8;
-
-/// Make room for `needed` items, overshooting only when the buffer is actually
-/// too small.
-///
-/// The guard matters as much as the slack: asking for `needed + slack` every
-/// time would reallocate on every call, since the request keeps creeping past
-/// whatever capacity the previous one settled on.
-fn reserve_with_slack<T>(buffer: &mut Vec<T>, needed: usize) {
-    debug_assert!(buffer.is_empty(), "capacity math assumes a cleared buffer");
-    if buffer.capacity() < needed {
-        buffer.reserve(needed + needed / RENDER_BUFFER_SLACK_DIVISOR);
-    }
-}
 
 /// Voxel size reported for a level with no segments, so that callers using it
 /// as a step size still get a usable number.
@@ -113,11 +94,9 @@ const NEIGHBOR_OFFSETS: [Vector3<f32>; 6] = [
 /// Wall-clock breakdown of one `TerrainWorld::update()` that did work, and of
 /// the detonations that made it necessary.
 ///
-/// The phases scale differently, which is the whole reason they are timed
-/// apart: `build`, `commit` and `adjacency` are O(chunks dirtied) and roughly
-/// constant as a level grows, whereas `concat` rebuilds every vertex in the
-/// level and is therefore O(total triangles). `build` runs chunks in parallel;
-/// the rest is sequential.
+/// `build`, `commit` and `adjacency` are each O(chunks dirtied), roughly
+/// constant as a level grows; they are timed apart because they are different
+/// work. `build` runs chunks in parallel; the rest is sequential.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UpdateTimings {
     /// How many chunks were remeshed, across all segments.
@@ -142,10 +121,6 @@ pub struct UpdateTimings {
     pub adjacency: Duration,
     /// Sub-breakdown of `adjacency`, which these do not add to separately.
     pub adjacency_split: AdjacencyTimings,
-    /// Rebuilding the concatenated render vertex/index buffers.
-    pub concat: Duration,
-    /// Sub-breakdown of `concat`, which these do not add to separately.
-    pub concat_split: ConcatTimings,
     /// Total triangles in the level after the update.
     pub triangles: usize,
 }
@@ -153,7 +128,7 @@ pub struct UpdateTimings {
 impl UpdateTimings {
     /// Sum of the measured phases.
     pub fn total(&self) -> Duration {
-        self.detonate + self.cut_loose + self.build + self.commit + self.adjacency + self.concat
+        self.detonate + self.cut_loose + self.build + self.commit + self.adjacency
     }
 }
 
@@ -164,12 +139,6 @@ pub struct TerrainChunkId {
     /// Index into [`TerrainWorld::segments`].
     pub segment: u16,
     pub coord: ChunkCoord,
-}
-
-/// Hands out render buffer versions, unique across every terrain world.
-fn next_render_version() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// What one charge did to the terrain.
@@ -200,16 +169,10 @@ pub struct TerrainWorld {
     /// `changed_regions`.
     pending_changes: Vec<AABB>,
 
-    /// Render buffers, concatenated across every segment and already in world
-    /// space. Per-segment draw calls are the eventual shape; see `PROGRESS.md`
-    /// for the measurement that decides when.
-    render_vertices: Vec<Vertex>,
-    render_indices: Vec<u32>,
-
-    /// Changes whenever the render buffers are rebuilt, so a renderer that
-    /// keeps its own copy knows when to refresh it. Drawn from one counter
-    /// across every `TerrainWorld`, so a level loaded after another can never
-    /// reuse a version the renderer already holds.
+    /// Changes whenever any chunk's render geometry does, so a reader that
+    /// keeps its own copy knows when to look at the chunks again. Drawn from
+    /// the chunks' revision counter, so a level loaded after another can never
+    /// reuse a version a reader already holds.
     render_version: u64,
 
     /// Optional noise texture for terrain surface variation.
@@ -278,9 +241,7 @@ impl TerrainWorld {
             rebuilt_chunks: Vec::new(),
             changed_regions: Vec::new(),
             pending_changes: Vec::new(),
-            render_vertices: Vec::new(),
-            render_indices: Vec::new(),
-            render_version: next_render_version(),
+            render_version: next_revision(),
             texture: None,
             bounds,
             last_update: None,
@@ -402,9 +363,8 @@ impl TerrainWorld {
             return;
         }
 
-        let t1 = Instant::now();
-        let concat_split = self.refresh_caches();
-        let concat = t1.elapsed();
+        self.render_version = next_revision();
+        self.bounds = union_bounds(&self.segments);
 
         let timings = UpdateTimings {
             chunks_dirtied,
@@ -416,21 +376,18 @@ impl TerrainWorld {
             commit,
             adjacency: adjacency.total(),
             adjacency_split: adjacency,
-            concat_split,
-            concat,
             triangles: self.triangle_count(),
         };
         self.last_update = Some(timings);
 
         log::debug!(
-            "Terrain updated: {} chunks remeshed across {} segments, {} triangles, {:?} build, {:?} commit, {:?} adjacency, {:?} render data, {:?} total",
+            "Terrain updated: {} chunks remeshed across {} segments, {} triangles, {:?} build, {:?} commit, {:?} adjacency, {:?} total",
             timings.chunks_dirtied,
             self.segments.len(),
             timings.triangles,
             build,
             commit,
             timings.adjacency,
-            concat,
             timings.total(),
         );
     }
@@ -441,35 +398,6 @@ impl TerrainWorld {
     /// cleared on idle frames, so the numbers survive long enough to be read.
     pub fn last_update_timings(&self) -> Option<UpdateTimings> {
         self.last_update
-    }
-
-    /// Rebuild the concatenated render buffers and the level bounds.
-    fn refresh_caches(&mut self) -> ConcatTimings {
-        let mut timings = ConcatTimings::default();
-        self.render_vertices.clear();
-        self.render_indices.clear();
-        self.render_version = next_render_version();
-
-        // Sized up front, with slack, from the stats each segment refreshed
-        // while remeshing.
-        //
-        // The slack is the point. Reserving exactly leaves capacity equal to the
-        // level's vertex count, and destruction *adds* geometry — so the first
-        // edit after load overflows by a hair and pays a grow-and-copy of a
-        // tens-of-megabytes buffer into freshly mapped pages. That lands on the
-        // first grenade the player throws, which is exactly when it is most
-        // visible. Slack moves it to load time, where nobody is watching.
-        let vertices: usize = self.segments.iter().map(Segment::vertex_count).sum();
-        let triangles: usize = self.segments.iter().map(Segment::triangle_count).sum();
-        reserve_with_slack(&mut self.render_vertices, vertices);
-        reserve_with_slack(&mut self.render_indices, triangles * 3);
-
-        for segment in &self.segments {
-            let t = segment.append_render_data(&mut self.render_vertices, &mut self.render_indices);
-            timings.add(&t);
-        }
-        self.bounds = union_bounds(&self.segments);
-        timings
     }
 
     // === Bounds and resolution ===
@@ -731,23 +659,30 @@ impl TerrainWorld {
 
     // === Rendering data ===
 
-    /// Check if there's any geometry to render.
+    /// Whether any chunk has anything to draw.
     pub fn has_geometry(&self) -> bool {
-        !self.render_vertices.is_empty()
+        self.render_chunks().next().is_some()
     }
 
-    /// Get render vertices, in world space.
-    pub fn render_vertices(&self) -> &[Vertex] {
-        &self.render_vertices
+    /// Every chunk with something to draw, with its world-space geometry:
+    /// segment by segment, each segment's chunks in lattice order.
+    pub fn render_chunks(&self) -> impl Iterator<Item = (TerrainChunkId, &ChunkRenderData)> {
+        self.segments
+            .iter()
+            .enumerate()
+            .flat_map(|(index, segment)| {
+                segment.render_chunks().map(move |(coord, data)| {
+                    let id = TerrainChunkId {
+                        segment: index as u16,
+                        coord,
+                    };
+                    (id, data)
+                })
+            })
     }
 
-    /// Get render indices.
-    pub fn render_indices(&self) -> &[u32] {
-        &self.render_indices
-    }
-
-    /// The version of the render buffers: equal between two calls exactly
-    /// when the buffers were not rebuilt in between.
+    /// Changes whenever any chunk's render geometry does: equal between two
+    /// calls exactly when no chunk was rebuilt in between.
     pub fn render_version(&self) -> u64 {
         self.render_version
     }
@@ -1004,6 +939,7 @@ impl ProbeTarget for TerrainWorld {
 mod tests {
     use super::*;
     use crate::level::{TerrainFeature, VolumeFeature};
+    use crate::rendering::vertex::Vertex;
     use crate::terrain::chunk::CHUNK_VOXELS;
     use crate::terrain::chunk_grid::ChunkGrid;
     use crate::terrain::csg::union_solid;
@@ -1011,6 +947,14 @@ mod tests {
     use crate::terrain::voxel::{Voxel, VoxelMaterial};
     use crate::terrain::Anchor;
     use crate::terrain::BlastConfig;
+
+    /// Every vertex the terrain draws, chunk after chunk.
+    fn render_vertices(world: &TerrainWorld) -> Vec<Vertex> {
+        world
+            .render_chunks()
+            .flat_map(|(_, chunk)| chunk.vertices.iter().copied())
+            .collect()
+    }
 
     /// A solid slab from `min` to `max` inclusive, in **segment-local**
     /// coordinates. Authoring locally is the point: the same grid contents get
@@ -1180,6 +1124,81 @@ mod tests {
         );
         assert!(world.has_geometry());
         assert!(world.triangle_count() > 0);
+    }
+
+    /// A slab three chunks long, at 1 m voxels (chunks 32 m).
+    fn long_slab() -> TerrainWorld {
+        world_of(
+            SegmentFrame::identity(),
+            slab_grid(1.0, Point3::new(1.0, 0.0, 1.0), Point3::new(90.0, 4.0, 6.0)),
+        )
+    }
+
+    fn revisions(world: &TerrainWorld) -> FxHashMap<TerrainChunkId, u64> {
+        world
+            .render_chunks()
+            .map(|(id, chunk)| (id, chunk.revision))
+            .collect()
+    }
+
+    /// The chunks handed out are the whole mesh: each one something to draw,
+    /// bounded by its box, and all of them every triangle the terrain has.
+    #[test]
+    fn render_chunks_are_the_whole_mesh_each_inside_its_bounds() {
+        let world = long_slab();
+        let mut triangles = 0;
+        for (_, chunk) in world.render_chunks() {
+            assert!(!chunk.is_empty());
+            let bounds = chunk.bounds.expect("a chunk with triangles has bounds");
+            for v in &chunk.vertices {
+                assert!(
+                    bounds.contains_point(Point3::from(v.pos)),
+                    "{:?} outside {bounds:?}",
+                    v.pos
+                );
+            }
+            triangles += chunk.indices.len() / 3;
+        }
+        assert!(world.render_chunks().count() >= 3);
+        assert_eq!(triangles, world.triangle_count());
+    }
+
+    /// A blast gives the chunks it rebuilt new revisions and leaves every
+    /// other chunk's alone; the terrain's version moves with it, and an
+    /// update with nothing to do moves nothing.
+    #[test]
+    fn a_rebuilt_chunk_and_only_a_rebuilt_chunk_gets_a_new_revision() {
+        let mut world = long_slab();
+        let before = revisions(&world);
+        let version = world.render_version();
+
+        world.update();
+        assert_eq!(
+            world.render_version(),
+            version,
+            "an idle update is no change"
+        );
+        assert_eq!(revisions(&world), before);
+
+        world.detonate(Point3::new(80.0, 4.0, 3.5), &BlastConfig::fixed_radius(2.0));
+        world.update();
+        assert_ne!(world.render_version(), version);
+
+        let rebuilt: Vec<TerrainChunkId> = world.rebuilt_chunks().to_vec();
+        assert!(!rebuilt.is_empty());
+        let after = revisions(&world);
+        let mut kept = 0;
+        for (id, revision) in &after {
+            match before.get(id) {
+                Some(old) if rebuilt.contains(id) => assert_ne!(old, revision, "{id:?} rebuilt"),
+                Some(old) => {
+                    assert_eq!(old, revision, "{id:?} untouched");
+                    kept += 1;
+                }
+                None => assert!(rebuilt.contains(id), "{id:?} appeared unrebuilt"),
+            }
+        }
+        assert!(kept > 0, "the blast should leave the slab's far end alone");
     }
 
     /// A slab far smaller than any world extent must allocate only the chunks it
@@ -1467,13 +1486,12 @@ mod tests {
         let placed = flat(frame);
 
         assert_eq!(
-            placed.render_vertices().len(),
-            at_origin.render_vertices().len()
+            render_vertices(&placed).len(),
+            render_vertices(&at_origin).len()
         );
-        for (a, b) in at_origin
-            .render_vertices()
+        for (a, b) in render_vertices(&at_origin)
             .iter()
-            .zip(placed.render_vertices())
+            .zip(render_vertices(&placed))
         {
             let expected = frame.to_world(Point3::new(a.pos.x, a.pos.y, a.pos.z));
             assert!((expected.x - b.pos.x).abs() < 1e-3 && (expected.z - b.pos.z).abs() < 1e-3);
@@ -1606,8 +1624,7 @@ mod tests {
         // occluded and would drown the signal being measured. The whole column
         // is solid before the blast, so the only surface in it is the flat top.
         let over_the_crater = |world: &TerrainWorld| {
-            world
-                .render_vertices()
+            render_vertices(world)
                 .iter()
                 .filter(|v| v.pos.x * v.pos.x + v.pos.z * v.pos.z < 4.0 && v.pos.y > 0.5)
                 .map(|v| v.ao)
@@ -1676,8 +1693,7 @@ mod tests {
             generate_terrain(&mut grid, &terrain, &terrain.bounds.to_aabb());
             let mut world = world_of(SegmentFrame::identity(), grid);
 
-            let ground_height = world
-                .render_vertices()
+            let ground_height = render_vertices(&world)
                 .iter()
                 .map(|v| v.pos.y)
                 .fold(f32::MIN, f32::max);
@@ -1691,8 +1707,9 @@ mod tests {
             // Undisturbed ground: level with the original surface, and clear of
             // the rim, whose curve is a real slope that a smooth normal should
             // follow. The cut reaches about a voxel past the blast radius.
+            let vertices = render_vertices(&world);
             let mut worst: Option<&Vertex> = None;
-            for v in world.render_vertices() {
+            for v in &vertices {
                 let radius = (v.pos.x * v.pos.x + v.pos.z * v.pos.z).sqrt();
                 if (v.pos.y - ground_height).abs() > 0.01
                     || radius < BLAST_RADIUS + 2.0 * voxel_size
@@ -1807,7 +1824,7 @@ mod tests {
             terrain.bounds = crate::level::Extent { min, max };
             let world = meshed(&terrain);
             let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-            for v in world.render_vertices() {
+            for v in render_vertices(&world) {
                 for (axis, c) in [v.pos.x, v.pos.y, v.pos.z].into_iter().enumerate() {
                     lo[axis] = lo[axis].min(c);
                     hi[axis] = hi[axis].max(c);

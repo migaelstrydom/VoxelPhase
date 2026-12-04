@@ -121,8 +121,16 @@ fn terrain_section(terrain: &TerrainWorld) -> Section {
                 total.saturating_sub(solid)
             ),
         )
+        .row("Drawn chunks", terrain.render_chunks().count().to_string())
         .row("Triangles", terrain.triangle_count().to_string())
-        .row("Vertices", terrain.render_vertices().len().to_string())
+        .row(
+            "Vertices",
+            terrain
+                .render_chunks()
+                .map(|(_, chunk)| chunk.vertices.len())
+                .sum::<usize>()
+                .to_string(),
+        )
         .row("Mesh octree leaves", terrain.leaf_count().to_string())
         .note(
             "Shell chunks exist only to own the marching-cubes cells that close their \

@@ -50,7 +50,6 @@ fn report(timings: &UpdateTimings, debug_log: &mut DebugLog) {
     debug_log.add("Terrain/LastUpdate/1 Build", ms(timings.build));
     debug_log.add("Terrain/LastUpdate/2 Commit", ms(timings.commit));
     debug_log.add("Terrain/LastUpdate/3 Adjacency", ms(timings.adjacency));
-    debug_log.add("Terrain/LastUpdate/4 BufferConcat", ms(timings.concat));
-    debug_log.add("Terrain/LastUpdate/5 Total", ms(timings.total()));
+    debug_log.add("Terrain/LastUpdate/4 Total", ms(timings.total()));
     debug_log.add("Terrain/Triangles", timings.triangles.to_string());
 }

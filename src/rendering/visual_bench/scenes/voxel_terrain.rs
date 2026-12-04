@@ -14,7 +14,7 @@
 //!        ▼
 //!    ChunkGrid ──▶ Segment::new ──▶ update() ──▶ damage_sphere() ──▶ update()
 //!                                                                      │
-//!                                            append_render_data ───────┘
+//!                                         render_chunks + merge ───────┘
 //!                                                    │
 //!                                                    ▼
 //!                                      Vec<Vertex> + Vec<u32>  ──▶ SceneMesh
@@ -55,7 +55,9 @@ use crate::level::{
 use crate::rendering::vertex::Vertex;
 use crate::rendering::visual_bench::scene::SceneMesh;
 use crate::resources::textures::TextureHandle;
-use crate::terrain::{generate_terrain, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame};
+use crate::terrain::{
+    generate_terrain, merge, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame,
+};
 
 /// Edge length of one voxel, in metres.
 ///
@@ -196,9 +198,7 @@ pub fn build() -> TerrainTableau {
     rebuilt.clear();
     segment.update(&mut rebuilt);
 
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
-    segment.append_render_data(&mut vertices, &mut indices);
+    let (vertices, indices) = merge(segment.render_chunks().map(|(_, chunk)| chunk));
 
     TerrainTableau { vertices, indices }
 }

@@ -18,7 +18,9 @@ use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
 use crate::stains::{StainKind, Stains, Stroke};
-use crate::terrain::{generate_terrain, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame};
+use crate::terrain::{
+    generate_terrain, merge, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame,
+};
 
 const SUN_ELEVATION: f32 = 40.0;
 const SUN_AZIMUTH: f32 = -150.0;
@@ -240,8 +242,7 @@ fn plot() -> (Vec<Vertex>, Vec<u32>) {
     );
     rebuilt.clear();
     segment.update(&mut rebuilt);
-    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
-    segment.append_render_data(&mut vertices, &mut indices);
+    let (vertices, indices) = merge(segment.render_chunks().map(|(_, chunk)| chunk));
     (vertices, indices)
 }
 

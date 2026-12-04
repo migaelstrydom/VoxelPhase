@@ -22,7 +22,7 @@ use crate::rendering::resident::VersionedMeshId;
 use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
 use crate::stains::Stains;
-use crate::terrain::{self, TerrainWorld};
+use crate::terrain::{self, MergedTerrain, TerrainWorld};
 use crate::water::WaterWorld;
 use nalgebra::{Matrix4, Vector3};
 use specs::shred::ResourceId;
@@ -87,6 +87,8 @@ pub struct RenderSystem {
     /// reader is this system and its state is per-frame animation, not
     /// anything another system should be able to reach into.
     hud: Hud,
+    /// The terrain as the one mesh it is drawn as.
+    merged_terrain: MergedTerrain,
 }
 
 /// Marks the start of a frame's CPU work. Set by `app.rs` immediately before
@@ -379,12 +381,13 @@ impl<'a> System<'a> for RenderSystem {
                                 .texture()
                                 .unwrap_or(material_manager.fallback_texture());
 
+                            let (vertices, indices) = self.merged_terrain.of(terrain_manager);
                             if let Err(e) = renderer.draw_versioned_mesh(
                                 draw_cb,
                                 VersionedMeshId::TERRAIN,
                                 terrain_manager.render_version(),
-                                terrain_manager.render_vertices(),
-                                terrain_manager.render_indices(),
+                                vertices,
+                                indices,
                                 &identity,
                                 texture,
                                 terrain::surface::surface_params(),

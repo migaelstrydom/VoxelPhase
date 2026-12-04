@@ -121,11 +121,10 @@ pub fn standard_shots(level: &Level, terrain: &TerrainWorld, aspect: f32) -> Vec
 /// Returns `None` when nothing was meshed, which is a real answer for a segment
 /// that is all air.
 fn content_bounds(terrain: &TerrainWorld) -> Option<AABB> {
-    extent(
+    union(
         terrain
-            .render_vertices()
-            .iter()
-            .map(|v| Point3::from(v.pos)),
+            .render_chunks()
+            .filter_map(|(_, chunk)| chunk.bounds),
     )
 }
 
@@ -136,24 +135,16 @@ fn content_bounds(terrain: &TerrainWorld) -> Option<AABB> {
 /// one contains its neighbour's ground, and framing on that aims the camera at
 /// the wrong area entirely.
 fn segment_content_bounds(segment: &Segment) -> Option<AABB> {
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
-    segment.append_render_data(&mut vertices, &mut indices);
-    extent(vertices.iter().map(|v| Point3::from(v.pos)))
+    union(
+        segment
+            .render_chunks()
+            .filter_map(|(_, chunk)| chunk.bounds),
+    )
 }
 
-fn extent(points: impl Iterator<Item = Point3<f32>>) -> Option<AABB> {
-    let mut min = Point3::new(f32::MAX, f32::MAX, f32::MAX);
-    let mut max = Point3::new(f32::MIN, f32::MIN, f32::MIN);
-    let mut found = false;
-
-    for p in points {
-        min = Point3::new(min.x.min(p.x), min.y.min(p.y), min.z.min(p.z));
-        max = Point3::new(max.x.max(p.x), max.y.max(p.y), max.z.max(p.z));
-        found = true;
-    }
-
-    found.then(|| AABB::new(min, max))
+/// The box around `boxes`, or `None` for none.
+fn union(boxes: impl Iterator<Item = AABB>) -> Option<AABB> {
+    boxes.reduce(|a, b| a.merged(&b))
 }
 
 /// A single view from an explicit eye and target, for when a standard shot has

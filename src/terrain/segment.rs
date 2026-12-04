@@ -38,7 +38,6 @@ use super::segment_adjacency::{adjacency_tolerance, SegmentAdjacency};
 use super::voxel::{Voxel, VoxelMaterial};
 use crate::collision::ray_triangle::RayHit;
 use crate::collision::{Triangle, AABB};
-use crate::rendering::vertex::Vertex;
 
 /// Where a segment is in its lifecycle.
 ///
@@ -70,25 +69,6 @@ pub struct SegmentTimings {
     pub commit: Duration,
     /// Patching the segment's adjacency map, split by phase.
     pub adjacency: AdjacencyTimings,
-}
-
-/// Wall-clock breakdown of one render-buffer concatenation.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ConcatTimings {
-    /// Walking each chunk's mesh octree to collect its vertices and indices.
-    pub mesh_walk: Duration,
-    /// Lifting vertices into world space and appending them.
-    pub transform: Duration,
-    /// Rebasing chunk-local indices onto the concatenated vertex buffer.
-    pub rebase: Duration,
-}
-
-impl ConcatTimings {
-    pub fn add(&mut self, other: &Self) {
-        self.mesh_walk += other.mesh_walk;
-        self.transform += other.transform;
-        self.rebase += other.rebase;
-    }
 }
 
 /// What one detonation did to a segment.
@@ -575,45 +555,18 @@ impl Segment {
 
     // === Render data ===
 
-    /// Append this segment's geometry to level-wide buffers, transformed into
-    /// world space.
+    /// Every chunk with something to draw, in lattice order, with its
+    /// world-space geometry.
     ///
-    /// The frame is baked in here, at mesh-collection time, so everything
-    /// downstream of the terrain stays world-space and untouched.
-    pub fn append_render_data(
-        &self,
-        vertices: &mut Vec<Vertex>,
-        indices: &mut Vec<u32>,
-    ) -> ConcatTimings {
-        let mut timings = ConcatTimings::default();
-        for coord in self.grid.coords() {
-            let Some(chunk) = self.grid.chunk(coord) else {
-                continue;
-            };
-
-            // A miss means the chunk has never been remeshed, so build it here
-            // rather than silently omit its geometry.
-            let t_walk = Instant::now();
-            let built;
-            let data = match self.render_cache.get(coord) {
-                Some(cached) => cached,
-                None => {
-                    built = build_chunk_render_data(chunk.mesh(), &self.frame);
-                    &built
-                }
-            };
-            timings.mesh_walk += t_walk.elapsed();
-
-            let t_copy = Instant::now();
-            let base = vertices.len() as u32;
-            vertices.extend_from_slice(&data.vertices);
-            timings.transform += t_copy.elapsed();
-
-            let t_indices = Instant::now();
-            indices.extend(data.indices.iter().map(|idx| idx + base));
-            timings.rebase += t_indices.elapsed();
-        }
-        timings
+    /// Read from the render cache, which [`Self::update`] keeps current for
+    /// every allocated chunk: a chunk is born dirty, so none has gone
+    /// unmeshed once an update has run.
+    pub fn render_chunks(&self) -> impl Iterator<Item = (ChunkCoord, &ChunkRenderData)> {
+        self.grid
+            .coords()
+            .into_iter()
+            .filter_map(|coord| Some((coord, self.render_cache.get(coord)?)))
+            .filter(|(_, data)| !data.is_empty())
     }
 
     // === Statistics ===

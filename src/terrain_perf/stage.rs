@@ -16,18 +16,16 @@ pub enum TerrainStage {
     Commit,
     Unlink,
     Link,
-    Concat,
 }
 
 impl TerrainStage {
-    pub const ALL: [TerrainStage; 7] = [
+    pub const ALL: [TerrainStage; 6] = [
         TerrainStage::Detonate,
         TerrainStage::CutLoose,
         TerrainStage::Build,
         TerrainStage::Commit,
         TerrainStage::Unlink,
         TerrainStage::Link,
-        TerrainStage::Concat,
     ];
 
     pub fn label(self) -> &'static str {
@@ -38,7 +36,6 @@ impl TerrainStage {
             TerrainStage::Commit => "commit",
             TerrainStage::Unlink => "adjacency/unlink",
             TerrainStage::Link => "adjacency/link",
-            TerrainStage::Concat => "concat",
         }
     }
 
@@ -51,7 +48,6 @@ impl TerrainStage {
             TerrainStage::Commit => t.commit,
             TerrainStage::Unlink => t.adjacency_split.unlink,
             TerrainStage::Link => t.adjacency_split.link,
-            TerrainStage::Concat => t.concat,
         }
     }
 }
@@ -130,7 +126,6 @@ mod tests {
             cut_loose: ms(1),
             build: ms(20),
             commit: ms(2),
-            concat: ms(3),
             adjacency_split: AdjacencyTimings {
                 unlink: ms(2),
                 link: ms(3),

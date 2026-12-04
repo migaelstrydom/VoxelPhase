@@ -47,13 +47,14 @@ use nalgebra::{Point3, Vector3};
 use crate::core::error::EngineResult;
 use crate::level::{Extent, MaterialLayer, Terrain, VoxelMaterialId};
 use crate::rendering::colour::Colour;
-use crate::rendering::vertex::Vertex;
 use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
 use crate::rendering::visual_bench::scenes::voxel_terrain;
 use crate::resources::textures::TextureHandle;
-use crate::terrain::{generate_terrain, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame};
+use crate::terrain::{
+    generate_terrain, merge, surface, BlastConfig, ChunkGrid, Segment, SegmentFrame,
+};
 
 /// Matches `terrain_forms` and `terrain_ao`, so all three read together.
 const SUN_ELEVATION: f32 = 34.0;
@@ -236,9 +237,7 @@ fn blasted_plot(voxel_size: f32, blasts: &[Blast], surface_texture: &TextureHand
         segment.update(&mut rebuilt);
     }
 
-    let mut vertices: Vec<Vertex> = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-    segment.append_render_data(&mut vertices, &mut indices);
+    let (vertices, indices) = merge(segment.render_chunks().map(|(_, chunk)| chunk));
 
     SceneMesh::new(vertices, indices)
         .with_surface(surface::surface_params())

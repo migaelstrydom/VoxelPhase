@@ -1,6 +1,6 @@
 # Terrain drawn by chunk
 
-Status: proposed, 2026-12-04. Not started.
+Status: step 1 done (2026-12-04, branch `terrain-chunk-draws`); steps 2–5 open.
 
 The terrain reaches the renderer as one mesh: every chunk's geometry
 concatenated into one vertex and one index buffer, uploaded whole whenever any
@@ -228,10 +228,8 @@ Estimates, each to be measured at its step:
 - **Edits**: the 9.3 ms concat goes from the terrain update, and the upload
   shrinks from the whole terrain to the remeshed chunks, about 4 × (tens of
   KB to a few hundred KB).
-- **Cost**: draws. On the order of 500 terrain chunks on this level before
-  culling (estimated from 1.6 M triangles at a few thousand per chunk; the
-  first step counts them), recorded into the scene pass, the shadow pass and
-  each probe face that sees them. Unculled, that is ~4000 draws a frame;
+- **Cost**: draws. 682 terrain chunks on this level before culling, recorded
+  into the scene pass, the shadow pass and each probe face that sees them. Unculled, that is ~5000 draws a frame;
   culled, a fraction of it. MoltenVK encodes draws in `vkQueueSubmit` at
   roughly 1–2 µs each, so the count after culling is what decides whether
   draws need batching (step 5).
@@ -249,6 +247,15 @@ Each step leaves the game working and is measured before the next.
    `level_viewer` shots and the visual_bench terrain scenes unchanged; the
    meadow sows the same sprigs (compare the tiles' marks before and after);
    count the intro level's meshed chunks and their triangles.
+   *Done.* Fingerprints of `intro`, `test_arena` and `island_sea` unchanged
+   after five blasts each; `level_viewer` tiles of `island_sea` (meadow) and
+   `shrub_garden` and a blast in `island_sea` identical byte for byte. The
+   intro level draws **682 chunks** (`level_check`'s "Drawn chunks"; 842
+   allocated), 2.4k triangles each on average. Its 1.61 M triangles have
+   4.82 M vertices, three per triangle: the chunk meshes share no vertices,
+   so the terrain is 250 MB of vertices. Until step 2, `terrain::MergedTerrain`
+   merges the chunks for the renderer's single draw, on the render thread,
+   when the terrain's version changes.
 2. **Renderer draws chunks, and probes cull them.** `ResidentChunks`, one
    draw per chunk, sorted by block, each pass told about each chunk; probes
    cull terrain by `terrain_reach` and face. Scene and shadow do not cull yet.

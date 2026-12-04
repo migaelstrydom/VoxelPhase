@@ -183,17 +183,22 @@ fn tile_of(cell: (i32, i32)) -> TileCoord {
 /// The sprigs on the mesh's triangles, in the cells `plots` hold if any are
 /// given and in every cell if not: in no order, a cell on an edge two
 /// triangles share perhaps twice.
-fn sprigs_on(
-    vertices: &[Vertex],
-    indices: &[u32],
-    config: &MeadowConfig,
-    plots: Option<&[Plot]>,
-) -> Vec<Sprig> {
+fn sprigs_on(meshes: &[MeshPiece], config: &MeadowConfig, plots: Option<&[Plot]>) -> Vec<Sprig> {
     // A level's mesh is hundreds of thousands of triangles, and this runs
-    // in the frame a blast lands: every core takes a share of them.
-    indices
-        .par_chunks(3 * TRIANGLES_A_SHARE)
-        .flat_map_iter(|share| sow_triangles(vertices, share, config, plots))
+    // in the frame a blast lands: every core takes a share of them. Shares
+    // are cut from each piece in turn, so the sprigs come out in the
+    // triangles' order however the mesh is cut into pieces.
+    let shares: Vec<MeshPiece> = meshes
+        .iter()
+        .flat_map(|&(vertices, indices)| {
+            indices
+                .chunks(3 * TRIANGLES_A_SHARE)
+                .map(move |share| (vertices, share))
+        })
+        .collect();
+    shares
+        .par_iter()
+        .flat_map_iter(|&(vertices, share)| sow_triangles(vertices, share, config, plots))
         .collect()
 }
 
@@ -215,11 +220,11 @@ fn plant(tiles: &mut Tiles, sprigs: Vec<Sprig>) -> Vec<TileCoord> {
     planted
 }
 
-/// Everything that grows on the terrain mesh `vertices`, `indices` (world
-/// space, pile in each vertex's second texture coordinate).
-pub fn sow(vertices: &[Vertex], indices: &[u32], config: &MeadowConfig) -> Tiles {
+/// Everything that grows on the terrain's `meshes` (world space, pile in each
+/// vertex's second texture coordinate).
+pub fn sow(meshes: &[MeshPiece], config: &MeadowConfig) -> Tiles {
     let mut tiles = Tiles::default();
-    plant(&mut tiles, sprigs_on(vertices, indices, config, None));
+    plant(&mut tiles, sprigs_on(meshes, config, None));
     tiles
 }
 
@@ -247,11 +252,7 @@ pub fn resow(
             touched.push(*tile);
         }
     }
-    let fresh = meshes
-        .iter()
-        .flat_map(|(vertices, indices)| sprigs_on(vertices, indices, config, Some(plots)))
-        .collect();
-    touched.extend(plant(tiles, fresh));
+    touched.extend(plant(tiles, sprigs_on(meshes, config, Some(plots))));
     tiles.retain(|_, sprigs| !sprigs.is_empty());
     touched.sort_unstable();
     touched.dedup();
@@ -377,7 +378,7 @@ mod tests {
             (vertices, indices)
         };
         let (vertices, indices) = lawn(None);
-        let mut tiles = sow(&vertices, &indices, &config);
+        let mut tiles = sow(&[(&vertices, &indices)], &config);
         let before: usize = tiles.values().map(Vec::len).sum();
 
         // The third square is blasted bare: it straddles two tiles.
@@ -387,7 +388,7 @@ mod tests {
             max: Vector2::new(28.5, 8.5),
         };
         let touched = resow(&mut tiles, &[(&vertices, &indices)], &config, &[plot]);
-        let whole = sow(&vertices, &indices, &config);
+        let whole = sow(&[(&vertices, &indices)], &config);
 
         let cells = |tiles: &Tiles| {
             let mut cells: Vec<_> = tiles.values().flatten().map(|s| (s.cell, s.kind)).collect();
@@ -411,7 +412,7 @@ mod tests {
     fn a_lawn_bears_about_what_was_asked() {
         let (vertices, indices) = square(64.0, 3.0, 1.0);
         let config = MeadowConfig::default();
-        let tiles = sow(&vertices, &indices, &config);
+        let tiles = sow(&[(&vertices, &indices)], &config);
         let area = 64.0 * 64.0;
         let tufts = count(&tiles, SprigKind::Tuft) as f32 / area;
         let blooms =
@@ -431,11 +432,11 @@ mod tests {
     fn bare_ground_and_the_turfs_edge_bear_nothing() {
         let config = MeadowConfig::default();
         let (vertices, indices) = square(32.0, 0.0, 0.0);
-        assert!(sow(&vertices, &indices, &config).is_empty());
+        assert!(sow(&[(&vertices, &indices)], &config).is_empty());
         let (mut vertices, indices) = square(32.0, 0.0, 1.0);
         vertices[0].tex_coords.y = 0.0;
         vertices[2].tex_coords.y = 0.0;
-        assert!(sow(&vertices, &indices, &config).is_empty());
+        assert!(sow(&[(&vertices, &indices)], &config).is_empty());
     }
 
     #[test]
@@ -444,7 +445,7 @@ mod tests {
         for vertex in &mut vertices {
             vertex.pos = Vector3::new(vertex.pos.x, vertex.pos.z, 0.0);
         }
-        assert!(sow(&vertices, &indices, &MeadowConfig::default()).is_empty());
+        assert!(sow(&[(&vertices, &indices)], &MeadowConfig::default()).is_empty());
     }
 
     /// The ground alone decides: however it is cut into triangles, and
@@ -453,9 +454,9 @@ mod tests {
     fn the_same_ground_bears_the_same_sprigs_however_it_is_meshed() {
         let config = MeadowConfig::default();
         let (vertices, indices) = square(16.0, 1.0, 1.0);
-        let whole = sow(&vertices, &indices, &config);
+        let whole = sow(&[(&vertices, &indices)], &config);
         // The other diagonal.
-        let other = sow(&vertices, &[0, 3, 1, 1, 3, 2], &config);
+        let other = sow(&[(&vertices, &[0, 3, 1, 1, 3, 2])], &config);
         let cells = |tiles: &FxHashMap<TileCoord, Vec<Sprig>>| -> Vec<((i32, i32), SprigKind)> {
             tiles[&(0, 0)].iter().map(|s| (s.cell, s.kind)).collect()
         };
