@@ -13,6 +13,7 @@
 //!   a hull worn, a coarser grid:       WornHull
 //!   cut from a grid, coarser grain:    Clay
 //!   another, less what is never seen:  Trimmed
+//!   another, stretched along its axes: Scaled
 //!   anything else, declared:           ByDetail
 //! ```
 //!
@@ -31,6 +32,7 @@ pub mod measure;
 mod membrane;
 mod meshing;
 mod round;
+mod scaled;
 mod sheet;
 mod solid;
 mod strands;
@@ -53,6 +55,7 @@ pub use lathe::Lathe;
 pub use membrane::{Fold, Membrane};
 pub use meshing::{facet_sag, sagitta, Divisions, Shape};
 pub use round::{Capsule, Cylinder, Dome};
+pub use scaled::Scaled;
 pub use sheet::{Sheet, Surface};
 pub use solid::{Block, Faceted};
 pub use strands::Strands;
