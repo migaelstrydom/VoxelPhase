@@ -33,6 +33,7 @@ use crate::components::{PosedModel, Position};
 use crate::damage::{DamageKind, DamageQueue, Dead};
 use crate::model::Transform;
 use crate::time::Time;
+use crate::utils::math::smoothstep;
 
 /// How far above or below the trap its victim may be and still be in it, m.
 const DEPTH: f32 = 1.0;
@@ -289,7 +290,7 @@ impl Cycle {
         if since < self.hold {
             let held_for = since - self.slam;
             let gulp = GULP.min(self.hold - self.slam);
-            let swallowed = smoothstep((since - (self.hold - gulp)) / gulp.max(1e-6));
+            let swallowed = smoothstep(0.0, 1.0, (since - (self.hold - gulp)) / gulp.max(1e-6));
             let shudder =
                 SHUDDER * (-SHUDDER_DECAY * held_for).exp() * (SHUDDER_RATE * held_for).sin().abs();
             let parted = GULP_GAPE * (PI * swallowed).sin();
@@ -301,13 +302,8 @@ impl Cycle {
                 }),
             );
         }
-        (smoothstep((since - self.hold) / self.creak), None)
+        (smoothstep(0.0, 1.0, (since - self.hold) / self.creak), None)
     }
-}
-
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// A trap and where it stands in its cycle.

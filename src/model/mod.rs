@@ -16,6 +16,7 @@ mod bulge;
 mod detail;
 mod jaw;
 mod look;
+mod mesh;
 mod parts;
 mod ripple;
 mod slice;

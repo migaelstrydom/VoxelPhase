@@ -29,6 +29,7 @@
 use nalgebra::Vector3;
 
 use crate::collision::convex_hull::ConvexHull;
+use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
 
 /// How far the arrises are rounded back, as a fraction of the block's
@@ -534,11 +535,6 @@ fn thickness_of(hull: &ConvexHull) -> f32 {
             far - near
         })
         .fold(f32::MAX, f32::min)
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]

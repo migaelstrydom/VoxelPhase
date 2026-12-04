@@ -3,6 +3,7 @@ use nalgebra::{Point3, Vector3};
 use crate::character::locomotion::{LedgePhase, LocomotionState};
 use crate::character::LocomotionConfig;
 use crate::physics::{ConstraintHandle, ConstraintKind, PhysicsWorld, RigidBodyHandle};
+use crate::utils::math::smoothstep;
 
 use super::edge::{frame_of, SensedEdge, WorldEdge};
 
@@ -128,14 +129,17 @@ impl Grip {
         let lean = current.caught.lean(current.pitch(frame.config), reach);
         let upright = match phase {
             LedgePhase::Grab { elapsed } => {
-                let t = smoothstep(elapsed / frame.config.ledge.settle);
+                let t = smoothstep(0.0, 1.0, elapsed / frame.config.ledge.settle);
                 let from = to_edge * current.from;
                 from + (hang_point(&at, frame.config) - from) * t
             }
             LedgePhase::Hang { .. } => hang_point(&at, frame.config),
-            LedgePhase::PullUp { elapsed, duration } => {
-                climb(&at, to_edge * current.from, frame.config).at(smoothstep(elapsed / duration))
-            }
+            LedgePhase::PullUp { elapsed, duration } => climb(
+                &at,
+                to_edge * current.from,
+                frame.config,
+            )
+            .at(smoothstep(0.0, 1.0, elapsed / duration)),
         };
         let target = upright + lean;
         let velocity = if frame.dt > 0.0 {
@@ -150,7 +154,7 @@ impl Grip {
     /// The pitch the body is held at by the end of this frame: the tilt it
     /// was caught at, eased upright over `LedgeConfig::settle`.
     pub fn pitch(&self, config: &LocomotionConfig) -> f32 {
-        self.caught.pitch * (1.0 - smoothstep(self.since_catch / config.ledge.settle))
+        self.caught.pitch * (1.0 - smoothstep(0.0, 1.0, self.since_catch / config.ledge.settle))
     }
 
     /// Let go: the joint goes.
@@ -274,9 +278,4 @@ impl Path {
             c
         }
     }
-}
-
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }

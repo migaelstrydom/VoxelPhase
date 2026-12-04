@@ -19,6 +19,7 @@
 use nalgebra::{Vector3, Vector4};
 
 use super::surface::Wear;
+use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Warm and cool ends of the stone-to-stone tone variation. Blocks from one
@@ -131,11 +132,6 @@ fn weathered(p: &Vector3<f32>, normal: &Vector3<f32>, wear: &Wear, thickness: f3
     // Scoured arrises, filled hollows.
     colour *= 1.0 + ARRIS_BLEACH * wear.arris - HOLLOW_SHADE * (wear.hollow - 0.5);
     colour
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]

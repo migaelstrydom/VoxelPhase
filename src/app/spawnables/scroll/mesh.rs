@@ -172,14 +172,6 @@ fn mesh_in(material: MaterialId) -> MeshPrimitive {
     }
 }
 
-/// Add `more` to `mesh`.
-fn append(mesh: &mut MeshPrimitive, more: MeshPrimitive) {
-    let first = mesh.vertices.len() as u32;
-    mesh.vertices.extend(more.vertices);
-    mesh.indices
-        .extend(more.indices.into_iter().map(|index| index + first));
-}
-
 /// Across the sheet, column `i` of [`SHEET_COLUMNS`], m from its middle.
 fn column(i: usize) -> f32 {
     (i as f32 / SHEET_COLUMNS as f32 - 0.5) * SHEET_WIDTH
@@ -438,8 +430,7 @@ pub fn figure_mesh(figure: &Figure, face: Face, material: MaterialId) -> MeshPri
     let bead = Colour::new(GOLD_BEAD.x, GOLD_BEAD.y, GOLD_BEAD.z, 1.0);
     for &point in &figure.points {
         let at = on_sheet(point, lift);
-        append(
-            &mut mesh,
+        mesh.append(
             Ellipsoid::new((DOT_RADIUS, DOT_RADIUS, DOT_DEPTH), (at.x, at.y, at.z))
                 .mesh(bead, material),
         );

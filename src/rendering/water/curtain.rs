@@ -28,6 +28,7 @@
 use nalgebra::{Point3, Vector2, Vector3, Vector4};
 use smallvec::SmallVec;
 
+use crate::utils::math::smoothstep;
 use crate::water::falling::{along_edge, edge_ends, fall_time, GRAVITY};
 use crate::water::field::Fall;
 use crate::water::geometry::COLUMN_SIZE;
@@ -515,11 +516,6 @@ impl Curtain {
             }
         }
     }
-}
-
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// The triangles of a patch of foam: `centre` joined to each pair of

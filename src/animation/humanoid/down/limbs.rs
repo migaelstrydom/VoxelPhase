@@ -8,7 +8,7 @@ use super::ground::GroundPlane;
 use super::posture::Posture;
 use crate::animation::config::CharacterRigConfig;
 use crate::animation::humanoid::body_frame::BodyFrame;
-use crate::animation::humanoid::pose_state::smoothstep;
+use crate::utils::math::smoothstep;
 
 /// How a figure lies as its limbs are placed: what every posture reads.
 pub(super) struct Lie<'a> {

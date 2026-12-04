@@ -14,8 +14,8 @@ fn noise_2d_periodic(x: f32, y: f32, seed: u32, period: Option<i32>) -> f32 {
     let yf = y - y.floor();
 
     // Smoothstep interpolation
-    let u = smoothstep(xf);
-    let v = smoothstep(yf);
+    let u = hermite(xf);
+    let v = hermite(yf);
 
     // Get corner values with optional wrapping
     let c00 = hash_2d_periodic(xi, yi, seed, period);
@@ -69,9 +69,9 @@ fn noise_3d_periodic(x: f32, y: f32, z: f32, seed: u32, period: Option<i32>) -> 
     let yf = y - y.floor();
     let zf = z - z.floor();
 
-    let u = smoothstep(xf);
-    let v = smoothstep(yf);
-    let w = smoothstep(zf);
+    let u = hermite(xf);
+    let v = hermite(yf);
+    let w = hermite(zf);
 
     // Get eight corner values
     let c000 = hash_3d_periodic(xi, yi, zi, seed, period);
@@ -164,8 +164,9 @@ fn hash_2d_periodic_xy(x: i32, y: i32, seed: u32, period: Option<(i32, i32)>) ->
     (n & 0x7fffffff) as f32 / 0x7fffffff as f32
 }
 
-/// Smoothstep interpolation (3t² - 2t³).
-fn smoothstep(t: f32) -> f32 {
+/// The fade between lattice points: smoothstep's curve (3t² − 2t³),
+/// unclamped, since `t` is always within its cell.
+fn hermite(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 

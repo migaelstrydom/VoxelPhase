@@ -11,7 +11,7 @@ use nalgebra::{Point3, Vector3};
 use super::body_frame::BodyFrame;
 use super::gait::GaitCycle;
 use super::hang;
-use super::pose_state::{exit_drive, exit_gather, exit_kick, smoothstep, AirKind, Stroke, Takeoff};
+use super::pose_state::{exit_drive, exit_gather, exit_kick, AirKind, Stroke, Takeoff};
 use super::stride_sync;
 use super::throw::{self, ThrowRig};
 use crate::animation::config::{CharacterRigConfig, GaitPreset};
@@ -19,6 +19,7 @@ use crate::animation::pose::{Cycle, CycleKind, HandsPose, PoseFragment};
 use crate::animation::state::{AnimationState, HandState, WaterExit};
 use crate::character::grab::GrabConfig;
 use crate::physics::{ConstraintHandle, RigidBodyHandle};
+use crate::utils::math::smoothstep;
 
 /// Reference horizontal speed used to scale the LongJump reach-forward
 /// magnitude. Chosen as a nominal walk speed — the rig config does not

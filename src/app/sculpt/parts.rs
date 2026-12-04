@@ -9,7 +9,7 @@ use crate::model::MeshPrimitive;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 
-use super::warp::{rebuild_normals, warp_point, Warp};
+use super::warp::{warp_point, Warp};
 
 /// Segments round a part per metre of its longest semi-axis, and the
 /// fewest and most any part gets: enough for a smooth silhouette at the size
@@ -168,7 +168,7 @@ impl SculptedPart {
         for vertex in &mut mesh.vertices {
             vertex.pos = self.warp(vertex.pos, vertex.normal);
         }
-        rebuild_normals(&mut mesh);
+        mesh.rebuild_normals();
         mesh
     }
 

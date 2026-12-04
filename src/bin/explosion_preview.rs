@@ -36,6 +36,7 @@ use voxel_phase::particles::{
     step_emitter, EmitterMotion, EmitterState, Particle, ParticleConfig, ParticleEmitter,
     ParticlePool,
 };
+use voxel_phase::utils::math::smoothstep;
 
 /// Simulation step. Finer than a game frame so that sub-frame staging (a 0.05s
 /// burst-only emitter) is exercised rather than skipped over.
@@ -518,11 +519,6 @@ fn shade_fragment(
         premultiplied: Vector3::new(colour.x, colour.y, colour.z) * alpha,
         alpha: alpha * (1.0 - blend),
     })
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn lerp(from: f32, to: f32, t: f32) -> f32 {

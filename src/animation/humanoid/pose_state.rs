@@ -15,6 +15,7 @@ use super::stride_sync;
 use crate::animation::config::{CharacterRigConfig, GaitPreset};
 use crate::animation::pose::{Cycle, CycleKind, FeetPose, FootAnchor, PoseFragment};
 use crate::animation::state::{AnimationState, LandingSquash, WaterEntry, WaterExit};
+use crate::utils::math::smoothstep;
 
 /// Gait preset inside `PoseState::Grounded`.
 ///
@@ -768,9 +769,4 @@ const SWIM_TREAD_CIRCLE: f32 = 0.09;
 /// on entry, opening into the kick through the middle of the recovery.
 fn legs_together(entry: &WaterEntry) -> f32 {
     entry.strength * (1.0 - smoothstep(0.25, 0.6, entry.progress()))
-}
-
-pub fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }

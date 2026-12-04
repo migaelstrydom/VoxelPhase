@@ -22,10 +22,10 @@ use std::f32::consts::{PI, TAU};
 
 use nalgebra::{Point3, Vector3};
 
-use super::pose_state::smoothstep;
 use crate::animation::pose::PoseFragment;
 use crate::animation::state::ThrowGesture;
 use crate::character::ThrowingHand;
+use crate::utils::math::smoothstep;
 
 /// Seconds from the release to the end of the follow-through.
 const FOLLOW_THROUGH: f32 = 0.14;

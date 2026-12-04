@@ -16,6 +16,7 @@ use std::f32::consts::{PI, TAU};
 use nalgebra::Vector3;
 use rayon::prelude::*;
 
+use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
 
 use super::paint::scatter;
@@ -174,11 +175,6 @@ impl SkinPattern {
 fn cell_key(cell: Vector3<f32>, salt: u32) -> u32 {
     let [x, y, z] = [cell.x, cell.y, cell.z].map(|c| c as i32 as u32);
     x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791) ^ salt
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// A linear value as an sRGB-encoded byte.

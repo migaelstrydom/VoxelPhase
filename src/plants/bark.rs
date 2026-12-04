@@ -24,6 +24,7 @@ use rand::{Rng, SeedableRng};
 
 use super::limbs::{Limb, LimbKind};
 use crate::rendering::vertex::Vertex;
+use crate::utils::math::smoothstep;
 use crate::utils::noise::{fbm_perlin_2d_periodic_xy, perlin_2d_periodic_xy};
 
 /// How a limb's bark looks.
@@ -448,11 +449,6 @@ fn radial_at(side: Vector3<f32>, across: Vector3<f32>, j: u32, sides: u32) -> Ve
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn to_byte(value: f32) -> u8 {

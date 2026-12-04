@@ -31,6 +31,7 @@ use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
 use crate::stains::StainKind;
 use crate::systems::PhysicsResource;
+use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 512;
@@ -374,13 +375,13 @@ impl BananaShape {
 
         if t < 0.0 {
             let u = (-t / STEM_SPAN).clamp(0.0, 1.0);
-            return neck * (1.0 - STEM_WAIST * smoothstep(u) + STEM_FLARE * u.powi(4));
+            return neck * (1.0 - STEM_WAIST * smoothstep(0.0, 1.0, u) + STEM_FLARE * u.powi(4));
         }
 
         // The body swells out of the neck over the first stretch, then holds
         // full thickness until the blossom end tapers to a point.
-        let swell =
-            NECK_RADIUS_FRACTION + (1.0 - NECK_RADIUS_FRACTION) * smoothstep(t / NECK_SWELL_LENGTH);
+        let swell = NECK_RADIUS_FRACTION
+            + (1.0 - NECK_RADIUS_FRACTION) * smoothstep(0.0, 1.0, t / NECK_SWELL_LENGTH);
         let tip_taper = TIP_RADIUS_FRACTION
             + (1.0 - TIP_RADIUS_FRACTION)
                 * (1.0 - (2.0 * t - 1.0).max(0.0).powi(2)).powf(TAPER_POWER);
@@ -602,12 +603,6 @@ impl BananaShape {
     }
 }
 
-/// Hermite ease with zero slope at both ends, clamped to 0..1.
-fn smoothstep(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
-
 /// Shortest distance from `point` to the line segment `start..end`.
 fn distance_to_segment(point: &Vector3<f32>, start: &Vector3<f32>, end: &Vector3<f32>) -> f32 {
     let axis = end - start;
@@ -667,7 +662,10 @@ fn generate_peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
                 seed.wrapping_add(31),
                 Some(3),
             );
-            colour = colour.lerp(ground, GROUND_SHOW * ripeness * smoothstep(0.5 + under));
+            colour = colour.lerp(
+                ground,
+                GROUND_SHOW * ripeness * smoothstep(0.0, 1.0, 0.5 + under),
+            );
 
             // Longitudinal fibre streaks running stem to tip.
             let streak = fbm_2d_periodic(u * 8.0, v * 2.0, 3, 0.5, 2.0, seed, Some(8));
@@ -690,7 +688,7 @@ fn generate_peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
             if patches > patch_threshold {
                 let strength =
                     ((patches - patch_threshold) / (1.0 - patch_threshold)).clamp(0.0, 1.0);
-                colour = colour.lerp(umber, smoothstep(strength * 1.5) * 0.85);
+                colour = colour.lerp(umber, smoothstep(0.0, 1.0, strength * 1.5) * 0.85);
             }
 
             // The stem band is woody, fading into the peel across the neck.

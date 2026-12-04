@@ -13,6 +13,7 @@ use rustc_hash::FxHashMap;
 
 use super::config::MeadowConfig;
 use crate::rendering::vertex::Vertex;
+use crate::utils::math::smoothstep;
 
 /// Side of a cell, m: no two sprigs stand closer than about this.
 const CELL: f32 = 0.125;
@@ -91,11 +92,6 @@ fn patches(at: Vector2<f32>, frequency: f32, salt: u32) -> f32 {
     let near = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * ux;
     let far = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * ux;
     near + (far - near) * uz
-}
-
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// What cell `(x, z)` bears on a lawn, if anything.

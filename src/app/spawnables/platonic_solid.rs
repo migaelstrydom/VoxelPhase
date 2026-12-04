@@ -441,14 +441,6 @@ fn mesh_in(material: MaterialId) -> MeshPrimitive {
     }
 }
 
-/// Add `more` to `mesh`.
-fn append(mesh: &mut MeshPrimitive, more: MeshPrimitive) {
-    let first = mesh.vertices.len() as u32;
-    mesh.vertices.extend(more.vertices);
-    mesh.indices
-        .extend(more.indices.into_iter().map(|index| index + first));
-}
-
 /// Two directions square to `axis` and to each other.
 fn square_to(axis: Vector3<f32>) -> (Vector3<f32>, Vector3<f32>) {
     let spare = if axis.y.abs() < 0.9 {
@@ -500,10 +492,7 @@ fn gilt_mesh(
     for corner in &shape.vertices {
         let out = corner.normalize();
         let at = out * radius;
-        append(
-            &mut mesh,
-            Ellipsoid::ball(CUP_RADIUS, at).mesh(cup, material),
-        );
+        mesh.append(Ellipsoid::ball(CUP_RADIUS, at).mesh(cup, material));
         let (u, v) = square_to(out);
         let rim = at + out * PEARL_RISE * 0.6;
         let path = (0..=24)
@@ -533,10 +522,7 @@ fn gilt_mesh(
     for i in 0..beads {
         let a = TAU * i as f32 / beads as f32;
         let at = (u * a.cos() + v * a.sin()) * ring;
-        append(
-            &mut mesh,
-            Ellipsoid::ball(RING_BEAD_RADIUS, at).mesh(cup, material),
-        );
+        mesh.append(Ellipsoid::ball(RING_BEAD_RADIUS, at).mesh(cup, material));
     }
     mesh
 }
@@ -547,10 +533,7 @@ fn pearls_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPri
     for corner in &shape.vertices {
         let out = corner.normalize();
         let at = out * (radius + PEARL_RISE);
-        append(
-            &mut mesh,
-            Ellipsoid::ball(PEARL_RADIUS, at).mesh(PEARL_COLOUR, material),
-        );
+        mesh.append(Ellipsoid::ball(PEARL_RADIUS, at).mesh(PEARL_COLOUR, material));
     }
     mesh
 }

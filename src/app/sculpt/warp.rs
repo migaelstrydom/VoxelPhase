@@ -6,16 +6,9 @@
 //! A warp works in the part's own frame (its axes, its centre, metres), so
 //! the same warp means the same thing on a part however it is turned.
 
-use std::collections::HashMap;
-
 use nalgebra::{UnitQuaternion, Vector3};
 
-use crate::model::MeshPrimitive;
 use crate::utils::noise::fbm_perlin_3d;
-
-/// Grid that vertices sharing a position are welded on when normals are
-/// rebuilt, m: a sphere's seam and poles repeat vertices.
-const WELD_GRID: f32 = 1e-5;
 
 /// One way of bending a part off its ellipsoid.
 #[derive(Clone, Copy, Debug)]
@@ -194,41 +187,6 @@ pub fn warp_point(
     turn * local + centre
 }
 
-/// Rebuild `mesh`'s normals from its triangles, after its vertices have
-/// moved by less than turns a face over: each the area-weighted sum of the faces round it, summed across
-/// vertices that share a position, so a seam does not show.
-pub fn rebuild_normals(mesh: &mut MeshPrimitive) {
-    let key = |p: Vector3<f32>| {
-        (
-            (p.x / WELD_GRID).round() as i64,
-            (p.y / WELD_GRID).round() as i64,
-            (p.z / WELD_GRID).round() as i64,
-        )
-    };
-    let mut sums: HashMap<(i64, i64, i64), Vector3<f32>> = HashMap::new();
-    for triangle in mesh.indices.chunks_exact(3) {
-        let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[triangle[i] as usize].pos);
-        let face = (b - a).cross(&(c - a));
-        for p in [a, b, c] {
-            *sums.entry(key(p)).or_insert_with(Vector3::zeros) += face;
-        }
-    }
-    for vertex in &mut mesh.vertices {
-        if let Some(sum) = sums
-            .get(&key(vertex.pos))
-            .and_then(|s| s.try_normalize(1e-12))
-        {
-            // The winding is the sphere generator's; the outward side is
-            // whichever the normal before the warp faced.
-            vertex.normal = if sum.dot(&vertex.normal) < 0.0 {
-                -sum
-            } else {
-                sum
-            };
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,7 +199,7 @@ mod tests {
         let part = Ellipsoid::new((0.3, 0.2, 0.4), (0.1, 0.0, -0.2)).yawed(0.4);
         let analytic = part.mesh(Colour::WHITE, MaterialId(0));
         let mut rebuilt = analytic.clone();
-        rebuild_normals(&mut rebuilt);
+        rebuilt.rebuild_normals();
         let worst = analytic
             .vertices
             .iter()

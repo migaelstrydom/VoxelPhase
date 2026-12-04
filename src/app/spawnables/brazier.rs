@@ -55,6 +55,7 @@ use crate::rendering::material::{
 };
 use crate::rendering::reflection::Reflects;
 use crate::systems::PhysicsResource;
+use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Slots of its materials.
@@ -434,11 +435,8 @@ impl ModelRecipe for BrazierLook<'_> {
 fn sculpt(detail: Detail) -> Vec<MeshPrimitive> {
     let bronze_slot = MaterialId(BRONZE as u32);
     let mut bronze = casting().skin_at(CASTING_GRAIN, detail, bronze_slot);
-    append(
-        &mut bronze,
-        bowl(detail).skin_at(CASTING_GRAIN, detail, bronze_slot),
-    );
-    append(&mut bronze, mouldings(bronze_slot, detail));
+    bronze.append(bowl(detail).skin_at(CASTING_GRAIN, detail, bronze_slot));
+    bronze.append(mouldings(bronze_slot, detail));
     tarnish(&mut bronze);
 
     let mut charcoal = coals().skin_at(COALS_GRAIN, detail, MaterialId(CHARCOAL as u32));
@@ -447,14 +445,6 @@ fn sculpt(detail: Detail) -> Vec<MeshPrimitive> {
     embers.material = MaterialId(EMBERS as u32);
 
     vec![bronze, charcoal, embers]
-}
-
-/// Add `more` to `mesh`.
-fn append(mesh: &mut MeshPrimitive, more: MeshPrimitive) {
-    let first = mesh.vertices.len() as u32;
-    mesh.vertices.extend(more.vertices);
-    mesh.indices
-        .extend(more.indices.into_iter().map(|index| index + first));
 }
 
 /// A smooth line through `points` (out, up, thickness), sampled `steps`
@@ -705,10 +695,7 @@ fn mouldings(material: MaterialId, detail: Detail) -> MeshPrimitive {
         // Two lugs that hold it to the lip.
         for side in [-1.0, 1.0] {
             let lug = at(out, seat, lip_y + LIP_ROLL * 0.8) + tangent * side * 0.03;
-            append(
-                &mut mesh,
-                Ellipsoid::ball(0.014, lug).mesh(Colour::WHITE, material),
-            );
+            mesh.append(Ellipsoid::ball(0.014, lug).mesh(Colour::WHITE, material));
         }
     }
     mesh
@@ -811,12 +798,6 @@ fn paint_coals(mesh: &mut MeshPrimitive) {
         let c = CHARCOAL_COLOUR.lerp(&ASH, ash * 0.3);
         vertex.color = Vector4::new(c.x, c.y, c.z, 1.0);
     }
-}
-
-/// 0 at `from`, 1 at `to`, eased between; `from` may be above `to`.
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]

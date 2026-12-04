@@ -19,6 +19,7 @@
 //! ```
 
 use crate::rendering::material::SurfaceFinish;
+use crate::utils::math::smoothstep;
 
 /// Friction at which a surface reads as fully diffuse. Above this it cannot get
 /// any chalkier on screen, so the extra grip is invisible — chosen at the top of
@@ -96,8 +97,7 @@ impl PhysicalSurface {
     /// Metal is a density readout, not a friction one: polished steel and
     /// polished plastic are equally slippery and only one of them is heavy.
     fn metallic(&self) -> f32 {
-        let t = inverse_lerp(METALLIC_ONSET_DENSITY, METALLIC_FULL_DENSITY, self.density);
-        smoothstep(t)
+        smoothstep(METALLIC_ONSET_DENSITY, METALLIC_FULL_DENSITY, self.density)
     }
 
     fn roughness(&self, metallic: f32) -> f32 {
@@ -117,14 +117,6 @@ impl PhysicalSurface {
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
-}
-
-fn inverse_lerp(a: f32, b: f32, value: f32) -> f32 {
-    ((value - a) / (b - a)).clamp(0.0, 1.0)
-}
-
-fn smoothstep(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]
