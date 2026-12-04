@@ -14,12 +14,14 @@
 //!   MetalCubeDef ──▶ Metal ──┬──▶ substance ──┬──▶ ColliderDesc (box)
 //!                            │                ├──▶ body material ──┐
 //!                            └──▶ stamp ──────┴──▶ face material ──┤
-//!                    BevelledBox  ──▶ body + stamped face ─────────┴──▶ Model
+//!   size ──▶ BevelledBox, its +Z flat split off ──▶ sculpture ─┴──▶ Model
+//!                                                    (one per size)
 //! ```
 
-use std::sync::Arc;
+use std::f32::consts::PI;
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
@@ -31,14 +33,13 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{Detail, Mesh, MeshPrimitive, Model, ModelPart};
+use crate::model::Model;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::ColliderSubstance;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::Sculpture;
-use crate::shape::{BevelledBox, Shape};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::shape::BevelledBox;
 use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -53,6 +54,10 @@ const STAMPED_FACE: Vector3<f32> = Vector3::new(0.0, 0.0, 1.0);
 /// How far each edge is cut back, as a fraction of the half-edge. Finer than
 /// ice's: machined metal has a small chamfer, and a wide one reads as a die.
 const BEVEL_FRACTION: f32 = 0.08;
+
+/// Slots of its materials: the metal, and the stamped face.
+const BODY: Slot = Slot(0);
+const STAMP: Slot = Slot(1);
 
 #[derive(Deserialize)]
 pub struct MetalCubeDef {
@@ -102,7 +107,7 @@ impl Spawnable for MetalCubeDef {
         let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let rotation = Yaw::degrees(self.yaw).rotation();
         let half_extents = self.half_extents();
-        let model = metal_cube_model(half_extents, materials[0], materials[1]);
+        let model = metal_cube_model(half_extents, materials);
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -138,72 +143,59 @@ impl Spawnable for MetalCubeDef {
     }
 }
 
-/// The cube as drawn: bevelled, with one tile of texture across each face,
-/// and the stamped face as a primitive of its own.
-fn metal_cube_model(half_extents: Vector3<f32>, body: MaterialId, stamp: MaterialId) -> Arc<Model> {
-    let (body_mesh, stamp_mesh) = metal_cube_meshes(half_extents);
-    let primitive = MeshPrimitive::new;
-    Arc::new(Model::single_level(vec![ModelPart::new(vec![
-        primitive(body_mesh, body),
-        primitive(stamp_mesh, stamp),
-    ])]))
+/// The cube as drawn, in the metal and its stamp, once a run for each size.
+fn metal_cube_model(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Arc<Model> {
+    static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
+    let key = half_extents.map(millimetres).into();
+    let sculpted = SCULPTED.get(key, || sculpture(half_extents));
+    Arc::new(sculpted.model(materials, Vector3::zeros()))
 }
 
-/// The body of the cube, and its stamped face with the texture laid across
-/// exactly `0..1` from edge to edge of the flat, `v` running down.
-fn metal_cube_meshes(half_extents: Vector3<f32>) -> (Mesh, Mesh) {
+/// The cube about its centre: bevelled, its texture laid across each face
+/// at one scale, and the flat of its `+Z` face split off for the stamp.
+///
+/// The scale is the stamp's: once across that flat from edge to edge. The
+/// box is turned over about X, which brings its own `-Z` face round to
+/// `+Z` upside down, so there the texture's `u` runs along +X and its `v`
+/// down.
+fn sculpture(half_extents: Vector3<f32>) -> Sculpture {
     let bevel = half_extents.min() * BEVEL_FRACTION;
-    let uv_scale = 0.5 / half_extents.max();
-    let Mesh { vertices, indices } = BevelledBox::new(half_extents, bevel)
-        .uv_scale(uv_scale)
-        .mesh(Detail::FINEST);
-    let inner = half_extents - Vector3::repeat(bevel);
-
-    let mut body = MeshBuilder::default();
-    let mut face = MeshBuilder::default();
-    for triangle in indices.chunks_exact(3) {
-        let corners: [Vertex; 3] = std::array::from_fn(|i| vertices[triangle[i] as usize]);
-        if (corners[0].normal - STAMPED_FACE).norm() < 1e-4 {
-            face.triangle(corners.map(|mut vertex| {
-                vertex.tex_coords.x = (vertex.pos.x + inner.x) / (2.0 * inner.x);
-                vertex.tex_coords.y = (inner.y - vertex.pos.y) / (2.0 * inner.y);
-                vertex
-            }));
-        } else {
-            body.triangle(corners);
-        }
-    }
-    (body.finish(), face.finish())
-}
-
-/// Triangles of flat-shaded vertices, each with its own copies.
-#[derive(Default)]
-struct MeshBuilder {
-    vertices: Vec<Vertex>,
-    indices: Vec<u32>,
-}
-
-impl MeshBuilder {
-    fn triangle(&mut self, corners: [Vertex; 3]) {
-        let base = self.vertices.len() as u32;
-        self.vertices.extend(corners);
-        self.indices.extend([base, base + 1, base + 2]);
-    }
-
-    fn finish(self) -> Mesh {
-        Mesh::new(self.vertices, self.indices)
-    }
+    let flat = half_extents - Vector3::repeat(bevel);
+    let cube = BevelledBox::new(half_extents, bevel).uv_scale(0.5 / flat.x);
+    let turned_over = Isometry3::rotation(Vector3::x() * PI);
+    let face = half_extents.z * (1.0 - 1e-4);
+    Sculpture::new().part(Part::new().shape_at(cube, turned_over, BODY).split(
+        BODY,
+        move |middle| middle.dot(&STAMPED_FACE) > face,
+        STAMP,
+    ))
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let half = MetalCubeDef::default_size() * 0.5;
+    vec![("metal_cube", sculpture(Vector3::repeat(half)))]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Mesh;
+
+    /// The body's mesh and the stamp's, at the finest, of a cube of
+    /// `half_extents`.
+    fn metal_cube_meshes(half_extents: Vector3<f32>) -> (Mesh, Mesh) {
+        let sculpted = sculpture(half_extents).sculpt();
+        let slot = |wanted: Slot| {
+            sculpted
+                .meshes_at(0)
+                .find(|(_, slot, _)| *slot == wanted)
+                .map(|(_, _, mesh)| mesh.clone())
+                .unwrap()
+        };
+        (slot(BODY), slot(STAMP))
+    }
 
     /// The stamp gets one face, the flat of `+Z`, and all of it: two
     /// triangles whose texture runs corner to corner.
@@ -213,7 +205,7 @@ mod tests {
         assert_eq!(stamp.indices.len(), 6);
         assert_eq!(body.indices.len() / 3, 6 * 2 + 12 * 2 + 8 - 2);
         for vertex in &stamp.vertices {
-            assert_eq!(vertex.normal, STAMPED_FACE);
+            assert!((vertex.normal - STAMPED_FACE).norm() < 1e-5);
             for uv in [vertex.tex_coords.x, vertex.tex_coords.y] {
                 assert!(uv.abs() < 1e-5 || (uv - 1.0).abs() < 1e-5, "uv {uv}");
             }
