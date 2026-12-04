@@ -2,7 +2,7 @@
 //! from the heads to the belly.
 //!
 //! One profile answers for everything that has to agree on the shape — the
-//! contact hull, the volume the bulk weighs and floats, and the render mesh —
+//! contact hull, the volume the bulk weighs and floats, and the look —
 //! so none of them can drift from the others.
 
 use std::f32::consts::TAU;
@@ -31,9 +31,15 @@ impl BarrelProfile {
         self.head_radius + (self.belly_radius - self.head_radius) * (1.0 - t * t)
     }
 
-    /// `d radius / d y` at height `y`, for the render mesh's normals.
-    pub fn slope_at(&self, y: f32) -> f32 {
-        -2.0 * (self.belly_radius - self.head_radius) * y / (self.half_height * self.half_height)
+    /// The outline through `rings` rings from the bottom head to the top
+    /// one, as (radius, height): what the staves are turned from.
+    pub fn outline(&self, rings: usize) -> Vec<(f32, f32)> {
+        (0..rings)
+            .map(|ring| {
+                let y = self.ring_height(ring, rings);
+                (self.radius_at(y), y)
+            })
+            .collect()
     }
 
     /// The same barrel shrunk by `thickness` all round: the inside face of

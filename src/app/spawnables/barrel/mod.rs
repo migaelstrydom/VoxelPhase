@@ -1,5 +1,4 @@
 mod def;
-mod mesh;
 mod profile;
 mod texture;
 

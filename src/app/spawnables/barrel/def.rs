@@ -8,16 +8,17 @@
 //! ```text
 //!   BarrelProfile ─┬─ hull(STAVES) ────────▶ contact collider (oak coefficients)
 //!                  ├─ hull, inset(STAVE) ──▶ BulkShape::hollow ─▶ mass, buoyancy
-//!                  └─ side / head meshes ──▶ model (stave + head materials)
+//!                  └─ outline(RINGS) ─▶ staves (Lathe) + heads (Disc)
+//!                                          ──▶ sculpture (stave and head slots)
 //! ```
 
-use std::sync::Arc;
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::sync::{Arc, OnceLock};
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::mesh::{head_meshes, side_mesh};
 use super::profile::BarrelProfile;
 use super::texture::{head_texture, side_texture, HEAD_SIZE, SIDE_HEIGHT, SIDE_WIDTH, STAVES};
 use crate::app::spawnables::shared::textures::seed_from_position;
@@ -26,11 +27,11 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{BulkShape, ColliderDesc, ColliderShape, RigidBodyDesc, Volume};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, Sculpted, Sculpture, Slot};
+use crate::shape::{Disc, Lathe};
 use crate::systems::PhysicsResource;
 
 /// Radius at the belly, the barrel's widest point.
@@ -52,9 +53,14 @@ const OAK_DENSITY: f32 = 600.0;
 /// Rings of the contact hull from head to head. Five keeps the bulge to
 /// within a couple of millimetres at 80 vertices.
 const HULL_RINGS: usize = 5;
-/// Render mesh resolution round the barrel and from head to head.
-const MESH_SEGMENTS: u32 = 48;
-const MESH_RINGS: u32 = 13;
+/// Sides round the drawn barrel at its finest, and rings of its outline
+/// from head to head.
+const SIDES: u32 = 48;
+const RINGS: usize = 13;
+
+/// Slots of its materials: the staves and the heads.
+const STAVES_SLOT: Slot = Slot(0);
+const HEADS_SLOT: Slot = Slot(1);
 
 #[derive(Deserialize)]
 pub struct BarrelDef {
@@ -119,12 +125,7 @@ impl Spawnable for BarrelDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let position = Point3::new(self.pos.0, self.pos.1, self.pos.2);
 
-        let (side_vertices, side_indices) = side_mesh(&PROFILE, MESH_SEGMENTS, MESH_RINGS);
-        let (head_vertices, head_indices) = head_meshes(&PROFILE, MESH_SEGMENTS);
-        let model = Arc::new(Model::single_level(vec![ModelPart::new(vec![
-            MeshPrimitive::new(Mesh::new(side_vertices, side_indices), materials[0]),
-            MeshPrimitive::new(Mesh::new(head_vertices, head_indices), materials[1]),
-        ])]));
+        let model = Arc::new(sculpted().model(materials, Vector3::zeros()));
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -157,19 +158,61 @@ impl Spawnable for BarrelDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("barrel", sculpture())]
+}
+
+/// The barrel sculpted, once a run.
+fn sculpted() -> &'static Sculpted {
+    static SCULPTED: OnceLock<Sculpted> = OnceLock::new();
+    SCULPTED.get_or_init(|| sculpture().sculpt())
+}
+
+/// The barrel about its centre: staves turned from its outline, a head at
+/// each end.
+///
+/// The side texture runs once round from +X towards +Z in `u` (its staves
+/// on the hull's) and from the top head down in `v`; a head's lies across
+/// it with `u` along +X and `v` along +Z.
+fn sculpture() -> Sculpture {
+    let outline = PROFILE.outline(RINGS);
+    let walked: f32 = outline
+        .windows(2)
+        .map(|pair| Vector2::new(pair[1].0 - pair[0].0, pair[1].1 - pair[0].1).norm())
+        .sum();
+    let staves = Lathe::new(outline, SIDES).uv_per_metre(1.0 / walked);
+    // A lathe's texture runs up from its first point and round from +Z
+    // towards +X: stood on its head and turned a quarter, it runs from the
+    // top head down and round from +X towards +Z.
+    let staves_turned = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), -FRAC_PI_2)
+        * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), PI);
+    let head = Disc::new(PROFILE.head_radius, SIDES);
+    let top = Isometry3::translation(0.0, PROFILE.half_height, 0.0);
+    // Facing down, and mirrored so its texture lies as the top head's does.
+    let bottom = Isometry3::from_parts(
+        Translation3::new(0.0, -PROFILE.half_height, 0.0),
+        UnitQuaternion::from_axis_angle(&Vector3::x_axis(), PI),
+    );
+    Sculpture::new().part(
+        Part::new()
+            .shape_at(
+                staves,
+                Isometry3::from_parts(Translation3::identity(), staves_turned),
+                STAVES_SLOT,
+            )
+            .shape_at(head.clone(), top, HEADS_SLOT)
+            .shape_at(head.mirrored(), bottom, HEADS_SLOT),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use std::f32::consts::FRAC_PI_2;
-
-    use nalgebra::UnitQuaternion;
+    use std::f32::consts::TAU;
 
     use super::*;
     use crate::debug::DebugLines;
+    use crate::model::Mesh;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{PhysicsConfig, PhysicsWorld, SubstepForceProvider};
     use crate::water::buoyancy::{lift, BuoyancyForceProvider, StillWater, FLUID_DENSITY};
@@ -271,6 +314,71 @@ mod tests {
             fraction > 0.5,
             "{:.0}% of a solid barrel is under water",
             fraction * 100.0
+        );
+    }
+
+    /// Where on its textures the barrel always put a point of it: the side
+    /// once round from +X towards +Z and from the top head down, each head
+    /// across with `u` along +X and `v` along +Z.
+    fn texture_at(pos: Vector3<f32>, normal: Vector3<f32>) -> Vector2<f32> {
+        if normal.y.abs() > 0.999 {
+            let r = PROFILE.head_radius;
+            Vector2::new(0.5 + 0.5 * pos.x / r, 0.5 + 0.5 * pos.z / r)
+        } else {
+            let round = pos.z.atan2(pos.x).rem_euclid(TAU);
+            Vector2::new(
+                round / TAU,
+                (PROFILE.half_height - pos.y) / (2.0 * PROFILE.half_height),
+            )
+        }
+    }
+
+    #[test]
+    fn its_textures_lie_where_they_always_did() {
+        for (_, slot, mesh) in sculpted().meshes_at(0) {
+            for vertex in &mesh.vertices {
+                let expected = texture_at(vertex.pos, vertex.normal);
+                let mut found = vertex.tex_coords;
+                // The side's seam column says 1 where the angle says 0.
+                if slot == STAVES_SLOT && found.x > 0.999 && expected.x < 0.001 {
+                    found.x = 0.0;
+                }
+                assert!(
+                    (found - expected).norm() < 2e-3,
+                    "{slot:?} at {:?}: {found:?}, not {expected:?}",
+                    vertex.pos
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_staves_and_heads_close_it_facing_out() {
+        let mut all = Mesh::default();
+        for (_, _, mesh) in sculpted().meshes_at(0) {
+            all.append(mesh.clone());
+        }
+        let volume: f32 = all
+            .indices
+            .chunks_exact(3)
+            .map(|t| {
+                let [a, b, c] = [0, 1, 2].map(|i| all.vertices[t[i] as usize].pos);
+                a.dot(&b.cross(&c)) / 6.0
+            })
+            .sum();
+        // The outline turned through SIDES flat sides: a stack of frusta.
+        let section = |r: f32| 0.5 * SIDES as f32 * r * r * (TAU / SIDES as f32).sin();
+        let solid: f32 = PROFILE
+            .outline(RINGS)
+            .windows(2)
+            .map(|pair| {
+                let (a, b) = (section(pair[0].0), section(pair[1].0));
+                (pair[1].1 - pair[0].1) / 3.0 * (a + b + (a * b).sqrt())
+            })
+            .sum();
+        assert!(
+            (volume - solid).abs() < 1e-3 * solid,
+            "encloses {volume} m³, not {solid}"
         );
     }
 }
