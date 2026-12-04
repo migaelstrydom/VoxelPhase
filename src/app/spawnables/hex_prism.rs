@@ -1,18 +1,19 @@
 //! Hexagonal prism spawnable — honeycomb cell with ConvexHull collider.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::models::{build_convex_hull, convex_solid_model, SolidFace};
+use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
 use super::shared::textures::*;
 use super::{MaterialCtx, Spawnable};
+use crate::collision::convex_hull::ConvexHull;
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
@@ -21,11 +22,15 @@ use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId, MaterialManagerBuilder};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{HullSolid, SurfaceUvs};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
+
+/// Its one material, on every face.
+const WAX: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct HexPrismDef {
@@ -88,11 +93,12 @@ impl Spawnable for HexPrismDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let material = materials[0];
-
-        let (vertices, faces) = hex_prism_geometry(self.radius, self.half_height);
-        let hull = Arc::new(build_convex_hull(&vertices, &faces));
-        let model = convex_solid_model(&vertices, &faces, material);
+        let hull = Arc::new(Cell::Loose.hull(self.radius, self.half_height));
+        let model = Arc::new(
+            Cell::Loose
+                .sculpted(self.radius, self.half_height)
+                .model(materials, Vector3::zeros()),
+        );
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -211,8 +217,8 @@ impl Spawnable for HoneycombWallDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         // Wall geometry: prism axis along Z so hex faces point toward/away
         // from the viewer, and the tiling grid lies in the XY plane.
-        let (vertices, faces) = hex_prism_geometry_z(self.radius, self.half_height);
-        let hull = Arc::new(build_convex_hull(&vertices, &faces));
+        let hull = Arc::new(Cell::Walled.hull(self.radius, self.half_height));
+        let sculpted = Cell::Walled.sculpted(self.radius, self.half_height);
 
         // Pointy-topped hex tiling in XY: flat edges at top/bottom of each cell.
         // Horizontal spacing: sqrt(3) * radius (center-to-center along X).
@@ -239,7 +245,8 @@ impl Spawnable for HoneycombWallDef {
                     Vector3::new(x - self.base.0, y - self.base.1, 0.0),
                 );
 
-                let model = convex_solid_model(&vertices, &faces, materials[mat_idx]);
+                let model =
+                    Arc::new(sculpted.model(&materials[mat_idx..=mat_idx], Vector3::zeros()));
 
                 let body_handle = {
                     let mut physics = world.write_resource::<PhysicsResource>();
@@ -281,6 +288,46 @@ impl Spawnable for HoneycombWallDef {
 // ---------------------------------------------------------------------------
 // Geometry
 // ---------------------------------------------------------------------------
+
+/// Which way a cell is made: the two looks this file draws.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Cell {
+    /// A loose prism, standing on a hex face (axis along Y).
+    Loose,
+    /// A cell of a honeycomb wall, its hex faces to the front and back
+    /// (axis along Z), pointy-topped.
+    Walled,
+}
+
+impl Cell {
+    /// The prism of circumradius `radius` and half-height `half_height`, as
+    /// it collides and as it is drawn.
+    fn hull(self, radius: f32, half_height: f32) -> ConvexHull {
+        let (vertices, faces) = match self {
+            Self::Loose => hex_prism_geometry(radius, half_height),
+            Self::Walled => hex_prism_geometry_z(radius, half_height),
+        };
+        build_convex_hull(&vertices, &faces)
+    }
+
+    /// Its look at this size, sculpted once a run for each (to the
+    /// millimetre).
+    fn sculpted(self, radius: f32, half_height: f32) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<(Cell, i32, i32)>> = LazyLock::new(SculptCache::new);
+        let mm = |metres: f32| (metres * 1000.0).round() as i32;
+        SCULPTED.get((self, mm(radius), mm(half_height)), || {
+            self.sculpture(radius, half_height)
+        })
+    }
+
+    /// Its look: the hull it collides as, its texture once across each face.
+    fn sculpture(self, radius: f32, half_height: f32) -> Sculpture {
+        Sculpture::new().part(Part::new().shape(
+            HullSolid::new(self.hull(radius, half_height), SurfaceUvs::Fitted),
+            WAX,
+        ))
+    }
+}
 
 /// Vertices and faces of a hexagonal prism.
 ///
@@ -394,7 +441,7 @@ fn create_honeycomb_material(
     texture_manager: &TextureManager,
     material_builder: &mut MaterialManagerBuilder,
 ) -> EngineResult<MaterialId> {
-    let pixels = generate_honeycomb_texture(seed);
+    let pixels = honeycomb_texture(seed);
     let texture = texture_manager.create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &pixels, true)?;
     let material = Material::textured(texture).with_derived_finish(surface);
     Ok(material_builder.register(material))
@@ -402,7 +449,7 @@ fn create_honeycomb_material(
 
 /// Procedural honeycomb texture: golden amber with glistening honey sheen,
 /// inspired by Banjo-Kazooie's collectible honeycombs.
-fn generate_honeycomb_texture(seed: u32) -> Vec<u8> {
+fn honeycomb_texture(seed: u32) -> Vec<u8> {
     let rng = &mut TextureRng::new(seed);
     let size = TEXTURE_SIZE;
     let mut pixels = Vec::with_capacity((size * size * 4) as usize);
@@ -470,7 +517,17 @@ fn generate_honeycomb_texture(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    let (radius, half_height) = (
+        HexPrismDef::default_radius(),
+        HexPrismDef::default_half_height(),
+    );
+    vec![
+        ("hex_prism", Cell::Loose.sculpture(radius, half_height)),
+        (
+            "hex_prism_honeycomb_cell",
+            Cell::Walled.sculpture(radius, half_height),
+        ),
+    ]
 }
