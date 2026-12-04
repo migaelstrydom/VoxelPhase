@@ -146,6 +146,26 @@ mod tests {
 
     use super::*;
 
+    /// Whether `source` says `pattern` where a word starts: `Mesh {`, but
+    /// not `ProceduralMesh {`.
+    fn says(source: &str, pattern: &str) -> bool {
+        let starts_a_word = pattern.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+        source.match_indices(pattern).any(|(at, _)| {
+            !starts_a_word
+                || source[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+        })
+    }
+
+    #[test]
+    fn a_pattern_is_said_only_where_a_word_starts() {
+        assert!(says("let m = Mesh { vertices };", "Mesh {"));
+        assert!(!says("ProceduralMesh { primitives }", "Mesh {"));
+        assert!(says("model.skin(", ".skin("));
+    }
+
     #[test]
     fn every_look_has_its_own_name() {
         let mut names: Vec<&str> = all().iter().map(|(name, _)| *name).collect();
@@ -186,7 +206,7 @@ mod tests {
                 let said: Vec<&str> = HAND_BUILT
                     .iter()
                     .copied()
-                    .filter(|p| source.contains(p))
+                    .filter(|p| says(&source, p))
                     .collect();
                 if !said.is_empty() {
                     offenders.push(format!("{relative}: {}", said.join(" ")));

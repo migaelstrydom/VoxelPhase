@@ -74,17 +74,6 @@ impl PiecePlacement {
     }
 }
 
-/// The look of a plain box with the given half-extents.
-pub fn cuboid_look(half_extents: Vector3<f32>, material: MaterialId) -> Arc<Look> {
-    Arc::new(Look::single_level(vec![MeshPrimitive::new(
-        Mesh::new(
-            generate_cube_vertices(half_extents, Colour::WHITE),
-            generate_cube_indices(),
-        ),
-        material,
-    )]))
-}
-
 /// Build a single-box model with the given half-extents.
 pub fn cuboid_model(half_extents: Vector3<f32>, material: MaterialId) -> Arc<Model> {
     let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
@@ -124,48 +113,6 @@ pub fn compound_cuboid_model(
         material,
     )])];
 
-    Arc::new(Model::single_level(parts))
-}
-
-/// Build a compound model from multiple boxes with per-box materials.
-///
-/// Boxes sharing a material are merged into the same draw call. Each distinct
-/// material becomes a separate `MeshPrimitive`.
-pub fn multi_material_compound_cuboid_model(
-    boxes: &[(Vector3<f32>, Vector3<f32>, MaterialId)],
-) -> Arc<Model> {
-    // Group by material, preserving order of first appearance.
-    let mut groups: Vec<(MaterialId, Vec<Vertex>, Vec<u32>)> = Vec::new();
-
-    for &(half_extents, offset, material) in boxes {
-        let group = groups.iter_mut().find(|(m, _, _)| *m == material);
-        let (_, verts, indices) = match group {
-            Some(g) => g,
-            None => {
-                groups.push((material, Vec::new(), Vec::new()));
-                groups.last_mut().unwrap()
-            }
-        };
-
-        let base_idx = verts.len() as u32;
-        verts.extend(generate_offset_cube_vertices(
-            half_extents,
-            offset,
-            Colour::WHITE,
-        ));
-        let cube_indices = generate_cube_indices();
-        indices.extend(cube_indices.iter().map(|i| i + base_idx));
-    }
-
-    let primitives = groups
-        .into_iter()
-        .map(|(material, vertices, indices)| MeshPrimitive {
-            mesh: Mesh { vertices, indices },
-            material,
-        })
-        .collect();
-
-    let parts = vec![ModelPart::new(primitives)];
     Arc::new(Model::single_level(parts))
 }
 

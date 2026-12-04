@@ -153,7 +153,8 @@ example.
 | `Block`, `BevelledBox` | boxes, sharp or with rounded edges |
 | `Faceted` | any flat-faced convex solid: corners and faces |
 | `HullSolid` | a physics `ConvexHull` drawn as it is (pieces of something broken) |
-| `Cylinder` (`.capped()`), `Capsule`, `Dome` | rods, posts, discs, pills, caps |
+| `Cylinder` (`.capped()`), `Capsule`, `Dome` | rods, posts, pills, caps |
+| `Disc` | a flat round face with its texture laid across it (a barrel's head, a wheel's face) |
 | `Lathe` | anything turned: a profile of (radius, height) about +Y; a point given twice is a crease |
 | `Sweep` (`Sweep::closed` for a ring) | tubes along a path, of changing thickness: handles, horns, rope, rims |
 | `Ovoid` | balls and eggs (`Ellipsoid`), optionally `warped` |
@@ -186,7 +187,7 @@ must be drawn in another material (embers in the coals) is
   To check a file before running it:
 
   ```bash
-  grep -nE 'single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|\.skin(_at)?\(|app::sculpt::|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_(sphere|magic_sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell)' <file>
+  grep -nE '(^|[^A-Za-z0-9_])(single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|SculptedPart|painted_(model|meshes)|from_recipe\(|hull_mesh\(|append_tube\(|cuboid_(model|look)\(|convex_solid_model\(|generate_(sphere|magic_sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell))|app::sculpt::|\.skin(_at)?\(' <file>
   ```
 
 - **Write a shape into a maker file.** If none of the shapes above makes
