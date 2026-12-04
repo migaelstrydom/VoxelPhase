@@ -28,9 +28,9 @@
 //! `visual_bench objective` shows all five.
 
 use std::f32::consts::{PI, TAU};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
+use nalgebra::{UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
@@ -41,7 +41,7 @@ use crate::core::error::EngineResult;
 use crate::creature::Collectable;
 use crate::geometry::{PlatonicSolid, Polyhedron};
 use crate::lighting::PointLight;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Transform};
+use crate::model::Model;
 use crate::objective::{Hover, LevelProgress};
 use crate::particles::{Palette, ParticleEffectType, ParticleEmitter};
 use crate::rendering::colour::Colour;
@@ -50,9 +50,8 @@ use crate::rendering::material::{
 };
 use crate::rendering::reflection::Reflects;
 use crate::rendering::transparency::Transparency;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::Sculpture;
-use crate::shape::{Ellipsoid, Sweep};
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{Ellipsoid, Faceted, Ovoid, SurfaceUvs, Sweep};
 
 /// The colours of a solid's element, after Leonardo, whose treatise on
 /// painting gives red to fire, yellow to earth, green to water, blue to air
@@ -128,11 +127,11 @@ impl Element {
 }
 
 /// Slots in the palette.
-const STAR: usize = 0;
-const SHELL: usize = 1;
-const GILT: usize = 2;
-const RAYS: usize = 3;
-const PEARL: usize = 4;
+const STAR: Slot = Slot(0);
+const SHELL: Slot = Slot(1);
+const GILT: Slot = Slot(2);
+const RAYS: Slot = Slot(3);
+const PEARL: Slot = Slot(4);
 
 /// How big every solid looks, m: the mean of the radius through its
 /// corners and the radius to its faces. Equal circumradii would make the
@@ -172,11 +171,13 @@ const WIRE_PITCH: f32 = 0.06;
 const WIRE_STATIONS: usize = 8;
 
 /// The pearl at each corner, and the gold cup it sits in: its radius, how
-/// far out from the corner its middle sits, m, and the cup's rim.
+/// far out from the corner its middle sits, m, and the cup's rim: how
+/// thick, and stations round it.
 const PEARL_RADIUS: f32 = 0.021;
 const PEARL_RISE: f32 = 0.012;
 const CUP_RADIUS: f32 = 0.019;
 const CUP_RIM: f32 = 0.0045;
+const CUP_RIM_STATIONS: usize = 24;
 
 /// The ring about it: its radius as a share of the radius, how thick it is,
 /// m, and the beads set round it: how far apart, and how big.
@@ -279,23 +280,13 @@ impl PlatonicSolidDef {
 
     /// `kind`'s model about its centre, in the palette whose ids are `ids`.
     pub fn model(kind: PlatonicSolid, ids: &[MaterialId]) -> Model {
-        let radius = Self::circumradius(kind);
-        let shape = kind.polyhedron();
-        Model::single_level(vec![ModelPart {
-            local_transform: Transform::default(),
-            primitives: vec![
-                star_mesh(&shape, radius, ids[STAR]),
-                rays_mesh(&shape, radius, ids[RAYS]),
-                faces_mesh(
-                    &shape,
-                    radius * SHELL_INSET,
-                    Element::of(kind).crystal,
-                    ids[SHELL],
-                ),
-                gilt_mesh(&shape, radius, Self::rest(kind), ids[GILT]),
-                pearls_mesh(&shape, radius, ids[PEARL]),
-            ],
-        }])
+        Self::sculpted(kind).model(ids, Vector3::zeros())
+    }
+
+    /// `kind` sculpted, once a run for each of the five.
+    fn sculpted(kind: PlatonicSolid) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<PlatonicSolid>> = LazyLock::new(SculptCache::new);
+        SCULPTED.get(kind, || sculpture(kind))
     }
 
     /// Phase offset, so that two solids authored at different places do not
@@ -355,75 +346,75 @@ impl Spawnable for PlatonicSolidDef {
     }
 }
 
-/// The solid's faces at `radius`, each flat-shaded, in `colour`.
-fn faces_mesh(
-    shape: &Polyhedron,
-    radius: f32,
-    colour: Colour,
-    material: MaterialId,
-) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
-    for (index, face) in shape.faces.iter().enumerate() {
-        let normal = shape.face_normal(index);
-        let first = mesh.vertices.len() as u32;
-        for &corner in face {
-            mesh.vertices.push(Vertex {
-                pos: shape.vertices[corner] * radius,
-                color: Vector4::new(colour.r, colour.g, colour.b, 1.0),
-                tex_coords: Vector2::zeros(),
-                normal,
-                ao: 1.0,
-            });
-        }
-        for i in 1..face.len() as u32 - 1 {
-            mesh.indices.extend([first, first + i, first + i + 1]);
-        }
+/// The look of a solid of `kind`: star, rays, crystal, gilt and pearls,
+/// about its centre.
+fn sculpture(kind: PlatonicSolid) -> Sculpture {
+    let radius = PlatonicSolidDef::circumradius(kind);
+    let shape = kind.polyhedron();
+    let rest = PlatonicSolidDef::rest(kind);
+    let mut part = Part::new().shape(
+        shell(&shape, radius * SHELL_INSET, Element::of(kind).crystal),
+        SHELL,
+    );
+    for spike in star(&shape, radius) {
+        part = part.shape(spike, STAR);
     }
-    mesh
+    for ray in rays(&shape, radius) {
+        part = part.shape(ray, RAYS);
+    }
+    for gilding in gilt_sweeps(&shape, radius, rest) {
+        part = part.shape(gilding, GILT);
+    }
+    for bead in gilt_beads(&shape, radius, rest) {
+        part = part.shape(bead, GILT);
+    }
+    for pearl in pearls(&shape, radius) {
+        part = part.shape(pearl, PEARL);
+    }
+    Sculpture::new().part(part)
+}
+
+/// The crystal: the solid's faces at `radius`, flat, in `colour`.
+fn shell(shape: &Polyhedron, radius: f32, colour: Colour) -> Faceted {
+    let corners = shape
+        .vertices
+        .iter()
+        .map(|corner| corner * radius)
+        .collect();
+    Faceted::new(corners, shape.faces.clone(), SurfaceUvs::Fitted).colour(colour)
 }
 
 /// The star: the solid at `radius` × [`STAR_BODY`], a point raised on
-/// every face to `radius` × [`STAR_POINTS`], each side flat.
-fn star_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
-    for (index, face) in shape.faces.iter().enumerate() {
-        let apex = shape.face_normal(index) * radius * STAR_POINTS;
-        for i in 0..face.len() {
-            let a = shape.vertices[face[i]] * radius * STAR_BODY;
-            let b = shape.vertices[face[(i + 1) % face.len()]] * radius * STAR_BODY;
-            let normal = (b - a).cross(&(apex - a)).normalize();
-            let first = mesh.vertices.len() as u32;
-            for pos in [a, b, apex] {
-                mesh.vertices.push(Vertex {
-                    pos,
-                    color: Vector4::new(1.0, 1.0, 1.0, 1.0),
-                    tex_coords: Vector2::zeros(),
-                    normal,
-                    ao: 1.0,
-                });
-            }
-            mesh.indices.extend([first, first + 1, first + 2]);
-        }
-    }
-    mesh
+/// every face to `radius` × [`STAR_POINTS`], each side flat. Not convex,
+/// so made of a pyramid on every face, their bases hidden inside.
+fn star(shape: &Polyhedron, radius: f32) -> Vec<Faceted> {
+    (0..shape.faces.len())
+        .map(|index| {
+            let face = &shape.faces[index];
+            let mut corners: Vec<Vector3<f32>> = face
+                .iter()
+                .map(|&corner| shape.vertices[corner] * radius * STAR_BODY)
+                .collect();
+            corners.push(shape.face_normal(index) * radius * STAR_POINTS);
+            let apex = face.len();
+            let mut faces: Vec<Vec<usize>> =
+                (0..apex).map(|i| vec![i, (i + 1) % apex, apex]).collect();
+            faces.push((0..apex).collect());
+            Faceted::new(corners, faces, SurfaceUvs::Fitted)
+        })
+        .collect()
 }
 
 /// A ray out through the middle of every face, tapering to nothing.
-fn rays_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimitive {
-    let mut mesh = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material);
-    for index in 0..shape.faces.len() {
-        let out = shape.face_normal(index) * radius;
-        Sweep::through(vec![(out * RAY_FROM, RAY_ROOT), (out * RAY_TO, 0.0)])
-            .sides(6)
-            .rings(3)
-            .lay(&mut mesh, |_| (Vector3::new(1.0, 1.0, 1.0), 1.0));
-    }
-    mesh
-}
-
-/// An empty mesh in `material`.
-fn mesh_in(material: MaterialId) -> MeshPrimitive {
-    MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material)
+fn rays(shape: &Polyhedron, radius: f32) -> Vec<Sweep> {
+    (0..shape.faces.len())
+        .map(|index| {
+            let out = shape.face_normal(index) * radius;
+            Sweep::through(vec![(out * RAY_FROM, RAY_ROOT), (out * RAY_TO, 0.0)])
+                .sides(6)
+                .rings(3)
+        })
+        .collect()
 }
 
 /// Two directions square to `axis` and to each other.
@@ -437,23 +428,25 @@ fn square_to(axis: Vector3<f32>) -> (Vector3<f32>, Vector3<f32>) {
     (u, axis.cross(&u))
 }
 
-/// Everything gilt: a rod down every edge of the solid at `radius` with
-/// two strands of wire twisted round it, a cup at every corner, and the
-/// beaded ring about it, level when the solid is held at `rest`.
-fn gilt_mesh(
-    shape: &Polyhedron,
-    radius: f32,
-    rest: UnitQuaternion<f32>,
-    material: MaterialId,
-) -> MeshPrimitive {
-    let mut mesh = mesh_in(material);
-    let gold = |_| (GOLD, 1.0);
+/// The ring about a solid of `radius` held at `rest`: level as it is held,
+/// the two directions across it.
+fn ring_axes(rest: UnitQuaternion<f32>) -> (Vector3<f32>, Vector3<f32>) {
+    square_to(rest.inverse() * Vector3::y())
+}
+
+/// The gilt that runs: a rod down every edge of the solid at `radius` with
+/// two strands of wire twisted round it, the rim of every corner's cup,
+/// and the ring about it, level when the solid is held at `rest`.
+fn gilt_sweeps(shape: &Polyhedron, radius: f32, rest: UnitQuaternion<f32>) -> Vec<Sweep> {
+    let gold = Colour::new(GOLD.x, GOLD.y, GOLD.z, 1.0);
+    let mut sweeps = Vec::new();
     for (a, b) in shape.edges() {
         let (from, to) = (shape.vertices[a] * radius, shape.vertices[b] * radius);
-        Sweep::through(vec![(from, ROD_RADIUS), (to, ROD_RADIUS)])
-            .sides(ROD_SIDES)
-            .rings(1)
-            .lay(&mut mesh, gold);
+        sweeps.push(
+            Sweep::through(vec![(from, ROD_RADIUS), (to, ROD_RADIUS)])
+                .sides(ROD_SIDES)
+                .rings(1),
+        );
 
         let along = to - from;
         let (u, v) = square_to(along.normalize());
@@ -468,77 +461,88 @@ fn gilt_mesh(
                     (from + along * t + round, WIRE_RADIUS)
                 })
                 .collect();
-            Sweep::through(path).sides(5).rings(1).lay(&mut mesh, gold);
+            sweeps.push(Sweep::through(path).sides(5).rings(1));
         }
     }
 
-    // The cups: a rim of wire round each pearl's waist, on a gold boss.
-    let cup = Colour::new(GOLD_BEAD.x, GOLD_BEAD.y, GOLD_BEAD.z, 1.0);
+    // A rim of wire round each pearl's waist.
     for corner in &shape.vertices {
         let out = corner.normalize();
-        let at = out * radius;
-        mesh.append(
-            Ellipsoid::ball(CUP_RADIUS, at)
-                .primitive(cup, material)
-                .mesh,
-        );
         let (u, v) = square_to(out);
-        let rim = at + out * PEARL_RISE * 0.6;
-        let path = (0..=24)
+        let rim = out * radius + out * PEARL_RISE * 0.6;
+        let path = (0..CUP_RIM_STATIONS)
             .map(|i| {
-                let a = TAU * i as f32 / 24.0;
+                let a = TAU * i as f32 / CUP_RIM_STATIONS as f32;
                 (
                     rim + (u * a.cos() + v * a.sin()) * PEARL_RADIUS * 0.95,
                     CUP_RIM,
                 )
             })
             .collect();
-        Sweep::through(path).sides(6).rings(1).lay(&mut mesh, gold);
+        sweeps.push(Sweep::closed(path).sides(6).rings(1));
     }
 
-    // The ring, level as the solid is held, with its beads.
-    let level = rest.inverse() * Vector3::y();
-    let (u, v) = square_to(level);
+    let (u, v) = ring_axes(rest);
     let ring = radius * RING_RADIUS;
-    let path = (0..=RING_STATIONS)
+    let path = (0..RING_STATIONS)
         .map(|i| {
             let a = TAU * i as f32 / RING_STATIONS as f32;
             ((u * a.cos() + v * a.sin()) * ring, RING_THICKNESS)
         })
         .collect();
-    Sweep::through(path).sides(8).rings(1).lay(&mut mesh, gold);
+    sweeps.push(Sweep::closed(path).sides(8).rings(1));
+    sweeps.into_iter().map(|sweep| sweep.colour(gold)).collect()
+}
+
+/// The gilt that is round: the boss of every corner's cup, and the beads
+/// set round the ring.
+fn gilt_beads(shape: &Polyhedron, radius: f32, rest: UnitQuaternion<f32>) -> Vec<Ovoid> {
+    let bead = Colour::new(GOLD_BEAD.x, GOLD_BEAD.y, GOLD_BEAD.z, 1.0);
+    let cups = shape
+        .vertices
+        .iter()
+        .map(|corner| Ellipsoid::ball(CUP_RADIUS, corner.normalize() * radius));
+
+    let (u, v) = ring_axes(rest);
+    let ring = radius * RING_RADIUS;
     let beads = (TAU * ring / RING_BEAD_SPACING).round() as usize;
-    for i in 0..beads {
+    let on_ring = (0..beads).map(move |i| {
         let a = TAU * i as f32 / beads as f32;
-        let at = (u * a.cos() + v * a.sin()) * ring;
-        mesh.append(
-            Ellipsoid::ball(RING_BEAD_RADIUS, at)
-                .primitive(cup, material)
-                .mesh,
-        );
-    }
-    mesh
+        Ellipsoid::ball(RING_BEAD_RADIUS, (u * a.cos() + v * a.sin()) * ring)
+    });
+    cups.chain(on_ring)
+        .map(|ball| Ovoid::new(ball, bead))
+        .collect()
 }
 
 /// A pearl at every corner, set out from it in its cup.
-fn pearls_mesh(shape: &Polyhedron, radius: f32, material: MaterialId) -> MeshPrimitive {
-    let mut mesh = mesh_in(material);
-    for corner in &shape.vertices {
-        let out = corner.normalize();
-        let at = out * (radius + PEARL_RISE);
-        mesh.append(
-            Ellipsoid::ball(PEARL_RADIUS, at)
-                .primitive(PEARL_COLOUR, material)
-                .mesh,
-        );
-    }
-    mesh
+fn pearls(shape: &Polyhedron, radius: f32) -> Vec<Ovoid> {
+    shape
+        .vertices
+        .iter()
+        .map(|corner| {
+            let at = corner.normalize() * (radius + PEARL_RISE);
+            Ovoid::new(Ellipsoid::ball(PEARL_RADIUS, at), PEARL_COLOUR)
+        })
+        .collect()
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`): each of the five.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    PlatonicSolid::ALL
+        .into_iter()
+        .map(|kind| {
+            let name = match kind {
+                PlatonicSolid::Tetrahedron => "platonic_solid_tetrahedron",
+                PlatonicSolid::Cube => "platonic_solid_cube",
+                PlatonicSolid::Octahedron => "platonic_solid_octahedron",
+                PlatonicSolid::Icosahedron => "platonic_solid_icosahedron",
+                PlatonicSolid::Dodecahedron => "platonic_solid_dodecahedron",
+            };
+            (name, sculpture(kind))
+        })
+        .collect()
 }
 
 #[cfg(test)]
