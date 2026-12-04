@@ -729,6 +729,89 @@ pub fn add_eyeball(part: Part, radius: f32, look: EyeLook, at: Isometry3<f32>, s
     )
 }
 
+/// Sides round a sculpted eyelid at its finest, and points along each arc
+/// of its profile.
+const LID_SIDES: u32 = 48;
+const LID_ARC_POINTS: usize = 14;
+
+/// `part` with a lid for an eye of `radius` placed by `at` in `slot`, as
+/// [`eyelid`] makes and paints it: about the eye's middle, the eye looking
+/// along +Z, a cap of skin over its top (or under it, for a lower lid)
+/// reaching `cover` radians down from the crown, cut off square to the
+/// axis it is hinged on.
+pub fn add_eyelid(
+    part: Part,
+    radius: f32,
+    cover: f32,
+    lower: bool,
+    colour: (f32, f32, f32),
+    at: Isometry3<f32>,
+    slot: Slot,
+) -> Part {
+    let outer = radius * 1.09;
+    let sign = if lower { -1.0 } else { 1.0 };
+    let edge = outer * cover.cos();
+    // Turned about +Y, the inside from its crown down to the cut, across
+    // the cut and up the outside to the crown again; a lower lid is the
+    // same cap turned over.
+    let inner_cover = (edge / radius).clamp(-1.0, 1.0).acos();
+    let arc = |reach: f32, from: f32, to: f32| {
+        (0..LID_ARC_POINTS).map(move |step| {
+            let t = step as f32 / (LID_ARC_POINTS - 1) as f32;
+            let angle = from + (to - from) * t;
+            (reach * angle.sin(), reach * angle.cos())
+        })
+    };
+    let mut profile: Vec<(f32, f32)> = arc(radius, 0.0, inner_cover).collect();
+    profile.push(*profile.last().unwrap_or(&(0.0, 0.0)));
+    let rim = (outer * cover.sin(), edge);
+    profile.extend([rim, rim]);
+    profile.extend(arc(outer, cover, 0.0).skip(1));
+    let lid = Lathe::new(profile, LID_SIDES).colour(Colour::rgb(colour.0, colour.1, colour.2));
+    let turned = if lower {
+        UnitQuaternion::from_axis_angle(&Vector3::z_axis(), PI)
+    } else {
+        UnitQuaternion::identity()
+    };
+
+    let raw_edge = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let from_edge = ((sign * spot.pos.y - edge) / (0.16 * radius)).clamp(0.0, 1.0);
+        let raw = 1.0 - from_edge;
+        paint.component_mul(&Vector3::new(
+            1.0 - 0.1 * raw,
+            1.0 - 0.5 * raw,
+            1.0 - 0.5 * raw,
+        ))
+    });
+    let blush = Blush {
+        at: Vector3::new(0.0, sign * outer, 0.0),
+        radius: 0.9 * radius,
+        tint: Vector3::new(0.86, 0.8, 0.82),
+    };
+    part.shape_at(lid, at * turned, slot)
+        .tint(
+            slot,
+            InFrame {
+                tint: SKIN_MOTTLE,
+                placed: at,
+            },
+        )
+        .tint(
+            slot,
+            InFrame {
+                tint: raw_edge,
+                placed: at,
+            },
+        )
+        .tint(
+            slot,
+            InFrame {
+                tint: blush,
+                placed: at,
+            },
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -839,6 +922,55 @@ mod tests {
                 face.dot(&((a + b + c) / 3.0)) >= -1e-9,
                 "the eye is inside out"
             );
+        }
+    }
+
+    #[test]
+    fn a_sculpted_lid_caps_the_eye_from_its_crown_to_its_edge() {
+        let radius = 0.045;
+        let cover = 1.2;
+        for lower in [false, true] {
+            let part = add_eyelid(
+                Part::new(),
+                radius,
+                cover,
+                lower,
+                FLESH,
+                Isometry3::identity(),
+                Slot(0),
+            );
+            let sculpture = crate::sculpture::Sculpture::new().part(part);
+            for (_, shape) in sculpture.shapes() {
+                crate::shape::measure::assert_honest(shape);
+            }
+            let sculpted = sculpture.sculpt();
+            let lid = sculpted.rest_mesh(0, Slot(0));
+            let sign = if lower { -1.0 } else { 1.0 };
+            let crown = lid
+                .vertices
+                .iter()
+                .map(|v| sign * v.pos.y)
+                .fold(f32::MIN, f32::max);
+            let rim = lid
+                .vertices
+                .iter()
+                .map(|v| sign * v.pos.y)
+                .fold(f32::MAX, f32::min);
+            assert!(crown > radius, "its crown is at {crown}");
+            let edge = 1.09 * radius * cover.cos();
+            assert!(
+                (rim - edge).abs() < 0.2 * radius,
+                "its edge is at {rim}, not {edge}"
+            );
+            assert!(sculpted.levels() > 1);
+            // Wound the way its vertices face, inside and out.
+            for triangle in lid.indices.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| lid.vertices[triangle[i] as usize]);
+                let face = (b.pos - a.pos).cross(&(c.pos - a.pos));
+                if face.norm() > 1e-9 {
+                    assert!(face.dot(&(a.normal + b.normal + c.normal)) > 0.0);
+                }
+            }
         }
     }
 }
