@@ -7,6 +7,7 @@ use image::RgbaImage;
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::colour::Colour;
+use crate::rendering::draw_request::Shading;
 use crate::rendering::material::{MaterialManager, MaterialManagerBuilder};
 use crate::rendering::renderer::Renderer;
 use crate::rendering::visual_bench::scene::{SceneContext, SceneShot};
@@ -121,9 +122,7 @@ impl VisualBench {
                 &mesh.vertices,
                 &mesh.indices,
                 &mesh.transform,
-                texture,
-                mesh.surface,
-                texture_manager,
+                Shading::of(texture, mesh.surface, texture_manager)?,
             )?;
         }
 

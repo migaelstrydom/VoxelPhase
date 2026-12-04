@@ -25,14 +25,15 @@ use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
 use crate::fire::renderer::{ActiveFire, FireRenderer};
 use crate::lighting::ActiveLights;
-use crate::model::{MeshPrimitive, Model, Transform};
+use crate::model::{MeshPrimitive, Model};
 use crate::particles::{ParticlePool, ParticleRenderer};
 use crate::rendering::descriptors::DescriptorManager;
 use crate::rendering::detail::{largest_scale, DetailSelector};
+use crate::rendering::draw_request::{ModelDraw, Shading};
 use crate::rendering::frame::{DrawInfo, LightUbo, SceneLighting, SceneUbo};
 use crate::rendering::geometry_draw::{GeometryDraw, GeometryRecorder, SharedBindings};
 use crate::rendering::in_flight::{FrameSlot, InFlightFrame, PerFrame};
-use crate::rendering::material::{MaterialManager, SurfaceModulation, SurfaceParams};
+use crate::rendering::material::{MaterialManager, SurfaceParams};
 use crate::rendering::mesh_source::{MeshBindings, MeshBuffers};
 use crate::rendering::overlay::{OverlayGeometry, OverlayRenderer};
 use crate::rendering::pipeline::{GraphicsPipeline, GraphicsPipelineConfig};
@@ -193,20 +194,6 @@ fn camera_forward(view: &Matrix4<f32>) -> Vector3<f32> {
     -Vector3::new(view[(2, 0)], view[(2, 1)], view[(2, 2)])
 }
 
-/// The descriptor set `texture` is sampled through, made the first time it
-/// is asked for.
-fn descriptor_set(
-    texture_manager: &TextureManager,
-    texture: &TextureHandle,
-) -> EngineResult<vk::DescriptorSet> {
-    texture_manager
-        .get_or_create_descriptor_set(texture)
-        .map_err(|e| crate::core::error::EngineError::Texture {
-            path: None,
-            reason: format!("descriptor set creation: {}", e),
-        })
-}
-
 // The shadow pass also needs the *shape* of the view cone, which
 // `ViewFrustum::from_projection` recovers from the projection matrix on the
 // same principle as `camera_forward` above: taking both from the matrices the
@@ -301,8 +288,9 @@ pub struct Renderer {
     /// The output image this frame is being rendered into, between
     /// `begin_frame` and `end_frame`.
     current_frame: Option<AcquiredFrame>,
-    /// The frame being recorded: stage times and counts so far.
-    profile: RenderProfile,
+    /// The profile of the frame being recorded: stage times and counts so
+    /// far.
+    recording: RenderProfile,
     /// The last frame to finish on the GPU, complete with its GPU times.
     last_profile: RenderProfile,
     /// How long the CPU waited, on the GPU and for vsync, while it handled
@@ -498,7 +486,7 @@ impl Renderer {
             debug_wireframe_backfaces: false,
             wireframe_color: [0.0, 0.0, 0.0, 1.0],
             current_frame: None,
-            profile: RenderProfile::default(),
+            recording: RenderProfile::default(),
             last_profile: RenderProfile::default(),
             last_frame_waits: Duration::ZERO,
             screenshot: Screenshot::default(),
@@ -605,8 +593,8 @@ impl Renderer {
         if let Some(finished) = finished {
             self.last_profile = finished;
         }
-        self.profile = RenderProfile::for_frame(self.frames_begun);
-        self.profile.record(RenderStage::FenceWait, fence_wait);
+        self.recording = RenderProfile::for_frame(self.frames_begun);
+        self.recording.record(RenderStage::FenceWait, fence_wait);
 
         // Now that the GPU is done with this slot, its buffers can be rewound
         // and whatever was retired while it was in flight freed.
@@ -654,7 +642,8 @@ impl Renderer {
                 return Err(e);
             }
         };
-        self.profile.record(RenderStage::Acquire, acquire.elapsed());
+        self.recording
+            .record(RenderStage::Acquire, acquire.elapsed());
         let image_index = acquired.index;
         self.current_frame = Some(acquired);
 
@@ -834,40 +823,26 @@ impl Renderer {
     /// last `Arc` to it is dropped. A model that changes shape — a compound
     /// losing a piece — is a new `Arc`, and so a new upload.
     ///
-    /// `owner` names the object across frames. A model with a material that
-    /// reflects its surroundings needs one to hold a reflection probe, centred
-    /// on `world_transform`'s origin; without one it reflects the sky. Only
-    /// a model in view, or nearly, asks for one: an object off screen has no
-    /// reflection to show.
-    ///
-    /// `part_transforms` moves each part from its rest pose, in part order; a
-    /// part past the end of the slice (every part, for an empty one) is drawn
-    /// at rest.
+    /// Only a model in view, or nearly, asks for the reflection probe its
+    /// `owner` may hold: an object off screen has no reflection to show.
     pub fn draw_model(
         &mut self,
         cb: vk::CommandBuffer,
-        model: &Arc<Model>,
-        world_transform: &Matrix4<f32>,
-        part_transforms: &[Transform],
+        draw: &ModelDraw,
         material_manager: &MaterialManager,
         texture_manager: &TextureManager,
-        modulation: SurfaceModulation,
-        owner: Option<ProbeOwner>,
     ) -> EngineResult<()> {
-        let model = self.level_to_draw(model, world_transform)?;
+        let level = self.level_to_draw(draw.model, draw.world_transform)?;
         let mut primitives = std::mem::take(&mut self.primitive_scratch);
         primitives.clear();
-        primitives.extend_from_slice(self.resident.model(model)?);
+        primitives.extend_from_slice(self.resident.model(level)?);
         let drawn = self.draw_model_primitives(
             cb,
-            model,
+            level,
             &primitives,
-            world_transform,
-            part_transforms,
+            draw,
             material_manager,
             texture_manager,
-            modulation,
-            owner,
         );
         self.primitive_scratch = primitives;
         drawn
@@ -903,26 +878,29 @@ impl Renderer {
             .fold(f32::INFINITY, f32::min);
         let chosen = selector.choose(model, distance, largest_scale(world_transform));
         if !Arc::ptr_eq(chosen, model) {
-            self.profile.counters.coarser_models += 1;
+            self.recording.counters.coarser_models += 1;
         }
         Ok(chosen)
     }
 
-    /// The body of [`Self::draw_model`], over the model's resident
-    /// `primitives`.
-    #[allow(clippy::too_many_arguments)]
+    /// The body of [`Self::draw_model`]: `draw` at its level of detail
+    /// `model`, over that level's resident `primitives`.
     fn draw_model_primitives(
         &mut self,
         cb: vk::CommandBuffer,
-        model: &Arc<Model>,
+        model: &Model,
         primitives: &[ResidentPrimitive],
-        world_transform: &Matrix4<f32>,
-        part_transforms: &[Transform],
+        draw: &ModelDraw,
         material_manager: &MaterialManager,
         texture_manager: &TextureManager,
-        modulation: SurfaceModulation,
-        owner: Option<ProbeOwner>,
     ) -> EngineResult<()> {
+        let ModelDraw {
+            world_transform,
+            part_transforms,
+            modulation,
+            owner,
+            ..
+        } = *draw;
         let mut resident = primitives.iter().copied();
 
         let reflects_surroundings =
@@ -980,9 +958,7 @@ impl Renderer {
                     uploaded.mesh.draw_info(),
                     || uploaded.bounds,
                     &final_transform,
-                    texture,
-                    surface,
-                    texture_manager,
+                    Shading::of(texture, surface, texture_manager)?,
                     options,
                 )?;
             }
@@ -1008,6 +984,7 @@ impl Renderer {
         texture_manager: &TextureManager,
     ) -> EngineResult<()> {
         let model = self.level_to_draw(model, world_transform)?;
+        let shading = Shading::of(texture, surface, texture_manager)?;
         let mut primitives = std::mem::take(&mut self.primitive_scratch);
         primitives.clear();
         primitives.extend_from_slice(self.resident.model(model)?);
@@ -1027,9 +1004,7 @@ impl Renderer {
                     uploaded.mesh.draw_info(),
                     || uploaded.bounds,
                     &transform,
-                    texture,
-                    surface,
-                    texture_manager,
+                    shading,
                     DrawOptions::OPAQUE,
                 );
                 if drawn.is_err() {
@@ -1093,7 +1068,7 @@ impl Renderer {
         }
 
         let surface_index = self.frame_mut().surfaces.push(surface.to_gpu());
-        let texture_set = descriptor_set(texture_manager, texture)?;
+        let texture_set = Shading::of(texture, surface, texture_manager)?.texture_set;
         let casts_shadow = surface.transparency.casts_shadow() && self.shadow.enabled;
         for chunk in &held {
             let geometry = GeometryDraw {
@@ -1107,11 +1082,11 @@ impl Renderer {
                     .shadow
                     .add_caster(&geometry.model, &geometry.draw, Some(&chunk.bounds))
             {
-                self.profile.counters.shadow_casters += 1;
+                self.recording.counters.shadow_casters += 1;
             }
             self.offer_to_probes(geometry, None, || Some((chunk.sphere, Reach::Ground)));
             if self.camera_view.contains_box(&chunk.bounds) {
-                self.profile.counters.triangles += (geometry.draw.index_count / 3) as u64;
+                self.recording.counters.triangles += (geometry.draw.index_count / 3) as u64;
                 self.hold_opaque(geometry, self.debug_wireframe_backfaces);
             }
         }
@@ -1142,9 +1117,7 @@ impl Renderer {
             &primitive.vertices,
             &primitive.indices,
             world_transform,
-            texture,
-            surface,
-            texture_manager,
+            Shading::of(texture, surface, texture_manager)?,
             DrawOptions::OPAQUE,
         )
     }
@@ -1170,9 +1143,7 @@ impl Renderer {
             vertices,
             indices,
             world_transform,
-            white_texture,
-            SurfaceParams::MATTE,
-            texture_manager,
+            Shading::of(white_texture, SurfaceParams::MATTE, texture_manager)?,
             DrawOptions::OPAQUE,
         )
     }
@@ -1198,9 +1169,7 @@ impl Renderer {
             vertices,
             indices,
             world_transform,
-            white_texture,
-            SurfaceParams::MATTE,
-            texture_manager,
+            Shading::of(white_texture, SurfaceParams::MATTE, texture_manager)?,
             DrawOptions::OVERLAY,
         )
     }
@@ -1223,9 +1192,11 @@ impl Renderer {
             vertices,
             indices,
             &Matrix4::identity(),
-            material_manager.fallback_texture(),
-            SurfaceParams::MATTE,
-            texture_manager,
+            Shading::of(
+                material_manager.fallback_texture(),
+                SurfaceParams::MATTE,
+                texture_manager,
+            )?,
             DrawOptions::FORCE_FIELD,
         )
     }
@@ -1245,36 +1216,26 @@ impl Renderer {
             vertices,
             indices,
             &Matrix4::identity(),
-            material_manager.fallback_texture(),
-            SurfaceParams::MATTE,
-            texture_manager,
+            Shading::of(
+                material_manager.fallback_texture(),
+                SurfaceParams::MATTE,
+                texture_manager,
+            )?,
             DrawOptions::LIGHT_SHAFT,
         )
     }
 
-    /// Draw a mesh with a specific texture handle and lighting parameters.
-    ///
-    /// This is a lower-level method used by draw_model and terrain rendering.
+    /// Draw a mesh, streamed this frame, as solid geometry shaded by
+    /// `shading`.
     pub fn draw_mesh_with_texture(
         &mut self,
         cb: vk::CommandBuffer,
         vertices: &[Vertex],
         indices: &[u32],
         model: &Matrix4<f32>,
-        texture: &TextureHandle,
-        surface: SurfaceParams,
-        texture_manager: &TextureManager,
+        shading: Shading,
     ) -> EngineResult<()> {
-        self.draw_mesh_internal(
-            cb,
-            vertices,
-            indices,
-            model,
-            texture,
-            surface,
-            texture_manager,
-            DrawOptions::OPAQUE,
-        )
+        self.draw_mesh_internal(cb, vertices, indices, model, shading, DrawOptions::OPAQUE)
     }
 
     /// Stream a mesh into the frame's buffers, then draw it.
@@ -1288,9 +1249,7 @@ impl Renderer {
         vertices: &[Vertex],
         indices: &[u32],
         model: &Matrix4<f32>,
-        texture: &TextureHandle,
-        surface: SurfaceParams,
-        texture_manager: &TextureManager,
+        shading: Shading,
         options: DrawOptions,
     ) -> EngineResult<()> {
         if vertices.is_empty() || indices.is_empty() {
@@ -1301,7 +1260,7 @@ impl Renderer {
         let buffer_sizes = data.mesh_buffer_sizes();
         let draw_info = data.append_mesh_data(vertices, indices)?;
         let grew = data.mesh_buffer_sizes() != buffer_sizes;
-        self.profile.counters.record_upload(
+        self.recording.counters.record_upload(
             std::mem::size_of_val(vertices) + std::mem::size_of_val(indices),
             grew,
         );
@@ -1311,9 +1270,7 @@ impl Renderer {
             draw_info,
             || MeshBounds::of(vertices),
             model,
-            texture,
-            surface,
-            texture_manager,
+            shading,
             options,
         )
     }
@@ -1338,11 +1295,13 @@ impl Renderer {
         draw_info: DrawInfo,
         bounds: impl FnOnce() -> MeshBounds,
         model: &Matrix4<f32>,
-        texture: &TextureHandle,
-        surface: SurfaceParams,
-        texture_manager: &TextureManager,
+        shading: Shading,
         options: DrawOptions,
     ) -> EngineResult<()> {
+        let Shading {
+            texture_set,
+            surface,
+        } = shading;
         // Park this draw's shading parameters in the frame's surface table.
         let surface_index = self.frame_mut().surfaces.push(surface.to_gpu());
 
@@ -1353,10 +1312,8 @@ impl Renderer {
         // a window would only put a hard black bite behind itself.
         if options.casts_shadow && surface.transparency.casts_shadow() && self.shadow.enabled {
             self.shadow.add_caster(model, &draw_info, None);
-            self.profile.counters.shadow_casters += 1;
+            self.recording.counters.shadow_casters += 1;
         }
-
-        let texture_set = descriptor_set(texture_manager, texture)?;
 
         let geometry = GeometryDraw {
             model: *model,
@@ -1375,11 +1332,11 @@ impl Renderer {
             other => other,
         };
 
-        self.profile.counters.triangles += (draw_info.index_count / 3) as u64;
+        self.recording.counters.triangles += (draw_info.index_count / 3) as u64;
 
         match pass {
             DrawPass::SceneBlended => {
-                self.profile.counters.blended_draws += 1;
+                self.recording.counters.blended_draws += 1;
                 self.transparent_queue.push(
                     BlendedDraw::new(geometry)
                         .shaded(options.shading)
@@ -1396,7 +1353,7 @@ impl Renderer {
                 self.hold_opaque(geometry, wireframe);
             }
             DrawPass::Overlay => {
-                self.profile.counters.overlay_draws += 1;
+                self.recording.counters.overlay_draws += 1;
                 let mut recorder = self.geometry_recorder(cb);
                 recorder.draw(self.pipeline.transparent, &geometry);
                 if wireframe {
@@ -1437,7 +1394,7 @@ impl Renderer {
     /// Hold an opaque draw back for the scene pass, recorded at the end of
     /// the opaque pass.
     fn hold_opaque(&mut self, geometry: GeometryDraw, wireframe: bool) {
-        self.profile.counters.opaque_draws += 1;
+        self.recording.counters.opaque_draws += 1;
         self.opaque_draws.push(HeldDraw {
             geometry,
             wireframe,
@@ -1667,7 +1624,7 @@ impl Renderer {
     pub fn begin_transparent_pass(&mut self, cb: vk::CommandBuffer, image_index: u32) {
         let scene_draws = Instant::now();
         let open = self.record_scene_draws(cb);
-        self.profile
+        self.recording
             .record(RenderStage::SceneDraws, scene_draws.elapsed());
 
         let device = self.vulkan_context.device();
@@ -1820,7 +1777,7 @@ impl Renderer {
             &camera_pos,
             |position| divide.of_point(*position) == Side::Beyond,
         )?;
-        self.profile.counters.particles = prepared as u32;
+        self.recording.counters.particles = prepared as u32;
         Ok(())
     }
 
@@ -1848,10 +1805,10 @@ impl Renderer {
             self.output_stale = true;
         }
         let uploaded = self.resident.take_tally();
-        self.profile.counters.uploaded_mesh_bytes += uploaded.bytes;
-        self.profile.counters.buffer_growths += uploaded.growths;
-        self.last_frame_waits = self.profile.waits();
-        let profile = std::mem::take(&mut self.profile);
+        self.recording.counters.uploaded_mesh_bytes += uploaded.bytes;
+        self.recording.counters.buffer_growths += uploaded.growths;
+        self.last_frame_waits = self.recording.waits();
+        let profile = std::mem::take(&mut self.recording);
         self.frame_mut().park(profile);
         result
     }
@@ -1927,7 +1884,8 @@ impl Renderer {
                 &wait_stages,
             )?;
         let queue_submit = queue_submit.elapsed();
-        self.profile.record(RenderStage::QueueSubmit, queue_submit);
+        self.recording
+            .record(RenderStage::QueueSubmit, queue_submit);
         if recorded.is_ok() {
             self.frame_mut().timer.mark_submitted();
         }
@@ -1948,7 +1906,7 @@ impl Renderer {
             &frame,
             self.vulkan_context.command_buffer_manager.graphics_queue,
         );
-        self.profile.record(
+        self.recording.record(
             RenderStage::Submit,
             submit
                 .elapsed()
@@ -1956,9 +1914,9 @@ impl Renderer {
                 .saturating_sub(queue_submit),
         );
         let probes = recorded?;
-        self.profile.counters.probes = probes.probes;
-        self.profile.counters.probe_faces = probes.faces;
-        self.profile.counters.probe_draws = probes.draws;
+        self.recording.counters.probes = probes.probes;
+        self.recording.counters.probe_faces = probes.faces;
+        self.recording.counters.probe_draws = probes.draws;
         released
     }
 
@@ -1982,7 +1940,8 @@ impl Renderer {
         )?;
         let probing = Instant::now();
         let probes = self.probes.end_frame(&in_flight.timer, scene_set, meshes)?;
-        self.profile.record(RenderStage::Probes, probing.elapsed());
+        self.recording
+            .record(RenderStage::Probes, probing.elapsed());
         Ok(probes)
     }
 
@@ -2008,7 +1967,7 @@ impl Renderer {
     /// Add CPU time to a stage of the frame being recorded. For the stages a
     /// caller drives; the renderer times its own.
     pub fn record_stage(&mut self, stage: RenderStage, elapsed: Duration) {
-        self.profile.record(stage, elapsed);
+        self.recording.record(stage, elapsed);
     }
 
     /// Block until every frame submitted by `end_frame` has finished on the

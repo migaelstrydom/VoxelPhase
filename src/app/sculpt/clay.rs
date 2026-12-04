@@ -590,6 +590,9 @@ impl Clay {
     }
 }
 
+/// A cell of the grid a skin is cut from, by the indices of its low corner.
+type Cell = (usize, usize, usize);
+
 /// The grid a skin is cut from.
 struct Grid {
     /// Its low corner.
@@ -690,7 +693,7 @@ impl Grid {
         ];
 
         // Vertices, a slab of cells to a core.
-        let found: Vec<Vec<((usize, usize, usize), Vector3<f32>)>> = (0..self.dims.z)
+        let found: Vec<Vec<(Cell, Vector3<f32>)>> = (0..self.dims.z)
             .into_par_iter()
             .map(|z| {
                 let mut slab_vertices = Vec::new();
@@ -723,7 +726,7 @@ impl Grid {
             .collect();
 
         let mut positions = Vec::new();
-        let mut vertex_of: FxHashMap<(usize, usize, usize), u32> = FxHashMap::default();
+        let mut vertex_of: FxHashMap<Cell, u32> = FxHashMap::default();
         for (cell, position) in found.into_iter().flatten() {
             vertex_of.insert(cell, positions.len() as u32);
             positions.push(position);
@@ -732,7 +735,7 @@ impl Grid {
         // A quad round each crossed edge, joining the four cells that share
         // it, wound to face out of the solid.
         let mut indices = Vec::new();
-        let mut quad = |cells: [(usize, usize, usize); 4], flipped: bool| {
+        let mut quad = |cells: [Cell; 4], flipped: bool| {
             let Some(corners) = cells
                 .iter()
                 .map(|cell| vertex_of.get(cell).copied())

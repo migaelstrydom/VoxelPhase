@@ -51,6 +51,7 @@ use crate::level::{
 use crate::meadow::MeadowSystem;
 use crate::pump::PumpSystem;
 use crate::rendering::colour::Colour;
+use crate::rendering::draw_request::ModelDraw;
 use crate::rendering::material::{MaterialManager, MaterialManagerBuilder, SurfaceModulation};
 use crate::rendering::renderer::Renderer;
 use crate::rendering::water::WaterScene;
@@ -319,13 +320,15 @@ impl LevelViewer {
                     * entity_rotation(entity, &orientations, &rotations);
                 self.renderer.draw_model(
                     cb,
-                    &model.model,
-                    &world_matrix,
-                    &[],
+                    &ModelDraw {
+                        model: &model.model,
+                        world_transform: &world_matrix,
+                        part_transforms: &[],
+                        modulation: SurfaceModulation::IDENTITY,
+                        owner: Some(probe_owner(entity)),
+                    },
                     &self.material_manager,
                     &self.texture_manager,
-                    SurfaceModulation::IDENTITY,
-                    Some(probe_owner(entity)),
                 )?;
             }
 
@@ -341,13 +344,15 @@ impl LevelViewer {
                 };
                 self.renderer.draw_model(
                     cb,
-                    &posed.model,
-                    &frame,
-                    &posed.poses,
+                    &ModelDraw {
+                        model: &posed.model,
+                        world_transform: &frame,
+                        part_transforms: &posed.poses,
+                        modulation: SurfaceModulation::IDENTITY,
+                        owner: Some(probe_owner(entity)),
+                    },
                     &self.material_manager,
                     &self.texture_manager,
-                    SurfaceModulation::IDENTITY,
-                    Some(probe_owner(entity)),
                 )?;
             }
 

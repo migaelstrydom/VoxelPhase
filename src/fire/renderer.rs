@@ -203,9 +203,11 @@ impl FireRenderer {
             slot_intensities[fire.sim_slot] = slot_intensities[fire.sim_slot].max(intensity);
         }
 
-        let mut params = FireSimParams::default();
-        params.dt = dt * Self::SIM_TIME_SCALE;
-        params.time = total_time * Self::SIM_TIME_SCALE;
+        let mut params = FireSimParams {
+            dt: dt * Self::SIM_TIME_SCALE,
+            time: total_time * Self::SIM_TIME_SCALE,
+            ..FireSimParams::default()
+        };
 
         let device = &self.device.device;
         for (i, slot) in self.sim_slots.iter_mut().enumerate() {

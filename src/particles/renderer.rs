@@ -359,10 +359,5 @@ fn partition_stable<T: Copy>(
 
 /// Helper to cast a slice of f32 to bytes.
 fn bytemuck_cast_slice(slice: &[f32]) -> &[u8] {
-    unsafe {
-        std::slice::from_raw_parts(
-            slice.as_ptr() as *const u8,
-            slice.len() * std::mem::size_of::<f32>(),
-        )
-    }
+    unsafe { std::slice::from_raw_parts(slice.as_ptr() as *const u8, std::mem::size_of_val(slice)) }
 }

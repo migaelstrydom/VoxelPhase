@@ -14,6 +14,7 @@ use crate::light_shaft::{LightShaft, ShaftMesh};
 use crate::lighting::ActiveLights;
 use crate::particles::ParticlePool;
 use crate::rendering::debug_render::render_debug_overlays;
+use crate::rendering::draw_request::ModelDraw;
 use crate::rendering::material::{MaterialManager, SurfaceModulation};
 use crate::rendering::profile::{RenderProfile, RenderStage};
 use crate::rendering::reflection::ProbeOwner;
@@ -459,13 +460,15 @@ impl<'a> System<'a> for RenderSystem {
 
                         if let Err(e) = renderer.draw_model(
                             draw_cb,
-                            &model_instance.model,
-                            &world_matrix,
-                            &[],
+                            &ModelDraw {
+                                model: &model_instance.model,
+                                world_transform: &world_matrix,
+                                part_transforms: &[],
+                                modulation,
+                                owner: Some(probe_owner(entity)),
+                            },
                             &material_manager,
                             &texture_manager,
-                            modulation,
-                            Some(probe_owner(entity)),
                         ) {
                             log::error!("RenderSystem: Failed to draw model: {}", e);
                         }
@@ -483,13 +486,15 @@ impl<'a> System<'a> for RenderSystem {
                         };
                         if let Err(e) = renderer.draw_model(
                             draw_cb,
-                            &posed.model,
-                            &frame,
-                            &posed.poses,
+                            &ModelDraw {
+                                model: &posed.model,
+                                world_transform: &frame,
+                                part_transforms: &posed.poses,
+                                modulation: SurfaceModulation::IDENTITY,
+                                owner: Some(probe_owner(entity)),
+                            },
                             &material_manager,
                             &texture_manager,
-                            SurfaceModulation::IDENTITY,
-                            Some(probe_owner(entity)),
                         ) {
                             log::error!("RenderSystem: Failed to draw a posed model: {}", e);
                         }
