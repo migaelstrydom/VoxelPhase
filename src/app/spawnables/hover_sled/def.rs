@@ -20,7 +20,7 @@ use serde::Deserialize;
 use smallvec::SmallVec;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shape::{pod_anchors, sled_parts, HULL_HALF_EXTENTS};
+use super::shape::{pod_anchors, sculpted, sculpture, HULL_HALF_EXTENTS, SUBSTANCES};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::collision::convex_hull::cube_hull;
@@ -31,7 +31,6 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::force_field::{FieldStyle, ForceFieldVisual};
 use crate::lighting::PointLight;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{
     ColliderDesc, ColliderMaterial, ConstraintHandle, FrictionModel, PhysicsWorld, RigidBodyDesc,
     RigidBodyHandle, Spring, SuspensionAxis, SuspensionDesc,
@@ -104,16 +103,16 @@ impl HoverSledDef {
 
 impl Spawnable for HoverSledDef {
     fn material_count(&self) -> usize {
-        sled_parts().len()
+        SUBSTANCES.len()
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
         // The colour is in the vertices, over the fallback white.
-        Ok(sled_parts()
-            .into_iter()
-            .map(|part| {
+        Ok(SUBSTANCES
+            .iter()
+            .map(|substance| {
                 ctx.materials
-                    .register(part.substance.shade(Material::coloured(Colour::WHITE)))
+                    .register(substance.shade(Material::coloured(Colour::WHITE)))
             })
             .collect())
     }
@@ -123,18 +122,7 @@ impl Spawnable for HoverSledDef {
         let ground = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let centre = ground + Vector3::y() * Self::ride_height();
 
-        let primitives = sled_parts()
-            .into_iter()
-            .zip(materials)
-            .map(|(part, &material)| MeshPrimitive {
-                mesh: Mesh {
-                    vertices: part.vertices,
-                    indices: part.indices,
-                },
-                material,
-            })
-            .collect();
-        let model = Arc::new(Model::single_level(vec![ModelPart::new(primitives)]));
+        let model = Arc::new(sculpted().model(materials, Vector3::zeros()));
 
         let (hull, pods) = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -214,7 +202,7 @@ pub(super) fn build(
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("hover_sled", sculpture())]
 }

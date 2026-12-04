@@ -577,7 +577,7 @@ impl Spawnable for FruitDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     let radius = FruitDef::default_radius();
     let materials = [MaterialId(0); MATERIAL_COUNT];

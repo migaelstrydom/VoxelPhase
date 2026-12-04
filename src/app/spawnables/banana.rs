@@ -699,7 +699,7 @@ fn peel_texture(ripeness: f32, seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     let banana = BananaDef::at((0.0, 0.0, 0.0));
     vec![(
