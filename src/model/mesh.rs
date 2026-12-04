@@ -92,6 +92,47 @@ impl Mesh {
         roots.len()
     }
 
+    /// Without the pieces whose bounds are less than `least` metres across
+    /// (corner to corner): specks a surface cut from a grid leaves where a
+    /// form is thinner than its cells, which no coarser grid can hold.
+    /// Their vertices stay, unused.
+    pub fn without_specks(mut self, least: f32) -> Self {
+        let mut parent: Vec<u32> = (0..self.vertices.len() as u32).collect();
+        fn root(parent: &mut [u32], mut v: u32) -> u32 {
+            while parent[v as usize] != v {
+                parent[v as usize] = parent[parent[v as usize] as usize];
+                v = parent[v as usize];
+            }
+            v
+        }
+        for triangle in self.indices.chunks_exact(3) {
+            let first = root(&mut parent, triangle[0]);
+            for &corner in &triangle[1..] {
+                let other = root(&mut parent, corner);
+                parent[other as usize] = first;
+            }
+        }
+        let mut bounds: HashMap<u32, (Vector3<f32>, Vector3<f32>)> = HashMap::new();
+        for &v in &self.indices {
+            let pos = self.vertices[v as usize].pos;
+            let (low, high) = bounds.entry(root(&mut parent, v)).or_insert((pos, pos));
+            *low = low.inf(&pos);
+            *high = high.sup(&pos);
+        }
+        let kept: Vec<u32> = self
+            .indices
+            .chunks_exact(3)
+            .filter(|triangle| {
+                let (low, high) = bounds[&root(&mut parent, triangle[0])];
+                (high - low).norm() >= least
+            })
+            .flatten()
+            .copied()
+            .collect();
+        self.indices = kept;
+        self
+    }
+
     /// Vertices less edges plus triangles, counting only the vertices its
     /// triangles use: 2 for each closed surface, less 2 for each hole
     /// through one. A coarser make of the same form that differs from it
@@ -159,6 +200,24 @@ mod tests {
             normal,
             ao: 1.0,
         }
+    }
+
+    #[test]
+    fn a_speck_is_dropped_and_a_piece_kept() {
+        let up = Vector3::y();
+        let mesh = Mesh::new(
+            vec![
+                vertex(0.0, 0.0, up),
+                vertex(1.0, 0.0, up),
+                vertex(0.0, 1.0, up),
+                vertex(5.0, 0.0, up),
+                vertex(5.01, 0.0, up),
+                vertex(5.0, 0.01, up),
+            ],
+            vec![0, 1, 2, 3, 4, 5],
+        )
+        .without_specks(0.1);
+        assert_eq!(mesh.indices, vec![0, 1, 2]);
     }
 
     /// One triangle of a flat square, its corners with `normal`.

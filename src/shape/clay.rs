@@ -25,6 +25,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use super::ellipsoid::Ellipsoid;
+use super::measure::measured_deviation;
 use super::meshing::Shape;
 use crate::model::{Detail, Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
@@ -55,6 +56,10 @@ const HALF_SPACE_RADIUS: f32 = 50.0;
 /// otherwise: two, where a wall a few cells thick at the finest is still
 /// a cell thick.
 const COARSEST: Detail = Detail::coarsened(2);
+
+/// Pieces of a skin fewer than this many cells of its finest grid across
+/// are specks, dropped from every level.
+const SPECK_CELLS: f32 = 3.0;
 
 /// One lump of clay.
 #[derive(Clone, Copy, Debug)]
@@ -420,6 +425,9 @@ pub struct Clay {
     coarsest: Detail,
     /// Loops a coarser grid may close up, as a shape.
     closing: u32,
+    /// Whether, as a shape, it measures how far it strays rather than
+    /// declaring a cell of its grid.
+    measured: bool,
 }
 
 impl Clay {
@@ -435,6 +443,7 @@ impl Clay {
             grain: None,
             coarsest: COARSEST,
             closing: 0,
+            measured: false,
         }
     }
 
@@ -450,6 +459,15 @@ impl Clay {
     /// coarser grid may close up.
     pub fn may_close(mut self, loops: u32) -> Self {
         self.closing = loops;
+        self
+    }
+
+    /// As a shape, measuring how far each coarser level strays rather than
+    /// declaring a cell of its grid: for a form with parts thinner than its
+    /// coarsest cells (teeth, fringes), which a coarser grid thins or
+    /// drops. Each level is then meshed twice when sculpted.
+    pub fn measured(mut self) -> Self {
+        self.measured = true;
         self
     }
 
@@ -639,17 +657,26 @@ impl Clay {
 }
 
 impl Shape for Clay {
+    /// Its skin, without specks smaller than [`SPECK_CELLS`] of its finest
+    /// grid: the same at every level, so no level has a piece another
+    /// lacks.
     fn mesh(&self, detail: Detail) -> Mesh {
         self.skinned(self.spacing(), detail)
+            .without_specks(SPECK_CELLS * self.spacing())
     }
 
     /// A cell of the grid it is cut from: a skin cut from surface nets
-    /// strays from the form by less than half a cell, either way.
+    /// strays from the form by less than half a cell, either way, wherever
+    /// the form is thicker than a cell. Measured, if it said it has parts
+    /// that are not.
     fn deviation(&self, detail: Detail) -> f32 {
+        let cell = detail.grain(self.spacing());
         if detail == Detail::FINEST {
             0.0
+        } else if self.measured {
+            measured_deviation(&self.mesh(detail), &self.mesh(Detail::FINEST), cell)
         } else {
-            detail.grain(self.spacing())
+            cell
         }
     }
 
