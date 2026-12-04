@@ -1,6 +1,6 @@
 //! Capsule spawnable — cylinder with hemisphere caps and two-tone pill texture.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
@@ -15,19 +15,21 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::geometry::generate_capsule;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
-use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::Capsule;
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
-const MESH_SEGMENTS: u32 = 24;
+/// Sides round it, and rings from each pole to the tube, at its finest.
+const SIDES: u32 = 24;
 const CAP_RINGS: u32 = 12;
+
+/// Its one material's slot.
+const SHELL: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct CapsuleDef {
@@ -63,6 +65,13 @@ impl CapsuleDef {
             density: self.density,
         }
     }
+
+    /// The capsule sculpted, once a run for each size.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
+        let key = (millimetres(self.half_height), millimetres(self.radius));
+        SCULPTED.get(key, || sculpture(self.half_height, self.radius))
+    }
 }
 
 impl Spawnable for CapsuleDef {
@@ -94,20 +103,7 @@ impl Spawnable for CapsuleDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let material = materials[0];
-
-        let (vertices, indices) = generate_capsule(
-            self.half_height,
-            self.radius,
-            MESH_SEGMENTS,
-            CAP_RINGS,
-            Colour::WHITE,
-        );
-        let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
-            Mesh::new(vertices, indices),
-            material,
-        )])];
-        let model = Arc::new(Model::single_level(parts));
+        let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -184,7 +180,14 @@ fn generate_pill_texture(seed: u32) -> Vec<u8> {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("capsule", sculpture(0.6, 0.2))]
+}
+
+/// A capsule of `half_height` (caps included) and `radius`, standing about
+/// its centre.
+fn sculpture(half_height: f32, radius: f32) -> Sculpture {
+    Sculpture::new()
+        .part(Part::new().shape(Capsule::new(half_height, radius, SIDES, CAP_RINGS), SHELL))
 }

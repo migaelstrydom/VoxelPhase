@@ -5,7 +5,7 @@
 //! parameters below in sync with the beach ball so that any difference on
 //! screen is attributable to shading alone.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
@@ -16,18 +16,23 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
 use crate::lighting::PointLight;
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Emission, Material, MaterialId, SurfaceFinish};
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::shape::{Ellipsoid, Ovoid};
 use crate::systems::PhysicsResource;
 
 const RADIUS: f32 = 0.5;
-const SEGMENTS: u32 = 48;
-const RINGS: u32 = 32;
+
+/// Its one material's slot.
+const GLASS: Slot = Slot(0);
+
+/// How dark its lit surface is beside its glow, as a share of its colour:
+/// dark, so the emission and the highlight carry it rather than a bright
+/// albedo fighting them.
+const SURFACE_SHARE: f32 = 0.25;
 
 /// Default orb colour: a cool arcane cyan.
 const DEFAULT_COLOUR: Colour = Colour {
@@ -97,6 +102,14 @@ impl GlowingOrbDef {
     fn glow(&self) -> f32 {
         self.glow.unwrap_or(DEFAULT_GLOW)
     }
+
+    /// The orb in its colour, sculpted once a run for each colour.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        static SCULPTED: LazyLock<SculptCache<[u32; 3]>> = LazyLock::new(SculptCache::new);
+        let colour = self.colour();
+        let key = [colour.r, colour.g, colour.b].map(|c| (c * 1000.0).round() as u32);
+        SCULPTED.get(key, || sculpture(colour))
+    }
 }
 
 impl Spawnable for GlowingOrbDef {
@@ -121,21 +134,8 @@ impl Spawnable for GlowingOrbDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-
-        // The lit surface is dark relative to the glow, so the emissive term and
-        // the specular highlight dominate rather than fighting a bright albedo.
         let base = self.colour();
-        let surface_colour = Colour::new(base.r * 0.25, base.g * 0.25, base.b * 0.25, 1.0);
-
-        let parts = vec![ModelPart::new(vec![MeshPrimitive::new(
-            Mesh::new(
-                generate_sphere_vertices(RADIUS, SEGMENTS, RINGS, surface_colour),
-                generate_sphere_indices(SEGMENTS, RINGS),
-            ),
-            materials[0],
-        )])];
-
-        let model = Arc::new(Model::single_level(parts));
+        let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -180,7 +180,18 @@ impl Spawnable for GlowingOrbDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("glowing_orb", sculpture(DEFAULT_COLOUR))]
+}
+
+/// An orb glowing `colour`, about its centre: its surface a darker share of
+/// the colour.
+fn sculpture(colour: Colour) -> Sculpture {
+    let [r, g, b] = [colour.r, colour.g, colour.b].map(|c| c * SURFACE_SHARE);
+    let orb = Ovoid::new(
+        Ellipsoid::ball(RADIUS, Vector3::zeros()),
+        Colour::new(r, g, b, 1.0),
+    );
+    Sculpture::new().part(Part::new().shape(orb, GLASS))
 }
