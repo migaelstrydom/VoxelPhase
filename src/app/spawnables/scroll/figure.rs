@@ -8,7 +8,7 @@ use nalgebra::{Rotation2, Vector2};
 use serde::Deserialize;
 
 /// A proposition of the *Elements* whose figure a scroll carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Proposition {
     /// Book I, 1: on a given straight line, an equilateral triangle, its
     /// apex where two circles, each through the other's centre, cross.

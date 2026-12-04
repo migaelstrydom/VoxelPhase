@@ -1,13 +1,13 @@
 //! The scroll's level-file definition and what it spawns.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::figure::Proposition;
-use super::mesh::{figure_mesh, knobs_mesh, recto_mesh, verso_mesh, Face};
+use super::mesh::{figure_shape, knobs, recto, with_verso, Face};
 use super::texture::{recto_texture, verso_texture, RECTO_HEIGHT, RECTO_WIDTH, VERSO_SIZE};
 use crate::app::spawnables::shared::gilt::{gilt, GILT_FINISH};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -15,7 +15,7 @@ use crate::components::{MaterialModulation, ModelInstance, Orientation, Position
 use crate::core::error::EngineResult;
 use crate::creature::Collectable;
 use crate::lighting::PointLight;
-use crate::model::{Model, ModelPart, Transform};
+use crate::model::Model;
 use crate::objective::{Hover, LevelProgress};
 use crate::particles::{Palette, ParticleEffectType, ParticleEmitter};
 use crate::rendering::colour::Colour;
@@ -24,18 +24,21 @@ use crate::rendering::material::{
 };
 use crate::rendering::reflection::Reflects;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::Sculpture;
+use crate::sculpture::{Part, SculptCache, Sculpture, Slot};
 
 /// The name the scrolls' materials are shared under in a level: every
 /// scroll is the same papyrus and the same gold.
 const PALETTE: &str = "euclid_scroll";
 
 /// Slots in the palette.
-const RECTO: usize = 0;
-const VERSO: usize = 1;
-const GILT: usize = 2;
-const FIGURE: usize = 3;
-const FIGURE_THROUGH: usize = 4;
+const RECTO: Slot = Slot(0);
+const VERSO: Slot = Slot(1);
+const GILT: Slot = Slot(2);
+const FIGURE: Slot = Slot(3);
+const FIGURE_THROUGH: Slot = Slot(4);
+
+/// Scrolls sculpted, by the figure they carry.
+static SCULPTED: LazyLock<SculptCache<Proposition>> = LazyLock::new(SculptCache::new);
 
 /// The papyrus is the same on every scroll, as one book's pages are.
 const PAPYRUS_SEED: u32 = 0x0e0c_1d00;
@@ -141,17 +144,9 @@ impl ScrollDef {
     /// The model of a scroll open on `proposition`, about the middle of its
     /// sheet, in the palette whose ids are `ids`.
     pub fn model(proposition: Proposition, ids: &[MaterialId]) -> Model {
-        let figure = proposition.figure();
-        Model::single_level(vec![ModelPart {
-            local_transform: Transform::default(),
-            primitives: vec![
-                recto_mesh(ids[RECTO]),
-                verso_mesh(ids[VERSO]),
-                knobs_mesh(ids[GILT]),
-                figure_mesh(&figure, Face::Recto, ids[FIGURE]),
-                figure_mesh(&figure, Face::Verso, ids[FIGURE_THROUGH]),
-            ],
-        }])
+        SCULPTED
+            .get(proposition, || sculpture(proposition))
+            .model(ids, Vector3::zeros())
     }
 
     /// Phase offset, from the position, so two scrolls do not bob and turn
@@ -207,10 +202,36 @@ impl Spawnable for ScrollDef {
     }
 }
 
+/// A scroll open on `proposition`, about the middle of its sheet: the
+/// recto, the verso and rolls, the knobs, and the figure in gold on the
+/// recto and seen through the verso.
+fn sculpture(proposition: Proposition) -> Sculpture {
+    let figure = proposition.figure();
+    let part = Part::new().shape(recto(), RECTO);
+    let part = with_verso(part, VERSO);
+    let part = knobs()
+        .into_iter()
+        .fold(part, |part, knob| part.shape(knob, GILT))
+        .shape(figure_shape(figure.clone(), Face::Recto), FIGURE)
+        .shape(figure_shape(figure, Face::Verso), FIGURE_THROUGH);
+    Sculpture::new().part(part)
+}
+
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    Proposition::ALL
+        .into_iter()
+        .map(|proposition| {
+            let name = match proposition {
+                Proposition::Equilateral => "scroll_equilateral",
+                Proposition::Pythagoras => "scroll_pythagoras",
+                Proposition::Circumcircle => "scroll_circumcircle",
+                Proposition::Pentagon => "scroll_pentagon",
+            };
+            (name, sculpture(proposition))
+        })
+        .collect()
 }
 
 #[cfg(test)]

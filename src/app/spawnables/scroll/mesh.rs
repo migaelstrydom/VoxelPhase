@@ -1,5 +1,6 @@
-//! The scroll's shape: the open sheet, the two rolls it is wound on, the
-//! gilt knobs on their rods, and the figure laid in gold on the sheet.
+//! The scroll's shapes: the open sheet, the two rolls it is wound on, the
+//! gilt knobs on their rods, and the figure laid in gold on the sheet, as
+//! the sheet is meshed at each detail.
 //!
 //! ```text
 //!        knob ●            ● knob
@@ -14,17 +15,18 @@
 //! The model is about the sheet's middle, up `+y`.
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
-use nalgebra::{Vector2, Vector3, Vector4};
+use nalgebra::{Vector2, Vector3};
 
 use super::figure::Figure;
 use super::texture::VERSO_SPAN;
 use crate::app::spawnables::shared::gilt::{GOLD, GOLD_BEAD};
-use crate::model::{Mesh, MeshPrimitive};
+use crate::model::{Detail, Mesh};
 use crate::rendering::colour::Colour;
-use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
-use crate::shape::{Ellipsoid, Sweep};
+use crate::sculpture::{Part, Slot, Spot, Tint};
+use crate::shape::measure::measured_deviation;
+use crate::shape::{ByDetail, Divisions, Ellipsoid, Ovoid, Shape, Sheet, Sweep};
 
 /// The open sheet, from one roll to the other and from edge to edge, m.
 pub const SHEET_WIDTH: f32 = 0.5;
@@ -41,14 +43,14 @@ const BOW: f32 = 0.033;
 const THICKNESS: f32 = 0.0012;
 
 /// Columns of the sheet's mesh across it: smooth along its bow.
-const SHEET_COLUMNS: usize = 32;
+const SHEET_COLUMNS: u32 = 32;
 
 /// The rolls' radii, m: more of the book is wound on the left.
 const LEFT_ROLL: f32 = 0.05;
 const RIGHT_ROLL: f32 = 0.039;
 
 /// Sides round a roll.
-const ROLL_SIDES: usize = 48;
+const ROLL_SIDES: u32 = 48;
 
 /// One turn of the sheet on a roll, as seen at its end, m: thicker than
 /// papyrus, so the spiral is seen, but fine enough not to be a log's rings.
@@ -109,10 +111,6 @@ const CORD_COLOUR: Vector3<f32> = Vector3::new(0.32, 0.1, 0.05);
 /// little forward, so it is seen from the front.
 const TAG_OUT: Vector3<f32> = Vector3::new(-0.94, 0.0, 0.34);
 
-/// A line on the sheet is laid in pieces no longer than this, m, so it
-/// follows the sheet's bow.
-const LINE_PIECE: f32 = 0.008;
-
 /// Where the sheet is at `x` across it and `y` up it from its middle, m,
 /// and which way its front faces.
 pub fn sheet_at(x: f32, y: f32) -> (Vector3<f32>, Vector3<f32>) {
@@ -138,150 +136,172 @@ pub fn rolls() -> [(Vector3<f32>, f32); 2] {
     ]
 }
 
-/// A vertex in white, open to the light.
-fn vertex(pos: Vector3<f32>, normal: Vector3<f32>, uv: Vector2<f32>) -> Vertex {
-    Vertex {
-        pos,
-        color: Vector4::new(1.0, 1.0, 1.0, 1.0),
-        tex_coords: uv,
-        normal,
-        ao: 1.0,
-    }
+/// The fewest columns the sheet is cut into at its coarsest: two would
+/// fold it into a V. What a figure is laid on follows the sheet as meshed.
+const LEAST_SHEET_COLUMNS: u32 = 4;
+
+/// Where `x` across the sheet lies between its columns at a detail: the
+/// two columns' `x` either side of it and how far between them it is.
+fn between_columns(x: f32, columns: u32) -> (f32, f32, f32) {
+    let share = ((x / SHEET_WIDTH + 0.5) * columns as f32).clamp(0.0, columns as f32);
+    let column = share.floor().min(columns as f32 - 1.0);
+    let at = |c: f32| (c / columns as f32 - 0.5) * SHEET_WIDTH;
+    (at(column), at(column + 1.0), share - column)
 }
 
-/// Add the quad `corners`, in order round it, facing the way its vertices'
-/// normals do.
-fn quad(mesh: &mut MeshPrimitive, corners: [Vertex; 4]) {
-    let facing: Vector3<f32> = corners.iter().map(|v| v.normal).sum();
-    let winds = (corners[1].pos - corners[0].pos).cross(&(corners[2].pos - corners[0].pos));
-    let first = mesh.vertices.len() as u32;
-    mesh.vertices.extend(corners);
-    let order = if winds.dot(&facing) >= 0.0 {
-        [0, 1, 2, 0, 2, 3]
-    } else {
-        [0, 2, 1, 0, 3, 2]
-    };
-    mesh.indices.extend(order.map(|i| first + i));
+/// Where the sheet as meshed in `columns` is at `x` across it and `y` up
+/// it, and which way its front faces there: between two columns it runs
+/// straight.
+fn meshed_sheet_at(x: f32, y: f32, columns: u32) -> (Vector3<f32>, Vector3<f32>) {
+    let (left, right, share) = between_columns(x, columns);
+    let ((a, front_a), (b, front_b)) = (sheet_at(left, y), sheet_at(right, y));
+    (a.lerp(&b, share), front_a.lerp(&front_b, share).normalize())
 }
 
-fn mesh_in(material: MaterialId) -> MeshPrimitive {
-    MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material)
+/// Columns of the sheet's mesh at `detail`.
+fn sheet_columns(detail: Detail) -> u32 {
+    Divisions::new(SHEET_COLUMNS, LEAST_SHEET_COLUMNS).at(detail)
 }
 
-/// Across the sheet, column `i` of [`SHEET_COLUMNS`], m from its middle.
-fn column(i: usize) -> f32 {
-    (i as f32 / SHEET_COLUMNS as f32 - 0.5) * SHEET_WIDTH
+/// `sheet`, one of the paper's, made no coarser than
+/// [`LEAST_SHEET_COLUMNS`] across.
+fn paper(sheet: Sheet) -> ByDetail {
+    let coarsest = Divisions::new(SHEET_COLUMNS, LEAST_SHEET_COLUMNS).coarsest();
+    let measured = sheet.clone();
+    ByDetail::new(
+        coarsest,
+        move |detail| measured.deviation(detail),
+        move |detail| sheet.mesh(detail),
+    )
 }
 
-/// The sheet's front, the recto, its texture spanning it once.
-pub fn recto_mesh(material: MaterialId) -> MeshPrimitive {
-    let mut mesh = mesh_in(material);
-    let half = 0.5 * SHEET_HEIGHT;
-    let at = |x: f32, y: f32| {
-        let (pos, normal) = sheet_at(x, y);
-        let uv = Vector2::new(x / SHEET_WIDTH + 0.5, 0.5 - y / SHEET_HEIGHT);
-        vertex(pos, normal, uv)
-    };
-    for i in 0..SHEET_COLUMNS {
-        let (x0, x1) = (column(i), column(i + 1));
-        quad(
-            &mut mesh,
-            [at(x0, -half), at(x1, -half), at(x1, half), at(x0, half)],
-        );
-    }
-    mesh
+/// `x` across the sheet from its middle at `u` 0 to 1 from its left end.
+fn across(u: f32) -> f32 {
+    (u - 0.5) * SHEET_WIDTH
 }
 
-/// The verso and the cut edges of the sheet, the rolls and the spiral in
-/// the end of each.
-pub fn verso_mesh(material: MaterialId) -> MeshPrimitive {
-    let mut mesh = mesh_in(material);
-    let half = 0.5 * SHEET_HEIGHT;
-    let uv = |a: f32, b: f32| Vector2::new(a / VERSO_SPAN, b / VERSO_SPAN);
+/// The sheet's front, the recto, its texture spanning it once: `u` from
+/// left to right, `v` from top to bottom.
+pub fn recto() -> ByDetail {
+    paper(Sheet::new(SHEET_COLUMNS, 1, |at| {
+        sheet_at(across(at.x), (0.5 - at.y) * SHEET_HEIGHT)
+    }))
+}
 
-    // The back of the open sheet.
-    let back = |x: f32, y: f32| {
-        let (pos, front) = sheet_at(x, y);
-        vertex(pos - front * THICKNESS, -front, uv(-x, -y))
-    };
-    for i in 0..SHEET_COLUMNS {
-        let (x0, x1) = (column(i), column(i + 1));
-        quad(
-            &mut mesh,
-            [
-                back(x0, -half),
-                back(x1, -half),
-                back(x1, half),
-                back(x0, half),
-            ],
-        );
-    }
+/// The back of the open sheet, from right to left as it is seen from
+/// behind, in the verso's texture.
+fn verso_back() -> ByDetail {
+    paper(
+        Sheet::new(SHEET_COLUMNS, 1, |at| {
+            let (pos, front) = sheet_at(-across(at.x), (0.5 - at.y) * SHEET_HEIGHT);
+            (pos - front * THICKNESS, -front)
+        })
+        .uv_scale(Vector2::new(SHEET_WIDTH, SHEET_HEIGHT) / VERSO_SPAN),
+    )
+}
 
-    // Its top and bottom edges.
-    for (y, up) in [(half, 1.0), (-half, -1.0)] {
-        let normal = Vector3::new(0.0, up, 0.0);
-        for i in 0..SHEET_COLUMNS {
-            let (x0, x1) = (column(i), column(i + 1));
-            let (f0, n0) = sheet_at(x0, y);
-            let (f1, n1) = sheet_at(x1, y);
-            quad(
-                &mut mesh,
-                [
-                    vertex(f0, normal, uv(x0, 0.0)),
-                    vertex(f1, normal, uv(x1, 0.0)),
-                    vertex(f1 - n1 * THICKNESS, normal, uv(x1, THICKNESS)),
-                    vertex(f0 - n0 * THICKNESS, normal, uv(x0, THICKNESS)),
-                ],
-            );
+/// The sheet's cut edge along its top (`up` +1) or bottom (-1), from its
+/// front back through its thickness.
+fn sheet_edge(up: f32) -> ByDetail {
+    let y = 0.5 * SHEET_HEIGHT * up;
+    paper(
+        Sheet::new(SHEET_COLUMNS, 1, move |at| {
+            let (pos, front) = sheet_at(across(at.x), y);
+            (pos - front * THICKNESS * at.y, Vector3::y() * up)
+        })
+        .uv_scale(Vector2::new(SHEET_WIDTH, THICKNESS) / VERSO_SPAN),
+    )
+}
+
+/// The side of a roll about `axis` of `radius`: the verso, wound round,
+/// a whole number of times.
+fn roll_side(axis: Vector3<f32>, radius: f32) -> Sheet {
+    let wraps = (TAU * radius / VERSO_SPAN).round().max(1.0);
+    Sheet::new(ROLL_SIDES, 1, move |at| {
+        let a = TAU * at.x;
+        let out = Vector3::new(a.cos(), 0.0, a.sin());
+        let y = (at.y - 0.5) * SHEET_HEIGHT;
+        (axis + out * radius + Vector3::y() * y, out)
+    })
+    .uv_scale(Vector2::new(wraps, -SHEET_HEIGHT / VERSO_SPAN))
+}
+
+/// The end of a roll about `axis` of `radius`, `up` (+1) or down (-1):
+/// the sheet's edge wound from the rod (`v` 0) out to the roll's side, in
+/// rings fine enough to carry the spiral ([`Spiral`]). Made at its finest
+/// at every detail: its rings are what carry the spiral, and fewer sides
+/// round its many rings stray further than a sheet's own measure finds.
+fn roll_end(axis: Vector3<f32>, radius: f32, up: f32) -> ByDetail {
+    let normal = Vector3::y() * up;
+    let level = axis + normal * 0.5 * SHEET_HEIGHT;
+    let rings = (((radius - ROD_RADIUS) / LAYER) * RINGS_PER_LAYER).ceil() as u32;
+    let end = Sheet::new(ROLL_SIDES, rings, move |at| {
+        let r = ROD_RADIUS + (radius - ROD_RADIUS) * at.y;
+        let a = TAU * at.x;
+        (level + Vector3::new(a.cos(), 0.0, a.sin()) * r, normal)
+    })
+    .uv_scale(Vector2::new(TAU * radius, radius - ROD_RADIUS) / VERSO_SPAN);
+    ByDetail::new(Detail::FINEST, |_| 0.0, move |_| end.mesh(Detail::FINEST))
+}
+
+/// The gap between two turns of the sheet in the end of a roll, shadowed
+/// where one turn lies on the next. Marks only the rolls' ends.
+pub struct Spiral;
+
+impl Tint for Spiral {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        let end =
+            spot.normal.y.abs() > 0.99 && (spot.pos.y.abs() - 0.5 * SHEET_HEIGHT).abs() < 1e-4;
+        if !end {
+            return (Vector3::repeat(1.0), 0.0);
         }
-    }
-
-    for (axis, radius) in rolls() {
-        roll_side(&mut mesh, axis, radius);
-        for end in [1.0, -1.0] {
-            roll_end(&mut mesh, axis, radius, end);
+        for (axis, radius) in rolls() {
+            let offset = spot.pos - axis;
+            let r = offset.x.hypot(offset.z);
+            if r < ROD_RADIUS - 1e-5 || r > radius - 1e-5 {
+                continue;
+            }
+            let a = offset.z.atan2(offset.x).rem_euclid(TAU);
+            let turn = ((radius - r) / LAYER + a / TAU).fract();
+            let gap = (1.0 - (turn - 0.5).abs() / 0.25).clamp(0.0, 1.0);
+            return (Vector3::repeat(1.0 - LAYER_GAP * gap), 1.0);
         }
+        (Vector3::repeat(1.0), 0.0)
     }
-    let [(left, left_radius), _] = rolls();
-    sillybos(&mut mesh, left, left_radius);
-    mesh
 }
 
-/// The sillybos: a tag of papyrus dyed vermilion, hung by a cord from the
-/// end of the roll about `axis` of `radius`, down its outside.
-fn sillybos(mesh: &mut MeshPrimitive, axis: Vector3<f32>, radius: f32) {
+/// The sillybos: a tag of papyrus dyed vermilion, hung from the end of the
+/// roll about `axis` of `radius`, down its outside: its face (`inset` 0,
+/// facing out) or its back (`inset` the sheet's thickness, facing in).
+fn sillybos_face(axis: Vector3<f32>, radius: f32, inset: f32) -> Sheet {
     let out = TAG_OUT.normalize();
     let across = Vector3::y().cross(&out);
-    let top =
-        axis + out * (radius + 0.002 + THICKNESS) + Vector3::y() * (0.5 * SHEET_HEIGHT - TAG_DROP);
-    let dye = Vector4::new(TAG_DYE.x, TAG_DYE.y, TAG_DYE.z, 1.0);
-    let corner = |a: f32, b: f32, inset: f32, normal: Vector3<f32>| {
-        let pos =
-            top + across * (a * 0.5 * TAG_WIDTH) - Vector3::y() * (b * TAG_HEIGHT) - out * inset;
-        let mut v = vertex(
-            pos,
-            normal,
-            Vector2::new(a * TAG_WIDTH / VERSO_SPAN, b * TAG_HEIGHT / VERSO_SPAN),
-        );
-        v.color = dye;
-        v
-    };
-    for (inset, normal) in [(0.0, out), (THICKNESS, -out)] {
-        quad(
-            mesh,
-            [
-                corner(-1.0, 0.0, inset, normal),
-                corner(1.0, 0.0, inset, normal),
-                corner(1.0, 1.0, inset, normal),
-                corner(-1.0, 1.0, inset, normal),
-            ],
-        );
-    }
+    let top = tag_top(axis, radius);
+    let normal = if inset == 0.0 { out } else { -out };
+    Sheet::new(1, 1, move |at| {
+        let pos = top + across * ((2.0 * at.x - 1.0) * 0.5 * TAG_WIDTH)
+            - Vector3::y() * (at.y * TAG_HEIGHT)
+            - out * inset;
+        (pos, normal)
+    })
+    .uv_scale(Vector2::new(2.0 * TAG_WIDTH, TAG_HEIGHT) / VERSO_SPAN)
+    .colour(Colour::new(TAG_DYE.x, TAG_DYE.y, TAG_DYE.z, 1.0))
+}
 
-    // The cord: from the tag's top, up over the end of the roll, to the rod.
+/// The middle of the top of the sillybos hung from the roll about `axis`
+/// of `radius`.
+fn tag_top(axis: Vector3<f32>, radius: f32) -> Vector3<f32> {
+    axis + TAG_OUT.normalize() * (radius + 0.002 + THICKNESS)
+        + Vector3::y() * (0.5 * SHEET_HEIGHT - TAG_DROP)
+}
+
+/// The sillybos' cord: from the tag's top, up over the end of the roll,
+/// to the rod.
+fn sillybos_cord(axis: Vector3<f32>, radius: f32) -> Sweep {
+    let out = TAG_OUT.normalize();
     let rod = axis + Vector3::y() * (0.5 * SHEET_HEIGHT + 0.003);
     let path = vec![
-        (top + out * 0.0008, TAG_CORD),
+        (tag_top(axis, radius) + out * 0.0008, TAG_CORD),
         (
             axis + out * (radius + 0.002) + Vector3::y() * (0.5 * SHEET_HEIGHT + 0.002),
             TAG_CORD,
@@ -289,80 +309,39 @@ fn sillybos(mesh: &mut MeshPrimitive, axis: Vector3<f32>, radius: f32) {
         (rod + out * (radius * 0.5), TAG_CORD),
         (rod + out * 0.012, TAG_CORD),
     ];
-    Sweep::through(path)
-        .sides(5)
-        .rings(3)
-        .lay(mesh, |_| (CORD_COLOUR, 1.0));
+    Sweep::through(path).sides(5).rings(3).colour(Colour::new(
+        CORD_COLOUR.x,
+        CORD_COLOUR.y,
+        CORD_COLOUR.z,
+        1.0,
+    ))
 }
 
-/// The side of a roll about `axis` of `radius`: the verso, wound round.
-fn roll_side(mesh: &mut MeshPrimitive, axis: Vector3<f32>, radius: f32) {
-    let half = 0.5 * SHEET_HEIGHT;
-    // The texture wraps round it a whole number of times.
-    let wraps = (TAU * radius / VERSO_SPAN).round().max(1.0);
-    let at = |side: usize, y: f32| {
-        let a = TAU * side as f32 / ROLL_SIDES as f32;
-        let out = Vector3::new(a.cos(), 0.0, a.sin());
-        let u = wraps * side as f32 / ROLL_SIDES as f32;
-        vertex(
-            axis + out * radius + Vector3::new(0.0, y, 0.0),
-            out,
-            Vector2::new(u, 0.5 - y / VERSO_SPAN),
-        )
-    };
-    for side in 0..ROLL_SIDES {
-        quad(
-            mesh,
-            [
-                at(side, -half),
-                at(side + 1, -half),
-                at(side + 1, half),
-                at(side, half),
-            ],
-        );
-    }
-}
-
-/// The end of a roll, `up` (+1) or down (-1): the sheet's edge wound in a
-/// spiral, each turn shadowed where it lies on the next.
-fn roll_end(mesh: &mut MeshPrimitive, axis: Vector3<f32>, radius: f32, up: f32) {
-    let normal = Vector3::new(0.0, up, 0.0);
-    let level = axis + normal * 0.5 * SHEET_HEIGHT;
-    let rings = (((radius - ROD_RADIUS) / LAYER) * RINGS_PER_LAYER).ceil() as usize;
-    let at = |ring: usize, side: usize| {
-        let r = ROD_RADIUS + (radius - ROD_RADIUS) * ring as f32 / rings as f32;
-        let a = TAU * side as f32 / ROLL_SIDES as f32;
-        let offset = Vector3::new(a.cos(), 0.0, a.sin()) * r;
-        let turn = ((radius - r) / LAYER + a / TAU).fract();
-        let gap = (1.0 - (turn - 0.5).abs() / 0.25).clamp(0.0, 1.0);
-        let shade = 1.0 - LAYER_GAP * gap;
-        let mut v = vertex(
-            level + offset,
-            normal,
-            Vector2::new(offset.x / VERSO_SPAN, offset.z / VERSO_SPAN),
-        );
-        v.color = Vector4::new(shade, shade, shade, 1.0);
-        v.ao = 1.0 - 0.5 * gap;
-        v
-    };
-    for ring in 0..rings {
-        for side in 0..ROLL_SIDES {
-            quad(
-                mesh,
-                [
-                    at(ring, side),
-                    at(ring + 1, side),
-                    at(ring + 1, side + 1),
-                    at(ring, side + 1),
-                ],
-            );
+/// `part` with the verso in `slot`: the back and the cut edges of the
+/// sheet, the rolls and the spiral in the end of each, and the sillybos
+/// hung from the left roll, all in the verso's papyrus.
+pub fn with_verso(part: Part, slot: Slot) -> Part {
+    let mut part = part
+        .shape(verso_back(), slot)
+        .shape(sheet_edge(1.0), slot)
+        .shape(sheet_edge(-1.0), slot);
+    for (axis, radius) in rolls() {
+        part = part.shape(roll_side(axis, radius), slot);
+        for up in [1.0, -1.0] {
+            part = part.shape(roll_end(axis, radius, up), slot);
         }
     }
+    let [(left, left_radius), _] = rolls();
+    part.shape(sillybos_face(left, left_radius, 0.0), slot)
+        .shape(sillybos_face(left, left_radius, THICKNESS), slot)
+        .shape(sillybos_cord(left, left_radius), slot)
+        .tint(slot, Spiral)
 }
 
-/// The knobs on the rods' ends, gilt.
-pub fn knobs_mesh(material: MaterialId) -> MeshPrimitive {
-    let mut mesh = mesh_in(material);
+/// The knobs on the rods' ends, gilt and turned.
+pub fn knobs() -> Vec<Sweep> {
+    let gold = Colour::new(GOLD.x, GOLD.y, GOLD.z, 1.0);
+    let mut knobs = Vec::new();
     for (axis, _) in rolls() {
         for up in [1.0, -1.0] {
             let end = axis + Vector3::new(0.0, up * 0.5 * SHEET_HEIGHT, 0.0);
@@ -370,13 +349,10 @@ pub fn knobs_mesh(material: MaterialId) -> MeshPrimitive {
                 .iter()
                 .map(|&(out, radius)| (end + Vector3::new(0.0, up * out, 0.0), radius))
                 .collect();
-            Sweep::through(profile)
-                .sides(20)
-                .rings(3)
-                .lay(&mut mesh, |_| (GOLD, 1.0));
+            knobs.push(Sweep::through(profile).sides(20).rings(3).colour(gold));
         }
     }
-    mesh
+    knobs
 }
 
 /// Which face of the sheet a figure is laid on.
@@ -390,49 +366,78 @@ pub enum Face {
 }
 
 /// `figure` laid on `face` of the sheet, in its square in the sheet's
-/// middle.
-pub fn figure_mesh(figure: &Figure, face: Face, material: MaterialId) -> MeshPrimitive {
-    let mut mesh = mesh_in(material);
-    let (radius, lift) = match face {
-        Face::Recto => (LINE_RADIUS, LINE_LIFT),
-        Face::Verso => (THROUGH_RADIUS, THROUGH_LIFT),
-    };
-    let on_sheet = |p: Vector2<f32>, lift: f32| {
-        let (pos, front) = sheet_at(p.x * 0.5 * FIGURE_SIZE, p.y * 0.5 * FIGURE_SIZE);
-        match face {
-            Face::Recto => pos + front * lift,
-            Face::Verso => pos - front * (THICKNESS + lift),
+/// middle, on the sheet as it is meshed at each detail, so the two coarsen
+/// together: a sweep along each stroke, and on the recto a dot at each
+/// named point. Its deviation is measured on its own meshes.
+pub fn figure_shape(figure: Figure, face: Face) -> ByDetail {
+    let figure = Arc::new(figure);
+    let make = move |detail: Detail| {
+        let columns = sheet_columns(detail);
+        let (radius, lift) = match face {
+            Face::Recto => (LINE_RADIUS, LINE_LIFT),
+            Face::Verso => (THROUGH_RADIUS, THROUGH_LIFT),
+        };
+        let on_sheet = |p: Vector2<f32>| {
+            let half = 0.5 * FIGURE_SIZE;
+            let (pos, front) = meshed_sheet_at(p.x * half, p.y * half, columns);
+            match face {
+                Face::Recto => pos + front * lift,
+                Face::Verso => pos - front * (THICKNESS + lift),
+            }
+        };
+        let gold = Colour::new(GOLD.x, GOLD.y, GOLD.z, 1.0);
+        let mut mesh = Mesh::default();
+        for stroke in &figure.strokes {
+            let path = stroke_path(stroke, detail, columns);
+            let sweep = Sweep::through(path.into_iter().map(|p| (on_sheet(p), radius)).collect())
+                .sides(6)
+                .rings(1)
+                .colour(gold);
+            mesh.append(sweep.mesh(detail));
         }
-    };
-    for stroke in &figure.strokes {
-        let mut path = vec![stroke[0]];
-        for pair in stroke.windows(2) {
-            let length = (pair[1] - pair[0]).norm() * 0.5 * FIGURE_SIZE;
-            let pieces = (length / LINE_PIECE).ceil().max(1.0) as usize;
-            path.extend((1..=pieces).map(|i| pair[0].lerp(&pair[1], i as f32 / pieces as f32)));
+        if face == Face::Recto {
+            let bead = Colour::new(GOLD_BEAD.x, GOLD_BEAD.y, GOLD_BEAD.z, 1.0);
+            for &point in &figure.points {
+                let at = on_sheet(point);
+                let dot = Ellipsoid::new((DOT_RADIUS, DOT_RADIUS, DOT_DEPTH), (at.x, at.y, at.z));
+                mesh.append(Ovoid::new(dot, bead).mesh(detail));
+            }
         }
-        Sweep::through(
-            path.into_iter()
-                .map(|p| (on_sheet(p, lift), radius))
-                .collect(),
-        )
-        .sides(6)
-        .rings(1)
-        .lay(&mut mesh, |_| (GOLD, 1.0));
+        mesh
+    };
+    let measure = make.clone();
+    let coarsest = Divisions::new(SHEET_COLUMNS, LEAST_SHEET_COLUMNS).coarsest();
+    ByDetail::new(
+        coarsest,
+        move |detail| measured_deviation(&measure(detail), &measure(Detail::FINEST), LINE_LIFT),
+        make,
+    )
+}
+
+/// The points a stroke (in the figure's square, -1 to 1) is laid through at
+/// `detail`: every so many of its own, fewer the coarser, with its last,
+/// and wherever it crosses from one column of the sheet as meshed in
+/// `columns` to the next, so that it lies along the sheet's facets.
+fn stroke_path(stroke: &[Vector2<f32>], detail: Detail, columns: u32) -> Vec<Vector2<f32>> {
+    let step = detail.factor() as usize;
+    let mut kept: Vec<Vector2<f32>> = stroke.iter().step_by(step).copied().collect();
+    if !(stroke.len() - 1).is_multiple_of(step) {
+        kept.extend(stroke.last());
     }
-    if face == Face::Verso {
-        return mesh;
+    let half = 0.5 * FIGURE_SIZE;
+    let mut path = vec![kept[0]];
+    for pair in kept.windows(2) {
+        let (from, to) = (pair[0].x * half, pair[1].x * half);
+        let mut crossings: Vec<f32> = (1..columns)
+            .map(|column| (column as f32 / columns as f32 - 0.5) * SHEET_WIDTH)
+            .filter(|&x| (x - from) * (x - to) < 0.0)
+            .map(|x| (x - from) / (to - from))
+            .collect();
+        crossings.sort_by(f32::total_cmp);
+        path.extend(crossings.into_iter().map(|t| pair[0].lerp(&pair[1], t)));
+        path.push(pair[1]);
     }
-    let bead = Colour::new(GOLD_BEAD.x, GOLD_BEAD.y, GOLD_BEAD.z, 1.0);
-    for &point in &figure.points {
-        let at = on_sheet(point, lift);
-        mesh.append(
-            Ellipsoid::new((DOT_RADIUS, DOT_RADIUS, DOT_DEPTH), (at.x, at.y, at.z))
-                .primitive(bead, material)
-                .mesh,
-        );
-    }
-    mesh
+    path
 }
 
 #[cfg(test)]
@@ -450,30 +455,52 @@ mod tests {
         }
     }
 
-    /// Each face's gold stays on its face: nothing of the figure reaches
-    /// through the sheet to the other.
+    /// The figure is laid on the sheet as the sheet is meshed: at every
+    /// detail, the recto has the columns the figure counts on.
+    #[test]
+    fn the_figure_follows_the_sheet_as_meshed() {
+        for detail in recto().coarsest().up_to() {
+            let mesh = recto().mesh(detail);
+            assert_eq!(
+                mesh.vertices.len() as u32,
+                (sheet_columns(detail) + 1) * 2,
+                "{detail:?}"
+            );
+            for vertex in &mesh.vertices {
+                let (on, _) = meshed_sheet_at(vertex.pos.x, vertex.pos.y, sheet_columns(detail));
+                assert!((vertex.pos - on).norm() < 1e-5, "{detail:?}");
+            }
+        }
+    }
+
+    /// Each face's gold stays on its face at every detail: nothing of the
+    /// figure reaches through the sheet, as meshed there, to the other.
     #[test]
     fn the_figure_stays_on_its_face() {
         for proposition in crate::app::spawnables::Proposition::ALL {
             let figure = proposition.figure();
-            let depths = |face| {
-                figure_mesh(&figure, face, MaterialId(0))
-                    .vertices
-                    .iter()
-                    .map(|vertex| {
-                        let (on, front) = sheet_at(vertex.pos.x, vertex.pos.y);
-                        (vertex.pos - on).dot(&front)
-                    })
-                    .collect::<Vec<f32>>()
-            };
-            assert!(
-                depths(Face::Recto).iter().all(|&d| d > -THICKNESS),
-                "{proposition:?}"
-            );
-            assert!(
-                depths(Face::Verso).iter().all(|&d| d < 0.0),
-                "{proposition:?}"
-            );
+            for detail in recto().coarsest().up_to() {
+                let columns = sheet_columns(detail);
+                let depths = |face| {
+                    figure_shape(figure.clone(), face)
+                        .mesh(detail)
+                        .vertices
+                        .iter()
+                        .map(|vertex| {
+                            let (on, front) = meshed_sheet_at(vertex.pos.x, vertex.pos.y, columns);
+                            (vertex.pos - on).dot(&front)
+                        })
+                        .collect::<Vec<f32>>()
+                };
+                assert!(
+                    depths(Face::Recto).iter().all(|&d| d > -THICKNESS),
+                    "{proposition:?} at {detail:?}"
+                );
+                assert!(
+                    depths(Face::Verso).iter().all(|&d| d < 0.0),
+                    "{proposition:?} at {detail:?}"
+                );
+            }
         }
     }
 
@@ -486,15 +513,25 @@ mod tests {
         assert!(FIGURE_SIZE < SHEET_HEIGHT);
     }
 
-    /// Every face of the paper faces the way its normals say.
+    /// The spiral marks the ends of the rolls and nothing else.
     #[test]
-    fn the_quads_wind_outward() {
-        for mesh in [recto_mesh(MaterialId(0)), verso_mesh(MaterialId(1))] {
-            for tri in mesh.indices.chunks(3) {
-                let [a, b, c] = [0, 1, 2].map(|i| &mesh.vertices[tri[i] as usize]);
-                let winds = (b.pos - a.pos).cross(&(c.pos - a.pos));
-                assert!(winds.dot(&(a.normal + b.normal + c.normal)) > 0.0);
-            }
-        }
+    fn the_spiral_marks_only_the_rolls_ends() {
+        let [(axis, radius), _] = rolls();
+        let end = Spot {
+            pos: axis + Vector3::new(0.5 * radius, 0.5 * SHEET_HEIGHT, 0.0),
+            normal: Vector3::y(),
+            open: 1.0,
+        };
+        assert_eq!(Spiral.mark(&end).1, 1.0);
+        let side = Spot {
+            normal: Vector3::x(),
+            ..end
+        };
+        assert_eq!(Spiral.mark(&side).1, 0.0);
+        let middle = Spot {
+            pos: Vector3::new(0.0, 0.5 * SHEET_HEIGHT, 0.0),
+            ..end
+        };
+        assert_eq!(Spiral.mark(&middle).1, 0.0);
     }
 }

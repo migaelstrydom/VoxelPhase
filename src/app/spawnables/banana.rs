@@ -34,7 +34,7 @@ use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Mottle, Part, SculptCache, Sculpture, Slot, Spot, Tint};
+use crate::sculpture::{millimetres, Mottle, Part, SculptCache, Sculpture, Slot, Spot, Tint};
 use crate::shape::Sheet;
 use crate::stains::StainKind;
 use crate::systems::PhysicsResource;
@@ -46,8 +46,8 @@ const TEXTURE_SIZE: u32 = 512;
 /// The peel's slot: the only one its look has.
 const PEEL_SLOT: Slot = Slot(0);
 
-/// Bananas sculpted, by shape (length, thickness and curvature in
-/// thousandths) and the seed of their mottle.
+/// Bananas sculpted, by shape (length and thickness in millimetres,
+/// curvature in milliradians) and the seed of their mottle.
 static SCULPTED: LazyLock<SculptCache<([i32; 3], u32)>> = LazyLock::new(SculptCache::new);
 
 /// The peel's finish: matte, like paint on a panel. It is set here and not
@@ -221,12 +221,11 @@ impl BananaDef {
     pub fn model(&self, material: MaterialId) -> Model {
         let shape = self.shape();
         let seed = seed_from_position(self.pos, 1);
-        let milli = |value: f32| (value * 1000.0).round() as i32;
         let key = (
             [
-                milli(shape.length),
-                milli(shape.thickness),
-                milli(shape.curvature),
+                millimetres(shape.length),
+                millimetres(shape.thickness),
+                (shape.curvature * 1000.0).round() as i32,
             ],
             seed,
         );

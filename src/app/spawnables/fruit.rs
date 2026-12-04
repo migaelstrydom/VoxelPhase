@@ -28,7 +28,8 @@ use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
 use crate::sculpture::{
-    Clouds, ContactShade, Mottle, Part, SculptCache, Sculpture, SkinPattern, Slot, Spots, Veins,
+    millimetres, Clouds, ContactShade, Mottle, Part, SculptCache, Sculpture, SkinPattern, Slot,
+    Spots, Veins,
 };
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::stains::StainKind;
@@ -322,9 +323,8 @@ impl FruitDef {
     /// (registered from [`Self::materials`], in order), round its centre
     /// with its stalk up.
     pub fn model(kind: FruitKind, radius: f32, materials: &[MaterialId]) -> Model {
-        let millimetres = (radius * 1000.0).round() as i32;
         SCULPTED
-            .get((kind, millimetres), || sculpture(kind, radius))
+            .get((kind, millimetres(radius)), || sculpture(kind, radius))
             .model(materials, Vector3::zeros())
     }
 }

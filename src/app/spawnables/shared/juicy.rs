@@ -16,7 +16,7 @@ use nalgebra::Vector3;
 use crate::burst::Juice;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{ContactShade, Mottle, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, ContactShade, Mottle, Part, SculptCache, Sculpture, Slot};
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::stains::StainKind;
 use crate::utils::noise::scatter;
@@ -36,8 +36,9 @@ const FLESH: Slot = Slot(1);
 /// Pieces sculpted, by what they look like and which piece they are.
 static PIECES: LazyLock<SculptCache<PieceKey>> = LazyLock::new(SculptCache::new);
 
-/// What a piece's look depends on: the looks' colours, beading and mottle,
-/// the radius it bursts at (each in thousandths), and which piece it is.
+/// What a piece's look depends on: the looks' colours, beading and mottle
+/// (each in thousandths), the radius it bursts at in millimetres, and
+/// which piece it is.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct PieceKey {
     quantised: [i32; 12],
@@ -104,22 +105,22 @@ impl JuicyLooks {
 
     /// What the `i`th piece at `radius` looks like, as a cache key.
     fn key(&self, radius: f32, piece: u32) -> PieceKey {
-        let milli = |value: f32| (value * 1000.0).round() as i32;
+        let thousandths = |value: f32| (value * 1000.0).round() as i32;
         let (skin, flesh) = (self.skin.0, self.flesh.0);
         PieceKey {
             quantised: [
-                milli(skin.r),
-                milli(skin.g),
-                milli(skin.b),
-                milli(flesh.r),
-                milli(flesh.g),
-                milli(flesh.b),
+                thousandths(skin.r),
+                thousandths(skin.g),
+                thousandths(skin.b),
+                thousandths(flesh.r),
+                thousandths(flesh.g),
+                thousandths(flesh.b),
                 self.beaded as i32,
-                milli(self.mottle.frequency),
-                milli(self.mottle.value),
-                milli(self.mottle.warmth),
+                thousandths(self.mottle.frequency),
+                thousandths(self.mottle.value),
+                thousandths(self.mottle.warmth),
                 self.mottle.seed as i32,
-                milli(radius),
+                millimetres(radius),
             ],
             piece,
         }
