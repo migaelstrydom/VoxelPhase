@@ -124,8 +124,18 @@ pub struct Dress {
 }
 
 impl Dress {
+    /// A dress drawn as `model`, sculpted with one part to each of `worn`,
+    /// in order, each modelled about its joint.
+    pub fn new(model: Arc<Model>, worn: Vec<Worn>) -> Self {
+        Self {
+            model,
+            worn,
+            drape: None,
+        }
+    }
+
     /// A dress of these pieces: each a way of being worn, and the meshes
-    /// worn that way.
+    /// worn that way. For walkers whose look is not yet a sculpture.
     pub fn of(pieces: Vec<(Worn, Vec<MeshPrimitive>)>) -> Self {
         let (worn, parts): (Vec<Worn>, Vec<ModelPart>) = pieces
             .into_iter()
@@ -169,7 +179,7 @@ impl Dress {
         brittle.map(|(part, _)| part).collect()
     }
 
-    /// Triangles in the whole dress.
+    /// Triangles in the whole dress, at its finest.
     pub fn triangles(&self) -> usize {
         let draped = self.drape.iter().flat_map(|drape| drape.rest());
         let meshes = self

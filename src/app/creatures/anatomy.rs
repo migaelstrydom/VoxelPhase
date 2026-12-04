@@ -30,7 +30,7 @@ use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spot, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Relief, Shape};
+use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Shape};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Skin as it is pressed in clay (linear): pale, where the blood is near
@@ -618,49 +618,6 @@ pub fn eyeball(radius: f32, look: EyeLook) -> MeshPrimitive {
     MeshPrimitive::new(Mesh::new(vertices, indices), Paint::Wet.id())
 }
 
-/// A lid for an eye of `radius` at the origin looking along +Z: a cap of
-/// skin over its top (or under it, for a lower lid) that reaches `cover`
-/// radians down from the crown, hinged to turn about the X axis.
-pub fn eyelid(radius: f32, cover: f32, lower: bool, colour: (f32, f32, f32)) -> MeshPrimitive {
-    let outer = radius * 1.09;
-    let sign = if lower { -1.0 } else { 1.0 };
-    // A shell round the eye, with everything past the lid's edge cut away
-    // by a ball so large its side is nearly a plane.
-    let edge = outer * cover.cos();
-    let huge = 40.0 * radius;
-    let clay = Clay::new(0.0)
-        .add(Lump::ball(outer, (0.0, 0.0, 0.0)), colour)
-        .hollow(0.09 * radius)
-        // Creased, as a lid is that has been held open too long.
-        .relief(Relief::Folds {
-            along: Vector3::x(),
-            frequency: 3.5 / radius,
-            depth: 0.012 * radius,
-            seed: 86,
-        })
-        .cut(
-            Lump::ball(huge, (0.0, sign * (edge - huge), 0.0)),
-            0.03 * radius,
-        );
-    let mut mesh = clay.skin((0.07 * radius).max(0.0025), Paint::Skin.id());
-    SKIN_MOTTLE.paint(&mut mesh);
-    // Raw and wet along its edge.
-    for vertex in &mut mesh.vertices {
-        let from_edge = ((sign * vertex.pos.y - edge) / (0.16 * radius)).clamp(0.0, 1.0);
-        let raw = 1.0 - from_edge;
-        vertex.color.x *= 1.0 - 0.1 * raw;
-        vertex.color.y *= 1.0 - 0.5 * raw;
-        vertex.color.z *= 1.0 - 0.5 * raw;
-    }
-    Blush {
-        at: Vector3::new(0.0, sign * outer, 0.0),
-        radius: 0.9 * radius,
-        tint: Vector3::new(0.86, 0.8, 0.82),
-    }
-    .paint(&mut mesh);
-    mesh
-}
-
 /// Rings from the back of a sculpted eye to its front, and sides round it:
 /// enough to carry the iris painted on it.
 const EYE_RINGS: u32 = 64;
@@ -750,11 +707,11 @@ pub fn skin_over(spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
 const LID_SIDES: u32 = 48;
 const LID_ARC_POINTS: usize = 14;
 
-/// `part` with a lid for an eye of `radius` placed by `at` in `slot`, as
-/// [`eyelid`] makes and paints it: about the eye's middle, the eye looking
-/// along +Z, a cap of skin over its top (or under it, for a lower lid)
-/// reaching `cover` radians down from the crown, cut off square to the
-/// axis it is hinged on.
+/// `part` with a lid for an eye of `radius` placed by `at` in `slot`:
+/// about the eye's middle, the eye looking along +Z, a cap of skin over
+/// its top (or under it, for a lower lid) reaching `cover` radians down
+/// from the crown, cut off square to the axis it is hinged on, creased
+/// raw and wet along its edge.
 pub fn add_eyelid(
     part: Part,
     radius: f32,
@@ -826,6 +783,30 @@ pub fn add_eyelid(
                 placed: at,
             },
         )
+}
+
+/// `part` with a bare foot `length` long placed by `at` in `slot`, as
+/// [`add_foot`] adds it, its coarser levels measured: for a foot small enough
+/// that a coarser grid thins its toes by more than a cell.
+pub fn add_foot_measured(
+    part: Part,
+    length: f32,
+    side: FootSide,
+    at: Isometry3<f32>,
+    slot: Slot,
+) -> Part {
+    // The gap between two toes may close at a coarser grid.
+    let foot = foot_clay(length, side)
+        .grain(foot_grain(length))
+        .may_close(1)
+        .measured();
+    add_flesh(part, foot, at, slot).tint(
+        slot,
+        InFrame {
+            tint: walked_on(length),
+            placed: at,
+        },
+    )
 }
 
 #[cfg(test)]

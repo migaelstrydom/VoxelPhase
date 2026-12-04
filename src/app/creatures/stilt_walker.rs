@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::anatomy::{self, LIMB_GRAIN};
@@ -33,10 +33,11 @@ use crate::creature::{Brain, MeleeAttack, Perception, Rush, RushAim, Shell};
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Death, Harm, HarmConfig};
-use crate::model::MeshPrimitive;
+use crate::model::{Detail, MeshPrimitive};
 use crate::physics::{
     BulkShape, ColliderDesc, ColliderShape, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
 };
+use crate::sculpture::{Part, Sculpture, Slot};
 use crate::sensing::{ContactCandidates, SensorSet};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -59,7 +60,8 @@ const CORPSE_SECONDS: f32 = 6.0;
 
 /// A pair of bare human legs for a walker of proportions `rig`, each
 /// thigh `girth` thick at the hip and each foot `foot` long: thighs, shins
-/// and feet, each worn on its own bone.
+/// and feet, each worn on its own bone. For walkers whose look is not yet a
+/// sculpture ([`sculpted_legs`] for those that are).
 pub fn bare_legs(rig: &StiltRigConfig, girth: f32, foot: f32) -> Vec<(Worn, Vec<MeshPrimitive>)> {
     let thigh = anatomy::flesh(&anatomy::thigh(rig.upper_leg_length, girth), LIMB_GRAIN);
     let shin = anatomy::flesh(&anatomy::shin(rig.lower_leg_length, girth), LIMB_GRAIN);
@@ -70,6 +72,63 @@ pub fn bare_legs(rig: &StiltRigConfig, girth: f32, foot: f32) -> Vec<(Worn, Vec<
         legs.push((Worn::on(Joint::Foot(side)), vec![anatomy::foot(foot, side)]));
     }
     legs
+}
+
+/// The slots a walker's sculpted bare legs are drawn in.
+#[derive(Clone, Copy, Debug)]
+pub struct LegSlots {
+    pub thigh: Slot,
+    pub shin: Slot,
+    pub foot: Slot,
+}
+
+/// A pair of bare human legs for a walker of proportions `rig`, as
+/// [`bare_legs`] makes them, as sculpture parts: a thigh, a shin and a foot
+/// to each side, each a part of its own worn on its bone.
+pub fn sculpted_legs(
+    rig: &StiltRigConfig,
+    girth: f32,
+    foot: f32,
+    slots: LegSlots,
+) -> Vec<(Worn, Part)> {
+    let thigh = anatomy::thigh(rig.upper_leg_length, girth).grain(LIMB_GRAIN);
+    // Two levels coarser wears through the hollow behind its knee.
+    let shin = anatomy::shin(rig.lower_leg_length, girth)
+        .grain(LIMB_GRAIN)
+        .coarsest(Detail::coarsened(1));
+    let mut legs = Vec::new();
+    for side in [FootSide::Left, FootSide::Right] {
+        let here = Isometry3::identity();
+        legs.push((
+            Worn::on(Joint::Thigh(side)),
+            anatomy::add_flesh(Part::new(), thigh.clone(), here, slots.thigh),
+        ));
+        legs.push((
+            Worn::on(Joint::Shin(side)),
+            anatomy::add_flesh(Part::new(), shin.clone(), here, slots.shin),
+        ));
+        legs.push((
+            Worn::on(Joint::Foot(side)),
+            anatomy::add_foot_measured(Part::new(), foot, side, here, slots.foot),
+        ));
+    }
+    legs
+}
+
+/// A walker's sculpture: one part to each of `pieces`, in order, each
+/// modelled about the joint it is worn on.
+pub fn dress_sculpture(pieces: Vec<(Worn, Part)>) -> Sculpture {
+    pieces
+        .into_iter()
+        .fold(Sculpture::new(), |sculpture, (_, part)| {
+            sculpture.part(part)
+        })
+}
+
+/// How each part of the sculpture [`dress_sculpture`] makes of `pieces` is
+/// worn.
+pub fn dress_worn(pieces: Vec<(Worn, Part)>) -> Vec<Worn> {
+    pieces.into_iter().map(|(worn, _)| worn).collect()
 }
 
 /// A walker's strike: its head thrown at what it attacks, and its body

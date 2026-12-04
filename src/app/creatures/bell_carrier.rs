@@ -18,32 +18,59 @@
 //! ```
 
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use specs::{Entity, World};
 
 use super::anatomy::{self, EyeLook};
-use super::likeness;
+use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
-use super::stilt_walker::{bare_legs, Peck, StiltWalker};
+use super::stilt_walker::{
+    dress_sculpture, dress_worn, sculpted_legs, LegSlots, Peck, StiltWalker,
+};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
-use crate::model::{Mesh, MeshPrimitive};
+use crate::model::Detail;
 use crate::rendering::material::MaterialId;
-use crate::rendering::vertex::Vertex;
-use crate::sculpture::{Blush, Grime, Mottle, Sculpture, Tint};
-use crate::shape::{Clay, Lump, Relief};
+use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot};
+use crate::shape::{Clay, Lump, Relief, Trimmed};
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
-/// The name its look is kept under.
-const KIND: &str = "bell_carrier";
+/// Its slots: the bell's bronze and the crust on it, the hands and the
+/// face within, the clapper, the eye and its lids, and the legs.
+const BRONZE_SLOT: Slot = Slot(0);
+const CRUST_SLOT: Slot = Slot(1);
+const HANDS_SLOT: Slot = Slot(2);
+const FACE_SLOT: Slot = Slot(3);
+const IRON_SLOT: Slot = Slot(4);
+const EYE_SLOT: Slot = Slot(5);
+const LID_SLOT: Slot = Slot(6);
+const THIGH_SLOT: Slot = Slot(7);
+const SHIN_SLOT: Slot = Slot(8);
+const FOOT_SLOT: Slot = Slot(9);
+/// The bestiary paint each slot is drawn in.
+const PAINTS: [Paint; 10] = [
+    Paint::Bronze,
+    Paint::Husk,
+    Paint::Skin,
+    Paint::Skin,
+    Paint::Tin,
+    Paint::Wet,
+    Paint::Skin,
+    Paint::Skin,
+    Paint::Skin,
+    Paint::Skin,
+];
+
+/// Its look, standing.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Bronze: it sinks like one, and a blast barely moves it.
 const DENSITY: f32 = 2600.0;
@@ -113,6 +140,10 @@ const GRIP_LEAN: f32 = 0.62;
 /// Side of the grid the hands are skinned from, m.
 const HAND_GRAIN: f32 = 0.0065;
 
+/// Between what heights, and within what radius about the bell's axis, its
+/// skin is the pocket the hollowed crown leaves sealed inside it, m.
+const CROWN_POCKET: (f32, f32, f32) = (0.338, 0.368, 0.085);
+
 /// Where the clapper hangs from, in the head's frame, and how far below
 /// that its ball is, m.
 const STAPLE: (f32, f32, f32) = (0.0, 0.26, -0.04);
@@ -132,138 +163,183 @@ struct Tarnish {
 /// it.
 const CRUST_EDGE: f32 = 0.5;
 
-/// A corner of a triangle of the bell's skin as it is cut along the edge
-/// of the crust.
+/// How far out along its normal a point of the bell's skin is looked at
+/// for what closes it in, in cells of the grid it is skinned from, and how
+/// much of the light a wholly closed-in point keeps: as clay judges the
+/// occlusion it bakes into its skin.
+const CLOSED_REACH: [f32; 4] = [1.5, 3.0, 6.0, 12.0];
+const CLOSED_FLOOR: f32 = 0.25;
+
+/// What the years have done to the bell: read from its form, so that
+/// whether a triangle of its skin is crusted can be judged from where its
+/// middle lies, as its vertices' colours are from where they lie.
+struct Weathering {
+    /// The bell as it is now.
+    bell: Clay,
+    /// The bell as it was cast.
+    casting: Clay,
+    /// Where what weeps from the break runs down from.
+    wept_from: Vector3<f32>,
+    /// Whether the crust covers it at the points judged by its form so
+    /// far, by their coordinates' bits: every level the bell is not
+    /// coarsened at asks again of the same triangles.
+    judged: Mutex<FxHashMap<[u32; 3], bool>>,
+}
+
+impl Weathering {
+    /// Whether the crust covers the bell at `p` on its skin, its normal and
+    /// how open it is to the light read from the bell's form as its skin's
+    /// are. Those are read only where they could decide it: most of the
+    /// skin is crusted, or bare, however it faces and is closed in.
+    fn crusted_at(&self, p: Vector3<f32>) -> bool {
+        let Some(exposed) = self.exposed(p) else {
+            return false;
+        };
+        let corners = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)];
+        let crusts = corners.map(|(closed, ledge)| exposed.crusted(closed, ledge) >= CRUST_EDGE);
+        if crusts.iter().all(|&crusted| crusted == crusts[0]) {
+            return crusts[0];
+        }
+        let key = [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
+        let judged = || {
+            self.judged
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        if let Some(&crusted) = judged().get(&key) {
+            return crusted;
+        }
+        let step = 0.5 * BELL_GRAIN;
+        let slope = |axis: Vector3<f32>| {
+            self.bell.distance(p + axis * step) - self.bell.distance(p - axis * step)
+        };
+        let normal = Vector3::new(
+            slope(Vector3::x()),
+            slope(Vector3::y()),
+            slope(Vector3::z()),
+        )
+        .try_normalize(1e-12)
+        .unwrap_or_else(Vector3::y);
+        let (mut closed, mut weight) = (0.0, 0.0);
+        for (step, cells) in CLOSED_REACH.iter().enumerate() {
+            let reach = cells * BELL_GRAIN;
+            let w = 0.5f32.powi(step as i32);
+            closed += w * (1.0 - self.bell.distance(p + normal * reach) / reach).clamp(0.0, 1.0);
+            weight += w;
+        }
+        let open = 1.0 - (1.0 - CLOSED_FLOOR) * closed / weight;
+        let crusted = exposed.crusted(closedness(open), normal.y.max(0.0)) >= CRUST_EDGE;
+        judged().insert(key, crusted);
+        crusted
+    }
+
+    /// What weathers the bell at `p` on its skin whichever way it faces,
+    /// or nothing inside it, where nothing does.
+    fn exposed(&self, p: Vector3<f32>) -> Option<Exposed> {
+        // How far the surface stands out of the bell as it was meant: above
+        // it on a band or a letter, below it in a dent, and a wall's
+        // thickness below it inside.
+        let proud = self.casting.distance(p);
+        if proud < -0.6 * WALL {
+            return None;
+        }
+        let blotch = fbm_perlin_3d(p.x * 4.5, p.y * 4.5, p.z * 4.5, 3, 0.55, 51);
+        let run = fbm_perlin_3d(p.x * 30.0, p.y * 2.4, p.z * 30.0, 2, 0.5, 52);
+        let fine = fbm_perlin_3d(p.x * 60.0, p.y * 60.0, p.z * 60.0, 2, 0.5, 58);
+        // What has wept from the break and run down from it.
+        let wept_from = self.wept_from;
+        let under = wept_from.y - p.y;
+        let beside = Vector3::new(p.x - wept_from.x, 0.0, p.z - wept_from.z).norm();
+        let wept = ease(0.0, 0.05, under)
+            * ease(0.4, 0.08, under)
+            * ease(0.06, 0.015, beside + 0.03 * run)
+            * (0.55 + 0.45 * fine);
+        // Rubbed: whatever stands proud, and the lip all round, where knees
+        // knock it and hands hold it.
+        let lip = ease(0.11, 0.0, p.y + LIP_DROP);
+        let rubbed = (ease(0.0012, 0.0045, proud) * (0.75 + 0.25 * fine)
+            + lip * (0.6 + 0.4 * blotch))
+            .clamp(0.0, 1.0);
+        Some(Exposed {
+            blotch,
+            run,
+            fine,
+            wept,
+            rubbed,
+        })
+    }
+
+    /// What the years have done to the bell at `p` on its skin, facing
+    /// `normal` and `open` to the light that much.
+    fn tarnish(&self, p: Vector3<f32>, normal: Vector3<f32>, open: f32) -> Tarnish {
+        let Some(exposed) = self.exposed(p) else {
+            return Tarnish {
+                bronze: SOOT,
+                crust: VERDIGRIS_THIN,
+                crusted: 0.0,
+            };
+        };
+        let closed = closedness(open);
+        // Rain sits on the shoulder and on the top of each band.
+        let crusted = exposed.crusted(closed, normal.y.max(0.0));
+        let Exposed {
+            blotch, fine, wept, ..
+        } = exposed;
+        // Under the edge of its crust the bronze has gone black.
+        let bronze = (AGED * (1.0 + 0.25 * fine))
+            .lerp(&BLACKENED, ease(0.0, 0.5, crusted))
+            .lerp(&BRIGHT, exposed.rubbed(closed));
+        let thick =
+            ease(0.5, 1.0, crusted) * (0.5 + 0.5 * fine) * (0.6 + 0.4 * blotch) + 0.25 * wept;
+        Tarnish {
+            bronze,
+            crust: VERDIGRIS_THIN.lerp(&VERDIGRIS, thick.clamp(0.0, 1.0)),
+            crusted,
+        }
+    }
+}
+
+/// How closed in a point of the bell's skin is, 0 to 1, from how open it
+/// is to the light.
+fn closedness(open: f32) -> f32 {
+    (1.0 - open) / 0.75
+}
+
+/// What weathers one point of the bell's skin whichever way it faces and
+/// however closed in it is.
 #[derive(Clone, Copy)]
-enum Corner {
-    /// One of the skin's vertices.
-    At(u32),
-    /// A point this share of the way from one vertex of the skin to
-    /// another, the lower-numbered first.
-    Between(u32, u32, f32),
+struct Exposed {
+    /// Broad blotches, runs down the bell and fine grain: noise, -1 to 1.
+    blotch: f32,
+    run: f32,
+    fine: f32,
+    /// How much has wept onto it from the break, 0 to 1.
+    wept: f32,
+    /// How much it is rubbed where it is open to whatever rubs, 0 to 1.
+    rubbed: f32,
 }
 
-/// One of the two meshes the bell's skin is cut into.
-struct Cut {
-    mesh: MeshPrimitive,
-    /// Where each vertex of the skin has gone in the mesh, if it has.
-    kept: Vec<Option<u32>>,
-    /// Where the cut across each edge of the skin has gone in the mesh.
-    made: FxHashMap<(u32, u32), u32>,
-    /// The colour this mesh takes from a point's tarnish.
-    tint: fn(&Tarnish) -> Vector3<f32>,
-}
-
-impl Cut {
-    /// Nothing yet of `skin`, to be drawn in `material`.
-    fn of(skin: &MeshPrimitive, material: MaterialId, tint: fn(&Tarnish) -> Vector3<f32>) -> Self {
-        Self {
-            mesh: MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), material),
-            kept: vec![None; skin.vertices.len()],
-            made: FxHashMap::default(),
-            tint,
-        }
+impl Exposed {
+    /// How much it is rubbed, `closed` in that much.
+    fn rubbed(&self, closed: f32) -> f32 {
+        self.rubbed * (1.0 - 0.6 * closed)
     }
 
-    /// The mesh's vertex for `corner`, made if it is not there yet.
-    fn vertex(&mut self, skin: &MeshPrimitive, tarnish: &[Tarnish], corner: Corner) -> u32 {
-        let found = match corner {
-            Corner::At(index) => self.kept[index as usize],
-            Corner::Between(from, to, _) => self.made.get(&(from, to)).copied(),
-        };
-        if let Some(found) = found {
-            return found;
-        }
-        let (mut vertex, tint) = match corner {
-            Corner::At(index) => (
-                skin.vertices[index as usize],
-                (self.tint)(&tarnish[index as usize]),
-            ),
-            Corner::Between(from, to, share) => {
-                let (a, b) = (skin.vertices[from as usize], skin.vertices[to as usize]);
-                let mut vertex = a;
-                vertex.pos = a.pos.lerp(&b.pos, share);
-                vertex.normal = a
-                    .normal
-                    .lerp(&b.normal, share)
-                    .try_normalize(1e-9)
-                    .unwrap_or(a.normal);
-                vertex.ao = a.ao + (b.ao - a.ao) * share;
-                let tint = (self.tint)(&tarnish[from as usize])
-                    .lerp(&(self.tint)(&tarnish[to as usize]), share);
-                (vertex, tint)
-            }
-        };
-        vertex.color.x = tint.x;
-        vertex.color.y = tint.y;
-        vertex.color.z = tint.z;
-        let made = self.mesh.vertices.len() as u32;
-        self.mesh.vertices.push(vertex);
-        match corner {
-            Corner::At(index) => self.kept[index as usize] = Some(made),
-            Corner::Between(from, to, _) => {
-                self.made.insert((from, to), made);
-            }
-        }
-        made
+    /// How much of a crust it has, 0 to 1, `closed` in that much and facing
+    /// up that much (`ledge`).
+    fn crusted(&self, closed: f32, ledge: f32) -> f32 {
+        ease(
+            0.45,
+            0.95,
+            1.5 * closed
+                + 0.55 * self.blotch
+                + 0.3 * self.run
+                + 0.3 * ledge * (0.5 + self.blotch)
+                + 0.2 * self.fine
+                + 0.8 * self.wept
+                - 1.1 * self.rubbed(closed),
+        )
     }
-
-    /// Add the triangle with these corners.
-    fn triangle(&mut self, skin: &MeshPrimitive, tarnish: &[Tarnish], corners: [Corner; 3]) {
-        for corner in corners {
-            let index = self.vertex(skin, tarnish, corner);
-            self.mesh.indices.push(index);
-        }
-    }
-}
-
-/// The bell's skin cut in two along the edge of its crust: its bronze, and
-/// the crust over it. A triangle the edge crosses is cut where it crosses,
-/// so the crust ends in a line and not in the teeth of the skin's grid.
-fn cut_at_the_crust(skin: &MeshPrimitive, tarnish: &[Tarnish]) -> Vec<MeshPrimitive> {
-    let mut bronze = Cut::of(skin, Paint::Bronze.id(), |tarnish| tarnish.bronze);
-    let mut crust = Cut::of(skin, Paint::Husk.id(), |tarnish| tarnish.crust);
-    let crusted = |index: u32| tarnish[index as usize].crusted;
-    // Where the crust ends on the way from one vertex to another.
-    let edge = |from: u32, to: u32| {
-        let share = (CRUST_EDGE - crusted(from)) / (crusted(to) - crusted(from));
-        if from < to {
-            Corner::Between(from, to, share)
-        } else {
-            Corner::Between(to, from, 1.0 - share)
-        }
-    };
-    for triangle in skin.indices.chunks_exact(3) {
-        let corners = [triangle[0], triangle[1], triangle[2]];
-        let covered = corners.map(|index| crusted(index) >= CRUST_EDGE);
-        let count = covered.iter().filter(|covered| **covered).count();
-        if count == 0 || count == 3 {
-            let whole = if count == 3 { &mut crust } else { &mut bronze };
-            whole.triangle(skin, tarnish, corners.map(Corner::At));
-            continue;
-        }
-        // One corner is alone on its side of the edge: its side keeps the
-        // tip of the triangle, and the other side the rest.
-        let lone = covered
-            .iter()
-            .position(|covered| *covered == (count == 1))
-            .unwrap_or(0);
-        let [a, b, c] = [
-            corners[lone],
-            corners[(lone + 1) % 3],
-            corners[(lone + 2) % 3],
-        ];
-        let (ab, ac) = (edge(a, b), edge(a, c));
-        let (tip, rest) = if count == 1 {
-            (&mut crust, &mut bronze)
-        } else {
-            (&mut bronze, &mut crust)
-        };
-        tip.triangle(skin, tarnish, [Corner::At(a), ab, ac]);
-        rest.triangle(skin, tarnish, [ab, Corner::At(b), Corner::At(c)]);
-        rest.triangle(skin, tarnish, [ab, Corner::At(c), ac]);
-    }
-    vec![bronze.mesh, crust.mesh]
 }
 
 /// A bell-carrier.
@@ -271,19 +347,6 @@ fn cut_at_the_crust(skin: &MeshPrimitive, tarnish: &[Tarnish]) -> Vec<MeshPrimit
 pub struct BellCarrierDef {
     /// Position (x, z). It stands on the ground there.
     pub pos: (f32, f32),
-}
-
-/// A mesh turned by `turn` and then moved by `shift`.
-fn placed(
-    mut mesh: MeshPrimitive,
-    turn: UnitQuaternion<f32>,
-    shift: Vector3<f32>,
-) -> MeshPrimitive {
-    for vertex in &mut mesh.vertices {
-        vertex.pos = turn * vertex.pos + shift;
-        vertex.normal = turn * vertex.normal;
-    }
-    mesh
 }
 
 /// 0 below `low`, 1 above `high`, eased between.
@@ -625,86 +688,61 @@ impl BellCarrierDef {
         bell
     }
 
-    /// What the years have done to the bell at one point of its skin: the
-    /// tint of its bronze there, the colour of the crust over it, and how
-    /// much of a crust there is, 0 to 1.
-    fn tarnish(vertex: &Vertex, casting: &Clay, wept_from: Vector3<f32>) -> Tarnish {
-        let p = vertex.pos;
-        // How far the surface stands out of the bell as it was meant: above
-        // it on a band or a letter, below it in a dent, and a wall's
-        // thickness below it inside.
-        let proud = casting.distance(p);
-        if proud < -0.6 * WALL {
-            return Tarnish {
-                bronze: SOOT,
-                crust: VERDIGRIS_THIN,
-                crusted: 0.0,
-            };
-        }
-        let closed = (1.0 - vertex.ao) / 0.75;
-        let blotch = fbm_perlin_3d(p.x * 4.5, p.y * 4.5, p.z * 4.5, 3, 0.55, 51);
-        let run = fbm_perlin_3d(p.x * 30.0, p.y * 2.4, p.z * 30.0, 2, 0.5, 52);
-        let fine = fbm_perlin_3d(p.x * 60.0, p.y * 60.0, p.z * 60.0, 2, 0.5, 58);
-        // Rain sits on the shoulder and on the top of each band.
-        let ledge = vertex.normal.y.max(0.0);
-        // What has wept from the break and run down from it.
-        let under = wept_from.y - p.y;
-        let beside = Vector3::new(p.x - wept_from.x, 0.0, p.z - wept_from.z).norm();
-        let wept = ease(0.0, 0.05, under)
-            * ease(0.4, 0.08, under)
-            * ease(0.06, 0.015, beside + 0.03 * run)
-            * (0.55 + 0.45 * fine);
-        // Rubbed: whatever stands proud, and the lip all round, where knees
-        // knock it and hands hold it.
-        let lip = ease(0.11, 0.0, p.y + LIP_DROP);
-        let rubbed = (ease(0.0012, 0.0045, proud) * (0.75 + 0.25 * fine)
-            + lip * (0.6 + 0.4 * blotch))
-            .clamp(0.0, 1.0)
-            * (1.0 - 0.6 * closed);
-        let crusted = ease(
-            0.45,
-            0.95,
-            1.5 * closed
-                + 0.55 * blotch
-                + 0.3 * run
-                + 0.3 * ledge * (0.5 + blotch)
-                + 0.2 * fine
-                + 0.8 * wept
-                - 1.1 * rubbed,
-        );
-        // Under the edge of its crust the bronze has gone black.
-        let bronze = (AGED * (1.0 + 0.25 * fine))
-            .lerp(&BLACKENED, ease(0.0, 0.5, crusted))
-            .lerp(&BRIGHT, rubbed);
-        let thick =
-            ease(0.5, 1.0, crusted) * (0.5 + 0.5 * fine) * (0.6 + 0.4 * blotch) + 0.25 * wept;
-        Tarnish {
-            bronze,
-            crust: VERDIGRIS_THIN.lerp(&VERDIGRIS, thick.clamp(0.0, 1.0)),
-            crusted,
-        }
-    }
-
     /// The bell: its bronze, and the verdigris crusted over it wherever
-    /// nothing rubs and rain has sat.
-    fn bell() -> Vec<MeshPrimitive> {
+    /// nothing rubs and rain has sat, taken into a slot of its own.
+    fn bell(listed: Isometry3<f32>) -> Part {
         let casting = Self::casting();
         let bell = Self::broken(Self::cast_on(casting.clone(), &casting), &casting);
-        let skin = bell.skin(BELL_GRAIN, Paint::Bronze.id());
         let (wept_from, _) = Self::on_bell(&casting, BREAK.0, BREAK.1 - 0.05);
-        let tarnish: Vec<Tarnish> = skin
-            .vertices
-            .iter()
-            .map(|vertex| Self::tarnish(vertex, &casting, wept_from))
-            .collect();
-        cut_at_the_crust(&skin, &tarnish)
+        let weathering = Arc::new(Weathering {
+            bell: bell.clone(),
+            judged: Mutex::default(),
+            casting,
+            wept_from,
+        });
+        let coloured = weathering.clone();
+        let painted = Painted(move |spot: &Spot, _| {
+            let tarnish = coloured.tarnish(spot.pos, spot.normal, spot.open);
+            if tarnish.crusted >= CRUST_EDGE {
+                tarnish.crust
+            } else {
+                tarnish.bronze
+            }
+        });
+        // Its wall is under two cells of the next grid, which wears through
+        // it. Hollowed, the crown leaves a pocket sealed inside it, never
+        // seen.
+        let bell = bell.grain(BELL_GRAIN).coarsest(Detail::FINEST);
+        let bell = Trimmed::new(bell, 1, |vertex| {
+            let (low, high, radius) = CROWN_POCKET;
+            !(low..high).contains(&vertex.pos.y) || vertex.pos.xz().norm() > radius
+        });
+        let unlisted = listed.inverse();
+        Part::new()
+            .shape_at(bell, listed, BRONZE_SLOT)
+            .tint(
+                BRONZE_SLOT,
+                InFrame {
+                    tint: painted,
+                    placed: listed,
+                },
+            )
+            .split(
+                BRONZE_SLOT,
+                move |middle| {
+                    let middle = unlisted.transform_point(&middle.into()).coords;
+                    weathering.crusted_at(middle)
+                },
+                CRUST_SLOT,
+            )
     }
 
-    /// The clapper, about the staple it hangs from: a rod of black iron, a
-    /// ball, and the flight under it that shows below the lip.
-    fn clapper() -> MeshPrimitive {
+    /// `part` with the clapper, about the staple it hangs from: a rod of
+    /// black iron, a ball, and the flight under it that shows below the
+    /// lip.
+    fn clapper(part: Part) -> Part {
         let ball = -CLAPPER_DROP;
-        let mut mesh = Clay::new(0.02)
+        let iron = Clay::new(0.02)
             // The eye it hangs by.
             .add(Lump::ball(0.022, (0.0, 0.0, 0.0)), IRON)
             .add(
@@ -726,39 +764,32 @@ impl BellCarrierDef {
                 depth: 0.0035,
                 seed: 59,
             })
-            .skin(0.009, Paint::Tin.id());
+            .grain(0.009);
         // Rust in its pits, and bright where it strikes.
-        for vertex in &mut mesh.vertices {
-            let p = vertex.pos;
+        let worn = Painted(move |spot: &Spot, _| {
+            let p = spot.pos;
             let pit = fbm_perlin_3d(p.x * 40.0, p.y * 40.0, p.z * 40.0, 3, 0.5, 60);
-            let rust = ease(-0.1, 0.5, pit + (1.0 - vertex.ao));
+            let rust = ease(-0.1, 0.5, pit + (1.0 - spot.open));
             let struck = ease(0.035, 0.047, Vector3::new(p.x, 0.0, p.z).norm())
                 * ease(0.05, 0.0, (p.y - ball).abs());
-            let iron = Vector3::new(IRON.0, IRON.1, IRON.2);
-            let colour = iron
+            Vector3::new(IRON.0, IRON.1, IRON.2)
                 .lerp(&Vector3::new(0.2, 0.075, 0.03), rust)
-                .lerp(&Vector3::new(0.5, 0.48, 0.45), struck);
-            vertex.color.x = colour.x;
-            vertex.color.y = colour.y;
-            vertex.color.z = colour.z;
-        }
-        mesh
+                .lerp(&Vector3::new(0.5, 0.48, 0.45), struck)
+        });
+        part.shape(iron, IRON_SLOT).tint(IRON_SLOT, worn)
     }
 
-    /// A hand hooked under the rim from inside, `azimuth` radians round
-    /// from straight ahead: its wrist up in the bell, its palm laid to the
-    /// flare of the wall, its fingers under the lip and up the outside.
-    fn grip(casting: &Clay, side: FootSide, azimuth: f32) -> MeshPrimitive {
-        let mut hand = anatomy::flesh(&anatomy::hand(HAND, GRIP_CURL, side), HAND_GRAIN);
-        // Fingers that have held bronze for years: dark with it to the
-        // knuckle.
-        for vertex in &mut hand.vertices {
-            let along = (vertex.pos.z / HAND - 0.4).clamp(0.0, 1.0);
-            let dirt = 1.0 - 0.4 * along;
-            vertex.color.x *= dirt * 0.92;
-            vertex.color.y *= dirt * 0.9;
-            vertex.color.z *= dirt * 0.8;
-        }
+    /// `part` with a hand hooked under the rim from inside, `azimuth`
+    /// radians round from straight ahead: its wrist up in the bell, its
+    /// palm laid to the flare of the wall, its fingers under the lip and up
+    /// the outside.
+    fn grip(
+        part: Part,
+        casting: &Clay,
+        listed: Isometry3<f32>,
+        side: FootSide,
+        azimuth: f32,
+    ) -> Part {
         // The fingers run down the wall, leaning out as it flares, and the
         // palm faces the bronze.
         let out = Vector3::new(azimuth.sin(), 0.0, azimuth.cos());
@@ -771,12 +802,30 @@ impl BellCarrierDef {
         let (rim, _) = Self::on_bell(casting, azimuth, -LIP_DROP + 0.002);
         let under = rim - out * 0.3 * WALL - Vector3::y() * 0.02;
         let hooked = Vector3::new(0.0, -0.213 * HAND, 0.667 * HAND);
-        placed(hand, turn, under - turn * hooked)
+        let at = listed * Isometry3::from_parts(Translation3::from(under - turn * hooked), turn);
+        // A coarser grid runs its fingers together.
+        let hand = anatomy::hand(HAND, GRIP_CURL, side)
+            .grain(HAND_GRAIN)
+            .coarsest(Detail::FINEST);
+        // Fingers that have held bronze for years: dark with it to the
+        // knuckle.
+        let held = Painted(|spot: &Spot, paint: Vector3<f32>| {
+            let along = (spot.pos.z / HAND - 0.4).clamp(0.0, 1.0);
+            let dirt = 1.0 - 0.4 * along;
+            paint.component_mul(&Vector3::new(dirt * 0.92, dirt * 0.9, dirt * 0.8))
+        });
+        anatomy::add_flesh(part, hand, at, HANDS_SLOT).tint(
+            HANDS_SLOT,
+            InFrame {
+                tint: held,
+                placed: at,
+            },
+        )
     }
 
-    /// The face pressed to the break: a brow and a cheek round the socket
-    /// the eye sits in, the rest lost in the dark.
-    fn face(socket: Vector3<f32>, out: Vector3<f32>) -> MeshPrimitive {
+    /// `part` with the face pressed to the break: a brow and a cheek round
+    /// the socket the eye sits in, the rest lost in the dark.
+    fn face(part: Part, listed: Isometry3<f32>, socket: Vector3<f32>, out: Vector3<f32>) -> Part {
         let at = |ahead: f32, up: f32, aside: f32| {
             let side = Vector3::y().cross(&out);
             let p = socket + out * ahead + Vector3::y() * up + side * aside;
@@ -804,30 +853,45 @@ impl BellCarrierDef {
                 depth: 0.002,
                 seed: 61,
             })
-            .cut(Lump::ball(1.04 * r, at(0.0, 0.0, 0.0)), 0.006);
-        let mut mesh = anatomy::flesh(&clay, 0.011);
+            .cut(Lump::ball(1.04 * r, at(0.0, 0.0, 0.0)), 0.006)
+            .grain(0.011)
+            .coarsest(Detail::coarsened(1));
         // Raw round the eye it never shuts for long.
-        Blush {
+        let raw = Blush {
             at: socket + out * r,
             radius: 2.2 * r,
             tint: Vector3::new(0.95, 0.6, 0.6),
-        }
-        .paint(&mut mesh);
+        };
         // Only what is nearest the break has any light on it.
-        for vertex in &mut mesh.vertices {
-            let ahead = (vertex.pos - socket).dot(&out);
-            let lit = 0.12 + 0.6 * ease(-0.2 * r, 1.3 * r, ahead);
-            vertex.color.x *= lit;
-            vertex.color.y *= lit;
-            vertex.color.z *= lit;
-        }
-        mesh
+        let lit = Painted(move |spot: &Spot, paint: Vector3<f32>| {
+            let ahead = (spot.pos - socket).dot(&out);
+            paint * (0.12 + 0.6 * ease(-0.2 * r, 1.3 * r, ahead))
+        });
+        anatomy::add_flesh(part, clay, listed, FACE_SLOT)
+            .tint(
+                FACE_SLOT,
+                InFrame {
+                    tint: raw,
+                    placed: listed,
+                },
+            )
+            .tint(
+                FACE_SLOT,
+                InFrame {
+                    tint: lit,
+                    placed: listed,
+                },
+            )
     }
 
     /// Its legs: filthy from the ground up, and bruised across the shins
     /// where the lip knocks them at every step.
-    fn legs(rig: &StiltRigConfig) -> Vec<(Worn, Vec<MeshPrimitive>)> {
-        let mut legs = bare_legs(rig, 0.062, 0.185);
+    fn legs(rig: &StiltRigConfig) -> Vec<(Worn, Part)> {
+        let slots = LegSlots {
+            thigh: THIGH_SLOT,
+            shin: SHIN_SLOT,
+            foot: FOOT_SLOT,
+        };
         let filth = Grime {
             below: -rig.lower_leg_length + 0.04,
             fade: 0.17,
@@ -844,37 +908,35 @@ impl BellCarrierDef {
             radius: 0.05,
             tint: Vector3::new(0.62, 0.42, 0.6),
         };
-        for (worn, meshes) in &mut legs {
-            for mesh in meshes.iter_mut() {
-                match worn.joint {
-                    Joint::Shin(_) => {
-                        filth.paint(mesh);
-                        caked.paint(mesh);
-                        bruise.paint(mesh);
-                    }
-                    // Up under the bell, where no light comes.
-                    Joint::Thigh(_) => {
-                        for vertex in &mut mesh.vertices {
-                            let dark = 1.0 - 0.55 * ease(-0.2, 0.0, vertex.pos.y);
-                            vertex.color.x *= dark;
-                            vertex.color.y *= dark;
-                            vertex.color.z *= dark;
-                        }
-                    }
-                    _ => caked.paint(mesh),
-                }
-            }
-        }
-        legs
+        let legs = sculpted_legs(rig, 0.062, 0.185, slots);
+        let soiled = |(worn, part): (Worn, Part)| {
+            let part = match worn.joint {
+                Joint::Shin(_) => part
+                    .tint(SHIN_SLOT, filth)
+                    .tint(SHIN_SLOT, caked)
+                    .tint(SHIN_SLOT, bruise),
+                // Up under the bell, where no light comes.
+                Joint::Thigh(_) => part.tint(
+                    THIGH_SLOT,
+                    Painted(|spot: &Spot, paint: Vector3<f32>| {
+                        paint * (1.0 - 0.55 * ease(-0.2, 0.0, spot.pos.y))
+                    }),
+                ),
+                _ => part.tint(FOOT_SLOT, caked),
+            };
+            (worn, part)
+        };
+        legs.into_iter().map(soiled).collect()
     }
 
-    /// Its dress, against the palette's slots.
-    pub fn sculpt() -> Dress {
+    /// Each part of its look and how it is worn, in the order of its
+    /// sculpture's parts.
+    fn pieces() -> Vec<(Worn, Part)> {
         let rig = Self::rig();
         let casting = Self::casting();
         // Everything that is the bell's lists with it.
         let list = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), LIST);
-        let listed = |mesh: MeshPrimitive| placed(mesh, list, Vector3::zeros());
+        let listed = Isometry3::from_parts(Translation3::identity(), list);
 
         let (hole, out) = Self::on_bell(&casting, BREAK.0, BREAK.1);
         let level = Vector3::new(out.x, 0.0, out.z).normalize();
@@ -889,6 +951,10 @@ impl BellCarrierDef {
             axis: Vector3::x(),
             drive: Drive::Lid { shut },
         };
+        let lid_part = |cover: f32, lower: bool| {
+            let at = Isometry3::identity();
+            anatomy::add_eyelid(Part::new(), EYE_RADIUS, cover, lower, PALLOR, at, LID_SLOT)
+        };
         // The clapper hangs plumb when the bell rears back off it.
         let staple = Vector3::new(STAPLE.0, STAPLE.1, STAPLE.2);
         let hung = Joint::Hinge {
@@ -899,23 +965,17 @@ impl BellCarrierDef {
             },
         };
 
+        let within = Self::grip(Part::new(), &casting, listed, FootSide::Left, 1.02);
+        let within = Self::grip(within, &casting, listed, FootSide::Right, -1.2);
+        let within = Self::face(within, listed, socket, level);
         let mut pieces = vec![
-            (
-                Worn::on(Joint::Head),
-                Self::bell().into_iter().map(listed).collect(),
-            ),
-            (
-                Worn::on(Joint::Head),
-                vec![
-                    listed(Self::grip(&casting, FootSide::Left, 1.02)),
-                    listed(Self::grip(&casting, FootSide::Right, -1.2)),
-                    listed(Self::face(socket, level)),
-                ],
-            ),
-            (Worn::on(hung), vec![Self::clapper()]),
+            (Worn::on(Joint::Head), Self::bell(listed)),
+            (Worn::on(Joint::Head), within),
+            (Worn::on(hung), Self::clapper(Part::new())),
             (
                 Worn::on(eye),
-                vec![anatomy::eyeball(
+                anatomy::add_eyeball(
+                    Part::new(),
                     EYE_RADIUS,
                     EyeLook {
                         iris: (0.3, 0.33, 0.28),
@@ -923,33 +983,32 @@ impl BellCarrierDef {
                         pupil_share: 0.5,
                         bloodshot: 0.9,
                     },
-                )],
+                    Isometry3::identity(),
+                    EYE_SLOT,
+                ),
             ),
             // A lid too heavy to hold up, and the bag under the eye.
-            (
-                Worn::on(lid(FRAC_PI_2 - 0.8)),
-                vec![anatomy::eyelid(EYE_RADIUS, 1.38, false, PALLOR)],
-            ),
-            (
-                Worn::on(lid(-0.3)),
-                vec![anatomy::eyelid(EYE_RADIUS, 1.12, true, PALLOR)],
-            ),
+            (Worn::on(lid(FRAC_PI_2 - 0.8)), lid_part(1.38, false)),
+            (Worn::on(lid(-0.3)), lid_part(1.12, true)),
         ];
         pieces.extend(Self::legs(&rig));
-        Dress::of(pieces)
+        pieces
     }
 
-    /// Its dress against the palette's slots, sculpted once: for tools
-    /// that draw it in the palette's own materials.
+    /// Its dress against the palette's slots: for tools that draw it in
+    /// the palette's own materials.
     pub fn dress() -> Arc<Dress> {
-        likeness::dress_sculpted(KIND, Self::sculpt)
+        Arc::new(Dress::new(LOOK.exhibited(), dress_worn(Self::pieces())))
     }
 
     fn walker(&self, materials: &[MaterialId]) -> StiltWalker {
         StiltWalker {
             at: self.pos,
             rig: Self::rig(),
-            dress: likeness::dress(KIND, materials, Self::sculpt),
+            dress: Arc::new(Dress::new(
+                LOOK.model(materials),
+                dress_worn(Self::pieces()),
+            )),
             speed: 2.0,
             sight_range: 16.0,
             density: DENSITY,
@@ -983,9 +1042,14 @@ impl Spawnable for BellCarrierDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("bell_carrier", sculpture())]
+}
+
+/// Its look: one part to each joint a piece of it is worn on.
+fn sculpture() -> Sculpture {
+    dress_sculpture(BellCarrierDef::pieces())
 }
 
 #[cfg(test)]
@@ -997,7 +1061,7 @@ mod tests {
     #[test]
     fn its_dress_is_tens_of_thousands_of_triangles_and_every_part_is_worn() {
         let started = Instant::now();
-        let dress = BellCarrierDef::sculpt();
+        let dress = BellCarrierDef::dress();
         println!("sculpted in {:?}", started.elapsed());
         assert_eq!(dress.worn.len(), dress.model.parts().len());
         for (worn, part) in dress.worn.iter().zip(dress.model.parts()) {
@@ -1023,10 +1087,16 @@ mod tests {
     #[test]
     fn the_bell_is_a_mouth_wide_and_hangs_a_hand_above_the_ground() {
         let rig = BellCarrierDef::rig();
-        let bell = BellCarrierDef::bell();
-        let skin = || bell.iter().flat_map(|mesh| &mesh.vertices);
-        let low = skin().map(|v| v.pos.y).fold(f32::MAX, f32::min);
-        let wide = skin().map(|v| v.pos.xz().norm()).fold(f32::MIN, f32::max);
+        let model = BellCarrierDef::dress().model.clone();
+        let bell = &model.parts()[0].primitives;
+        // As it was cast, before it was hung listing.
+        let unlisted = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), -LIST);
+        let skin = || {
+            let vertices = bell.iter().flat_map(|mesh| &mesh.vertices);
+            vertices.map(move |vertex| unlisted * vertex.pos)
+        };
+        let low = skin().map(|v| v.y).fold(f32::MAX, f32::min);
+        let wide = skin().map(|v| v.xz().norm()).fold(f32::MIN, f32::max);
         // The head's middle rides this far above the ground.
         let head = rig.standing_height() + rig.haunch_height + rig.neck_length;
         let clear = head + low;
