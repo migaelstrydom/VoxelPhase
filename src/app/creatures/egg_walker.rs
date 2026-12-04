@@ -28,13 +28,13 @@ use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{bare_legs, Peck, StiltWalker};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
-use crate::app::sculpt::{Grime, Mottle, Spots, VertexPaint};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::{Brain, Cracks, Remains, Shell};
 use crate::harm::{Band, HarmConfig};
 use crate::model::MeshPrimitive;
 use crate::rendering::material::MaterialId;
+use crate::sculpture::{Grime, Mottle, Spots, Tint};
 use crate::shape::{Clay, Lump, Relief};
 
 /// The name its look is kept under.

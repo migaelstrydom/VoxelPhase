@@ -1,10 +1,10 @@
 //! The rose stone a garden's fountains are carved from, and the gilt on it.
 
-use crate::app::sculpt::{ContactShade, Mottle};
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
+use crate::sculpture::{ContactShade, Mottle};
 
 /// Carved stone: heavy, rough, dead to a knock.
 pub const STONE: PhysicalSurface = PhysicalSurface {

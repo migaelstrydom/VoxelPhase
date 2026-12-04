@@ -6,6 +6,19 @@
 /// Generate 2D value noise with optional periodicity for tileable textures.
 ///
 /// - `period`: If Some(p), the noise will repeat every p units, making it tileable.
+/// A number in `-1..1` that stays the same for the same `key` and `salt`
+/// and looks unrelated to its neighbours': for scattering repeated parts
+/// (a shell's studs) so that they are not set out by machine.
+pub fn scatter(key: u32, salt: u32) -> f32 {
+    let mut n = key.wrapping_mul(0x27d4_eb2d) ^ salt.wrapping_mul(0x1656_67b1);
+    n ^= n >> 15;
+    n = n.wrapping_mul(0x85eb_ca6b);
+    n ^= n >> 13;
+    n = n.wrapping_mul(0xc2b2_ae35);
+    n ^= n >> 16;
+    n as f32 / u32::MAX as f32 * 2.0 - 1.0
+}
+
 fn noise_2d_periodic(x: f32, y: f32, seed: u32, period: Option<i32>) -> f32 {
     let xi = x.floor() as i32;
     let yi = y.floor() as i32;

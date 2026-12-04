@@ -35,14 +35,15 @@ use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{bare_legs, Peck, StiltWalker};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::FootPlacerConfig;
-use crate::app::sculpt::{scatter, Blush, Mottle, VertexPaint};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
 use crate::model::MeshPrimitive;
 use crate::rendering::material::MaterialId;
+use crate::sculpture::{Blush, Mottle, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::utils::noise::scatter;
 
 /// The name its look is kept under.
 const KIND: &str = "fish_walker";

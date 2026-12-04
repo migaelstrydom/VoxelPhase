@@ -28,11 +28,12 @@ use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
 use super::palette::Paint;
 use crate::animation::stilts::{Joint, StiltRigConfig, Worn};
 use crate::animation::FootSide;
-use crate::app::sculpt::{scatter, Blush, Grime, Mottle, Spots, Veins, VertexPaint};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Blush, Grime, Mottle, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::utils::noise::scatter;
 
 /// Plucked skin as it is pressed in clay (linear): sallow, with the blood
 /// showing through.

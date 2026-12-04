@@ -17,9 +17,7 @@ use specs::{Entity, World, WorldExt};
 use super::shared::juicy::JuicyLooks;
 use super::shared::weighted_ball::WeightedBall;
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{
-    painted_model, scatter, Clouds, ContactShade, Mottle, SculptedPart, SkinPattern, Spots, Veins,
-};
+use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::burst::{Burstable, Juice};
 use crate::core::error::EngineResult;
 use crate::model::Model;
@@ -28,8 +26,10 @@ use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
+use crate::sculpture::{Clouds, ContactShade, Mottle, SkinPattern, Spots, Veins};
 use crate::shape::{Ellipsoid, Warp};
 use crate::stains::StainKind;
+use crate::utils::noise::scatter;
 
 /// A fruit's flesh: soft, grippy, and light enough, with its hollow, to
 /// float with most of it out of the water.

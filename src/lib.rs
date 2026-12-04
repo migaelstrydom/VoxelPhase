@@ -49,6 +49,7 @@ pub mod rendering;
 pub mod resources;
 pub mod rubble;
 pub mod rubble_viewer;
+pub mod sculpture;
 pub mod section_capture;
 pub mod sensing;
 pub mod shape;

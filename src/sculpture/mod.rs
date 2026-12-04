@@ -1,0 +1,25 @@
+//! Sculptures: a look described as shapes (`crate::shape`) placed in parts
+//! and slots, tinted, and shaded where they meet, made once at every level
+//! of detail its shapes reach, and drawn in whatever materials a level gives
+//! its slots.
+//!
+//! ```text
+//!   Sculpture ──sculpt()──▶ Sculpted (every level, against slots; cached)
+//!     Part: shapes in slots · tints · splits     .model(ids, origin) ──▶ Model with its levels
+//!     contact shade                              .looks(ids) ──▶ a Look per part, with its levels
+//!                                                .rest_mesh(part, slot) ──▶ for a deformer
+//! ```
+//!
+//! How to build a spawnable's look with one: `src/app/spawnables/README.md`.
+
+mod cache;
+mod describe;
+pub mod pattern;
+mod sculpted;
+mod tint;
+
+pub use cache::SculptCache;
+pub use describe::{Part, Sculpture, Slot, Take};
+pub use pattern::{Clouds, SkinPattern, Spots, Veins};
+pub use sculpted::Sculpted;
+pub use tint::{Blush, ContactShade, Grime, Mottle, Tint};

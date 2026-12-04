@@ -235,6 +235,11 @@ impl Shape for Ovoid {
     fn coarsest(&self) -> Detail {
         self.ellipsoid.sides().coarsest()
     }
+
+    /// The ellipsoid's, unwarped: close enough near its surface for shade.
+    fn distance_outside(&self, point: Vector3<f32>) -> Option<f32> {
+        Some(self.ellipsoid.distance_outside(point))
+    }
 }
 
 #[cfg(test)]

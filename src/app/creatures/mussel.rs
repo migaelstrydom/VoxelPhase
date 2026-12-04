@@ -38,7 +38,6 @@ use super::likeness;
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::{all_round, ground_under, Exhibit};
 use crate::animation::FootSide;
-use crate::app::sculpt::{scatter, Blush, Grime, Mottle, Spots, Veins, VertexPaint};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, Renderable, RigidBodyComponent, Velocity,
@@ -50,9 +49,11 @@ use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Blush, Grime, Mottle, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_perlin_3d;
+use crate::utils::noise::scatter;
 
 /// The name its look is kept under.
 const KIND: &str = "mussel";

@@ -15,7 +15,6 @@ use super::shared::juicy::JuicyLooks;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::Mottle;
 use crate::burst::{Burstable, Juice};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
@@ -29,6 +28,7 @@ use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::rendering::vertex::Vertex;
 use crate::resources::textures::TextureManager;
+use crate::sculpture::{Mottle, Tint};
 use crate::stains::StainKind;
 use crate::systems::PhysicsResource;
 use crate::utils::math::smoothstep;

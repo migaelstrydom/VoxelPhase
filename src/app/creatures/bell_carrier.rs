@@ -31,15 +31,16 @@ use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{bare_legs, Peck, StiltWalker};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
-use crate::app::sculpt::{scatter, Blush, Grime, Mottle, VertexPaint};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Blush, Grime, Mottle, Tint};
 use crate::shape::{Clay, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
+use crate::utils::noise::scatter;
 
 /// The name its look is kept under.
 const KIND: &str = "bell_carrier";

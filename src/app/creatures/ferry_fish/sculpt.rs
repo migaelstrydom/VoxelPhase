@@ -30,12 +30,13 @@ use super::super::fish_anatomy::{
 use super::super::palette::Paint;
 use super::form::{self, Deck, EYES, EYE_RADIUS, SAND, SNOUT, TAIL_ROOT};
 use super::mouth;
-use crate::app::sculpt::{scatter, Mottle, Spots, Veins, VertexPaint};
 use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Ripple};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Mottle, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::fbm_perlin_3d;
+use crate::utils::noise::scatter;
 
 /// The parts of its model: the body, a wing each side, and an eye each.
 pub const BODY: usize = 0;
@@ -215,7 +216,7 @@ fn of_the_back(vertex: &Vertex) -> f32 {
 }
 
 /// Paint `mark` on `mesh`, by as much as `shown` gives for each vertex.
-fn paint_where(mesh: &mut MeshPrimitive, mark: &impl VertexPaint, shown: impl Fn(&Vertex) -> f32) {
+fn paint_where(mesh: &mut MeshPrimitive, mark: &impl Tint, shown: impl Fn(&Vertex) -> f32) {
     for vertex in &mut mesh.vertices {
         let (tint, cover) = mark.mark(vertex.pos);
         let wash = Vector3::repeat(1.0).lerp(&tint, (cover * shown(vertex)).clamp(0.0, 1.0));

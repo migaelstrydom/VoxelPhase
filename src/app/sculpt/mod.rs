@@ -1,29 +1,10 @@
-//! Sculpted forms: things modelled as a handful of rounded pieces, warped
-//! off the ellipsoids they start as and painted, so that they read as made
-//! by hand rather than moulded. Creatures' bodies and the garden's fruit
-//! and ornaments are built from them.
-//!
-//! ```text
-//!   SculptedPart ──mesh──▶ mesh ──Mottle::paint──▶ ──ContactShade::shade──▶ model
-//!   (Ellipsoid,    (warped,      (patches of        (shade where one part
-//!    Warps)         warp.rs)      colour)            meets another)
-//!
-//!   SkinPattern ──texture──▶ the material's texture: freckles, veins, pores
-//!
-//!   Clay ──skin──▶ mesh: lumps and limbs smoothed into one another, hollowed
-//!   (clay.rs)      and carved; for flesh, cloth, shell and cast metal, where
-//!                  a crease between parts would give the modelling away
-//!
-//!   Sweep ──lay──▶ mesh: a tube swept along a curve, for what is too thin
-//!   (strand.rs)     or too sharp for clay: thorns, threads, stems
-//! ```
+//! Looks made the old way, before sculptures (`crate::sculpture`): a
+//! `SculptedPart` is an ovoid in a material, and `painted_model` mottles
+//! them and shades where they meet. Kept for the creatures and spawnables
+//! not yet ported; nothing new uses it.
 
 pub mod paint;
 pub mod parts;
-pub mod pattern;
 
-pub use paint::{
-    painted_meshes, painted_model, scatter, Blush, ContactShade, Grime, Mottle, VertexPaint,
-};
+pub use paint::{painted_meshes, painted_model};
 pub use parts::SculptedPart;
-pub use pattern::{Clouds, SkinPattern, Spots, Veins};

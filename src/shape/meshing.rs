@@ -4,6 +4,8 @@
 
 use std::f32::consts::PI;
 
+use nalgebra::Vector3;
+
 use crate::model::{Detail, Mesh};
 
 /// Geometry that can mesh itself at any detail from the finest to its
@@ -24,6 +26,13 @@ pub trait Shape: Send + Sync {
     /// The coarsest detail at which it still holds together and is still
     /// getting cheaper.
     fn coarsest(&self) -> Detail;
+
+    /// Roughly how far `point`, in its frame, lies outside it, m (negative
+    /// inside), if it can say: what shade baked where shapes meet is
+    /// judged by.
+    fn distance_outside(&self, _point: Vector3<f32>) -> Option<f32> {
+        None
+    }
 }
 
 /// How finely a shape is divided (sides round it, rings along it, columns

@@ -11,12 +11,14 @@ use std::sync::Arc;
 
 use nalgebra::Vector3;
 
-use crate::app::sculpt::{painted_model, scatter, ContactShade, Mottle, SculptedPart};
+use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::burst::Juice;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
+use crate::sculpture::{ContactShade, Mottle};
 use crate::shape::{Ellipsoid, Warp};
 use crate::stains::StainKind;
+use crate::utils::noise::scatter;
 
 /// How many big pieces it bursts into, and how many small.
 const BIG_PIECES: u32 = 4;

@@ -41,7 +41,6 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::likeness;
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
-use crate::app::sculpt::{scatter, Mottle, Spots, VertexPaint};
 use crate::app::spawnables::MaterialCtx;
 use crate::app::spawnables::Spawnable;
 use crate::character::CharacterIntent;
@@ -55,10 +54,12 @@ use crate::model::{Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Mottle, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief, Sweep};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::utils::noise::fbm_perlin_3d;
+use crate::utils::noise::scatter;
 
 /// The name its look is kept under.
 const KIND: &str = "roller";

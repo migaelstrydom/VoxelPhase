@@ -25,10 +25,10 @@ use std::f32::consts::PI;
 use nalgebra::{UnitQuaternion, Vector2, Vector3, Vector4};
 
 use super::anatomy::{self, EyeLook};
-use crate::app::sculpt::{Mottle, Spots, VertexPaint};
 use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
+use crate::sculpture::{Mottle, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump};
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -620,7 +620,7 @@ pub struct Runoff {
     pub seed: u32,
 }
 
-impl VertexPaint for Runoff {
+impl Tint for Runoff {
     fn mark(&self, point: Vector3<f32>) -> (Vector3<f32>, f32) {
         // Streaks: noise drawn out along the fall, so each runs its own
         // length down.

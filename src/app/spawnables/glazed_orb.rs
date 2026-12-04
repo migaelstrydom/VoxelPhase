@@ -16,14 +16,16 @@ use specs::{Entity, World};
 
 use super::shared::weighted_ball::WeightedBall;
 use super::{MaterialCtx, Spawnable};
-use crate::app::sculpt::{painted_model, scatter, ContactShade, Mottle, SculptedPart};
+use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::core::error::EngineResult;
 use crate::model::Model;
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
+use crate::sculpture::{ContactShade, Mottle};
 use crate::shape::Ellipsoid;
+use crate::utils::noise::scatter;
 
 /// Fired clay, hollow: hard, slick, and floating high.
 const CERAMIC: PhysicalSurface = PhysicalSurface {

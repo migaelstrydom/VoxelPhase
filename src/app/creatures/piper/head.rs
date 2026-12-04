@@ -14,9 +14,10 @@ use nalgebra::{UnitQuaternion, Vector3};
 use super::shaping::{ease, placed, surface, triple, turned_to, vector, wash, way_out};
 use crate::app::creatures::anatomy::{self, EyeLook, FLESH, FLUSH};
 use crate::app::creatures::palette::Paint;
-use crate::app::sculpt::{scatter, Blush, Mottle, Spots, VertexPaint};
 use crate::model::{Bulge, MeshPrimitive};
+use crate::sculpture::{Blush, Mottle, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
+use crate::utils::noise::scatter;
 
 /// Side of the grid the head is skinned from, m, and the grids of its
 /// cheeks and its neck.

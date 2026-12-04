@@ -12,9 +12,7 @@ use nalgebra::Vector3;
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use crate::app::sculpt::{
-    painted_model, scatter, Clouds, ContactShade, Mottle, SculptedPart, SkinPattern, Spots, Veins,
-};
+use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
@@ -28,8 +26,10 @@ use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::resources::textures::TextureManager;
+use crate::sculpture::{Clouds, ContactShade, Mottle, SkinPattern, Spots, Veins};
 use crate::shape::{Ellipsoid, Warp};
 use crate::systems::PhysicsResource;
+use crate::utils::noise::scatter;
 
 use super::in_water::spawn_point_in_water;
 
