@@ -10,7 +10,6 @@ mod frame;
 mod game_world;
 mod placer_recording;
 mod restart;
-pub(crate) mod sculpt;
 pub(crate) mod sculptures;
 mod slow_motion;
 pub(crate) mod spawnables;

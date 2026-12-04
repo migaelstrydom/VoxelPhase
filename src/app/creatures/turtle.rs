@@ -6,13 +6,12 @@
 //! away when someone comes right up to it. It cannot be hurt.
 
 use std::f32::consts::PI;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use nalgebra::Vector3;
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use crate::app::sculpt::{painted_model, SculptedPart};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
@@ -26,8 +25,10 @@ use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Clouds, ContactShade, Mottle, Sculpture, SkinPattern, Spots, Veins};
-use crate::shape::{Ellipsoid, Warp};
+use crate::sculpture::{
+    Clouds, ContactShade, Mottle, Part, Sculpted, Sculpture, SkinPattern, Slot, Spots, Veins,
+};
+use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::utils::noise::scatter;
 
@@ -104,6 +105,17 @@ const CONTACT_SHADE: ContactShade = ContactShade {
 
 /// How many materials [`TurtleDef::materials`] makes.
 const MATERIAL_COUNT: usize = 4;
+
+/// Its slots, one per material [`TurtleDef::materials`] makes, in its
+/// order: the glaze, the skin, the eyes' beads and the finial's gilt.
+const GLAZE_SLOT: Slot = Slot(0);
+const SKIN_SLOT: Slot = Slot(1);
+const BEAD_SLOT: Slot = Slot(2);
+const GILT_SLOT: Slot = Slot(3);
+const SLOTS: [Slot; MATERIAL_COUNT] = [GLAZE_SLOT, SKIN_SLOT, BEAD_SLOT, GILT_SLOT];
+
+/// Its look, sculpted the first time a turtle is spawned.
+static LOOK: OnceLock<Sculpted> = OnceLock::new();
 
 /// The glaze's paint: soft clouds, a few rose veins, warm freckles and
 /// pale pores. Frequencies are per unit of a part's radius, so on the
@@ -215,180 +227,235 @@ impl TurtleDef {
         ])
     }
 
-    /// How it looks, drawn in `materials` (registered from
+    /// How it looks, every level, drawn in `materials` (registered from
     /// [`Self::materials`], in order), in its body's frame (+Z forward,
-    /// +Y up, the collider's centre at the origin).
-    ///
-    /// A creature out of a painted garden rather than a sea: a high pearl
-    /// dome studded with lapis beads and crowned by a gilt finial that
-    /// breaks the surface as it swims, a frill of rose lobes round its rim,
-    /// a cream hood over a slate-blue face that ends in a hooked beak, and
-    /// long rose-cream flippers that thin to their tips and sweep back.
+    /// +Y up, the collider's centre at the origin): [`sculpture`].
     pub fn model(materials: &[MaterialId]) -> Model {
-        let (glaze, skin, bead, gilt) = (materials[0], materials[1], materials[2], materials[3]);
-        let pearl = (Colour::new(0.9, 0.8, 0.64, 1.0), glaze);
-        let rose = (Colour::new(0.86, 0.36, 0.38, 1.0), glaze);
-        let cream = (Colour::new(0.92, 0.7, 0.6, 1.0), skin);
-        let hood = (Colour::new(0.94, 0.86, 0.74, 1.0), skin);
-        let slate = (Colour::new(0.2, 0.3, 0.5, 1.0), glaze);
-        let beak = (Colour::new(0.1, 0.14, 0.26, 1.0), glaze);
-        let lapis = (Colour::new(0.05, 0.08, 0.24, 1.0), glaze);
-        let ink = (Colour::new(0.02, 0.02, 0.03, 1.0), bead);
-        let gold = (Colour::new(1.0, 0.62, 0.18, 1.0), gilt);
+        LOOK.get_or_init(|| sculpture().sculpt())
+            .model(&materials[..MATERIAL_COUNT], Vector3::zeros())
+    }
+}
 
-        let dome = SculptedPart::new(Ellipsoid::new((0.28, 0.24, 0.35), (0.0, 0.02, 0.0)), pearl)
-            .warped(Warp::Lumps {
-                frequency: 5.0,
-                amplitude: 0.012,
-                seed: 3,
-            });
-        let forward = Vector3::z();
-        let back = -Vector3::z();
-        let down = -Vector3::y();
-        let mut parts = vec![
-            // A frill round the rim, its edge in lobes.
-            SculptedPart::new(Ellipsoid::new((0.31, 0.06, 0.38), (0.0, 0.0, 0.0)), rose).warped(
-                Warp::Scallop {
-                    lobes: 14,
-                    bulge: 0.07,
-                    lift: 0.015,
-                },
-            ),
-            SculptedPart::new(Ellipsoid::new((0.28, 0.07, 0.34), (0.0, -0.03, 0.0)), cream),
-            // Neck, hood, the face set in its front, and a beak that
-            // narrows to a hooked point.
-            SculptedPart::new(
-                Ellipsoid::new((0.07, 0.065, 0.13), (0.0, 0.03, 0.36)).pitched(-0.25),
-                cream,
-            )
-            .warped(Warp::Taper {
+/// An ovoid of `shape` in `look`'s colour, bent by `warps` in order, with
+/// the slot it is drawn in.
+fn ovoid(shape: Ellipsoid, look: (Colour, Slot), warps: &[Warp]) -> (Ovoid, Slot) {
+    let (colour, slot) = look;
+    let ovoid = warps
+        .iter()
+        .fold(Ovoid::new(shape, colour), |ovoid, warp| ovoid.warped(*warp));
+    (ovoid, slot)
+}
+
+/// A creature out of a painted garden rather than a sea: a high pearl
+/// dome studded with lapis beads and crowned by a gilt finial that
+/// breaks the surface as it swims, a frill of rose lobes round its rim,
+/// a cream hood over a slate-blue face that ends in a hooked beak, and
+/// long rose-cream flippers that thin to their tips and sweep back. Every
+/// part is mottled ([`MOTTLE`]) and shaded where it meets another
+/// ([`CONTACT_SHADE`]).
+fn sculpture() -> Sculpture {
+    let pearl = (Colour::new(0.9, 0.8, 0.64, 1.0), GLAZE_SLOT);
+    let rose = (Colour::new(0.86, 0.36, 0.38, 1.0), GLAZE_SLOT);
+    let cream = (Colour::new(0.92, 0.7, 0.6, 1.0), SKIN_SLOT);
+    let hood = (Colour::new(0.94, 0.86, 0.74, 1.0), SKIN_SLOT);
+    let slate = (Colour::new(0.2, 0.3, 0.5, 1.0), GLAZE_SLOT);
+    let beak = (Colour::new(0.1, 0.14, 0.26, 1.0), GLAZE_SLOT);
+    let lapis = (Colour::new(0.05, 0.08, 0.24, 1.0), GLAZE_SLOT);
+    let ink = (Colour::new(0.02, 0.02, 0.03, 1.0), BEAD_SLOT);
+    let gold = (Colour::new(1.0, 0.62, 0.18, 1.0), GILT_SLOT);
+
+    let dome = ovoid(
+        Ellipsoid::new((0.28, 0.24, 0.35), (0.0, 0.02, 0.0)),
+        pearl,
+        &[Warp::Lumps {
+            frequency: 5.0,
+            amplitude: 0.012,
+            seed: 3,
+        }],
+    );
+    let forward = Vector3::z();
+    let back = -Vector3::z();
+    let down = -Vector3::y();
+    let mut shapes = vec![
+        // A frill round the rim, its edge in lobes.
+        ovoid(
+            Ellipsoid::new((0.31, 0.06, 0.38), (0.0, 0.0, 0.0)),
+            rose,
+            &[Warp::Scallop {
+                lobes: 14,
+                bulge: 0.07,
+                lift: 0.015,
+            }],
+        ),
+        ovoid(
+            Ellipsoid::new((0.28, 0.07, 0.34), (0.0, -0.03, 0.0)),
+            cream,
+            &[],
+        ),
+        // Neck, hood, the face set in its front, and a beak that
+        // narrows to a hooked point.
+        ovoid(
+            Ellipsoid::new((0.07, 0.065, 0.13), (0.0, 0.03, 0.36)).pitched(-0.25),
+            cream,
+            &[Warp::Taper {
                 along: forward,
                 tip: 0.75,
-            }),
-            // A cowl drawn back to a point behind the head.
-            SculptedPart::new(
-                Ellipsoid::new((0.09, 0.085, 0.13), (0.0, 0.085, 0.46)),
-                hood,
-            )
-            .warped(Warp::Taper {
-                along: back,
-                tip: 0.3,
-            })
-            .warped(Warp::Bend {
-                along: back,
-                toward: Vector3::y(),
-                amount: 0.05,
-            }),
-            SculptedPart::new(
-                Ellipsoid::new((0.07, 0.065, 0.05), (0.0, 0.07, 0.54)),
-                slate,
-            ),
-            SculptedPart::new(
-                Ellipsoid::new((0.036, 0.034, 0.095), (0.0, 0.055, 0.6)).pitched(0.1),
-                beak,
-            )
-            .warped(Warp::Taper {
-                along: forward,
-                tip: 0.4,
-            })
-            .warped(Warp::Bend {
-                along: forward,
-                toward: down,
-                amount: 0.055,
-            }),
-            SculptedPart::new(Ellipsoid::ball(0.013, Vector3::new(0.05, 0.095, 0.56)), ink),
-            SculptedPart::new(
-                Ellipsoid::ball(0.013, Vector3::new(-0.05, 0.095, 0.56)),
-                ink,
-            ),
-            // The finial: a lapis collar on the crown, a gilt stem, a ball
-            // and a point.
-            SculptedPart::new(
-                Ellipsoid::new((0.075, 0.03, 0.075), (0.0, 0.25, 0.0)),
-                lapis,
-            ),
-            SculptedPart::new(Ellipsoid::new((0.016, 0.07, 0.016), (0.0, 0.32, 0.0)), gold),
-            SculptedPart::new(Ellipsoid::ball(0.04, Vector3::new(0.0, 0.39, 0.0)), gold),
-            SculptedPart::new(Ellipsoid::new((0.009, 0.04, 0.009), (0.0, 0.46, 0.0)), gold),
-            // A short tail, tapering and drooping.
-            SculptedPart::new(
-                Ellipsoid::new((0.04, 0.025, 0.08), (0.0, -0.01, -0.4)).pitched(0.2),
-                cream,
-            )
-            .warped(Warp::Taper {
-                along: back,
-                tip: 0.2,
-            })
-            .warped(Warp::Bend {
-                along: back,
-                toward: down,
-                amount: 0.02,
-            }),
-        ];
-        // Flippers that thin to their tips and sweep back.
-        for side in [1.0_f32, -1.0] {
-            let out = Vector3::x() * side;
-            parts.push(
-                SculptedPart::new(
-                    Ellipsoid::new((0.26, 0.026, 0.08), (0.36 * side, -0.01, 0.2))
-                        .yawed(0.5 * side)
-                        .rolled(-0.15 * side),
-                    cream,
-                )
-                .warped(Warp::Taper {
+            }],
+        ),
+        // A cowl drawn back to a point behind the head.
+        ovoid(
+            Ellipsoid::new((0.09, 0.085, 0.13), (0.0, 0.085, 0.46)),
+            hood,
+            &[
+                Warp::Taper {
+                    along: back,
+                    tip: 0.3,
+                },
+                Warp::Bend {
+                    along: back,
+                    toward: Vector3::y(),
+                    amount: 0.05,
+                },
+            ],
+        ),
+        ovoid(
+            Ellipsoid::new((0.07, 0.065, 0.05), (0.0, 0.07, 0.54)),
+            slate,
+            &[],
+        ),
+        ovoid(
+            Ellipsoid::new((0.036, 0.034, 0.095), (0.0, 0.055, 0.6)).pitched(0.1),
+            beak,
+            &[
+                Warp::Taper {
+                    along: forward,
+                    tip: 0.4,
+                },
+                Warp::Bend {
+                    along: forward,
+                    toward: down,
+                    amount: 0.055,
+                },
+            ],
+        ),
+        ovoid(
+            Ellipsoid::ball(0.013, Vector3::new(0.05, 0.095, 0.56)),
+            ink,
+            &[],
+        ),
+        ovoid(
+            Ellipsoid::ball(0.013, Vector3::new(-0.05, 0.095, 0.56)),
+            ink,
+            &[],
+        ),
+        // The finial: a lapis collar on the crown, a gilt stem, a ball
+        // and a point.
+        ovoid(
+            Ellipsoid::new((0.075, 0.03, 0.075), (0.0, 0.25, 0.0)),
+            lapis,
+            &[],
+        ),
+        ovoid(
+            Ellipsoid::new((0.016, 0.07, 0.016), (0.0, 0.32, 0.0)),
+            gold,
+            &[],
+        ),
+        ovoid(
+            Ellipsoid::ball(0.04, Vector3::new(0.0, 0.39, 0.0)),
+            gold,
+            &[],
+        ),
+        ovoid(
+            Ellipsoid::new((0.009, 0.04, 0.009), (0.0, 0.46, 0.0)),
+            gold,
+            &[],
+        ),
+        // A short tail, tapering and drooping.
+        ovoid(
+            Ellipsoid::new((0.04, 0.025, 0.08), (0.0, -0.01, -0.4)).pitched(0.2),
+            cream,
+            &[
+                Warp::Taper {
+                    along: back,
+                    tip: 0.2,
+                },
+                Warp::Bend {
+                    along: back,
+                    toward: down,
+                    amount: 0.02,
+                },
+            ],
+        ),
+    ];
+    // Flippers that thin to their tips and sweep back.
+    for side in [1.0_f32, -1.0] {
+        let out = Vector3::x() * side;
+        shapes.push(ovoid(
+            Ellipsoid::new((0.26, 0.026, 0.08), (0.36 * side, -0.01, 0.2))
+                .yawed(0.5 * side)
+                .rolled(-0.15 * side),
+            cream,
+            &[
+                Warp::Taper {
                     along: out,
                     tip: 0.55,
-                })
-                .warped(Warp::Bend {
+                },
+                Warp::Bend {
                     along: out,
                     toward: back,
                     amount: 0.07,
-                }),
-            );
-            parts.push(
-                SculptedPart::new(
-                    Ellipsoid::new((0.13, 0.022, 0.065), (0.22 * side, -0.02, -0.33))
-                        .yawed(-0.7 * side),
-                    cream,
-                )
-                .warped(Warp::Taper {
+                },
+            ],
+        ));
+        shapes.push(ovoid(
+            Ellipsoid::new((0.13, 0.022, 0.065), (0.22 * side, -0.02, -0.33)).yawed(-0.7 * side),
+            cream,
+            &[
+                Warp::Taper {
                     along: out,
                     tip: 0.45,
-                })
-                .warped(Warp::Bend {
+                },
+                Warp::Bend {
                     along: out,
                     toward: back,
                     amount: 0.03,
-                }),
-            );
-        }
-        let studs = STUD_RINGS
-            .iter()
-            .enumerate()
-            .flat_map(|(ring, &(elevation, count))| {
-                let stagger = if ring % 2 == 0 { 0.0 } else { 0.5 };
-                (0..count).map(move |i| (ring, elevation, count, stagger, i))
-            })
-            .map(|(ring, elevation, count, stagger, i)| {
-                let key = (ring * 64 + i) as u32;
-                let azimuth = (i as f32 + stagger + STUD_AZIMUTH_SPREAD * scatter(key, 0))
-                    / count as f32
-                    * 2.0
-                    * PI;
-                let elevation = elevation + STUD_ELEVATION_SPREAD * scatter(key, 1);
-                let radius = STUD_RADIUS * (1.0 + STUD_SIZE_SPREAD * scatter(key, 2));
-                let (point, normal) = dome.surface_at(azimuth, elevation);
-                SculptedPart::new(
-                    Ellipsoid::ball(radius, point - normal * radius * 0.5),
-                    lapis,
-                )
-            })
-            .collect::<Vec<_>>();
-        parts.extend(studs);
-        parts.push(dome);
-
-        painted_model(&parts, &MOTTLE, &CONTACT_SHADE)
+                },
+            ],
+        ));
     }
+    let studs = STUD_RINGS
+        .iter()
+        .enumerate()
+        .flat_map(|(ring, &(elevation, count))| {
+            let stagger = if ring % 2 == 0 { 0.0 } else { 0.5 };
+            (0..count).map(move |i| (ring, elevation, count, stagger, i))
+        })
+        .map(|(ring, elevation, count, stagger, i)| {
+            let key = (ring * 64 + i) as u32;
+            let azimuth = (i as f32 + stagger + STUD_AZIMUTH_SPREAD * scatter(key, 0))
+                / count as f32
+                * 2.0
+                * PI;
+            let elevation = elevation + STUD_ELEVATION_SPREAD * scatter(key, 1);
+            let radius = STUD_RADIUS * (1.0 + STUD_SIZE_SPREAD * scatter(key, 2));
+            let (point, normal) = dome.0.surface_at(azimuth, elevation);
+            ovoid(
+                Ellipsoid::ball(radius, point - normal * radius * 0.5),
+                lapis,
+                &[],
+            )
+        })
+        .collect::<Vec<_>>();
+    shapes.extend(studs);
+    shapes.push(dome);
+
+    let part = shapes
+        .into_iter()
+        .fold(Part::new(), |part, (shape, slot)| part.shape(shape, slot));
+    let part = SLOTS
+        .into_iter()
+        .fold(part, |part, slot| part.tint(slot, MOTTLE));
+    Sculpture::new().part(part).contact_shade(CONTACT_SHADE)
 }
 
 impl Spawnable for TurtleDef {
@@ -462,7 +529,7 @@ impl Spawnable for TurtleDef {
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). Empty until it is ported.
+/// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
+    vec![("turtle", sculpture())]
 }
