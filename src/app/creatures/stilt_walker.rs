@@ -33,7 +33,7 @@ use crate::creature::{Brain, MeleeAttack, Perception, Rush, RushAim, Shell};
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Death, Harm, HarmConfig};
-use crate::model::{Detail, MeshPrimitive};
+use crate::model::Detail;
 use crate::physics::{
     BulkShape, ColliderDesc, ColliderShape, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
 };
@@ -57,22 +57,6 @@ const REACH_PAST_STANDOFF: f32 = 0.2;
 
 /// Seconds a walker's body lies where it fell before it is cleared away.
 const CORPSE_SECONDS: f32 = 6.0;
-
-/// A pair of bare human legs for a walker of proportions `rig`, each
-/// thigh `girth` thick at the hip and each foot `foot` long: thighs, shins
-/// and feet, each worn on its own bone. For walkers whose look is not yet a
-/// sculpture ([`sculpted_legs`] for those that are).
-pub fn bare_legs(rig: &StiltRigConfig, girth: f32, foot: f32) -> Vec<(Worn, Vec<MeshPrimitive>)> {
-    let thigh = anatomy::flesh(&anatomy::thigh(rig.upper_leg_length, girth), LIMB_GRAIN);
-    let shin = anatomy::flesh(&anatomy::shin(rig.lower_leg_length, girth), LIMB_GRAIN);
-    let mut legs = Vec::new();
-    for side in [FootSide::Left, FootSide::Right] {
-        legs.push((Worn::on(Joint::Thigh(side)), vec![thigh.clone()]));
-        legs.push((Worn::on(Joint::Shin(side)), vec![shin.clone()]));
-        legs.push((Worn::on(Joint::Foot(side)), vec![anatomy::foot(foot, side)]));
-    }
-    legs
-}
 
 /// The slots a walker's sculpted bare legs are drawn in.
 #[derive(Clone, Copy, Debug)]

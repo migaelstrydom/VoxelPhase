@@ -21,13 +21,10 @@
 
 use std::f32::consts::PI;
 
-use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3, Vector4};
+use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 
 use super::look::{InFrame, Painted};
-use super::palette::Paint;
 use crate::animation::FootSide;
-use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
-use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spot, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Shape};
@@ -98,24 +95,6 @@ const SKIN_MOLES: Spots = Spots {
     tint: Vector3::new(0.55, 0.38, 0.3),
     salt: 83,
 };
-
-/// `clay` skinned from a grid of `grain` metres and painted as living
-/// skin.
-pub fn flesh(clay: &Clay, grain: f32) -> MeshPrimitive {
-    let mut mesh = clay.skin(grain, Paint::Skin.id());
-    paint_skin(&mut mesh);
-    mesh
-}
-
-/// Paint a mesh's skin as [`flesh`] does, by where each vertex is: for
-/// skin painted where it lay before it was stretched.
-pub fn paint_skin(mesh: &mut MeshPrimitive) {
-    SKIN_MOTTLE.paint(mesh);
-    SKIN_BLOTCHES.paint(mesh);
-    SKIN_VEINS.paint(mesh);
-    SKIN_STUBBLE.paint(mesh);
-    SKIN_MOLES.paint(mesh);
-}
 
 /// +1 for the side whose inner edge (its big toe, its thumb) lies toward
 /// −X, −1 for the other. The rig hangs the left leg on +X.
@@ -206,14 +185,6 @@ pub fn shin(length: f32, girth: f32) -> Clay {
             Lump::ball(0.2 * girth, (-0.3 * girth, ankle + 0.012, -0.02)),
             FLUSH,
         )
-}
-
-/// A bare foot `length` long, standing on y = 0 with the leg coming down
-/// onto its origin: toes toward +Z, the big toe on the inner side.
-pub fn foot(length: f32, side: FootSide) -> MeshPrimitive {
-    let mut mesh = flesh(&foot_clay(length, side), foot_grain(length));
-    walked_on(length).paint(&mut mesh);
-    mesh
 }
 
 /// The side of the grid a foot `length` long is skinned from, m: fine
@@ -566,58 +537,6 @@ impl Default for EyeLook {
     }
 }
 
-/// Segments round an eyeball: enough to carry the iris painted on it.
-const EYE_SEGMENTS: u32 = 64;
-
-/// An eyeball of `radius` about its own middle, looking along +Z: a wet
-/// white run with blood from behind, an iris of fibres with a dark ring
-/// round it, a pupil, and the bulge of the cornea over them.
-pub fn eyeball(radius: f32, look: EyeLook) -> MeshPrimitive {
-    let white = Vector3::new(0.86, 0.82, 0.72);
-    let blood = Vector3::new(0.55, 0.06, 0.05);
-    let iris = Vector3::new(look.iris.0, look.iris.1, look.iris.2);
-    let mut vertices = generate_sphere_vertices(1.0, EYE_SEGMENTS, EYE_SEGMENTS, Colour::WHITE);
-    for vertex in &mut vertices {
-        // The sphere's own pole is +Y; the eye looks along +Z.
-        let at = Vector3::new(vertex.pos.x, vertex.pos.z, vertex.pos.y);
-        let off = at.z.clamp(-1.0, 1.0).acos();
-        let round = at.y.atan2(at.x);
-        let rim = look.iris_angle;
-
-        let colour = if off < rim * look.pupil_share {
-            Vector3::repeat(0.012)
-        } else if off < rim {
-            // Fibres running out from the pupil, paler near it, and a dark
-            // ring where the iris meets the white.
-            let out = (off / rim - look.pupil_share) / (1.0 - look.pupil_share);
-            let fibre = fbm_perlin_3d(round.cos() * 9.0, round.sin() * 9.0, out * 1.5, 3, 0.6, 91);
-            let ring = ((out - 0.78) / 0.22).clamp(0.0, 1.0);
-            iris * (1.25 - 0.5 * out + 0.45 * fibre) * (1.0 - 0.75 * ring * ring)
-        } else {
-            // Veins that thicken toward the back of the eye, and the whole
-            // white reddening there.
-            let behind = ((off - rim) / (PI * 0.75 - rim)).clamp(0.0, 1.0);
-            let field = fbm_perlin_3d(at.x * 3.2, at.y * 3.2, at.z * 3.2, 3, 0.55, 92);
-            let vein = (1.0 - field.abs() * 8.0).clamp(0.0, 1.0);
-            let red =
-                look.bloodshot * (vein * vein * (0.25 + 0.75 * behind) + 0.35 * behind * behind);
-            white.lerp(&blood, red.clamp(0.0, 0.9))
-        };
-        // The cornea stands a little proud of the ball.
-        let bulge = 1.0 + 0.07 * (1.0 - (off / (rim * 1.25)).min(1.0).powi(2)).max(0.0);
-        vertex.pos = at * radius * bulge;
-        vertex.normal = at;
-        vertex.color = Vector4::new(colour.x, colour.y, colour.z, 1.0);
-        vertex.tex_coords = Vector2::zeros();
-    }
-    // Swapping two axes turned the sphere inside out: wind it back.
-    let mut indices = generate_sphere_indices(EYE_SEGMENTS, EYE_SEGMENTS);
-    for triangle in indices.chunks_exact_mut(3) {
-        triangle.swap(1, 2);
-    }
-    MeshPrimitive::new(Mesh::new(vertices, indices), Paint::Wet.id())
-}
-
 /// Rings from the back of a sculpted eye to its front, and sides round it:
 /// enough to carry the iris painted on it.
 const EYE_RINGS: u32 = 64;
@@ -815,7 +734,24 @@ mod tests {
 
     #[test]
     fn a_leg_reaches_from_hip_to_ground_and_stands_on_five_toes() {
-        let thigh = flesh(&thigh(0.4, 0.07), 0.01);
+        use crate::sculpture::Sculpture;
+
+        let sculpted = Sculpture::new()
+            .part(add_flesh(
+                Part::new(),
+                thigh(0.4, 0.07).grain(0.01),
+                Isometry3::identity(),
+                Slot(0),
+            ))
+            .part(add_foot(
+                Part::new(),
+                0.24,
+                FootSide::Left,
+                Isometry3::identity(),
+                Slot(0),
+            ))
+            .sculpt();
+        let thigh = sculpted.rest_mesh(0, Slot(0));
         let low = thigh
             .vertices
             .iter()
@@ -823,7 +759,7 @@ mod tests {
             .fold(f32::MAX, f32::min);
         assert!((-0.47..-0.4).contains(&low), "a thigh ends at {low}");
 
-        let foot = foot(0.24, FootSide::Left);
+        let foot = sculpted.rest_mesh(1, Slot(0));
         let sole = foot
             .vertices
             .iter()
@@ -854,30 +790,6 @@ mod tests {
             foremost.pos.x < -0.01,
             "the big toe is at x {}",
             foremost.pos.x
-        );
-    }
-
-    #[test]
-    fn an_eye_is_dark_at_its_pupil_and_white_at_its_side() {
-        let eye = eyeball(0.05, EyeLook::default());
-        let at = |dir: Vector3<f32>| {
-            let nearest = eye.vertices.iter().max_by(|a, b| {
-                a.pos
-                    .normalize()
-                    .dot(&dir)
-                    .total_cmp(&b.pos.normalize().dot(&dir))
-            });
-            *nearest.unwrap()
-        };
-        assert!(at(Vector3::z()).color.x < 0.05, "no pupil ahead");
-        assert!(at(Vector3::x()).color.x > 0.6, "no white at the side");
-        // Wound to face outward.
-        let t = &eye.indices[..3];
-        let [a, b, c] = [t[0], t[1], t[2]].map(|i| eye.vertices[i as usize].pos);
-        let face = (b - a).cross(&(c - a));
-        assert!(
-            face.dot(&((a + b + c) / 3.0)) > 0.0,
-            "the eye is inside out"
         );
     }
 
