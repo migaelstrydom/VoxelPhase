@@ -1,7 +1,9 @@
 # Modelling: shapes, sculptures and levels of detail
 
-Status: steps 1–3 built 2026-12-04 (branch `modelling`); step 4 under way. Builds on levels of
-detail by recipe (`docs/DETAIL_LEVELS.md`).
+Status: steps 1–5 built 2026-12-04 (branch `modelling`). Since 2026-12-05
+coarser levels come from a simplifier of our own (`crates/mesh_simplify`),
+not from each shape: see "Levels come from the simplifier". Builds on levels
+of detail by recipe (`docs/DETAIL_LEVELS.md`).
 
 ## Why
 
@@ -164,14 +166,8 @@ let model = sculpted.model(ids, centre_of_mass);   // Model with its levels
   origin the model is drawn about. Sculpting, the expensive part, runs
   once a run; a level load only remaps ids and offsets vertices.
 - **A sculpture makes every level.** (It replaced V1's `ModelRecipe`,
-  now gone.) Each level meshes every shape
-  at `detail`, tints, splits, and appends by slot into each part.
-  `deviation` is the largest of its shapes'. `coarsest` is the coarsest
-  any shape reaches; a shape asked for more than it can give repeats its
-  coarsest mesh (shared, not copied), so a toe that would break apart
-  stays whole while the leg it is on coarsens. Every level has the same
-  parts and primitives by construction. A split's two sides always come
-  from the same level.
+  now gone.) See "Levels come from the simplifier" below. Every level has
+  the same parts and primitives by construction.
 - **Tints only tint.** A `Tint` marks colour at a `Spot` (a vertex's
   position, normal and openness to the light), so one tint paints every
   level alike, and can never move a vertex. It is given the level's grain and fades marks
@@ -187,6 +183,42 @@ let model = sculpted.model(ids, centre_of_mass);   // Model with its levels
 - **Deformers.** `Sculpted::rest_mesh(part, slot)` gives the finest mesh of
   a part's slot, for a `Jaw`, `Bulge`, `Ripple` or `Drape` to deform. In
   V1 deformed parts are drawn at their finest.
+
+### Levels come from the simplifier
+
+The first design had every shape make its own coarser meshes and bound how
+far they strayed. Measured on the catalogue (2026-12-05), simplifying each
+look's finest instead gave creatures a quarter to a tenth of the triangles
+at their coarser levels, at the same or less deviation, and gave levels to
+the thin walls (egg shells, bells, robes, fins) that had to stay at their
+finest; turned shapes with regular rings (a barrel, a ball) stray about
+twice as far at equal triangles, which on meshes that small costs nothing.
+
+```text
+  finest: every shape meshed, placed, shaded, tinted, split (as before)
+  level n+1: each part's slots simplified together from level n, to a
+             quarter of its triangles (the slot an attribute that weighs
+             nothing, so a split's cut is a seam and stays closed)
+             + the shapes that make their own levels, carved at n+1
+             ──▶ measured against the finest: that is its deviation
+  levels end when one keeps more than three quarters of the one before
+```
+
+- **The simplifier** (`crates/mesh_simplify`) is engine-free: positions,
+  attributes and indices in, indices into the same vertices out. Edges
+  collapse cheapest first by quadric error over positions and weighted
+  attributes (colour and shade weigh; texture coordinates, normals and
+  slot only mark seams). It keeps topology, seams, borders and facing,
+  and leaves no triangle facing away from a corner's normal.
+- **The override.** A shape whose `makes_own_levels()` is true (only
+  `ByDetail`) is drawn at each level as it meshes itself there, joined to
+  the simplified rest. It is for what the simplifier makes worse of, said
+  beside it.
+- **Deviation is measured**, at sculpt time, for the whole part.
+- A part whose simplifying would lose a whole slot (a small patch cut out
+  of a larger piece) keeps the level before.
+- Open: each shape still carries the deviation and coarsest of its own
+  levels, which only the override and `assert_honest` read.
 
 ### Tests every sculpture gets without writing them
 

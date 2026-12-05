@@ -1,7 +1,7 @@
 //! Sculptures: a look described as shapes (`crate::shape`) placed in parts
-//! and slots, tinted, and shaded where they meet, made once at every level
-//! of detail its shapes reach, and drawn in whatever materials a level gives
-//! its slots.
+//! and slots, tinted, and shaded where they meet, made once at its finest
+//! and simplified into every coarser level, and drawn in whatever materials
+//! a level gives its slots.
 //!
 //! ```text
 //!   Sculpture ──sculpt()──▶ Sculpted (every level, against slots; cached)

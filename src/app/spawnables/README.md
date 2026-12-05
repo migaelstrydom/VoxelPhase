@@ -89,8 +89,9 @@ use crate::utils::noise::fbm_2d_periodic;
 
 Every look is a **sculpture**: shapes (`crate::shape`) placed in parts,
 each shape in a material slot, tinted (`crate::sculpture`). A sculpture is
-a recipe: `sculpt()` makes it at every level of detail, so a spawnable is
-drawn coarser far away without writing anything for it. The design is in
+a recipe: `sculpt()` makes it at its finest and simplifies that into every
+coarser level (`crates/mesh_simplify`), measuring how far each strays, so a
+spawnable is drawn coarser far away without writing anything for it. The design is in
 `docs/MODELLING_DESIGN.md`; the brazier (`brazier.rs`) is the worked
 example.
 
@@ -160,7 +161,7 @@ example.
 | `Ovoid` | balls and eggs (`Ellipsoid`), optionally `warped` |
 | `Clay` (`.grain(..)`) | sculpted organic forms: lumps smoothly blended, cut, carved, with relief |
 | `Sheet` | a surface over the unit square: paper, cloth, leaves, sails |
-| `ByDetail` | a shape built by another for each detail, with the deviation it owns up to |
+| `ByDetail` | the override: a shape that makes its own mesh at each detail, drawn as it makes it instead of simplified |
 
 Each is white unless given `.colour(..)`; its material is its slot's. A
 shape is placed in its part by `shape_at(shape, isometry, slot)`.
@@ -193,6 +194,12 @@ must be drawn in another material (embers in the coals) is
   what you need, the shape is missing: add it to `src/shape/` as its own
   file (an `impl Shape`, with an `assert_honest` test that its deviation
   holds), or ask for it. Never work round it with a mesh.
+
+- **Make levels by hand where the simplifier does well.** Levels come from
+  the simplifier. Reach for `ByDetail` (a shape's `makes_own_levels`) only
+  where its levels are measurably worse for the look, as
+  `visual_bench sculptures` and the catalogue's numbers show, and say why
+  beside it.
 
 - **Guess a deviation.** A shape's `deviation(detail)` is a bound the
   tests measure. If one fails, declare more (or measure it, as `Sweep`
