@@ -13,11 +13,10 @@ gone, and a sculpture makes every level. The choice below still holds.
                                      draw_model ──DetailSelector──▶ the level drawn
 ```
 
-- **A model is made again, not simplified.** Its maker is asked for it at
-  a coarser `Detail` (each step doubles the grain) and runs its whole
-  recipe there: a clay skin cut from a coarser grid (`Clay::skin_at`),
-  fewer sides round a strand (`Detail::count`), and whatever it paints,
-  appends and splits off afterwards. Only the maker knows that recipe.
+- **A model's coarser levels are simplified from its finest** by a
+  sculpture (`docs/MODELLING_DESIGN.md`, "Levels come from the
+  simplifier"), each part's slots together, so its tints, splits and seams
+  hold; a shape the simplifier does worse by makes its own (`ByDetail`).
 - **Every level has the finest's parts and primitives**, in the same
   materials, so a level is drawn with the same part transforms.
   `Model::from_levels` panics if one does not.

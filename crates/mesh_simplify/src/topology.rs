@@ -90,7 +90,10 @@ impl Topology {
         }
 
         let kinds = classify(&point_wedges, &point_triangles, &edge_count, lock_border);
-        let edges = edge_count.into_keys().collect();
+        // Sorted, so that collapses that cost the same are made in the same
+        // order every run, and a mesh always simplifies the same way.
+        let mut edges: Vec<(u32, u32)> = edge_count.into_keys().collect();
+        edges.sort_unstable();
         Self {
             points,
             wedge_point,
