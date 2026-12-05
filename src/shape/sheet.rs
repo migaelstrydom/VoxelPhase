@@ -5,22 +5,15 @@
 //!   (u, v) in 0..1 × 0..1 ──surface──▶ point and outward normal
 //!   columns × rows of quads, each turned to face the way its normal does
 //! ```
-//!
-//! Its deviation is not guessed: at each detail it is measured on the
-//! surface itself, at every point of the finest grid, against the coarser
-//! grid's triangles at the same place.
 
 use std::sync::Arc;
 
 use nalgebra::{Vector2, Vector3};
 
-use super::meshing::{Divisions, Shape};
-use crate::model::{Detail, Mesh};
+use super::meshing::Shape;
+use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
-
-/// The fewest columns or rows across a sheet at its coarsest.
-const LEAST_DIVISIONS: u32 = 2;
 
 /// A surface over the unit square: a point on it and its outward normal
 /// there.
@@ -30,16 +23,15 @@ pub type Surface = dyn Fn(Vector2<f32>) -> (Vector3<f32>, Vector3<f32>) + Send +
 #[derive(Clone)]
 pub struct Sheet {
     surface: Arc<Surface>,
-    columns: Divisions,
-    rows: Divisions,
+    columns: u32,
+    rows: u32,
     /// Texture coordinates across the whole sheet in `u` and in `v`.
     uv_scale: Vector2<f32>,
     colour: Colour,
 }
 
 impl Sheet {
-    /// `surface`, cut into `columns` across `u` and `rows` across `v` at
-    /// the finest, its texture once across, in white.
+    /// `surface`, cut into `columns` across `u` and `rows` across `v`, its texture once across, in white.
     pub fn new(
         columns: u32,
         rows: u32,
@@ -47,8 +39,8 @@ impl Sheet {
     ) -> Self {
         Self {
             surface: Arc::new(surface),
-            columns: Divisions::new(columns, LEAST_DIVISIONS),
-            rows: Divisions::new(rows, LEAST_DIVISIONS),
+            columns,
+            rows,
             uv_scale: Vector2::new(1.0, 1.0),
             colour: Colour::WHITE,
         }
@@ -66,34 +58,11 @@ impl Sheet {
         self.colour = colour;
         self
     }
-
-    fn grid(&self, detail: Detail) -> (u32, u32) {
-        (self.columns.at(detail), self.rows.at(detail))
-    }
-
-    /// The point of its mesh cut into `grid` at `at` on the unit square:
-    /// on whichever of its quad's two triangles `at` falls in.
-    fn meshed_at(&self, grid: (u32, u32), at: Vector2<f32>) -> Vector3<f32> {
-        let (columns, rows) = (grid.0 as f32, grid.1 as f32);
-        let column = ((at.x * columns).floor()).min(columns - 1.0);
-        let row = ((at.y * rows).floor()).min(rows - 1.0);
-        let corner = |dc: f32, dr: f32| {
-            (self.surface)(Vector2::new((column + dc) / columns, (row + dr) / rows)).0
-        };
-        let (s, t) = (at.x * columns - column, at.y * rows - row);
-        if s + t <= 1.0 {
-            let origin = corner(0.0, 0.0);
-            origin + (corner(1.0, 0.0) - origin) * s + (corner(0.0, 1.0) - origin) * t
-        } else {
-            let far = corner(1.0, 1.0);
-            far + (corner(0.0, 1.0) - far) * (1.0 - s) + (corner(1.0, 0.0) - far) * (1.0 - t)
-        }
-    }
 }
 
 impl Shape for Sheet {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        let (columns, rows) = self.grid(detail);
+    fn mesh(&self) -> Mesh {
+        let (columns, rows) = (self.columns, self.rows);
         let colour = self.colour.to_vec4();
         let stride = columns + 1;
         let mut vertices = Vec::with_capacity((stride * (rows + 1)) as usize);
@@ -128,27 +97,6 @@ impl Shape for Sheet {
         }
         Mesh::new(vertices, indices)
     }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        let (columns, rows) = self.grid(Detail::FINEST);
-        let coarse = self.grid(detail);
-        let mut farthest = 0.0f32;
-        for row in 0..=rows {
-            for column in 0..=columns {
-                let at = Vector2::new(column as f32 / columns as f32, row as f32 / rows as f32);
-                let on_surface = (self.surface)(at).0;
-                farthest = farthest.max((on_surface - self.meshed_at(coarse, at)).norm());
-            }
-        }
-        farthest
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.columns.coarsest().max(self.rows.coarsest())
-    }
 }
 
 #[cfg(test)]
@@ -156,7 +104,6 @@ mod tests {
     use std::f32::consts::PI;
 
     use super::*;
-    use crate::shape::measure::assert_honest;
 
     /// Half a cylinder of paper, curling up from the ground.
     fn curl() -> Sheet {
@@ -169,30 +116,11 @@ mod tests {
 
     #[test]
     fn a_sheet_faces_the_way_its_surface_says() {
-        let mesh = curl().mesh(Detail::FINEST);
+        let mesh = curl().mesh();
         for triangle in mesh.indices.chunks_exact(3) {
             let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[triangle[i] as usize]);
             let facing = (b.pos - a.pos).cross(&(c.pos - a.pos));
             assert!(facing.dot(&a.normal) > 0.0);
         }
-    }
-
-    #[test]
-    fn a_curled_sheet_is_honest_about_its_levels() {
-        assert_honest(&curl());
-    }
-
-    /// A flat ring, finely ringed: a scroll's rolled end.
-    #[test]
-    fn a_flat_ring_is_honest_about_its_levels() {
-        let ring = Sheet::new(48, 8, |at| {
-            let angle = at.x * std::f32::consts::TAU;
-            let radius = 0.004 + at.y * 0.02;
-            (
-                Vector3::new(angle.cos() * radius, 0.0, angle.sin() * radius),
-                Vector3::y(),
-            )
-        });
-        assert_honest(&ring);
     }
 }

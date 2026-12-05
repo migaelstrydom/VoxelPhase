@@ -50,7 +50,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{AlertTelegraph, Brain, Cracks, Lunge, Perception, Remains, Roller, Shell};
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::{Detail, Model, Transform};
+use crate::model::{Model, Transform};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots};
@@ -118,19 +118,6 @@ const HUSK_GRAIN: f32 = 0.009;
 const SEED_GRAIN: f32 = 0.0042;
 /// Side of the grid the bed of pith under the seeds is skinned from, m.
 const PITH_GRAIN: f32 = 0.007;
-/// Loops in the husk too narrow for a coarser grid to keep open: between
-/// the lips of its split and the rind, and round its bosses.
-const HUSK_LOOPS: u32 = 11;
-/// Loops between the seeds, pressed together, that a coarser grid closes.
-const SEED_LOOPS: u32 = 12;
-/// One step and two coarser than the finest: as coarse as the seeds keep
-/// apart, and as coarse as the husk goes.
-fn one_step() -> Detail {
-    Detail::FINEST.coarser()
-}
-fn two_steps() -> Detail {
-    one_step().coarser()
-}
 /// From one seed to the next along a row, and from row to row, m; and how
 /// far under the husk's skin the pith they are seated in lies.
 const SEED_PITCH: f32 = 0.0155;
@@ -715,7 +702,6 @@ impl Pod {
             width: 0.16,
         }
         .membrane()
-        .coarsest(two_steps())
     }
 
     /// Threads of pith still holding across the split, and one that has
@@ -1040,21 +1026,15 @@ fn sculpture() -> Sculpture {
     };
     let seated = {
         let pith = pith.clone();
-        Trimmed::new(
-            seeds.clone().grain(SEED_GRAIN).coarsest(one_step()),
-            1,
-            move |vertex| pith.distance(vertex.pos) > -0.003,
-        )
+        Trimmed::new(seeds.clone().grain(SEED_GRAIN), 1, move |vertex| {
+            pith.distance(vertex.pos) > -0.003
+        })
         .without_specks(3.0 * SEED_GRAIN)
-        .may_close(SEED_LOOPS)
     };
     let worn = pod.clone();
     Sculpture::new().part(
         Part::new()
-            .shape(
-                husk.grain(HUSK_GRAIN).measured().may_close(HUSK_LOOPS),
-                HUSK_SLOT,
-            )
+            .shape(husk.grain(HUSK_GRAIN), HUSK_SLOT)
             .shape(bedding, PITH_SLOT)
             .shape(seated, SEEDS_SLOT)
             .shape(pod.thorns(), HORN_SLOT)

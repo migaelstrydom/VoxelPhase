@@ -7,7 +7,7 @@ use nalgebra::{Vector2, Vector3, Vector4};
 
 use super::meshing::Shape;
 use crate::collision::convex_hull::ConvexHull;
-use crate::model::{Detail, Mesh};
+use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
 
@@ -266,21 +266,13 @@ impl HullSolid {
 }
 
 impl Shape for HullSolid {
-    fn mesh(&self, _detail: Detail) -> Mesh {
+    fn mesh(&self) -> Mesh {
         let mut mesh = hull_mesh(&PieceHull::new(&self.hull, self.offset), self.uvs);
         let colour = self.colour.to_vec4();
         for vertex in &mut mesh.vertices {
             vertex.color = colour;
         }
         mesh
-    }
-
-    fn deviation(&self, _detail: Detail) -> f32 {
-        0.0
-    }
-
-    fn coarsest(&self) -> Detail {
-        Detail::FINEST
     }
 }
 

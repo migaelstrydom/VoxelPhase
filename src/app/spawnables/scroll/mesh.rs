@@ -25,8 +25,7 @@ use crate::app::spawnables::shared::gilt::{GOLD, GOLD_BEAD};
 use crate::model::{Detail, Mesh};
 use crate::rendering::colour::Colour;
 use crate::sculpture::{Part, Slot, Spot, Tint};
-use crate::shape::measure::measured_deviation;
-use crate::shape::{ByDetail, Divisions, Ellipsoid, Ovoid, Shape, Sheet, Sweep};
+use crate::shape::{ByDetail, Ellipsoid, Ovoid, Shape, Sheet, Sweep};
 
 /// The open sheet, from one roll to the other and from edge to edge, m.
 pub const SHEET_WIDTH: f32 = 0.5;
@@ -90,6 +89,13 @@ const LINE_RADIUS: f32 = 0.0017;
 const LINE_LIFT: f32 = 0.0008;
 const DOT_RADIUS: f32 = 0.0045;
 const DOT_DEPTH: f32 = 0.0016;
+
+/// Sides round a line of the figure, and segments round a dot, at the
+/// finest; and the fewest each is made with at its coarsest.
+const LINE_SIDES: u32 = 6;
+const LEAST_LINE_SIDES: u32 = 4;
+const DOT_SEGMENTS: u32 = 16;
+const LEAST_DOT_SEGMENTS: u32 = 8;
 
 /// The figure seen through the sheet from behind: thinner, and barely
 /// standing off the verso, as the gold's light through backlit papyrus.
@@ -158,21 +164,28 @@ fn meshed_sheet_at(x: f32, y: f32, columns: u32) -> (Vector3<f32>, Vector3<f32>)
     (a.lerp(&b, share), front_a.lerp(&front_b, share).normalize())
 }
 
-/// Columns of the sheet's mesh at `detail`.
+/// Columns of the sheet's mesh at `detail`: halved each step coarser,
+/// never fewer than [`LEAST_SHEET_COLUMNS`].
 fn sheet_columns(detail: Detail) -> u32 {
-    Divisions::new(SHEET_COLUMNS, LEAST_SHEET_COLUMNS).at(detail)
+    detail.count(SHEET_COLUMNS, LEAST_SHEET_COLUMNS)
 }
 
-/// `sheet`, one of the paper's, made no coarser than
-/// [`LEAST_SHEET_COLUMNS`] across.
-fn paper(sheet: Sheet) -> ByDetail {
-    let coarsest = Divisions::new(SHEET_COLUMNS, LEAST_SHEET_COLUMNS).coarsest();
-    let measured = sheet.clone();
-    ByDetail::new(
-        coarsest,
-        move |detail| measured.deviation(detail),
-        move |detail| sheet.mesh(detail),
-    )
+/// The first detail at which the sheet is cut into as few columns as it
+/// will be.
+fn coarsest_sheet() -> Detail {
+    let mut detail = Detail::FINEST;
+    while sheet_columns(detail) > LEAST_SHEET_COLUMNS {
+        detail = detail.coarser();
+    }
+    detail
+}
+
+/// One of the paper's sheets, as `sheet` makes it in so many columns,
+/// made at each detail in the columns the sheet has there.
+fn paper(sheet: impl Fn(u32) -> Sheet + Send + Sync + 'static) -> ByDetail {
+    ByDetail::new(coarsest_sheet(), move |detail| {
+        sheet(sheet_columns(detail)).mesh()
+    })
 }
 
 /// `x` across the sheet from its middle at `u` 0 to 1 from its left end.
@@ -183,34 +196,36 @@ fn across(u: f32) -> f32 {
 /// The sheet's front, the recto, its texture spanning it once: `u` from
 /// left to right, `v` from top to bottom.
 pub fn recto() -> ByDetail {
-    paper(Sheet::new(SHEET_COLUMNS, 1, |at| {
-        sheet_at(across(at.x), (0.5 - at.y) * SHEET_HEIGHT)
-    }))
+    paper(|columns| {
+        Sheet::new(columns, 1, |at| {
+            sheet_at(across(at.x), (0.5 - at.y) * SHEET_HEIGHT)
+        })
+    })
 }
 
 /// The back of the open sheet, from right to left as it is seen from
 /// behind, in the verso's texture.
 fn verso_back() -> ByDetail {
-    paper(
-        Sheet::new(SHEET_COLUMNS, 1, |at| {
+    paper(|columns| {
+        Sheet::new(columns, 1, |at| {
             let (pos, front) = sheet_at(-across(at.x), (0.5 - at.y) * SHEET_HEIGHT);
             (pos - front * THICKNESS, -front)
         })
-        .uv_scale(Vector2::new(SHEET_WIDTH, SHEET_HEIGHT) / VERSO_SPAN),
-    )
+        .uv_scale(Vector2::new(SHEET_WIDTH, SHEET_HEIGHT) / VERSO_SPAN)
+    })
 }
 
 /// The sheet's cut edge along its top (`up` +1) or bottom (-1), from its
 /// front back through its thickness.
 fn sheet_edge(up: f32) -> ByDetail {
     let y = 0.5 * SHEET_HEIGHT * up;
-    paper(
-        Sheet::new(SHEET_COLUMNS, 1, move |at| {
+    paper(move |columns| {
+        Sheet::new(columns, 1, move |at| {
             let (pos, front) = sheet_at(across(at.x), y);
             (pos - front * THICKNESS * at.y, Vector3::y() * up)
         })
-        .uv_scale(Vector2::new(SHEET_WIDTH, THICKNESS) / VERSO_SPAN),
-    )
+        .uv_scale(Vector2::new(SHEET_WIDTH, THICKNESS) / VERSO_SPAN)
+    })
 }
 
 /// The side of a roll about `axis` of `radius`: the verso, wound round,
@@ -229,8 +244,7 @@ fn roll_side(axis: Vector3<f32>, radius: f32) -> Sheet {
 /// The end of a roll about `axis` of `radius`, `up` (+1) or down (-1):
 /// the sheet's edge wound from the rod (`v` 0) out to the roll's side, in
 /// rings fine enough to carry the spiral ([`Spiral`]). Made at its finest
-/// at every detail: its rings are what carry the spiral, and fewer sides
-/// round its many rings stray further than a sheet's own measure finds.
+/// at every detail: its rings are what carry the spiral.
 fn roll_end(axis: Vector3<f32>, radius: f32, up: f32) -> ByDetail {
     let normal = Vector3::y() * up;
     let level = axis + normal * 0.5 * SHEET_HEIGHT;
@@ -241,7 +255,7 @@ fn roll_end(axis: Vector3<f32>, radius: f32, up: f32) -> ByDetail {
         (level + Vector3::new(a.cos(), 0.0, a.sin()) * r, normal)
     })
     .uv_scale(Vector2::new(TAU * radius, radius - ROD_RADIUS) / VERSO_SPAN);
-    ByDetail::new(Detail::FINEST, |_| 0.0, move |_| end.mesh(Detail::FINEST))
+    ByDetail::new(Detail::FINEST, move |_| end.mesh())
 }
 
 /// The gap between two turns of the sheet in the end of a roll, shadowed
@@ -368,7 +382,7 @@ pub enum Face {
 /// `figure` laid on `face` of the sheet, in its square in the sheet's
 /// middle, on the sheet as it is meshed at each detail, so the two coarsen
 /// together: a sweep along each stroke, and on the recto a dot at each
-/// named point. Its deviation is measured on its own meshes.
+/// named point, each with fewer sides the coarser.
 pub fn figure_shape(figure: Figure, face: Face) -> ByDetail {
     let figure = Arc::new(figure);
     let make = move |detail: Detail| {
@@ -390,28 +404,23 @@ pub fn figure_shape(figure: Figure, face: Face) -> ByDetail {
         for stroke in &figure.strokes {
             let path = stroke_path(stroke, detail, columns);
             let sweep = Sweep::through(path.into_iter().map(|p| (on_sheet(p), radius)).collect())
-                .sides(6)
+                .sides(detail.count(LINE_SIDES, LEAST_LINE_SIDES))
                 .rings(1)
                 .colour(gold);
-            mesh.append(sweep.mesh(detail));
+            mesh.append(sweep.mesh());
         }
         if face == Face::Recto {
             let bead = Colour::new(GOLD_BEAD.x, GOLD_BEAD.y, GOLD_BEAD.z, 1.0);
             for &point in &figure.points {
                 let at = on_sheet(point);
                 let dot = Ellipsoid::new((DOT_RADIUS, DOT_RADIUS, DOT_DEPTH), (at.x, at.y, at.z));
-                mesh.append(Ovoid::new(dot, bead).mesh(detail));
+                let segments = detail.count(DOT_SEGMENTS, LEAST_DOT_SEGMENTS);
+                mesh.append(Ovoid::new(dot, bead).segments(segments).mesh());
             }
         }
         mesh
     };
-    let measure = make.clone();
-    let coarsest = Divisions::new(SHEET_COLUMNS, LEAST_SHEET_COLUMNS).coarsest();
-    ByDetail::new(
-        coarsest,
-        move |detail| measured_deviation(&measure(detail), &measure(Detail::FINEST)),
-        make,
-    )
+    ByDetail::new(coarsest_sheet(), make)
 }
 
 /// The points a stroke (in the figure's square, -1 to 1) is laid through at
@@ -443,6 +452,7 @@ fn stroke_path(stroke: &[Vector2<f32>], detail: Detail, columns: u32) -> Vec<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape::OwnLevels;
 
     /// The rolls meet the sheet's ends along it: each end lies on its
     /// roll, and the sheet runs on square to the radius there.
@@ -460,7 +470,7 @@ mod tests {
     #[test]
     fn the_figure_follows_the_sheet_as_meshed() {
         for detail in recto().coarsest().up_to() {
-            let mesh = recto().mesh(detail);
+            let mesh = recto().mesh_at(detail);
             assert_eq!(
                 mesh.vertices.len() as u32,
                 (sheet_columns(detail) + 1) * 2,
@@ -483,7 +493,7 @@ mod tests {
                 let columns = sheet_columns(detail);
                 let depths = |face| {
                     figure_shape(figure.clone(), face)
-                        .mesh(detail)
+                        .mesh_at(detail)
                         .vertices
                         .iter()
                         .map(|vertex| {

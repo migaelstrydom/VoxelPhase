@@ -8,8 +8,8 @@
 //!   mouldings ─────── rolled lip, belly band, a stretcher ring round the
 //!        │            legs, three ring handles standing on the lip (Sweep)
 //!   coals (Clay) ──── banked in the bowl; glow once it is lit
-//!        └──tarnish──▶ one bronze mesh + the coals, sculpted once a run at
-//!                      each detail down to its coarsest
+//!        └──tarnish──▶ one bronze mesh + the coals, sculpted once a run,
+//!                      the bowl made at each detail as its wall needs
 //!
 //!   BrazierDef ──spawn──▶ one heavy body (a hull from its three feet to
 //!                         its lip), Goal + Brazier (`objective`)
@@ -136,10 +136,6 @@ const COALS_GRAIN: f32 = 0.0075;
 
 /// How coarse the bowl is made at most, to stand in for it far away.
 const COARSEST: Detail = Detail::coarsened(2);
-
-/// Loops in the casting a coarser grid may close: the eye of each leg's
-/// volute.
-const VOLUTE_EYES: u32 = 3;
 
 /// Bronze where it is rubbed bright, where it has only aged, and where it
 /// has darkened in the hollows; the soot in the bowl (linear). On a metal
@@ -524,7 +520,6 @@ fn casting() -> Clay {
     // The paws stand flat on their discs.
     clay.cut(Lump::half_space(Vector3::zeros(), Vector3::y()), 0.0)
         .grain(CASTING_GRAIN)
-        .may_close(VOLUTE_EYES)
 }
 
 /// Where the leg's line crosses height `y`: how far out it is, and how
@@ -540,18 +535,15 @@ fn point_on_leg(line: &[(f32, f32, f32)], y: f32) -> (f32, f32) {
     (line[0].0, line[0].2)
 }
 
-/// The bowl: a shell cut level at its lip. At a coarser detail its inner
-/// face is moved in by however much its wall is thickened, and strays by
-/// up to a cell of the grid on top of that.
+/// The bowl: a shell cut level at its lip, made at each detail from a
+/// grid that much coarser, its inner face moved in by however much its
+/// wall is thickened for that grid.
 fn bowl() -> ByDetail {
-    ByDetail::new(
-        COARSEST,
-        |detail| detail.grain(CASTING_GRAIN) + bowl_wall(detail) - BOWL_WALL,
-        |detail| bowl_at(detail).mesh(detail),
-    )
+    ByDetail::new(COARSEST, |detail| bowl_at(detail).mesh())
 }
 
-/// The bowl as cast for `detail`, its wall thick enough for that grain.
+/// The bowl as cast for `detail`, skinned from that detail's grid, its
+/// wall thick enough for it.
 fn bowl_at(detail: Detail) -> Clay {
     let centre = (0.0, BOWL_Y, 0.0);
     let wall = bowl_wall(detail);
@@ -567,6 +559,7 @@ fn bowl_at(detail: Detail) -> Clay {
             0.003,
         )
         .grain(CASTING_GRAIN)
+        .coarsened(detail)
 }
 
 /// How thick the bowl is cast at `detail`, m: as authored, or thick enough

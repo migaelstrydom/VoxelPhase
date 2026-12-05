@@ -17,13 +17,10 @@ use std::f32::consts::TAU;
 
 use nalgebra::{Vector2, Vector3};
 
-use super::meshing::{sagitta, Divisions, Shape};
-use crate::model::{Detail, Mesh};
+use super::meshing::Shape;
+use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
-
-/// The fewest sides round a lathe at its coarsest.
-const LEAST_SIDES: u32 = 6;
 
 /// A profile turned about +Y.
 #[derive(Clone, Debug)]
@@ -32,19 +29,19 @@ pub struct Lathe {
     /// An end at radius zero closes it there; a point given twice is a
     /// crease.
     profile: Vec<(f32, f32)>,
-    sides: Divisions,
+    sides: u32,
     /// Texture repeats per metre up the profile.
     uv_per_metre: f32,
     colour: Colour,
 }
 
 impl Lathe {
-    /// `profile` (radius, height), bottom to top, with `sides` round it at
-    /// the finest, in white, its texture once round and once a metre up.
+    /// `profile` (radius, height), bottom to top, with `sides` round it, in
+    /// white, its texture once round and once a metre up.
     pub fn new(profile: Vec<(f32, f32)>, sides: u32) -> Self {
         Self {
             profile,
-            sides: Divisions::new(sides, LEAST_SIDES),
+            sides,
             uv_per_metre: 1.0,
             colour: Colour::WHITE,
         }
@@ -92,8 +89,8 @@ impl Lathe {
 }
 
 impl Shape for Lathe {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        let sides = self.sides.at(detail);
+    fn mesh(&self) -> Mesh {
+        let sides = self.sides;
         let normals = self.profile_normals();
         let colour = self.colour.to_vec4();
         let mut walked = 0.0;
@@ -135,24 +132,11 @@ impl Shape for Lathe {
         }
         Mesh::new(vertices, indices)
     }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        let widest = self.profile.iter().map(|p| p.0).fold(0.0, f32::max);
-        sagitta(widest, self.sides.at(detail))
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.sides.coarsest()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shape::measure::assert_honest;
 
     /// A barrel's outline, closed top and bottom.
     fn barrel() -> Lathe {
@@ -164,7 +148,7 @@ mod tests {
 
     #[test]
     fn a_closed_lathe_faces_out() {
-        let mesh = barrel().mesh(Detail::FINEST);
+        let mesh = barrel().mesh();
         let volume: f32 = mesh
             .indices
             .chunks_exact(3)
@@ -199,7 +183,7 @@ mod tests {
             ],
             16,
         );
-        let mesh = column.mesh(Detail::FINEST);
+        let mesh = column.mesh();
         let at_rim = |y: f32| {
             mesh.vertices
                 .iter()
@@ -216,18 +200,5 @@ mod tests {
             rim.iter().any(|n| n.z > 0.999),
             "the side's ring faces out: {rim:?}"
         );
-        assert_honest(&column);
-    }
-
-    #[test]
-    fn a_barrel_is_honest_about_its_levels() {
-        assert_honest(&barrel());
-    }
-
-    /// A flat ring of many rings: a disc's face turned.
-    #[test]
-    fn a_flat_ring_turned_is_honest_about_its_levels() {
-        let profile = (0..9).map(|i| (0.004 + i as f32 * 0.0025, 0.0)).collect();
-        assert_honest(&Lathe::new(profile, 48));
     }
 }

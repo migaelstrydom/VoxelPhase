@@ -296,11 +296,7 @@ pub(super) fn sculpture() -> Sculpture {
     let inside = Arc::new(Inside::new());
     let form = muzzle_form();
     let painted = inside.clone();
-    let part = Part::new().shape_at(
-        patch(form.clone().may_close(1), muzzle_region()),
-        placing(),
-        SKIN,
-    );
+    let part = Part::new().shape_at(patch(form.clone(), muzzle_region()), placing(), SKIN);
     let part = paint_skin(part, SKIN)
         .tint(
             SKIN,

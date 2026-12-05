@@ -45,7 +45,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{self, Cracks, Cycle, Hinge, Moment, Remains, SnapTrap, TrapPart, TrapRig};
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::{Detail, Mesh};
+use crate::model::Mesh;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Veins};
@@ -235,15 +235,6 @@ fn noise(at: Vector3<f32>, seed: u32) -> f32 {
     fbm_perlin_3d(at.x, at.y, at.z, 3, 0.5, seed)
 }
 
-/// One step and two coarser than the finest: as coarse as the valves'
-/// thin walls hold together, and as coarse as its flesh goes.
-fn one_step() -> Detail {
-    Detail::FINEST.coarser()
-}
-fn two_steps() -> Detail {
-    one_step().coarser()
-}
-
 /// Half how thick a frill is, m.
 const SHEET_HALF_THICK: f32 = 0.0015;
 
@@ -369,7 +360,7 @@ impl Shell {
         // over the nacre's edge, and each keeps only the triangles that
         // are wholly its own: none of one shows as teeth along the other.
         let wall = WALL + NACRE;
-        let ringed = half(ringed, wall + 0.003).grain(grain).coarsest(one_step());
+        let ringed = half(ringed, wall + 0.003).grain(grain);
         let outside_within = within.clone();
         let outside = Trimmed::new(ringed, 1, move |vertex| !outside_within(vertex.pos));
         // The nacre has its own growth lines: broad, and too shallow to
@@ -381,7 +372,7 @@ impl Shell {
             seed: 73,
         });
         let fine = if upper { NACRE_GRAIN } else { LOWER_GRAIN };
-        let lined = half(lined, wall).grain(fine).coarsest(one_step());
+        let lined = half(lined, wall).grain(fine);
         let nacre = Trimmed::new(lined, 3, move |vertex| within(vertex.pos));
         Valve { outside, nacre }
     }
@@ -622,16 +613,12 @@ impl MusselDef {
     fn lower(shell: &Shell) -> Part {
         let Valve { outside, nacre } = shell.valve(false);
         let flesh = Self::mantle_clay();
-        // Where the valve is cut level with the ground and chipped, a
-        // coarser grid closes loops along the cut.
-        let outside =
-            Trimmed::new(outside, 2, |vertex| vertex.pos.y >= GROUND - 0.008).may_close(6);
+        let outside = Trimmed::new(outside, 2, |vertex| vertex.pos.y >= GROUND - 0.008);
         let nacre = Trimmed::new(nacre, 2, move |vertex| {
             let at = vertex.pos;
             !(at.y < SEAM - 0.045 && flesh.distance(at + Vector3::y() * 0.02) < 0.0)
         })
-        .without_specks(0.09)
-        .may_close(4);
+        .without_specks(0.09);
         let part = Part::new()
             .shape(outside, LOWER_SHELL)
             .shape(nacre, LOWER_NACRE)
@@ -652,8 +639,7 @@ impl MusselDef {
             !((at.y < SEAM && solid.distance(at) > -WALL - 0.004)
                 || mound.distance_outside(at) < 0.0)
         })
-        .without_specks(0.11)
-        .may_close(1);
+        .without_specks(0.11);
         // Browner toward its edge, and dark in the bottom of each fold.
         let solid = shell.solid.clone();
         let edged = Painted(move |spot: &Spot, paint: Vector3<f32>| {
@@ -712,7 +698,6 @@ impl MusselDef {
             }
         })
         .ring()
-        .coarsest(two_steps())
     }
 
     /// The fringe of feelers along the mantle's edge: each up and out, and
@@ -937,7 +922,7 @@ impl MusselDef {
         let scar = Trimmed::new(nacre.clone(), 2, move |vertex| scarred(vertex.pos));
         let nacre = Trimmed::new(nacre, 2, move |vertex| !scarred(vertex.pos)).without_specks(0.02);
         let part = Part::new()
-            .shape(outside.may_close(4), UPPER_SHELL)
+            .shape(outside, UPPER_SHELL)
             .shape(nacre, UPPER_NACRE)
             .shape(scar, SCAR)
             .shape(Self::barnacles(shell), BARNACLES)
@@ -1013,11 +998,9 @@ impl MusselDef {
             }
         }
         let solid = shell.solid.clone();
-        Trimmed::new(
-            clay.grain(0.008).coarsest(Detail::FINEST),
-            2,
-            move |vertex| solid.distance(vertex.pos) >= -0.008,
-        )
+        Trimmed::new(clay.grain(0.008), 2, move |vertex| {
+            solid.distance(vertex.pos) >= -0.008
+        })
     }
 
     /// Byssus: the threads it has moored itself to the ground by, spun from
@@ -1103,7 +1086,7 @@ impl MusselDef {
             [hip, knee, sole]
         };
         // It droops until its shin or its foot rests on the ground.
-        let (shin_mesh, foot_mesh) = (shin.mesh(Detail::FINEST), foot.mesh(Detail::FINEST));
+        let (shin_mesh, foot_mesh) = (shin.mesh(), foot.mesh());
         let lowest = |droop: f32| {
             let [_, knee, sole] = frames(droop);
             let low = |mesh: &Mesh, to: &Isometry3<f32>| {

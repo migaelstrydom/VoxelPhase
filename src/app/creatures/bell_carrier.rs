@@ -18,10 +18,9 @@
 //! ```
 
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
-use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use specs::{Entity, World};
 
@@ -36,7 +35,6 @@ use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
-use crate::model::Detail;
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot};
 use crate::shape::{Clay, Lump, Relief, Trimmed};
@@ -180,10 +178,6 @@ struct Weathering {
     casting: Clay,
     /// Where what weeps from the break runs down from.
     wept_from: Vector3<f32>,
-    /// Whether the crust covers it at the points judged by its form so
-    /// far, by their coordinates' bits: every level the bell is not
-    /// coarsened at asks again of the same triangles.
-    judged: Mutex<FxHashMap<[u32; 3], bool>>,
 }
 
 impl Weathering {
@@ -199,15 +193,6 @@ impl Weathering {
         let crusts = corners.map(|(closed, ledge)| exposed.crusted(closed, ledge) >= CRUST_EDGE);
         if crusts.iter().all(|&crusted| crusted == crusts[0]) {
             return crusts[0];
-        }
-        let key = [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
-        let judged = || {
-            self.judged
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-        };
-        if let Some(&crusted) = judged().get(&key) {
-            return crusted;
         }
         let step = 0.5 * BELL_GRAIN;
         let slope = |axis: Vector3<f32>| {
@@ -228,9 +213,7 @@ impl Weathering {
             weight += w;
         }
         let open = 1.0 - (1.0 - CLOSED_FLOOR) * closed / weight;
-        let crusted = exposed.crusted(closedness(open), normal.y.max(0.0)) >= CRUST_EDGE;
-        judged().insert(key, crusted);
-        crusted
+        exposed.crusted(closedness(open), normal.y.max(0.0)) >= CRUST_EDGE
     }
 
     /// What weathers the bell at `p` on its skin whichever way it faces,
@@ -696,7 +679,6 @@ impl BellCarrierDef {
         let (wept_from, _) = Self::on_bell(&casting, BREAK.0, BREAK.1 - 0.05);
         let weathering = Arc::new(Weathering {
             bell: bell.clone(),
-            judged: Mutex::default(),
             casting,
             wept_from,
         });
@@ -709,10 +691,8 @@ impl BellCarrierDef {
                 tarnish.bronze
             }
         });
-        // Its wall is under two cells of the next grid, which wears through
-        // it. Hollowed, the crown leaves a pocket sealed inside it, never
-        // seen.
-        let bell = bell.grain(BELL_GRAIN).coarsest(Detail::FINEST);
+        // Hollowed, the crown leaves a pocket sealed inside it, never seen.
+        let bell = bell.grain(BELL_GRAIN);
         let bell = Trimmed::new(bell, 1, |vertex| {
             let (low, high, radius) = CROWN_POCKET;
             !(low..high).contains(&vertex.pos.y) || vertex.pos.xz().norm() > radius
@@ -803,10 +783,7 @@ impl BellCarrierDef {
         let under = rim - out * 0.3 * WALL - Vector3::y() * 0.02;
         let hooked = Vector3::new(0.0, -0.213 * HAND, 0.667 * HAND);
         let at = listed * Isometry3::from_parts(Translation3::from(under - turn * hooked), turn);
-        // A coarser grid runs its fingers together.
-        let hand = anatomy::hand(HAND, GRIP_CURL, side)
-            .grain(HAND_GRAIN)
-            .coarsest(Detail::FINEST);
+        let hand = anatomy::hand(HAND, GRIP_CURL, side).grain(HAND_GRAIN);
         // Fingers that have held bronze for years: dark with it to the
         // knuckle.
         let held = Painted(|spot: &Spot, paint: Vector3<f32>| {
@@ -854,8 +831,7 @@ impl BellCarrierDef {
                 seed: 61,
             })
             .cut(Lump::ball(1.04 * r, at(0.0, 0.0, 0.0)), 0.006)
-            .grain(0.011)
-            .coarsest(Detail::coarsened(1));
+            .grain(0.011);
         // Raw round the eye it never shuts for long.
         let raw = Blush {
             at: socket + out * r,

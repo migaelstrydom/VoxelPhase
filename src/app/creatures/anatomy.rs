@@ -332,10 +332,7 @@ pub fn add_flesh(part: Part, limb: impl Shape + 'static, at: Isometry3<f32>, slo
 /// `part` with a bare foot `length` long placed by `at` in `slot`, as
 /// [`foot`] makes and paints it.
 pub fn add_foot(part: Part, length: f32, side: FootSide, at: Isometry3<f32>, slot: Slot) -> Part {
-    // The gap between two toes may close at a coarser grid.
-    let foot = foot_clay(length, side)
-        .grain(foot_grain(length))
-        .may_close(1);
+    let foot = foot_clay(length, side).grain(foot_grain(length));
     add_flesh(part, foot, at, slot).tint(
         slot,
         InFrame {
@@ -704,30 +701,6 @@ pub fn add_eyelid(
         )
 }
 
-/// `part` with a bare foot `length` long placed by `at` in `slot`, as
-/// [`add_foot`] adds it, its coarser levels measured: for a foot small enough
-/// that a coarser grid thins its toes by more than a cell.
-pub fn add_foot_measured(
-    part: Part,
-    length: f32,
-    side: FootSide,
-    at: Isometry3<f32>,
-    slot: Slot,
-) -> Part {
-    // The gap between two toes may close at a coarser grid.
-    let foot = foot_clay(length, side)
-        .grain(foot_grain(length))
-        .may_close(1)
-        .measured();
-    add_flesh(part, foot, at, slot).tint(
-        slot,
-        InFrame {
-            tint: walked_on(length),
-            placed: at,
-        },
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -848,11 +821,7 @@ mod tests {
                 Isometry3::identity(),
                 Slot(0),
             );
-            let sculpture = crate::sculpture::Sculpture::new().part(part);
-            for (_, shape) in sculpture.shapes() {
-                crate::shape::measure::assert_honest(shape);
-            }
-            let sculpted = sculpture.sculpt();
+            let sculpted = crate::sculpture::Sculpture::new().part(part).sculpt();
             let lid = sculpted.rest_mesh(0, Slot(0));
             let sign = if lower { -1.0 } else { 1.0 };
             let crown = lid

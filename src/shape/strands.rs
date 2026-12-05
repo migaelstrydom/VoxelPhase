@@ -4,8 +4,8 @@
 //!
 //! ```text
 //!   strand: path (points, each with a radius) + look(along) ─▶ (colour, openness)
-//!   at each detail: every strand swept with fewer sides and rings, laid
-//!   with its look ──▶ one mesh
+//!   every strand swept with its sides and rings, laid with its look
+//!   ──▶ one mesh
 //! ```
 //!
 //! A sweep laid as a shape takes one colour; a strand's look rides on its
@@ -16,13 +16,9 @@ use std::sync::Arc;
 
 use nalgebra::Vector3;
 
-use super::measure::measured_deviation;
-use super::meshing::{Divisions, Shape};
+use super::meshing::Shape;
 use super::sweep::Sweep;
-use crate::model::{Detail, Mesh};
-
-/// The fewest sides round a strand at its coarsest, as round a sweep.
-const LEAST_SIDES: u32 = 4;
+use crate::model::Mesh;
 
 /// A strand's colour (linear) and how open to the light it is, for a share
 /// of the way along it, 0 at its first point and 1 at its last.
@@ -40,19 +36,18 @@ struct Strand {
 #[derive(Clone)]
 pub struct Strands {
     /// Divisions round each strand.
-    sides: Divisions,
-    /// Rings of vertices from one point of a path to the next, at the
-    /// finest.
+    sides: u32,
+    /// Rings of vertices from one point of a path to the next.
     rings: u32,
     strands: Vec<Strand>,
 }
 
 impl Strands {
     /// None yet; each swept with `sides` sides round it and `rings` rings
-    /// from one point of its path to the next, at the finest.
+    /// from one point of its path to the next.
     pub fn new(sides: u32, rings: u32) -> Self {
         Self {
-            sides: Divisions::new(sides.max(3), LEAST_SIDES),
+            sides: sides.max(3),
             rings: rings.max(1),
             strands: Vec::new(),
         }
@@ -71,53 +66,24 @@ impl Strands {
         });
         self
     }
-
-    /// The rings from one point of a path to the next at `detail`.
-    fn rings_at(&self, detail: Detail) -> u32 {
-        detail.count(self.rings, 1)
-    }
 }
 
 impl Shape for Strands {
-    fn mesh(&self, detail: Detail) -> Mesh {
+    fn mesh(&self) -> Mesh {
         let mut mesh = Mesh::default();
         for strand in &self.strands {
             Sweep::through(strand.path.clone())
-                .sides(self.sides.at(detail))
-                .rings(self.rings_at(detail))
+                .sides(self.sides)
+                .rings(self.rings)
                 .lay(&mut mesh, |along| (strand.look)(along));
         }
         mesh
-    }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
-    }
-
-    /// Measured on its meshes.
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        measured_deviation(mesh, finest)
-    }
-
-    fn coarsest(&self) -> Detail {
-        let mut rings = Detail::FINEST;
-        while self.rings_at(rings) > 1 {
-            rings = rings.coarser();
-        }
-        self.sides.coarsest().max(rings)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shape::measure::assert_honest;
 
     /// Three hooked thorns, dark at the root and pale at the tip.
     fn thorns() -> Strands {
@@ -136,7 +102,7 @@ mod tests {
 
     #[test]
     fn a_strand_is_coloured_along_its_length() {
-        let mesh = thorns().mesh(Detail::FINEST);
+        let mesh = thorns().mesh();
         let (low, high) = mesh
             .vertices
             .iter()
@@ -146,10 +112,5 @@ mod tests {
         assert!((low - 0.1).abs() < 1e-5 && (high - 0.9).abs() < 1e-5);
         // Each a tube and the cap at its root, which has its own vertices.
         assert_eq!(mesh.pieces(), 3 * 2);
-    }
-
-    #[test]
-    fn strands_are_honest_about_their_levels() {
-        assert_honest(&thorns());
     }
 }

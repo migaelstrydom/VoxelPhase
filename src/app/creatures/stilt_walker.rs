@@ -33,7 +33,6 @@ use crate::creature::{Brain, MeleeAttack, Perception, Rush, RushAim, Shell};
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Death, Harm, HarmConfig};
-use crate::model::Detail;
 use crate::physics::{
     BulkShape, ColliderDesc, ColliderShape, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
 };
@@ -76,10 +75,7 @@ pub fn sculpted_legs(
     slots: LegSlots,
 ) -> Vec<(Worn, Part)> {
     let thigh = anatomy::thigh(rig.upper_leg_length, girth).grain(LIMB_GRAIN);
-    // Two levels coarser wears through the hollow behind its knee.
-    let shin = anatomy::shin(rig.lower_leg_length, girth)
-        .grain(LIMB_GRAIN)
-        .coarsest(Detail::coarsened(1));
+    let shin = anatomy::shin(rig.lower_leg_length, girth).grain(LIMB_GRAIN);
     let mut legs = Vec::new();
     for side in [FootSide::Left, FootSide::Right] {
         let here = Isometry3::identity();
@@ -93,7 +89,7 @@ pub fn sculpted_legs(
         ));
         legs.push((
             Worn::on(Joint::Foot(side)),
-            anatomy::add_foot_measured(Part::new(), foot, side, here, slots.foot),
+            anatomy::add_foot(Part::new(), foot, side, here, slots.foot),
         ));
     }
     legs

@@ -9,7 +9,7 @@
 //! ```
 //!
 //! The collider stays the few-faced hull it always was; only the drawing is
-//! dense, and coarser levels cut the faces into a coarser grid.
+//! dense, and its coarser levels are simplified from it.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use super::surface::StoneSurface;
 use crate::app::spawnables::shared::models::PiecePlacement;
 use crate::collision::convex_hull::cube_hull;
 #[cfg(test)]
-use crate::model::{Detail, Mesh};
+use crate::model::Mesh;
 #[cfg(test)]
 use crate::rendering::vertex::Vertex;
 #[cfg(test)]
@@ -144,7 +144,7 @@ pub fn inside_out(vertices: &[Vertex], indices: &[u32]) -> usize {
 #[cfg(test)]
 pub fn finest_mesh(piece: &PieceHull, uvs: SurfaceUvs) -> Mesh {
     let (shape, patina) = worn(piece, uvs);
-    let mut mesh = shape.mesh(Detail::FINEST);
+    let mut mesh = shape.mesh();
     patina.paint(&mut mesh);
     mesh
 }

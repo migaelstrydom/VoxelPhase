@@ -11,19 +11,14 @@
 //!
 //! Not clay: a web is thinner than any grid clay could be skinned from,
 //! and its ragged edge is where a fish shows its age, so it is meshed
-//! straight from its rays. A coarser level has fewer columns between two
-//! rays and fewer rows along them; its holes fall where its quads' middles
-//! do, so they may close or open: its deviation is measured on its meshes.
+//! straight from its rays. Its holes fall where its quads' middles do.
 
 use std::f32::consts::PI;
-use std::sync::{Arc, Mutex};
 
 use nalgebra::{Vector2, Vector3, Vector4};
-use rustc_hash::FxHashMap;
 
-use super::measure::measured_deviation;
-use super::meshing::{Divisions, Shape};
-use crate::model::{Detail, Mesh};
+use super::meshing::Shape;
+use crate::model::Mesh;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -33,9 +28,6 @@ const RAY_WIDTH: f32 = 0.24;
 const THINNEST: f32 = 0.0004;
 /// How much of the light a web keeps where it leaves the body.
 const ROOT_SHADE: f32 = 0.5;
-/// The fewest columns between two rays, and rows along them.
-const LEAST_COLUMNS: u32 = 1;
-const LEAST_ROWS: u32 = 2;
 
 /// One ray of a fin: a spine the web is stretched on.
 #[derive(Clone, Copy, Debug)]
@@ -130,18 +122,15 @@ pub struct Fin {
     pub paint: FinPaint,
     /// Seed of its raggedness.
     pub seed: u32,
-    /// Quads across each gap between two rays, at the finest.
-    columns: Divisions,
-    /// Quads along the rays, at the finest.
-    rows: Divisions,
-    /// Its meshes made so far, by detail: each is asked for when it is
-    /// made and again when how far it strays is measured.
-    made: Arc<Mutex<FxHashMap<Detail, Arc<Mesh>>>>,
+    /// Quads across each gap between two rays.
+    columns: u32,
+    /// Quads along the rays.
+    rows: u32,
 }
 
 impl Fin {
     /// A whole fin on `rays`, as thin as a carp's, cut into six columns
-    /// between two rays and sixteen rows along them at the finest.
+    /// between two rays and sixteen rows along them.
     pub fn on(rays: Vec<FinRay>, paint: FinPaint, seed: u32) -> Self {
         assert!(rays.len() >= 2, "a fin needs two rays at least");
         Self {
@@ -155,17 +144,16 @@ impl Fin {
             holes: Vec::new(),
             paint,
             seed,
-            columns: Divisions::new(6, LEAST_COLUMNS),
-            rows: Divisions::new(16, LEAST_ROWS),
-            made: Arc::new(Mutex::new(FxHashMap::default())),
+            columns: 6,
+            rows: 16,
         }
     }
 
     /// Cut into `columns` quads across each gap between two rays and `rows`
-    /// along them, on each face, at the finest.
+    /// along them, on each face.
     pub fn divided(mut self, columns: u32, rows: u32) -> Self {
-        self.columns = Divisions::new(columns, LEAST_COLUMNS);
-        self.rows = Divisions::new(rows, LEAST_ROWS);
+        self.columns = columns;
+        self.rows = rows;
         self
     }
 
@@ -236,21 +224,10 @@ impl Fin {
         })
     }
 
-    /// Its mesh at `detail`, made once.
-    fn made(&self, detail: Detail) -> Arc<Mesh> {
-        let mut made = self
-            .made
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        made.entry(detail)
-            .or_insert_with(|| Arc::new(self.build(detail)))
-            .clone()
-    }
-
-    /// The fin meshed with the columns and rows it has at `detail`.
-    fn build(&self, detail: Detail) -> Mesh {
-        let columns = self.columns.at(detail) as usize;
-        let rows = self.rows.at(detail) as usize;
+    /// The fin meshed in its columns and rows.
+    fn build(&self) -> Mesh {
+        let columns = self.columns as usize;
+        let rows = self.rows as usize;
         let gaps = self.rays.len() - 1;
         let (across, along) = (gaps * columns, rows);
         let wide = across + 1;
@@ -392,39 +369,16 @@ impl Fin {
 }
 
 impl Shape for Fin {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        (*self.made(detail)).clone()
-    }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        measured_deviation(&self.made(detail), &self.made(Detail::FINEST))
-    }
-
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        measured_deviation(mesh, finest)
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.columns.coarsest().max(self.rows.coarsest())
-    }
-
-    /// Each hole is a loop through it, which a coarser grid may close up
-    /// or open again.
-    fn topology_slack(&self) -> i64 {
-        2 * self.holes.len() as i64
+    fn mesh(&self) -> Mesh {
+        self.build()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use rustc_hash::FxHashMap;
+
     use super::*;
-    use crate::shape::measure::assert_honest;
 
     const PAINT: FinPaint = FinPaint {
         ray: (1.0, 1.0, 1.0),
@@ -460,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_fin_is_a_closed_thin_sheet_facing_out_on_both_faces() {
-        let mesh = fan().mesh(Detail::FINEST);
+        let mesh = fan().mesh();
         assert!(closed(&mesh), "a fin has an open edge");
         // Rays in order toward +X, running to +Y: its front faces +Z.
         let half = mesh.vertices.len() / 2;
@@ -493,21 +447,12 @@ mod tests {
             at: (1.5, 0.5),
             reach: (0.3, 0.15),
         }]);
-        let (whole, holed) = (whole.mesh(Detail::FINEST), holed.mesh(Detail::FINEST));
+        let (whole, holed) = (whole.mesh(), holed.mesh());
         assert!(closed(&holed), "a hole leaves an open edge");
         // A hole is a loop through the solid.
         assert_eq!(
             whole.euler_characteristic() - holed.euler_characteristic(),
             2
         );
-    }
-
-    #[test]
-    fn a_fin_is_honest_about_its_levels() {
-        assert_honest(&fan().torn(&[(1.5, 0.6, 0.7)]));
-        assert_honest(&fan().holed_at(&[FinHole {
-            at: (1.5, 0.5),
-            reach: (0.3, 0.15),
-        }]));
     }
 }

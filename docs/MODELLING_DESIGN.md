@@ -43,11 +43,11 @@ without being asked, and tests that refuse the old ways.**
     Model, Look   fields private: made from a recipe, or named as runtime
     Detail, DetailLevel
         ▲
-  shape/          geometry that can make itself at any Detail
-    trait Shape { mesh(Detail) -> Mesh, deviation(Detail), coarsest() }
+  shape/          geometry that makes itself at its finest
+    trait Shape { mesh() -> Mesh, own_levels() -> Option<&dyn OwnLevels> }
     Ovoid · Sweep · Cylinder · Capsule · Dome · Lathe · Sheet   (round)
     Block · BevelledBox · Faceted · HullSolid                  (flat)
-    Clay · ByDetail
+    Clay · ByDetail (the override: makes its own levels)
         ▲
   sculpture/      composition: shapes in slots, placed, tinted
     Sculpture ──sculpt()──▶ Sculpted (every level, against slots, cached)
@@ -92,15 +92,23 @@ the 1000-odd `.vertices`/`.indices` reads need no change.
 `smoothstep` lives in `utils/math.rs`. Copies are replaced only where they
 compute the same thing, so nothing tuned changes look. (Done: step 1.)
 
-### shape/: geometry that knows its own error
+### shape/: geometry that makes its finest
 
 ```rust
 pub trait Shape: Send + Sync {
-    /// Its mesh at `detail`, in its own frame, coloured as it was described.
-    fn mesh(&self, detail: Detail) -> Mesh;
-    /// How far its surface at `detail` may stray from its finest, m.
-    fn deviation(&self, detail: Detail) -> f32;
-    /// The coarsest detail at which it still holds together.
+    /// Its mesh, in its own frame, coloured as it was described: its finest,
+    /// which a sculpture simplifies for its coarser levels.
+    fn mesh(&self) -> Mesh;
+    /// Roughly how far `point` lies outside it, if it can say: for shade
+    /// where shapes meet.
+    fn distance_outside(&self, point: Vector3<f32>) -> Option<f32> { None }
+    /// Its own coarser meshes, if it makes them: the override.
+    fn own_levels(&self) -> Option<&dyn OwnLevels> { None }
+}
+
+pub trait OwnLevels: Send + Sync {
+    /// Its mesh at `detail`; never asked for coarser than `coarsest`.
+    fn mesh_at(&self, detail: Detail) -> Mesh;
     fn coarsest(&self) -> Detail;
 }
 ```
@@ -108,20 +116,17 @@ pub trait Shape: Send + Sync {
 - **A shape is a description.** Its colour and grain are its own fields
   (`Clay::new(..).grain(0.0065)`, `Ellipsoid::new(..).colour(..)`); a
   material is never its business.
-- **Tessellated shapes know their error exactly**: a round section of
-  radius r in n sides strays by its sagitta, r(1 − cos(π/n)), a facet
-  of a ball by r(1 − cos a·cos b); a detail halves n down to a least
-  count (`Divisions`). A sweep, whose path bends however it was drawn,
-  measures its deviation on its own meshes (`measure`); a sheet measures
-  it on its surface. Flat-faced shapes have no coarser form:
-  `coarsest()` is the finest, deviation zero.
-- **`ByDetail`** is the escape hatch, and the only one: a closure from
-  `Detail` to `Mesh`, with its deviation and coarsest. Whatever reshapes
-  geometry by detail goes here, where its deviation is declared and
-  measured: a wall thickened at coarser grains (the brazier's bowl), or
-  something laid on another shape's surface, which is made in the same
-  closure as its host so the two coarsen together (a scroll's figures on
-  its sheet, pearls in their cups).
+- **A shape makes only its finest.** Its counts (sides, rings, columns)
+  and its grain are its finest's; its coarser levels are the sculpture's,
+  simplified from that finest and measured there (see "Levels come from
+  the simplifier" below).
+- **`ByDetail`** is the override, and the only one: a closure from
+  `Detail` to `Mesh`, with its coarsest (`own_levels`). Whatever reshapes
+  geometry by detail goes here: a wall thickened at coarser grains (the
+  brazier's bowl, skinned by `Clay::coarsened`), or something laid on
+  another shape's surface, which is made in the same closure as its host
+  so the two coarsen together (a scroll's figures on its sheet). It is
+  for what the simplifier makes worse of, said beside it.
 - **One of each.** `Ellipsoid` is geometry (a part's frame, a clay lump,
   a region); the `Ovoid` is an ellipsoid as a shape, coloured and bent by
   `Warp`s, and replaces the other sphere makers. `geometry::tube` and
@@ -136,7 +141,7 @@ pub trait Shape: Send + Sync {
   only what is not a mesh maker (the hull, the Platonic definitions).
 - **The set is surveyed before the fan-out** (step 3 added caps and
   creases for it). A shape still missing is added by the agent that needs
-  it, in a file of its own under `src/shape/` with its honesty test, and
+  it, in a file of its own under `src/shape/` with a test of its mesh, and
   named in its report, so a port never stalls; duplicates are caught when
   the batches merge. It is never written into a maker file.
 
@@ -210,15 +215,13 @@ twice as far at equal triangles, which on meshes that small costs nothing.
   attributes (colour and shade weigh; texture coordinates, normals and
   slot only mark seams). It keeps topology, seams, borders and facing,
   and leaves no triangle facing away from a corner's normal.
-- **The override.** A shape whose `makes_own_levels()` is true (only
-  `ByDetail`) is drawn at each level as it meshes itself there, joined to
+- **The override.** A shape whose `own_levels()` gives its own meshes
+  (only `ByDetail`) is drawn at each level as it meshes itself there, joined to
   the simplified rest. It is for what the simplifier makes worse of, said
   beside it.
 - **Deviation is measured**, at sculpt time, for the whole part.
 - A part whose simplifying would lose a whole slot (a small patch cut out
   of a larger piece) keeps the level before.
-- Open: each shape still carries the deviation and coarsest of its own
-  levels, which only the override and `assert_honest` read.
 
 ### Tests every sculpture gets without writing them
 
@@ -229,12 +232,9 @@ maker modules are private). Step 3
 writes all of these, stubs returning nothing for files not yet ported, so
 that porting a file edits only that file. From the catalogue:
 
-- **Holds together**: each shape at each detail has as many pieces as at
-  its finest and has not worn through (`euler_characteristic`, with the
-  slack a shape declares for coils that close).
-- **Deviation is measured, not trusted**: for a sample of each level's
-  vertices, the distance to the finest mesh must be within the declared
-  deviation. Declaring zero, or a formula that is wrong, fails.
+- **Deviation is measured again**: each part at each level must lie no
+  farther from its finest than the deviation the sculpture measured for
+  that level, and no slot of it may be empty.
 - **Levels get cheaper**: each level has fewer triangles than the last.
 - `visual_bench sculptures` draws every sculpture's levels side by side.
 

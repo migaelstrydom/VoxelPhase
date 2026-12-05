@@ -54,7 +54,6 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
-use crate::model::Detail;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
@@ -507,9 +506,7 @@ impl Lid {
 
         // Wet where it lies against the eye.
         let margin = fold(edge - up * 0.004, EYE_RADIUS + 0.006, 0.0062, 0.0, seed);
-        let margin = cord(Clay::new(0.004), &margin, RAW)
-            .grain(0.0045)
-            .coarsest(Detail::FINEST);
+        let margin = cord(Clay::new(0.004), &margin, RAW).grain(0.0045);
 
         let mut lashes = Vec::new();
         for place in 0..self.lashes {
@@ -733,10 +730,7 @@ fn add_grip(part: Part) -> Part {
             depth: 0.001,
             seed: 241,
         })
-        .grain(0.0075)
-        // The straps, apart where they leave the socket, run together at
-        // a coarser grid.
-        .coarsest(Detail::FINEST);
+        .grain(0.0075);
     part.shape(muscle, WET).tint(
         WET,
         Mottle {
@@ -865,12 +859,7 @@ fn add_neck(part: Part, rig: &StiltRigConfig) -> Part {
             depth: 0.0013,
             seed: 251,
         })
-        .grain(0.005)
-        // Its cords and veins are thinner than a coarser grid's cells, and
-        // the gap behind one may close; coarser still, they come apart.
-        .measured()
-        .may_close(1)
-        .coarsest(Detail::coarsened(1));
+        .grain(0.005);
     // Rawer toward the eye, where the skin gives out.
     let top = knot.y;
     let raw = Painted(move |spot: &Spot, paint: Vector3<f32>| {
@@ -1021,9 +1010,7 @@ fn add_rump(part: Part, rig: &StiltRigConfig) -> Part {
             size: 0.014,
             depth: PIMPLE,
         })
-        .grain(0.0055)
-        // Its ribs and wing bones are thinner than a coarser grid's cells.
-        .coarsest(Detail::coarsened(1));
+        .grain(0.0055);
     add_plucked(part, pimpled, Isometry3::identity(), SKIN)
         .tint(
             SKIN,

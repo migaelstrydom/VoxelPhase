@@ -16,19 +16,16 @@ use std::f32::consts::TAU;
 
 use nalgebra::{Vector2, Vector3};
 
-use super::meshing::{sagitta, Divisions, Shape};
-use crate::model::{Detail, Mesh};
+use super::meshing::Shape;
+use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
-
-/// The fewest sides round a disc at its coarsest.
-const LEAST_SIDES: u32 = 6;
 
 /// A flat round face about the origin, facing +Y.
 #[derive(Clone, Debug)]
 pub struct Disc {
     radius: f32,
-    sides: Divisions,
+    sides: u32,
     /// Whether its texture's `v` runs along -Z rather than +Z: the texture
     /// as a mirror shows it.
     mirrored: bool,
@@ -36,12 +33,12 @@ pub struct Disc {
 }
 
 impl Disc {
-    /// Of `radius`, with `sides` round it at the finest, in white, its
+    /// Of `radius`, with `sides` round it, in white, its
     /// texture once across its diameter, `u` along +X and `v` along +Z.
     pub fn new(radius: f32, sides: u32) -> Self {
         Self {
             radius,
-            sides: Divisions::new(sides, LEAST_SIDES),
+            sides,
             mirrored: false,
             colour: Colour::WHITE,
         }
@@ -61,8 +58,8 @@ impl Disc {
 }
 
 impl Shape for Disc {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        let sides = self.sides.at(detail);
+    fn mesh(&self) -> Mesh {
+        let sides = self.sides;
         let colour = self.colour.to_vec4();
         let along_v = if self.mirrored { -0.5 } else { 0.5 };
         let vertex = |x: f32, z: f32| Vertex {
@@ -84,33 +81,15 @@ impl Shape for Disc {
             .collect();
         Mesh::new(vertices, indices)
     }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            0.0
-        } else {
-            sagitta(self.radius, self.sides.at(detail))
-        }
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.sides.coarsest()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shape::measure::assert_honest;
-
-    #[test]
-    fn a_disc_is_honest_about_its_levels() {
-        assert_honest(&Disc::new(0.3, 48));
-    }
 
     #[test]
     fn a_disc_faces_up() {
-        let mesh = Disc::new(0.3, 16).mesh(Detail::FINEST);
+        let mesh = Disc::new(0.3, 16).mesh();
         for triangle in mesh.indices.chunks_exact(3) {
             let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[triangle[i] as usize].pos);
             assert!((b - a).cross(&(c - a)).y > 0.0, "a triangle faces down");
@@ -120,7 +99,7 @@ mod tests {
     #[test]
     fn its_texture_lies_once_across_it_and_mirrors_in_v() {
         let rim_uv = |disc: Disc| {
-            let mesh = disc.mesh(Detail::FINEST);
+            let mesh = disc.mesh();
             let at = |x: f32, z: f32| {
                 mesh.vertices
                     .iter()

@@ -17,7 +17,6 @@ use super::pipes::Pipe;
 use super::shaping::{closed, ease, surface, triple, turned_to, vector};
 use super::slots::{BAG_HIDE, BAG_THREAD};
 use crate::app::creatures::look::Painted;
-use crate::model::Detail;
 use crate::sculpture::{Grime, Mottle, Part, Spot, Spots, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 use crate::utils::noise::scatter;
@@ -262,11 +261,7 @@ pub(super) fn add_thread(part: Part, belly: &Clay) -> Part {
             )
             .add(Lump::ball(0.009, triple(end)), THREAD);
     }
-    part.shape(
-        thread.grain(THREAD_GRAIN).coarsest(Detail::FINEST),
-        BAG_THREAD,
-    )
-    .tint(
+    part.shape(thread.grain(THREAD_GRAIN), BAG_THREAD).tint(
         BAG_THREAD,
         Mottle {
             frequency: 60.0,
@@ -281,7 +276,7 @@ pub(super) fn add_thread(part: Part, belly: &Clay) -> Part {
 /// and bruise-coloured in its creases, pale where it is drawn tight, and
 /// dirty where it sits.
 pub(super) fn add_hide(part: Part, bag: Clay) -> Part {
-    part.shape(bag.grain(BAG_GRAIN).measured().may_close(4), BAG_HIDE)
+    part.shape(bag.grain(BAG_GRAIN), BAG_HIDE)
         // Great patches where the blood sits, and where it does not.
         .tint(
             BAG_HIDE,

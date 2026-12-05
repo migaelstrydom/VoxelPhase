@@ -35,7 +35,6 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::{Brain, Cracks, Remains, Shell};
 use crate::harm::{Band, HarmConfig};
-use crate::model::Detail;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Grime, Mottle, Part, Sculpture, Slot, Spot, Spots};
@@ -255,9 +254,7 @@ impl EggWalkerDef {
 
     /// `part` with the shell in its slot, stained.
     fn shell(part: Part, form: Clay) -> Part {
-        // Its wall is under two cells of the next grid, which wears through
-        // it, and its cracks narrower than one.
-        let form = form.grain(SHELL_GRAIN).coarsest(Detail::FINEST);
+        let form = form.grain(SHELL_GRAIN);
         part.shape(form, SHELL_SLOT)
             .tint(
                 SHELL_SLOT,
@@ -327,8 +324,7 @@ impl EggWalkerDef {
                 depth: 0.012,
                 seed: 39,
             })
-            .grain(0.012)
-            .coarsest(Detail::coarsened(1));
+            .grain(0.012);
 
         // Eight fingers hooked over the lower edge of the break, from
         // inside: each palm flat against the inside of the wall under the
@@ -349,13 +345,7 @@ impl EggWalkerDef {
             let knuckles = leant * Vector3::new(0.0, 0.0, 0.44 * size);
             let inside = rim - out * (SHELL_THICKNESS + 0.11 * size) + wall * Vector3::z() * 0.006;
             let at = Isometry3::from_parts(Translation3::from(inside - knuckles), leant);
-            // A coarser grid runs its fingers together, and thins them by
-            // more than a cell.
-            let hand = anatomy::hand(size, GRIP, side)
-                .grain(DIGIT_GRAIN)
-                .coarsest(Detail::coarsened(1))
-                .may_close(4)
-                .measured();
+            let hand = anatomy::hand(size, GRIP, side).grain(DIGIT_GRAIN);
             // Fingers that have scrabbled at the inside of a shell.
             let scrabbled = Painted(move |spot: &Spot, paint: Vector3<f32>| {
                 let along = (spot.pos.z / size - 0.55).clamp(0.0, 1.0);

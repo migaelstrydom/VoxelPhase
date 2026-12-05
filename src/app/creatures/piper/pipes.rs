@@ -15,7 +15,6 @@ use super::bag::CORE;
 use super::frame::{MUZZLE, RADIUS};
 use super::shaping::{closed, ease, placing, surface, triple, turned_to, vector};
 use crate::app::creatures::look::{InFrame, Painted};
-use crate::model::Detail;
 use crate::sculpture::{Part, Slot, Spot};
 use crate::shape::{Clay, Lump};
 use crate::utils::noise::fbm_perlin_3d;
@@ -155,14 +154,7 @@ impl Pipe {
             let at = long * (0.3 + 0.52 * hole as f32 / self.holes.max(2) as f32);
             wood = wood.cut(Lump::ball(0.42 * g, (0.0, at, 1.02 * g)), 0.001);
         }
-        let wood = wood.grain(PIPE_GRAIN.min(0.5 * g)).measured().may_close(4);
-        // A coarser grid opens a finger hole into the bore, past one step
-        // through the pipe.
-        if self.holes > 0 {
-            wood.coarsest(Detail::coarsened(1))
-        } else {
-            wood
-        }
+        wood.grain(PIPE_GRAIN.min(0.5 * g))
     }
 
     /// The paint of its wood at `spot`, about its foot with +Y along it:
@@ -227,12 +219,7 @@ impl Pipe {
             let bell = bell
                 .hollow(wall)
                 .cut(Lump::ball(far, (0.0, long + far, 0.0)), 0.003);
-            // Its wall is two cells of its grid thick: a coarser grid
-            // would wear through it.
-            brass.push(
-                bell.grain(PIPE_GRAIN.min(0.5 * wall))
-                    .coarsest(Detail::FINEST),
-            );
+            brass.push(bell.grain(PIPE_GRAIN.min(0.5 * wall)));
         }
         brass
     }

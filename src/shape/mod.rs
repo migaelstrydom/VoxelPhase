@@ -1,26 +1,28 @@
 //! Shapes: geometry described by its dimensions, colour and grain, that
-//! meshes itself at any level of detail and says how far each level strays
-//! from its finest.
+//! meshes itself at its finest.
 //!
 //! ```text
-//!   Shape ── mesh(Detail) ─────▶ Mesh, in its own frame, coloured as described
-//!         ── deviation(Detail) ─▶ how far that strays from the finest, m
-//!         ── coarsest() ────────▶ the coarsest Detail that still holds together
+//!   Shape ── mesh() ──────────▶ Mesh, its finest, in its own frame, coloured as described
+//!         ── own_levels() ────▶ its own coarser meshes, if it makes them (the override)
 //!
-//!   round, fewer divisions each step:  Ovoid · Sweep · Cylinder · Capsule · Dome
-//!                                      · Lathe · Sheet · Disc · Strands · Membrane · Fin
-//!   flat, one level:                   Block · BevelledBox · Faceted · HullSolid
-//!   a hull worn, a coarser grid:       WornHull
-//!   cut from a grid, coarser grain:    Clay
+//!   rounded, by a count:               Ovoid · Sweep · Cylinder · Capsule · Dome · Lathe · Disc
+//!   a surface over a square:           Sheet · Membrane
+//!   long and thin, gathered:           Strands
+//!   a web on rays:                     Fin
+//!   flat-faced:                        Block · BevelledBox · Faceted · HullSolid
+//!   a hull worn down:                  WornHull
+//!   modelled in lumps, skinned:        Clay
 //!   another, less what is never seen:  Trimmed
 //!   another, stretched along its axes: Scaled
 //!   another, a hair out from it:       Proud
-//!   anything else, declared:           ByDetail
+//!   made by a closure at each detail:  ByDetail
 //! ```
 //!
-//! A shape knows no material: a sculpture (`crate::sculpture`) puts its
-//! meshes in materials. Every declared deviation is checked against the
-//! meshes themselves (`measure`).
+//! A shape knows no material and no coarser levels: a sculpture
+//! (`crate::sculpture`) puts its meshes in materials and simplifies its
+//! finest for each coarser level, measuring how far each strays
+//! (`measure`). `ByDetail` is the override, for what the simplifier makes
+//! worse of: it makes its own levels.
 
 mod bevelled_box;
 mod by_detail;
@@ -57,7 +59,7 @@ pub(crate) use hull::project_at_scale;
 pub use hull::{hull_mesh, HullSolid, PieceHull, SurfaceUvs};
 pub use lathe::Lathe;
 pub use membrane::{Fold, Membrane};
-pub use meshing::{facet_sag, sagitta, Divisions, Shape};
+pub use meshing::{OwnLevels, Shape};
 pub use proud::Proud;
 pub use round::{Capsule, Cylinder, Dome};
 pub use scaled::Scaled;

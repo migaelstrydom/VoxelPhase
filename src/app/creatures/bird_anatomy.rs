@@ -29,7 +29,6 @@ use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use super::look::InFrame;
 use crate::animation::stilts::{Joint, StiltRigConfig, Worn};
 use crate::animation::FootSide;
-use crate::model::Detail;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spot, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief, Shape, Strands};
 use crate::utils::noise::scatter;
@@ -603,10 +602,9 @@ impl BirdLeg {
         (smooth, claws)
     }
 
-    /// The claws as a shape: their points are finer than a coarser grid's
-    /// cells, which would lose them.
+    /// The claws as a shape, on a finer grid than the rest of the foot.
     fn claws(&self, claws: Clay) -> Clay {
-        claws.grain(0.6 * self.grain).coarsest(Detail::FINEST)
+        claws.grain(0.6 * self.grain)
     }
 
     /// `part` with the foot on `side`, its flesh in `skin` and its claws in
@@ -614,14 +612,7 @@ impl BirdLeg {
     pub fn add_foot(&self, part: Part, side: FootSide, skin: Slot, claw: Slot) -> Part {
         let s = self.shank;
         let (smooth, claws) = self.foot(side);
-        // The gaps between the toes, and where they meet the pad, may
-        // close or open at a coarser grid, and the toes thin there, and
-        // come apart at one coarser still.
-        let scaled = self
-            .scaled(&smooth, self.grain)
-            .may_close(2)
-            .measured()
-            .coarsest(Detail::coarsened(1));
+        let scaled = self.scaled(&smooth, self.grain);
         self.add_hide(part, smooth, scaled, |_| 1.0, skin)
             // It has walked here.
             .tint(
@@ -689,16 +680,16 @@ mod tests {
     #[test]
     fn a_leg_reaches_from_hip_to_ground_and_stands_on_its_toes() {
         let drumstick = LEG.scaled(&LEG.drumstick(0.5), LEG.drumstick_grain);
-        let (low, _) = span(&drumstick.mesh(Detail::FINEST), 1);
+        let (low, _) = span(&drumstick.mesh(), 1);
         assert!((-0.56..-0.5).contains(&low), "a drumstick ends at {low}");
         let tarsus = LEG.scaled(&LEG.tarsus(0.5), LEG.grain);
-        let (low, high) = span(&tarsus.mesh(Detail::FINEST), 1);
+        let (low, high) = span(&tarsus.mesh(), 1);
         assert!((-0.51..-0.46).contains(&low), "a shank ends at {low}");
         assert!(high > 0.01, "no hock on it");
 
         let (flesh, claws) = LEG.foot(FootSide::Left);
-        let flesh = LEG.scaled(&flesh, LEG.grain).mesh(Detail::FINEST);
-        let claws = LEG.claws(claws).mesh(Detail::FINEST);
+        let flesh = LEG.scaled(&flesh, LEG.grain).mesh();
+        let claws = LEG.claws(claws).mesh();
         let (sole, _) = span(&flesh, 1);
         assert!(sole.abs() < 0.006, "its sole is at {sole}");
         // The middle toe and its claw reach furthest forward, and there is
@@ -732,7 +723,7 @@ mod tests {
             }],
             (0.1, 0.1, 0.1),
         )
-        .mesh(Detail::FINEST);
+        .mesh();
         let tip = Vector3::new(1.02, 0.1, 0.0);
         let nearest = mesh
             .vertices
@@ -759,7 +750,7 @@ mod tests {
             size: 0.03,
             depth: 0.006,
         });
-        let mut mesh = scaled.grain(0.004).mesh(Detail::FINEST);
+        let mut mesh = scaled.grain(0.004).mesh();
         ReliefShade::new(
             smooth,
             (-0.006, 0.0),

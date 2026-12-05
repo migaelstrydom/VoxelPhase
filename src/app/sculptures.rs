@@ -2,12 +2,11 @@
 //! the spawnables' and the creatures' catalogues (each file lists its own
 //! looks in its `sculptures()`).
 //!
-//! Its tests hold every sculpture to what a sculpture owes: each of its
-//! shapes honest about its levels (no farther from its finest than it
-//! says, never apart or worn through, each level cheaper), and the whole no
-//! farther from its finest at each level than it says. They also hold the
-//! door: no file under `app/` or `creature/` builds a mesh by hand but
-//! those few, named in `CUTTERS`, that cut what was sculpted into pieces.
+//! Its tests hold every sculpture to what a sculpture owes: each level
+//! cheaper than the one before and no farther from its finest than it
+//! says. They also hold the door: no file under `app/` or `creature/`
+//! builds a mesh by hand but those few, named in `CUTTERS`, that cut what
+//! was sculpted into pieces.
 //! Meshes rebuilt as they move (rigs, drapes, the water, the terrain) are
 //! not looks, and are built by hand elsewhere.
 
@@ -33,7 +32,6 @@ const HAND_BUILT: &[&str] = &[
     "MeshPrimitive {",
     "Vertex {",
     ".skin(",
-    ".skin_at(",
     "hull_mesh(",
     "append_tube(",
     "generate_sphere",
@@ -160,29 +158,7 @@ mod scenarios {
 
     use super::*;
     use crate::model::Mesh;
-    use crate::shape::measure::{assert_honest, deviation_between};
-
-    #[test]
-    fn every_shape_of_every_look_is_honest_about_its_levels() {
-        let all = all();
-        let shapes: Vec<(&str, usize, &dyn crate::shape::Shape)> = all
-            .iter()
-            .flat_map(|(name, sculpture)| {
-                sculpture
-                    .shapes()
-                    .map(move |(part, shape)| (*name, part, shape))
-            })
-            .collect();
-        shapes.par_iter().for_each(|(name, part, shape)| {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                assert_honest(*shape);
-            }));
-            if let Err(cause) = result {
-                let why = cause.downcast_ref::<String>().cloned().unwrap_or_default();
-                panic!("{name}, a shape of part {part}: {why}");
-            }
-        });
-    }
+    use crate::shape::measure::deviation_between;
 
     #[test]
     fn every_look_is_cheaper_at_each_level_and_strays_no_farther_than_it_says() {

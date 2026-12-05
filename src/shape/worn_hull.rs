@@ -6,7 +6,7 @@
 //! ```text
 //!   hull ──▶ each face fanned and cut into a grid ──▶ every point worn ──▶ position,
 //!            (one count for every edge, at most        (Weathering)        normal, open;
-//!             a budget of vertices; halved coarser)                        UV per face
+//!             a budget of vertices)                                        UV per face
 //! ```
 //!
 //! Faces are cut separately, so each keeps its own texture layout, but a
@@ -14,16 +14,15 @@
 //! weathering is a function of position, so the faces meet without a crack.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use nalgebra::{Vector2, Vector3, Vector4};
 use rayon::prelude::*;
 
 use super::hull::SurfaceUvs;
-use super::measure::measured_deviation;
-use super::meshing::{Divisions, Shape};
+use super::meshing::Shape;
 use crate::collision::convex_hull::ConvexHull;
-use crate::model::{Detail, Mesh};
+use crate::model::Mesh;
 use crate::rendering::vertex::Vertex;
 
 /// Most corners a face may have and still be fanned from its first corner.
@@ -53,12 +52,12 @@ pub trait Weathering: Send + Sync {
 /// How finely a worn hull's faces are cut.
 #[derive(Clone, Copy, Debug)]
 pub struct WearGrid {
-    /// Spacing of the finest grid along the hull's longest edge, m.
+    /// Spacing of the grid along the hull's longest edge, m.
     pub spacing: f32,
-    /// Most vertices the finest may have: the count along an edge is
-    /// brought down until it fits.
+    /// Most vertices it may have: the count along an edge is brought down
+    /// until it fits.
     pub most_vertices: usize,
-    /// Fewest pieces any edge is ever cut into, at any detail.
+    /// Fewest pieces any edge is cut into, whatever the budget.
     pub least: u32,
 }
 
@@ -72,11 +71,8 @@ pub struct WornHull {
     offset: Vector3<f32>,
     weathering: Arc<dyn Weathering>,
     uvs: SurfaceUvs,
-    /// How many pieces every edge is cut into, by detail.
-    divisions: Divisions,
-    /// The finest mesh, made once: every coarser level's deviation is
-    /// measured against it.
-    finest: Arc<OnceLock<Mesh>>,
+    /// How many pieces every edge is cut into.
+    divisions: u32,
 }
 
 impl WornHull {
@@ -88,14 +84,13 @@ impl WornHull {
         uvs: SurfaceUvs,
         grid: WearGrid,
     ) -> Self {
-        let finest = finest_divisions(&hull, grid);
+        let divisions = divisions(&hull, grid);
         Self {
             hull,
             offset: Vector3::zeros(),
             weathering,
             uvs,
-            divisions: Divisions::new(finest, grid.least),
-            finest: Arc::new(OnceLock::new()),
+            divisions,
         }
     }
 
@@ -105,9 +100,11 @@ impl WornHull {
         self.offset = offset;
         self
     }
+}
 
-    /// The mesh at `divisions` to an edge.
-    fn made(&self, divisions: u32) -> Mesh {
+impl Shape for WornHull {
+    fn mesh(&self) -> Mesh {
+        let divisions = self.divisions;
         let framed = self.hull.translated(self.offset);
         let faces: Vec<FaceGrid> = framed
             .faces
@@ -156,41 +153,6 @@ impl WornHull {
         }
         mesh
     }
-
-    /// The finest mesh, made the first time it is asked for.
-    fn finest(&self) -> &Mesh {
-        self.finest
-            .get_or_init(|| self.made(self.divisions.at(Detail::FINEST)))
-    }
-}
-
-impl Shape for WornHull {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        if detail == Detail::FINEST {
-            return self.finest().clone();
-        }
-        self.made(self.divisions.at(detail))
-    }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
-    }
-
-    /// Measured: how far a coarser grid's chords cut across rounded arrises
-    /// and chips depends on the weathering, which says nothing of its shape.
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        measured_deviation(mesh, finest)
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.divisions.coarsest()
-    }
 }
 
 /// One face cut into a grid: its points on the hull and the triangles over
@@ -203,12 +165,12 @@ struct FaceGrid {
     triangles: Vec<[u32; 3]>,
 }
 
-/// How many pieces every edge is cut into at the finest.
+/// How many pieces every edge is cut into.
 ///
 /// One number for the whole hull, because an edge is shared by two faces and
 /// both must cut it the same way. Set by the longest edge at the grid's
 /// spacing, then brought down if that would spend more than its budget.
-fn finest_divisions(hull: &ConvexHull, grid: WearGrid) -> u32 {
+fn divisions(hull: &ConvexHull, grid: WearGrid) -> u32 {
     let least = grid.least.max(1) as usize;
     let wanted = (longest_edge(hull) / grid.spacing.max(1e-6)).ceil() as usize;
     let fan_triangles: usize = hull
@@ -341,7 +303,6 @@ fn edge_point(from: Vector3<f32>, to: Vector3<f32>, step: usize, n: usize) -> Ve
 mod tests {
     use super::*;
     use crate::collision::convex_hull::cube_hull;
-    use crate::shape::measure::assert_honest;
 
     /// Corners and edges rounded over: every point pulled in towards the
     /// middle by a share of how far it lies off the nearest face's middle.
@@ -372,20 +333,13 @@ mod tests {
     }
 
     #[test]
-    fn a_worn_hull_is_honest() {
-        let block = block();
-        assert!(block.coarsest() > Detail::FINEST);
-        assert_honest(&block);
-    }
-
-    #[test]
     fn the_finest_keeps_to_its_budget() {
-        assert!(block().mesh(Detail::FINEST).vertices.len() <= 4500);
+        assert!(block().mesh().vertices.len() <= 4500);
     }
 
     #[test]
     fn faces_meet_without_a_crack() {
-        let mesh = block().mesh(Detail::coarsened(1));
+        let mesh = block().mesh();
         let key = |v: &Vertex| [v.pos.x.to_bits(), v.pos.y.to_bits(), v.pos.z.to_bits()];
         let mut edges: HashMap<([u32; 3], [u32; 3]), i32> = HashMap::new();
         for tri in mesh.indices.chunks(3) {

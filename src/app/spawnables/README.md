@@ -161,7 +161,7 @@ example.
 | `Ovoid` | balls and eggs (`Ellipsoid`), optionally `warped` |
 | `Clay` (`.grain(..)`) | sculpted organic forms: lumps smoothly blended, cut, carved, with relief |
 | `Sheet` | a surface over the unit square: paper, cloth, leaves, sails |
-| `ByDetail` | the override: a shape that makes its own mesh at each detail, drawn as it makes it instead of simplified |
+| `ByDetail` | the override: a shape that makes its own mesh at each detail (its `own_levels`), drawn as it makes it instead of simplified |
 
 Each is white unless given `.colour(..)`; its material is its slot's. A
 shape is placed in its part by `shape_at(shape, isometry, slot)`.
@@ -187,23 +187,19 @@ must be drawn in another material (embers in the coals) is
   reason). To check a file before running it:
 
   ```bash
-  grep -nE '(^|[^A-Za-z0-9_])(single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|hull_mesh\(|append_tube\(|generate_(sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell))|\.skin(_at)?\(' <file>
+  grep -nE '(^|[^A-Za-z0-9_])(single_level\(|Mesh::new\(|Mesh \{|MeshPrimitive(::new\(| \{)|Vertex \{|hull_mesh\(|append_tube\(|generate_(sphere|cube|capsule|cylinder|dome|tube|heart|icosphere|geodesic|ellipsoid_rings|fissured_shell))|\.skin\(' <file>
   ```
 
 - **Write a shape into a maker file.** If none of the shapes above makes
   what you need, the shape is missing: add it to `src/shape/` as its own
-  file (an `impl Shape`, with an `assert_honest` test that its deviation
-  holds), or ask for it. Never work round it with a mesh.
+  file (an `impl Shape`: its finest mesh, with a test of that mesh), or
+  ask for it. Never work round it with a mesh.
 
 - **Make levels by hand where the simplifier does well.** Levels come from
-  the simplifier. Reach for `ByDetail` (a shape's `makes_own_levels`) only
+  the simplifier. Reach for `ByDetail` (a shape's `own_levels`) only
   where its levels are measurably worse for the look, as
   `visual_bench sculptures` and the catalogue's numbers show, and say why
   beside it.
-
-- **Guess a deviation.** A shape's `deviation(detail)` is a bound the
-  tests measure. If one fails, declare more (or measure it, as `Sweep`
-  does), never loosen the test.
 
 ### Creatures
 
@@ -228,7 +224,7 @@ and `roller.rs` and `mussel.rs` are the examples.
   into shards (or two domes), so the debris has levels too.
 - **What is never seen** (a valve's inside under the flesh, a seed sunk
   in its bed) is cut away with `Trimmed`. Give it `without_specks` for
-  slivers the cut leaves and `may_close` for loops it opens. Don't cut
+  slivers the cut leaves. Don't cut
   triangles out of a finished mesh.
 
 ### When this guide is wrong

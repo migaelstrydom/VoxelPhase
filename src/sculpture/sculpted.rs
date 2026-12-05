@@ -60,13 +60,13 @@ type Slots = Vec<(Slot, Mesh)>;
 enum Share {
     /// Those whose coarser levels are simplified from their finest.
     Simplified,
-    /// Those that make their own levels ([`Shape::makes_own_levels`]).
+    /// Those that make their own levels ([`Shape::own_levels`]).
     OwnLevels,
 }
 
 impl Share {
     fn takes(self, shape: &dyn Shape) -> bool {
-        shape.makes_own_levels() == (self == Share::OwnLevels)
+        shape.own_levels().is_some() == (self == Share::OwnLevels)
     }
 }
 
@@ -89,9 +89,7 @@ impl Sculpture {
         let shaders = self.shaders();
         let own_coarsest = self
             .shapes()
-            .map(|(_, shape)| shape)
-            .filter(|shape| shape.makes_own_levels())
-            .map(|shape| shape.coarsest())
+            .filter_map(|(_, shape)| shape.own_levels().map(|own| own.coarsest()))
             .max();
         let carve_all =
             |share: Share, detail: Detail, finest_spacing: Option<&Vec<Vec<f32>>>| -> Vec<Slots> {
@@ -228,7 +226,10 @@ impl Sculpture {
             if !share.takes(&*placed.shape) {
                 continue;
             }
-            let made = placed.shape.mesh(detail.min(placed.shape.coarsest()));
+            let made = match placed.shape.own_levels() {
+                Some(own) => own.mesh_at(detail.min(own.coarsest())),
+                None => placed.shape.mesh(),
+            };
             let mut mesh = placed_mesh(placed, &made);
             if let Some(shade) = &self.contact {
                 let to_model = part.transform.to_matrix();
@@ -586,16 +587,23 @@ mod tests {
 
     #[test]
     fn a_shape_that_makes_its_own_levels_is_drawn_as_it_makes_them() {
-        let ball = ball(0.3, Vector3::zeros());
-        let made = ball.clone();
-        let own =
-            crate::shape::ByDetail::new(ball.coarsest(), |_| 0.0, move |detail| made.mesh(detail));
+        let coarsest = Detail::coarsened(2);
+        let horn = |detail: Detail| {
+            Sweep::through(vec![
+                (Vector3::zeros(), 0.1),
+                (Vector3::new(0.0, 0.4, 0.1), 0.0),
+            ])
+            .sides(detail.count(32, 8))
+            .rings(detail.count(16, 4))
+            .mesh()
+        };
+        let own = crate::shape::ByDetail::new(coarsest, horn);
         let sculpted = Sculpture::new().part(Part::new().shape(own, BODY)).sculpt();
         assert!(sculpted.levels() > 1);
         for level in 0..sculpted.levels() {
             let (_, _, mesh) = sculpted.meshes_at(level).next().unwrap();
-            let detail = Detail::coarsened(level as u8).min(ball.coarsest());
-            assert_eq!(mesh.indices, ball.mesh(detail).indices, "level {level}");
+            let detail = Detail::coarsened(level as u8).min(coarsest);
+            assert_eq!(mesh.indices, horn(detail).indices, "level {level}");
         }
     }
 }

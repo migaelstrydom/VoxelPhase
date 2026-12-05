@@ -2,18 +2,14 @@
 //! point: a slice of a robe drawn in so that it lies within the cloth.
 //!
 //! ```text
-//!   shape.mesh(detail) ──▶ each vertex moved to about + scale·(pos − about),
-//!                          its normal turned to stay square to the surface
+//!   shape.mesh() ──▶ each vertex moved to about + scale·(pos − about),
+//!                    its normal turned to stay square to the surface
 //! ```
-//!
-//! Its deviation is measured on its meshes, as stretching moves the
-//! shape's own deviation by up to the largest of its scales.
 
 use nalgebra::Vector3;
 
-use super::measure::measured_deviation;
 use super::meshing::Shape;
-use crate::model::{Detail, Mesh};
+use crate::model::Mesh;
 
 /// A shape scaled along each axis about a point.
 #[derive(Clone)]
@@ -41,8 +37,8 @@ impl<S: Shape> Scaled<S> {
 }
 
 impl<S: Shape> Shape for Scaled<S> {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        let mut mesh = self.shape.mesh(detail);
+    fn mesh(&self) -> Mesh {
+        let mut mesh = self.shape.mesh();
         for vertex in &mut mesh.vertices {
             vertex.pos = self.about + (vertex.pos - self.about).component_mul(&self.scale);
             vertex.normal = vertex
@@ -53,36 +49,12 @@ impl<S: Shape> Shape for Scaled<S> {
         }
         mesh
     }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
-    }
-
-    /// Measured on its meshes.
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        measured_deviation(mesh, finest)
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.shape.coarsest()
-    }
-
-    fn topology_slack(&self) -> i64 {
-        self.shape.topology_slack()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::rendering::colour::Colour;
-    use crate::shape::measure::assert_honest;
     use crate::shape::{Ellipsoid, Ovoid};
 
     fn squashed() -> Scaled<Ovoid> {
@@ -96,7 +68,7 @@ mod tests {
 
     #[test]
     fn a_scaled_ball_is_an_ellipsoid_with_its_normals_square_to_it() {
-        let mesh = squashed().mesh(Detail::FINEST);
+        let mesh = squashed().mesh();
         for vertex in &mesh.vertices {
             let local = vertex.pos - Vector3::new(0.1 - 0.05, 0.0, 0.0);
             let radii = Vector3::new(0.15, 0.3, 0.6);
@@ -105,10 +77,5 @@ mod tests {
             let normal = unit.component_div(&radii).normalize();
             assert!(vertex.normal.dot(&normal) > 0.99, "a normal is askew");
         }
-    }
-
-    #[test]
-    fn a_scaled_ball_is_honest_about_its_levels() {
-        assert_honest(&squashed());
     }
 }

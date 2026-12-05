@@ -31,7 +31,7 @@ use super::super::look::{InFrame, Likeness, Painted};
 use super::super::palette::Paint;
 use super::form::{self, Deck, EYES, EYE_RADIUS, SAND, SNOUT, TAIL_ROOT};
 use super::mouth;
-use crate::model::{Detail, Model, Ripple};
+use crate::model::{Model, Ripple};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots, Tint, Veins};
 use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Proud, Relief, Trimmed};
@@ -557,15 +557,10 @@ fn body() -> Part {
         });
     let rest = Trimmed::new(whole.clone().grain(BODY_GRAIN), 2, move |vertex| {
         patched.distance(vertex.pos) > 0.0
-    })
-    .may_close(1);
+    });
     let part = Part::new().shape_at(rest, placing(), BACK);
     let part = paint_body(part, BACK);
-    let part = part.shape_at(
-        patch(whole.clone().coarsest(Detail::FINEST), eyes_region()),
-        placing(),
-        EYE_PATCH,
-    );
+    let part = part.shape_at(patch(whole.clone(), eyes_region()), placing(), EYE_PATCH);
     let part = paint_body(part, EYE_PATCH);
     let broad = form::outline_form();
     let under = broad.clone();

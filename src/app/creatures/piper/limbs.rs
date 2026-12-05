@@ -10,7 +10,6 @@ use super::slots::{ARM, HAND, LEGS};
 use crate::animation::FootSide;
 use crate::app::creatures::anatomy::{self, ANKLE_RISE, DIGIT_GRAIN, FLESH, FLUSH};
 use crate::app::creatures::look::InFrame;
-use crate::model::Detail;
 use crate::sculpture::{Grime, Mottle, Part};
 use crate::shape::{Clay, Lump};
 
@@ -46,9 +45,7 @@ pub(super) fn add_leg(part: Part, side: FootSide) -> Part {
         sole,
     );
     let thigh = anatomy::thigh((knee - hip).norm(), girth).grain(LIMB_GRAIN);
-    let shin = anatomy::shin(shin_length, girth)
-        .grain(LIMB_GRAIN)
-        .measured();
+    let shin = anatomy::shin(shin_length, girth).grain(LIMB_GRAIN);
     let mut part = anatomy::add_flesh(part, thigh, thigh_at, thigh_slot);
     part = anatomy::add_flesh(part, shin, shin_at, shin_slot);
     // Legs that have borne the bag a long time without moving.
@@ -137,9 +134,7 @@ pub(super) fn arm_joints(chanter: &Pipe) -> ArmJoints {
 /// `part` with the hand that fingers `chanter`.
 pub(super) fn add_hand(part: Part, chanter: &Pipe) -> Part {
     let (turn, ArmJoints { wrist, .. }) = hold(chanter);
-    let hand = anatomy::hand(HAND_SIZE, HAND_CURL, FootSide::Left)
-        .grain(1.2 * DIGIT_GRAIN)
-        .coarsest(Detail::FINEST);
+    let hand = anatomy::hand(HAND_SIZE, HAND_CURL, FootSide::Left).grain(1.2 * DIGIT_GRAIN);
     anatomy::add_flesh(part, hand, placing(turn, wrist), HAND).tint(HAND, washed(LIVID))
 }
 
@@ -180,7 +175,7 @@ pub(super) fn upper_arm(chanter: &Pipe) -> Part {
 fn skin(clay: Clay) -> Part {
     anatomy::add_flesh(
         Part::new(),
-        clay.grain(LIMB_GRAIN).measured(),
+        clay.grain(LIMB_GRAIN),
         Isometry3::identity(),
         ARM,
     )

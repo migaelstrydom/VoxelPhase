@@ -16,16 +16,13 @@ use std::f32::consts::TAU;
 
 use nalgebra::{Vector2, Vector3, Vector4};
 
-use super::measure::measured_deviation;
-use super::meshing::{perpendicular, Divisions, Shape};
-use crate::model::{Detail, Mesh};
+use super::meshing::{perpendicular, Shape};
+use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
 
 /// A radius below which an end of a sweep is a point and needs no cap, m.
 const POINT: f32 = 1e-4;
-/// The fewest sides round a sweep at its coarsest.
-const LEAST_SIDES: u32 = 4;
 
 /// Something long and round in section: a thorn, a thread, a stem, a ring.
 #[derive(Clone, Debug)]
@@ -254,55 +251,12 @@ impl Sweep {
     }
 }
 
-impl Sweep {
-    /// Divisions round it at each detail.
-    fn sides_by_detail(&self) -> Divisions {
-        Divisions::new(self.sides, LEAST_SIDES)
-    }
-
-    /// Itself as made at `detail`: fewer sides, and fewer rings between
-    /// the points of its path.
-    fn at(&self, detail: Detail) -> Self {
-        Self {
-            sides: self.sides_by_detail().at(detail),
-            rings: detail.count(self.rings, 1),
-            ..self.clone()
-        }
-    }
-}
-
 impl Shape for Sweep {
-    fn mesh(&self, detail: Detail) -> Mesh {
+    fn mesh(&self) -> Mesh {
         let colour = self.colour.to_vec4().xyz();
         let mut mesh = Mesh::default();
-        self.at(detail).lay(&mut mesh, |_| (colour, 1.0));
+        self.lay(&mut mesh, |_| (colour, 1.0));
         mesh
-    }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
-    }
-
-    /// Measured on its own meshes: where it bends, the sag of its sides
-    /// and the shortcut its middle takes compound on the outside of the
-    /// bend by as much as the path is drawn to bend.
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        measured_deviation(mesh, finest)
-    }
-
-    fn coarsest(&self) -> Detail {
-        let sides = self.sides_by_detail().coarsest();
-        let mut rings = Detail::FINEST;
-        while rings.count(self.rings, 1) > 1 {
-            rings = rings.coarser();
-        }
-        sides.max(rings)
     }
 }
 
@@ -409,20 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn a_curling_tapered_sweep_is_honest_about_its_levels() {
-        let curl = Sweep::through(vec![
-            (Vector3::new(0.0, 0.0, 0.0), 0.03),
-            (Vector3::new(0.1, 0.15, 0.0), 0.025),
-            (Vector3::new(0.0, 0.3, 0.05), 0.015),
-            (Vector3::new(-0.1, 0.35, 0.0), 0.0),
-        ])
-        .sides(16)
-        .rings(8);
-        crate::shape::measure::assert_honest(&curl);
-    }
-
-    #[test]
-    fn a_ring_is_closed_and_honest_about_its_levels() {
+    fn a_ring_is_closed_and_faces_out() {
         let round: Vec<(Vector3<f32>, f32)> = (0..12)
             .map(|step| {
                 let angle = step as f32 / 12.0 * TAU;
@@ -433,6 +374,5 @@ mod tests {
         let mesh = laid(&ring);
         assert_eq!(mesh.euler_characteristic(), 0, "a ring is a torus");
         assert!(enclosed(&mesh) > 0.0, "and faces out");
-        crate::shape::measure::assert_honest(&ring);
     }
 }

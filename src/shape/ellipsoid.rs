@@ -3,15 +3,12 @@
 //! fish's body, fins and eyes; a turtle's shell; a fruit, its stem and its
 //! leaf.
 
-use std::f32::consts::PI;
-
 use nalgebra::{UnitQuaternion, Vector3};
 
-use super::measure::measured_deviation;
-use super::meshing::{facet_sag, Divisions, Shape};
+use super::meshing::Shape;
 use super::warp::{warp_point, Warp};
 use crate::geometry::{generate_sphere_indices, generate_sphere_vertices};
-use crate::model::{Detail, Mesh, MeshPrimitive};
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 
@@ -22,8 +19,7 @@ use crate::rendering::material::MaterialId;
 const SEGMENTS_PER_METRE: f32 = 80.0;
 const MIN_SEGMENTS: u32 = 16;
 const MAX_SEGMENTS: u32 = 64;
-/// The fewest segments round any part at its coarsest.
-const LEAST_SEGMENTS: u32 = 8;
+
 /// One ellipsoid of a sculpted form, in the form's frame (for a creature's
 /// body, +Z forward and +Y up).
 #[derive(Clone, Copy, Debug)]
@@ -110,17 +106,12 @@ impl Ellipsoid {
     /// drawn without a transform of its own still shades as the ellipsoid
     /// it is.
     pub fn primitive(&self, colour: Colour, material: MaterialId) -> MeshPrimitive {
-        MeshPrimitive::new(
-            self.tessellated(self.sides().at(Detail::FINEST), colour),
-            material,
-        )
+        MeshPrimitive::new(self.tessellated(self.sides(), colour), material)
     }
 
-    /// Segments round it: by its size at the finest.
-    fn sides(&self) -> Divisions {
-        let finest = ((self.radii.max() * SEGMENTS_PER_METRE).round() as u32)
-            .clamp(MIN_SEGMENTS, MAX_SEGMENTS);
-        Divisions::new(finest, LEAST_SEGMENTS)
+    /// Segments round it: by its size.
+    fn sides(&self) -> u32 {
+        ((self.radii.max() * SEGMENTS_PER_METRE).round() as u32).clamp(MIN_SEGMENTS, MAX_SEGMENTS)
     }
 
     /// Its mesh in `segments` round it, and three rings for every four of
@@ -138,17 +129,6 @@ impl Ellipsoid {
     fn rings(segments: u32) -> u32 {
         (segments * 3).div_ceil(4)
     }
-
-    /// How far a facet of its mesh at `detail` sags inside its surface.
-    fn sag(&self, detail: Detail) -> f32 {
-        let segments = self.sides().at(detail);
-        let rings = Self::rings(segments);
-        facet_sag(
-            self.radii.max(),
-            PI / segments as f32,
-            PI / (2 * rings) as f32,
-        )
-    }
 }
 
 /// An ellipsoid as a shape: in a colour, and bent off the ellipsoid by
@@ -158,6 +138,8 @@ pub struct Ovoid {
     ellipsoid: Ellipsoid,
     warps: Vec<Warp>,
     colour: Colour,
+    /// Segments round it: as many as its size asks for, unless set.
+    segments: u32,
 }
 
 impl Ovoid {
@@ -167,7 +149,14 @@ impl Ovoid {
             ellipsoid,
             warps: Vec::new(),
             colour,
+            segments: ellipsoid.sides(),
         }
+    }
+
+    /// With `segments` round it, rather than as many as its size asks for.
+    pub fn segments(mut self, segments: u32) -> Self {
+        self.segments = segments;
+        self
     }
 
     /// With `warp` applied after those it already has.
@@ -203,9 +192,8 @@ impl Ovoid {
 }
 
 impl Shape for Ovoid {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        let segments = self.ellipsoid.sides().at(detail);
-        let mut mesh = self.ellipsoid.tessellated(segments, self.colour);
+    fn mesh(&self) -> Mesh {
+        let mut mesh = self.ellipsoid.tessellated(self.segments, self.colour);
         if self.warps.is_empty() {
             return mesh;
         }
@@ -215,85 +203,9 @@ impl Shape for Ovoid {
         mesh.rebuild_normals();
         mesh
     }
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
-    }
-
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        let sag = self.ellipsoid.sag(detail);
-        if self.warps.is_empty() {
-            sag
-        } else {
-            measured_deviation(mesh, finest)
-        }
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.ellipsoid.sides().coarsest()
-    }
 
     /// The ellipsoid's, unwarped: close enough near its surface for shade.
     fn distance_outside(&self, point: Vector3<f32>) -> Option<f32> {
         Some(self.ellipsoid.distance_outside(point))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shape::measure::assert_honest;
-
-    #[test]
-    fn a_ball_is_honest_about_its_levels() {
-        assert_honest(&Ovoid::new(
-            Ellipsoid::ball(0.4, Vector3::zeros()),
-            Colour::WHITE,
-        ));
-    }
-
-    #[test]
-    fn a_turned_flattened_egg_is_honest_about_its_levels() {
-        let egg = Ellipsoid::new((0.3, 0.12, 0.5), (0.1, 0.2, 0.0))
-            .yawed(0.4)
-            .pitched(0.3);
-        assert_honest(&Ovoid::new(egg, Colour::WHITE));
-    }
-
-    #[test]
-    fn a_bent_tapered_horn_is_honest_about_its_levels() {
-        let horn = Ovoid::new(
-            Ellipsoid::new((0.05, 0.05, 0.3), (0.0, 0.0, 0.0)),
-            Colour::WHITE,
-        )
-        .warped(Warp::Taper {
-            along: Vector3::z(),
-            tip: 0.2,
-        })
-        .warped(Warp::Bend {
-            along: Vector3::z(),
-            toward: Vector3::y(),
-            amount: 0.1,
-        });
-        assert_honest(&horn);
-    }
-
-    #[test]
-    fn a_scalloped_bulb_is_honest_about_its_levels() {
-        let bulb = Ovoid::new(
-            Ellipsoid::new((0.45, 0.414, 0.45), (0.0, 0.0, 0.0)),
-            Colour::WHITE,
-        )
-        .warped(Warp::Scallop {
-            lobes: 8,
-            bulge: 0.06,
-            lift: 0.0,
-        });
-        assert_honest(&bulb);
     }
 }

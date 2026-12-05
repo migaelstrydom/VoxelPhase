@@ -1,5 +1,5 @@
-//! How far one mesh strays from another, measured rather than declared:
-//! the check behind every shape's and every sculpture's deviation.
+//! How far one mesh strays from another, measured: what a sculpture's
+//! coarser levels are judged by.
 //!
 //! ```text
 //!   samples of A (vertices, edge and triangle middles) ──▶ nearest triangle of B
@@ -20,12 +20,7 @@ use rustc_hash::FxHashMap;
 
 use crate::collision::sphere_triangle::closest_point_on_triangle;
 use crate::collision::triangle::Triangle;
-#[cfg(test)]
-use crate::model::Detail;
 use crate::model::Mesh;
-
-#[cfg(test)]
-use super::meshing::Shape;
 
 /// The farthest any point of `a` lies from `b`, or any point of `b` from
 /// `a`, m, up to `reach`.
@@ -33,8 +28,7 @@ pub fn deviation_between(a: &Mesh, b: &Mesh, reach: f32) -> f32 {
     farthest_from(a, b, reach).max(farthest_from(b, a, reach))
 }
 
-/// How far `coarse` strays from `finest`, m, measured: for a shape too
-/// freely drawn to bound by a formula.
+/// How far `coarse` strays from `finest`, m.
 pub fn measured_deviation(coarse: &Mesh, finest: &Mesh) -> f32 {
     deviation_between(coarse, finest, f32::INFINITY)
 }
@@ -182,44 +176,6 @@ fn cells_between(
     let [lx, ly, lz] = [0, 1, 2].map(|i| (low[i] / cell).floor() as i32);
     let [hx, hy, hz] = [0, 1, 2].map(|i| (high[i] / cell).floor() as i32);
     (lx..=hx).flat_map(move |x| (ly..=hy).flat_map(move |y| (lz..=hz).map(move |z| [x, y, z])))
-}
-
-/// Asserts what every shape owes: at each detail down to its coarsest, its
-/// mesh strays from its finest by no more than it declares, comes in as
-/// many pieces, and has fewer triangles than at the detail before.
-#[cfg(test)]
-pub(crate) fn assert_honest(shape: &dyn Shape) {
-    let finest = shape.mesh(Detail::FINEST);
-    assert!(!finest.indices.is_empty(), "nothing at the finest");
-    assert_eq!(shape.deviation(Detail::FINEST), 0.0);
-    let pieces = finest.pieces();
-    let euler = finest.euler_characteristic();
-    let mut triangles = finest.indices.len();
-    for detail in shape.coarsest().up_to().skip(1) {
-        let mesh = shape.mesh(detail);
-        let declared = shape.deviation(detail);
-        assert!(
-            declared.is_finite(),
-            "at {detail:?}: declares {declared} m, which bounds nothing"
-        );
-        let measured = deviation_between(&mesh, &finest, declared * 2.0 + 1e-3);
-        assert!(
-            measured <= declared * 1.001 + 1e-6,
-            "at {detail:?}: strays {measured} m, declared {declared} m"
-        );
-        assert_eq!(mesh.pieces(), pieces, "at {detail:?}: comes apart");
-        let strays = (mesh.euler_characteristic() - euler).abs();
-        assert!(
-            strays <= shape.topology_slack(),
-            "at {detail:?}: Euler characteristic {} against {euler}: worn through",
-            mesh.euler_characteristic()
-        );
-        assert!(
-            mesh.indices.len() < triangles,
-            "at {detail:?}: no cheaper than the detail before"
-        );
-        triangles = mesh.indices.len();
-    }
 }
 
 #[cfg(test)]

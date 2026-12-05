@@ -41,7 +41,6 @@ use crate::core::error::EngineResult;
 use crate::creature::{Brain, FlightPose, Flyer, MeleeAttack, Rush, RushAim, Wing, WingBeat};
 use crate::damage::Ragdoll;
 use crate::harm::{Band, Death, Harm, HarmConfig};
-use crate::model::Detail;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Mottle, Part, Sculpture, Slot, Spots, Veins};
@@ -443,10 +442,7 @@ impl FlyingFishDef {
         for side in [-1.0, 1.0] {
             clay = strap(clay, |t| hung(lower_edge(side, t)), (0.012, 0.008));
         }
-        let clay = clay
-            .cut(Self::trough(), 0.005)
-            .may_close(1)
-            .coarsest(Detail::coarsened(1));
+        let clay = clay.cut(Self::trough(), 0.005);
         let part = Self::add_head_skin(part, clay, JAW);
         // Dark wherever it is inside the mouth: its floor, and what of it
         // lies up under the upper jaw.
@@ -480,7 +476,7 @@ impl FlyingFishDef {
                 // A nostril.
                 .cut(Lump::ball(0.0045, sided(side, (0.02, 0.022, 0.392))), 0.002);
         }
-        let mut part = Self::add_head_skin(part, clay.coarsest(Detail::FINEST), HEAD);
+        let mut part = Self::add_head_skin(part, clay, HEAD);
         for side in [-1.0, 1.0] {
             // Blood at the edge of the gill cover and the corner of the
             // mouth, and the gums.
@@ -545,13 +541,8 @@ impl FlyingFishDef {
                 seed: 37,
             });
         let creased = Crevices { depth: 0.7 };
-        part.shape(
-            clay.grain(GILL_GRAIN)
-                .may_close(1)
-                .coarsest(Detail::coarsened(1)),
-            GILLS,
-        )
-        .tint(GILLS, creased)
+        part.shape(clay.grain(GILL_GRAIN), GILLS)
+            .tint(GILLS, creased)
     }
 
     /// `part` with its teeth: small, close-set and many, a few at the
@@ -589,16 +580,15 @@ impl FlyingFishDef {
                 );
             }
         }
-        part.shape(clay.grain(TOOTH_GRAIN).coarsest(Detail::FINEST), TEETH_SLOT)
-            .tint(
-                TEETH_SLOT,
-                Mottle {
-                    frequency: 90.0,
-                    value: 0.25,
-                    warmth: 0.2,
-                    seed: 28,
-                },
-            )
+        part.shape(clay.grain(TOOTH_GRAIN), TEETH_SLOT).tint(
+            TEETH_SLOT,
+            Mottle {
+                frequency: 90.0,
+                value: 0.25,
+                warmth: 0.2,
+                seed: 28,
+            },
+        )
     }
 
     /// `part` with its eyes: flat in the sides of its head, lidless,
@@ -651,7 +641,7 @@ impl FlyingFishDef {
             let end = on_flank(runs);
             clay = clay.add(Lump::ball(0.0052, (end.x, end.y - 0.002, end.z)), GORE);
         }
-        clay.grain(0.0024).coarsest(Detail::FINEST)
+        clay.grain(0.0024)
     }
 
     /// A thread of slime let down from the tip of the slack jaw, blown
@@ -678,7 +668,6 @@ impl FlyingFishDef {
         let bead = tip + point(thread[3]);
         clay.add(Lump::ball(0.0028, (bead.x, bead.y, bead.z)), SLIME)
             .grain(0.0009)
-            .coarsest(Detail::FINEST)
     }
 
     /// Its fins: a crest of spines down the back, a tail and a pair of
@@ -962,7 +951,7 @@ impl FlyingFishDef {
             seed: 88,
         });
         let creased = Crevices { depth: 0.4 };
-        part.shape(bones.grain(BONE_GRAIN).coarsest(Detail::FINEST), BONES)
+        part.shape(bones.grain(BONE_GRAIN), BONES)
             .tint(
                 BONES,
                 Mottle {

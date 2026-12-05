@@ -25,7 +25,6 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use super::ellipsoid::Ellipsoid;
-use super::measure::measured_deviation;
 use super::meshing::Shape;
 use crate::model::{Detail, Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
@@ -52,13 +51,9 @@ const OCCLUSION_FLOOR: f32 = 0.25;
 /// Radius of the ball that stands for a half-space, m: its side bows less
 /// than a millimetre across half a metre.
 const HALF_SPACE_RADIUS: f32 = 50.0;
-/// How many steps coarser a form is taken to hold together, unless it says
-/// otherwise: two, where a wall a few cells thick at the finest is still
-/// a cell thick.
-const COARSEST: Detail = Detail::coarsened(2);
 
-/// Pieces of a skin fewer than this many cells of its finest grid across
-/// are specks, dropped from every level.
+/// Pieces of a skin fewer than this many cells of its grain across are
+/// specks, dropped.
 const SPECK_CELLS: f32 = 3.0;
 
 /// One lump of clay.
@@ -418,16 +413,12 @@ pub struct Clay {
     shell: Option<f32>,
     /// How far the join of each lump pressed on from here is rounded off.
     blend: f32,
-    /// The spacing of the grid its skin is cut from at the finest, m, as a
-    /// shape: unset for a form only skinned by hand.
+    /// The spacing of the grid its skin is cut from, m, as a shape: unset
+    /// for a form only skinned by hand.
     grain: Option<f32>,
-    /// The coarsest detail at which it still holds together, as a shape.
-    coarsest: Detail,
-    /// Loops a coarser grid may close up, as a shape.
-    closing: u32,
-    /// Whether, as a shape, it measures how far it strays rather than
-    /// declaring a cell of its grid.
-    measured: bool,
+    /// How much coarser than its grain the grid its skin is cut from is,
+    /// as a shape: the finest unless it is a coarser level of itself.
+    coarser: Detail,
 }
 
 impl Clay {
@@ -441,40 +432,23 @@ impl Clay {
             shell: None,
             blend,
             grain: None,
-            coarsest: COARSEST,
-            closing: 0,
-            measured: false,
+            coarser: Detail::FINEST,
         }
     }
 
-    /// As a shape, skinned from a grid of `spacing` metres at the finest:
-    /// finer is smoother and carries more painted detail, at four times the
+    /// As a shape, skinned from a grid of `spacing` metres: finer is
+    /// smoother and carries more painted detail, at four times the
     /// triangles for half the spacing.
     pub fn grain(mut self, spacing: f32) -> Self {
         self.grain = Some(spacing);
         self
     }
 
-    /// As a shape, whose `loops` narrowest loops (the eye of a volute) a
-    /// coarser grid may close up.
-    pub fn may_close(mut self, loops: u32) -> Self {
-        self.closing = loops;
-        self
-    }
-
-    /// As a shape, measuring how far each coarser level strays rather than
-    /// declaring a cell of its grid: for a form with parts thinner than its
-    /// coarsest cells (teeth, fringes), which a coarser grid thins or
-    /// drops. Each level is then meshed twice when sculpted.
-    pub fn measured(mut self) -> Self {
-        self.measured = true;
-        self
-    }
-
-    /// As a shape, coarsened no further than `detail`: where a thinner wall
-    /// would wear through, or a slender piece come apart.
-    pub fn coarsest(mut self, detail: Detail) -> Self {
-        self.coarsest = detail;
+    /// As a shape, skinned from a grid `detail` coarser than its grain,
+    /// but shaded, and rid of specks, as at its grain: a coarser level of
+    /// it, for a shape that makes its own ([`super::ByDetail`]).
+    pub fn coarsened(mut self, detail: Detail) -> Self {
+        self.coarser = detail;
         self
     }
 
@@ -579,18 +553,12 @@ impl Clay {
     /// `material`. Finer is smoother and carries more painted detail, at
     /// four times the triangles for half the spacing.
     pub fn skin(&self, spacing: f32, material: MaterialId) -> MeshPrimitive {
-        self.skin_at(spacing, Detail::FINEST, material)
-    }
-
-    /// The skin [`Self::skin`] cuts at `spacing`, made at `detail`: cut from
-    /// a grid coarsened by it, but shaded as the finest is, so that its
-    /// occlusion reaches as far and it darkens in the same places.
-    pub fn skin_at(&self, spacing: f32, detail: Detail, material: MaterialId) -> MeshPrimitive {
-        MeshPrimitive::new(self.skinned(spacing, detail), material)
+        MeshPrimitive::new(self.skinned(spacing, Detail::FINEST), material)
     }
 
     /// Its skin, cut from a grid of `spacing` metres coarsened by `detail`,
-    /// shaded as the finest is.
+    /// but shaded as at `spacing`, so that its occlusion reaches as far and
+    /// it darkens in the same places.
     fn skinned(&self, spacing: f32, detail: Detail) -> Mesh {
         let (low, high) = self.bounds();
         let extent = high - low;
@@ -657,42 +625,10 @@ impl Clay {
 }
 
 impl Shape for Clay {
-    /// Its skin, without specks smaller than [`SPECK_CELLS`] of its finest
-    /// grid: the same at every level, so no level has a piece another
-    /// lacks.
-    fn mesh(&self, detail: Detail) -> Mesh {
-        self.skinned(self.spacing(), detail)
+    /// Its skin, without specks smaller than [`SPECK_CELLS`] of its grain.
+    fn mesh(&self) -> Mesh {
+        self.skinned(self.spacing(), self.coarser)
             .without_specks(SPECK_CELLS * self.spacing())
-    }
-
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
-    }
-
-    /// A cell of the grid it is cut from: a skin cut from surface nets
-    /// strays from the form by less than half a cell, either way, wherever
-    /// the form is thicker than a cell. Measured, if it said it has parts
-    /// that are not.
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        let cell = detail.grain(self.spacing());
-        if detail == Detail::FINEST {
-            0.0
-        } else if self.measured {
-            measured_deviation(mesh, finest)
-        } else {
-            cell
-        }
-    }
-
-    fn coarsest(&self) -> Detail {
-        self.coarsest
-    }
-
-    fn topology_slack(&self) -> i64 {
-        2 * self.closing as i64
     }
 }
 
@@ -1108,18 +1044,5 @@ mod tests {
         assert!(climbs > 300, "it climbed for only {climbs} steps of 400");
         // Hard by the axis, where a scale would be a sliver, there is none.
         assert_eq!(shingles.raise(Vector3::new(0.001, 0.0, -0.05)), 0.0);
-    }
-
-    #[test]
-    fn a_rounded_form_is_honest_about_its_levels() {
-        let white = (1.0, 1.0, 1.0);
-        let form = Clay::new(0.03)
-            .add(Lump::mass((0.2, 0.12, 0.15), (0.0, 0.0, 0.0)), white)
-            .add(
-                Lump::limb((0.0, 0.0, 0.0), (0.25, 0.1, 0.0), (0.05, 0.03)),
-                white,
-            )
-            .grain(0.01);
-        crate::shape::measure::assert_honest(&form);
     }
 }

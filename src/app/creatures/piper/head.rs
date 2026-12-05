@@ -15,7 +15,7 @@ use super::shaping::{closed, ease, placing, surface, triple, turned_to, vector, 
 use super::slots::{CHEEKS, CHEEK_PAINTS, EYE, HEAD_SKIN, NECK};
 use crate::app::creatures::anatomy::{self, EyeLook, FLESH, FLUSH};
 use crate::app::creatures::look::{InFrame, Likeness, Painted};
-use crate::model::{Bulge, Detail};
+use crate::model::Bulge;
 use crate::sculpture::{Blush, Mottle, Part, Sculpture, Spot, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief, Trimmed};
 use crate::utils::noise::scatter;
@@ -67,13 +67,7 @@ pub(super) fn placed() -> Isometry3<f32> {
 /// jaw down into the bag's collar.
 pub(super) fn add_head(part: Part) -> Part {
     let at = placed();
-    let part = anatomy::add_flesh(
-        part,
-        head_clay().grain(HEAD_GRAIN).measured().may_close(1),
-        at,
-        HEAD_SKIN,
-    )
-    .tint(
+    let part = anatomy::add_flesh(part, head_clay().grain(HEAD_GRAIN), at, HEAD_SKIN).tint(
         HEAD_SKIN,
         InFrame {
             tint: Painted(paint_head),
@@ -309,11 +303,9 @@ pub(super) fn cheeks_sculpture() -> Sculpture {
     }
     // Only its finest is ever drawn, reshaped as the bulge.
     let proud = face.clone();
-    let cheeks = Trimmed::new(
-        blown.grain(CHEEK_GRAIN).coarsest(Detail::FINEST),
-        2,
-        move |vertex| proud.distance(vertex.pos) > CHEEK_PROUD,
-    );
+    let cheeks = Trimmed::new(blown.grain(CHEEK_GRAIN), 2, move |vertex| {
+        proud.distance(vertex.pos) > CHEEK_PROUD
+    });
     let at = placed();
     let painted = Painted(move |spot: &Spot, paint: Vector3<f32>| {
         let proud = face.distance(spot.pos).max(0.0);

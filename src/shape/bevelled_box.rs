@@ -12,12 +12,11 @@ use nalgebra::{Vector2, Vector3};
 
 use super::hull::{dominant_axis, tangent_axes};
 use super::meshing::Shape;
-use crate::model::{Detail, Mesh};
+use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
 
-/// A box with every edge cut back, as a shape: flat, so it has no coarser
-/// form.
+/// A box with every edge cut back, as a shape.
 #[derive(Clone, Copy, Debug)]
 pub struct BevelledBox {
     half: Vector3<f32>,
@@ -53,21 +52,13 @@ impl BevelledBox {
 }
 
 impl Shape for BevelledBox {
-    fn mesh(&self, _detail: Detail) -> Mesh {
+    fn mesh(&self) -> Mesh {
         let (mut vertices, indices) = bevelled_box(self.half, self.bevel, self.uv_scale);
         let colour = self.colour.to_vec4();
         for vertex in &mut vertices {
             vertex.color = colour;
         }
         Mesh::new(vertices, indices)
-    }
-
-    fn deviation(&self, _detail: Detail) -> f32 {
-        0.0
-    }
-
-    fn coarsest(&self) -> Detail {
-        Detail::FINEST
     }
 }
 

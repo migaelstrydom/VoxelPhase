@@ -43,7 +43,7 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::Brain;
 use crate::harm::HarmConfig;
-use crate::model::{Detail, MeshPrimitive};
+use crate::model::MeshPrimitive;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Veins};
@@ -320,8 +320,6 @@ fn grooved(upper: bool, horn: Clay) -> Clay {
         seed: if upper { 301 } else { 302 },
     })
     .grain(BEAK_GRAIN)
-    // Its tip and its chipped edge are finer than a coarser grid's cells.
-    .measured()
 }
 
 /// `part` with one half of the beak placed by `at`, in `BEAK_SLOT`: yellow at
@@ -421,9 +419,7 @@ fn add_upper_beak(part: Part) -> Part {
             ),
             (HORN_TIP.x, HORN_TIP.y, HORN_TIP.z),
         )
-        .grain(0.002)
-        // Its point is finer than a coarser grid's cells.
-        .measured();
+        .grain(0.002);
     let mottle = Mottle {
         frequency: 60.0,
         value: 0.25,
@@ -590,11 +586,7 @@ fn add_skull(part: Part) -> Part {
             depth: 0.0016,
             seed: 311,
         })
-        .grain(0.0045)
-        // The rim of a socket may close at a coarser grid, and its brows
-        // and wrinkles thin there.
-        .may_close(1)
-        .measured();
+        .grain(0.0045);
     let gullet = Clay::new(0.0)
         .add(
             ball(0.034, Vector3::new(0.0, -0.016, 0.07)),
@@ -854,9 +846,6 @@ fn hat() -> Clay {
             seed: 321,
         })
         .grain(HAT_GRAIN)
-        // Its tin, thinned by the dents, would wear through at a coarser
-        // grid.
-        .coarsest(Detail::FINEST)
 }
 
 /// `part` with the hat in `TIN_SLOT`: a tin funnel upside down, its spout in the
@@ -1289,16 +1278,7 @@ impl Robe {
             !lost
         };
         let cloth = Trimmed::new(
-            Trimmed::new(
-                // Its cloth is no thicker than a coarser grid's cell, and
-                // would wear through.
-                self.cloth
-                    .clone()
-                    .grain(ROBE_GRAIN)
-                    .coarsest(Detail::FINEST),
-                1,
-                seen,
-            ),
+            Trimmed::new(self.cloth.clone().grain(ROBE_GRAIN), 1, seen),
             2,
             kept.clone(),
         );
@@ -1322,14 +1302,9 @@ impl Robe {
         // Drawn in so that it lies within the cloth.
         let lining = Trimmed::new(
             Scaled::new(
-                Trimmed::new(
-                    self.ceiling
-                        .clone()
-                        .grain(0.024)
-                        .coarsest(Detail::coarsened(1)),
-                    3,
-                    |vertex| vertex.normal.y < 0.3,
-                ),
+                Trimmed::new(self.ceiling.clone().grain(0.024), 3, |vertex| {
+                    vertex.normal.y < 0.3
+                }),
                 self.middle,
                 Vector3::new(LID_DRAWN_IN, 1.0, LID_DRAWN_IN),
             ),
@@ -1450,9 +1425,7 @@ fn add_cowl(part: Part, rig: &StiltRigConfig) -> Part {
             depth: 0.0045,
             seed: 358,
         })
-        .grain(0.012)
-        // A bite out of its hem may close at a coarser grid.
-        .may_close(1);
+        .grain(0.012);
     // Rubbed pale along the crown of each pleat, and dark between them.
     let worn = Painted(move |spot: &Spot, paint: Vector3<f32>| {
         paint * (0.55 + 0.75 * ease(0.0, 0.035, under.distance(spot.pos)))
@@ -1509,10 +1482,7 @@ fn add_hand_and_beads(part: Part) -> Part {
     // The sleeve hides where the wrist ends, so only a little of it is
     // kept.
     let hand = Trimmed::new(
-        // Its fingers come apart at a coarser grid.
-        anatomy::hand(SIZE, 0.8, FootSide::Right)
-            .grain(DIGIT_GRAIN)
-            .coarsest(Detail::FINEST),
+        anatomy::hand(SIZE, 0.8, FootSide::Right).grain(DIGIT_GRAIN),
         1,
         |vertex| vertex.pos.z > -0.1 * SIZE,
     );
@@ -1573,13 +1543,8 @@ fn add_hand_and_beads(part: Part) -> Part {
             KEY,
         );
     }
-    // Beads that barely touch part at a coarser grid; the key's wire is
-    // thinner than its cells.
-    part.shape(string.grain(0.003).coarsest(Detail::FINEST), WOOD)
-        .shape(
-            key.grain(0.0016).measured().coarsest(Detail::coarsened(1)),
-            TIN_SLOT,
-        )
+    part.shape(string.grain(0.003), WOOD)
+        .shape(key.grain(0.0016), TIN_SLOT)
         .tint(
             TIN_SLOT,
             Mottle {
@@ -1795,7 +1760,7 @@ mod tests {
         }
         // Skinned, it has one way through it and no more: in at the rim
         // and out at the spout.
-        let mesh = hat().mesh(Detail::FINEST);
+        let mesh = hat().mesh();
         let mut edges = std::collections::HashSet::new();
         for triangle in mesh.indices.chunks_exact(3) {
             for k in 0..3 {
@@ -1822,7 +1787,7 @@ mod tests {
     #[test]
     fn its_beak_reaches_ahead_of_its_head_and_its_jaw_hangs_from_its_root() {
         let (turn, root) = beak_set();
-        let half = |upper: bool| grooved(upper, beak_half(upper).1).mesh(Detail::FINEST);
+        let half = |upper: bool| grooved(upper, beak_half(upper).1).mesh();
         let tip = half(true)
             .vertices
             .iter()

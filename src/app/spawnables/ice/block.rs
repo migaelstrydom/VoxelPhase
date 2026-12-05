@@ -41,7 +41,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{CompoundFracture, Cuttable, FaceMesher, PartGraph};
-use crate::model::{Detail, Look, PartLooks};
+use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern::{self, Spread};
@@ -368,7 +368,7 @@ fn piece_sculpture(piece: &PieceHull, uvs: SurfaceUvs) -> Sculpture {
 /// The mesh one cleaved wedge of ice is drawn with ([`ice_piece`]), for the
 /// visual bench.
 pub fn ice_wedge_mesh(piece: &PieceHull, uvs: SurfaceUvs) -> (Vec<Vertex>, Vec<u32>) {
-    let mesh = ice_piece(piece, uvs).mesh(Detail::FINEST);
+    let mesh = ice_piece(piece, uvs).mesh();
     (mesh.vertices, mesh.indices)
 }
 
@@ -454,7 +454,7 @@ mod tests {
     fn a_cleaved_wedge_is_still_drawn_with_bevels() {
         let wedge = crate::collision::convex_hull::cube_hull(Vector3::new(0.2, 0.15, 0.18));
         let plain = HullSolid::new(wedge.clone(), SurfaceUvs::Fitted)
-            .mesh(Detail::FINEST)
+            .mesh()
             .vertices;
         let (bevelled, _) = ice_wedge_mesh(
             &PieceHull::new(&wedge, Vector3::zeros()),
@@ -592,7 +592,7 @@ mod tests {
         let big = crate::collision::convex_hull::cube_hull(Vector3::new(0.8, 0.8, 0.8));
         let small = crate::collision::convex_hull::cube_hull(Vector3::new(0.2, 0.2, 0.2));
         let density = |hull| {
-            let mesh = HullSolid::new(Clone::clone(hull), SurfaceUvs::Fitted).mesh(Detail::FINEST);
+            let mesh = HullSolid::new(Clone::clone(hull), SurfaceUvs::Fitted).mesh();
             uv_density(&mesh.vertices, &mesh.indices)[0]
         };
         assert!(

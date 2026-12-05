@@ -1,13 +1,12 @@
 //! Flat-faced solids: a box, and any convex solid given by its corners and
-//! faces. Flat, so they have no coarser form: their finest is their
-//! coarsest, and they stray from it by nothing.
+//! faces.
 
 use nalgebra::Vector3;
 
 use super::hull::SurfaceUvs;
 use super::meshing::Shape;
 use crate::geometry::{generate_cube_indices, generate_cube_vertices};
-use crate::model::{Detail, Mesh};
+use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
 
@@ -35,19 +34,11 @@ impl Block {
 }
 
 impl Shape for Block {
-    fn mesh(&self, _detail: Detail) -> Mesh {
+    fn mesh(&self) -> Mesh {
         Mesh::new(
             generate_cube_vertices(self.half, self.colour),
             generate_cube_indices(),
         )
-    }
-
-    fn deviation(&self, _detail: Detail) -> f32 {
-        0.0
-    }
-
-    fn coarsest(&self) -> Detail {
-        Detail::FINEST
     }
 }
 
@@ -82,7 +73,7 @@ impl Faceted {
 }
 
 impl Shape for Faceted {
-    fn mesh(&self, _detail: Detail) -> Mesh {
+    fn mesh(&self) -> Mesh {
         let middle = self.corners.iter().sum::<Vector3<f32>>() / self.corners.len().max(1) as f32;
         let colour = self.colour.to_vec4();
         let mut mesh = Mesh::default();
@@ -117,14 +108,6 @@ impl Shape for Faceted {
         }
         mesh
     }
-
-    fn deviation(&self, _detail: Detail) -> f32 {
-        0.0
-    }
-
-    fn coarsest(&self) -> Detail {
-        Detail::FINEST
-    }
 }
 
 #[cfg(test)]
@@ -140,7 +123,7 @@ mod tests {
             Vector3::new(-1.0, -1.0, 1.0),
         ];
         let faces = vec![vec![0, 1, 2], vec![0, 3, 1], vec![0, 2, 3], vec![1, 2, 3]];
-        let mesh = Faceted::new(corners, faces, SurfaceUvs::Fitted).mesh(Detail::FINEST);
+        let mesh = Faceted::new(corners, faces, SurfaceUvs::Fitted).mesh();
         for triangle in mesh.indices.chunks_exact(3) {
             let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[triangle[i] as usize]);
             let facing = (b.pos - a.pos).cross(&(c.pos - a.pos));

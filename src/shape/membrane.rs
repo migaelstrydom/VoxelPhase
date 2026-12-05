@@ -9,21 +9,14 @@
 //!   both faces, half its thickness out each way along the normal; `u`
 //!   joined back to its start for a ring
 //! ```
-//!
-//! Its deviation is measured on its meshes.
 
 use std::sync::Arc;
 
 use nalgebra::{Vector2, Vector3, Vector4};
 
-use super::measure::measured_deviation;
-use super::meshing::{Divisions, Shape};
-use crate::model::{Detail, Mesh};
+use super::meshing::Shape;
+use crate::model::Mesh;
 use crate::rendering::vertex::Vertex;
-
-/// The fewest divisions across a membrane, or round one that is a ring.
-const LEAST_ACROSS: u32 = 2;
-const LEAST_ROUND: u32 = 3;
 
 /// One point of a membrane.
 #[derive(Clone, Copy, Debug)]
@@ -48,21 +41,18 @@ pub type Folds = dyn Fn(Vector2<f32>) -> Fold + Send + Sync;
 pub struct Membrane {
     fold: Arc<Folds>,
     /// Divisions along `u`.
-    rows: Divisions,
+    rows: u32,
     /// Divisions along `v`.
-    columns: Divisions,
+    columns: u32,
     /// Whether `u` runs round and back to its start.
     ring: bool,
     /// Half how thick it is, m.
     half_thick: f32,
-    /// The coarsest it is made at, if coarser than its divisions go is
-    /// more than it is worth.
-    coarsest: Option<Detail>,
 }
 
 impl Membrane {
     /// `fold` over the unit square, cut into `rows` along `u` and
-    /// `columns` along `v` at the finest, `half_thick` metres out each way.
+    /// `columns` along `v`, `half_thick` metres out each way.
     pub fn new(
         rows: u32,
         columns: u32,
@@ -71,33 +61,24 @@ impl Membrane {
     ) -> Self {
         Self {
             fold: Arc::new(fold),
-            rows: Divisions::new(rows, LEAST_ACROSS),
-            columns: Divisions::new(columns, LEAST_ACROSS),
+            rows,
+            columns,
             ring: false,
             half_thick,
-            coarsest: None,
         }
-    }
-
-    /// Made no coarser than `detail`: where its outline would go before
-    /// its divisions run out (a frill round a lip of hundreds of stations).
-    pub fn coarsest(mut self, detail: Detail) -> Self {
-        self.coarsest = Some(detail);
-        self
     }
 
     /// With `u` running round, its last row joined back to its first: `u`
     /// of 1 is where 0 is.
     pub fn ring(mut self) -> Self {
         self.ring = true;
-        self.rows = Divisions::new(self.rows.at(Detail::FINEST), LEAST_ROUND);
         self
     }
 }
 
 impl Shape for Membrane {
-    fn mesh(&self, detail: Detail) -> Mesh {
-        let (rows, columns) = (self.rows.at(detail), self.columns.at(detail));
+    fn mesh(&self) -> Mesh {
+        let (rows, columns) = (self.rows, self.columns);
         let points_along = if self.ring { rows } else { rows + 1 } as usize;
         let across = columns as usize + 1;
         let folds: Vec<Fold> = (0..points_along * across)
@@ -171,24 +152,6 @@ impl Shape for Membrane {
         }
         mesh
     }
-    fn deviation(&self, detail: Detail) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        self.strays(detail, &self.mesh(detail), &self.mesh(Detail::FINEST))
-    }
-
-    fn strays(&self, detail: Detail, mesh: &Mesh, finest: &Mesh) -> f32 {
-        if detail == Detail::FINEST {
-            return 0.0;
-        }
-        measured_deviation(mesh, finest)
-    }
-
-    fn coarsest(&self) -> Detail {
-        let divided = self.rows.coarsest().max(self.columns.coarsest());
-        self.coarsest.map_or(divided, |cap| divided.min(cap))
-    }
 }
 
 #[cfg(test)]
@@ -196,7 +159,6 @@ mod tests {
     use std::f32::consts::TAU;
 
     use super::*;
-    use crate::shape::measure::assert_honest;
 
     /// A ruffled collar standing up round a ring, darker at its rim.
     fn collar() -> Membrane {
@@ -215,7 +177,7 @@ mod tests {
 
     #[test]
     fn both_faces_face_away_from_each_other() {
-        let mesh = collar().mesh(Detail::FINEST);
+        let mesh = collar().mesh();
         let half = mesh.indices.len() / 2;
         for (index, triangle) in mesh.indices.chunks_exact(3).enumerate() {
             let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[triangle[i] as usize]);
@@ -227,10 +189,5 @@ mod tests {
             );
         }
         assert_eq!(mesh.pieces(), 2);
-    }
-
-    #[test]
-    fn a_membrane_is_honest_about_its_levels() {
-        assert_honest(&collar());
     }
 }
