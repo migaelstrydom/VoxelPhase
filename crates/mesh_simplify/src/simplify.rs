@@ -32,6 +32,10 @@ pub struct Options {
     pub attribute_weights: Vec<f32>,
     /// Keep every border point where it is.
     pub lock_border: bool,
+    /// Where among a vertex's attributes its normal is, if it has one: the
+    /// three from here. No collapse leaves a triangle facing away from a
+    /// corner's normal, which would shade it as if from inside.
+    pub normals: Option<usize>,
 }
 
 impl Options {
@@ -43,6 +47,7 @@ impl Options {
             max_error: f32::INFINITY,
             attribute_weights: Vec::new(),
             lock_border: false,
+            normals: None,
         }
     }
 
@@ -63,6 +68,12 @@ impl Options {
         self.lock_border = true;
         self
     }
+
+    /// With each vertex's normal its attributes `at..at + 3`.
+    pub fn normals_at(mut self, at: usize) -> Self {
+        self.normals = Some(at);
+        self
+    }
 }
 
 /// A mesh reduced.
@@ -81,13 +92,22 @@ pub struct Simplified {
 /// borders and turns no triangle over.
 pub fn simplify(mesh: &Mesh, options: &Options) -> Simplified {
     let count = options.attribute_weights.len();
+    assert!(
+        options.normals.is_none_or(|at| at + 3 <= count),
+        "a normal is three attributes"
+    );
     assert_eq!(
         mesh.attributes.len(),
         mesh.positions.len() * count,
         "one attribute per weight per vertex"
     );
     let topology = Topology::new(mesh, count, options.lock_border);
-    let collapser = Collapser::new(topology, mesh.attributes, &options.attribute_weights);
+    let collapser = Collapser::new(
+        topology,
+        mesh.attributes,
+        &options.attribute_weights,
+        options.normals,
+    );
     let extent = collapser.extent();
     let limit = (options.max_error as f64 / extent).powi(2);
     let (indices, worst) = collapser.run(options.target_triangles, limit);
@@ -202,6 +222,37 @@ mod tests {
             all.indices.len() > left.indices.len(),
             "a locked border keeps more"
         );
+    }
+
+    #[test]
+    fn no_triangle_is_left_facing_away_from_its_normals() {
+        let mut ball = sphere(32, 16);
+        let normals: Vec<f32> = ball.positions.iter().flat_map(|p| *p).collect();
+        ball.attributes = normals;
+        let options = Options::to_triangles(0)
+            .attribute_weights(vec![0.0; 3])
+            .normals_at(0);
+        let (left, _) = reduce(&ball, &options);
+        for t in left.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| ball.positions[t[i] as usize]);
+            let facing = cross3(sub3(b, a), sub3(c, a));
+            for &corner in t {
+                let normal = &ball.attributes[corner as usize * 3..corner as usize * 3 + 3];
+                assert!(facing.iter().zip(normal).map(|(f, n)| f * n).sum::<f32>() > 0.0);
+            }
+        }
+    }
+
+    fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+        [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+    }
+
+    fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
     }
 
     #[test]

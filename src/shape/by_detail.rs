@@ -51,4 +51,8 @@ impl Shape for ByDetail {
     fn coarsest(&self) -> Detail {
         self.coarsest
     }
+
+    fn makes_own_levels(&self) -> bool {
+        true
+    }
 }

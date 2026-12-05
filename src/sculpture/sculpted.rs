@@ -1,24 +1,37 @@
-//! A sculpture made: its meshes at every level of detail from the finest to
-//! the coarsest any of its shapes reaches, each against its slots, and the
-//! models, looks and rest meshes drawn from them.
+//! A sculpture made: its meshes at every level of detail, each against its
+//! slots, and the models, looks and rest meshes drawn from them.
 //!
 //! ```text
-//!   each level:  every shape meshed at the level (or at its own coarsest,
-//!                shared, if that is finer), shaded where it meets the
-//!                others, placed ──▶ appended by slot ──▶ tinted ──▶ split
+//!   finest:  every shape meshed, placed, shaded where it meets the others
+//!            ──▶ appended by slot ──▶ tinted ──▶ split
+//!   coarser: each part's slots simplified together from the level before
+//!            (`simplify`; a part kept as it was if a slot would be lost),
+//!            joined by the shapes that make their own levels,
+//!            carved at that level as the finest was ──▶ measured against
+//!            the finest
 //! ```
-
-use std::sync::Arc;
 
 use nalgebra::{Matrix4, Point3, Vector3};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 
 use super::describe::{Part, Placed, Sculpture, Slot};
+use super::simplify::simplified_together;
 use super::tint::ContactShade;
 use crate::model::{Detail, Look, Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::rendering::material::MaterialId;
+use crate::shape::measure::measured_deviation;
 use crate::shape::Shape;
+
+/// How many times fewer triangles each level asks of the simplifier than
+/// the level before has.
+const REDUCTION: usize = 4;
+
+/// The largest share of the level before's triangles a coarser level may
+/// keep and still be worth having.
+const MOST_KEPT: f32 = 0.75;
+
+/// The most levels a sculpture has, the finest included.
+const MOST_LEVELS: usize = 6;
 
 /// A sculpture made at every level of detail it has.
 pub struct Sculpted {
@@ -39,6 +52,24 @@ struct Carved {
     meshes: Vec<(Slot, Mesh)>,
 }
 
+/// A part's meshes by slot, in the part's frame.
+type Slots = Vec<(Slot, Mesh)>;
+
+/// Which of a part's shapes a carving takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Share {
+    /// Those whose coarser levels are simplified from their finest.
+    Simplified,
+    /// Those that make their own levels ([`Shape::makes_own_levels`]).
+    OwnLevels,
+}
+
+impl Share {
+    fn takes(self, shape: &dyn Shape) -> bool {
+        shape.makes_own_levels() == (self == Share::OwnLevels)
+    }
+}
+
 /// A shape placed in the model's frame, for shading where shapes meet.
 struct Shader<'a> {
     shape: &'a dyn Shape,
@@ -49,86 +80,110 @@ struct Shader<'a> {
 }
 
 impl Sculpture {
-    /// Made at every level of detail from the finest to the coarsest any of
-    /// its shapes can be made at. Expensive: once a run, for a look that
-    /// does not depend on a level's parameters.
+    /// Made at its finest, and at each coarser level for as long as a level
+    /// comes out worth having: each part's slots simplified from the level
+    /// before, and the shapes that make their own levels made at it.
+    /// Expensive: once a run, for a look that does not depend on a level's
+    /// parameters.
     pub fn sculpt(&self) -> Sculpted {
-        let coarsest = self
+        let shaders = self.shaders();
+        let own_coarsest = self
             .shapes()
-            .map(|(_, shape)| shape.coarsest())
-            .max()
-            .unwrap_or(Detail::FINEST);
-        let mut made: FxHashMap<(usize, usize, Detail), Arc<Mesh>> = FxHashMap::default();
-        let mut finest_spacing: Vec<Vec<f32>> = Vec::new();
-        let levels = coarsest
-            .up_to()
-            .map(|detail| {
-                let level = self.level(detail, &mut made, &finest_spacing);
-                if detail == Detail::FINEST {
-                    finest_spacing = level
-                        .parts
+            .map(|(_, shape)| shape)
+            .filter(|shape| shape.makes_own_levels())
+            .map(|shape| shape.coarsest())
+            .max();
+        let carve_all =
+            |share: Share, detail: Detail, finest_spacing: Option<&Vec<Vec<f32>>>| -> Vec<Slots> {
+                self.parts
+                    .par_iter()
+                    .enumerate()
+                    .map(|(index, part)| {
+                        let spacing = finest_spacing
+                            .and_then(|all| all.get(index))
+                            .map(Vec::as_slice);
+                        self.carve(index, part, detail, share, &shaders, spacing)
+                    })
+                    .collect()
+            };
+
+        let mut simplified = carve_all(Share::Simplified, Detail::FINEST, None);
+        let own_finest = own_coarsest.map(|_| carve_all(Share::OwnLevels, Detail::FINEST, None));
+        let own_spacing: Option<Vec<Vec<f32>>> = own_finest.as_ref().map(|parts| {
+            parts
+                .iter()
+                .map(|meshes| meshes.iter().map(|(_, mesh)| spacing(mesh)).collect())
+                .collect()
+        });
+        let finest = joined(&simplified, own_finest.as_ref());
+        let finest_whole: Vec<Mesh> = finest.iter().map(|meshes| whole(meshes)).collect();
+        let mut kept = triangles(&finest);
+        let mut deviation = 0.0f32;
+        let mut levels = vec![self.level(finest, deviation)];
+        let mut detail = Detail::FINEST;
+        while levels.len() < MOST_LEVELS {
+            detail = detail.coarser();
+            let fewer: Vec<Slots> = simplified
+                .par_iter()
+                .map(|meshes| {
+                    let count = meshes
                         .iter()
-                        .map(|part| part.meshes.iter().map(|(_, mesh)| spacing(mesh)).collect())
-                        .collect();
-                }
-                level
-            })
-            .collect();
+                        .map(|(_, mesh)| mesh.indices.len() / 3)
+                        .sum::<usize>();
+                    let fewer = simplified_together(meshes, count / REDUCTION);
+                    let emptied = fewer.iter().zip(meshes).any(|((_, less), (_, was))| {
+                        less.indices.is_empty() && !was.indices.is_empty()
+                    });
+                    if emptied {
+                        meshes.clone()
+                    } else {
+                        fewer
+                    }
+                })
+                .collect();
+            if (triangles(&fewer) as f32) <= MOST_KEPT * triangles(&simplified) as f32 {
+                simplified = fewer;
+            }
+            let own = own_coarsest.map(|coarsest| {
+                carve_all(Share::OwnLevels, detail.min(coarsest), own_spacing.as_ref())
+            });
+            let meshes = joined(&simplified, own.as_ref());
+            let count = triangles(&meshes);
+            if count as f32 > MOST_KEPT * kept as f32 {
+                break;
+            }
+            kept = count;
+            deviation = deviation.max(self.measured(&meshes, &finest_whole));
+            levels.push(self.level(meshes, deviation));
+        }
         Sculpted { levels }
     }
 
-    /// The sculpture at `detail`: each shape meshed at `detail` or at its
-    /// own coarsest, reusing what an earlier level made of it there.
-    fn level(
-        &self,
-        detail: Detail,
-        made: &mut FxHashMap<(usize, usize, Detail), Arc<Mesh>>,
-        finest_spacing: &[Vec<f32>],
-    ) -> Level {
-        let wanted: Vec<(usize, usize, Detail)> =
-            self.parts
-                .iter()
-                .enumerate()
-                .flat_map(|(part, Part { shapes, .. })| {
-                    shapes.iter().enumerate().map(move |(index, placed)| {
-                        (part, index, detail.min(placed.shape.coarsest()))
-                    })
-                })
-                .collect();
-        let missing: Vec<(usize, usize, Detail)> = wanted
-            .iter()
-            .copied()
-            .filter(|key| !made.contains_key(key))
-            .collect();
-        let meshed: Vec<((usize, usize, Detail), Arc<Mesh>)> = missing
-            .par_iter()
-            .map(|&(part, index, at)| {
-                let shape = &self.parts[part].shapes[index].shape;
-                ((part, index, at), Arc::new(shape.mesh(at)))
-            })
-            .collect();
-        made.extend(meshed);
-
-        let shaders = self.shaders();
+    /// A level of `meshes`, one part's each, straying by `deviation`.
+    fn level(&self, meshes: Vec<Slots>, deviation: f32) -> Level {
         let parts = self
             .parts
             .iter()
-            .enumerate()
-            .map(|(index, part)| {
-                let spacing = finest_spacing.get(index).map(Vec::as_slice);
-                self.carve(index, part, detail, made, &shaders, spacing)
+            .zip(meshes)
+            .map(|(part, meshes)| Carved {
+                transform: part.transform.clone(),
+                meshes,
             })
             .collect();
-        let deviation = wanted
-            .par_iter()
-            .map(|&(part, index, at)| {
-                let stretch = self.parts[part].transform.scale.abs().max();
-                let shape = &self.parts[part].shapes[index].shape;
-                let finest = &made[&(part, index, Detail::FINEST)];
-                stretch * shape.strays(at, &made[&(part, index, at)], finest)
-            })
-            .reduce(|| 0.0, f32::max);
         Level { parts, deviation }
+    }
+
+    /// How far `meshes`, one part's each, stray from `finest`, each part
+    /// whole, in the model's frame, m.
+    fn measured(&self, meshes: &[Slots], finest: &[Mesh]) -> f32 {
+        self.parts
+            .par_iter()
+            .zip(meshes)
+            .zip(finest)
+            .map(|((part, meshes), finest)| {
+                part.transform.scale.abs().max() * measured_deviation(&whole(meshes), finest)
+            })
+            .reduce(|| 0.0, f32::max)
     }
 
     /// The shapes that can say how far a point lies outside them, placed in
@@ -154,23 +209,27 @@ impl Sculpture {
         shaders
     }
 
-    /// `part` at `detail`: its shapes placed and shaded, appended by slot,
-    /// tinted (blurred by how much coarser it is than its finest), split.
+    /// `part`'s shapes of `share` at `detail` (or each at its own coarsest,
+    /// if that is finer): placed and shaded, appended by slot, tinted
+    /// (blurred by how much coarser each slot is than `finest_spacing`
+    /// says it was at its finest), split.
     fn carve(
         &self,
         part_index: usize,
         part: &Part,
         detail: Detail,
-        made: &FxHashMap<(usize, usize, Detail), Arc<Mesh>>,
+        share: Share,
         shaders: &[Shader<'_>],
         finest_spacing: Option<&[f32]>,
-    ) -> Carved {
+    ) -> Slots {
         let slots = part.slots();
-        let mut meshes: Vec<(Slot, Mesh)> =
-            slots.iter().map(|&slot| (slot, Mesh::default())).collect();
+        let mut meshes: Slots = slots.iter().map(|&slot| (slot, Mesh::default())).collect();
         for (index, placed) in part.shapes.iter().enumerate() {
-            let key = (part_index, index, detail.min(placed.shape.coarsest()));
-            let mut mesh = placed_mesh(placed, &made[&key]);
+            if !share.takes(&*placed.shape) {
+                continue;
+            }
+            let made = placed.shape.mesh(detail.min(placed.shape.coarsest()));
+            let mut mesh = placed_mesh(placed, &made);
             if let Some(shade) = &self.contact {
                 let to_model = part.transform.to_matrix();
                 shade_by(&mut mesh, shade, &to_model, shaders, (part_index, index));
@@ -191,11 +250,40 @@ impl Sculpture {
             let taken = slot_mesh(&mut meshes, split.from).split_off(&*split.take);
             slot_mesh(&mut meshes, split.into).append(taken);
         }
-        Carved {
-            transform: part.transform.clone(),
-            meshes,
+        meshes
+    }
+}
+
+/// `simplified`'s meshes with `own`'s, where there are any, appended slot by
+/// slot: each part's.
+fn joined(simplified: &[Slots], own: Option<&Vec<Slots>>) -> Vec<Slots> {
+    let mut joined = simplified.to_vec();
+    if let Some(own) = own {
+        for (meshes, more) in joined.iter_mut().zip(own) {
+            for ((_, mesh), (_, extra)) in meshes.iter_mut().zip(more) {
+                mesh.append(extra.clone());
+            }
         }
     }
+    joined
+}
+
+/// Every slot's mesh of a part as one.
+fn whole(meshes: &[(Slot, Mesh)]) -> Mesh {
+    let mut whole = Mesh::default();
+    for (_, mesh) in meshes {
+        whole.append(mesh.clone());
+    }
+    whole
+}
+
+/// How many triangles `parts` have between them.
+fn triangles(parts: &[Slots]) -> usize {
+    parts
+        .iter()
+        .flatten()
+        .map(|(_, mesh)| mesh.indices.len() / 3)
+        .sum()
 }
 
 /// The mesh of `slot` among `meshes`.
@@ -364,6 +452,8 @@ fn primitives(meshes: &[(Slot, Mesh)], ids: &[MaterialId]) -> Vec<MeshPrimitive>
 
 #[cfg(test)]
 mod tests {
+    use rustc_hash::FxHashMap;
+
     use super::*;
     use crate::rendering::colour::Colour;
     use crate::sculpture::{ContactShade, Part};
@@ -460,13 +550,52 @@ mod tests {
     }
 
     #[test]
-    fn a_shape_past_its_coarsest_is_made_at_its_coarsest() {
+    fn a_split_stays_closed_at_every_level() {
+        let sculpted = horned().sculpt();
+        let horn_and_tip = |level: usize| {
+            let mut joined = Mesh::default();
+            for (_, slot, mesh) in sculpted.meshes_at(level) {
+                if slot != BODY {
+                    joined.append(mesh.clone());
+                }
+            }
+            joined
+        };
+        let open_edges = |mesh: &Mesh| {
+            let at = |i: u32| {
+                let p = mesh.vertices[i as usize].pos;
+                [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]
+            };
+            let mut edges: FxHashMap<([u32; 3], [u32; 3]), u32> = FxHashMap::default();
+            for t in mesh.indices.chunks_exact(3) {
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    let (a, b) = (at(a), at(b));
+                    *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+                }
+            }
+            edges.values().filter(|&&n| n == 1).count()
+        };
+        let finest = open_edges(&horn_and_tip(0));
+        for level in 1..sculpted.levels() {
+            assert!(
+                open_edges(&horn_and_tip(level)) <= finest,
+                "level {level}: the cut opened"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shape_that_makes_its_own_levels_is_drawn_as_it_makes_them() {
         let ball = ball(0.3, Vector3::zeros());
-        let sculpted = Sculpture::new()
-            .part(Part::new().shape(ball.clone(), BODY))
-            .sculpt();
-        let last = sculpted.levels() - 1;
-        let (_, _, coarsest) = sculpted.meshes_at(last).next().unwrap();
-        assert_eq!(coarsest.indices, ball.mesh(ball.coarsest()).indices);
+        let made = ball.clone();
+        let own =
+            crate::shape::ByDetail::new(ball.coarsest(), |_| 0.0, move |detail| made.mesh(detail));
+        let sculpted = Sculpture::new().part(Part::new().shape(own, BODY)).sculpt();
+        assert!(sculpted.levels() > 1);
+        for level in 0..sculpted.levels() {
+            let (_, _, mesh) = sculpted.meshes_at(level).next().unwrap();
+            let detail = Detail::coarsened(level as u8).min(ball.coarsest());
+            assert_eq!(mesh.indices, ball.mesh(detail).indices, "level {level}");
+        }
     }
 }

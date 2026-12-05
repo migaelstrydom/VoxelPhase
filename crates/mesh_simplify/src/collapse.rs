@@ -85,6 +85,8 @@ pub(crate) struct Collapser {
     values: Vec<f64>,
     /// How many attributes are weighed.
     weighed: usize,
+    /// Each wedge's normal, if the caller named one.
+    wedge_normals: Vec<[f64; 3]>,
     point_quadrics: Vec<Quadric>,
     wedge_quadrics: AttributeQuadrics,
     point_alive: Vec<bool>,
@@ -109,8 +111,25 @@ pub(crate) struct Collapser {
 impl Collapser {
     /// Ready to collapse `topology`, whose wedge `w` has attribute `j`
     /// `attributes[vertex(w) * count + j]`, weighed by `weights[j]`.
-    pub fn new(topology: Topology, attributes: &[f32], weights: &[f32]) -> Self {
+    /// If `normals` names one, attributes `normals..normals + 3` are each
+    /// vertex's normal, which no triangle may be left facing away from.
+    pub fn new(
+        topology: Topology,
+        attributes: &[f32],
+        weights: &[f32],
+        normals: Option<usize>,
+    ) -> Self {
         let count = weights.len();
+        let wedge_normals: Vec<[f64; 3]> = normals.map_or_else(Vec::new, |at| {
+            topology
+                .wedge_vertex
+                .iter()
+                .map(|&vertex| {
+                    let first = vertex as usize * count + at;
+                    [0, 1, 2].map(|i| attributes[first + i] as f64)
+                })
+                .collect()
+        });
         let weighed: Vec<(usize, f64)> = weights
             .iter()
             .enumerate()
@@ -132,6 +151,7 @@ impl Collapser {
         let mut collapser = Self {
             values,
             weighed: weighed.len(),
+            wedge_normals,
             point_quadrics: vec![Quadric::default(); points],
             wedge_quadrics: AttributeQuadrics::new(wedges, weighed.len()),
             point_alive: vec![true; points],
@@ -187,7 +207,7 @@ impl Collapser {
             let Some(mapping) = self.wedge_mapping(a, b) else {
                 continue;
             };
-            if !self.keeps_shape(a, b) {
+            if !self.keeps_shape(a, b, &mapping) {
                 continue;
             }
             self.worst = self.worst.max(candidate.cost);
@@ -339,7 +359,7 @@ impl Collapser {
     /// so that two border points are next to each other through it, and a
     /// border edge has a triangle beyond it too: that keeps a border from
     /// being pinched shut or a last triangle from collapsing.
-    fn keeps_shape(&mut self, a: usize, b: usize) -> bool {
+    fn keeps_shape(&mut self, a: usize, b: usize, mapping: &Mapping) -> bool {
         let shared = self.shared(a, b).len;
         let (mut next_to_a, mut next_to_b) = (
             std::mem::take(&mut self.around_a),
@@ -347,8 +367,8 @@ impl Collapser {
         );
         self.neighbours_into(a, &mut next_to_a);
         self.neighbours_into(b, &mut next_to_b);
-        let keeps =
-            self.link_holds(a, b, shared, &next_to_a, &next_to_b) && self.turns_nothing_over(a, b);
+        let keeps = self.link_holds(a, b, shared, &next_to_a, &next_to_b)
+            && self.turns_nothing_over(a, b, mapping);
         self.around_a = next_to_a;
         self.around_b = next_to_b;
         keeps
@@ -408,8 +428,9 @@ impl Collapser {
     }
 
     /// Whether every triangle about `a` but those it shares with `b` faces
-    /// within [`LEAST_TURN_COSINE`] of the way it did, with `a` moved to `b`.
-    fn turns_nothing_over(&self, a: usize, b: usize) -> bool {
+    /// within [`LEAST_TURN_COSINE`] of the way it did, with `a` moved to `b`,
+    /// and not away from any of its corners' normals, if they are known.
+    fn turns_nothing_over(&self, a: usize, b: usize, mapping: &Mapping) -> bool {
         let onto = self.topology.points[b];
         self.topology.point_triangles[a].iter().all(|&t| {
             let t = t as usize;
@@ -431,8 +452,20 @@ impl Collapser {
             let facing = cross(sub(before[1], before[0]), sub(before[2], before[0]));
             let turned = cross(sub(after[1], after[0]), sub(after[2], after[0]));
             let (was, is) = (length(facing), length(turned));
-            is > f64::EPSILON * was.max(f64::EPSILON)
-                && dot(facing, turned) >= LEAST_TURN_COSINE * was * is
+            if is <= f64::EPSILON * was.max(f64::EPSILON)
+                || dot(facing, turned) < LEAST_TURN_COSINE * was * is
+            {
+                return false;
+            }
+            self.wedge_normals.is_empty()
+                || self.topology.triangles[t].iter().all(|&w| {
+                    let w = mapping
+                        .as_slice()
+                        .iter()
+                        .find(|(wa, _)| *wa == w)
+                        .map_or(w, |&(_, wb)| wb);
+                    dot(turned, self.wedge_normals[w as usize]) > 0.0
+                })
         })
     }
 

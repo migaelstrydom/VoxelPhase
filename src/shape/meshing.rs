@@ -35,6 +35,13 @@ pub trait Shape: Send + Sync {
     /// getting cheaper.
     fn coarsest(&self) -> Detail;
 
+    /// Whether a sculpture draws it at each level as it meshes itself
+    /// there, rather than simplifying its finest: the override for a shape
+    /// the simplifier makes worse of.
+    fn makes_own_levels(&self) -> bool {
+        false
+    }
+
     /// How far its Euler characteristic may stray from the finest's at a
     /// coarser level: zero for a shape whose topology never changes; two
     /// for each loop a coarser grid may close up (the eye of a volute). A

@@ -16,6 +16,7 @@ mod cache;
 mod describe;
 pub mod pattern;
 mod sculpted;
+mod simplify;
 mod tint;
 
 pub use cache::{millimetres, SculptCache};
