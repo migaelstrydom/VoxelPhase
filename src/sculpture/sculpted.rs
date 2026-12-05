@@ -11,11 +11,14 @@
 //!            the finest
 //! ```
 
+use std::time::Instant;
+
 use nalgebra::{Matrix4, Point3, Vector3};
 use rayon::prelude::*;
 
 use super::describe::{Part, Placed, Sculpture, Slot};
 use super::simplify::simplified_together;
+use super::tally;
 use super::tint::ContactShade;
 use crate::model::{Detail, Look, Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::rendering::material::MaterialId;
@@ -86,6 +89,26 @@ impl Sculpture {
     /// Expensive: once a run, for a look that does not depend on a level's
     /// parameters.
     pub fn sculpt(&self) -> Sculpted {
+        let start = Instant::now();
+        let sculpted = self.sculpted();
+        let took = start.elapsed();
+        tally::count(took);
+        log::debug!(
+            "sculpted {} parts, {} levels, {} triangles at finest, in {:.0} ms",
+            self.parts.len(),
+            sculpted.levels.len(),
+            sculpted.levels[0]
+                .parts
+                .iter()
+                .flat_map(|part| &part.meshes)
+                .map(|(_, mesh)| mesh.indices.len() / 3)
+                .sum::<usize>(),
+            took.as_secs_f64() * 1000.0
+        );
+        sculpted
+    }
+
+    fn sculpted(&self) -> Sculpted {
         let shaders = self.shaders();
         let own_coarsest = self
             .shapes()

@@ -1,5 +1,7 @@
 //! Spawns a level's terrain and objects into the ECS world.
 
+use std::time::Instant;
+
 use nalgebra::Point3;
 use rustc_hash::FxHashMap;
 use specs::{RunNow, World, WorldExt};
@@ -14,6 +16,7 @@ use crate::physics::RigidBodyHandle;
 use crate::rendering::material::{MaterialId, MaterialManagerBuilder};
 use crate::rendering::pattern::TextureCache;
 use crate::resources::textures::TextureManager;
+use crate::sculpture::SculptTally;
 use crate::systems::PhysicsResource;
 use crate::terrain::{generate_terrain, Anchor, ChunkGrid, Segment, TerrainWorld};
 use crate::water::WaterWorld;
@@ -157,7 +160,11 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
         MeadowSystem.run_now(world);
         world.maintain();
     }
+    let start = Instant::now();
+    let sculpting = SculptTally::now();
+    let mut spawned_count = 0;
     for entry in spawn_order(level) {
+        spawned_count += 1;
         let mats = &materials.per_object[entry.ordinal];
         let spawned = spawn_object(world, entry.object, mats);
         if let Some(problem) = spawned.drop.as_ref().and_then(DropOutcome::problem) {
@@ -169,6 +176,13 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
             );
         }
     }
+    let sculpted = SculptTally::now().since(sculpting);
+    log::info!(
+        "Objects spawned: {spawned_count} in {:.2} s, of which sculpting {} looks took {:.2} s",
+        start.elapsed().as_secs_f64(),
+        sculpted.sculpted,
+        sculpted.took.as_secs_f64()
+    );
 }
 
 /// One level object, where it falls in the order objects are spawned.
