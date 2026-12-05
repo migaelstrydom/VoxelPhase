@@ -4,10 +4,19 @@
 //! which the simplifier keeps.
 //!
 //! ```text
-//!   (slot, mesh)… ──joined, slot as an attribute──▶ simplify ──▶ split back by slot
+//!   (slot, mesh)… ──joined, slot as an attribute, poles welded──▶ simplify
+//!                 ──▶ split back by slot
 //! ```
+//!
+//! A pole (the tip of a lathe, a sweep or a ball, where a ring of vertices
+//! meets at one point) has a vertex for every side, differing only in
+//! texture coordinates, which mean nothing there. To the simplifier those
+//! would be a seam of many wedges, never moved, and everything about it
+//! would collapse into long fans from it; so the vertices at one position
+//! that face alike are given it as one.
 
 use mesh_simplify::{simplify, Options};
+use rustc_hash::FxHashMap;
 
 use super::describe::Slot;
 use crate::model::Mesh;
@@ -22,6 +31,13 @@ const COLOUR_WEIGHT: f32 = 0.1;
 /// blue, alpha), texture coordinates, normal, shade and slot. Texture
 /// coordinates, normals and slot weigh nothing: they are seen only so their
 /// seams, hard edges and cuts stay.
+/// The least cosine between two normals at one position for the
+/// vertices to face alike.
+const ALIKE: f32 = 0.999;
+
+/// Where the texture coordinates are among the attributes.
+const TEXTURE: usize = 4;
+
 /// Where the normal is among them.
 const NORMAL: usize = 6;
 
@@ -66,6 +82,7 @@ pub(super) fn simplified_together(meshes: &[(Slot, Mesh)], triangles: usize) -> 
             ]
         })
         .collect();
+    let attributes = poles_welded(&vertices, attributes);
     let mut indices = Vec::new();
     let mut base = 0;
     for (_, mesh) in meshes {
@@ -91,6 +108,35 @@ pub(super) fn simplified_together(meshes: &[(Slot, Mesh)], triangles: usize) -> 
         .zip(by_slot)
         .map(|((slot, _), kept)| (*slot, gathered(&vertices, &kept)))
         .collect()
+}
+
+/// `attributes`, with the texture coordinates of the vertices that share a
+/// position with two or more others, face alike and are in the same slot
+/// made those of the first of them.
+fn poles_welded(vertices: &[(usize, &Vertex)], mut attributes: Vec<f32>) -> Vec<f32> {
+    let stride = WEIGHTS.len();
+    let mut at: FxHashMap<[u32; 3], Vec<usize>> = FxHashMap::default();
+    for (index, (_, vertex)) in vertices.iter().enumerate() {
+        let p = vertex.pos;
+        at.entry([p.x.to_bits(), p.y.to_bits(), p.z.to_bits()])
+            .or_default()
+            .push(index);
+    }
+    for group in at.values().filter(|group| group.len() > 2) {
+        for (position, &index) in group.iter().enumerate() {
+            let (slot, vertex) = vertices[index];
+            let first = group[..position].iter().copied().find(|&other| {
+                let (other_slot, other_vertex) = vertices[other];
+                other_slot == slot && other_vertex.normal.dot(&vertex.normal) >= ALIKE
+            });
+            if let Some(first) = first {
+                for i in TEXTURE..TEXTURE + 2 {
+                    attributes[index * stride + i] = attributes[first * stride + i];
+                }
+            }
+        }
+    }
+    attributes
 }
 
 /// The vertices `indices` use, in order, and `indices` into them.

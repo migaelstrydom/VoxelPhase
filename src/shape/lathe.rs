@@ -113,7 +113,13 @@ impl Shape for Lathe {
                         step as f32 / sides as f32,
                         walked * self.uv_per_metre,
                     ),
-                    normal: Vector3::new(normal.x * sin, normal.y, normal.x * cos),
+                    normal: if radius == 0.0 {
+                        // A pole faces along the axis, whichever way the
+                        // profile leaves it.
+                        Vector3::new(0.0, normal.y.signum(), 0.0)
+                    } else {
+                        Vector3::new(normal.x * sin, normal.y, normal.x * cos)
+                    },
                     ao: 1.0,
                 });
             }
