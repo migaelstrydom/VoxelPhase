@@ -10,6 +10,7 @@
 //! ```
 
 use nalgebra::Vector3;
+use rayon::prelude::*;
 
 use super::pattern::{Spots, Veins};
 use crate::model::{Mesh, MeshPrimitive};
@@ -120,9 +121,14 @@ pub trait Tint: Send + Sync {
     /// its vertices are apart is spread rather than caught or missed by
     /// whichever vertex lands on it.
     fn paint_blurred(&self, mesh: &mut Mesh, blur: f32) {
-        for vertex in &mut mesh.vertices {
+        let samples: &[Vector3<f32>] = if blur > 0.0 {
+            &BLUR_SAMPLES
+        } else {
+            &BLUR_SAMPLES[..1]
+        };
+        mesh.vertices.par_iter_mut().for_each(|vertex| {
             let paint = vertex.color.xyz();
-            let painted = BLUR_SAMPLES
+            let painted = samples
                 .iter()
                 .map(|offset| {
                     let spot = Spot {
@@ -132,11 +138,11 @@ pub trait Tint: Send + Sync {
                     self.over(&spot, paint)
                 })
                 .sum::<Vector3<f32>>()
-                / BLUR_SAMPLES.len() as f32;
+                / samples.len() as f32;
             vertex.color.x = painted.x;
             vertex.color.y = painted.y;
             vertex.color.z = painted.z;
-        }
+        });
     }
 }
 
