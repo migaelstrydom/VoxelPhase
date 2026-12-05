@@ -1,0 +1,240 @@
+//! What a caller gives and gets: a mesh, how far to reduce it, and the
+//! triangles left.
+
+use crate::collapse::Collapser;
+use crate::topology::Topology;
+
+/// A triangle mesh: positions, attributes laid out vertex by vertex, and
+/// triangles as three indices each.
+#[derive(Clone, Copy, Debug)]
+pub struct Mesh<'a> {
+    pub positions: &'a [[f32; 3]],
+    /// Each vertex's attributes (colour, texture coordinates, normal, ...),
+    /// as many per vertex as [`Options::attribute_weights`] has weights.
+    /// Vertices at one position whose attributes differ are a seam, which
+    /// is kept.
+    pub attributes: &'a [f32],
+    pub indices: &'a [u32],
+}
+
+/// How far to reduce a mesh, and what to weigh.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Stop once this many triangles are left.
+    pub target_triangles: usize,
+    /// Stop before a collapse whose error would be larger, in the mesh's
+    /// own units.
+    pub max_error: f32,
+    /// How much each attribute counts against moving the surface: an
+    /// attribute that is off by one counts as much as the surface moved
+    /// `weight` times the mesh's extent. Zero to keep an attribute's seams
+    /// without minding how it blurs.
+    pub attribute_weights: Vec<f32>,
+    /// Keep every border point where it is.
+    pub lock_border: bool,
+}
+
+impl Options {
+    /// Down to `target_triangles`, however much error that takes, minding no
+    /// attributes.
+    pub fn to_triangles(target_triangles: usize) -> Self {
+        Self {
+            target_triangles,
+            max_error: f32::INFINITY,
+            attribute_weights: Vec::new(),
+            lock_border: false,
+        }
+    }
+
+    /// No further than `max_error`.
+    pub fn max_error(mut self, max_error: f32) -> Self {
+        self.max_error = max_error;
+        self
+    }
+
+    /// Weighing its attributes by `weights`, one per attribute.
+    pub fn attribute_weights(mut self, weights: Vec<f32>) -> Self {
+        self.attribute_weights = weights;
+        self
+    }
+
+    /// Keeping its borders where they are.
+    pub fn lock_border(mut self) -> Self {
+        self.lock_border = true;
+        self
+    }
+}
+
+/// A mesh reduced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Simplified {
+    /// The triangles left, as indices into the vertices given.
+    pub indices: Vec<u32>,
+    /// The largest error of any collapse made, in the mesh's units: a
+    /// quadric estimate (a root mean square distance to the planes about
+    /// each point), not a bound.
+    pub error: f32,
+}
+
+/// `mesh` reduced by collapsing edges, cheapest first, until `options` say
+/// to stop or no collapse is left that keeps its topology, seams and
+/// borders and turns no triangle over.
+pub fn simplify(mesh: &Mesh, options: &Options) -> Simplified {
+    let count = options.attribute_weights.len();
+    assert_eq!(
+        mesh.attributes.len(),
+        mesh.positions.len() * count,
+        "one attribute per weight per vertex"
+    );
+    let topology = Topology::new(mesh, count, options.lock_border);
+    let collapser = Collapser::new(topology, mesh.attributes, &options.attribute_weights);
+    let extent = collapser.extent();
+    let limit = (options.max_error as f64 / extent).powi(2);
+    let (indices, worst) = collapser.run(options.target_triangles, limit);
+    Simplified {
+        indices,
+        error: (worst.sqrt() * extent) as f32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_meshes::{
+        border_edges, euler, grid, pieces, sphere, sphere_with_seam, torus, TestMesh,
+    };
+
+    fn reduce(mesh: &TestMesh, options: &Options) -> (TestMesh, Simplified) {
+        let simplified = simplify(&mesh.view(), options);
+        (mesh.with_indices(simplified.indices.clone()), simplified)
+    }
+
+    #[test]
+    fn a_flat_grid_comes_down_to_two_triangles_for_nothing() {
+        let flat = grid(12, |_, _| 0.0, |_, _| 0.0);
+        let (left, simplified) = reduce(
+            &flat,
+            &Options::to_triangles(0)
+                .max_error(1e-4)
+                .attribute_weights(vec![0.0]),
+        );
+        assert_eq!(left.indices.len() / 3, 2);
+        assert!(simplified.error < 1e-5, "error {}", simplified.error);
+    }
+
+    #[test]
+    fn a_sphere_keeps_its_topology_and_closes_however_far_it_is_reduced() {
+        let ball = sphere(32, 16);
+        let (left, _) = reduce(&ball, &Options::to_triangles(0));
+        assert_eq!(euler(&left), 2);
+        assert_eq!(border_edges(&left), 0);
+        assert!(
+            left.indices.len() / 3 <= 8,
+            "{} triangles",
+            left.indices.len() / 3
+        );
+    }
+
+    #[test]
+    fn a_sphere_cut_by_a_seam_stays_whole_along_it() {
+        let ball = sphere_with_seam(32, 16);
+        assert!(ball.seam_vertices() > 0);
+        let (left, _) = reduce(
+            &ball,
+            &Options::to_triangles(100).attribute_weights(vec![0.0, 0.0]),
+        );
+        assert_eq!(border_edges(&left), 0, "the seam opened");
+        assert_eq!(euler(&left), 2);
+        assert!(left.indices.len() / 3 <= 100);
+    }
+
+    #[test]
+    fn a_torus_keeps_its_hole() {
+        let ring = torus(48, 24);
+        let (left, _) = reduce(&ring, &Options::to_triangles(0));
+        assert_eq!(euler(&left), 0);
+        assert_eq!(border_edges(&left), 0);
+        assert!(left.indices.len() / 3 < 100);
+    }
+
+    #[test]
+    fn separate_pieces_stay_separate() {
+        let two = sphere(16, 8).beside(&sphere(16, 8), [3.0, 0.0, 0.0]);
+        let (left, _) = reduce(&two, &Options::to_triangles(0));
+        assert_eq!(pieces(&left), 2);
+        assert_eq!(euler(&left), 4);
+    }
+
+    #[test]
+    fn a_tetrahedron_has_nothing_to_give() {
+        let tetrahedron = TestMesh::new(
+            vec![
+                [1.0, 1.0, 1.0],
+                [1.0, -1.0, -1.0],
+                [-1.0, 1.0, -1.0],
+                [-1.0, -1.0, 1.0],
+            ],
+            vec![0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2],
+        );
+        let (left, _) = reduce(&tetrahedron, &Options::to_triangles(0));
+        assert_eq!(left.indices.len(), 12);
+    }
+
+    #[test]
+    fn a_grid_keeps_its_border_where_it_was() {
+        let bumpy = grid(
+            16,
+            |x, z| 0.05 * (x * 9.0).sin() * (z * 7.0).cos(),
+            |_, _| 0.0,
+        );
+        let (left, _) = reduce(
+            &bumpy,
+            &Options::to_triangles(0).attribute_weights(vec![0.0]),
+        );
+        assert_eq!(euler(&left), 1);
+        let (all, _) = reduce(
+            &bumpy,
+            &Options::to_triangles(0)
+                .attribute_weights(vec![0.0])
+                .lock_border(),
+        );
+        assert!(
+            all.indices.len() > left.indices.len(),
+            "a locked border keeps more"
+        );
+    }
+
+    #[test]
+    fn error_is_held_to_what_was_asked() {
+        let ball = sphere(64, 32);
+        let rough = simplify(&ball.view(), &Options::to_triangles(0).max_error(0.01));
+        let fine = simplify(&ball.view(), &Options::to_triangles(0).max_error(0.001));
+        assert!(rough.error <= 0.01 && fine.error <= 0.001);
+        assert!(fine.indices.len() > rough.indices.len());
+        assert!(rough.indices.len() < ball.indices.len() / 4);
+    }
+
+    #[test]
+    fn a_weighted_colour_edge_is_kept_where_an_unweighted_one_is_not() {
+        let step = |x: f32, _: f32| if x < 0.5 { 0.0 } else { 1.0 };
+        let flat = grid(12, |_, _| 0.0, step);
+        let blind = simplify(
+            &flat.view(),
+            &Options::to_triangles(0)
+                .max_error(1e-4)
+                .attribute_weights(vec![0.0]),
+        );
+        let minding = simplify(
+            &flat.view(),
+            &Options::to_triangles(0)
+                .max_error(1e-4)
+                .attribute_weights(vec![1.0]),
+        );
+        assert_eq!(blind.indices.len() / 3, 2);
+        assert!(
+            minding.indices.len() / 3 > 4,
+            "{}",
+            minding.indices.len() / 3
+        );
+    }
+}

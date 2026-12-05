@@ -1,0 +1,9 @@
+[package]
+name = "mesh_simplify"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+# Pure: triangle lists in, fewer triangles out. Knows nothing of the
+# engine's vertex layout, models or renderer.
+[dependencies]
