@@ -1685,6 +1685,10 @@ impl Spawnable for StalkerDef {
         Ok(ctx.palette(BESTIARY, palette::materials))
     }
 
+    fn sculpt_looks(&self) {
+        Self::dress();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         self.walker(materials).spawn(world)
     }

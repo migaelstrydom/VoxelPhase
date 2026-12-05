@@ -29,7 +29,7 @@ use nalgebra::{Point3, UnitQuaternion, UnitVector3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, EntityBuilder, World, WorldExt};
 
-use super::box_object::{box_model, create_box_material_for_style};
+use super::box_object::{box_model, box_sculpted, create_box_material_for_style};
 use super::shared::finish::ColliderSurface;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -161,6 +161,11 @@ impl Spawnable for MovingPlatformDef {
             ctx.textures,
             ctx.materials,
         )?])
+    }
+
+    fn sculpt_looks(&self) {
+        let (x, y, z) = self.half_extents;
+        box_sculpted(Vector3::new(x, y, z));
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

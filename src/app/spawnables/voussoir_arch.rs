@@ -122,7 +122,25 @@ impl Spawnable for VoussoirArchDef {
         ])
     }
 
+    fn sculpt_looks(&self) {
+        // The materials its stones wear do not enter their sculptures.
+        for block in self.blocks(&[MaterialId(0); 2]) {
+            block.sculpted();
+        }
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        self.blocks(materials)
+            .iter()
+            .map(|block| block.spawn(world))
+            .collect()
+    }
+}
+
+impl VoussoirArchDef {
+    /// Its stones, the voussoirs from the right-hand springing and then the
+    /// abutments, in its voussoir and abutment `materials`.
+    fn blocks(&self, materials: &[MaterialId]) -> Vec<StoneBlock> {
         let inner_r = self.inner_radius;
         let half_depth = self.depth / 2.0;
         let uvs = self.surface_uvs();
@@ -130,22 +148,19 @@ impl Spawnable for VoussoirArchDef {
         // Arch center of curvature sits at the top of the abutment pillars.
         let center = Vector3::new(self.base.0, self.base.1 + self.abutment_height, self.base.2);
 
-        let mut entities = Vec::with_capacity(self.total_pieces());
+        let mut blocks = Vec::with_capacity(self.total_pieces());
 
         // --- Voussoirs ---
         for i in 0..self.num_voussoirs {
             let (hull, centroid) = self.voussoir(i);
-            entities.push(
-                StoneBlock {
-                    centre: Point3::from(center + centroid),
-                    rotation: UnitQuaternion::identity(),
-                    shape: StoneShape::Hull(Arc::new(hull)),
-                    substance: self.voussoir_substance(),
-                    material: materials[0],
-                    uvs,
-                }
-                .spawn(world),
-            );
+            blocks.push(StoneBlock {
+                centre: Point3::from(center + centroid),
+                rotation: UnitQuaternion::identity(),
+                shape: StoneShape::Hull(Arc::new(hull)),
+                substance: self.voussoir_substance(),
+                material: materials[0],
+                uvs,
+            });
         }
 
         // --- Abutment pillars ---
@@ -158,20 +173,17 @@ impl Spawnable for VoussoirArchDef {
                 self.base.1 + self.abutment_height / 2.0,
                 center.z,
             );
-            entities.push(
-                StoneBlock {
-                    centre,
-                    rotation: UnitQuaternion::identity(),
-                    shape: StoneShape::Box(abutment_he),
-                    substance: self.abutment_substance(),
-                    material: materials[1],
-                    uvs,
-                }
-                .spawn(world),
-            );
+            blocks.push(StoneBlock {
+                centre,
+                rotation: UnitQuaternion::identity(),
+                shape: StoneShape::Box(abutment_he),
+                substance: self.abutment_substance(),
+                material: materials[1],
+                uvs,
+            });
         }
 
-        entities
+        blocks
     }
 }
 

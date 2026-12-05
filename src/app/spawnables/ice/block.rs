@@ -195,14 +195,15 @@ impl IceBlock {
         self
     }
 
+    /// Its look whole, sculpted once for every block of its size and spread.
+    pub fn sculpted(&self) -> Arc<Sculpted> {
+        block_sculpted(self.half_extents, self.spread)
+    }
+
     /// Create the body, the collider and the entity.
     pub fn spawn(&self, world: &mut World) -> Entity {
         let substance = ice();
-        let look = Arc::new(
-            block_sculpted(self.half_extents, self.spread)
-                .looks(&[self.material])
-                .remove(0),
-        );
+        let look = Arc::new(self.sculpted().looks(&[self.material]).remove(0));
 
         let mut physics = world.write_resource::<PhysicsResource>();
         let body_handle = physics.world.create_body(

@@ -231,8 +231,12 @@ impl TurtleDef {
     /// [`Self::materials`], in order), in its body's frame (+Z forward,
     /// +Y up, the collider's centre at the origin): [`sculpture`].
     pub fn model(materials: &[MaterialId]) -> Model {
+        Self::sculpted().model(&materials[..MATERIAL_COUNT], Vector3::zeros())
+    }
+
+    /// It sculpted, once a run.
+    fn sculpted() -> &'static Sculpted {
         LOOK.get_or_init(|| sculpture().sculpt())
-            .model(&materials[..MATERIAL_COUNT], Vector3::zeros())
     }
 }
 
@@ -468,6 +472,10 @@ impl Spawnable for TurtleDef {
             .into_iter()
             .map(|material| ctx.materials.register(material))
             .collect())
+    }
+
+    fn sculpt_looks(&self) {
+        Self::sculpted();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

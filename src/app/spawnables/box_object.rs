@@ -25,7 +25,7 @@ use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId, MaterialManagerBuilder};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::Block;
 use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
@@ -133,9 +133,14 @@ pub fn create_box_material_for_style(
 /// texture once across each face: the look of every box-built spawnable.
 /// Sculpted once a run for each size, to the millimetre.
 pub fn box_model(half: Vector3<f32>, material: MaterialId) -> Arc<Model> {
+    Arc::new(box_sculpted(half).model(&[material], Vector3::zeros()))
+}
+
+/// The plain box of `half` extents [`box_model`] draws, sculpted once a run
+/// for each size, to the millimetre.
+pub fn box_sculpted(half: Vector3<f32>) -> Arc<Sculpted> {
     static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
-    let sculpted = SCULPTED.get(half.map(millimetres).into(), || box_sculpture(half));
-    Arc::new(sculpted.model(&[material], Vector3::zeros()))
+    SCULPTED.get(half.map(millimetres).into(), || box_sculpture(half))
 }
 
 /// A plain box of `half` extents about its centre, in one slot.
@@ -227,6 +232,12 @@ impl BoxDef {
         0.6
     }
 
+    /// Its half extents in its own frame, before yaw.
+    fn half_extents(&self) -> Vector3<f32> {
+        let (x, y, z) = self.half_extents;
+        Vector3::new(x, y, z)
+    }
+
     /// The one declaration of this box's physics, shading included.
     fn surface(&self) -> PhysicalSurface {
         PhysicalSurface {
@@ -252,16 +263,15 @@ impl Spawnable for BoxDef {
         )?])
     }
 
+    fn sculpt_looks(&self) {
+        box_sculpted(self.half_extents());
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let he = Vector3::new(
-            self.half_extents.0,
-            self.half_extents.1,
-            self.half_extents.2,
-        );
         vec![spawn_box_entity(
             world,
             Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            he,
+            self.half_extents(),
             Yaw::degrees(self.yaw),
             materials[0],
             self.surface(),
@@ -296,12 +306,15 @@ impl Spawnable for CrateDef {
         )?])
     }
 
+    fn sculpt_looks(&self) {
+        box_sculpted(Vector3::repeat(self.size));
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let he = Vector3::new(self.size, self.size, self.size);
         vec![spawn_box_entity(
             world,
             Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            he,
+            Vector3::repeat(self.size),
             Yaw::default(),
             materials[0],
             CRATE_SURFACE,
@@ -335,12 +348,15 @@ impl Spawnable for HeavyCrateDef {
         )?])
     }
 
+    fn sculpt_looks(&self) {
+        box_sculpted(Vector3::repeat(self.size));
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let he = Vector3::new(self.size, self.size, self.size);
         vec![spawn_box_entity(
             world,
             Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            he,
+            Vector3::repeat(self.size),
             Yaw::default(),
             materials[0],
             HEAVY_CRATE_SURFACE,
@@ -368,6 +384,13 @@ pub struct PlankDef {
     pub yaw: f32,
 }
 
+impl PlankDef {
+    /// Its half extents in its own frame, before yaw.
+    fn half_extents(&self) -> Vector3<f32> {
+        Vector3::new(self.length * 0.5, PLANK_HALF_THICKNESS, self.width * 0.5)
+    }
+}
+
 impl Spawnable for PlankDef {
     fn material_count(&self) -> usize {
         1
@@ -383,12 +406,15 @@ impl Spawnable for PlankDef {
         )?])
     }
 
+    fn sculpt_looks(&self) {
+        box_sculpted(self.half_extents());
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let he = Vector3::new(self.length * 0.5, PLANK_HALF_THICKNESS, self.width * 0.5);
         vec![spawn_box_entity(
             world,
             Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            he,
+            self.half_extents(),
             Yaw::degrees(self.yaw),
             materials[0],
             PLANK_SURFACE,

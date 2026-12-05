@@ -367,6 +367,10 @@ impl Spawnable for IglooDef {
         )?])
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let blocks = self.blocks();
         if blocks.is_empty() {

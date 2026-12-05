@@ -112,6 +112,10 @@ impl Spawnable for FencePostDef {
         Ok(vec![bark_mat, cross_mat])
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let surface_y = {
             let terrain = world.read_resource::<TerrainWorld>();

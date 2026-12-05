@@ -74,6 +74,9 @@ impl Spawnable for ShrubDef {
         Ok(vec![ctx.materials.register(leaves)])
     }
 
+    /// Sculpts nothing: a plant is grown, not sculpted.
+    fn sculpt_looks(&self) {}
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let ground = {
             let terrain = world.read_resource::<TerrainWorld>();

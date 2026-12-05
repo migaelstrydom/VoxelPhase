@@ -843,6 +843,12 @@ pub fn model(bestiary: &[MaterialId]) -> Arc<Model> {
     LOOK.model(bestiary)
 }
 
+/// Sculpts what [`model`] and [`fins`] draw, so they find it made.
+pub fn sculpt_looks() {
+    LOOK.sculpted();
+    FINS.sculpted();
+}
+
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
 /// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {

@@ -125,7 +125,10 @@ example.
 3. **Sculpt it once**: a look that does not depend on the level file in a
    `static OnceLock<Sculpted>`; one that does (sizes, kinds) in a
    `static SculptCache<Key>`, keyed by what changes it (lengths as
-   `sculpture::millimetres(..)`).
+   `sculpture::millimetres(..)`). Reach it through one getter, which both
+   `spawn` and `Spawnable::sculpt_looks` call: a level's looks are sculpted
+   ahead, all at once across threads, and `level_check` reports a look
+   that spawning had to sculpt itself.
 
 4. **Take what the spawnable draws from the `Sculpted`**:
    - one body: `sculpted.model(&ids, origin)`, `origin` the body's centre

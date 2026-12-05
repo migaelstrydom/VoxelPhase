@@ -47,6 +47,20 @@ impl IceBoxDef {
     }
 }
 
+impl IceBoxDef {
+    /// The block it is, wearing `material`.
+    fn block(&self, material: MaterialId) -> IceBlock {
+        let half_extents = self.block_half_extents();
+        IceBlock::new(
+            Point3::new(self.pos.0, self.pos.1, self.pos.2),
+            half_extents,
+            material,
+            texture_spread(half_extents),
+        )
+        .rotated(Yaw::degrees(self.yaw).rotation())
+    }
+}
+
 impl Spawnable for IceBoxDef {
     fn material_count(&self) -> usize {
         1
@@ -60,17 +74,12 @@ impl Spawnable for IceBoxDef {
         )?])
     }
 
-    fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let half_extents = self.block_half_extents();
+    fn sculpt_looks(&self) {
+        // The material it wears does not enter its sculpture.
+        self.block(MaterialId(0)).sculpted();
+    }
 
-        vec![IceBlock::new(
-            centre,
-            half_extents,
-            materials[0],
-            texture_spread(half_extents),
-        )
-        .rotated(Yaw::degrees(self.yaw).rotation())
-        .spawn(world)]
+    fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        vec![self.block(materials[0]).spawn(world)]
     }
 }

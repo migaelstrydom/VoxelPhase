@@ -93,6 +93,10 @@ impl Spawnable for MenhirDef {
         Ok(vec![texture.material(ctx, &self.substance())?])
     }
 
+    /// Sculpts nothing: its markings are read where it stands, which the
+    /// terrain under it decides.
+    fn sculpt_looks(&self) {}
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let material = materials[0];
 

@@ -12,7 +12,7 @@
 //!                              piece can tell old surface from break
 //! ```
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
@@ -30,7 +30,7 @@ use crate::model::{Look, Model, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{ColliderSubstance, Substance};
-use crate::sculpture::Sculpture;
+use crate::sculpture::{millimetres, SculptCache, Sculpted, Sculpture};
 use crate::shape::{PieceHull, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
@@ -104,6 +104,33 @@ pub struct StoneBlock {
 }
 
 impl StoneBlock {
+    /// The block whole, weathered, sculpted once a run for each block: its
+    /// markings are read where it stands, so no two blocks share one.
+    pub fn sculpted(&self) -> Arc<Sculpted> {
+        static BLOCKS: LazyLock<SculptCache<BlockKey>> = LazyLock::new(SculptCache::new);
+        let hull = self.shape.hull();
+        let anchor = self.centre.coords;
+        let key = BlockKey {
+            corners: hull
+                .vertices
+                .iter()
+                .map(|corner| corner.map(millimetres).into())
+                .collect(),
+            anchor: anchor.map(millimetres).into(),
+            uvs: match self.uvs {
+                SurfaceUvs::Fitted => None,
+                SurfaceUvs::PerMetre(per_metre) => Some((per_metre * 1000.0).round() as i32),
+            },
+        };
+        BLOCKS.get(key, || {
+            let whole = hull.translated(anchor);
+            weathered_stone(
+                &PieceHull::new(&hull, anchor).within(Some(&whole)),
+                self.uvs,
+            )
+        })
+    }
+
     /// Create the body, the collider and the entity.
     pub fn spawn(&self, world: &mut World) -> Entity {
         let hull = self.shape.hull();
@@ -119,7 +146,7 @@ impl StoneBlock {
             uvs: self.uvs,
             whole: Arc::new(hull.translated(anchor)),
         };
-        let look = faces.look(&hull, anchor);
+        let look = self.sculpted().looks(&[self.material]).swap_remove(0);
 
         let mut physics = world.write_resource::<PhysicsResource>();
         let body_handle = physics.world.create_body(
@@ -162,6 +189,16 @@ impl StoneBlock {
             ))
             .build()
     }
+}
+
+/// What a whole block's look is kept by: its hull's corners and where it
+/// stands, in millimetres, and its texture's coordinates per metre in
+/// thousandths (`None` for a texture fitted to each face).
+#[derive(PartialEq, Eq, Hash)]
+struct BlockKey {
+    corners: Vec<[i32; 3]>,
+    anchor: [i32; 3],
+    uvs: Option<i32>,
 }
 
 /// How a piece of stone is made when a block cracks: of the block's

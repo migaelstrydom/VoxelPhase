@@ -1076,6 +1076,10 @@ impl Spawnable for FlyingFishDef {
         Ok(ctx.palette(BESTIARY, palette::materials))
     }
 
+    fn sculpt_looks(&self) {
+        LOOK.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let Some(ground) = ground_under(world, self.pos) else {
             return Vec::new();

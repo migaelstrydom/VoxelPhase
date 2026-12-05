@@ -210,6 +210,11 @@ impl Spawnable for GlassSheetDef {
         )?])
     }
 
+    fn sculpt_looks(&self) {
+        let (half_u, half_v) = self.half_size();
+        pane_sculpted(self.frame().box_half_extents(half_u, half_v));
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let material = materials[0];
         let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);

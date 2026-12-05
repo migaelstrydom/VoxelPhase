@@ -180,6 +180,10 @@ impl Spawnable for DolosDef {
         )?])
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let boxes = self.bars();
         let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));

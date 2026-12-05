@@ -22,7 +22,7 @@ use super::tally;
 use super::tint::ContactShade;
 use crate::model::{Detail, Look, Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::rendering::material::MaterialId;
-use crate::shape::measure::measured_deviation;
+use crate::shape::measure::MeasuredAgainst;
 use crate::shape::Shape;
 
 /// How many times fewer triangles each level asks of the simplifier than
@@ -137,7 +137,10 @@ impl Sculpture {
                 .collect()
         });
         let finest = joined(&simplified, own_finest.as_ref());
-        let finest_whole: Vec<Mesh> = finest.iter().map(|meshes| whole(meshes)).collect();
+        let finest_whole: Vec<MeasuredAgainst> = finest
+            .par_iter()
+            .map(|meshes| MeasuredAgainst::new(&whole(meshes)))
+            .collect();
         let mut kept = triangles(&finest);
         let mut deviation = 0.0f32;
         let mut levels = vec![self.level(finest, deviation)];
@@ -196,13 +199,13 @@ impl Sculpture {
 
     /// How far `meshes`, one part's each, stray from `finest`, each part
     /// whole, in the model's frame, m.
-    fn measured(&self, meshes: &[Slots], finest: &[Mesh]) -> f32 {
+    fn measured(&self, meshes: &[Slots], finest: &[MeasuredAgainst]) -> f32 {
         self.parts
             .par_iter()
             .zip(meshes)
             .zip(finest)
             .map(|((part, meshes), finest)| {
-                part.transform.scale.abs().max() * measured_deviation(&whole(meshes), finest)
+                part.transform.scale.abs().max() * finest.deviation_of(&whole(meshes))
             })
             .reduce(|| 0.0, f32::max)
     }

@@ -253,6 +253,11 @@ impl Spawnable for FerryFishDef {
         Ok(ctx.palette(BESTIARY, palette::materials))
     }
 
+    fn sculpt_looks(&self) {
+        sculpt::sculpt_looks();
+        mouth::sculpt_look();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let waypoints: Vec<Vector3<f32>> = self
             .waypoints

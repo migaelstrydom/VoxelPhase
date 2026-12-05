@@ -308,6 +308,10 @@ impl Spawnable for BrazierDef {
             .collect())
     }
 
+    fn sculpt_looks(&self) {
+        Self::sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let ground = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let (body, moved) = {

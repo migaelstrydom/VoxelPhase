@@ -16,7 +16,9 @@ use nalgebra::Vector3;
 use crate::burst::Juice;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{millimetres, ContactShade, Mottle, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{
+    millimetres, ContactShade, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot,
+};
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::stains::StainKind;
 use crate::utils::noise::scatter;
@@ -66,17 +68,22 @@ impl JuicyLooks {
     /// What it bursts into, at `radius`.
     pub fn juice(&self, radius: f32) -> Juice {
         let ids = [self.skin.1, self.flesh.1];
-        let pieces = (0..BIG_PIECES + SMALL_PIECES)
-            .map(|i| {
-                let sculpted = PIECES.get(self.key(radius, i), || self.piece(radius, i));
-                Arc::new(sculpted.model(&ids, Vector3::zeros()))
-            })
+        let pieces = self
+            .pieces_sculpted(radius)
+            .map(|sculpted| Arc::new(sculpted.model(&ids, Vector3::zeros())))
             .collect();
         Juice {
             stain: self.stain,
             spray: self.spray,
             pieces,
         }
+    }
+
+    /// The pieces [`Self::juice`] draws, at `radius`, each sculpted once a
+    /// run. The materials its paints name do not enter them.
+    pub fn pieces_sculpted(&self, radius: f32) -> impl Iterator<Item = Arc<Sculpted>> + '_ {
+        (0..BIG_PIECES + SMALL_PIECES)
+            .map(move |i| PIECES.get(self.key(radius, i), || self.piece(radius, i)))
     }
 
     /// The `i`th piece it bursts into, at `radius`, as a sculpture in a

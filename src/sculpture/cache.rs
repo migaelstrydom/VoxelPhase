@@ -3,7 +3,7 @@
 //! not is a `static OnceLock<Sculpted>`.
 
 use std::hash::Hash;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use rustc_hash::FxHashMap;
 
@@ -12,7 +12,8 @@ use super::sculpted::Sculpted;
 
 /// Sculptures made, by key.
 pub struct SculptCache<K> {
-    made: Mutex<FxHashMap<K, Arc<Sculpted>>>,
+    /// Each key's sculpture, made or being made.
+    made: Mutex<FxHashMap<K, Arc<OnceLock<Arc<Sculpted>>>>>,
 }
 
 impl<K: Eq + Hash> SculptCache<K> {
@@ -24,17 +25,14 @@ impl<K: Eq + Hash> SculptCache<K> {
 
     /// The sculpture made for `key`, describing and sculpting it with
     /// `describe` the first time it is asked for. Sculpted outside the
-    /// lock, so two keys sculpt at once; two threads asking for one new
-    /// key may both sculpt it, and the first to finish is kept.
+    /// map's lock, so two keys sculpt at once; a thread asking for a key
+    /// another is sculpting waits for it.
     pub fn get(&self, key: K, describe: impl FnOnce() -> Sculpture) -> Arc<Sculpted> {
-        if let Some(made) = self.lock().get(&key) {
-            return made.clone();
-        }
-        let sculpted = Arc::new(describe().sculpt());
-        self.lock().entry(key).or_insert(sculpted).clone()
+        let cell = self.lock().entry(key).or_default().clone();
+        cell.get_or_init(|| Arc::new(describe().sculpt())).clone()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, FxHashMap<K, Arc<Sculpted>>> {
+    fn lock(&self) -> MutexGuard<'_, FxHashMap<K, Arc<OnceLock<Arc<Sculpted>>>>> {
         self.made
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

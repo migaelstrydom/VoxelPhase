@@ -123,7 +123,25 @@ impl Spawnable for IceWallDef {
         )
     }
 
+    fn sculpt_looks(&self) {
+        // The materials its bricks wear do not enter their sculptures.
+        for block in self.blocks(&[MaterialId(0)]) {
+            block.sculpted();
+        }
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        self.blocks(materials)
+            .into_iter()
+            .map(|block| block.spawn(world))
+            .collect()
+    }
+}
+
+impl IceWallDef {
+    /// Its bricks, course by course from the bottom, each wearing one of
+    /// `materials`.
+    fn blocks(&self, materials: &[MaterialId]) -> Vec<IceBlock> {
         let brick = self.brick();
         let yaw = Yaw::degrees(self.yaw);
         let rotation = yaw.rotation();
@@ -133,7 +151,7 @@ impl Spawnable for IceWallDef {
         // them the same way.
         let spread = texture_spread(brick);
 
-        let mut entities = Vec::new();
+        let mut blocks = Vec::new();
         for row in 0..self.rows {
             let y = brick.y * (2 * row + 1) as f32;
 
@@ -143,15 +161,12 @@ impl Spawnable for IceWallDef {
                 let material =
                     materials[hash_pair(row as i32, index as i32) as usize % materials.len()];
 
-                entities.push(
-                    IceBlock::new(centre, half_extents, material, spread)
-                        .rotated(rotation)
-                        .spawn(world),
-                );
+                blocks
+                    .push(IceBlock::new(centre, half_extents, material, spread).rotated(rotation));
             }
         }
 
-        entities
+        blocks
     }
 }
 

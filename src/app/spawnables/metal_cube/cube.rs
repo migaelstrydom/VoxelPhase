@@ -38,7 +38,7 @@ use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::ColliderSubstance;
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::BevelledBox;
 use crate::systems::PhysicsResource;
 
@@ -103,6 +103,10 @@ impl Spawnable for MetalCubeDef {
         ])
     }
 
+    fn sculpt_looks(&self) {
+        metal_cube_sculpted(self.half_extents());
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let rotation = Yaw::degrees(self.yaw).rotation();
@@ -145,10 +149,14 @@ impl Spawnable for MetalCubeDef {
 
 /// The cube as drawn, in the metal and its stamp, once a run for each size.
 fn metal_cube_model(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Arc<Model> {
+    Arc::new(metal_cube_sculpted(half_extents).model(materials, Vector3::zeros()))
+}
+
+/// The cube [`metal_cube_model`] draws, sculpted once a run for each size.
+fn metal_cube_sculpted(half_extents: Vector3<f32>) -> Arc<Sculpted> {
     static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
     let key = half_extents.map(millimetres).into();
-    let sculpted = SCULPTED.get(key, || sculpture(half_extents));
-    Arc::new(sculpted.model(materials, Vector3::zeros()))
+    SCULPTED.get(key, || sculpture(half_extents))
 }
 
 /// The cube about its centre: bevelled, its texture laid across each face

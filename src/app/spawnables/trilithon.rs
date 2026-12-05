@@ -95,8 +95,24 @@ impl Spawnable for TrilithonDef {
         Ok(vec![texture.material(ctx, &self.substance())?])
     }
 
+    fn sculpt_looks(&self) {
+        // The material its stones wear does not enter their sculptures.
+        for block in self.blocks(MaterialId(0)) {
+            block.sculpted();
+        }
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let material = materials[0];
+        self.blocks(materials[0])
+            .iter()
+            .map(|block| block.spawn(world))
+            .collect()
+    }
+}
+
+impl TrilithonDef {
+    /// Its stones, the two uprights and then the lintel, in `material`.
+    fn blocks(&self, material: MaterialId) -> Vec<StoneBlock> {
         let base = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let seed = seed_from_position(self.pos, 1);
 
@@ -153,7 +169,6 @@ impl Spawnable for TrilithonDef {
                     material,
                     uvs: StoneTexture::WEATHERED.uvs(thickness),
                 }
-                .spawn(world)
             })
             .collect()
     }

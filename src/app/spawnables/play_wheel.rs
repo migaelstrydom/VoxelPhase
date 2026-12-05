@@ -136,6 +136,10 @@ impl Spawnable for PlayWheelDef {
         Ok(vec![top_mat, bot_mat, rim_mat])
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let surface_y = {
             let terrain = world.read_resource::<TerrainWorld>();

@@ -339,6 +339,10 @@ impl Spawnable for PlankBridgeDef {
         Ok(vec![beam_mat, plank_mat])
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let center = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let beam_he = self.beam_he();

@@ -24,7 +24,7 @@ use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Block, Faceted, SurfaceUvs};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -106,10 +106,14 @@ impl SeesawDef {
     /// backrests on its outer edges, about the plank's centre (the body's
     /// origin). Sculpted once a run for each beam, to the millimetre.
     fn beam_model(&self, ids: &[MaterialId]) -> Arc<Model> {
+        Arc::new(self.beam_sculpted().model(ids, Vector3::zeros()))
+    }
+
+    /// The tilting body's look, sculpted once a run for each beam.
+    fn beam_sculpted(&self) -> Arc<Sculpted> {
         static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
         let key = self.beam_half_extents().map(millimetres).into();
-        let sculpted = SCULPTED.get(key, || self.beam_sculpture());
-        Arc::new(sculpted.model(ids, Vector3::zeros()))
+        SCULPTED.get(key, || self.beam_sculpture())
     }
 
     /// The beam plank, its seats and their backrests, in one part.
@@ -226,6 +230,12 @@ impl Spawnable for SeesawDef {
             .register(Material::textured(fulcrum_tex).with_derived_finish(self.fulcrum_surface()));
 
         Ok(vec![beam_mat, seat_mat, fulcrum_mat])
+    }
+
+    fn sculpt_looks(&self) {
+        self.beam_sculpted();
+        let (height, base_half_x, depth) = self.fulcrum_size();
+        fulcrum_sculpted(height, base_half_x, depth);
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -484,10 +494,14 @@ fn build_fulcrum_geometry(
 /// and `depth`, each face's texture stretched across it once. Sculpted once
 /// a run for each size, to the millimetre.
 fn fulcrum_model(height: f32, base_half_x: f32, depth: f32, material: MaterialId) -> Arc<Model> {
+    Arc::new(fulcrum_sculpted(height, base_half_x, depth).model(&[material], Vector3::zeros()))
+}
+
+/// The fulcrum [`fulcrum_model`] draws, sculpted once a run for each size.
+fn fulcrum_sculpted(height: f32, base_half_x: f32, depth: f32) -> Arc<Sculpted> {
     static SCULPTED: LazyLock<SculptCache<[i32; 3]>> = LazyLock::new(SculptCache::new);
     let key = [height, base_half_x, depth].map(millimetres);
-    let sculpted = SCULPTED.get(key, || fulcrum_sculpture(height, base_half_x, depth));
-    Arc::new(sculpted.model(&[material], Vector3::zeros()))
+    SCULPTED.get(key, || fulcrum_sculpture(height, base_half_x, depth))
 }
 
 /// The fulcrum as its hull is built: its faces are listed wound outward,

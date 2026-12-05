@@ -492,6 +492,10 @@ impl Spawnable for FramedWindowDef {
         ])
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let (glass_material, marble, slate) = (materials[0], materials[1], materials[2]);
         let origin = Point3::new(self.pos.0, self.pos.1, self.pos.2);

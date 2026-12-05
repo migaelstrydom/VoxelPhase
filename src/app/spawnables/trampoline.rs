@@ -32,7 +32,7 @@ use crate::physics::{
 };
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Ellipsoid, Ovoid, Sweep};
 use crate::systems::PhysicsResource;
 use crate::trampoline::{Trampoline, TrampolineShape, STEEL};
@@ -96,15 +96,18 @@ impl TrampolineDef {
     }
 
     /// The frame as drawn, about the frame body's centre of mass, which is
-    /// `ground_to_body` from the ground frame it is laid out in. Sculpted
-    /// once a run for each size and hue, to the millimetre and the
-    /// thousandth.
+    /// `ground_to_body` from the ground frame it is laid out in.
     fn frame_model(&self, ground_to_body: Vector3<f32>, ids: &[MaterialId]) -> Arc<Model> {
+        Arc::new(self.frame_sculpted().model(ids, -ground_to_body))
+    }
+
+    /// The frame sculpted, once a run for each size and hue, to the
+    /// millimetre and the thousandth.
+    fn frame_sculpted(&self) -> Arc<Sculpted> {
         static SCULPTED: LazyLock<SculptCache<[i32; 2]>> = LazyLock::new(SculptCache::new);
         let hue = self.palette().0;
         let key = [millimetres(self.radius), (hue * 1000.0).round() as i32];
-        let sculpted = SCULPTED.get(key, || frame_sculpture(&self.shape(), plastic_of(hue)));
-        Arc::new(sculpted.model(ids, -ground_to_body))
+        SCULPTED.get(key, || frame_sculpture(&self.shape(), plastic_of(hue)))
     }
 
     fn shape(&self) -> TrampolineShape {
@@ -147,6 +150,10 @@ impl Spawnable for TrampolineDef {
             .materials
             .register(Material::coloured(Colour::WHITE).with_finish(SurfaceFinish::POLISHED));
         Ok(vec![fabric, chrome, hoop])
+    }
+
+    fn sculpt_looks(&self) {
+        self.frame_sculpted();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

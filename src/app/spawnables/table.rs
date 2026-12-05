@@ -159,6 +159,10 @@ impl Spawnable for TableDef {
         Ok(vec![ctx.materials.register(material)])
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let top_he = self.top_he();

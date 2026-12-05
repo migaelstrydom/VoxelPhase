@@ -84,6 +84,10 @@ impl Spawnable for TetrahedronDef {
         Ok(vec![ctx.materials.register(material)])
     }
 
+    fn sculpt_looks(&self) {
+        sculpted(self.size);
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
 

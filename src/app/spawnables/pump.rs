@@ -33,7 +33,7 @@ use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::pump::{Spout, WaterPump};
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -110,11 +110,14 @@ impl PumpDef {
     /// [`rose_stone::materials`], in order), round its bulb's centre with
     /// its pipe up.
     pub fn model(&self, materials: &[MaterialId]) -> Model {
+        self.sculpted().model(materials, Vector3::zeros())
+    }
+
+    /// The pump sculpted, once a run for each size.
+    fn sculpted(&self) -> Arc<Sculpted> {
         static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
         let key = (millimetres(self.radius), millimetres(self.height));
-        SCULPTED
-            .get(key, || self.sculpture())
-            .model(materials, Vector3::zeros())
+        SCULPTED.get(key, || self.sculpture())
     }
 
     /// It round its bulb's centre with its pipe up: a lobed bulb, a
@@ -250,6 +253,10 @@ impl Spawnable for PumpDef {
             .into_iter()
             .map(|material| ctx.materials.register(material))
             .collect())
+    }
+
+    fn sculpt_looks(&self) {
+        self.sculpted();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

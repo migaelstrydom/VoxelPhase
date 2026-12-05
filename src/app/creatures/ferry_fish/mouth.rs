@@ -322,6 +322,11 @@ pub(super) fn sculpture() -> Sculpture {
     )
 }
 
+/// Sculpts what [`muzzle`] draws, so it finds it made.
+pub fn sculpt_look() {
+    LOOK.sculpted();
+}
+
 /// Its muzzle in its body's frame, drawn in the level whose bestiary
 /// materials are `bestiary`: its lips, chin and the inside of its mouth,
 /// and the ring through its lip, which turns whole with it; hinged across

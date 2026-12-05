@@ -24,7 +24,7 @@ use crate::rendering::material::{
 };
 use crate::rendering::reflection::Reflects;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{Part, SculptCache, Sculpted, Sculpture, Slot};
 
 /// The name the scrolls' materials are shared under in a level: every
 /// scroll is the same papyrus and the same gold.
@@ -144,9 +144,12 @@ impl ScrollDef {
     /// The model of a scroll open on `proposition`, about the middle of its
     /// sheet, in the palette whose ids are `ids`.
     pub fn model(proposition: Proposition, ids: &[MaterialId]) -> Model {
-        SCULPTED
-            .get(proposition, || sculpture(proposition))
-            .model(ids, Vector3::zeros())
+        Self::sculpted(proposition).model(ids, Vector3::zeros())
+    }
+
+    /// A scroll open on `proposition` sculpted, once a run for each.
+    fn sculpted(proposition: Proposition) -> Arc<Sculpted> {
+        SCULPTED.get(proposition, || sculpture(proposition))
     }
 
     /// Phase offset, from the position, so two scrolls do not bob and turn
@@ -164,6 +167,10 @@ impl Spawnable for ScrollDef {
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
         ctx.try_palette(PALETTE, Self::materials)
+    }
+
+    fn sculpt_looks(&self) {
+        Self::sculpted(self.proposition);
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

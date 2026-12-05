@@ -10,7 +10,7 @@
 //! `visual_bench fruit` shows them.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
@@ -28,8 +28,8 @@ use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
 use crate::sculpture::{
-    millimetres, Clouds, ContactShade, Mottle, Part, SculptCache, Sculpture, SkinPattern, Slot,
-    Spots, Veins,
+    millimetres, Clouds, ContactShade, Mottle, Part, SculptCache, Sculpted, Sculpture, SkinPattern,
+    Slot, Spots, Veins,
 };
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::stains::StainKind;
@@ -323,9 +323,12 @@ impl FruitDef {
     /// (registered from [`Self::materials`], in order), round its centre
     /// with its stalk up.
     pub fn model(kind: FruitKind, radius: f32, materials: &[MaterialId]) -> Model {
-        SCULPTED
-            .get((kind, millimetres(radius)), || sculpture(kind, radius))
-            .model(materials, Vector3::zeros())
+        Self::sculpted(kind, radius).model(materials, Vector3::zeros())
+    }
+
+    /// A `kind` of fruit of `radius` sculpted, once a run for each.
+    fn sculpted(kind: FruitKind, radius: f32) -> Arc<Sculpted> {
+        SCULPTED.get((kind, millimetres(radius)), || sculpture(kind, radius))
     }
 }
 
@@ -557,6 +560,15 @@ impl Spawnable for FruitDef {
             .into_iter()
             .map(|material| ctx.materials.register(material))
             .collect())
+    }
+
+    fn sculpt_looks(&self) {
+        Self::sculpted(self.kind, self.radius);
+        // The materials a burst is drawn in do not enter its pieces' sculptures.
+        let looks = self
+            .kind
+            .juicy_looks(self.radius, &[MaterialId(0); MATERIAL_COUNT]);
+        looks.pieces_sculpted(self.radius).for_each(drop);
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

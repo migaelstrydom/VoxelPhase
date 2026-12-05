@@ -162,10 +162,13 @@ impl FishDef {
 
     /// Its look, every level, drawn in `material`.
     fn model(&self, material: MaterialId) -> Model {
+        self.sculpted().model(&[material], Vector3::zeros())
+    }
+
+    /// Its livery sculpted, once a run.
+    fn sculpted(&self) -> &'static Sculpted {
         let livery = self.livery();
-        LOOKS[livery]
-            .get_or_init(|| sculpture(&LIVERIES[livery]).sculpt())
-            .model(&[material], Vector3::zeros())
+        LOOKS[livery].get_or_init(|| sculpture(&LIVERIES[livery]).sculpt())
     }
 }
 
@@ -178,6 +181,10 @@ impl Spawnable for FishDef {
         // Wet and glossy: a fish's scales are the shiniest thing in the water.
         let glossy = Material::coloured(Colour::WHITE).with_finish(SurfaceFinish::POLISHED);
         Ok(vec![ctx.materials.register(glossy)])
+    }
+
+    fn sculpt_looks(&self) {
+        self.sculpted();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

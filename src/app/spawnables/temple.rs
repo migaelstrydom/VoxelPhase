@@ -339,6 +339,13 @@ impl Spawnable for TempleDef {
         ])
     }
 
+    fn sculpt_looks(&self) {
+        let lay = TempleLayout::from_def(self);
+        stylobate(&lay.steps());
+        // The materials the pieces are drawn in do not enter their sculptures.
+        self.marble_pieces(&lay, &[MaterialId(0); MATERIAL_COUNT]);
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let px = self.pos.0;
         let py = self.pos.1;
@@ -396,6 +403,26 @@ impl Spawnable for TempleDef {
                 .build(),
         );
 
+        for (piece, pos, rotation) in self.marble_pieces(&lay, materials) {
+            entities.push(piece.spawn(world, pos, rotation, breaks));
+        }
+
+        entities
+    }
+}
+
+impl TempleDef {
+    /// The temple's loose marble, laid out as `lay`, drawn in `materials`:
+    /// each piece and where it stands, its columns first, then the
+    /// entablature, the pediments and the roof.
+    fn marble_pieces(
+        &self,
+        lay: &TempleLayout,
+        materials: &[MaterialId],
+    ) -> Vec<(MarblePiece, Point3<f32>, UnitQuaternion<f32>)> {
+        let (px, pz) = (self.pos.0, self.pos.2);
+        let mut pieces = Vec::new();
+
         // =================================================================
         // Columns — fluted tapered prisms around the perimeter
         // =================================================================
@@ -421,9 +448,9 @@ impl Spawnable for TempleDef {
             // Each column turned to a different flute of the one texture:
             // steps of the golden ratio seldom land two on the same one.
             let flute = ((index as f32 * PHI).fract() * COLUMN_SIDES as f32) as u32;
-            let (column, centre) = MarblePiece::column(&lay, materials, flute);
+            let (column, centre) = MarblePiece::column(lay, materials, flute);
             let pos = Point3::new(cx, col_y_base, cz) + centre;
-            entities.push(column.spawn(world, pos, UnitQuaternion::identity(), breaks));
+            pieces.push((column, pos, UnitQuaternion::identity()));
         }
 
         // =================================================================
@@ -436,26 +463,20 @@ impl Spawnable for TempleDef {
 
         let fb_hw = lay.half_w + beam_depth;
         for &z_sign in &[1.0_f32, -1.0] {
-            entities.push(
-                MarblePiece::block(Vector3::new(fb_hw, entab_hh, beam_depth), materials).spawn(
-                    world,
-                    Point3::new(px, entab_cy, pz + z_sign * lay.half_l),
-                    UnitQuaternion::identity(),
-                    breaks,
-                ),
-            );
+            pieces.push((
+                MarblePiece::block(Vector3::new(fb_hw, entab_hh, beam_depth), materials),
+                Point3::new(px, entab_cy, pz + z_sign * lay.half_l),
+                UnitQuaternion::identity(),
+            ));
         }
 
         let side_hl = lay.half_l - beam_depth;
         for &x_sign in &[1.0_f32, -1.0] {
-            entities.push(
-                MarblePiece::block(Vector3::new(beam_depth, entab_hh, side_hl), materials).spawn(
-                    world,
-                    Point3::new(px + x_sign * lay.half_w, entab_cy, pz),
-                    UnitQuaternion::identity(),
-                    breaks,
-                ),
-            );
+            pieces.push((
+                MarblePiece::block(Vector3::new(beam_depth, entab_hh, side_hl), materials),
+                Point3::new(px + x_sign * lay.half_w, entab_cy, pz),
+                UnitQuaternion::identity(),
+            ));
         }
 
         // =================================================================
@@ -473,11 +494,10 @@ impl Spawnable for TempleDef {
                 ped_base + lay.pediment_h / 3.0,
                 0.5 * (z_outer + z_inner),
             );
-            entities.push(MarblePiece::gable(&lay, materials).spawn(
-                world,
+            pieces.push((
+                MarblePiece::gable(lay, materials),
                 centre,
                 UnitQuaternion::identity(),
-                breaks,
             ));
         }
 
@@ -498,15 +518,14 @@ impl Spawnable for TempleDef {
             let mid_y = ped_base + peak_h / 2.0;
             let rot = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), -side * roof_angle);
 
-            entities.push(MarblePiece::slab(roof_he, materials).spawn(
-                world,
+            pieces.push((
+                MarblePiece::slab(roof_he, materials),
                 Point3::new(mid_x, mid_y, pz),
                 rot,
-                breaks,
             ));
         }
 
-        entities
+        pieces
     }
 }
 

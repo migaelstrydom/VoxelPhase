@@ -14,6 +14,6 @@ pub use footprint::{Footprint, Support};
 pub use loader::{load_level, LevelError};
 pub use placement::{resolve_placements, world_anchor, PlacementError};
 pub use spawner::{
-    build_segments, create_level_materials, create_level_terrain, create_level_water,
+    build_segments, create_level_materials, create_level_terrain, create_level_water, sculpt_looks,
     spawn_level_objects, spawn_object, spawn_objects, spawn_order, SpawnEntry, SpawnedObject,
 };

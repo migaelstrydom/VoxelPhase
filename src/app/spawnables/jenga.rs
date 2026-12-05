@@ -8,7 +8,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::box_object::box_model;
+use super::box_object::{box_model, box_sculpted};
 use super::shared::finish::{ColliderSurface, MaterialSurface};
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
@@ -101,6 +101,10 @@ impl Spawnable for JengaDef {
             )?);
         }
         Ok(mats)
+    }
+
+    fn sculpt_looks(&self) {
+        box_sculpted(self.block_half_extents());
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

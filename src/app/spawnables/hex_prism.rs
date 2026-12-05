@@ -91,6 +91,10 @@ impl Spawnable for HexPrismDef {
         Ok(vec![mat])
     }
 
+    fn sculpt_looks(&self) {
+        Cell::Loose.sculpted(self.radius, self.half_height);
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let hull = Arc::new(Cell::Loose.hull(self.radius, self.half_height));
@@ -212,6 +216,10 @@ impl Spawnable for HoneycombWallDef {
             )?);
         }
         Ok(mats)
+    }
+
+    fn sculpt_looks(&self) {
+        Cell::Walled.sculpted(self.radius, self.half_height);
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

@@ -122,61 +122,57 @@ impl Spawnable for StackDef {
         Ok(mats)
     }
 
+    fn sculpt_looks(&self) {
+        for def in self.item_defs() {
+            def.sculpt_looks();
+        }
+    }
+
     fn spawn(&self, world: &mut specs::World, materials: &[MaterialId]) -> Vec<Entity> {
         let mut entities = Vec::new();
-        let mut y = self.base.1;
         let mut mat_offset = 0;
-
-        for item in &self.items {
+        for (item, def) in self.items.iter().zip(self.item_defs()) {
             let count = item.material_count();
-            let slice = &materials[mat_offset..mat_offset + count];
+            entities.extend(def.spawn(world, &materials[mat_offset..mat_offset + count]));
+            mat_offset += count;
+        }
+        entities
+    }
+}
+
+impl StackDef {
+    /// Each item as the spawnable it stands as, in order from the bottom,
+    /// stacked from the base.
+    fn item_defs(&self) -> Vec<Box<dyn Spawnable>> {
+        let mut defs: Vec<Box<dyn Spawnable>> = Vec::with_capacity(self.items.len());
+        let mut y = self.base.1;
+        for item in &self.items {
             y += item.half_height_below();
-
             let pos = (self.base.0, y, self.base.2);
-
-            let new_entities = match item {
-                StackItemDef::Crate { size } => {
-                    let def = CrateDef { pos, size: *size };
-                    def.spawn(world, slice)
-                }
-                StackItemDef::HeavyCrate { size } => {
-                    let def = HeavyCrateDef { pos, size: *size };
-                    def.spawn(world, slice)
-                }
-                StackItemDef::Plank { length, width } => {
-                    let def = PlankDef {
-                        pos,
-                        length: *length,
-                        width: *width,
-                        yaw: self.yaw,
-                    };
-                    def.spawn(world, slice)
-                }
-                StackItemDef::BeachBall => {
-                    let def = BeachBallDef { pos };
-                    def.spawn(world, slice)
-                }
+            defs.push(match item {
+                StackItemDef::Crate { size } => Box::new(CrateDef { pos, size: *size }),
+                StackItemDef::HeavyCrate { size } => Box::new(HeavyCrateDef { pos, size: *size }),
+                StackItemDef::Plank { length, width } => Box::new(PlankDef {
+                    pos,
+                    length: *length,
+                    width: *width,
+                    yaw: self.yaw,
+                }),
+                StackItemDef::BeachBall => Box::new(BeachBallDef { pos }),
                 StackItemDef::Capsule {
                     half_height,
                     radius,
-                } => {
-                    let def = CapsuleDef {
-                        pos,
-                        half_height: *half_height,
-                        radius: *radius,
-                        density: 50.0,
-                        restitution: 0.2,
-                        friction: 0.6,
-                    };
-                    def.spawn(world, slice)
-                }
-            };
-
-            entities.extend(new_entities);
+                } => Box::new(CapsuleDef {
+                    pos,
+                    half_height: *half_height,
+                    radius: *radius,
+                    density: 50.0,
+                    restitution: 0.2,
+                    friction: 0.6,
+                }),
+            });
             y += item.half_height_above();
-            mat_offset += count;
         }
-
-        entities
+        defs
     }
 }

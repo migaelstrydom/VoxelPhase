@@ -48,11 +48,14 @@ use crate::creature::Swimmer;
 use crate::debug::DebugLines;
 use crate::drive::Actuator;
 use crate::level::drop::DropOutcome;
-use crate::level::{create_level_water, spawn_object, spawn_order, Level, ObjectPlacement};
+use crate::level::{
+    create_level_water, sculpt_looks, spawn_object, spawn_order, Level, ObjectPlacement,
+};
 use crate::physics::{
     PhysicsWorld, RigidBodyHandle, SequentialStepper, Stepper, SubstepForceProvider,
 };
 use crate::rendering::material::MaterialId;
+use crate::sculpture::SculptTally;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::water::buoyancy::{BuoyancyForceProvider, WaterSurface};
@@ -94,6 +97,11 @@ pub(super) const AFLOAT_BAND: f32 = 0.5;
 /// not mistaken for one lying still.
 const SETTLE_FRAMES: u32 = 30;
 
+/// Kinds whose look is sculpted as each one spawns, not ahead: a rock's and
+/// a menhir's weathering is read from where it stands, its height taken from
+/// the terrain under it.
+const SCULPTED_AS_SPAWNED: &[&str] = &["Rock", "Menhir"];
+
 /// A level's objects spawned into a physics world of their own, ready to be
 /// woken and watched.
 pub struct RestTrial {
@@ -103,6 +111,9 @@ pub struct RestTrial {
     objects: Vec<TrialObject>,
     /// Every dropped object whose drop went wrong, as a finding.
     drop_problems: Vec<String>,
+    /// Every object that sculpted a look as it spawned, which its
+    /// `sculpt_looks` should have sculpted ahead, as a finding.
+    sculpted_late: Vec<String>,
 }
 
 /// One authored object and the dynamic bodies it became.
@@ -195,11 +206,25 @@ impl RestTrial {
             world.insert(water);
         }
 
+        sculpt_looks(level);
         let mut objects = Vec::new();
         let mut drop_problems = Vec::new();
+        let mut sculpted_late = Vec::new();
         for entry in spawn_order(level) {
             let materials = vec![MaterialId(0); entry.object.to_spawnable().material_count()];
+            let sculpted_before = SculptTally::on_this_thread();
             let spawned = spawn_object(&mut world, entry.object, &materials);
+            let late = SculptTally::on_this_thread() - sculpted_before;
+            let kind = entry.object.describe().kind;
+            if late > 0 && !SCULPTED_AS_SPAWNED.contains(&kind) {
+                sculpted_late.push(format!(
+                    "{} #{} in '{}' sculpted {late} look(s) as it spawned that its \
+                     sculpt_looks did not sculpt ahead",
+                    kind,
+                    entry.ordinal + 1,
+                    level.segments[entry.segment].name
+                ));
+            }
 
             let physics = &world.read_resource::<PhysicsResource>().world;
             let bodies: Vec<_> = spawned
@@ -253,6 +278,7 @@ impl RestTrial {
             world,
             objects,
             drop_problems,
+            sculpted_late,
         }
     }
 
@@ -482,6 +508,9 @@ pub fn check_rest(trial: &mut RestTrial, report: &mut Report) -> Section {
 
     for problem in &trial.drop_problems {
         report.warn("drop", problem.clone());
+    }
+    for late in &trial.sculpted_late {
+        report.error("sculpt", late.clone());
     }
 
     for drift in &outcome.drifts {
@@ -721,6 +750,22 @@ mod tests {
                 }
             }
             assert!(problems.is_empty(), "{}", problems.join("\n"));
+        }
+
+        /// Spawning a shipped level's objects sculpts nothing: each one's
+        /// `sculpt_looks` sculpted ahead, across threads, every look its
+        /// spawn draws. A look another test made first is not caught here,
+        /// as spawn finds it made; `level_check`, run fresh, catches it.
+        #[test]
+        fn shipped_levels_sculpt_every_look_ahead() {
+            let late: Vec<String> = shipped_levels()
+                .iter()
+                .flat_map(|path| {
+                    let level = load_level(path).expect("shipped level should load");
+                    RestTrial::spawn(&level, build_terrain(&level)).sculpted_late
+                })
+                .collect();
+            assert!(late.is_empty(), "{}", late.join("\n"));
         }
     }
 }

@@ -7,7 +7,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::Entity;
 
-use super::box_object::box_model;
+use super::box_object::{box_model, box_sculpted};
 use super::shared::finish::{ColliderSurface, MaterialSurface};
 use super::shared::textures::*;
 use super::{MaterialCtx, Spawnable};
@@ -89,6 +89,11 @@ impl Spawnable for DominoDef {
             )?);
         }
         Ok(mats)
+    }
+
+    fn sculpt_looks(&self) {
+        let (x, y, z) = self.half_extents;
+        box_sculpted(Vector3::new(x, y, z));
     }
 
     fn spawn(&self, world: &mut specs::World, materials: &[MaterialId]) -> Vec<Entity> {

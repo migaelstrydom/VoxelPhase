@@ -9,7 +9,7 @@
 //! `visual_bench fruit` shows it beside the fruit.
 
 use std::f32::consts::TAU;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
@@ -23,7 +23,9 @@ use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::{millimetres, ContactShade, Mottle, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{
+    millimetres, ContactShade, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot,
+};
 use crate::shape::{Ellipsoid, Ovoid};
 use crate::utils::noise::scatter;
 
@@ -104,11 +106,13 @@ impl GlazedOrbDef {
     /// How an orb of `radius` looks, drawn in `materials` (registered from
     /// [`Self::materials`], in order), round its centre with its finial up.
     pub fn model(radius: f32, materials: &[MaterialId]) -> Model {
+        Self::sculpted(radius).model(materials, Vector3::zeros())
+    }
+
+    /// An orb of `radius` sculpted, once a run for each size.
+    fn sculpted(radius: f32) -> Arc<Sculpted> {
         static SCULPTED: LazyLock<SculptCache<i32>> = LazyLock::new(SculptCache::new);
-        let key = millimetres(radius);
-        SCULPTED
-            .get(key, || sculpture(radius))
-            .model(materials, Vector3::zeros())
+        SCULPTED.get(millimetres(radius), || sculpture(radius))
     }
 }
 
@@ -183,6 +187,10 @@ impl Spawnable for GlazedOrbDef {
             .into_iter()
             .map(|material| ctx.materials.register(material))
             .collect())
+    }
+
+    fn sculpt_looks(&self) {
+        Self::sculpted(self.radius);
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {

@@ -26,7 +26,7 @@ use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Block, Cylinder, Ellipsoid, Ovoid};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -153,10 +153,17 @@ impl PendulumDef {
     /// The frame's look, about its centre of mass. Sculpted once a run for
     /// each frame, to the millimetre.
     fn frame_model(&self, material: MaterialId) -> Arc<Model> {
+        Arc::new(
+            self.frame_sculpted()
+                .model(&[material], self.frame_com_from_base()),
+        )
+    }
+
+    /// The frame sculpted, once a run for each frame.
+    fn frame_sculpted(&self) -> Arc<Sculpted> {
         static SCULPTED: LazyLock<SculptCache<[i32; 2]>> = LazyLock::new(SculptCache::new);
         let key = [self.frame_height, self.arm_length].map(millimetres);
-        let sculpted = SCULPTED.get(key, || self.frame_sculpture());
-        Arc::new(sculpted.model(&[material], self.frame_com_from_base()))
+        SCULPTED.get(key, || self.frame_sculpture())
     }
 
     /// The post and the arm, in the frame of the post's foot.
@@ -220,6 +227,13 @@ impl Spawnable for PendulumDef {
             .register(Material::textured(rope_tex).with_derived_finish(self.frame_surface()));
 
         Ok(vec![frame_mat, ball_mat, rope_mat])
+    }
+
+    fn sculpt_looks(&self) {
+        self.frame_sculpted();
+        for roped in [true, false] {
+            ball_sculpted(self.ball_radius, self.rope_length, roped);
+        }
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -385,14 +399,19 @@ fn ball_model(
     rope_material: Option<MaterialId>,
     ball_material: MaterialId,
 ) -> Arc<Model> {
-    static SCULPTED: LazyLock<SculptCache<([i32; 2], bool)>> = LazyLock::new(SculptCache::new);
-    let roped = rope_material.is_some();
-    let key = ([radius, rope_length].map(millimetres), roped);
-    let sculpted = SCULPTED.get(key, || ball_sculpture(radius, roped.then_some(rope_length)));
+    let sculpted = ball_sculpted(radius, rope_length, rope_material.is_some());
     let ids: Vec<MaterialId> = std::iter::once(ball_material)
         .chain(rope_material)
         .collect();
     Arc::new(sculpted.model(&ids, Vector3::zeros()))
+}
+
+/// The ball [`ball_model`] draws, `roped` or not, sculpted once a run for
+/// each size.
+fn ball_sculpted(radius: f32, rope_length: f32, roped: bool) -> Arc<Sculpted> {
+    static SCULPTED: LazyLock<SculptCache<([i32; 2], bool)>> = LazyLock::new(SculptCache::new);
+    let key = ([radius, rope_length].map(millimetres), roped);
+    SCULPTED.get(key, || ball_sculpture(radius, roped.then_some(rope_length)))
 }
 
 /// A ball of `radius` about its centre, with a rope from its top up to

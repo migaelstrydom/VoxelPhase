@@ -122,6 +122,10 @@ impl Spawnable for BarrelDef {
         ])
     }
 
+    fn sculpt_looks(&self) {
+        sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let position = Point3::new(self.pos.0, self.pos.1, self.pos.2);
 

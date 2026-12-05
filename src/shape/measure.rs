@@ -25,24 +25,48 @@ use crate::model::Mesh;
 /// The farthest any point of `a` lies from `b`, or any point of `b` from
 /// `a`, m, up to `reach`.
 pub fn deviation_between(a: &Mesh, b: &Mesh, reach: f32) -> f32 {
-    farthest_from(a, b, reach).max(farthest_from(b, a, reach))
+    let (a_from_b, b_from_a) = rayon::join(
+        || farthest(&samples(a), &TriangleBins::new(b), reach),
+        || farthest(&samples(b), &TriangleBins::new(a), reach),
+    );
+    a_from_b.max(b_from_a)
 }
 
-/// How far `coarse` strays from `finest`, m.
-pub fn measured_deviation(coarse: &Mesh, finest: &Mesh) -> f32 {
-    deviation_between(coarse, finest, f32::INFINITY)
+/// A mesh made ready to measure others against, binned and sampled once:
+/// a sculpture's finest, which each of its coarser levels is measured
+/// against in turn.
+pub struct MeasuredAgainst {
+    bins: TriangleBins,
+    samples: Vec<Vector3<f32>>,
 }
 
-/// The farthest any sample of `from` lies from `to`, up to `reach`.
+impl MeasuredAgainst {
+    pub fn new(mesh: &Mesh) -> Self {
+        let (bins, samples) = rayon::join(|| TriangleBins::new(mesh), || samples(mesh));
+        Self { bins, samples }
+    }
+
+    /// How far `other` strays from this mesh, m: the farthest any point of
+    /// either lies from the other.
+    pub fn deviation_of(&self, other: &Mesh) -> f32 {
+        let (other_from_this, this_from_other) = rayon::join(
+            || farthest(&samples(other), &self.bins, f32::INFINITY),
+            || farthest(&self.samples, &TriangleBins::new(other), f32::INFINITY),
+        );
+        other_from_this.max(this_from_other)
+    }
+}
+
+/// The farthest any of `samples` lies from the triangles in `bins`, up to
+/// `reach`.
 ///
 /// Only the farthest matters, so a sample stops looking once it finds
 /// anything nearer than the farthest yet found, shared between threads:
 /// most stop in their own cell.
-fn farthest_from(from: &Mesh, to: &Mesh, reach: f32) -> f32 {
-    let bins = TriangleBins::new(to);
+fn farthest(samples: &[Vector3<f32>], bins: &TriangleBins, reach: f32) -> f32 {
     // A distance's bits order as the distance does, as it is never negative.
     let farthest = AtomicU32::new(0.0f32.to_bits());
-    samples(from).par_iter().for_each(|&point| {
+    samples.par_iter().for_each(|&point| {
         let enough = f32::from_bits(farthest.load(Ordering::Relaxed));
         let distance = bins.distance(point, reach, enough);
         if distance > enough {
@@ -217,7 +241,7 @@ mod tests {
 
     #[test]
     fn an_unbounded_measure_finds_how_far_a_mesh_lies() {
-        let strays = measured_deviation(&square(0.25), &square(0.0));
+        let strays = MeasuredAgainst::new(&square(0.0)).deviation_of(&square(0.25));
         assert!((strays - 0.25).abs() < 1e-5, "{strays}");
     }
 }

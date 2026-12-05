@@ -60,6 +60,10 @@ impl Spawnable for BeachBallDef {
         Ok(vec![ctx.materials.register(material)])
     }
 
+    fn sculpt_looks(&self) {
+        sculpted(seed_from_position(self.pos, 0));
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let model =

@@ -34,7 +34,9 @@ use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
-use crate::sculpture::{millimetres, Mottle, Part, SculptCache, Sculpture, Slot, Spot, Tint};
+use crate::sculpture::{
+    millimetres, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint,
+};
 use crate::shape::Sheet;
 use crate::stains::StainKind;
 use crate::systems::PhysicsResource;
@@ -219,6 +221,11 @@ impl BananaDef {
     /// How it looks, drawn in `material` (registered from
     /// [`Self::material`]), lying on its belly round the body's origin.
     pub fn model(&self, material: MaterialId) -> Model {
+        self.sculpted().model(&[material], Vector3::zeros())
+    }
+
+    /// It sculpted, once a run for each shape and seed.
+    fn sculpted(&self) -> Arc<Sculpted> {
         let shape = self.shape();
         let seed = seed_from_position(self.pos, 1);
         let key = (
@@ -229,15 +236,19 @@ impl BananaDef {
             ],
             seed,
         );
-        SCULPTED
-            .get(key, || shape.sculpture(seed))
-            .model(&[material], Vector3::zeros())
+        SCULPTED.get(key, || shape.sculpture(seed))
     }
 
     /// What it bursts into at `radius`, drawn in its peel and flesh
     /// `materials` (in [`Spawnable::create_materials`]'s order): cream mush
     /// and its peel lying open in long strips.
     fn juice(&self, radius: f32, materials: &[MaterialId]) -> Juice {
+        self.juicy_looks(radius, materials).juice(radius)
+    }
+
+    /// How what it bursts into at `radius` looks, in its peel and flesh
+    /// `materials`.
+    fn juicy_looks(&self, radius: f32, materials: &[MaterialId]) -> JuicyLooks {
         JuicyLooks {
             skin: (Colour::WHITE, materials[0]),
             flesh: (FLESH, materials[1]),
@@ -251,7 +262,11 @@ impl BananaDef {
             stain: StainKind::Banana,
             spray: SPRAY,
         }
-        .juice(radius)
+    }
+
+    /// The radius it bursts at.
+    fn burst_radius(&self) -> f32 {
+        self.shape().thickness * BURST_RADIUS
     }
 
     /// What its colliders are made of.
@@ -276,6 +291,14 @@ impl Spawnable for BananaDef {
             ctx.materials
                 .register(Material::coloured(Colour::WHITE).with_finish(FLESH_FINISH)),
         ])
+    }
+
+    fn sculpt_looks(&self) {
+        self.sculpted();
+        let radius = self.burst_radius();
+        // The materials a burst is drawn in do not enter its pieces' sculptures.
+        let looks = self.juicy_looks(radius, &[MaterialId(0); 2]);
+        looks.pieces_sculpted(radius).for_each(drop);
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -308,7 +331,7 @@ impl Spawnable for BananaDef {
             body_handle
         };
 
-        let radius = shape.thickness * BURST_RADIUS;
+        let radius = self.burst_radius();
         let burstable = Burstable::new(self.juice(radius, materials), radius)
             .long(Vector3::x_axis(), 0.5 * shape.length * CHORD);
         vec![world

@@ -4,7 +4,7 @@ use nalgebra::Vector3;
 use serde::Deserialize;
 use specs::Entity;
 
-use super::box_object::{box_model, crate_surface_at, create_box_material_for_style};
+use super::box_object::{box_model, box_sculpted, crate_surface_at, create_box_material_for_style};
 use super::shared::finish::ColliderSurface;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
@@ -64,6 +64,11 @@ impl Spawnable for BoxWallDef {
             )?);
         }
         Ok(mats)
+    }
+
+    fn sculpt_looks(&self) {
+        let (x, y, z) = self.box_half_extents;
+        box_sculpted(Vector3::new(x, y, z));
     }
 
     fn spawn(&self, world: &mut specs::World, materials: &[MaterialId]) -> Vec<Entity> {

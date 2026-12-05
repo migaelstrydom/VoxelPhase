@@ -96,6 +96,10 @@ impl Spawnable for JackDef {
         )])
     }
 
+    fn sculpt_looks(&self) {
+        sculpted(self.length, self.thickness);
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let boxes = bars(self.length, self.thickness);

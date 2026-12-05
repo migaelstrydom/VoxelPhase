@@ -122,6 +122,10 @@ impl Spawnable for RockDef {
         ])
     }
 
+    /// Sculpts nothing: its markings are read where it stands, which the
+    /// terrain under it decides.
+    fn sculpt_looks(&self) {}
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let hull = RockCarving::GARDEN.carve(self.size, self.seed());
         let pose = self.pose();

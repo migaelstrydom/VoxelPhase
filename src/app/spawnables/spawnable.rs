@@ -150,7 +150,8 @@ impl MaterialCtx<'_> {
 /// Each spawnable owns its serialized data and knows how to:
 /// 1. Declare how many materials it needs (for pre-allocation).
 /// 2. Create those materials during init.
-/// 3. Spawn itself into the world using the pre-created materials.
+/// 3. Sculpt its looks, apart from the world, so many can be sculpted at once.
+/// 4. Spawn itself into the world using the pre-created materials.
 pub trait Spawnable {
     /// Why this instance's parameters cannot be built, if they cannot: a
     /// count too small to lay out, a shape with no volume. Checked when the
@@ -167,6 +168,14 @@ pub trait Spawnable {
     ///
     /// Must return exactly [`material_count`](Self::material_count) entries.
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>>;
+
+    /// Sculpt every look [`spawn`](Self::spawn) will draw this instance
+    /// with into the cache spawn takes it from, so spawn finds it made. A
+    /// level's objects are sculpted at once, across threads, before any is
+    /// spawned, as sculpting is most of what loading them costs. One with
+    /// no look of its own sculpts nothing; one that spawns others sculpts
+    /// theirs.
+    fn sculpt_looks(&self);
 
     /// Spawn the object into the ECS world.
     ///

@@ -640,6 +640,10 @@ impl Spawnable for FountainDef {
             .collect())
     }
 
+    fn sculpt_looks(&self) {
+        self.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let bed = {
             let terrain = world.read_resource::<TerrainWorld>();

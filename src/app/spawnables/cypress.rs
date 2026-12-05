@@ -52,6 +52,9 @@ impl Spawnable for CypressDef {
         plant_materials(ctx, seed_from_ground(self.pos, 1))
     }
 
+    /// Sculpts nothing: a plant is grown, not sculpted.
+    fn sculpt_looks(&self) {}
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         spawn_on_ground(world, self.pos, materials, |seed| self.spec().grow(seed))
     }

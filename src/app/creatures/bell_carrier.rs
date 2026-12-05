@@ -1012,6 +1012,10 @@ impl Spawnable for BellCarrierDef {
         Ok(ctx.palette(BESTIARY, palette::materials))
     }
 
+    fn sculpt_looks(&self) {
+        LOOK.sculpted();
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         self.walker(materials).spawn(world)
     }

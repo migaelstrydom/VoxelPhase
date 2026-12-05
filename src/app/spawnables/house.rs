@@ -8,7 +8,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::box_object::box_model;
+use super::box_object::box_sculpted;
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -16,12 +16,11 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fire::components::Flammable;
-use crate::model::Model;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpture, Slot};
+use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Faceted, SurfaceUvs};
 use crate::systems::PhysicsResource;
 
@@ -68,17 +67,30 @@ impl Spawnable for HouseDef {
         ])
     }
 
+    fn sculpt_looks(&self) {
+        for piece in self.pieces() {
+            piece.sculpted();
+        }
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        self.pieces()
+            .into_iter()
+            .map(|piece| piece.spawn(world, materials))
+            .collect()
+    }
+}
+
+impl HouseDef {
+    /// Every piece of the house, where it stands: foundation, walls round
+    /// the door and windows, gables, roof and chimney.
+    fn pieces(&self) -> Vec<Piece> {
         let px = self.pos.0;
         let py = self.pos.1;
         let pz = self.pos.2;
         let wx = self.half_extents.0;
         let hy = self.half_extents.1;
         let wz = self.half_extents.2;
-
-        let stone = materials[MAT_STONE];
-        let brick = materials[MAT_BRICK];
-        let slate = materials[MAT_SLATE];
 
         // --- Proportions ---
         let wt = (hy * 0.12).max(0.06);
@@ -101,180 +113,54 @@ impl Spawnable for HouseDef {
         let win_hy = wall_h * 0.18;
         let win_center_y = wall_base + wall_h * 0.55;
 
-        let mut entities = Vec::new();
-
-        // Spawn helpers ---------------------------------------------------
-
-        let spawn_box = |world: &mut World,
-                         entities: &mut Vec<Entity>,
-                         pos: Point3<f32>,
-                         he: Vector3<f32>,
-                         mat: MaterialId,
-                         flammable: bool| {
-            let model = box_model(he, mat);
-            let body_handle = {
-                let mut physics = world.write_resource::<PhysicsResource>();
-                let body_desc = RigidBodyDesc::dynamic()
-                    .position(pos)
-                    .gravity_scale(1.0)
-                    .linear_damping(0.01)
-                    .angular_damping(0.005);
-                let body_handle = physics.world.create_body(body_desc);
-                physics
-                    .world
-                    .attach_collider(body_handle, ColliderDesc::box_shape(he).of(&WALL));
-                body_handle
-            };
-            let mut builder = world
-                .create_entity()
-                .with(Position(Vector3::new(pos.x, pos.y, pos.z)))
-                .with(Velocity(Vector3::zeros()))
-                .with(Orientation::default())
-                .with(RigidBodyComponent(body_handle))
-                .with(ModelInstance::new(model))
-                .with(Renderable);
-            if flammable {
-                builder = builder.with(Flammable::wood());
-            }
-            entities.push(builder.build());
-        };
-
-        let spawn_rotated_box = |world: &mut World,
-                                 entities: &mut Vec<Entity>,
-                                 pos: Point3<f32>,
-                                 he: Vector3<f32>,
-                                 rotation: UnitQuaternion<f32>,
-                                 mat: MaterialId,
-                                 flammable: bool| {
-            let model = box_model(he, mat);
-            let body_handle = {
-                let mut physics = world.write_resource::<PhysicsResource>();
-                let body_desc = RigidBodyDesc::dynamic()
-                    .position(pos)
-                    .rotation(rotation)
-                    .gravity_scale(1.0)
-                    .linear_damping(0.01)
-                    .angular_damping(0.005);
-                let body_handle = physics.world.create_body(body_desc);
-                physics
-                    .world
-                    .attach_collider(body_handle, ColliderDesc::box_shape(he).of(&WALL));
-                body_handle
-            };
-            let mut builder = world
-                .create_entity()
-                .with(Position(Vector3::new(pos.x, pos.y, pos.z)))
-                .with(Velocity(Vector3::zeros()))
-                .with(Orientation(rotation))
-                .with(RigidBodyComponent(body_handle))
-                .with(ModelInstance::new(model))
-                .with(Renderable);
-            if flammable {
-                builder = builder.with(Flammable::wood());
-            }
-            entities.push(builder.build());
-        };
-
-        let spawn_hull = |world: &mut World,
-                          entities: &mut Vec<Entity>,
-                          world_verts: &[Vector3<f32>],
-                          mat: MaterialId| {
-            let centroid =
-                world_verts.iter().copied().sum::<Vector3<f32>>() / world_verts.len() as f32;
-            let local_verts: Vec<_> = world_verts.iter().map(|v| v - centroid).collect();
-
-            let pos = Point3::new(centroid.x, centroid.y, centroid.z);
-            let hull = Arc::new(build_convex_hull(&local_verts, &gable_faces()));
-            let model = gable_model(&local_verts, mat);
-
-            let body_handle = {
-                let mut physics = world.write_resource::<PhysicsResource>();
-                let body_desc = RigidBodyDesc::dynamic()
-                    .position(pos)
-                    .gravity_scale(1.0)
-                    .linear_damping(0.01)
-                    .angular_damping(0.005);
-                let body_handle = physics.world.create_body(body_desc);
-                physics
-                    .world
-                    .attach_collider(body_handle, ColliderDesc::convex_hull(hull).of(&WALL));
-                body_handle
-            };
-
-            entities.push(
-                world
-                    .create_entity()
-                    .with(Position(Vector3::new(pos.x, pos.y, pos.z)))
-                    .with(Velocity(Vector3::zeros()))
-                    .with(Orientation::default())
-                    .with(RigidBodyComponent(body_handle))
-                    .with(ModelInstance::new(model))
-                    .with(Renderable)
-                    .build(),
-            );
-        };
+        let mut pieces = Vec::new();
 
         // === Foundation ===
-        spawn_box(
-            world,
-            &mut entities,
+        pieces.push(Piece::block(
             Point3::new(px, py + fh, pz),
             Vector3::new(wx + wt + 0.02, fh, wz + wt + 0.02),
-            stone,
-            false,
-        );
+            MAT_STONE,
+        ));
 
         // === Back wall (solid, at z = pz - wz) ===
         let wall_half_h = wall_h / 2.0;
-        spawn_box(
-            world,
-            &mut entities,
+        pieces.push(Piece::block(
             Point3::new(px, wall_base + wall_half_h, pz - wz),
             Vector3::new(wx + wt, wall_half_h, wt),
-            brick,
-            false,
-        );
+            MAT_BRICK,
+        ));
 
         // === Front wall (at z = pz + wz) — split for door ===
         let front_side_hw = (wx + wt - door_half_w) / 2.0;
         let door_half_h = door_h / 2.0;
 
         // Left of door.
-        spawn_box(
-            world,
-            &mut entities,
+        pieces.push(Piece::block(
             Point3::new(
                 px - door_half_w - front_side_hw,
                 wall_base + door_half_h,
                 pz + wz,
             ),
             Vector3::new(front_side_hw, door_half_h, wt),
-            brick,
-            false,
-        );
+            MAT_BRICK,
+        ));
         // Right of door.
-        spawn_box(
-            world,
-            &mut entities,
+        pieces.push(Piece::block(
             Point3::new(
                 px + door_half_w + front_side_hw,
                 wall_base + door_half_h,
                 pz + wz,
             ),
             Vector3::new(front_side_hw, door_half_h, wt),
-            brick,
-            false,
-        );
+            MAT_BRICK,
+        ));
         // Above door (lintel to wall top).
         let above_door_half_h = (wall_h - door_h) / 2.0;
-        spawn_box(
-            world,
-            &mut entities,
+        pieces.push(Piece::block(
             Point3::new(px, wall_top - above_door_half_h, pz + wz),
             Vector3::new(wx + wt, above_door_half_h, wt),
-            brick,
-            false,
-        );
+            MAT_BRICK,
+        ));
 
         // === Side walls with window openings ===
         let col_hz = (side_wall_hz - win_hz) / 2.0;
@@ -287,41 +173,29 @@ impl Spawnable for HouseDef {
             let cx = px + sign * wx;
 
             // Lower wall (below window), full depth.
-            spawn_box(
-                world,
-                &mut entities,
+            pieces.push(Piece::block(
                 Point3::new(cx, wall_base + lower_half_h, pz),
                 Vector3::new(wt, lower_half_h, side_wall_hz),
-                brick,
-                false,
-            );
+                MAT_BRICK,
+            ));
             // Upper wall (above window), full depth.
-            spawn_box(
-                world,
-                &mut entities,
+            pieces.push(Piece::block(
                 Point3::new(cx, wall_top - upper_half_h, pz),
                 Vector3::new(wt, upper_half_h, side_wall_hz),
-                brick,
-                false,
-            );
+                MAT_BRICK,
+            ));
             // Column toward back (between back wall and window).
-            spawn_box(
-                world,
-                &mut entities,
+            pieces.push(Piece::block(
                 Point3::new(cx, win_center_y, pz - win_hz - col_hz),
                 Vector3::new(wt, win_hy, col_hz),
-                brick,
-                false,
-            );
+                MAT_BRICK,
+            ));
             // Column toward front (between window and front wall).
-            spawn_box(
-                world,
-                &mut entities,
+            pieces.push(Piece::block(
                 Point3::new(cx, win_center_y, pz + win_hz + col_hz),
                 Vector3::new(wt, win_hy, col_hz),
-                brick,
-                false,
-            );
+                MAT_BRICK,
+            ));
         }
 
         // === Gable triangles (front and back) ===
@@ -332,7 +206,7 @@ impl Spawnable for HouseDef {
             let z_inner = pz + z_sign * (wz - wt);
 
             let verts = gable_corners(px, wall_top, wall_top + peak_h, wx + wt, z_outer, z_inner);
-            spawn_hull(world, &mut entities, &verts, brick);
+            pieces.push(Piece::gable(&verts, MAT_BRICK));
         }
 
         // === Pitched roof (two rotated OBB slabs) ===
@@ -347,15 +221,13 @@ impl Spawnable for HouseDef {
             let mid_y = wall_top + peak_h / 2.0;
             let rotation = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), -side * roof_angle);
 
-            spawn_rotated_box(
-                world,
-                &mut entities,
-                Point3::new(mid_x, mid_y, pz),
-                roof_he,
+            pieces.push(Piece::Block {
+                centre: Point3::new(mid_x, mid_y, pz),
+                half: roof_he,
                 rotation,
-                slate,
-                true,
-            );
+                material: MAT_SLATE,
+                flammable: true,
+            });
         }
 
         // === Chimney ===
@@ -365,16 +237,133 @@ impl Spawnable for HouseDef {
         let chimney_z = pz - wz * 0.35;
         let chimney_y = wall_top + chimney_hh;
 
-        spawn_box(
-            world,
-            &mut entities,
+        pieces.push(Piece::block(
             Point3::new(chimney_x, chimney_y, chimney_z),
             Vector3::new(chimney_hw, chimney_hh, chimney_hw),
-            brick,
-            false,
-        );
+            MAT_BRICK,
+        ));
 
-        entities
+        pieces
+    }
+}
+
+/// One piece of the house, a body of its own.
+enum Piece {
+    /// A box of `half` extents about `centre`, turned by `rotation`.
+    Block {
+        /// Its centre in the world.
+        centre: Point3<f32>,
+        /// Its half extents in its own frame.
+        half: Vector3<f32>,
+        /// How it is turned.
+        rotation: UnitQuaternion<f32>,
+        /// Index of its material among the house's.
+        material: usize,
+        /// Whether it burns.
+        flammable: bool,
+    },
+    /// A gable's triangular prism.
+    Gable {
+        /// The centroid of its corners, in the world.
+        centre: Point3<f32>,
+        /// Its corners as [`gable_corners`] lays them out, about `centre`.
+        corners: Vec<Vector3<f32>>,
+        /// Index of its material among the house's.
+        material: usize,
+    },
+}
+
+impl Piece {
+    /// An unturned box that does not burn.
+    fn block(centre: Point3<f32>, half: Vector3<f32>, material: usize) -> Self {
+        Self::Block {
+            centre,
+            half,
+            rotation: UnitQuaternion::identity(),
+            material,
+            flammable: false,
+        }
+    }
+
+    /// A gable of world-space `corners`, as [`gable_corners`] lays them out.
+    fn gable(corners: &[Vector3<f32>], material: usize) -> Self {
+        let centroid = corners.iter().copied().sum::<Vector3<f32>>() / corners.len() as f32;
+        Self::Gable {
+            centre: Point3::from(centroid),
+            corners: corners.iter().map(|corner| corner - centroid).collect(),
+            material,
+        }
+    }
+
+    /// Its look, sculpted once a run for each shape.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        match self {
+            Self::Block { half, .. } => box_sculpted(*half),
+            Self::Gable { corners, .. } => gable_sculpted(corners),
+        }
+    }
+
+    /// Spawns it as a body of its own, drawn in its one of `materials`.
+    fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Entity {
+        let (centre, rotation, collider, material, flammable) = match self {
+            Self::Block {
+                centre,
+                half,
+                rotation,
+                material,
+                flammable,
+            } => (
+                *centre,
+                *rotation,
+                ColliderDesc::box_shape(*half),
+                *material,
+                *flammable,
+            ),
+            Self::Gable {
+                centre,
+                corners,
+                material,
+            } => {
+                let hull = Arc::new(build_convex_hull(corners, &gable_faces()));
+                (
+                    *centre,
+                    UnitQuaternion::identity(),
+                    ColliderDesc::convex_hull(hull),
+                    *material,
+                    false,
+                )
+            }
+        };
+        let model = Arc::new(
+            self.sculpted()
+                .model(&[materials[material]], Vector3::zeros()),
+        );
+        let body_handle = {
+            let mut physics = world.write_resource::<PhysicsResource>();
+            let body_desc = RigidBodyDesc::dynamic()
+                .position(centre)
+                .rotation(rotation)
+                .gravity_scale(1.0)
+                .linear_damping(0.01)
+                .angular_damping(0.005);
+            let body_handle = physics.world.create_body(body_desc);
+            physics
+                .world
+                .attach_collider(body_handle, collider.of(&WALL));
+            body_handle
+        };
+        let mut builder = world
+            .create_entity()
+            .with(Position(centre.coords))
+            .with(Velocity(Vector3::zeros()))
+            .with(Orientation(rotation))
+            .with(RigidBodyComponent(body_handle))
+            .with(ModelInstance::new(model))
+            .with(Renderable);
+        if flammable {
+            builder = builder.with(Flammable::wood());
+        }
+        builder.build()
     }
 }
 
@@ -445,16 +434,14 @@ fn gable_faces() -> Vec<SolidFace> {
 const GABLE_FACES: Slot = Slot(0);
 
 /// A gable of `corners` (as [`gable_corners`] lays them out, about the
-/// body's centre), drawn in `material`. Sculpted once a run for each shape,
-/// to the millimetre.
-fn gable_model(corners: &[Vector3<f32>], material: MaterialId) -> Arc<Model> {
+/// body's centre), sculpted once a run for each shape, to the millimetre.
+fn gable_sculpted(corners: &[Vector3<f32>]) -> Arc<Sculpted> {
     static SCULPTED: LazyLock<SculptCache<Vec<[i32; 3]>>> = LazyLock::new(SculptCache::new);
     let key = corners
         .iter()
         .map(|corner| corner.map(millimetres).into())
         .collect();
-    let sculpted = SCULPTED.get(key, || gable_sculpture(corners.to_vec()));
-    Arc::new(sculpted.model(&[material], Vector3::zeros()))
+    SCULPTED.get(key, || gable_sculpture(corners.to_vec()))
 }
 
 /// A gable of `corners`, each face's texture stretched across it once.

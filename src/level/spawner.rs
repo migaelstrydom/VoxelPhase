@@ -1,5 +1,6 @@
 //! Spawns a level's terrain and objects into the ECS world.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use nalgebra::Point3;
@@ -160,6 +161,7 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
         MeadowSystem.run_now(world);
         world.maintain();
     }
+    sculpt_looks(level);
     let start = Instant::now();
     let sculpting = SculptTally::now();
     let mut spawned_count = 0;
@@ -178,9 +180,39 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
     }
     let sculpted = SculptTally::now().since(sculpting);
     log::info!(
-        "Objects spawned: {spawned_count} in {:.2} s, of which sculpting {} looks took {:.2} s",
+        "Objects spawned: {spawned_count} in {:.2} s, of which sculpting {} looks not sculpted before took {:.2} s",
         start.elapsed().as_secs_f64(),
         sculpted.sculpted,
+        sculpted.took.as_secs_f64()
+    );
+}
+
+/// Sculpts the looks of every one of the level's objects, on as many
+/// threads as there are cores, so that spawning them finds them made.
+///
+/// Plain threads, not rayon's: a sculpture waited on by one thread while
+/// another makes it must not be asked for again by the one making it, and a
+/// rayon worker waiting inside a sculpt may take up another object's.
+pub fn sculpt_looks(level: &Level) {
+    let start = Instant::now();
+    let before = SculptTally::now();
+    let objects: Vec<&LevelObject> = level.objects().map(|(_, object)| object).collect();
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..threads.min(objects.len()) {
+            scope.spawn(|| {
+                while let Some(object) = objects.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    object.to_spawnable().sculpt_looks();
+                }
+            });
+        }
+    });
+    let sculpted = SculptTally::now().since(before);
+    log::info!(
+        "Looks sculpted: {} in {:.2} s on {threads} threads ({:.2} s of sculpting)",
+        sculpted.sculpted,
+        start.elapsed().as_secs_f64(),
         sculpted.took.as_secs_f64()
     );
 }

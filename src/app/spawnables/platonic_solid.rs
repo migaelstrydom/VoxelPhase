@@ -308,6 +308,10 @@ impl Spawnable for PlatonicSolidDef {
         Ok(ctx.palette(Element::palette(kind), || Self::materials(kind)))
     }
 
+    fn sculpt_looks(&self) {
+        Self::sculpted(self.kind);
+    }
+
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let anchor = Vector3::new(self.pos.0, self.pos.1, self.pos.2);
         let element = Element::of(self.kind);
