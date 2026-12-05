@@ -61,34 +61,39 @@ impl Quadric {
     }
 }
 
-/// How far a wedge's attributes are from the linear fields they follow
-/// across the triangles about it, summed, for each attribute `j`:
+/// How far each wedge's attributes are from the linear fields they follow
+/// across the triangles about it, for each attribute `j`:
 /// `Σ w (g·p + d − s_j)²`, expanded so it can be summed over triangles as
-/// `field(p) − 2 s_j G_j·(p, 1) + s_j² Σw`.
+/// `field(p) − 2 s_j G_j·(p, 1) + s_j² Σw`. Kept flat, every wedge's in
+/// one array, as there are as many as vertices.
 #[derive(Clone, Debug)]
-pub(crate) struct AttributeQuadric {
-    /// `Σ w (g·p + d)²`, over every attribute; its weight is `Σ w`.
-    field: Quadric,
-    /// `Σ w (g, d)`, one per attribute.
+pub(crate) struct AttributeQuadrics {
+    attributes: usize,
+    /// Each wedge's `Σ w (g·p + d)²` over every attribute; its weight is
+    /// `Σ w`.
+    fields: Vec<Quadric>,
+    /// Each wedge's `Σ w (g, d)`, one per attribute.
     gradients: Vec<[f64; 4]>,
 }
 
-impl AttributeQuadric {
-    pub fn zero(attributes: usize) -> Self {
+impl AttributeQuadrics {
+    pub fn new(wedges: usize, attributes: usize) -> Self {
         Self {
-            field: Quadric::default(),
-            gradients: vec![[0.0; 4]; attributes],
+            attributes,
+            fields: vec![Quadric::default(); wedges],
+            gradients: vec![[0.0; 4]; wedges * attributes],
         }
     }
 
-    /// Adds a triangle's fields: attribute `j` changes across it at
-    /// `gradients[j].0` and is `gradients[j].1` at the origin, weighted by
+    /// Adds a triangle's fields to `wedge`: attribute `j` changes across it
+    /// at `fields[j].0` and is `fields[j].1` at the origin, weighted by
     /// `weight`.
-    pub fn add_triangle(&mut self, fields: &[([f64; 3], f64)], weight: f64) {
-        for (sum, &(gradient, offset)) in self.gradients.iter_mut().zip(fields) {
+    pub fn add_triangle(&mut self, wedge: usize, fields: &[([f64; 3], f64)], weight: f64) {
+        let sums = &mut self.gradients[wedge * self.attributes..(wedge + 1) * self.attributes];
+        for (sum, &(gradient, offset)) in sums.iter_mut().zip(fields) {
             let mut field = Quadric::plane(gradient, offset, weight);
             field.weight = 0.0;
-            self.field.add(&field);
+            self.fields[wedge].add(&field);
             for (s, v) in sum
                 .iter_mut()
                 .zip([gradient[0], gradient[1], gradient[2], offset])
@@ -96,25 +101,31 @@ impl AttributeQuadric {
                 *s += v * weight;
             }
         }
-        self.field.weight += weight;
+        self.fields[wedge].weight += weight;
     }
 
-    pub fn add(&mut self, other: &Self) {
-        self.field.add(&other.field);
-        for (mine, theirs) in self.gradients.iter_mut().zip(&other.gradients) {
-            for (m, t) in mine.iter_mut().zip(theirs) {
+    /// Adds `from`'s sums into `into`'s.
+    pub fn merge(&mut self, from: usize, into: usize) {
+        let field = self.fields[from];
+        self.fields[into].add(&field);
+        let k = self.attributes;
+        for j in 0..k {
+            let theirs = self.gradients[from * k + j];
+            for (m, t) in self.gradients[into * k + j].iter_mut().zip(theirs) {
                 *m += t;
             }
         }
     }
 
     /// The weighted sum of squared differences between `values`, held at
-    /// `p`, and the fields there; with `other` added, without building the
-    /// sum.
-    pub fn eval_with(&self, other: &Self, p: [f64; 3], values: &[f64]) -> f64 {
-        let mut error = self.field.eval(p) + other.field.eval(p);
-        let weight = self.field.weight + other.field.weight;
-        for ((mine, theirs), &value) in self.gradients.iter().zip(&other.gradients).zip(values) {
+    /// `p`, and the fields of `a` and `b` together there, without building
+    /// the sum.
+    pub fn eval_pair(&self, a: usize, b: usize, p: [f64; 3], values: &[f64]) -> f64 {
+        let mut error = self.fields[a].eval(p) + self.fields[b].eval(p);
+        let weight = self.fields[a].weight + self.fields[b].weight;
+        let k = self.attributes;
+        for (j, &value) in values.iter().enumerate() {
+            let (mine, theirs) = (self.gradients[a * k + j], self.gradients[b * k + j]);
             let along = (mine[0] + theirs[0]) * p[0]
                 + (mine[1] + theirs[1]) * p[1]
                 + (mine[2] + theirs[2]) * p[2]
@@ -188,10 +199,9 @@ mod tests {
     fn a_value_on_its_field_has_no_error_and_one_off_it_has() {
         let corners = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
         let field = linear_field(corners, [0.0, 1.0, 0.0]).unwrap();
-        let mut q = AttributeQuadric::zero(1);
-        q.add_triangle(&[field], 2.0);
-        let none = AttributeQuadric::zero(1);
-        assert!(q.eval_with(&none, [0.5, 0.0, 0.0], &[0.5]).abs() < 1e-12);
-        assert!((q.eval_with(&none, [0.5, 0.0, 0.0], &[1.5]) - 2.0).abs() < 1e-12);
+        let mut q = AttributeQuadrics::new(2, 1);
+        q.add_triangle(0, &[field], 2.0);
+        assert!(q.eval_pair(0, 1, [0.5, 0.0, 0.0], &[0.5]).abs() < 1e-12);
+        assert!((q.eval_pair(0, 1, [0.5, 0.0, 0.0], &[1.5]) - 2.0).abs() < 1e-12);
     }
 }
