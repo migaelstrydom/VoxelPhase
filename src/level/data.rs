@@ -41,8 +41,8 @@ use crate::app::spawnables::{
     IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef,
     OctahedronDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef,
     Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef,
-    StackItemDef, TableDef, TempleDef, TetrahedronDef, TowerDef, TrampolineDef, TreeDef,
-    TrilithonDef, VoussoirArchDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
+    StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef,
+    TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -1100,6 +1100,28 @@ pub enum LevelObject {
         #[serde(default)]
         mark: Option<char>,
     },
+    /// Squared oak baulk, its grain along `+X`: light enough to push, and it
+    /// floats with room to carry the player. Burns.
+    Timber {
+        pos: (f32, f32, f32),
+        /// Edge length, in metres.
+        #[serde(default = "TimberDef::default_size")]
+        size: f32,
+        /// Rotation about `+Y`, in degrees.
+        #[serde(default)]
+        yaw: f32,
+    },
+    /// Woven willow hamper: light, thrown far by a blast, burns. Water runs
+    /// through its walls: it floats, but goes under with the player on it.
+    Wicker {
+        pos: (f32, f32, f32),
+        /// Edge length, in metres.
+        #[serde(default = "WickerDef::default_size")]
+        size: f32,
+        /// Rotation about `+Y`, in degrees.
+        #[serde(default)]
+        yaw: f32,
+    },
     /// Wall of ice bricks in a running bond. Loose bricks: it can be knocked
     /// down.
     IceWall {
@@ -1955,6 +1977,8 @@ impl LevelObject {
             LevelObject::IceBox { pos, .. } => ("IceBox", point(pos)),
             LevelObject::MetalCube { pos, .. } => ("MetalCube", point(pos)),
             LevelObject::Ashlar { pos, .. } => ("Ashlar", point(pos)),
+            LevelObject::Wicker { pos, .. } => ("Wicker", point(pos)),
+            LevelObject::Timber { pos, .. } => ("Timber", point(pos)),
             LevelObject::IceWall { base, .. } => ("IceWall", point(base)),
             LevelObject::GlassSheet { pos, .. } => ("GlassSheet", point(pos)),
             LevelObject::FramedWindow { pos, .. } => ("FramedWindow", point(pos)),
@@ -2114,9 +2138,10 @@ impl LevelObject {
             LevelObject::IceBox {
                 half_extents, yaw, ..
             } => rect(half_extents.0, half_extents.2, *yaw),
-            LevelObject::MetalCube { size, yaw, .. } | LevelObject::Ashlar { size, yaw, .. } => {
-                rect(size * 0.5, size * 0.5, *yaw)
-            }
+            LevelObject::MetalCube { size, yaw, .. }
+            | LevelObject::Timber { size, yaw, .. }
+            | LevelObject::Wicker { size, yaw, .. }
+            | LevelObject::Ashlar { size, yaw, .. } => rect(size * 0.5, size * 0.5, *yaw),
             LevelObject::House { half_extents, .. } => rect(half_extents.0, half_extents.2, 0.0),
             // A window stands on its bottom edge; a floor covers its size.
             LevelObject::GlassSheet {
@@ -2366,6 +2391,8 @@ impl LevelObject {
             | LevelObject::IceBox { .. }
             | LevelObject::MetalCube { .. }
             | LevelObject::Ashlar { .. }
+            | LevelObject::Wicker { .. }
+            | LevelObject::Timber { .. }
             | LevelObject::IceWall { .. }
             | LevelObject::GlassSheet { .. }
             | LevelObject::FramedWindow { .. }
@@ -2506,7 +2533,10 @@ impl LevelObject {
                 p3(pos);
                 *yaw += turn;
             }
-            LevelObject::MetalCube { pos, yaw, .. } | LevelObject::Ashlar { pos, yaw, .. } => {
+            LevelObject::MetalCube { pos, yaw, .. }
+            | LevelObject::Timber { pos, yaw, .. }
+            | LevelObject::Wicker { pos, yaw, .. }
+            | LevelObject::Ashlar { pos, yaw, .. } => {
                 p3(pos);
                 *yaw += turn;
             }
@@ -2743,6 +2773,18 @@ impl LevelObject {
             } => Box::new(MetalCubeDef {
                 pos: *pos,
                 metal: *metal,
+                size: *size,
+                yaw: *yaw,
+            }),
+
+            LevelObject::Timber { pos, size, yaw } => Box::new(TimberDef {
+                pos: *pos,
+                size: *size,
+                yaw: *yaw,
+            }),
+
+            LevelObject::Wicker { pos, size, yaw } => Box::new(WickerDef {
+                pos: *pos,
                 size: *size,
                 yaw: *yaw,
             }),

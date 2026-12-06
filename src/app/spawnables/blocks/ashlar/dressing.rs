@@ -12,6 +12,7 @@
 //! Lengths are fractions of the face, which the texture spans once from edge
 //! to edge, so the dressing keeps its proportions on any size of block.
 
+use crate::app::spawnables::blocks::texels::{each_texel, from_edge, rect, smoothstep};
 use crate::core::error::EngineResult;
 use crate::rendering::carving::Carving;
 use crate::rendering::colour::Colour;
@@ -67,10 +68,12 @@ const CLAMP_HEIGHT: f32 = 0.3;
 /// How much darker the bottom of a socket is than the stone round it.
 const SOCKET_SHADE: f32 = 0.45;
 
-/// The mason's letter: how tall, as a share of the face, how deep it is cut
-/// and how dark its strokes are.
-const MARK_SIZE: f32 = 0.24;
-const MARK_HEIGHT: f32 = 0.5;
+/// The mason's letter: how tall, as a share of the face, where it is cut
+/// (off to a corner of the field, as masons cut them: small and casual, not
+/// a label), how deep it is cut and how dark its strokes are.
+const MARK_SIZE: f32 = 0.15;
+const MARK_AT: (f32, f32) = (0.24, 0.72);
+const MARK_HEIGHT: f32 = 0.6;
 const MARK_SHADE: f32 = 0.6;
 
 /// Moss: its colour, how coarse its patches are, and how deep a cut must be
@@ -165,8 +168,7 @@ impl FaceDressing {
     /// as a height (`1` the face itself), how much of the field is there, and
     /// how much of the step down into it.
     fn dressed(u: f32, v: f32) -> (f32, f32, f32) {
-        let from_edge = u.min(1.0 - u).min(v).min(1.0 - v);
-        let field = smoothstep(MARGIN, MARGIN + STEP, from_edge);
+        let field = smoothstep(MARGIN, MARGIN + STEP, from_edge(u, v));
         let along = u * CLAW_ANGLE.cos() + v * CLAW_ANGLE.sin();
         let wander = fbm_2d_periodic(u * 12.0, v * 12.0, 2, 0.5, 2.0, 11, Some(12));
         let furrow = 0.5
@@ -211,7 +213,7 @@ impl FaceDressing {
             id: mark.id(),
             lines: vec![EngravedLine {
                 text: mark.letter().to_string(),
-                centre: (0.5, 0.5),
+                centre: MARK_AT,
                 size: MARK_SIZE,
                 align: Align::Centre,
             }],
@@ -245,13 +247,8 @@ impl Carving for FaceDressing {
             _ => None,
         };
         let soft = SOFT_TEXELS / size as f32;
-        for (i, texel) in pixels.chunks_exact_mut(4).enumerate() {
-            let (x, y) = (i as u32 % size, i as u32 / size);
-            let (u, v) = (
-                (x as f32 + 0.5) / size as f32,
-                (y as f32 + 0.5) / size as f32,
-            );
-
+        each_texel(pixels, size, |mut texel| {
+            let (u, v) = (texel.u, texel.v);
             let (mut height, field, step) = Self::dressed(u, v);
             let mut shade = (1.0 + (FIELD_SHADE - 1.0) * field) * (1.0 + (STEP_SHADE - 1.0) * step);
             let mut cut = |cover: f32, bottom: f32, dark: f32| {
@@ -264,7 +261,7 @@ impl Carving for FaceDressing {
                 }
             }
             if let Some(letter) = &letter {
-                cut(letter[i], MARK_HEIGHT, MARK_SHADE);
+                cut(letter[texel.index], MARK_HEIGHT, MARK_SHADE);
             }
 
             let patches = fbm_2d_periodic(
@@ -280,49 +277,29 @@ impl Carving for FaceDressing {
                 * smoothstep(MOSS_HOLLOW.0, MOSS_HOLLOW.1, 1.0 - height)
                 * smoothstep(0.4, 0.6, patches);
 
-            let stone = [0, 1, 2].map(|c| texel[c] as f32 / 255.0 * shade);
-            let moss_colour = [MOSS.r, MOSS.g, MOSS.b];
-            for c in 0..3 {
-                let colour = stone[c] + (moss_colour[c] - stone[c]) * moss;
-                texel[c] = (colour.clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
-            let surface = texel[3] as f32 / 255.0;
-            texel[3] = (surface.min(height).clamp(0.0, 1.0) * 255.0).round() as u8;
-        }
+            texel.shade(shade);
+            texel.blend([MOSS.r, MOSS.g, MOSS.b], moss);
+            texel.cut(height);
+        });
         Ok(())
     }
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// How much of `(u, v)` an axis-aligned rectangle about `centre` of
-/// `half` extents covers, its edges softened over `soft`.
-fn rect(u: f32, v: f32, centre: (f32, f32), half: (f32, f32), soft: f32) -> f32 {
-    let outside = ((u - centre.0).abs() - half.0).max((v - centre.1).abs() - half.1);
-    smoothstep(soft, -soft, outside)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::spawnables::blocks::texels::{blank, height_at};
 
     const SIZE: u32 = 128;
 
     fn carved(face: Face) -> Vec<u8> {
-        let mut pixels = vec![200; (SIZE * SIZE * 4) as usize];
-        for texel in pixels.chunks_exact_mut(4) {
-            texel[3] = 255;
-        }
+        let mut pixels = blank(SIZE);
         FaceDressing(face).carve(&mut pixels, SIZE).expect("carves");
         pixels
     }
 
     fn height(pixels: &[u8], u: f32, v: f32) -> f32 {
-        let (x, y) = ((u * SIZE as f32) as u32, (v * SIZE as f32) as u32);
-        pixels[((y * SIZE + x) * 4 + 3) as usize] as f32 / 255.0
+        height_at(pixels, SIZE, u, v)
     }
 
     /// The margin is the face itself and the field is sunk below it: the

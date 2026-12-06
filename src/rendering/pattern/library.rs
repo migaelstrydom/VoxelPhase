@@ -60,6 +60,31 @@ pub const STONE: Pattern = Pattern {
     ],
 };
 
+/// Broad mottling and a fine shade, nothing else: the ground for a surface
+/// whose structure (grain, weave, pores) a carving draws over it.
+pub const MOTTLE: Pattern = Pattern {
+    name: "mottle",
+    layers: &[
+        Layer::Wash {
+            scale: 2.0,
+            octaves: 3,
+            towards: Slot::Light,
+            amount: 0.5,
+        },
+        Layer::Wash {
+            scale: 3.0,
+            octaves: 2,
+            towards: Slot::Dark,
+            amount: 0.35,
+        },
+        Layer::Shade {
+            scale: 24.0,
+            octaves: 2,
+            amount: 0.06,
+        },
+    ],
+};
+
 /// Dressed stone: the same rock with the broken face worked off. Keeps the
 /// blotching and the grain, loses the cracks.
 pub const DRESSED_STONE: Pattern = Pattern {
@@ -459,6 +484,7 @@ mod tests {
 
     const ALL: &[Pattern] = &[
         STONE,
+        MOTTLE,
         DRESSED_STONE,
         WEATHERED_STONE,
         MARBLE,

@@ -14,50 +14,43 @@
 
 use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Isometry3, Point3, Vector3};
+use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
-use specs::{Builder, Entity, World, WorldExt};
+use specs::{Builder, Entity, World};
 
 use super::dressing::{Face, FaceDressing, MasonMark};
+use crate::app::spawnables::blocks::faced::{Cracking, FacedCube, LooseBlock};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::shared::textures::seed_from_position;
 use crate::app::spawnables::stone::stone_cleaving;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
-use crate::cleave::BrittleSolid;
 use crate::collision::convex_hull::cube_hull;
-use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
-};
 use crate::core::error::EngineResult;
-use crate::fracture::{
-    BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph,
-};
-use crate::model::PartLooks;
-use crate::physics::{ColliderDesc, RigidBodyDesc};
+use crate::fracture::BreakFace;
+use crate::physics::ColliderDesc;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{MaterialId, SurfaceFinish};
 use crate::rendering::pattern;
 use crate::rendering::substance::palette::Palette;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
-use crate::shape::BevelledBox;
-use crate::systems::PhysicsResource;
+use crate::sculpture::{millimetres, SculptCache, Sculpted, Sculpture, Slot};
 
 /// Honed marble, whiter than the temple's weathered ivory: the crisp
 /// register the garden's warm ground is read against. Warm and matte all the
 /// same, as the temple's is, or its shaded faces mirror the sky and read as
-/// ice.
+/// ice; a little sheen on the honed margin, and grey-blue veins dark enough
+/// that warm light does not turn the field to concrete.
 ///
 /// Its density is a gameplay value: heavy enough to sink, light enough to
 /// be pushed.
 pub const ASHLAR: Substance = Substance {
     finish: SurfaceFinish {
-        roughness: 0.72,
+        roughness: 0.6,
         metallic: 0.0,
     },
     palette: Palette::from_base_const(Colour::new(0.9, 0.87, 0.81, 1.0), 0.06)
         .with_dark(Colour::new(0.79, 0.75, 0.7, 1.0))
-        .with_accent(Colour::new(0.6, 0.6, 0.62, 1.0)),
+        .with_accent(Colour::new(0.48, 0.5, 0.56, 1.0)),
     ..substance::MARBLE.with_coefficients(0.05, 0.5, 2000.0)
 };
 
@@ -73,7 +66,7 @@ const MARBLE_SEED: u32 = 404;
 
 /// How far each arris is cut back, as a share of the half-edge: a crisp
 /// edge that still catches a line of light.
-const BEVEL_FRACTION: f32 = 0.025;
+const BEVEL_FRACTION: f32 = 0.05;
 
 /// The colour of fresh marble where a block cracks, and how far across a
 /// break one repeat of its texture reaches, m.
@@ -172,8 +165,6 @@ impl Spawnable for AshlarDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let rotation = Yaw::degrees(self.yaw).rotation();
         let half_extents = self.half_extents();
         let hull = Arc::new(cube_hull(half_extents));
         let look = Arc::new(
@@ -181,59 +172,28 @@ impl Spawnable for AshlarDef {
                 .looks(&materials[..BREAK])
                 .swap_remove(0),
         );
-
-        let mut physics = world.write_resource::<PhysicsResource>();
-        let body = physics.world.create_body(
-            RigidBodyDesc::dynamic()
-                .position(centre)
-                .rotation(rotation)
-                .linear_damping(0.01)
-                .angular_damping(0.005),
-        );
-        let collider = physics
-            .world
-            .attach_collider(body, ColliderDesc::box_shape(half_extents).of(&ASHLAR))
-            .expect("an ashlar attaches to its own new body");
-        let looks = PartLooks::new([(collider, look.clone())]);
-        let model = looks
-            .drawn(&physics.world, body)
-            .expect("an ashlar has something to draw");
-        drop(physics);
-
+        let mass = ASHLAR.physics.density * hull.compute_volume();
+        let (entity, collider) = LooseBlock {
+            centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
+            rotation: Yaw::degrees(self.yaw).rotation(),
+            collider: ColliderDesc::box_shape(half_extents).of(&ASHLAR),
+            look: look.clone(),
+        }
+        .spawn(world);
         // Cracked, each half keeps its share of the dressed faces and shows
         // fresh marble where it parted.
-        let mass = ASHLAR.physics.density * hull.compute_volume();
-        let halves = CarvedPieces::new(
-            vec![CarvedBlock {
-                hull,
-                frame: Isometry3::identity(),
-                look,
-            }],
-            BreakFace {
+        let cracking = Cracking {
+            hull,
+            look,
+            rule: stone_cleaving(mass),
+            breaks: BreakFace {
                 material: materials[BREAK],
                 colour: FRESH_MARBLE.to_vec4(),
                 texture_span: BREAK_TEXTURE_SPAN,
             },
-            |hull| ColliderDesc::convex_hull(hull).of(&ASHLAR),
-        );
-        let mut graph = PartGraph::default();
-        graph.add_part([collider]);
-
-        vec![world
-            .create_entity()
-            .with(Position(centre.coords))
-            .with(Velocity(Vector3::zeros()))
-            .with(Orientation(rotation))
-            .with(RigidBodyComponent(body))
-            .with(ModelInstance::new(model))
-            .with(Renderable)
-            .with(looks)
-            .with(CompoundFracture::new(graph))
-            .with(BrittleSolid::new(
-                stone_cleaving(mass),
-                Cuttable::new(Arc::new(halves)).with(collider, Vector3::zeros()),
-            ))
-            .build()]
+            collider: |hull| ColliderDesc::convex_hull(hull).of(&ASHLAR),
+        };
+        vec![cracking.onto(entity, collider).build()]
     }
 }
 
@@ -244,20 +204,16 @@ fn ashlar_sculpted(half_extents: Vector3<f32>) -> Arc<Sculpted> {
     SCULPTED.get(key, || sculpture(half_extents))
 }
 
-/// The block about its centre: a bevelled box, each face's texture laid once
-/// across it from edge to edge (the dressing is cut to that), the flat of
-/// its top and of its `+Z` face split off for their own dressing.
+/// The block about its centre: its top and its `+Z` face split off for
+/// their own dressing.
 fn sculpture(half_extents: Vector3<f32>) -> Sculpture {
-    let bevel = half_extents.min() * BEVEL_FRACTION;
-    let block = BevelledBox::new(half_extents, bevel).uv_scale(0.5 / half_extents.x);
-    let top = half_extents.y * (1.0 - 1e-4);
-    let side = half_extents.z * (1.0 - 1e-4);
-    Sculpture::new().part(
-        Part::new()
-            .shape(block, PLAIN)
-            .split(PLAIN, move |middle| middle.y > top, TOP)
-            .split(PLAIN, move |middle| middle.dot(&MARKED_FACE) > side, MARKED),
-    )
+    FacedCube {
+        half: half_extents.x,
+        bevel: BEVEL_FRACTION,
+        rest: PLAIN,
+        faces: vec![(Vector3::y(), TOP), (MARKED_FACE, MARKED)],
+    }
+    .sculpture()
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
@@ -270,87 +226,28 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::breakage;
-    use crate::debug::DebugLines;
-    use crate::physics::bench_harness::geometry::FlatQuadGeometry;
-    use crate::physics::stepping::{SequentialStepper, Stepper};
-    use crate::physics::{PhysicsConfig, PhysicsWorld};
-    use crate::time::Time;
-    use specs::Join;
+    use crate::app::spawnables::blocks::faced::testing::dropped;
 
-    const FRAME_DT: f32 = 1.0 / 60.0;
-
-    /// An ashlar dropped from `drop` metres onto a floor, run through the
-    /// game's break pipeline for `frames` frames: how many pieces it lies in,
-    /// and whether every one is drawn.
-    fn dropped(drop: f32, frames: usize) -> (usize, bool) {
-        let mut world = World::new();
-        breakage::register(&mut world);
-        world.insert(Time::fixed(FRAME_DT));
-        let mut config = PhysicsConfig::default();
-        config.sleep.enabled = false;
-        world.insert(PhysicsResource::new(
-            PhysicsWorld::new(config),
-            Box::new(SequentialStepper::new(FRAME_DT, 4)),
-        ));
-        let def = AshlarDef {
+    fn ashlar(drop: f32) -> AshlarDef {
+        AshlarDef {
             pos: (0.0, 0.4 + drop, 0.0),
             size: 0.8,
             yaw: 0.0,
             mark: None,
-        };
-        let materials: Vec<MaterialId> = (0..MATERIAL_COUNT as u32).map(MaterialId).collect();
-        def.spawn(&mut world, &materials);
-
-        let geometry = FlatQuadGeometry::new(50.0);
-        let mut stepper = SequentialStepper::new(FRAME_DT, 4);
-        for _ in 0..frames {
-            {
-                let mut physics = world.write_resource::<PhysicsResource>();
-                let mut debug = DebugLines::default();
-                stepper.step(
-                    &mut physics.world,
-                    FRAME_DT,
-                    &geometry,
-                    &[],
-                    &[],
-                    &mut debug,
-                );
-            }
-            breakage::run(&mut world);
         }
-        let physics = world.read_resource::<PhysicsResource>();
-        let bodies = world.read_storage::<RigidBodyComponent>();
-        let models = world.read_storage::<ModelInstance>();
-        let mut pieces = 0;
-        let mut all_drawn = true;
-        for (entity, body) in (&world.entities(), &bodies).join() {
-            pieces += physics
-                .world
-                .body(body.0)
-                .map_or(0, |b| b.colliders().len());
-            all_drawn &= models.get(entity).is_some_and(|m| {
-                m.model
-                    .parts()
-                    .iter()
-                    .flat_map(|part| &part.primitives)
-                    .any(|primitive| !primitive.indices.is_empty())
-            });
-        }
-        (pieces, all_drawn)
     }
 
     /// Tipped off something low, it is knocked about whole.
     #[test]
     fn a_short_drop_leaves_an_ashlar_whole() {
-        assert_eq!(dropped(0.4, 120).0, 1);
+        assert_eq!(dropped(&ashlar(0.4), 120).0, 1);
     }
 
     /// From a height it cracks in two, each half drawn with its share of the
     /// dressed faces.
     #[test]
     fn a_long_fall_cracks_an_ashlar_in_two() {
-        let (pieces, all_drawn) = dropped(4.0, 150);
+        let (pieces, all_drawn) = dropped(&ashlar(4.0), 150);
         assert_eq!(pieces, 2, "a fallen ashlar should lie in two pieces");
         assert!(all_drawn, "a piece of the ashlar has no drawing");
     }
