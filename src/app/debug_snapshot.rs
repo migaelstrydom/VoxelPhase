@@ -6,6 +6,9 @@
 //!   frame N+1 draws ──▶ Screenshot reads it back before present
 //!   end of frame N+1 ──▶ snapshot-<ms>.png + snapshot-<ms>.txt written
 //! ```
+//!
+//! The log opens with the level file being played, when the world holds a
+//! [`LevelFile`].
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,6 +19,9 @@ use crate::rendering::renderer::Renderer;
 
 /// Where snapshots are written, relative to the working directory.
 const SNAPSHOT_DIR: &str = "debug_snapshots";
+
+/// The level file the game is playing, named at the head of a snapshot's log.
+pub struct LevelFile(pub PathBuf);
 
 /// A snapshot asked for whose picture has not been drawn yet.
 #[derive(Default)]
@@ -50,6 +56,10 @@ pub fn write_finished_snapshot(world: &mut World) {
         .try_fetch_mut::<PendingSnapshot>()
         .and_then(|mut pending| pending.log.take())
         .unwrap_or_default();
+    let log = match world.try_fetch::<LevelFile>() {
+        Some(level) => format!("Level: {}\n{log}", level.0.display()),
+        None => log,
+    };
     let stem = snapshot_stem(Path::new(SNAPSHOT_DIR));
     let written = std::fs::create_dir_all(SNAPSHOT_DIR)
         .map_err(|error| error.to_string())

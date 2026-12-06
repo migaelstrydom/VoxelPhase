@@ -20,6 +20,7 @@ use crate::resources::manager::ResourceManager;
 use crate::systems::{FrameStart, LevelRestart};
 use crate::time::Time;
 
+use super::debug_snapshot::LevelFile;
 use super::event_handler::{set_mouse_captured, EventHandler, EventResult};
 use super::frame::run_frame;
 use super::game_world::GameWorld;
@@ -62,6 +63,7 @@ impl<'a, 'b> App<'a, 'b> {
             player,
         } = GameWorld::assemble(renderer, resource_manager, texture_manager, &level)?;
         spawn_camera(&mut world, player, window_width, window_height);
+        world.insert(LevelFile(level_path.to_path_buf()));
 
         Ok(Self {
             event_loop: Some(event_loop),

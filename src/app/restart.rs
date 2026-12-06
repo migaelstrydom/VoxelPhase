@@ -3,7 +3,8 @@
 //! ```text
 //!   Level ──────────────────────────────────────────────────┐
 //!   old World ── Renderer, ResourceManager, TextureManager ─┼─▶ GameWorld::assemble ─▶ new World
-//!            └── InputState (held keys, mouse capture) ─────┘
+//!            ├── InputState (held keys, mouse capture) ─────┤
+//!            └── LevelFile (named in debug snapshots) ──────┘
 //! ```
 //!
 //! The caller reads the level from its file again, so a room edited on disk
@@ -20,11 +21,12 @@ use crate::resources::manager::ResourceManager;
 use crate::resources::textures::TextureManager;
 use crate::time::Time;
 
+use super::debug_snapshot::LevelFile;
 use super::game_world::GameWorld;
 use super::spawners::spawn_camera;
 
 /// Replace `world` and `dispatcher` with `level` as it begins, keeping the
-/// renderer and the player's input.
+/// renderer, the player's input and the level file's name.
 ///
 /// An error leaves `world` without a scene, so it cannot be run on.
 pub fn restart_level<'a, 'b>(
@@ -44,6 +46,7 @@ pub fn restart_level<'a, 'b>(
     let mut old = std::mem::replace(world, World::new());
     let (mut renderer, resource_manager, texture_manager) = take_gpu_context(&mut old)?;
     let input = old.remove::<InputState>();
+    let level_file = old.remove::<LevelFile>();
     drop(old);
     renderer.forget_scene();
 
@@ -55,6 +58,9 @@ pub fn restart_level<'a, 'b>(
     spawn_camera(&mut fresh, player, viewport.0, viewport.1);
     if let Some(input) = input {
         fresh.insert(input);
+    }
+    if let Some(level_file) = level_file {
+        fresh.insert(level_file);
     }
     // Loading took time the first frame should not be handed.
     fresh.write_resource::<Time>().restart();
