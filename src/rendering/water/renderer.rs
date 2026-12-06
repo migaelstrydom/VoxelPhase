@@ -28,6 +28,7 @@ use super::chop_tiles::{ChopTiles, CHOP_BANDS, CHOP_TILE_TEXELS};
 use super::divide::WaterPatch;
 use super::footprint::ScreenFootprint;
 use super::ocean_ring::RING_TILE;
+use super::patches::SurfacePatches;
 use super::pipeline::{WaterPipeline, BODY_PUSH_OFFSET, FRAGMENT_PUSH_OFFSET};
 use super::river_parts::RiverParts;
 use super::scene::{MeshKey, WaterMesh, WaterScene};
@@ -222,6 +223,8 @@ pub struct WaterRenderer {
     ocean_version: u64,
     ocean_slots: PerFrame<SlotMesh>,
     rivers: RiverParts,
+    /// The river surfaces' patches, for the frame's divide.
+    patches: SurfacePatches,
     river_version: u64,
     river_slots: PerFrame<SlotMesh>,
     ripple_slots: PerFrame<RippleSlot>,
@@ -317,6 +320,7 @@ impl WaterRenderer {
                 version: 0,
             }),
             rivers: RiverParts::default(),
+            patches: SurfacePatches::default(),
             river_version: 0,
             river_slots: PerFrame::new(|_| SlotMesh {
                 buffers: None,
@@ -354,6 +358,7 @@ impl WaterRenderer {
         self.ocean_version += 1;
         self.rivers.forget();
         self.river_version += 1;
+        self.patches.forget();
     }
 
     /// Point uploads at this frame's buffers, and forget last frame's plan.
@@ -446,7 +451,8 @@ impl WaterRenderer {
         {
             return Ok(WaterFrame::default());
         }
-        patches.extend(water.surface_patches());
+        self.patches.sync(water);
+        patches.extend(self.patches.patches());
         let layers = self.upload_ripples(water)?;
         self.upload_wind(water.wind())?;
         self.upload_chop(view.time)?;

@@ -816,28 +816,29 @@ impl WaterScene for FieldScene<'_> {
         self.waves.map(SurfaceWaves::exposure)
     }
 
-    /// Every chunk whose water stands still, at its level, and every drawn
-    /// column of the chunks whose water runs, at its surface.
-    fn surface_patches(&self) -> Vec<WaterPatch> {
+    /// The chunk's tile at its level if its water stands still, else every
+    /// drawn column at its surface.
+    fn surface_patches(&self, id: SurfaceId) -> Vec<WaterPatch> {
+        let slot = id.0 as usize;
+        let Some(chunk) = self.field.cells().chunks.get(slot) else {
+            return Vec::new();
+        };
+        if let Some(level) = still_level(self.field, chunk.coord) {
+            return vec![WaterPatch::tile(chunk.coord.x, chunk.coord.z, level)];
+        }
         let drawn = self.drawn_cells();
-        let mut patches = Vec::new();
-        for (slot, chunk) in self.field.cells().chunks.iter().enumerate() {
-            if let Some(level) = still_level(self.field, chunk.coord) {
-                patches.push(WaterPatch::tile(chunk.coord.x, chunk.coord.z, level));
-                continue;
-            }
-            for flat in 0..chunk.depth.len() {
+        (0..chunk.depth.len())
+            .filter_map(|flat| {
                 let at = SpanIndex {
                     slot: slot as u32,
                     flat: flat as u32,
                 };
-                if drawn.drawn(at) {
+                drawn.drawn(at).then(|| {
                     let column = chunk.coord.column(chunk.column_of(flat).0);
-                    patches.push(WaterPatch::column(column, drawn.surface(at) as f32));
-                }
-            }
-        }
-        patches
+                    WaterPatch::column(column, drawn.surface(at) as f32)
+                })
+            })
+            .collect()
     }
 
     fn ocean_key(&self) -> MeshKey {
@@ -963,8 +964,8 @@ impl WaterScene for WaterWorld {
         Some(self.waves().exposure())
     }
 
-    fn surface_patches(&self) -> Vec<WaterPatch> {
-        FieldScene::of(self).surface_patches()
+    fn surface_patches(&self, id: SurfaceId) -> Vec<WaterPatch> {
+        FieldScene::of(self).surface_patches(id)
     }
 
     fn ocean_key(&self) -> MeshKey {

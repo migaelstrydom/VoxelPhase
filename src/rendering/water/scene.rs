@@ -137,10 +137,12 @@ pub trait WaterScene {
         None
     }
 
-    /// The water the river surfaces hold, for the renderer to divide
-    /// blended surfaces by: a patch per tile of still water, and per column
-    /// of running water. Still draws are divided by their own tiles.
-    fn surface_patches(&self) -> Vec<WaterPatch> {
+    /// The water river surface `id` holds, for the renderer to divide
+    /// blended surfaces by: a patch for its tile if its water is still, else
+    /// one per column of running water. Read again whenever the surface's
+    /// version moves ([`Self::river_key`]). Still draws are divided by their
+    /// own tiles.
+    fn surface_patches(&self, _id: SurfaceId) -> Vec<WaterPatch> {
         Vec::new()
     }
 

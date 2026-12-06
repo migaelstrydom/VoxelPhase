@@ -7,6 +7,7 @@ mod field_sources;
 mod footprint;
 mod jet;
 mod ocean_ring;
+mod patches;
 mod pipeline;
 mod renderer;
 mod river_mesh;
