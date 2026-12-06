@@ -59,7 +59,7 @@ mod wall;
 pub use banana::BananaDef;
 pub use barrel::{BarrelDef, BARREL_RADIUS};
 pub use beach_ball::{BeachBallDef, RADIUS as BEACH_BALL_RADIUS};
-pub use blocks::{AshlarDef, TimberDef, WickerDef};
+pub use blocks::{AshlarDef, CoralDef, DrumDef, TimberDef, WickerDef};
 pub use box_object::{BoxDef, CrateDef, HeavyCrateDef, PlankDef};
 pub use brazier::BrazierDef;
 pub use capsule::CapsuleDef;

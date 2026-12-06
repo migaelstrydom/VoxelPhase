@@ -7,7 +7,7 @@
 //!   AshlarDef ──▶ BevelledBox, its top and marked side split off ──▶ sculpture
 //!       │            (one per size; ~44 triangles, detail in texels)
 //!       ├──▶ materials: plain, top, marked faces (FaceDressing), the break
-//!       ├──▶ body + box collider (ASHLAR)
+//!       ├──▶ body + box collider (MARBLE)
 //!       └──▶ BrittleSolid: cracks in two on a long fall (stone_cleaving),
 //!            each half keeping its share of the dressed faces (CarvedPieces)
 //! ```
@@ -20,58 +20,25 @@ use specs::{Builder, Entity, World};
 
 use super::dressing::{Face, FaceDressing, MasonMark};
 use crate::app::spawnables::blocks::faced::{Cracking, FacedCube, LooseBlock};
+use crate::app::spawnables::blocks::marble::{self, MARBLE};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::shared::textures::seed_from_position;
 use crate::app::spawnables::stone::stone_cleaving;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::collision::convex_hull::cube_hull;
 use crate::core::error::EngineResult;
-use crate::fracture::BreakFace;
 use crate::physics::ColliderDesc;
-use crate::rendering::colour::Colour;
-use crate::rendering::material::{MaterialId, SurfaceFinish};
-use crate::rendering::pattern;
-use crate::rendering::substance::palette::Palette;
-use crate::rendering::substance::{self, ColliderSubstance, Substance};
+use crate::rendering::material::MaterialId;
+use crate::rendering::substance::ColliderSubstance;
 use crate::sculpture::{millimetres, SculptCache, Sculpted, Sculpture, Slot};
-
-/// Honed marble, whiter than the temple's weathered ivory: the crisp
-/// register the garden's warm ground is read against. Warm and matte all the
-/// same, as the temple's is, or its shaded faces mirror the sky and read as
-/// ice; a little sheen on the honed margin, and grey-blue veins dark enough
-/// that warm light does not turn the field to concrete.
-///
-/// Its density is a gameplay value: heavy enough to sink, light enough to
-/// be pushed.
-pub const ASHLAR: Substance = Substance {
-    finish: SurfaceFinish {
-        roughness: 0.6,
-        metallic: 0.0,
-    },
-    palette: Palette::from_base_const(Colour::new(0.9, 0.87, 0.81, 1.0), 0.06)
-        .with_dark(Colour::new(0.79, 0.75, 0.7, 1.0))
-        .with_accent(Colour::new(0.48, 0.5, 0.56, 1.0)),
-    ..substance::MARBLE.with_coefficients(0.05, 0.5, 2000.0)
-};
 
 /// Texels across one dressed face: the field's furrows and the letter must
 /// hold their shape at a few metres.
 const FACE_TEXTURE_SIZE: u32 = 512;
 
-/// Texels across the marble a break shows.
-const BREAK_TEXTURE_SIZE: u32 = 256;
-
-/// One marble for every ashlar: blocks from one quarry.
-const MARBLE_SEED: u32 = 404;
-
 /// How far each arris is cut back, as a share of the half-edge: a crisp
 /// edge that still catches a line of light.
 const BEVEL_FRACTION: f32 = 0.05;
-
-/// The colour of fresh marble where a block cracks, and how far across a
-/// break one repeat of its texture reaches, m.
-const FRESH_MARBLE: Colour = Colour::new(1.05, 1.06, 1.08, 1.0);
-const BREAK_TEXTURE_SPAN: f32 = 1.0;
 
 /// Slots of the sculpture, in the order of its first three materials; the
 /// fourth material is the break's.
@@ -140,9 +107,9 @@ impl Spawnable for AshlarDef {
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
         let face = |ctx: &mut MaterialCtx, face| {
             ctx.carved(
-                &ASHLAR,
-                &pattern::HONED_MARBLE,
-                MARBLE_SEED,
+                &MARBLE,
+                marble::PATTERN,
+                marble::SEED,
                 FACE_TEXTURE_SIZE,
                 &FaceDressing(face),
             )
@@ -151,12 +118,7 @@ impl Spawnable for AshlarDef {
             face(ctx, Face::Plain)?,
             face(ctx, Face::Top)?,
             face(ctx, Face::Marked(self.mark()))?,
-            ctx.patterned(
-                &ASHLAR,
-                &pattern::HONED_MARBLE,
-                MARBLE_SEED,
-                BREAK_TEXTURE_SIZE,
-            )?,
+            marble::break_material(ctx)?,
         ])
     }
 
@@ -172,11 +134,11 @@ impl Spawnable for AshlarDef {
                 .looks(&materials[..BREAK])
                 .swap_remove(0),
         );
-        let mass = ASHLAR.physics.density * hull.compute_volume();
+        let mass = MARBLE.physics.density * hull.compute_volume();
         let (entity, collider) = LooseBlock {
             centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
             rotation: Yaw::degrees(self.yaw).rotation(),
-            collider: ColliderDesc::box_shape(half_extents).of(&ASHLAR),
+            collider: ColliderDesc::box_shape(half_extents).of(&MARBLE),
             look: look.clone(),
         }
         .spawn(world);
@@ -186,12 +148,8 @@ impl Spawnable for AshlarDef {
             hull,
             look,
             rule: stone_cleaving(mass),
-            breaks: BreakFace {
-                material: materials[BREAK],
-                colour: FRESH_MARBLE.to_vec4(),
-                texture_span: BREAK_TEXTURE_SPAN,
-            },
-            collider: |hull| ColliderDesc::convex_hull(hull).of(&ASHLAR),
+            breaks: marble::breaks(materials[BREAK]),
+            collider: |hull| ColliderDesc::convex_hull(hull).of(&MARBLE),
         };
         vec![cracking.onto(entity, collider).build()]
     }
@@ -278,7 +236,7 @@ mod tests {
     /// It sinks.
     #[test]
     fn an_ashlar_is_denser_than_water() {
-        assert!(ASHLAR.physics.density > 1000.0);
+        assert!(MARBLE.physics.density > 1000.0);
     }
 
     #[test]

@@ -4,13 +4,20 @@
 //! moved; its material says how heavy it is and what it does.
 
 mod ashlar;
+mod coral;
+mod drum;
 mod faced;
+mod marble;
 mod texels;
 mod timber;
 mod wicker;
 
 pub(crate) use ashlar::sculptures as ashlar_sculptures;
 pub use ashlar::AshlarDef;
+pub(crate) use coral::sculptures as coral_sculptures;
+pub use coral::CoralDef;
+pub(crate) use drum::sculptures as drum_sculptures;
+pub use drum::DrumDef;
 pub(crate) use timber::sculptures as timber_sculptures;
 pub use timber::TimberDef;
 pub(crate) use wicker::sculptures as wicker_sculptures;

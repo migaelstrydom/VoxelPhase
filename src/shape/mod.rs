@@ -30,6 +30,7 @@ mod clay;
 mod disc;
 mod ellipsoid;
 mod fin;
+mod fluted_drum;
 mod hull;
 mod lathe;
 pub mod measure;
@@ -55,6 +56,7 @@ pub use clay::{Clay, Lump, Relief};
 pub use disc::Disc;
 pub use ellipsoid::{Ellipsoid, Ovoid};
 pub use fin::{Fin, FinHole, FinPaint, FinRay, FinTear};
+pub use fluted_drum::FlutedDrum;
 #[cfg(test)]
 pub(crate) use hull::project_at_scale;
 pub use hull::{hull_mesh, HullSolid, PieceHull, SurfaceUvs};

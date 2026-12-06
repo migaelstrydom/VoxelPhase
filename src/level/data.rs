@@ -35,8 +35,8 @@ use crate::app::creatures::{
 };
 use crate::app::spawnables::{
     AshlarDef, BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef,
-    CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef, FencePostDef, FountainDef,
-    FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef,
+    CoralDef, CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef, DrumDef, FencePostDef,
+    FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef,
     HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef, IceWallDef,
     IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef,
     OctahedronDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef,
@@ -1122,6 +1122,33 @@ pub enum LevelObject {
         #[serde(default)]
         yaw: f32,
     },
+    /// Fluted marble drum of a fallen column: heavy, it sinks, and lying on
+    /// its side (its axis along `+X`) it rolls. Cracks on a long fall.
+    ColumnDrum {
+        pos: (f32, f32, f32),
+        #[serde(default = "DrumDef::default_radius")]
+        radius: f32,
+        /// Length along its axis, m.
+        #[serde(default = "DrumDef::default_length")]
+        length: f32,
+        /// Rotation about `+Y`, in degrees.
+        #[serde(default)]
+        yaw: f32,
+        /// Standing on an end rather than lying ready to roll.
+        #[serde(default)]
+        standing: bool,
+    },
+    /// Block of Bosch's glazed blue coral: floats, and shatters at a light
+    /// blow (half a metre's fall) into several pieces.
+    Coral {
+        pos: (f32, f32, f32),
+        /// Edge length, in metres.
+        #[serde(default = "CoralDef::default_size")]
+        size: f32,
+        /// Rotation about `+Y`, in degrees.
+        #[serde(default)]
+        yaw: f32,
+    },
     /// Wall of ice bricks in a running bond. Loose bricks: it can be knocked
     /// down.
     IceWall {
@@ -1977,6 +2004,8 @@ impl LevelObject {
             LevelObject::IceBox { pos, .. } => ("IceBox", point(pos)),
             LevelObject::MetalCube { pos, .. } => ("MetalCube", point(pos)),
             LevelObject::Ashlar { pos, .. } => ("Ashlar", point(pos)),
+            LevelObject::Coral { pos, .. } => ("Coral", point(pos)),
+            LevelObject::ColumnDrum { pos, .. } => ("ColumnDrum", point(pos)),
             LevelObject::Wicker { pos, .. } => ("Wicker", point(pos)),
             LevelObject::Timber { pos, .. } => ("Timber", point(pos)),
             LevelObject::IceWall { base, .. } => ("IceWall", point(base)),
@@ -2138,8 +2167,22 @@ impl LevelObject {
             LevelObject::IceBox {
                 half_extents, yaw, ..
             } => rect(half_extents.0, half_extents.2, *yaw),
+            LevelObject::ColumnDrum {
+                radius,
+                length,
+                yaw,
+                standing,
+                ..
+            } => {
+                if *standing {
+                    rect(*radius, *radius, *yaw)
+                } else {
+                    rect(length * 0.5, *radius, *yaw)
+                }
+            }
             LevelObject::MetalCube { size, yaw, .. }
             | LevelObject::Timber { size, yaw, .. }
+            | LevelObject::Coral { size, yaw, .. }
             | LevelObject::Wicker { size, yaw, .. }
             | LevelObject::Ashlar { size, yaw, .. } => rect(size * 0.5, size * 0.5, *yaw),
             LevelObject::House { half_extents, .. } => rect(half_extents.0, half_extents.2, 0.0),
@@ -2391,6 +2434,8 @@ impl LevelObject {
             | LevelObject::IceBox { .. }
             | LevelObject::MetalCube { .. }
             | LevelObject::Ashlar { .. }
+            | LevelObject::Coral { .. }
+            | LevelObject::ColumnDrum { .. }
             | LevelObject::Wicker { .. }
             | LevelObject::Timber { .. }
             | LevelObject::IceWall { .. }
@@ -2535,6 +2580,8 @@ impl LevelObject {
             }
             LevelObject::MetalCube { pos, yaw, .. }
             | LevelObject::Timber { pos, yaw, .. }
+            | LevelObject::Coral { pos, yaw, .. }
+            | LevelObject::ColumnDrum { pos, yaw, .. }
             | LevelObject::Wicker { pos, yaw, .. }
             | LevelObject::Ashlar { pos, yaw, .. } => {
                 p3(pos);
@@ -2784,6 +2831,26 @@ impl LevelObject {
             }),
 
             LevelObject::Wicker { pos, size, yaw } => Box::new(WickerDef {
+                pos: *pos,
+                size: *size,
+                yaw: *yaw,
+            }),
+
+            LevelObject::ColumnDrum {
+                pos,
+                radius,
+                length,
+                yaw,
+                standing,
+            } => Box::new(DrumDef {
+                pos: *pos,
+                radius: *radius,
+                length: *length,
+                yaw: *yaw,
+                standing: *standing,
+            }),
+
+            LevelObject::Coral { pos, size, yaw } => Box::new(CoralDef {
                 pos: *pos,
                 size: *size,
                 yaw: *yaw,
