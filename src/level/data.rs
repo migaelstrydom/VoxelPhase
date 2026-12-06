@@ -34,15 +34,15 @@ use crate::app::creatures::{
     HeartCritterDef, MusselDef, PeeperDef, PiperDef, RollerDef, StalkerDef, TurtleDef,
 };
 use crate::app::spawnables::{
-    BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef, CrateDef,
-    CypressDef, DodecahedronDef, DolosDef, DominoDef, FencePostDef, FountainDef, FramedWindowDef,
-    FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef, HeavyCrateDef, HexPrismDef,
-    HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef, IceWallDef, IcosahedronDef, IglooDef,
-    JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef, OctahedronDef,
-    PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef, Proposition, PumpDef,
-    PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef,
-    TableDef, TempleDef, TetrahedronDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
-    VoussoirArchDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
+    AshlarDef, BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef,
+    CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef, FencePostDef, FountainDef,
+    FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef,
+    HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef, IceWallDef,
+    IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef,
+    OctahedronDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef,
+    Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef,
+    StackItemDef, TableDef, TempleDef, TetrahedronDef, TowerDef, TrampolineDef, TreeDef,
+    TrilithonDef, VoussoirArchDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -1085,6 +1085,21 @@ pub enum LevelObject {
         #[serde(default)]
         yaw: f32,
     },
+    /// Dressed marble block from a fallen temple: heavy, it sinks, and
+    /// cracks in two on a long fall. A Greek letter is cut in its `+Z` face.
+    Ashlar {
+        pos: (f32, f32, f32),
+        /// Edge length, in metres.
+        #[serde(default = "AshlarDef::default_size")]
+        size: f32,
+        /// Rotation about `+Y`, in degrees.
+        #[serde(default)]
+        yaw: f32,
+        /// The mason's letter, a Greek capital; picked from where it stands
+        /// when none is named.
+        #[serde(default)]
+        mark: Option<char>,
+    },
     /// Wall of ice bricks in a running bond. Loose bricks: it can be knocked
     /// down.
     IceWall {
@@ -1939,6 +1954,7 @@ impl LevelObject {
             LevelObject::HeavyCrate { pos, .. } => ("HeavyCrate", point(pos)),
             LevelObject::IceBox { pos, .. } => ("IceBox", point(pos)),
             LevelObject::MetalCube { pos, .. } => ("MetalCube", point(pos)),
+            LevelObject::Ashlar { pos, .. } => ("Ashlar", point(pos)),
             LevelObject::IceWall { base, .. } => ("IceWall", point(base)),
             LevelObject::GlassSheet { pos, .. } => ("GlassSheet", point(pos)),
             LevelObject::FramedWindow { pos, .. } => ("FramedWindow", point(pos)),
@@ -2098,7 +2114,9 @@ impl LevelObject {
             LevelObject::IceBox {
                 half_extents, yaw, ..
             } => rect(half_extents.0, half_extents.2, *yaw),
-            LevelObject::MetalCube { size, yaw, .. } => rect(size * 0.5, size * 0.5, *yaw),
+            LevelObject::MetalCube { size, yaw, .. } | LevelObject::Ashlar { size, yaw, .. } => {
+                rect(size * 0.5, size * 0.5, *yaw)
+            }
             LevelObject::House { half_extents, .. } => rect(half_extents.0, half_extents.2, 0.0),
             // A window stands on its bottom edge; a floor covers its size.
             LevelObject::GlassSheet {
@@ -2347,6 +2365,7 @@ impl LevelObject {
             LevelObject::Box { .. }
             | LevelObject::IceBox { .. }
             | LevelObject::MetalCube { .. }
+            | LevelObject::Ashlar { .. }
             | LevelObject::IceWall { .. }
             | LevelObject::GlassSheet { .. }
             | LevelObject::FramedWindow { .. }
@@ -2487,7 +2506,7 @@ impl LevelObject {
                 p3(pos);
                 *yaw += turn;
             }
-            LevelObject::MetalCube { pos, yaw, .. } => {
+            LevelObject::MetalCube { pos, yaw, .. } | LevelObject::Ashlar { pos, yaw, .. } => {
                 p3(pos);
                 *yaw += turn;
             }
@@ -2726,6 +2745,18 @@ impl LevelObject {
                 metal: *metal,
                 size: *size,
                 yaw: *yaw,
+            }),
+
+            LevelObject::Ashlar {
+                pos,
+                size,
+                yaw,
+                mark,
+            } => Box::new(AshlarDef {
+                pos: *pos,
+                size: *size,
+                yaw: *yaw,
+                mark: *mark,
             }),
 
             LevelObject::IceWall {

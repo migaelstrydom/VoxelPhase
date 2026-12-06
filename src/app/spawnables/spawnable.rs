@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use specs::{Entity, World};
 
 use crate::core::error::EngineResult;
-use crate::rendering::engraving::Engraving;
+use crate::rendering::carving::Carving;
 use crate::rendering::material::{Material, MaterialId, MaterialManagerBuilder};
 use crate::rendering::pattern::{Pattern, Spread, TextureCache};
 use crate::rendering::substance::Substance;
@@ -117,31 +117,31 @@ impl MaterialCtx<'_> {
             .register(substance.material(texture).with_relief(relief)))
     }
 
-    /// The same, with `engraving` cut into the texture: one tile, laid out on
+    /// The same, with `carving` cut into the texture: one tile, laid out on
     /// the texture's own coordinates, so the mesh wearing it has to map the
-    /// engraved face across exactly `0..1`.
-    pub fn engraved(
+    /// carved face across exactly `0..1`.
+    pub fn carved(
         &mut self,
         substance: &Substance,
         pattern: &Pattern,
         seed: u32,
         size: u32,
-        engraving: &Engraving,
+        carving: &dyn Carving,
     ) -> EngineResult<MaterialId> {
-        let texture = self.textures_cache.get_or_engrave(
+        let texture = self.textures_cache.get_or_carve(
             self.textures,
             pattern,
             &substance.palette,
             seed,
             size,
-            engraving,
+            carving,
         )?;
 
-        // The engraving is the only relief the texture carries, so the alpha
+        // The carving is the only relief the texture carries, so the alpha
         // runs across exactly its depth.
         Ok(self
             .materials
-            .register(substance.material(texture).with_relief(engraving.depth)))
+            .register(substance.material(texture).with_relief(carving.depth())))
     }
 }
 

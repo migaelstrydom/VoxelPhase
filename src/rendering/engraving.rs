@@ -20,6 +20,7 @@
 use fontdue::{Font, FontSettings};
 
 use crate::core::error::{EngineError, EngineResult};
+use crate::rendering::carving::Carving;
 use crate::rendering::colour::Colour;
 use crate::rendering::typeface::JETBRAINS_MONO;
 
@@ -82,12 +83,17 @@ impl CutFill {
     }
 }
 
-impl Engraving {
-    /// Cut this engraving into a square RGBA8 texture `size` texels across.
-    ///
-    /// The texture's alpha must be height (`1` at the surface), which it is
-    /// for any bake whose pattern carries no relief of its own.
-    pub fn cut(&self, pixels: &mut [u8], size: u32) -> EngineResult<()> {
+impl Carving for Engraving {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn depth(&self) -> f32 {
+        self.depth
+    }
+
+    /// Cut this engraving into the texture.
+    fn carve(&self, pixels: &mut [u8], size: u32) -> EngineResult<()> {
         let mask = self.mask(size)?;
         for (texel, coverage) in pixels.chunks_exact_mut(4).zip(mask) {
             if coverage <= 0.0 {
@@ -104,7 +110,9 @@ impl Engraving {
         }
         Ok(())
     }
+}
 
+impl Engraving {
     /// How much of each texel the engraving cuts away, in `[0, 1]`.
     pub fn mask(&self, size: u32) -> EngineResult<Vec<f32>> {
         let font = Font::from_bytes(JETBRAINS_MONO, FontSettings::default())
@@ -225,7 +233,7 @@ mod tests {
         for texel in pixels.chunks_exact_mut(4) {
             texel[3] = 255;
         }
-        text.cut(&mut pixels, SIZE).unwrap();
+        text.carve(&mut pixels, SIZE).unwrap();
 
         for (texel, coverage) in pixels.chunks_exact(4).zip(&mask) {
             if *coverage == 0.0 {

@@ -93,7 +93,7 @@ impl Spawnable for MetalCubeDef {
         let seed = seed_from_position(self.pos, 0);
         Ok(vec![
             ctx.patterned(&substance, &pattern::POLISHED_METAL, seed, TEXTURE_SIZE)?,
-            ctx.engraved(
+            ctx.carved(
                 &substance,
                 &pattern::POLISHED_METAL,
                 seed,

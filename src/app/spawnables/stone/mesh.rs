@@ -41,9 +41,9 @@ const SPACING: f32 = 0.05;
 
 /// Most vertices one piece may be drawn with at its finest.
 ///
-/// Every model is re-uploaded each frame, so the drawing's density is paid for
-/// every frame by every stone, not once. At this ceiling a thirteen-stone arch
-/// is a few megabytes a frame, beside terrain's thirty.
+/// Every stone's markings are its own, so no two share a model: the drawing's
+/// density is paid in memory by every stone, and in triangles by every pass
+/// that draws one up close.
 const MAX_VERTICES: usize = 4500;
 
 /// Coarsest grid a face is ever cut into: enough that a small wedge still

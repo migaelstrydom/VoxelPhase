@@ -10,7 +10,7 @@
 //! byte-identical by construction rather than by assumption:
 //!
 //! ```text
-//!   (pattern name, palette, seed, tile size, spread, engraving) ──▶ TextureHandle
+//!   (pattern name, palette, seed, tile size, spread, carving) ──▶ TextureHandle
 //! ```
 //!
 //! Objects that *want* to differ still do — they pass different seeds, which is
@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 
 use crate::core::error::EngineResult;
-use crate::rendering::engraving::Engraving;
+use crate::rendering::carving::Carving;
 use crate::rendering::pattern::layer::{Pattern, Spread};
 use crate::rendering::substance::Palette;
 use crate::resources::textures::{TextureHandle, TextureManager};
@@ -39,8 +39,8 @@ pub struct TextureKey {
     seed: u32,
     size: u32,
     spread: Spread,
-    /// The id of the engraving cut into the bake, if any.
-    engraving: Option<&'static str>,
+    /// The id of the carving cut into the bake, if any.
+    carving: Option<&'static str>,
 }
 
 impl TextureKey {
@@ -63,7 +63,7 @@ impl TextureKey {
             seed,
             size,
             spread,
-            engraving: None,
+            carving: None,
         }
     }
 
@@ -72,10 +72,10 @@ impl TextureKey {
         self.spread.texture_size(self.size)
     }
 
-    /// The same key, for the bake with `engraving` cut into it.
-    pub fn engraved(self, engraving: &Engraving) -> Self {
+    /// The same key, for the bake with `carving` cut into it.
+    pub fn carved(self, carving: &dyn Carving) -> Self {
         Self {
-            engraving: Some(engraving.id),
+            carving: Some(carving.id()),
             ..self
         }
     }
@@ -115,22 +115,22 @@ impl TextureCache {
         })
     }
 
-    /// The texture for this pattern with `engraving` cut into it, baked once
-    /// per engraving. One tile across: an engraving is laid out on the
-    /// texture's own coordinates, so a spread would repeat it.
-    pub fn get_or_engrave(
+    /// The texture for this pattern with `carving` cut into it, baked once
+    /// per carving. One tile across: a carving is laid out on the texture's
+    /// own coordinates, so a spread would repeat it.
+    pub fn get_or_carve(
         &mut self,
         textures: &TextureManager,
         pattern: &Pattern,
         palette: &Palette,
         seed: u32,
         size: u32,
-        engraving: &Engraving,
+        carving: &dyn Carving,
     ) -> EngineResult<TextureHandle> {
-        let key = TextureKey::new(pattern, palette, seed, size, Spread::ONE).engraved(engraving);
+        let key = TextureKey::new(pattern, palette, seed, size, Spread::ONE).carved(carving);
         self.get_or_insert(textures, key, || {
             let mut pixels = pattern.bake(size, palette, seed);
-            engraving.cut(&mut pixels, size)?;
+            carving.carve(&mut pixels, size)?;
             Ok(pixels)
         })
     }
@@ -174,7 +174,7 @@ impl TextureCache {
 mod tests {
     use super::*;
     use crate::rendering::colour::Colour;
-    use crate::rendering::engraving::CutFill;
+    use crate::rendering::engraving::{CutFill, Engraving};
     use crate::rendering::pattern::library;
 
     fn palette(base: f32) -> Palette {
@@ -243,10 +243,10 @@ mod tests {
         );
     }
 
-    /// An engraved bake is a different picture from the plain one, and from
-    /// the same bake engraved with something else.
+    /// A carved bake is a different picture from the plain one, and from
+    /// the same bake carved with something else.
     #[test]
-    fn an_engraving_changes_the_key() {
+    fn a_carving_changes_the_key() {
         let engraving = |id| Engraving {
             id,
             lines: Vec::new(),
@@ -255,10 +255,10 @@ mod tests {
         };
         let plain = TextureKey::new(&library::STONE, &palette(0.6), 1, 256, Spread::ONE);
 
-        assert_ne!(plain, plain.engraved(&engraving("W")));
+        assert_ne!(plain, plain.carved(&engraving("W")));
         assert_ne!(
-            plain.engraved(&engraving("W")),
-            plain.engraved(&engraving("Au"))
+            plain.carved(&engraving("W")),
+            plain.carved(&engraving("Au"))
         );
     }
 
