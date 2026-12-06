@@ -257,6 +257,10 @@ Done:
   length had five times the triangles); buried vertices are dropped, and bumps are sized
   in metres and spread evenly by area. Foliage triangles fell from about
   157k to 117k. A shrub can be grown to a height, as a column or a mound.
+  The spacing is now 5 cm: at 2.5 cm, four times the triangles bought only
+  the leaf-sized relief, which is hard to see even 3 m off
+  (`visual_bench leaves`). Coarser levels are the skin grown again at 10
+  and 20 cm (`foliage/skin_levels.rs`).
 - **Leaf particles:** besides landings and uprooting, whatever moves
   through a clump knocks leaves off (`rustle.rs`), and a clump flying faster
   than 4 m/s trails them (`trail.rs`). At most 300 are alive at once

@@ -75,7 +75,7 @@ pub struct SkinSpec {
 impl Default for SkinSpec {
     fn default() -> Self {
         Self {
-            vertex_spacing: 0.025,
+            vertex_spacing: 0.05,
             nub_radius: 0.075,
             nub_depth: 0.045,
             roughness: 0.018,

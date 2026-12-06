@@ -4,8 +4,7 @@
 //! ```text
 //!   SkinSpec ──grow at vertex_spacing ×1──▶ finest ─────────────┐
 //!            ──grow at vertex_spacing ×2──▶ coarser ──measured──┤
-//!            ──grow at vertex_spacing ×4──▶ coarser ──measured──┼──▶ SkinLevels
-//!                         ⋮                                     │
+//!            ──grow at vertex_spacing ×4──▶ coarser ──measured──┴──▶ SkinLevels
 //! ```
 //!
 //! A skin is its own level maker, not the simplifier's: growing it coarser
@@ -24,9 +23,10 @@ use crate::model::{Look, Mesh, Model, ModelPart};
 use crate::rendering::material::MaterialId;
 use crate::shape::measure::MeasuredAgainst;
 
-/// The most coarser levels a skin is grown at: by the last, at eight times
-/// the finest's spacing, a nub is a vertex or two.
-const MOST_COARSER: u32 = 3;
+/// The most coarser levels a skin is grown at: by the last, at four times
+/// the finest's spacing, a nub is a vertex or two. Any coarser opens holes
+/// where faces between lobes are dropped as buried.
+const MOST_COARSER: u32 = 2;
 /// A coarser level that keeps more than this share of the triangles of the
 /// one before is not worth drawing: a lobe's sphere is at its fewest.
 const MOST_KEPT: f32 = 0.75;
@@ -43,7 +43,7 @@ pub struct SkinLevels {
 
 impl SkinSpec {
     /// The skin over `shape`, its nubs placed from `seed`, with coarser
-    /// stand-ins grown at twice, four and eight times its spacing, as many
+    /// stand-ins grown at twice and four times its spacing, as many
     /// of them as each keep few enough of the triangles of the one before.
     pub fn grow_levels(&self, shape: &FoliageShape, seed: u32) -> SkinLevels {
         let grown: Vec<Skin> = (0..=MOST_COARSER)
