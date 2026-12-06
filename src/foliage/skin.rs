@@ -9,17 +9,16 @@
 //!
 //! The silhouette is in the mesh, because a smooth ball with leafy shading
 //! still reads as a plastic ball. Built once, in the clump's frame, and drawn
-//! as it was built.
-
-use std::sync::Arc;
+//! as it was built, or grown again coarser for its levels (`skin_levels`).
 
 use nalgebra::{Isometry3, Point3, Vector2, Vector3, Vector4};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use rayon::prelude::*;
 
 use super::shape::{FoliageShape, Lobe};
 use crate::geometry::{generate_ellipsoid_rings, generate_geodesic, Icosphere};
-use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
+use crate::model::{Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::perlin_3d;
@@ -109,14 +108,6 @@ impl Skin {
     pub fn primitive(self, material: MaterialId) -> MeshPrimitive {
         MeshPrimitive::new(Mesh::new(self.vertices, self.indices), material)
     }
-
-    /// The skin as a model of its own in `material`, uploaded once and drawn
-    /// in its entity's frame wherever that goes.
-    pub fn model(self, material: MaterialId) -> Arc<Model> {
-        Arc::new(Model::single_level(vec![ModelPart::new(vec![
-            self.primitive(material)
-        ])]))
-    }
 }
 
 /// One nub on a lobe: where it points, how big it is and how its sprig is
@@ -139,27 +130,31 @@ impl SkinSpec {
             let nubs = self.nubs(lobe, &mut rng);
             let sphere = self.mesh(lobe);
             let base = vertices.len() as u32;
-            let mut hidden = Vec::with_capacity(sphere.positions.len());
-            for &direction in &sphere.positions {
-                let (height, nub) = self.nub_height(direction, lobe, &nubs);
-                let surface = lobe.surface_point(direction, 1.0).coords;
-                let lumps = surface * WOBBLE_FREQUENCY;
-                let wobble = perlin_3d(lumps.x + index as f32 * 7.1, lumps.y, lumps.z, seed)
-                    * self.roughness;
-                let at = surface * LEAF_FREQUENCY;
-                let leaves = self.leaf_relief * perlin_3d(at.x, at.y, at.z, seed ^ 0xa5a5);
-                let normal = lobe.normal_at(direction);
-                let lift = wobble + leaves - self.nub_depth * (1.0 - height);
-                let position = Point3::from(surface) + normal * lift;
-                hidden.push(self.is_buried(position, index, shape));
-                vertices.push(Vertex {
-                    pos: position.coords,
-                    color: opaque(self.colour(height, nub)),
-                    tex_coords: Vector2::zeros(),
-                    normal,
-                    ao: self.crevice(height) * lobe_occlusion(position, normal, index, shape),
-                });
-            }
+            let (grown, hidden): (Vec<Vertex>, Vec<bool>) = sphere
+                .positions
+                .par_iter()
+                .map(|&direction| {
+                    let (height, nub) = self.nub_height(direction, lobe, &nubs);
+                    let surface = lobe.surface_point(direction, 1.0).coords;
+                    let lumps = surface * WOBBLE_FREQUENCY;
+                    let wobble = perlin_3d(lumps.x + index as f32 * 7.1, lumps.y, lumps.z, seed)
+                        * self.roughness;
+                    let at = surface * LEAF_FREQUENCY;
+                    let leaves = self.leaf_relief * perlin_3d(at.x, at.y, at.z, seed ^ 0xa5a5);
+                    let normal = lobe.normal_at(direction);
+                    let lift = wobble + leaves - self.nub_depth * (1.0 - height);
+                    let position = Point3::from(surface) + normal * lift;
+                    let vertex = Vertex {
+                        pos: position.coords,
+                        color: opaque(self.colour(height, nub)),
+                        tex_coords: Vector2::zeros(),
+                        normal,
+                        ao: self.crevice(height) * lobe_occlusion(position, normal, index, shape),
+                    };
+                    (vertex, self.is_buried(position, index, shape))
+                })
+                .unzip();
+            vertices.extend(grown);
             for face in sphere.indices.chunks_exact(3) {
                 if face.iter().all(|&i| hidden[i as usize]) {
                     continue;

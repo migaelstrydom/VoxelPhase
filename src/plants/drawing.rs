@@ -4,7 +4,7 @@
 //!
 //! ```text
 //!   Plant ──PlantDrawing::grow──▶ bark per limb (whole, and snapped for a branch)
-//!                                 leaves per crown
+//!                                 leaves per crown, and their coarser levels
 //!   PlantDrawing ──bark(limb, base) / leaves(crown)──▶ a Look, in the frame
 //!                  of the collider it is drawn on (PartLooks)
 //! ```
@@ -12,11 +12,12 @@
 use std::sync::Arc;
 
 use nalgebra::{Isometry3, Translation3};
+use rayon::prelude::*;
 
 use super::bark::{BarkSpec, LimbBase};
 use super::limbs::LimbKind;
 use super::plant::Plant;
-use crate::foliage::{Skin, SkinSpec};
+use crate::foliage::{Skin, SkinLevels, SkinSpec};
 use crate::model::Look;
 use crate::rendering::material::MaterialId;
 
@@ -40,8 +41,8 @@ pub struct PlantDrawing {
     /// Each branch's bark with its base snapped, for once it has broken
     /// off; `None` for a limb that never breaks off.
     snapped: Vec<Option<Skin>>,
-    /// Each crown's leaves.
-    leaves: Vec<Skin>,
+    /// Each crown's leaves, with their coarser stand-ins.
+    leaves: Vec<SkinLevels>,
 }
 
 impl PlantDrawing {
@@ -66,12 +67,12 @@ impl PlantDrawing {
                 .collect(),
             leaves: plant
                 .masses
-                .iter()
+                .par_iter()
                 .enumerate()
                 .map(|(m, mass)| {
                     let skin_seed = seed.wrapping_add(m as u32 * 7919);
                     SkinSpec::default()
-                        .grow(&mass.shape, skin_seed)
+                        .grow_levels(&mass.shape, skin_seed)
                         .moved(&mass.pose)
                 })
                 .collect(),
@@ -91,7 +92,8 @@ impl PlantDrawing {
 
     /// Crown `m`'s leaves, in the frame at `at` in the plant's.
     pub fn leaves(&self, m: usize, at: &Isometry3<f32>) -> Arc<Look> {
-        Self::look(&self.leaves[m], at, self.look.leaves)
+        let leaves = self.leaves[m].clone().moved(&at.inverse());
+        Arc::new(leaves.look(self.look.leaves))
     }
 
     /// `skin` drawn in `material`, moved from the plant's frame into the one

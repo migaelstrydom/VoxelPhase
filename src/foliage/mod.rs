@@ -1,7 +1,7 @@
 //! Foliage: soft greenery, a firm core physics sees inside a skin of leaves that only drag and drawing see.
 //!
 //! ```text
-//!   ShrubSpec ──grow(seed)──▶ FoliageShape (lobes) ──┬──▶ SkinSpec ──▶ Skin (nubbly mesh, AO baked)
+//!   ShrubSpec ──grow(seed)──▶ FoliageShape (lobes) ──┬──▶ SkinSpec ──▶ SkinLevels (nubbly mesh, AO baked; coarser grown sparser)
 //!                                                    │
 //!                     Foliage component ◀────────────┘
 //!                     │  Rooted { pose }  ── no body: nothing collides with it
@@ -30,6 +30,7 @@ mod leaf_core;
 mod rustle;
 mod shape;
 mod skin;
+mod skin_levels;
 mod systems;
 mod thicket;
 mod trail;
@@ -43,6 +44,7 @@ pub use leaf_core::LeafCore;
 pub use rustle::{FoliageRustleSystem, Rustle};
 pub use shape::{FoliageShape, Lobe, ShrubSpec};
 pub use skin::{LeafPalette, Skin, SkinSpec};
+pub use skin_levels::SkinLevels;
 pub use systems::{leaf_emitter, FoliageLandingSystem, FoliageUprootSystem};
 pub use thicket::leaf_depth;
 pub use trail::{FoliageTrailSystem, Trail};

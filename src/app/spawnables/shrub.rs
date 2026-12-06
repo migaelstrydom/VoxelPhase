@@ -91,7 +91,7 @@ impl Spawnable for ShrubDef {
         let spec = if self.loose { spec } else { spec.rooted() };
         let spec = self.height.map_or(spec, |h| spec.with_height(h));
         let shape = Arc::new(spec.grow(seed));
-        let skin = SkinSpec::default().grow(&shape, seed);
+        let skin = SkinSpec::default().grow_levels(&shape, seed);
         let yaw = (seed % 360) as f32 * std::f32::consts::PI / 180.0;
         let core = LeafCore::default();
         let (pose, sunk) = if self.loose {

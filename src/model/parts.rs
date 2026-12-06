@@ -78,7 +78,7 @@ pub struct Model {
 
 impl Model {
     /// A model with no coarser levels: for what is made at runtime (a cut
-    /// piece, a shard, a skin of leaves), never for a sculpted look.
+    /// piece, a shard), never for a sculpted look.
     pub fn single_level(parts: Vec<ModelPart>) -> Self {
         Self {
             parts,
