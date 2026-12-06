@@ -69,12 +69,27 @@ struct Band {
     span: f32,
     /// Its longest wavelength, m.
     longest: f32,
-    /// Per texel of the spectrum, the wave there: its wavevector, 1/m, its
-    /// angular frequency, rad/s, and its complex amplitude at time zero,
-    /// zero outside the band.
-    waves: Vec<(Vector2<f32>, f32, Complex<f32>)>,
+    /// The band's waves, a few hundred of the spectrum's texels: every
+    /// other texel is zero at all times.
+    waves: Vec<Wave>,
     /// The spectrum at the frame's time, then the slopes it sums to.
     work: Vec<Complex<f32>>,
+}
+
+/// One texel of a band's spectrum.
+#[derive(Clone, Copy)]
+struct Wave {
+    /// Its index in the row-major spectrum.
+    texel: usize,
+    /// Wavevector, 1/m.
+    k: Vector2<f32>,
+    /// Angular frequency, rad/s.
+    omega: f32,
+    /// Complex amplitude at time zero.
+    amplitude: Complex<f32>,
+    /// The amplitude of the wave at `-k`, summed with this one's so that the
+    /// surface is real.
+    mirror: Complex<f32>,
 }
 
 impl ChopTiles {
@@ -133,22 +148,38 @@ impl Band {
     fn new(longest: f32, span: f32, rng: &mut StdRng, fft: &Fft) -> Self {
         let n = CHOP_TILE_TEXELS;
         let (k_min, k_max) = (TAU / longest, 2.0 * TAU / longest);
-        let mut waves = Vec::with_capacity(n * n);
+        let mut amplitudes = vec![Complex::new(0.0, 0.0); n * n];
         for row in 0..n {
             for col in 0..n {
                 let k = Vector2::new(signed(col, n), signed(row, n)) * (TAU / span);
                 let length = k.norm();
-                let amplitude = if length >= k_min && length < k_max {
+                if length >= k_min && length < k_max {
                     let along = k.dot(&WIND) / length;
                     let spread = along.max(0.0).powi(SPREAD_POWER) + AGAINST_WIND;
                     // Equal slope per octave: as many waves in an annulus
                     // as its area, so each one's slope variance ∝ 1/k².
                     let height = spread.sqrt() / (length * length);
-                    Complex::new(gaussian(rng), gaussian(rng)) * height
-                } else {
-                    Complex::new(0.0, 0.0)
-                };
-                waves.push((k, (GRAVITY * length).sqrt(), amplitude));
+                    amplitudes[row * n + col] = Complex::new(gaussian(rng), gaussian(rng)) * height;
+                }
+            }
+        }
+        let mut waves = Vec::new();
+        for row in 0..n {
+            for col in 0..n {
+                let k = Vector2::new(signed(col, n), signed(row, n)) * (TAU / span);
+                let amplitude = amplitudes[row * n + col];
+                let mirror = amplitudes[((n - row) % n) * n + (n - col) % n];
+                if k == Vector2::zeros() || (amplitude == Complex::ZERO && mirror == Complex::ZERO)
+                {
+                    continue;
+                }
+                waves.push(Wave {
+                    texel: row * n + col,
+                    k,
+                    omega: (GRAVITY * k.norm()).sqrt(),
+                    amplitude,
+                    mirror,
+                });
             }
         }
         let mut band = Self {
@@ -164,30 +195,23 @@ impl Band {
             .sqrt()
             .max(1.0e-12);
         for wave in &mut band.waves {
-            wave.2 /= rms;
+            wave.amplitude /= rms;
+            wave.mirror /= rms;
         }
         band
     }
 
     /// Its slopes at `time` into `out`.
     fn sum(&mut self, time: f32, fft: &Fft, out: &mut [[f32; 2]]) {
-        let n = CHOP_TILE_TEXELS;
-        for row in 0..n {
-            for col in 0..n {
-                let (k, omega, a) = self.waves[row * n + col];
-                if k == Vector2::zeros() {
-                    self.work[row * n + col] = Complex::new(0.0, 0.0);
-                    continue;
-                }
-                // Each wave and its mirror, so the surface is real.
-                let mirror = self.waves[((n - row) % n) * n + (n - col) % n].2;
-                let phase = ((omega as f64 * time as f64) % std::f64::consts::TAU) as f32;
-                let turn = Complex::new(phase.cos(), -phase.sin());
-                let height = a * turn + mirror.conj() * turn.conj();
-                // Both slopes in one transform: x real, z imaginary.
-                let i = Complex::new(0.0, 1.0);
-                self.work[row * n + col] = i * height * k.x - height * k.y;
-            }
+        self.work.fill(Complex::ZERO);
+        for wave in &self.waves {
+            let phase = ((wave.omega as f64 * time as f64) % std::f64::consts::TAU) as f32;
+            let turn = Complex::new(phase.cos(), -phase.sin());
+            // Each wave and its mirror, so the surface is real.
+            let height = wave.amplitude * turn + wave.mirror.conj() * turn.conj();
+            // Both slopes in one transform: x real, z imaginary.
+            let i = Complex::new(0.0, 1.0);
+            self.work[wave.texel] = i * height * wave.k.x - height * wave.k.y;
         }
         fft.inverse_2d(&mut self.work);
         for (o, w) in out.iter_mut().zip(&self.work) {
@@ -258,10 +282,14 @@ impl Fft {
     }
 
     /// The unnormalised inverse transform of an n×n row-major grid in place.
+    /// A row all zero transforms to zero, so it is left as it is: a band's
+    /// spectrum is zero in all but a few rows.
     fn inverse_2d(&self, data: &mut [Complex<f32>]) {
         let n = self.n;
         for row in data.chunks_mut(n) {
-            self.inverse(row);
+            if row.iter().any(|c| *c != Complex::ZERO) {
+                self.inverse(row);
+            }
         }
         let mut column = vec![Complex::new(0.0, 0.0); n];
         for col in 0..n {
@@ -292,6 +320,38 @@ mod tests {
         for col in 0..n {
             let expected = (TAU * 3.0 * col as f32 / n as f32).cos();
             assert!((data[5 * n + col].re - expected).abs() < 1e-5);
+        }
+    }
+
+    /// Each texel of a band's tile is the sum of its waves at that texel,
+    /// summed directly, though only the band's waves are kept and the rows
+    /// of the spectrum without one are not transformed.
+    #[test]
+    fn a_tile_is_its_waves_summed() {
+        let mut tiles = ChopTiles::new();
+        let n = CHOP_TILE_TEXELS;
+        let time = 3.7;
+        let slopes = tiles.at(time)[..n * n].to_vec();
+        let band = &tiles.bands[0];
+        for (row, col) in [(0, 0), (5, 77), (64, 3), (127, 127)] {
+            let mut sum = Complex::new(0.0f64, 0.0);
+            for wave in &band.waves {
+                let phase = (wave.omega as f64 * time as f64) % std::f64::consts::TAU;
+                let turn = Complex::new(phase.cos(), -phase.sin());
+                let a = Complex::new(wave.amplitude.re as f64, wave.amplitude.im as f64);
+                let m = Complex::new(wave.mirror.re as f64, wave.mirror.im as f64);
+                let height = a * turn + m.conj() * turn.conj();
+                let value =
+                    Complex::new(0.0, 1.0) * height * wave.k.x as f64 - height * wave.k.y as f64;
+                let (kr, kc) = (wave.texel / n, wave.texel % n);
+                let angle = std::f64::consts::TAU * ((kr * row + kc * col) % n) as f64 / n as f64;
+                sum += value * Complex::new(angle.cos(), angle.sin());
+            }
+            let got = slopes[row * n + col];
+            assert!(
+                (got[0] as f64 - sum.re).abs() < 1.0e-3 && (got[1] as f64 - sum.im).abs() < 1.0e-3,
+                "texel ({row}, {col}): {got:?} against {sum}"
+            );
         }
     }
 
