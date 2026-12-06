@@ -33,7 +33,8 @@ use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::RoundedBox;
 
-/// Peeled willow: pale straw, matte. Its density is the whole hamper's,
+/// Peeled willow: pale straw, matte, clearly paler than timber at any
+/// distance, as the lightest block should read. Its density is the whole hamper's,
 /// walls and the air inside them, at a gameplay value: a 0.9 m hamper
 /// weighs about 30 kg.
 pub const WICKER: Substance = Substance {
@@ -41,8 +42,8 @@ pub const WICKER: Substance = Substance {
         roughness: 0.82,
         metallic: 0.0,
     },
-    palette: Palette::from_base_const(Colour::new(0.8, 0.66, 0.42, 1.0), 0.14)
-        .with_accent(Colour::new(0.55, 0.42, 0.24, 1.0)),
+    palette: Palette::from_base_const(Colour::new(0.88, 0.76, 0.52, 1.0), 0.14)
+        .with_accent(Colour::new(0.74, 0.6, 0.36, 1.0)),
     grain: GrainSpec::NONE,
     grain_by_uv: false,
     ..substance::PINE.with_coefficients(0.3, 0.7, 40.0)
@@ -62,8 +63,8 @@ const SEED: u32 = 606;
 
 /// How round its edges are, and how far its faces bow out, as shares of the
 /// half-edge: a basket's edges are bent rods, its sides give.
-const ROUNDING: f32 = 0.16;
-const SWELL: f32 = 0.03;
+const ROUNDING: f32 = 0.24;
+const SWELL: f32 = 0.07;
 
 const WILLOW: Slot = Slot(0);
 
