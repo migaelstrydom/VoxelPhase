@@ -36,13 +36,14 @@ use crate::app::creatures::{
 use crate::app::spawnables::{
     AshlarDef, BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef,
     CoralDef, CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef, DrumDef, FencePostDef,
-    FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef,
-    HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef, IceWallDef,
-    IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef,
-    OctahedronDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef,
-    Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef,
-    StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef,
-    TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
+    FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef,
+    GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef,
+    IceWallDef, IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef,
+    MovingPlatformDef, OctahedronDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef,
+    PlayWheelDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef,
+    Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef,
+    TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS,
+    BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -1149,6 +1150,17 @@ pub enum LevelObject {
         #[serde(default)]
         yaw: f32,
     },
+    /// Block of Bosch's pink flesh-stone: as heavy as water, it hangs where
+    /// it is put in a pool; struck hard it splits and leaks, harder it bursts.
+    FleshStone {
+        pos: (f32, f32, f32),
+        /// Edge length, in metres.
+        #[serde(default = "FleshStoneDef::default_size")]
+        size: f32,
+        /// Rotation about `+Y`, in degrees.
+        #[serde(default)]
+        yaw: f32,
+    },
     /// Wall of ice bricks in a running bond. Loose bricks: it can be knocked
     /// down.
     IceWall {
@@ -2004,6 +2016,7 @@ impl LevelObject {
             LevelObject::IceBox { pos, .. } => ("IceBox", point(pos)),
             LevelObject::MetalCube { pos, .. } => ("MetalCube", point(pos)),
             LevelObject::Ashlar { pos, .. } => ("Ashlar", point(pos)),
+            LevelObject::FleshStone { pos, .. } => ("FleshStone", point(pos)),
             LevelObject::Coral { pos, .. } => ("Coral", point(pos)),
             LevelObject::ColumnDrum { pos, .. } => ("ColumnDrum", point(pos)),
             LevelObject::Wicker { pos, .. } => ("Wicker", point(pos)),
@@ -2182,6 +2195,7 @@ impl LevelObject {
             }
             LevelObject::MetalCube { size, yaw, .. }
             | LevelObject::Timber { size, yaw, .. }
+            | LevelObject::FleshStone { size, yaw, .. }
             | LevelObject::Coral { size, yaw, .. }
             | LevelObject::Wicker { size, yaw, .. }
             | LevelObject::Ashlar { size, yaw, .. } => rect(size * 0.5, size * 0.5, *yaw),
@@ -2434,6 +2448,7 @@ impl LevelObject {
             | LevelObject::IceBox { .. }
             | LevelObject::MetalCube { .. }
             | LevelObject::Ashlar { .. }
+            | LevelObject::FleshStone { .. }
             | LevelObject::Coral { .. }
             | LevelObject::ColumnDrum { .. }
             | LevelObject::Wicker { .. }
@@ -2580,6 +2595,7 @@ impl LevelObject {
             }
             LevelObject::MetalCube { pos, yaw, .. }
             | LevelObject::Timber { pos, yaw, .. }
+            | LevelObject::FleshStone { pos, yaw, .. }
             | LevelObject::Coral { pos, yaw, .. }
             | LevelObject::ColumnDrum { pos, yaw, .. }
             | LevelObject::Wicker { pos, yaw, .. }
@@ -2851,6 +2867,12 @@ impl LevelObject {
             }),
 
             LevelObject::Coral { pos, size, yaw } => Box::new(CoralDef {
+                pos: *pos,
+                size: *size,
+                yaw: *yaw,
+            }),
+
+            LevelObject::FleshStone { pos, size, yaw } => Box::new(FleshStoneDef {
                 pos: *pos,
                 size: *size,
                 yaw: *yaw,
