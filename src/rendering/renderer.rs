@@ -1286,9 +1286,11 @@ impl Renderer {
     /// of bindings. Overlay draws land after the scene is resolved and are
     /// recorded where they are issued.
     ///
-    /// `bounds` is only asked for when the draw turns out to be blended,
-    /// which sorts by it, or opaque and bounded while any reflection probe
-    /// is live, which culls by it.
+    /// Each pass culls a scene draw for itself, by a sphere around `bounds`:
+    /// the shadow map takes it only where it can cast into the map, the
+    /// scene only where the camera sees it, and the probes, which judge for
+    /// themselves, whether the camera sees it or not. Overlay draws are never
+    /// culled, and never ask for `bounds`.
     fn submit_draw(
         &mut self,
         cb: vk::CommandBuffer,
@@ -1302,71 +1304,96 @@ impl Renderer {
             texture_set,
             surface,
         } = shading;
-        // Park this draw's shading parameters in the frame's surface table.
-        let surface_index = self.frame_mut().surfaces.push(surface.to_gpu());
+        let wireframe = options.wireframe_overlay && self.debug_wireframe_backfaces;
+        if options.pass == DrawPass::Overlay {
+            let geometry = self.committed(model, draw_info, surface, texture_set);
+            self.recording.counters.overlay_draws += 1;
+            self.recording.counters.triangles += (draw_info.index_count / 3) as u64;
+            let mut recorder = self.geometry_recorder(cb);
+            recorder.draw(self.pipeline.transparent, &geometry);
+            if wireframe {
+                recorder.overdraw(
+                    self.pipeline.wireframe_backface,
+                    self.wireframe_color,
+                    &geometry,
+                );
+            }
+            return Ok(());
+        }
+
+        let bounds = bounds();
+        let sphere = BoundingSphere::around(&bounds, model);
 
         // A shadow map stores one depth per texel and has no way to express
         // partial occlusion, so a transmissive caster can only throw a fully
         // solid shadow. Whether that is better or worse than none is the
         // material's call, not the pass's — a cloudy block wants the shadow,
         // a window would only put a hard black bite behind itself.
-        if options.casts_shadow && surface.transparency.casts_shadow() && self.shadow.enabled {
-            self.shadow.add_caster(model, &draw_info, None);
+        if options.casts_shadow
+            && surface.transparency.casts_shadow()
+            && self.shadow.enabled
+            && self
+                .shadow
+                .add_caster(model, &draw_info, Some(&sphere.bounding_box()))
+        {
             self.recording.counters.shadow_casters += 1;
         }
 
-        let geometry = GeometryDraw {
+        let in_view = self.camera_view.contains(&sphere);
+        // A material that lets light through is drawn blended, whatever pass
+        // it was asked for. The call site does not know what it is drawing —
+        // a model carries whatever material its spawnable gave it — so the
+        // decision belongs to the surface.
+        if surface.transparency.is_blended() {
+            if in_view {
+                let geometry = self.committed(model, draw_info, surface, texture_set);
+                self.recording.counters.blended_draws += 1;
+                self.recording.counters.triangles += (draw_info.index_count / 3) as u64;
+                self.transparent_queue.push(
+                    BlendedDraw::new(geometry)
+                        .shaded(options.shading)
+                        .sorted_from(&self.camera_pos, &bounds),
+                );
+            }
+            return Ok(());
+        }
+
+        let wanted_by_probes = self.probes.collecting() && options.in_probes == InProbes::Bounded;
+        if !in_view && !wanted_by_probes {
+            return Ok(());
+        }
+        let geometry = self.committed(model, draw_info, surface, texture_set);
+        if wanted_by_probes {
+            self.probes.add_caster(ProbeCaster {
+                geometry,
+                sphere,
+                reach: Reach::Object,
+                owner: options.owner,
+            });
+        }
+        if in_view {
+            self.recording.counters.triangles += (draw_info.index_count / 3) as u64;
+            self.hold_opaque(geometry, wireframe);
+        }
+        Ok(())
+    }
+
+    /// A draw of `draw_info` at `model`, its shading parameters parked in
+    /// the frame's surface table.
+    fn committed(
+        &mut self,
+        model: &Matrix4<f32>,
+        draw_info: DrawInfo,
+        surface: SurfaceParams,
+        texture_set: vk::DescriptorSet,
+    ) -> GeometryDraw {
+        let surface_index = self.frame_mut().surfaces.push(surface.to_gpu());
+        GeometryDraw {
             model: *model,
             draw: draw_info,
             surface_index,
             texture_set,
-        };
-        let wireframe = options.wireframe_overlay && self.debug_wireframe_backfaces;
-
-        // A material that lets light through overrides the scene pass it was
-        // asked for. The call site does not know what it is drawing — a model
-        // carries whatever material its spawnable gave it — so the decision
-        // belongs to the surface.
-        let pass = match options.pass {
-            DrawPass::Opaque if surface.transparency.is_blended() => DrawPass::SceneBlended,
-            other => other,
-        };
-
-        self.recording.counters.triangles += (draw_info.index_count / 3) as u64;
-
-        match pass {
-            DrawPass::SceneBlended => {
-                self.recording.counters.blended_draws += 1;
-                self.transparent_queue.push(
-                    BlendedDraw::new(geometry)
-                        .shaded(options.shading)
-                        .sorted_from(&self.camera_pos, &bounds()),
-                );
-            }
-            DrawPass::Opaque => {
-                self.offer_to_probes(geometry, options.owner, || match options.in_probes {
-                    InProbes::Hidden => None,
-                    InProbes::Bounded => {
-                        Some((BoundingSphere::around(&bounds(), model), Reach::Object))
-                    }
-                });
-                self.hold_opaque(geometry, wireframe);
-            }
-            DrawPass::Overlay => {
-                self.recording.counters.overlay_draws += 1;
-                let mut recorder = self.geometry_recorder(cb);
-                recorder.draw(self.pipeline.transparent, &geometry);
-                if wireframe {
-                    recorder.overdraw(
-                        self.pipeline.wireframe_backface,
-                        self.wireframe_color,
-                        &geometry,
-                    );
-                }
-            }
         }
-
-        Ok(())
     }
 
     /// Hand an opaque draw to the reflection probes, while any is live.

@@ -47,6 +47,11 @@ impl BoundingSphere {
         }
     }
 
+    /// The world-space box around the sphere.
+    pub fn bounding_box(&self) -> AABB {
+        AABB::from_center_half_extents(self.centre.into(), Vector3::repeat(self.radius))
+    }
+
     /// Whether any of the sphere lies within `distance` of `point`.
     pub fn within(&self, point: &Vector3<f32>, distance: f32) -> bool {
         (self.centre - point).norm() - self.radius <= distance
