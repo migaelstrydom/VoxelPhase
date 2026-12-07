@@ -48,6 +48,14 @@ pub struct Hit {
     /// solve, as a block lying on the ground is when it is struck from
     /// above. A backed side passes the blow on rather than moving with it.
     pub backed: [bool; 2],
+    /// The normal impulse the solve that recorded the hit passed between the
+    /// pair, N·s, summed over its contacts: what the contact actually
+    /// carried, as against [`Hit::impulse`], what stopping the pair alone
+    /// takes. A side backed or held against the blow, or a pair pressed
+    /// together by what lies on it, carries more. What each side's
+    /// velocity was changed by, and so what a piece of it coming loose
+    /// already carries away ([`HitSide::impulse_owed_to_piece`](super::side::HitSide::impulse_owed_to_piece)).
+    pub carried: f32,
     /// What the pair met over.
     pub patch: Patch,
     /// The same pair was hit the frame before too. Usually that is the rest

@@ -290,7 +290,9 @@ do today.
   the area its own colliders' envelope shows, `PhysicsWorld::impulse_on`
   over a set of colliders) less what the part already carries of the
   blast's shove on the whole (`BlastMotion`, `fracture/blast_motion.rs`: the whole's change of
-  velocity and spin, at the part's centre), plus any sever kick, applied at
+  velocity and spin, at the part's centre), plus any sever kick (for a
+  contact blow, what it owes the piece over what it carries away,
+  `ContactBlow::kick_for`), applied at
   that part's centre of mass. The group that stays is kicked the same way,
   so no part is pushed by the blast twice. A group struck off-centre spins.
 - **Its share of the compound:** the parts it took, the bonds among them,

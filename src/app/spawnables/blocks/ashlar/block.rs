@@ -184,7 +184,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::blocks::faced::testing::dropped;
+    use crate::app::spawnables::blocks::faced::testing::{dropped, Landed};
 
     fn ashlar(drop: f32) -> AshlarDef {
         AshlarDef {
@@ -198,14 +198,16 @@ mod tests {
     /// Tipped off something low, it is knocked about whole.
     #[test]
     fn a_short_drop_leaves_an_ashlar_whole() {
-        assert_eq!(dropped(&ashlar(0.4), 120).0, 1);
+        assert_eq!(dropped(&ashlar(0.4), 120).pieces, 1);
     }
 
     /// From a height it cracks in two, each half drawn with its share of the
     /// dressed faces.
     #[test]
     fn a_long_fall_cracks_an_ashlar_in_two() {
-        let (pieces, all_drawn) = dropped(&ashlar(4.0), 150);
+        let Landed {
+            pieces, all_drawn, ..
+        } = dropped(&ashlar(4.0), 150);
         assert_eq!(pieces, 2, "a fallen ashlar should lie in two pieces");
         assert!(all_drawn, "a piece of the ashlar has no drawing");
     }

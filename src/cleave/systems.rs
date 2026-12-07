@@ -9,15 +9,16 @@ use specs::{Join, Read, ReadStorage, System, WriteStorage};
 use super::components::BrittleSolid;
 use crate::components::RigidBodyComponent;
 use crate::debug::DebugLog;
-use crate::fracture::{contact_blows, replace_part, Bond, CompoundFracture, PieceSplits};
+use crate::fracture::{
+    contact_blows, replace_part, Bond, CompoundFracture, ContactBlow, PieceSplits,
+};
 use crate::model::PartLooks;
 use crate::physics::{ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, RigidBodyHandle};
 use crate::systems::PhysicsResource;
 
-/// Fastest a freed wedge leaves, in m/s.
-///
-/// The spike a fixed block records is the whole momentum of whatever hit it,
-/// and handing all of that to a wedge would fire it like a bullet.
+/// Fastest a freed wedge leaves, in m/s, over the motion it shares with the
+/// whole: a guard for a light wedge struck by something far heavier, which
+/// its own stop would send off at nearly twice the speed it was struck at.
 const MAX_PIECE_SPEED: f32 = 6.0;
 
 /// How much each wedge is shrunk about its own centre, as a fraction, so
@@ -133,8 +134,9 @@ struct Hit {
     child: ColliderHandle,
     /// Where it landed, in world space.
     point: Point3<f32>,
-    /// The impulse the freed wedge leaves with, in world space.
-    kick: Vector3<f32>,
+    /// The contact blow, which says what the freed wedge is owed; none for
+    /// a blast, which the fracture system pushes the wedges by.
+    blow: ContactBlow,
 }
 
 /// Read this frame's blows and blasts and pick out the ones that break a
@@ -167,7 +169,7 @@ fn gather_hits(
             hits.push(Hit {
                 child: *handle,
                 point: blow.point,
-                kick: blow.push * blow.magnitude,
+                blow: *blow,
             });
             continue;
         }
@@ -198,7 +200,7 @@ fn gather_hits(
                 hits.push(Hit {
                     child: *handle,
                     point: *center,
-                    kick: Vector3::zeros(),
+                    blow: ContactBlow::default(),
                 });
             }
         }
@@ -255,7 +257,7 @@ fn cleave(
         .flatten();
     let Some(pieces) = pieces else {
         // A wedge, not a block. It comes out whole.
-        fracture.sever(part, capped_kick(hit.kick, collider.mass(), 1));
+        fracture.sever(part, capped_kick(&hit.blow, collider.mass()));
         return;
     };
 
@@ -308,7 +310,7 @@ fn cleave(
             .world
             .collider(struck.collider)
             .map_or(0.0, |c| c.mass());
-        fracture.sever(struck.part, capped_kick(hit.kick, mass, 1));
+        fracture.sever(struck.part, capped_kick(&hit.blow, mass));
     }
 }
 
@@ -320,15 +322,16 @@ fn nearest_piece(pieces: &[super::plan::CleavePiece], hit: Vector3<f32>) -> Opti
     })
 }
 
-/// A wedge's share of the blow, held to `MAX_PIECE_SPEED`.
-fn capped_kick(kick: Vector3<f32>, mass: f32, shares: usize) -> Vector3<f32> {
-    let share = kick / shares.max(1) as f32;
+/// What `blow` owes a wedge of `mass` kg it broke loose, held to
+/// `MAX_PIECE_SPEED`.
+fn capped_kick(blow: &ContactBlow, mass: f32) -> Vector3<f32> {
+    let kick = blow.kick_for(mass);
     let limit = mass * MAX_PIECE_SPEED;
-    let magnitude = share.magnitude();
-    if magnitude > limit && magnitude > 0.0 {
-        share * (limit / magnitude)
+    let magnitude = kick.magnitude();
+    if magnitude > limit {
+        kick * (limit / magnitude)
     } else {
-        share
+        kick
     }
 }
 

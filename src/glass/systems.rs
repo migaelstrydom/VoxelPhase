@@ -24,9 +24,8 @@ use crate::time::Time;
 
 /// Fastest a knocked-out shard leaves, in m/s.
 ///
-/// A blow on a held sheet is the whole momentum of whatever hit it, and
-/// handing all of that to a few grams of glass would fire them like
-/// bullets. Shards leave at about the speed of what came through.
+/// A guard over what a blow owes them: a few grams of glass struck by
+/// something far heavier would leave at nearly twice its speed.
 const MAX_SHARD_SPEED: f32 = 5.0;
 
 /// Shards must share at least this much edge, in metres, to hold each other.
@@ -286,7 +285,10 @@ fn gather_hits(
                     .crazing
                     .hole_radius(blow.magnitude)
                     .max(radius_of(blow.by)),
-                kick: blow.push * blow.magnitude,
+                // What the cell would have been given loose, less what it
+                // already moved with: a pane landing flat owes its shards
+                // nothing, as the ground stopped them with it.
+                kick: blow.kick_for(world.collider(*handle).map_or(0.0, |c| c.mass())),
             });
         } else if let Some(collider) = world.collider(*handle) {
             let centre = Point3::from(

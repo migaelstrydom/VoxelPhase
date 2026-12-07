@@ -125,7 +125,7 @@ quantity measures a transmitted impact (see *Limits*).
     a contact that closed faster than HitConfig::speed and took impulse
     ──▶ Hit { pair, point, normal, approach, restitution, give,
               bluntness, effective_mass, side_masses, backed,
-              patch, continues }                        PhysicsWorld::hits()
+              carried, patch, continues }                        PhysicsWorld::hits()
 
   blasts, as they are applied
     ──▶ Shove { body, impulse, point }                  PhysicsWorld::shoves()
@@ -161,6 +161,7 @@ per frame, from the substep it closed fastest in.
 | `effective_mass` | the pair's mass along the normal at `point`, kg: `1 / Σ (1/m + (r×n)·I⁻¹(r×n))` over the sides that can move, `I⁻¹` turning only about the axis a rigid upright hold leaves free |
 | `side_masses` | each side's own mass along the normal at `point`, kg, `[a, b]`: what the contact would have had to stop were the other side a wall; infinite for a side that cannot move |
 | `backed` | whether each side, `[a, b]`, was backed against the blow: held by a constraint that anchors it to the world (`ConstraintKind::anchors_position`: a weld, a joint to the world, a medium drive), or pressed the opposite way by another of its contacts that took impulse in the same solve (a block lying on the ground struck from above) |
+| `carried` | the normal impulse the recording solve passed between the pair, N·s, summed over its contacts: what the contact actually carried, which a backed or held side, or a pair pressed together by what lies on it, makes more than `impulse`. The one solver quantity a `Hit` keeps, and not to judge a blow by: it says what each side's velocity was changed by, for a piece breaking loose |
 | `patch` | `Point`, `Line { length }` or `Face { area }` |
 | `continues` | the same pair was hit the frame before too: usually the rest of a stop the solver split across two frames (it lets a body reach the surface still closing, and stops it the next frame). Readers that count blows (harm) skip it; readers that judge each frame's hardest blow (breakage) need not, since a continuation never reads harder than the stop it continues, and a tumbling body's second contact with the same partner (a column landing on one end and slapping down on the other) is a blow of its own |
 
@@ -216,6 +217,14 @@ backed):
   block lying on the ground or welded, 3070 N·s go through it. What a blow
   does to a side's speed is still `delta_v`: a backed side is squeezed,
   not moved.
+- **`HitSide::impulse_owed_to_piece(m)`**, what a piece of that side
+  weighing m that the hit breaks loose is owed on top of the whole's
+  motion: the stop it would have had alone, `(1 + e) · approach ·
+  (m ⊕ m_other)` (masses in series), less what it already carries away,
+  `m · carried / m_own`, never below zero. A drum the ground stopped owes
+  its halves nothing; a shard struck out of a welded pane is owed its whole
+  stop. Readers kick freed pieces with it (`ContactBlow::kick_for`): a
+  kick of the whole blow counts what the solve already did twice.
 - **`peak_force`**: `m_eff · approach² / (2 · give)`, what stops the pair
   at a constant rate over its give. **`duration`**: `2 · give / approach`.
 - **`contact_area`**: a face's own; a line `length × 2·sqrt(bluntness ·

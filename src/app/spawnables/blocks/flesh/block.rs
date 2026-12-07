@@ -261,7 +261,8 @@ mod tests {
             size: FleshStoneDef::default_size(),
             yaw: 0.0,
         };
-        assert_eq!(dropped(&block, 30), (1, true));
+        let landed = dropped(&block, 30);
+        assert_eq!((landed.pieces, landed.all_drawn), (1, true));
     }
 
     /// The change of velocity a grenade `distance` from the side of a block

@@ -200,7 +200,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::blocks::faced::testing::dropped;
+    use crate::app::spawnables::blocks::faced::testing::{dropped, Landed};
 
     fn coral(drop: f32) -> CoralDef {
         CoralDef {
@@ -213,14 +213,16 @@ mod tests {
     /// Set down, it stays whole.
     #[test]
     fn set_down_it_stays_whole() {
-        assert_eq!(dropped(&coral(0.02), 60).0, 1);
+        assert_eq!(dropped(&coral(0.02), 60).pieces, 1);
     }
 
     /// A fall a stone block would shrug off shatters it into more than two,
     /// every piece drawn.
     #[test]
     fn a_short_fall_shatters_it() {
-        let (pieces, all_drawn) = dropped(&coral(1.5), 120);
+        let Landed {
+            pieces, all_drawn, ..
+        } = dropped(&coral(1.5), 120);
         assert!(pieces > 2, "{pieces} pieces");
         assert!(all_drawn);
     }

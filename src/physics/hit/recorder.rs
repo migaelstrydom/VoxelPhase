@@ -78,6 +78,9 @@ struct Pending {
     give: f32,
     /// Its contacts within its give of touching.
     points: Vec<Point3<f32>>,
+    /// The normal impulse the solve passed between the pair, N·s, summed
+    /// over its contacts.
+    carried: f32,
     /// Whether each side, `[a, b]`, is held against the world or pressed
     /// against the blow by another of its contacts in this solve.
     backed: [bool; 2],
@@ -137,6 +140,11 @@ impl HitRecorder {
             };
             let pending = &mut self.pending[slot];
             let give = pending.give;
+            pending.carried += manifold
+                .contacts
+                .iter()
+                .map(|c| c.accumulated_normal_impulse)
+                .sum::<f32>();
             pending.points.extend(
                 manifold
                     .contacts
@@ -188,6 +196,7 @@ impl HitRecorder {
                     restitution: header.restitution,
                     give: header.give,
                     points: Vec::new(),
+                    carried: 0.0,
                     backed: [
                         header.body_a.is_some_and(|a| self.held.contains(&a)),
                         self.held.contains(&header.body_b),
@@ -317,6 +326,7 @@ fn hit_of(
                 &pair.normal,
             ),
         ],
+        carried: pair.carried,
         backed: pair.backed,
         patch: Patch::spanned(&pair.points, &pair.normal),
         continues: pair.continues,

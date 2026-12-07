@@ -16,10 +16,15 @@
 //! is left in the second, so it never reads harder than it was; a second
 //! contact the next frame (a column landing on one end and slapping down
 //! on the other) is a blow of its own.
+//!
+//! A blow that breaks a piece loose owes it only what the step did not
+//! already give it with the whole ([`ContactBlow::kick_for`]): the solver
+//! has stopped the whole, and kicking the piece again with the blow would
+//! count it twice.
 
 use nalgebra::{Point3, Vector3};
 
-use crate::physics::{ColliderHandle, HitSide, PhysicsWorld, RigidBodyHandle};
+use crate::physics::{ColliderHandle, Hit, HitSide, PhysicsWorld, RigidBodyHandle};
 
 /// The hardest blow one collider took in the last step.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,6 +38,8 @@ pub struct ContactBlow {
     pub push: Vector3<f32>,
     /// What struck it: the other side's collider, if it has one.
     pub by: Option<ColliderHandle>,
+    /// The hit it came from and the body struck, `None` for no blow.
+    pub(super) source: Option<(Hit, RigidBodyHandle)>,
 }
 
 impl Default for ContactBlow {
@@ -42,19 +49,33 @@ impl Default for ContactBlow {
             point: Point3::origin(),
             push: Vector3::zeros(),
             by: None,
+            source: None,
         }
     }
 }
 
 impl ContactBlow {
     /// The blow a hit dealt `side`.
-    fn of(side: &HitSide) -> Self {
+    fn of(side: &HitSide, body: RigidBodyHandle) -> Self {
         Self {
             magnitude: side.impulse_through(),
             point: side.hit().point,
             push: side.push(),
             by: side.struck_by(),
+            source: Some((*side.hit(), body)),
         }
+    }
+
+    /// The impulse a piece weighing `mass` kg broken loose by the blow
+    /// leaves with, on top of the motion it shares with the whole, world
+    /// space ([`HitSide::impulse_owed_to_piece`]). Zero for no blow.
+    pub fn kick_for(&self, mass: f32) -> Vector3<f32> {
+        let owed = self
+            .source
+            .as_ref()
+            .and_then(|(hit, body)| hit.side(*body))
+            .map_or(0.0, |side| side.impulse_owed_to_piece(mass));
+        self.push * owed
     }
 }
 
@@ -71,7 +92,7 @@ pub fn contact_blows(
         let Some(side) = hit.side(body) else {
             continue;
         };
-        let blow = ContactBlow::of(&side);
+        let blow = ContactBlow::of(&side, body);
         if !blow.magnitude.is_finite() {
             continue;
         }

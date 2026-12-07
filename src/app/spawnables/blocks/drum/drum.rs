@@ -193,7 +193,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::blocks::faced::testing::dropped;
+    use crate::app::spawnables::blocks::faced::testing::{dropped, Landed};
 
     fn drum(drop: f32) -> DrumDef {
         DrumDef {
@@ -215,9 +215,25 @@ mod tests {
     /// From a height it cracks in two, each half drawn.
     #[test]
     fn a_long_fall_cracks_a_drum() {
-        let (pieces, all_drawn) = dropped(&drum(4.0), 150);
+        let Landed {
+            pieces, all_drawn, ..
+        } = dropped(&drum(4.0), 150);
         assert_eq!(pieces, 2);
         assert!(all_drawn);
+    }
+
+    /// The ground stopped the drum as it would have stopped either half, so
+    /// neither half is thrown back up when it cracks: it rises no faster
+    /// than the drum's own bounce would send it.
+    #[test]
+    fn a_cracked_drum_s_halves_are_not_thrown_up() {
+        let landed = dropped(&drum(4.0), 150);
+        assert_eq!(landed.pieces, 2);
+        assert!(
+            landed.fastest_rise < 1.0,
+            "a half rose at {} m/s",
+            landed.fastest_rise
+        );
     }
 
     /// Its beds are drawn in their own slot.

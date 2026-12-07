@@ -89,6 +89,43 @@ impl HitSide<'_> {
         };
         hit.stopping_impulse(stopped)
     }
+
+    /// The impulse, N·s along [`push`](HitSide::push), owed to a piece of
+    /// this side weighing `piece_mass` kg that the hit breaks loose: what
+    /// the hit would have given it alone, stopped against the other side,
+    /// less what it already carries away of what the whole side was given
+    /// ([`Hit::carried`]). Never negative: a piece the whole was given more
+    /// than it would have had alone (a drum landing on the ground, which
+    /// stops it as it would stop any piece of it) leaves as the whole does.
+    ///
+    /// A piece of a side held still (welded, or too heavy to move) carries
+    /// nothing away, and is owed its own stop: a shard struck out of a held
+    /// pane leaves with what struck it.
+    pub fn impulse_owed_to_piece(&self, piece_mass: f32) -> f32 {
+        if !piece_mass.is_finite() || piece_mass <= 0.0 {
+            return 0.0;
+        }
+        let hit = self.hit;
+        let struck_by = hit.side_masses[self.side.other().index()];
+        let alone = hit.stopping_impulse(in_series(piece_mass, struck_by));
+        let own = hit.side_masses[self.side.index()];
+        let carried_away = if own.is_finite() && own > 0.0 {
+            piece_mass * hit.carried / own
+        } else {
+            0.0
+        };
+        (alone - carried_away).max(0.0)
+    }
+}
+
+/// Two masses in series, kg: what a contact between them stops. A side that
+/// cannot move leaves the other's whole.
+fn in_series(a: f32, b: f32) -> f32 {
+    if b.is_finite() {
+        a * b / (a + b)
+    } else {
+        a
+    }
 }
 
 #[cfg(test)]
@@ -113,6 +150,7 @@ mod tests {
             effective_mass,
             side_masses: [f32::INFINITY, effective_mass],
             backed: [false; 2],
+            carried: 0.0,
             patch,
             continues: false,
         }
@@ -139,6 +177,61 @@ mod tests {
         };
         assert!((through(&lying, block) - 2000.0).abs() < 1e-2);
         assert_eq!(through(&lying, hammer), pair);
+    }
+
+    /// A 100 kg drum landing at 6 m/s, cracking: the ground stopped it as
+    /// it would have stopped either half, so the half owes nothing, even
+    /// with a second drum on top pressing more through the contact.
+    #[test]
+    fn a_piece_of_a_body_the_ground_stopped_is_owed_nothing() {
+        let drum = RigidBodyHandle(generational_arena::Index::from_raw_parts(0, 0));
+        let landing = Hit {
+            carried: 600.0,
+            ..hit(Patch::Face { area: 0.1 }, 6.0, 100.0, 0.01)
+        };
+        let owed = |hit: &Hit| hit.side(drum).unwrap().impulse_owed_to_piece(50.0);
+        assert!(owed(&landing).abs() < 1e-3, "owed {}", owed(&landing));
+        let under_another = Hit {
+            carried: 900.0,
+            backed: [false, true],
+            ..landing
+        };
+        assert_eq!(owed(&under_another), 0.0);
+    }
+
+    /// A 2 kg stone at 5 m/s into a welded wall: the wall carried none of
+    /// it away, so a 1 kg piece struck out is owed the stop it would have
+    /// had loose, and leaves at what the stone gave it.
+    #[test]
+    fn a_piece_of_a_held_side_is_owed_its_own_stop() {
+        let wall = RigidBodyHandle(generational_arena::Index::from_raw_parts(0, 0));
+        let stone = RigidBodyHandle(generational_arena::Index::from_raw_parts(1, 0));
+        let struck = Hit {
+            body_a: Some(stone),
+            side_masses: [2.0, f32::INFINITY],
+            carried: 10.0,
+            ..hit(Patch::Point, 5.0, 2.0, 0.01)
+        };
+        let owed = struck.side(wall).unwrap().impulse_owed_to_piece(1.0);
+        let together = 2.0 * 1.0 / 3.0;
+        assert!((owed - 5.0 * together).abs() < 1e-4, "owed {owed}");
+    }
+
+    /// A wall left loose but heavy barely moves: a piece of it is owed
+    /// nearly its whole stop, less the little it already moved with.
+    #[test]
+    fn a_piece_of_a_heavy_side_keeps_what_it_moved_with() {
+        let wall = RigidBodyHandle(generational_arena::Index::from_raw_parts(0, 0));
+        let stone = RigidBodyHandle(generational_arena::Index::from_raw_parts(1, 0));
+        let struck = Hit {
+            body_a: Some(stone),
+            side_masses: [2.0, 1000.0],
+            carried: 10.0,
+            ..hit(Patch::Point, 5.0, 2.0 * 1000.0 / 1002.0, 0.01)
+        };
+        let owed = struck.side(wall).unwrap().impulse_owed_to_piece(1.0);
+        let alone = 5.0 * 2.0 / 3.0;
+        assert!((owed - (alone - 10.0 / 1000.0)).abs() < 1e-4, "owed {owed}");
     }
 
     #[test]

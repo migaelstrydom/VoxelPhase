@@ -168,10 +168,21 @@ pub mod testing {
 
     const FRAME_DT: f32 = 1.0 / 60.0;
 
+    /// What is left of a block dropped onto a floor.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Landed {
+        /// How many pieces it lies in.
+        pub pieces: usize,
+        /// Whether every one is drawn.
+        pub all_drawn: bool,
+        /// The fastest any of it rose, m/s, at any frame: how high a
+        /// piece was thrown back up.
+        pub fastest_rise: f32,
+    }
+
     /// `spawnable`, spawned over a floor at y = 0 and run through the game's
-    /// break pipeline for `frames` frames: how many pieces it lies in, and
-    /// whether every one is drawn.
-    pub fn dropped(spawnable: &dyn Spawnable, frames: usize) -> (usize, bool) {
+    /// break pipeline for `frames` frames.
+    pub fn dropped(spawnable: &dyn Spawnable, frames: usize) -> Landed {
         let mut world = World::new();
         breakage::register(&mut world);
         world.insert(Time::fixed(FRAME_DT));
@@ -188,6 +199,7 @@ pub mod testing {
 
         let geometry = FlatQuadGeometry::new(50.0);
         let mut stepper = SequentialStepper::new(FRAME_DT, 4);
+        let mut fastest_rise = 0.0f32;
         for _ in 0..frames {
             {
                 let mut physics = world.write_resource::<PhysicsResource>();
@@ -202,6 +214,13 @@ pub mod testing {
                 );
             }
             breakage::run(&mut world);
+            let physics = world.read_resource::<PhysicsResource>();
+            let bodies = world.read_storage::<RigidBodyComponent>();
+            for body in bodies.join() {
+                if let Some(body) = physics.world.body(body.0) {
+                    fastest_rise = fastest_rise.max(body.linear_velocity().y);
+                }
+            }
         }
         let physics = world.read_resource::<PhysicsResource>();
         let bodies = world.read_storage::<RigidBodyComponent>();
@@ -221,6 +240,10 @@ pub mod testing {
                     .any(|primitive| !primitive.indices.is_empty())
             });
         }
-        (pieces, all_drawn)
+        Landed {
+            pieces,
+            all_drawn,
+            fastest_rise,
+        }
     }
 }

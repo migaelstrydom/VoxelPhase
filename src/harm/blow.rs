@@ -125,6 +125,7 @@ mod tests {
             bluntness: 0.25,
             effective_mass: MASS,
             side_masses: [f32::INFINITY, MASS],
+            carried: 0.0,
             backed: [false; 2],
             patch: Patch::Point,
             continues: false,
