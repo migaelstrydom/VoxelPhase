@@ -1,7 +1,8 @@
 //! A block of flesh-stone: the pink, undefined material of Bosch's garden
 //! pavilions, swollen as if grown. As heavy as water, it neither floats nor
 //! sinks but hangs where it is put; struck hard it splits and leaks as it
-//! rolls, struck harder or blasted it bursts as the giant fruit do.
+//! rolls, struck harder or blasted it bursts as the giant fruit do, at bars
+//! of its own for its weight.
 //!
 //! ```text
 //!   FleshStoneDef ──▶ RoundedBox, well rounded and swollen, its faces split
@@ -23,7 +24,7 @@ use crate::app::spawnables::blocks::faced::LooseBlock;
 use crate::app::spawnables::shared::juicy::JuicyLooks;
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
-use crate::burst::Burstable;
+use crate::burst::{BurstThresholds, Burstable};
 use crate::core::error::EngineResult;
 use crate::physics::ColliderDesc;
 use crate::rendering::colour::Colour;
@@ -66,6 +67,20 @@ const FLESH: Substance = Substance {
 const SKIN_PAINT: Colour = Colour::new(0.95, 0.7, 0.64, 1.0);
 const FLESH_PAINT: Colour = Colour::new(0.78, 0.34, 0.36, 1.0);
 const SPRAY: Vector3<f32> = Vector3::new(0.5, 0.12, 0.1);
+
+/// How hard a blow must be to split or burst it, as the change of velocity
+/// it gave the block. A blast's impulse goes by the area it strikes, and a
+/// block takes from a grenade a fraction of the speed a giant fruit does
+/// (about 2 m/s at 1 m, 1.5 at 2 m, 0.9 at 3 m, 0.3 at 4 m): its blast bars
+/// are set by those, so that a grenade bursts it within about 2 m and splits
+/// it to about 3 m, as it does a fruit. A knock bursts it from a fall of
+/// about 2 m.
+const THRESHOLDS: BurstThresholds = BurstThresholds {
+    split: 3.5,
+    burst: 6.0,
+    blast_split: 0.7,
+    blast_burst: 1.3,
+};
 
 const TEXTURE_SIZE: u32 = 512;
 const FLESH_TEXTURE_SIZE: u32 = 128;
@@ -187,7 +202,11 @@ impl Spawnable for FleshStoneDef {
         }
         .spawn(world);
         let juice = self.juicy_looks(materials).juice(half);
-        vec![entity.with(Burstable::new(juice, half)).build()]
+        let burstable = Burstable {
+            thresholds: THRESHOLDS,
+            ..Burstable::new(juice, half)
+        };
+        vec![entity.with(burstable).build()]
     }
 }
 
@@ -243,5 +262,36 @@ mod tests {
             yaw: 0.0,
         };
         assert_eq!(dropped(&block, 30), (1, true));
+    }
+
+    /// The change of velocity a grenade `distance` from the side of a block
+    /// at rest gives it.
+    fn blast_from(distance: f32) -> f32 {
+        use crate::explosion::Explosion;
+        use crate::physics::{PhysicsConfig, PhysicsWorld, RigidBodyDesc};
+
+        let half = FleshStoneDef::default_size() * 0.5;
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let body =
+            world.create_body(RigidBodyDesc::dynamic().position(Point3::new(0.0, half, 0.0)));
+        world
+            .attach_collider(
+                body,
+                ColliderDesc::box_shape(Vector3::repeat(half)).of(&FLESH_STONE),
+            )
+            .expect("attaches");
+        let blast = Explosion::new(Point3::new(-(half + distance), 0.3, 0.0)).physics_impulse();
+        world.apply_blast(body, &blast);
+        world.body(body).expect("a body").linear_velocity().norm()
+    }
+
+    /// A grenade bursts a block within about 2 m of it, splits one a little
+    /// further off, and leaves one well clear whole.
+    #[test]
+    fn a_grenade_bursts_it_close_and_splits_it_further_off() {
+        let at = |d: f32| blast_from(d);
+        assert!(at(2.0) > THRESHOLDS.blast_burst);
+        assert!(at(3.0) > THRESHOLDS.blast_split && at(3.0) < THRESHOLDS.blast_burst);
+        assert!(at(4.0) < THRESHOLDS.blast_split);
     }
 }

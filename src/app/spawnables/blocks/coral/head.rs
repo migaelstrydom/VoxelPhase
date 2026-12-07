@@ -5,8 +5,8 @@
 //!
 //! ```text
 //!   CoralDef ──▶ RoundedBox, rounded as grown things are ──▶ sculpture
-//!       ├──▶ materials: Corallites over blue glaze's mottle; chalk where it
-//!       │    breaks
+//!       ├──▶ materials: Corallites over blue glaze's mottle; its porous
+//!       │    core (CoralCore) where it breaks
 //!       ├──▶ body + box collider (CORAL)
 //!       └──▶ BrittleSolid: shatters into several pieces at a light blow
 //! ```
@@ -17,7 +17,7 @@ use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
-use super::polyps::Corallites;
+use super::polyps::{CoralCore, Corallites};
 use crate::app::spawnables::blocks::faced::{Cracking, LooseBlock};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -50,13 +50,15 @@ pub const CORAL: Substance = Substance {
     ..substance::LIMESTONE.with_coefficients(0.15, 0.5, 700.0)
 };
 
-/// Where it breaks: chalk-white, the coral's skeleton under its glaze.
-const CHALK: Substance = Substance {
+/// Where it breaks: its skeleton under the glaze, the glaze's blue gone
+/// pale and chalky, porous (`CoralCore`).
+const CORE: Substance = Substance {
     finish: SurfaceFinish {
-        roughness: 0.9,
+        roughness: 0.85,
         metallic: 0.0,
     },
-    palette: Palette::from_base_const(Colour::new(0.92, 0.9, 0.84, 1.0), 0.06),
+    palette: Palette::from_base_const(Colour::new(0.7, 0.8, 0.92, 1.0), 0.06)
+        .with_accent(Colour::new(0.5, 0.62, 0.84, 1.0)),
     grain: GrainSpec::NONE,
     grain_by_uv: false,
     ..substance::LIMESTONE
@@ -71,7 +73,7 @@ const TILT: f32 = 35.0;
 const MIN_PIECE: f32 = 0.002;
 
 const TEXTURE_SIZE: u32 = 512;
-const BREAK_TEXTURE_SIZE: u32 = 128;
+const BREAK_TEXTURE_SIZE: u32 = 256;
 const SEED: u32 = 707;
 
 /// How round its edges are, as a share of the half-edge: grown, not cut.
@@ -121,7 +123,13 @@ impl Spawnable for CoralDef {
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
         Ok(vec![
             ctx.carved(&CORAL, &pattern::MOTTLE, SEED, TEXTURE_SIZE, &Corallites)?,
-            ctx.patterned(&CHALK, &pattern::MOTTLE, SEED, BREAK_TEXTURE_SIZE)?,
+            ctx.carved(
+                &CORE,
+                &pattern::MOTTLE,
+                SEED,
+                BREAK_TEXTURE_SIZE,
+                &CoralCore,
+            )?,
         ])
     }
 

@@ -13,7 +13,7 @@ use crate::app::spawnables::blocks::texels::{each_texel, smoothstep};
 use crate::core::error::EngineResult;
 use crate::rendering::carving::Carving;
 use crate::rendering::colour::Colour;
-use crate::utils::noise::scatter;
+use crate::utils::noise::{fbm_2d_periodic, scatter};
 
 /// The full range of the relief, in texture widths: a cup's depth.
 const DEPTH: f32 = 0.03;
@@ -107,6 +107,40 @@ impl Carving for Corallites {
     }
 }
 
+/// The coral's inside, as a break shows it: a pale skeleton riddled with
+/// pores where its polyps' channels ran, the same blue as its glaze gone
+/// chalky, so a broken piece is still plainly coral.
+#[derive(Clone, Copy, Debug)]
+pub struct CoralCore;
+
+/// Pores across a repeat of the core's texture, how much of it they open,
+/// and how dark their depths are.
+const CORE_PORES: f32 = 14.0;
+const CORE_OPEN: f32 = 0.55;
+const CORE_DEPTH_SHADE: f32 = 0.55;
+
+impl Carving for CoralCore {
+    fn id(&self) -> &'static str {
+        "coral-core"
+    }
+
+    fn depth(&self) -> f32 {
+        DEPTH
+    }
+
+    fn carve(&self, pixels: &mut [u8], size: u32) -> EngineResult<()> {
+        let period = CORE_PORES as i32;
+        each_texel(pixels, size, |mut texel| {
+            let (u, v) = (texel.u * CORE_PORES, texel.v * CORE_PORES);
+            let porous = fbm_2d_periodic(u, v, 3, 0.5, 2.0, 53, Some(period));
+            let pore = smoothstep(CORE_OPEN, CORE_OPEN + 0.12, porous);
+            texel.shade(1.0 + (CORE_DEPTH_SHADE - 1.0) * pore);
+            texel.cut(1.0 - pore);
+        });
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +167,19 @@ mod tests {
     #[test]
     fn a_cup_centre_is_fixed() {
         assert_eq!(Corallites::centre(3, 4), Corallites::centre(3, 4));
+    }
+
+    /// A break shows pores: some of the core is cut deep, most stands.
+    #[test]
+    fn the_core_is_porous() {
+        let size = 128;
+        let mut pixels = blank(size);
+        CoralCore.carve(&mut pixels, size).expect("carves");
+        let heights: Vec<f32> = pixels
+            .chunks_exact(4)
+            .map(|t| t[3] as f32 / 255.0)
+            .collect();
+        let open = heights.iter().filter(|&&h| h < 0.5).count() as f32 / heights.len() as f32;
+        assert!((0.1..0.5).contains(&open), "pores open {open} of it");
     }
 }
