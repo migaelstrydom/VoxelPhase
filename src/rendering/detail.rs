@@ -60,6 +60,11 @@ impl DetailSelector {
         ((centre - self.eye).norm() - radius).max(0.0)
     }
 
+    /// How many pixels across a sphere of `radius` about `centre` looks.
+    pub fn pixels_across(&self, centre: &Vector3<f32>, radius: f32) -> f32 {
+        self.on_screen(2.0 * radius, self.distance_to(centre, radius))
+    }
+
     /// How many pixels `length` metres spans, square to the view, at
     /// `distance` from the eye.
     fn on_screen(&self, length: f32, distance: f32) -> f32 {
@@ -141,5 +146,17 @@ mod tests {
     fn the_largest_scale_is_the_most_stretched_axis() {
         let transform = Matrix4::new_nonuniform_scaling(&Vector3::new(1.0, 3.0, 2.0));
         assert_eq!(largest_scale(&transform), 3.0);
+    }
+
+    /// A sphere's size on screen is judged from its nearest point: a metre
+    /// across with its near side 10 m off is 100 px, and from inside it,
+    /// it fills the view.
+    #[test]
+    fn a_sphere_looks_its_diameter_across_from_its_near_side() {
+        let across = selector().pixels_across(&Vector3::new(0.0, 0.0, -10.5), 0.5);
+        assert!((across - 100.0).abs() < 1e-3, "{across}");
+        assert!(selector()
+            .pixels_across(&Vector3::zeros(), 0.5)
+            .is_infinite());
     }
 }

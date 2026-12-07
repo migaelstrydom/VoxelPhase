@@ -87,6 +87,12 @@ pub const PUSH_CONSTANT_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::fro
 /// margin asks a little early, as it approaches the edge of the view.
 const PROBE_VIEW_MARGIN: f32 = 1.25;
 
+/// How many pixels across an object must look to be given a reflection
+/// probe. Smaller, it reflects the sky: its reflection would cover too few
+/// pixels to show what surrounds it, and a probe for each far-off object
+/// would share the faces refreshed each frame with the near ones that do.
+const PROBE_MIN_PIXELS: f32 = 40.0;
+
 /// Which of the frame's geometry passes a draw belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DrawPass {
@@ -914,7 +920,7 @@ impl Renderer {
         let probe = match owner {
             Some(owner)
                 if reflects_surroundings
-                    && self.in_probe_view(model, primitives, world_transform) =>
+                    && self.wants_probe(model, primitives, world_transform) =>
             {
                 let centre = world_transform.fixed_view::<3, 1>(0, 3).into_owned();
                 self.probes.request(owner, centre, &self.camera_pos)
@@ -1016,13 +1022,15 @@ impl Renderer {
         drawn
     }
 
-    /// Whether any primitive of `model`, drawn at `world_transform`, is in
-    /// the widened view that decides who asks for a reflection probe.
+    /// Whether `model`, drawn at `world_transform`, is to be given a
+    /// reflection probe: whether any of its primitives is in the widened
+    /// view that decides who asks for one, and looks at least
+    /// [`PROBE_MIN_PIXELS`] across.
     ///
     /// Each part is placed by its resting transform; the per-frame part
     /// transforms `draw_model` takes are animation's, and nudge a part far
     /// less than the view's margin.
-    fn in_probe_view(
+    fn wants_probe(
         &self,
         model: &Model,
         primitives: &[ResidentPrimitive],
@@ -1033,8 +1041,11 @@ impl Renderer {
             part.primitives.iter().map(move |_| placed)
         });
         placements.zip(primitives).any(|(placed, primitive)| {
-            self.probe_view
-                .contains(&BoundingSphere::around(&primitive.bounds, &placed))
+            let sphere = BoundingSphere::around(&primitive.bounds, &placed);
+            let large_enough = self.detail.is_none_or(|detail| {
+                detail.pixels_across(&sphere.centre, sphere.radius) >= PROBE_MIN_PIXELS
+            });
+            large_enough && self.probe_view.contains(&sphere)
         })
     }
 

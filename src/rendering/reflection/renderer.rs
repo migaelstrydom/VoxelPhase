@@ -10,7 +10,8 @@
 //!   Renderer::submit_draw (opaque) ──▶ add_caster ──▶ held until end_frame
 //!
 //!   Renderer::end_frame ──▶ ProbeRenderer::end_frame
-//!        FaceSchedule: new probes whole, then `faces_per_frame` round-robin
+//!        FaceSchedule: new probes whole, then `faces_per_probe` a probe
+//!          round-robin, `faces_per_frame` at most
 //!        each face: render the casters it can see ──▶ ProbeAtlas layer
 //!        every face at once: box-filter its mips (ProbeMipFilter)
 //!
@@ -139,10 +140,21 @@ impl ProbeRenderer {
         &self.command_buffers[self.slot]
     }
 
-    /// Faces refreshed round-robin per frame, within what the frame's buffer
+    /// The most faces a frame refreshes, within what the frame's buffer
     /// holds.
-    fn budget(&self) -> u32 {
+    fn refresh_cap(&self) -> u32 {
         self.config.faces_per_frame.min(MAX_FACES_PER_FRAME)
+    }
+
+    /// Faces refreshed round-robin this frame: `faces_per_probe` for each
+    /// probe whose object still asks for one, within the cap.
+    fn budget(&self) -> u32 {
+        let asking = self
+            .pool
+            .live()
+            .filter(|(_, probe)| probe.idle == 0)
+            .count() as u32;
+        self.refresh_cap().min(asking * self.config.faces_per_probe)
     }
 
     /// Let go of every probe, so that a new scene's objects are captured
@@ -162,7 +174,7 @@ impl ProbeRenderer {
         if self.enabled {
             // Newcomers are captured whole outside the refresh budget; admit
             // no more than the rest of the frame's face buffer can hold.
-            let spare = MAX_FACES_PER_FRAME - self.budget();
+            let spare = MAX_FACES_PER_FRAME - self.refresh_cap();
             self.pool
                 .begin_frame((spare / CubeFace::COUNT as u32) as usize);
         } else {

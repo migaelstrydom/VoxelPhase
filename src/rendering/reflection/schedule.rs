@@ -116,6 +116,20 @@ mod tests {
         }
     }
 
+    /// A lone probe refreshed a face a frame picks up where the last frame
+    /// stopped, so it is refreshed whole in six frames.
+    #[test]
+    fn a_face_a_frame_refreshes_a_lone_probe_whole_in_six_frames() {
+        let pool = pool_with(4, 1);
+        let mut schedule = FaceSchedule::default();
+        let mut faces: Vec<CubeFace> = (0..6)
+            .flat_map(|_| schedule.plan(&pool, 4, 1))
+            .map(|capture| capture.face)
+            .collect();
+        faces.dedup();
+        assert_eq!(faces, CubeFace::ALL.to_vec());
+    }
+
     #[test]
     fn a_budget_beyond_the_live_faces_captures_each_once() {
         let pool = pool_with(4, 1);

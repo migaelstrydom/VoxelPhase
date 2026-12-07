@@ -13,6 +13,12 @@ pub struct ProbeConfig {
     /// trading refresh rate against frame time: with `n` live probes, each
     /// face is refreshed every `6n / faces_per_frame` frames.
     pub faces_per_frame: u32,
+    /// Faces refreshed per frame for each live probe, within
+    /// `faces_per_frame`. A probe is refreshed whole every `6 /
+    /// faces_per_probe` frames when few are live, rather than every frame:
+    /// what it captures moves too little in a tenth of a second to show in
+    /// a reflection.
+    pub faces_per_probe: u32,
     /// How far a probe sees other objects, in metres. The terrain is seen
     /// out to `far`.
     pub reach: f32,
@@ -28,6 +34,7 @@ impl Default for ProbeConfig {
         Self {
             capacity: 16,
             faces_per_frame: 6,
+            faces_per_probe: 1,
             reach: 20.0,
             near: 0.05,
             far: 250.0,
