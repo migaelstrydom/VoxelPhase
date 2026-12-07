@@ -24,7 +24,8 @@
 // - Tetrahedron: in an ice dome in the roller's hollow. Blast it, or dodge the
 //   roller into it, or lure the roller up the ramp and away.
 // - Cube: buried under the sand floor at the back of the cave. Dig it out.
-// - Octahedron: on a ledge 4.5 m up. Push a crate to its foot and climb.
+// - Octahedron: on a ledge 4.5 m up. Push the big wicker hamper to its foot
+//   and climb.
 // - Icosahedron: under 3.5 m of water in a reservoir held up by its bank.
 //   Breach the bank; the flood runs down the stream into the lake.
 // - Dodecahedron: over the lake, 2 m above the plaice's back where its route
@@ -239,15 +240,9 @@ Level(
                     // ── Blocks ────────────────────────────────────────────
                     // The ledge, 4.5 m up: past a jump's 3.2 m catch.
                     Platform(center: (118.0, 6.5, 2.0), half_extents: (7.0, 9.0), thickness: 6.0, material: Limestone),
-                    // A pillar for a scroll, a second use of a crate.
-                    Platform(center: (104.0, 6.5, 22.0), half_extents: (1.5, 1.5), thickness: 6.0, material: Limestone),
-                    // The leaning stack: six blocks, each stepped out east.
-                    Platform(center: (125.0, 4.4, -18.0), half_extents: (1.6, 1.6), thickness: 3.4, material: Limestone),
-                    Platform(center: (125.5, 6.8, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
-                    Platform(center: (126.0, 9.2, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
-                    Platform(center: (126.5, 11.6, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
-                    Platform(center: (127.0, 14.0, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
-                    Platform(center: (127.5, 16.4, -18.0), half_extents: (1.6, 1.6), thickness: 2.4, material: Limestone),
+                    // A pillar for a scroll, 4 m up: within reach from a
+                    // 1.2 m block, past a jump's catch without one.
+                    Platform(center: (104.0, 6.0, 22.0), half_extents: (1.5, 1.5), thickness: 6.0, material: Limestone),
                 ],
 
                 underside: [
@@ -361,19 +356,65 @@ Level(
                 Scroll(pos: (-127.0, 9.0, -6.5), proposition: Pythagoras),
 
                 // ── Blocks ────────────────────────────────────────────────
-                // The tumbled wall across the avenue, and blocks fallen from it.
-                Dropped(BoxWall(base: (75.0, 4.0, -1.5), box_half_extents: (0.35, 0.35, 0.7), columns: 6, rows: 1, yaw: 90.0)),
-                Dropped(Box(pos: (73.0, 4.0, 4.5), half_extents: (0.35, 0.35, 0.7), yaw: 30.0, style: Stone)),
-                Dropped(Box(pos: (72.5, 4.0, 6.5), half_extents: (0.35, 0.35, 0.7), yaw: 75.0, style: Stone)),
-                // The showpiece: a column and a wall to push over.
-                Dropped(Tower(base: (95.0, 4.0, -12.0), box_half_extents: (0.5, 0.5, 0.5), count: 6)),
-                Dropped(BoxWall(base: (92.0, 4.0, -4.0), box_half_extents: (0.5, 0.5, 0.5), columns: 5, rows: 3, stagger: true)),
+                // The threshold: a tumbled wall of small ashlars across the
+                // avenue, two fallen out of it. Marble: too heavy to shove.
+                Dropped(Ashlar(pos: (75.00, 3.00, -3.00), size: 0.7, yaw: 94.0)),
+                Dropped(Ashlar(pos: (75.00, 3.00, -2.20), size: 0.7, yaw: 87.0)),
+                Dropped(Ashlar(pos: (75.00, 3.00, -1.40), size: 0.7, yaw: 92.0)),
+                Dropped(Ashlar(pos: (75.00, 3.00, 0.90), size: 0.7, yaw: 85.0)),
+                Dropped(Ashlar(pos: (75.00, 3.00, 1.70), size: 0.7, yaw: 93.0)),
+                Dropped(Ashlar(pos: (75.00, 3.00, 2.50), size: 0.7, yaw: 88.0)),
+                Dropped(Ashlar(pos: (75.00, 3.80, -2.60), size: 0.7, yaw: 71.0)),
+                Dropped(Ashlar(pos: (73.40, 3.00, 0.00), size: 0.7, yaw: 38.0)),
+                Dropped(Ashlar(pos: (72.90, 3.00, 4.60), size: 0.7, yaw: 12.0, mark: Some('Λ'))),
+
+                // The landmark: a jagged tower of great ashlars, each set
+                // askew on the one below. A blast brings it down, and what
+                // falls far enough cracks.
+                Dropped(Ashlar(pos: (125.00, 3.50, -18.00), size: 2.4, yaw: 0.0, mark: Some('Α'))),
+                Dropped(Ashlar(pos: (125.60, 5.75, -18.35), size: 2.1, yaw: 23.0)),
+                Dropped(Ashlar(pos: (124.90, 7.80, -17.55), size: 2.0, yaw: -14.0)),
+                Dropped(Ashlar(pos: (125.65, 9.75, -18.00), size: 1.9, yaw: 38.0, mark: Some('Δ'))),
+                Dropped(Ashlar(pos: (125.00, 11.60, -18.50), size: 1.8, yaw: 9.0)),
+                Dropped(Ashlar(pos: (125.60, 13.35, -17.80), size: 1.7, yaw: -27.0)),
+                Dropped(Ashlar(pos: (125.15, 14.95, -17.45), size: 1.5, yaw: 16.0, mark: Some('Ω'))),
+
+                // The showpiece, three toys to knock about:
+                // - a pyramid of wicker hampers, light enough to scatter at a
+                //   shove;
+                Dropped(Wicker(pos: (86.0, 2.6, -9.3), yaw: -1.1)),
+                Dropped(Wicker(pos: (86.0, 2.6, -8.3), yaw: -6.1)),
+                Dropped(Wicker(pos: (86.0, 2.6, -7.3), yaw: 2.9)),
+                Dropped(Wicker(pos: (86.0, 3.8, -8.8), yaw: 3.4)),
+                Dropped(Wicker(pos: (86.0, 3.8, -7.8), yaw: -1.6)),
+                Dropped(Wicker(pos: (86.0, 5.0, -8.3), yaw: -6.1)),
+                // - a column of timbers with a coral block on top: push the
+                //   column over and the coral shatters where it lands;
+                Dropped(Timber(pos: (91.0, 2.6, -2.0), yaw: 0.0)),
+                Dropped(Timber(pos: (91.0, 3.7, -2.0), yaw: 12.0)),
+                Dropped(Timber(pos: (91.0, 4.8, -2.0), yaw: -7.0)),
+                Dropped(Timber(pos: (91.0, 5.9, -2.0), yaw: 20.0)),
+                Dropped(Coral(pos: (91.0, 7.3, -2.0), yaw: 25.0)),
+                // - flesh-stone pods heaped by the pane, to burst with a blast.
+                Dropped(FleshStone(pos: (97.0, 2.5, -19.0), yaw: 10.0)),
+                Dropped(FleshStone(pos: (97.9, 2.5, -19.6), yaw: -20.0)),
+                Dropped(FleshStone(pos: (97.4, 3.4, -19.3), yaw: 35.0)),
                 Dropped(FramedWindow(pos: (100.0, 4.0, -22.0))),
-                // Two crates: one for the pillar, one for the ledge.
-                Dropped(Crate(pos: (100.0, 5.0, 8.0), size: 0.8)),
-                Dropped(Crate(pos: (96.0, 5.0, 16.0), size: 0.8)),
+
+                // The fallen temple at the tower's foot: a broken column of
+                // drums, and one fallen off it, lying ready to roll.
+                Dropped(ColumnDrum(pos: (118.0, 2.6, -24.0), standing: true)),
+                Dropped(ColumnDrum(pos: (118.0, 3.2, -24.0), standing: true, yaw: 7.0)),
+                Dropped(ColumnDrum(pos: (118.0, 3.8, -24.0), standing: true, yaw: -11.0)),
+                Dropped(ColumnDrum(pos: (114.5, 2.8, -22.5), yaw: 70.0)),
+
+                // The two blocks the solid and the scroll ask for, each the
+                // biggest of its kind the hero can still shove: a 1.6 m wicker
+                // hamper for the ledge, a 1.2 m timber for the pillar.
+                Dropped(Wicker(pos: (100.0, 3.2, 8.0), size: 1.6, yaw: 8.0)),
+                Dropped(Timber(pos: (96.0, 3.0, 16.0), size: 1.2, yaw: -6.0)),
                 Solid(pos: (120.0, 7.8, 2.0), kind: Octahedron),
-                Scroll(pos: (104.0, 7.8, 22.0), proposition: Equilateral),
+                Scroll(pos: (104.0, 7.3, 22.0), proposition: Equilateral),
 
                 // ── Creature ──────────────────────────────────────────────
                 Shrub(pos: (10.5, 90.0), radius: 0.9),
