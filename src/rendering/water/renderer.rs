@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use ash::vk;
 use nalgebra::{Matrix4, Vector2, Vector3};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::chop_tiles::{ChopTiles, CHOP_BANDS, CHOP_TILE_TEXELS};
 use super::divide::WaterPatch;
@@ -33,6 +33,7 @@ use super::pipeline::{WaterPipeline, BODY_PUSH_OFFSET, FRAGMENT_PUSH_OFFSET};
 use super::river_parts::RiverParts;
 use super::scene::{MeshKey, WaterMesh, WaterScene};
 use super::vertex::FineVertex;
+use crate::collision::AABB;
 use crate::core::device::ManagedDevice;
 use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
@@ -99,6 +100,10 @@ const CHOP_BYTES: vk::DeviceSize = ((CHOP_HEADER
 /// How far above and below its level a tile's surface may be drawn, over its
 /// swell, for its ripples, m.
 const TILE_HEIGHT_PAD: f32 = 0.5;
+
+/// How far a river surface may be drawn to the side of its vertices, m: a
+/// fall's frayed end (`FRAY_REACH` in `river.vert`).
+const RIVER_SIDE_PAD: f32 = 0.25;
 
 /// One awake ripple tile, as uploaded for this frame.
 #[derive(Debug, Clone, Copy)]
@@ -508,11 +513,6 @@ impl WaterRenderer {
             }
         }
 
-        if !self.rivers.mesh().draws.is_empty() {
-            // The surfaces are not tiles a level places: they may be drawn
-            // anywhere on the screen.
-            footprint.cover_all();
-        }
         // A surface whose chunk's ripples are awake reads them from its
         // tile's layer, about the tile's corner.
         let rippling: FxHashMap<SurfaceId, (usize, i32, i32)> = layers
@@ -521,12 +521,38 @@ impl WaterRenderer {
             .collect();
         let sea = water.sea();
         let (swell, sea_level) = sea.map_or((Swell::default(), 0.0), |s| (s.swell, s.level));
+        // Each surface whose box, raised and lowered as far as swell and
+        // ripples move it, the camera sees, its falls with it; adding it to
+        // the footprint.
+        let pad = Vector3::new(
+            RIVER_SIDE_PAD,
+            swell.amplitude + TILE_HEIGHT_PAD,
+            RIVER_SIDE_PAD,
+        );
+        let rivers = &self.rivers;
+        let seen: FxHashSet<SurfaceId> = rivers
+            .mesh()
+            .draws
+            .iter()
+            .filter(|draw| {
+                let Some(bounds) = rivers.bounds(draw.id) else {
+                    return false;
+                };
+                let padded = AABB::new(bounds.min - pad, bounds.max + pad);
+                let visible = volume.contains_box(&padded);
+                if visible {
+                    footprint.add_box(&clip, padded.min.coords, padded.max.coords);
+                }
+                visible
+            })
+            .map(|draw| draw.id)
+            .collect();
         for draw in self
             .rivers
             .mesh()
             .draws
             .iter()
-            .filter(|d| d.index_count > 0)
+            .filter(|d| d.index_count > 0 && seen.contains(&d.id))
         {
             let (layer, tx, tz) = rippling
                 .get(&draw.id)
@@ -592,7 +618,7 @@ impl WaterRenderer {
         let sheet_base = self.rivers.sheet_base();
         let sheets_from = self.plan.len();
         for draw in &self.rivers.mesh().draws {
-            if draw.sheet_index_count == 0 {
+            if draw.sheet_index_count == 0 || !seen.contains(&draw.id) {
                 continue;
             }
             self.plan.push(PlannedDraw {

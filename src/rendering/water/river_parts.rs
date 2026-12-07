@@ -11,6 +11,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::collision::AABB;
+
 use crate::water::ids::SurfaceId;
 
 use super::river_mesh::RiverMesh;
@@ -29,6 +31,8 @@ struct Part {
     /// Its first vertex in the joined mesh.
     joined_at: usize,
     mesh: RiverMesh,
+    /// The box around its vertices as they stand (`RiverMesh::bounds`).
+    bounds: Option<AABB>,
 }
 
 /// Every river surface, apart and joined.
@@ -102,6 +106,9 @@ impl RiverParts {
                         Refreshed::Reshaped => stale.push((part.built, id, version)),
                         Refreshed::Unreadable => stale.push((0, id, version)),
                     }
+                    // Read again in place, if only in part: drawn as it
+                    // stands until it is built.
+                    part.bounds = part.mesh.bounds();
                     refreshed.push(id);
                 }
                 Some(_) => {}
@@ -115,11 +122,13 @@ impl RiverParts {
             .skip(allowed)
             .fold((0, 0), |(n, age), s| (n + 1, age.max(self.syncs - s.0)));
         for &(_, id, version) in stale.iter().take(allowed) {
+            let mesh = water.build_river(id);
             let part = Part {
                 version,
                 built: self.syncs,
                 joined_at: 0,
-                mesh: water.build_river(id),
+                bounds: mesh.bounds(),
+                mesh,
             };
             self.parts.insert(id, part);
             reshaped = true;
@@ -169,6 +178,12 @@ impl RiverParts {
     /// any of them has gone unbuilt.
     pub fn lag(&self) -> (usize, u64) {
         self.lag
+    }
+
+    /// The box around surface `id`'s vertices as they stand, falls and
+    /// all; `None` for a surface it does not hold or one with no vertices.
+    pub fn bounds(&self, id: SurfaceId) -> Option<&AABB> {
+        self.parts.get(&id)?.bounds.as_ref()
     }
 
     /// Every surface joined.
@@ -266,6 +281,14 @@ mod in_a_level {
                 .count();
         }
         assert!(refreshed > 0, "nothing was read again");
+        for (id, part) in &parts.parts {
+            let now = part.mesh.bounds().map(|b| (b.min, b.max));
+            assert_eq!(
+                part.bounds.map(|b| (b.min, b.max)),
+                now,
+                "{id:?}: box behind its vertices"
+            );
+        }
 
         let versions: BTreeMap<SurfaceId, u32> = water.river_key().into_iter().collect();
         let mut compared = 0;

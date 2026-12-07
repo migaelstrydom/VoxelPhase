@@ -3,6 +3,9 @@
 //! falling sheets are indexed apart from it, because they are drawn after
 //! every surface, blended over them.
 
+use nalgebra::Point3;
+
+use crate::collision::AABB;
 use crate::water::ids::SurfaceId;
 
 use super::field_sources::SurfaceSources;
@@ -35,6 +38,20 @@ pub struct RiverMesh {
 }
 
 impl RiverMesh {
+    /// The box around its vertices, each where it stands before the draw
+    /// raises it by swell and ripples; `None` without any.
+    pub fn bounds(&self) -> Option<AABB> {
+        let first = self.vertices.first()?;
+        let at = |v: &RiverVertex| Point3::new(v.xz.x, v.surface, v.xz.y);
+        let (mut min, mut max) = (at(first), at(first));
+        for v in &self.vertices[1..] {
+            let p = at(v);
+            min = min.inf(&p);
+            max = max.sup(&p);
+        }
+        Some(AABB::new(min, max))
+    }
+
     /// Add another mesh's surfaces after this one's.
     pub fn append(&mut self, other: &RiverMesh) {
         let base = self.vertices.len() as u32;
@@ -49,5 +66,40 @@ impl RiverMesh {
             first_sheet_index: d.first_sheet_index + first_sheet,
             ..*d
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::{Vector2, Vector3, Vector4};
+
+    use super::*;
+
+    #[test]
+    fn the_box_holds_every_vertex_at_its_surface() {
+        let vertex = |x: f32, surface: f32, z: f32| RiverVertex {
+            xz: Vector2::new(x, z),
+            surface,
+            depth: 1.0,
+            flow: Vector2::zeros(),
+            face: Vector2::zeros(),
+            sheet: Vector4::zeros(),
+            normal: Vector3::y(),
+            fray: 0.0,
+            air: 0.0,
+            life: Vector2::zeros(),
+        };
+        let mesh = RiverMesh {
+            vertices: vec![
+                vertex(1.0, 2.0, 3.0),
+                vertex(-1.0, 5.0, 4.0),
+                vertex(0.0, 1.0, -2.0),
+            ],
+            ..RiverMesh::default()
+        };
+        let bounds = mesh.bounds().unwrap();
+        assert_eq!(bounds.min, Point3::new(-1.0, 1.0, -2.0));
+        assert_eq!(bounds.max, Point3::new(1.0, 5.0, 4.0));
+        assert!(RiverMesh::default().bounds().is_none());
     }
 }

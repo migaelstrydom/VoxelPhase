@@ -34,10 +34,12 @@ refracted by it. The divide holds the still draws (the sea's ring, a bench's poo
 Running water is not in it, so what stands in a river counts as this side.
 
 `WaterRenderer::prepare` syncs meshes, uploads ripples and plans the frame's
-draws, leaving out tiles outside the view. A frame with no water in view is
-never split. `ScreenFootprint` (`footprint.rs`) projects the planned tiles'
-boxes, and the copy is limited to that rectangle plus the refraction's reach;
-a river surface, whose draws carry no bounds, widens it to the whole screen.
+draws, leaving out tiles and river surfaces outside the view: a surface by
+the box around its vertices, falls and all (`RiverParts::bounds`), widened by
+as far as swell, ripples and a fall's fray draw it past them. A frame with no
+water in view is never split. `ScreenFootprint` (`footprint.rs`) projects the
+planned draws' boxes, and the copy is limited to that rectangle plus the
+refraction's reach.
 
 The water writes scene radiance like everything else in the pass; the resolve
 tonemaps it with the rest of the scene.
