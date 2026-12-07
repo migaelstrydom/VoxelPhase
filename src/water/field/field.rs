@@ -51,6 +51,8 @@ pub const WET_DEPTH: f64 = 2.0e-3;
 /// Depth below which water seeps away, m: thinner than the drawn shoreline.
 /// Friction grows without bound as a film thins, so a film on a slope would
 /// otherwise creep on for ever, never seen and never at rest.
+/// Deeper takes sheets that are meant to run, and still does not bound
+/// what a spreading sheet costs: `docs/WATER_FIELD_SPIKE.md`, §6.
 const FILM_DEPTH: f64 = 5.0e-3;
 
 /// How fast a film seeps away, m/s.

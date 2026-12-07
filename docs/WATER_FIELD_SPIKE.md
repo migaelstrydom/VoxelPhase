@@ -378,6 +378,23 @@ Open:
   speed.
 - **Seep loss is always on**, against the hydrology design's decision 5 (loss off
   by default). It takes only water too thin to draw.
+- **A sheet on open flat ground spreads for ever, and costs as it spreads.**
+  A spring of 1 m³/s on a flat plain (measured 2026-12-07, release) wets a
+  disc whose radius grows with √t: 31 m at two minutes, 52 m at five, 74 m
+  at ten, a sheet some 4 cm deep. Every wet chunk stays awake, since the
+  flow per metre of rim, Q / 2πr, stays above the calm threshold out to
+  about 160 m, so the field costs about 0.1 µs a frame per wet cell: 8.5 ms
+  a frame at ten minutes. Seeping deeper films would stop it, but not
+  cheaply. With the film depth at 1, 2 and 3 cm the disc reached 70, 57 and
+  45 m at ten minutes, the last nearly at rest (about 47 m). Still pools
+  sleep and so never seep, and rivers lost at most 1 % of their water (intro's
+  lake and swim pool stood within a millimetre), but sheets meant to run go:
+  `w11_jet_lift`'s jet lands on a flat island top and runs off its edges as a
+  sheet 1–3 cm deep, of which 6 %, 39 % and 99 % seeped away. And a seep caps
+  the wet area in proportion to the inflow, not the cost. So the film depth
+  stays at 5 mm; a level gives broad flat ground a way out (an open edge, a
+  sink, a fall), and what would bound the cost is stepping far water at less
+  fidelity (§8).
 - **Sources pour into a 3 × 3 footprint** at the arc's end. There is no momentum
   from the jet.
 
@@ -446,5 +463,7 @@ canyon floor, now holds it: 1756 m³.
 - grenades do not ripple the water, only bodies moving in it;
 - the GPU heightfield path for drawing;
 - parallel stepping (chunks are independent within a substep's phases);
+- far water stepped at less fidelity (half rate, or coarser cells): the only
+  bound on what an ever-wider sheet costs (§6);
 - blended surfaces divided by the field's water (only the sea's ring is in
   `WaterDivide`, so what stands in a lake counts as this side of it).
