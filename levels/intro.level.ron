@@ -27,7 +27,8 @@
 // - Octahedron: on a ledge 4.5 m up. Push the big wicker hamper to its foot
 //   and climb.
 // - Icosahedron: under 3.5 m of water in a reservoir held up by its bank.
-//   Breach the bank; the flood runs down the stream into the lake.
+//   Breach the bank anywhere; the moat round its foot takes the flood to
+//   the swim pool, and it runs down the stream into the lake.
 // - Dodecahedron: over the lake, 2 m above the plaice's back where its route
 //   is highest. Board it from the cliff on the north-east shore, jump.
 // Then the brazier in the temple.
@@ -84,8 +85,8 @@ Level(
                     // The reservoir's embankment, a mound to 19 at the back
                     // of the plateau.
                     Landmass(
-                        outline: [(17.0, -120.0), (13.8, -127.8), (6.0, -131.0), (-1.8, -127.8),
-                                  (-5.0, -120.0), (-1.8, -112.2), (6.0, -109.0), (13.8, -112.2)],
+                        outline: [(15.0, -120.0), (12.4, -126.4), (6.0, -129.0), (-0.4, -126.4),
+                                  (-3.0, -120.0), (-0.4, -113.6), (6.0, -111.0), (12.4, -113.6)],
                         shore_height: 14.0, height: 19.0, rise: 3.0, skirt: 2.0,
                         warp: 0.6, relief: 0.0, seed: 33,
                     ),
@@ -93,7 +94,23 @@ Level(
                     // breach drains it dry. A short channel with a wide bed
                     // is a hollow with a level floor and steep sides; a
                     // `Basin` would be a bowl.
-                    Channel(points: [(4.5, 14.6, -120.0), (7.5, 14.6, -120.0)], width: 9.0, bank: 1.5, warp: 0.6, seed: 34),
+                    Channel(points: [(5.5, 14.6, -120.0), (6.5, 14.6, -120.0)], width: 6.0, bank: 1.0, warp: 0.6, seed: 34),
+                    // The moat round the embankment's foot, a dry ditch a
+                    // metre deep: wherever the bank is breached, the flood
+                    // runs round it, falling from the back to the front, and
+                    // out into the swim pool, never over the plateau.
+                    Channel(
+                        points: [(6.0, 13.30, -133.0), (12.5, 13.25, -131.3), (17.3, 13.20, -126.5), (19.0, 13.15, -120.0),
+                                 (17.3, 13.10, -113.5), (12.5, 13.05, -108.7), (6.0, 13.00, -107.0)],
+                        width: 2.0, bank: 1.2, warp: 0.6, seed: 37,
+                    ),
+                    Channel(
+                        points: [(6.0, 13.30, -133.0), (-0.5, 13.25, -131.3), (-5.3, 13.20, -126.5), (-7.0, 13.15, -120.0),
+                                 (-5.3, 13.10, -113.5), (-0.5, 13.05, -108.7), (6.0, 13.00, -107.0)],
+                        width: 2.0, bank: 1.2, warp: 0.6, seed: 38,
+                    ),
+                    Channel(points: [(6.0, 13.00, -107.0), (2.5, 12.95, -98.5), (1.0, 12.5, -96.0)],
+                            width: 2.0, bank: 1.2, warp: 0.6, seed: 39),
                     // The swim pool under the falls, the fountain tower in it.
                     Basin(center: (0.0, -92.0), radius: 7.0, floor: 11.0, warp: 1.5, seed: 35),
                     // The stream: out of the swim pool, down the avenue in
@@ -215,7 +232,7 @@ Level(
 
                     // ── Water ─────────────────────────────────────────────
                     // Steps up the reservoir's embankment.
-                    Staircase(from: (6.0, 14.0, -105.0), to: (6.0, 19.0, -111.0), width: 2.5, steps: 8, material: Limestone),
+                    Staircase(from: (6.0, 14.0, -109.6), to: (6.0, 19.0, -114.4), width: 2.5, steps: 8, material: Limestone),
 
                     // ── Earth ─────────────────────────────────────────────
                     // The cave: a bore into the cliff, its floor at 8.

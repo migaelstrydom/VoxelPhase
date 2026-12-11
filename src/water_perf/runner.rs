@@ -71,8 +71,9 @@ impl FieldFrameCost {
 /// One level's recorded frames, split by phase.
 pub struct FieldSubject {
     pub label: String,
-    /// Where the charge went off, if the level has a shore to blast.
-    pub blast_at: Option<Point3<f32>>,
+    /// Where the charges went off, all on one frame: none if the level has
+    /// no shore to blast.
+    pub blast_at: Vec<Point3<f32>>,
     pub quiet: Vec<FieldFrameCost>,
     pub blast: FieldFrameCost,
     pub transient: Vec<FieldFrameCost>,
@@ -95,11 +96,12 @@ pub struct FieldSubject {
     pub lost: f64,
 }
 
-/// A level from disk, blasted at `site`, or on its deepest shore.
+/// A level from disk, blasted at every one of `sites` on one frame, or on its
+/// deepest shore when there are none.
 pub fn run_field_level(
     path: &Path,
     durations: Durations,
-    site: Option<Point3<f32>>,
+    sites: &[Point3<f32>],
 ) -> Result<FieldSubject, String> {
     let level = load_level(path).map_err(|e| e.to_string())?;
     let mut terrain = build_terrain(&level);
@@ -126,8 +128,12 @@ pub fn run_field_level(
     run(&mut terrain, &mut water, frames(WARM_UP));
     let before = water.volume();
     let quiet = run(&mut terrain, &mut water, frames(durations.quiet));
-    let blast_at = site.or_else(|| shore_site(water.field(), &terrain));
-    if let Some(at) = blast_at {
+    let blast_at = if sites.is_empty() {
+        shore_site(water.field(), &terrain).into_iter().collect()
+    } else {
+        sites.to_vec()
+    };
+    for &at in &blast_at {
         terrain.detonate(at, &BlastConfig::default());
     }
     let blast = run(&mut terrain, &mut water, 1)[0];
@@ -213,9 +219,16 @@ fn shore_site(field: &WaterField, terrain: &TerrainWorld) -> Option<Point3<f32>>
 /// One level: opening, quiet frames, the blast frame, and the transient.
 pub fn field_table(subject: &FieldSubject) -> String {
     let mut out = String::new();
-    let blast = subject.blast_at.map_or("no shore to blast".into(), |p| {
-        format!("blast at {:.1}, {:.1}, {:.1}", p.x, p.y, p.z)
-    });
+    let blast = if subject.blast_at.is_empty() {
+        "no shore to blast".into()
+    } else {
+        let sites: Vec<String> = subject
+            .blast_at
+            .iter()
+            .map(|p| format!("{:.1}, {:.1}, {:.1}", p.x, p.y, p.z))
+            .collect();
+        format!("blast at {}", sites.join("; "))
+    };
     let _ = writeln!(
         out,
         "{}  ({blast}; {} chunks, {} cells; mesh up to {} indices)",

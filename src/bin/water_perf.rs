@@ -11,6 +11,8 @@
 //! cargo run --release --bin water_perf -- --level levels/thin_ice.level.ron
 //! cargo run --release --bin water_perf -- --quiet 4 --transient 20
 //! cargo run --release --bin water_perf -- --level levels/water_park.level.ron --blast -48.5,9.45,37.74
+//! cargo run --release --bin water_perf -- --level levels/intro.level.ron --transient 90 \
+//!     --blast 10.5,18,-120 --blast 12,16.8,-120 --blast 13.5,15.4,-120 --blast 11,16,-120
 //! ```
 //!
 //! No Vulkan, no window, no ECS. Always measure a release build.
@@ -23,10 +25,11 @@ use nalgebra::Point3;
 use voxel_phase::water_perf::{field_table, run_field_level, Durations};
 
 const USAGE: &str =
-    "usage: water_perf [--level <level.ron>]... [--quiet S] [--transient S] [--blast x,y,z]";
+    "usage: water_perf [--level <level.ron>]... [--quiet S] [--transient S] [--blast x,y,z]...";
 
 /// Every level that has water.
-const DEFAULT_LEVELS: [&str; 8] = [
+const DEFAULT_LEVELS: [&str; 9] = [
+    "levels/intro.level.ron",
     "levels/island_sea.level.ron",
     "levels/test_arena.level.ron",
     "levels/skyway.level.ron",
@@ -41,8 +44,9 @@ const DEFAULT_LEVELS: [&str; 8] = [
 struct Options {
     levels: Vec<PathBuf>,
     durations: Durations,
-    /// Where the grenade goes off; the deepest shore when not given.
-    blast: Option<Point3<f32>>,
+    /// Where the grenades go off, all on one frame; the deepest shore when
+    /// none is given.
+    blasts: Vec<Point3<f32>>,
 }
 
 fn main() -> ExitCode {
@@ -60,11 +64,11 @@ fn main() -> ExitCode {
     let Options {
         levels,
         durations,
-        blast,
+        blasts,
     } = options;
 
     for level in &levels {
-        match run_field_level(level, durations, blast) {
+        match run_field_level(level, durations, &blasts) {
             Ok(subject) => println!("{}", field_table(&subject)),
             Err(message) => {
                 eprintln!("error: {message}");
@@ -78,7 +82,7 @@ fn main() -> ExitCode {
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut levels = Vec::new();
     let mut durations = Durations::default();
-    let mut blast = None;
+    let mut blasts = Vec::new();
     let mut args = args.peekable();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -86,7 +90,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--level" => levels.push(PathBuf::from(value(&arg)?)),
             "--quiet" => durations.quiet = parse_number(&value(&arg)?)?,
             "--transient" => durations.transient = parse_number(&value(&arg)?)?,
-            "--blast" => blast = Some(parse_point(&value(&arg)?)?),
+            "--blast" => blasts.push(parse_point(&value(&arg)?)?),
             "-h" | "--help" => return Err(String::new()),
             other => return Err(format!("unknown argument {other}")),
         }
@@ -97,7 +101,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Options, String> {
     Ok(Options {
         levels,
         durations,
-        blast,
+        blasts,
     })
 }
 
