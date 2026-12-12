@@ -35,6 +35,11 @@ pub struct Daylight {
     /// goes.
     pub fill_colour: (f32, f32, f32),
 
+    /// Linear light bounced up from below onto surfaces facing down, on top
+    /// of the fill: warmth under floating ground, which would otherwise be
+    /// lit by the cold sky below the horizon alone.
+    pub bounce_colour: (f32, f32, f32),
+
     /// Distance at which the air has faded a surface 63% of the way to the sky
     /// behind it, m; `None` for no haze.
     pub visibility: Option<f32>,
@@ -48,6 +53,7 @@ impl Daylight {
             sun_colour: opaque(self.sun_colour),
             sun_intensity: self.sun_intensity,
             ambient_colour: opaque(self.fill_colour),
+            bounce_colour: opaque(self.bounce_colour),
             aerial_visibility: self.visibility,
         }
     }
@@ -75,6 +81,7 @@ impl Default for Daylight {
             sun_colour: rgb(lighting.sun_colour),
             sun_intensity: lighting.sun_intensity,
             fill_colour: rgb(lighting.ambient_colour),
+            bounce_colour: rgb(lighting.bounce_colour),
             visibility: lighting.aerial_visibility,
         }
     }
@@ -101,6 +108,7 @@ mod tests {
         assert_eq!(lighting.sun_colour, expected.sun_colour);
         assert_eq!(lighting.sun_intensity, expected.sun_intensity);
         assert_eq!(lighting.ambient_colour, expected.ambient_colour);
+        assert_eq!(lighting.bounce_colour, expected.bounce_colour);
         assert_eq!(lighting.aerial_visibility, expected.aerial_visibility);
     }
 

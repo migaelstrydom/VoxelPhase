@@ -61,6 +61,9 @@ pub struct SceneUbo {
     /// z = strength (0 leaves everything lit), w = PCF kernel half-width in
     /// texels.
     pub shadow_params: [f32; 4],
+
+    /// rgb = `SceneLighting::bounce_colour`, w unused.
+    pub bounce_colour: [f32; 4],
 }
 
 /// A single point light as the GPU sees it.
@@ -196,6 +199,10 @@ pub struct SceneLighting {
     /// Linear ambient fill applied to all surfaces.
     pub ambient_colour: Colour,
 
+    /// Linear light bounced up from below, on top of the fill: full on a
+    /// surface facing straight down, a quarter on a wall, none on a floor.
+    pub bounce_colour: Colour,
+
     /// Distance at which aerial perspective has faded a surface 63% of the way
     /// to the sky behind it, m (`shader/aerial.glsl`); `None` draws no haze.
     pub aerial_visibility: Option<f32>,
@@ -257,6 +264,8 @@ impl Default for SceneLighting {
             // cool-fill split, and a merely slightly-blue fill does not read as
             // one against a warm sun.
             ambient_colour: Colour::new(0.045, 0.070, 0.125, 1.0),
+            // None: ground standing on ground faces only more ground below.
+            bounce_colour: Colour::new(0.0, 0.0, 0.0, 1.0),
             aerial_visibility: Some(AERIAL_VISIBILITY),
         }
     }
@@ -690,6 +699,12 @@ impl FrameData {
                 0.0,
             ],
             shadow_params: shadow.params,
+            bounce_colour: [
+                lighting.bounce_colour.r,
+                lighting.bounce_colour.g,
+                lighting.bounce_colour.b,
+                0.0,
+            ],
         };
 
         unsafe {

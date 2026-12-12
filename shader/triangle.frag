@@ -238,7 +238,7 @@ void main() {
     // fill for lifting a scene without moving the sky.
     vec3 litColor = (totalResponse(sun_response) * sun_visibility
                      + shadeEnvironment(surface, sun.direction, reflectedRadiance(surface, sun.direction))
-                     + shadeAmbient(surface, scene.ambient_colour.rgb))
+                     + shadeAmbient(surface, scene.ambient_colour.rgb, scene.bounce_colour.rgb))
                       * pileDepthShade(surface, pile)
                   + materialEmissive()
                   + pileSunResponse(surface, sun, pile) * sun_visibility

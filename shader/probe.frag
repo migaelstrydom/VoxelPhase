@@ -77,7 +77,7 @@ void main() {
 
     vec3 lit = totalResponse(respondToDirectional(surface, sun)) * sun_visibility
              + shadeEnvironment(surface, sun.direction, reflectedSky(surface, sun.direction))
-             + shadeAmbient(surface, scene.ambient_colour.rgb)
+             + shadeAmbient(surface, scene.ambient_colour.rgb, scene.bounce_colour.rgb)
              + materialEmissive();
 
     outColor = vec4(lit, 1.0);

@@ -23,6 +23,9 @@ layout(set = 0, binding = 0) uniform SceneUbo {
     /// x = one shadow map texel in UV, y = normal offset in world units,
     /// z = shadow strength (0 leaves everything lit), w unused.
     vec4 shadow_params;
+    /// rgb = linear light bounced up from below onto surfaces facing down,
+    /// w unused.
+    vec4 bounce_colour;
 } scene;
 
 #endif // SCENE_GLSL

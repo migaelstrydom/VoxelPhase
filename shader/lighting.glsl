@@ -240,8 +240,15 @@ vec3 shadePoint(SurfaceSample surface, PointLight light, vec3 world_pos) {
 /// sky cannot see this either. Leaving it unoccluded would put a floor under
 /// every crease at exactly the fill level that was raised to open the sun's
 /// shadows, and AO would have almost nothing left to darken.
-vec3 shadeAmbient(SurfaceSample surface, vec3 ambient_colour) {
-    return surface.albedo * (1.0 - surface.metallic) * ambient_colour * surface.occlusion;
+///
+/// `bounce_colour` comes up from below on top of it: full on a surface facing
+/// straight down, a quarter on a wall, none on a floor. It warms the
+/// undersides of floating ground, which the sky's below-horizon colour lights
+/// cold.
+vec3 shadeAmbient(SurfaceSample surface, vec3 ambient_colour, vec3 bounce_colour) {
+    float downward = 0.5 - 0.5 * surface.normal.y;
+    vec3 fill = ambient_colour + bounce_colour * downward * downward;
+    return surface.albedo * (1.0 - surface.metallic) * fill * surface.occlusion;
 }
 
 /// Grazing-angle brightening, 0 facing the camera and 1 at the silhouette.

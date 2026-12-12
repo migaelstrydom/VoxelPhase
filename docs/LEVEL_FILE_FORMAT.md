@@ -315,6 +315,7 @@ Level(
         sun_colour: (1.0, 0.78, 0.52), // linear
         sun_intensity: 2.0,
         fill_colour: (0.06, 0.06, 0.08), // linear flat fill: how dark, and what colour, shadows go
+        bounce_colour: (0.2, 0.13, 0.07), // linear light up from below: full facing down, none facing up; warms floating ground's undersides
         visibility: Some(160.0),       // m at which haze covers 63%; None for no haze
     ),
 
