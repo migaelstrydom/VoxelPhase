@@ -1,8 +1,11 @@
 //! The rig: a swimmer's look, its finest mesh as sculpted, and its stroke.
+//! The stroke moves the mesh in its sculpture's frame; its part's
+//! transform then places it in the body's, so a look drawn larger swims
+//! the same stroke, larger.
 
 use std::sync::Arc;
 
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Matrix4, Point3, UnitQuaternion};
 use specs::{Component, VecStorage};
 
 use super::stroke::Stroke;
@@ -17,9 +20,17 @@ use crate::model::{MeshPrimitive, Model};
 pub struct SwimRig {
     /// Its look, every level: what it is drawn as while it is still.
     model: Arc<Model>,
-    /// Its finest mesh as sculpted, a primitive a material, in its body's
-    /// frame: what the stroke reshapes.
+    /// Its finest mesh as sculpted, a primitive a material, in its
+    /// sculpture's frame: what the stroke reshapes.
     rest: Vec<MeshPrimitive>,
+    /// The same, placed in its body's frame by its part's transform: what
+    /// its streamers bend.
+    placed: Vec<MeshPrimitive>,
+    /// Its part's transform, from its sculpture's frame to its body's: a
+    /// look sculpted at one size and drawn at another.
+    placing: Matrix4<f32>,
+    /// That transform's turn, for normals.
+    turning: UnitQuaternion<f32>,
     /// How it moves.
     stroke: Arc<Stroke>,
     /// Its streamers, if any trail from it.
@@ -32,21 +43,43 @@ impl SwimRig {
     /// A rig for `model`, a look of one part, moving by `stroke`.
     pub fn new(model: Arc<Model>, stroke: Arc<Stroke>) -> Self {
         assert_eq!(model.parts().len(), 1, "a swimmer's look is one part");
-        let rest = model.parts()[0].primitives.clone();
+        let part = &model.parts()[0];
+        let scale = part.local_transform.scale;
+        assert!(
+            (scale.max() - scale.min()).abs() < 1e-5,
+            "a swimmer is scaled alike every way"
+        );
+        let rest = part.primitives.clone();
+        let placing = part.local_transform.to_matrix();
+        let turning = part.local_transform.rotation;
+        let mut placed = rest.clone();
+        for mesh in &mut placed {
+            for vertex in &mut mesh.vertices {
+                vertex.pos = placing.transform_point(&Point3::from(vertex.pos)).coords;
+                vertex.normal = turning * vertex.normal;
+            }
+        }
         Self {
             model,
             rest,
+            placed,
+            placing,
+            turning,
             stroke,
             trails: None,
             trailing: TrailState::default(),
         }
     }
 
-    /// With streamers along `lines` (in its body's frame, root first): the
-    /// vertices by each follow it through the water rather than the
+    /// With streamers along `lines` (in its sculpture's frame, root first):
+    /// the vertices by each follow it through the water rather than the
     /// stroke.
     pub fn trailing(mut self, lines: Vec<TrailLine>) -> Self {
-        self.trails = Some(Arc::new(Trails::bind(lines, &self.rest)));
+        let placing = self.placing;
+        let scale = self.model.parts()[0].local_transform.scale.x;
+        let trails = Trails::bind(lines, &self.rest)
+            .placed(|p| placing.transform_point(&Point3::from(p)).coords, scale);
+        self.trails = Some(Arc::new(trails));
         self
     }
 
@@ -62,9 +95,9 @@ impl SwimRig {
         &self.model
     }
 
-    /// Its meshes at rest.
+    /// Its meshes at rest, in its body's frame.
     pub fn rest_meshes(&self) -> Vec<MeshPrimitive> {
-        self.rest.clone()
+        self.placed.clone()
     }
 
     /// Write its meshes `phase` radians through a beat at `effort` (0 idle,
@@ -84,12 +117,13 @@ impl SwimRig {
         for (rest, mesh) in self.rest.iter().zip(meshes.iter_mut()) {
             for (from, to) in rest.vertices.iter().zip(mesh.vertices.iter_mut()) {
                 let (pos, turn) = self.stroke.moved(from.pos, phase, effort);
-                to.pos = pos;
-                to.normal = turn * from.normal;
+                to.pos = self.placing.transform_point(&Point3::from(pos)).coords;
+                to.normal = self.turning * (turn * from.normal);
             }
         }
         if let Some(trails) = &self.trails {
-            self.trailing.bend(trails, body, effort, &self.rest, meshes);
+            self.trailing
+                .bend(trails, body, effort, &self.placed, meshes);
         }
     }
 }

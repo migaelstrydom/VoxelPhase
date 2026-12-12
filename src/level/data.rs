@@ -2389,7 +2389,7 @@ impl LevelObject {
             LevelObject::HeartCritter { .. } => Disc { radius: 0.15 },
             LevelObject::Fish { .. } => Disc { radius: 0.2 },
             LevelObject::Turtle { .. } => Disc { radius: 0.45 },
-            LevelObject::Shieldback { .. } => Disc { radius: 0.3 },
+            LevelObject::Shieldback { .. } => Disc { radius: 0.6 },
             // All legs: what it stands on is a stance barely wider than
             // its own haunch, whatever the eye on top of it measures.
             LevelObject::Peeper { .. } => Disc { radius: 0.25 },

@@ -53,12 +53,17 @@ use crate::systems::PhysicsResource;
 /// As dense as the water: its fins hold it at the bottom, not its weight.
 const DENSITY: f32 = 1000.0;
 
+/// How many times larger it is drawn than it is sculpted. Every length
+/// below is as sculpted, but for those of its body (its collider, how high
+/// it glides), which are as it is in the world.
+const SIZE: f32 = 2.0;
+
 /// Radius of the sphere it collides as, m: its shield's middle.
-const COLLIDER_RADIUS: f32 = 0.08;
+const COLLIDER_RADIUS: f32 = 0.08 * SIZE;
 
 /// How far over the floor its middle glides, m: its collider and a little
 /// more, so the shield's rim skims a hand's breadth over the sand.
-const CLEARANCE: f32 = 0.1;
+const CLEARANCE: f32 = 0.1 * SIZE;
 
 /// The height of the shield's underside under its middle, m.
 const UNDERSIDE: f32 = -0.05;
@@ -287,10 +292,13 @@ fn rim() -> impl Tint {
 }
 
 /// The shieldback, in its body's frame: +Z forward, +Y up, the collider's
-/// centre at the origin.
+/// centre at the origin; sculpted at a [`SIZE`]th of the size it is drawn.
 fn sculpture() -> Sculpture {
     let shield = shield();
-    let mut part = Part::new();
+    let mut part = Part::new().transform(Transform {
+        scale: Vector3::repeat(SIZE),
+        ..Transform::default()
+    });
     for stud in studs(&shield) {
         part = part.shape(stud, SPINE);
     }
@@ -361,8 +369,8 @@ impl ShieldbackDef {
             model: LOOK.exhibited(),
             poses: vec![Transform::default()],
             shaped: Vec::new(),
-            lift: -UNDERSIDE,
-            reach: 1.2,
+            lift: -UNDERSIDE * SIZE,
+            reach: 1.2 * SIZE,
         }]
     }
 }
@@ -467,7 +475,7 @@ mod tests {
             .flat_map(|(_, _, mesh)| mesh.vertices.iter().map(|vertex| vertex.pos.y))
             .fold(f32::MAX, f32::min);
         assert!(
-            lowest > -CLEARANCE,
+            lowest * SIZE > -CLEARANCE,
             "it reaches {lowest} m down, the floor is {CLEARANCE} m under it"
         );
     }

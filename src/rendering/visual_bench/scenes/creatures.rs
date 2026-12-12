@@ -417,18 +417,21 @@ fn fish_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     for exhibit in exhibits {
         let middle = Point3::new(0.0, exhibit.lift, 0.0);
         let meshes = || posed_meshes(&exhibit.model, &exhibit.poses, middle.coords);
+        // Framed for a fish half a metre across; a bigger kind from as
+        // much farther off.
+        let far = exhibit.reach / 0.45;
         for (view, eye) in [
             ("portrait", stand(middle, exhibit.reach, 0.7, 2.6)),
-            ("side", middle + Vector3::new(1.15, 0.12, -0.05)),
-            ("above", middle + Vector3::new(0.35, 0.95, -0.25)),
-            ("ahead", middle + Vector3::new(0.25, 0.08, 0.8)),
+            ("side", middle + Vector3::new(1.15, 0.12, -0.05) * far),
+            ("above", middle + Vector3::new(0.35, 0.95, -0.25) * far),
+            ("ahead", middle + Vector3::new(0.25, 0.08, 0.8) * far),
         ] {
             let label = format!("{}_{view}", exhibit.name);
             shots.push(shot(&label, eye, middle, meshes()));
         }
     }
     for (name, rig) in FishDef::swim_rigs() {
-        shots.push(stroke_shot(&format!("{name}_stroke"), &rig, 0.55, 0.2));
+        shots.push(stroke_shot(&format!("{name}_stroke"), &rig, 1.1, 0.4));
     }
     shots
 }
@@ -492,8 +495,8 @@ fn trailing_shot(
 fn shieldback_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     let mut shots = Vec::new();
     for exhibit in exhibits {
-        let middle = Point3::new(0.0, exhibit.lift, -0.25);
-        let brow = Point3::new(0.0, exhibit.lift, 0.12);
+        let middle = Point3::new(0.0, exhibit.lift, -0.5);
+        let brow = Point3::new(0.0, exhibit.lift, 0.24);
         let meshes = || {
             posed_meshes(
                 &exhibit.model,
@@ -502,10 +505,10 @@ fn shieldback_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
             )
         };
         for (view, eye, target) in [
-            ("portrait", middle + Vector3::new(1.0, 0.8, 1.4), middle),
-            ("side", middle + Vector3::new(1.9, 0.25, 0.0), middle),
-            ("above", middle + Vector3::new(0.3, 2.1, -0.3), middle),
-            ("brow", brow + Vector3::new(0.25, 0.22, 0.4), brow),
+            ("portrait", middle + Vector3::new(2.0, 1.6, 2.8), middle),
+            ("side", middle + Vector3::new(3.8, 0.5, 0.0), middle),
+            ("above", middle + Vector3::new(0.6, 4.2, -0.6), middle),
+            ("brow", brow + Vector3::new(0.5, 0.44, 0.8), brow),
         ] {
             let label = format!("{}_{view}", exhibit.name);
             shots.push(shot(&label, eye, target, meshes()));
@@ -516,8 +519,8 @@ fn shieldback_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
         &ShieldbackDef::swim_rig(),
         0.6,
         &[0.0, 0.6, -1.2],
-        1.4,
-        0.05,
+        2.8,
+        0.1,
     ));
     shots
 }

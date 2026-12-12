@@ -4,7 +4,7 @@
 //!
 //! ```text
 //!   body pose ─► root ─► each point kept its rest spacing behind the one
-//!                        ahead, its drift damped by the water, pulled
+//!                        ahead, carrying no drift of its own, pulled
 //!                        gently back to its rest place, never under it
 //!   chain + ripple ─► each bound vertex: where its segment now lies, at
 //!                     the offset it had from the rest segment
@@ -17,9 +17,6 @@ use std::f32::consts::TAU;
 use nalgebra::{Isometry3, Matrix3, Point3, Rotation3, Vector3};
 
 use crate::model::MeshPrimitive;
-
-/// How fast the water stills a point's drift, per second.
-const DRAG: f32 = 8.0;
 
 /// How fast a point is drawn back to its rest place on the body, per
 /// second: slow, so a streamer trails as the body swims and turns, and
@@ -79,6 +76,11 @@ impl TrailLine {
             spacing,
             along,
         }
+    }
+
+    /// The same line with each point moved by `place`.
+    pub fn mapped(&self, place: impl Fn(Vector3<f32>) -> Vector3<f32>) -> Self {
+        Self::through(self.points.iter().map(|p| place(*p)).collect())
     }
 
     /// Its whole length, m.
@@ -168,6 +170,23 @@ impl Trails {
         Self { lines, bindings }
     }
 
+    /// The same streamers placed by `place`, which moves a point as the
+    /// rig's part transform does and scales by `scale` alike every way,
+    /// keeping up up: bound where they were sculpted, drawn where placed.
+    pub fn placed(&self, place: impl Fn(Vector3<f32>) -> Vector3<f32>, scale: f32) -> Self {
+        Self {
+            lines: self.lines.iter().map(|line| line.mapped(&place)).collect(),
+            bindings: self
+                .bindings
+                .iter()
+                .map(|binding| Binding {
+                    offset: binding.offset * scale,
+                    ..*binding
+                })
+                .collect(),
+        }
+    }
+
     /// How many vertices are bound to a streamer.
     #[cfg(test)]
     pub fn bound(&self) -> usize {
@@ -176,13 +195,11 @@ impl Trails {
 }
 
 /// Where one swimmer's streamers are: each line's points in the world,
-/// with where they were a frame ago, and the ripple's clock.
+/// where the body was a frame ago, and the ripple's clock.
 #[derive(Clone, Debug, Default)]
 pub struct TrailState {
     /// Each line's points now, in the world, root first.
     points: Vec<Vec<Point3<f32>>>,
-    /// Each line's points a frame ago.
-    before: Vec<Vec<Point3<f32>>>,
     /// The body's pose the frame before.
     body: Option<Isometry3<f32>>,
     /// Seconds the ripples have run.
@@ -202,7 +219,6 @@ impl TrailState {
                     .collect()
             })
             .collect();
-        self.before = self.points.clone();
     }
 
     /// Carry the streamers `dt` seconds on with the body now at `body`.
@@ -215,21 +231,17 @@ impl TrailState {
         }
         self.body = Some(*body);
         self.clock += dt;
-        let kept = (-DRAG * dt).exp();
         let pulled = 1.0 - (-RETURN * dt).exp();
-        for ((line, points), before) in trails
-            .lines
-            .iter()
-            .zip(self.points.iter_mut())
-            .zip(self.before.iter_mut())
-        {
+        // A streamer in water is all drag: a point keeps no drift of its
+        // own, and moves only as the point ahead drags it and its rest
+        // place draws it. Drift carried from frame to frame would carry
+        // each frame's correction on into the next, and the chain would
+        // kink.
+        for (line, points) in trails.lines.iter().zip(self.points.iter_mut()) {
             points[0] = body * Point3::from(line.points[0]);
-            before[0] = points[0];
             for index in 1..points.len() {
                 let rest = body * Point3::from(line.points[index]);
-                let drift = (points[index] - before[index]) * kept;
-                before[index] = points[index];
-                let mut at = points[index] + drift;
+                let mut at = points[index];
                 at += (rest - at) * pulled;
                 // Kept its spacing behind the point ahead.
                 let ahead = points[index - 1];

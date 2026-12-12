@@ -8,9 +8,10 @@
 //! copies. `visual_bench fish` shows them.
 //!
 //! ```text
-//!   pearl flier   slim, warm pearl, cool silver along its back, a rose
-//!                 sheen down its flank; wide white fins it could fly on, and a
-//!                 forked tail
+//!   pearl flier   slim, the bigger by far (drawn twice the size it is
+//!                 sculpted), warm pearl, cool silver along its back, a
+//!                 rose sheen down its flank; wide white fins it could
+//!                 fly on, and a forked tail
 //!   veil fish     deep and round, pearl flushed coral above; a tall
 //!                 sail of a dorsal fin and a long drooping veil of a tail
 //! ```
@@ -53,9 +54,13 @@ use crate::systems::PhysicsResource;
 /// where it swims and its fins only have to move it.
 const DENSITY: f32 = 1000.0;
 
-/// Radius of the sphere it collides as, m: its body's depth, not its length,
-/// so it can slip close past a rock.
+/// Radius of the sphere it collides as, m, at a kind's sculpted size: its
+/// body's depth, not its length, so it can slip close past a rock.
 const COLLIDER_RADIUS: f32 = 0.1;
+
+/// How far it keeps from the surface and the floor, m, at a kind's
+/// sculpted size.
+const CLEARANCE: f32 = 0.2;
 
 /// Its slots, and the bestiary paint each is drawn in: a body of
 /// eggshell, which reads as painted where anything glossier reads as
@@ -171,13 +176,28 @@ struct Kind {
     look: &'static Likeness,
     /// How it swims.
     stroke: fn() -> Stroke,
-    /// How far below its origin its lowest fin reaches, m: how high a tool
-    /// holds it off the ground.
+    /// How far below its origin its lowest fin reaches, m, as sculpted:
+    /// how high a tool holds it off the ground.
     depth: f32,
+    /// How many times larger it is drawn, and its body made, than it is
+    /// sculpted.
+    size: f32,
 }
 
 static PEARL_FLIER: Likeness = Likeness::new(pearl_flier, &PAINTS);
 static VEIL_FISH: Likeness = Likeness::new(veil_fish, &PAINTS);
+
+/// How many times larger the pearl flier is drawn than it is sculpted:
+/// the bigger of the two, as the leaping fish in the garden is.
+const PEARL_FLIER_SIZE: f32 = 2.0;
+
+/// Its part drawn `size` times as large as it is sculpted.
+fn sized(size: f32) -> Transform {
+    Transform {
+        scale: Vector3::repeat(size),
+        ..Transform::default()
+    }
+}
 
 /// The kinds, one picked by each fish's position.
 static KINDS: [Kind; 2] = [
@@ -187,6 +207,7 @@ static KINDS: [Kind; 2] = [
         look: &PEARL_FLIER,
         stroke: pearl_flier_stroke,
         depth: 0.1,
+        size: PEARL_FLIER_SIZE,
     },
     Kind {
         name: "fish_veil_fish",
@@ -194,6 +215,7 @@ static KINDS: [Kind; 2] = [
         look: &VEIL_FISH,
         stroke: veil_fish_stroke,
         depth: 0.17,
+        size: 1.0,
     },
 ];
 
@@ -359,7 +381,9 @@ fn pearl_flier() -> Sculpture {
         web: (0.84, 0.82, 0.78),
         edge: (0.96, 0.95, 0.93),
     };
-    let mut part = Part::new().shape(body, BODY);
+    let mut part = Part::new()
+        .transform(sized(PEARL_FLIER_SIZE))
+        .shape(body, BODY);
     // The wings: seven rays from just behind the gill, the leading one
     // longest, held high and swept back.
     for side in [1.0_f32, -1.0] {
@@ -583,8 +607,13 @@ impl FishDef {
         4.0
     }
 
-    fn mass() -> f32 {
-        (4.0 / 3.0) * PI * COLLIDER_RADIUS.powi(3) * DENSITY
+    /// Radius of the sphere it collides as, m.
+    fn collider_radius(&self) -> f32 {
+        COLLIDER_RADIUS * self.kind().size
+    }
+
+    fn mass(&self) -> f32 {
+        (4.0 / 3.0) * PI * self.collider_radius().powi(3) * DENSITY
     }
 
     /// Which of [`KINDS`] it is.
@@ -621,8 +650,8 @@ impl FishDef {
                 model: kind.look.exhibited(),
                 poses: vec![Transform::default()],
                 shaped: Vec::new(),
-                lift: kind.depth + 0.02,
-                reach: 0.45,
+                lift: kind.depth * kind.size + 0.02,
+                reach: 0.45 * kind.size,
             })
             .collect()
     }
@@ -643,13 +672,13 @@ impl Spawnable for FishDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let swimmer = Swimmer {
-            mass: Self::mass(),
-            yaw_inertia: 0.4 * Self::mass() * COLLIDER_RADIUS * COLLIDER_RADIUS,
+            mass: self.mass(),
+            yaw_inertia: 0.4 * self.mass() * self.collider_radius().powi(2),
             sprint_speed: 3.0,
             cruise_speed: 0.9,
             accel_time: 0.25,
             depth_share: 0.25,
-            clearance: 0.2,
+            clearance: CLEARANCE * self.kind().size,
             beat_rate: 4.0,
             beat_swing: 0.12,
             beat_phase: self.pos.0 * 3.1 + self.pos.1 * 1.7,
@@ -668,7 +697,7 @@ impl Spawnable for FishDef {
                 .create_body(RigidBodyDesc::dynamic().position(start));
             physics.world.attach_collider(
                 handle,
-                ColliderDesc::sphere(COLLIDER_RADIUS)
+                ColliderDesc::sphere(self.collider_radius())
                     .density(DENSITY)
                     .friction(0.3),
             );

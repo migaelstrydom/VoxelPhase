@@ -26,6 +26,11 @@ pub fn spawn_point_in_water(
     let top = here.surface - clearance;
     let bottom = here.floor + clearance;
     if top <= bottom {
+        log::warn!(
+            "a swimmer at {pos:?} needs {:.2} m of water and has {:.2} m: left out",
+            2.0 * clearance,
+            here.surface - here.floor
+        );
         return None;
     }
     Some(Point3::new(
