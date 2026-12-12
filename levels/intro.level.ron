@@ -194,13 +194,6 @@ Level(
                         shore_height: 8.0, height: 13.0, rise: 6.0,
                         warp: 1.5, relief: 0.5, seed: 53,
                     ),
-                    // The ridge at the back, its east face a cliff 10 m high
-                    // with the cave's mouth in it.
-                    Landmass(
-                        outline: [(-118.0, -26.0), (-118.0, 26.0), (-140.0, 26.0), (-140.0, -26.0)],
-                        shore_height: 8.0, height: 18.0, rise: 2.5,
-                        warp: 2.0, relief: 1.2, seed: 54,
-                    ),
 
                     // ── Creature (south) ──────────────────────────────────
                     // The hollow, its floor at −2, 30 m across and 38 long,
@@ -227,20 +220,61 @@ Level(
                     Foundation(center: (0.0, 2.6, 0.0), half_extents: (3.0, 3.9), depth: 3.0),
 
                     // ── Arrival ───────────────────────────────────────────
-                    // The plug, filling the cut where it passes the rim: 4.2 m
-                    // above the dell's floor, past a jump's catch.
-                    Platform(center: (-41.9, 11.2, 41.9), half_extents: (2.6, 2.6), thickness: 5.0, material: Dirt),
+                    // The plug, filling the cut where it passes the rim: a
+                    // lump of earth 4.2 m above the dell's floor, past a
+                    // jump's catch and too round to catch, its flat
+                    // underside buried in the cut's floor.
+                    Massif(
+                        relief: Some((amplitude: 0.4, wavelength: 4.0, seed: 44)),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-39.0, 41.5), (-41.0, 39.0), (-44.5, 41.0), (-44.0, 44.5), (-41.5, 45.0)],
+                                          warp: 0.4, seed: 44),
+                                top: 11.2, shoulder: 1.0, swell: 0.2,
+                                rim: 6.0, bottom: 4.5,
+                            ),
+                        ],
+                    ),
                     // The spawn's ledge at the back of the dell, from which
-                    // the temple shows through the cut, over the plug.
-                    Platform(center: (-53.5, 9.5, 53.5), half_extents: (1.5, 1.5), thickness: 3.5, material: Limestone),
+                    // the temple shows through the cut, over the plug: a
+                    // boulder with a turfed top.
+                    Massif(
+                        relief: Some((amplitude: 0.3, wavelength: 3.0, seed: 45)),
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-51.5, 53.0), (-53.0, 51.5), (-55.5, 52.5), (-55.5, 55.0), (-53.0, 55.5)],
+                                          warp: 0.3, seed: 45),
+                                top: 9.5, shoulder: 0.4, swell: 0.4,
+                                rim: 7.5, bottom: 6.0, taper: 1.0,
+                            ),
+                        ],
+                    ),
 
                     // ── Water ─────────────────────────────────────────────
                     // Steps up the reservoir's embankment.
                     Staircase(from: (6.0, 14.0, -109.6), to: (6.0, 19.0, -114.4), width: 2.5, steps: 8, material: Limestone),
 
                     // ── Earth ─────────────────────────────────────────────
-                    // The cave: a bore into the cliff, its floor at 8.
-                    Tunnel(center: (-127.5, 0.0), direction: (1.0, 0.0), length: 23.0, radius: 2.2, depth: 10.2),
+                    // The ridge at the back, its east face a cliff 10 m high
+                    // with the cave's mouth in it: a mass on the plateau, its
+                    // shoulder too round to catch, its belly buried.
+                    Massif(
+                        relief: Some((amplitude: 1.0, wavelength: 8.0, seed: 54)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 2.0, material: Limestone)]),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-118.5, -24.0), (-118.0, -6.0), (-118.5, 8.0), (-119.5, 25.0),
+                                                   (-130.0, 28.0), (-140.0, 25.0), (-142.0, 0.0), (-140.0, -25.0),
+                                                   (-129.0, -28.0)], warp: 1.0, seed: 54),
+                                top: 18.0, shoulder: 1.5, swell: 0.5,
+                                rim: 9.0, bottom: 6.0, taper: 3.0,
+                            ),
+                        ],
+                    ),
+                    // The cave: a bore into the cliff, its floor at 8, begun
+                    // in front of the face so the face's swell never shuts it.
+                    Tunnel(center: (-126.5, 0.0), direction: (1.0, 0.0), length: 25.0, radius: 2.2, depth: 10.2),
                     // Its back filled with sand, and a pocket in the sand
                     // 1.3 m down where the cube lies.
                     Platform(center: (-136.0, 7.8, 0.0), half_extents: (2.5, 2.0), thickness: 4.0, material: Sand),
@@ -255,15 +289,62 @@ Level(
                     // The way down into the hollow, along its east wall.
                     Path(points: [(8.0, 2.0, 86.0), (13.0, 0.0, 94.0), (14.5, -2.0, 101.0)],
                          width: 3.2, thickness: 5.0, material: Grass),
-                    // A rocky step across the avenue.
-                    Platform(center: (0.0, 3.2, 48.0), half_extents: (7.0, 1.5), thickness: 2.0, material: Limestone),
+                    // A rocky step across the avenue, 1.2 m up: a low ridge of
+                    // stone, turfed on top.
+                    Massif(
+                        relief: Some((amplitude: 0.3, wavelength: 3.0, seed: 64)),
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-7.5, 47.0), (-3.0, 46.3), (3.0, 46.6), (7.5, 47.2),
+                                                   (7.0, 49.2), (2.0, 49.7), (-4.0, 49.4), (-7.2, 49.0)],
+                                          warp: 0.4, seed: 64),
+                                top: 3.2, shoulder: 0.4, swell: 0.3,
+                                rim: 2.0, bottom: 1.0, taper: 1.0,
+                            ),
+                        ],
+                    ),
 
                     // ── Blocks ────────────────────────────────────────────
-                    // The ledge, 4.5 m up: past a jump's 3.2 m catch.
-                    Platform(center: (118.0, 6.5, 2.0), half_extents: (7.0, 9.0), thickness: 6.0, material: Limestone),
+                    // The ledge, 4.5 m up: past a jump's 3.2 m catch. An
+                    // outcrop of stone, rough and rounded but for its west
+                    // face, where the hamper waits: a strip straight down
+                    // x = 111, unwarped and unrounded, so its lip is crisp
+                    // along its length. No blend, so the two tops meet level.
+                    Massif(
+                        blend: 0.0,
+                        fuse: 2.0,
+                        relief: Some((amplitude: 0.5, wavelength: 4.0, seed: 72)),
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(111.0, -7.0), (114.5, -7.0), (114.5, 11.0), (111.0, 11.0)], sharp: true),
+                                top: 6.5, shoulder: 0.0, swell: 0.0,
+                                rim: 2.0, bottom: 0.5, taper: 1.0,
+                            ),
+                            Mass(
+                                outline: (points: [(112.5, -8.5), (118.0, -10.0), (124.0, -8.0), (127.5, -2.0),
+                                                   (127.0, 6.5), (123.5, 12.5), (117.0, 13.5), (112.5, 12.5)],
+                                          warp: 0.8, seed: 72),
+                                top: 6.5, shoulder: 0.8, swell: 0.4,
+                                rim: 2.0, bottom: 0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
                     // A pillar for a scroll, 4 m up: within reach from a
-                    // 1.2 m block, past a jump's catch without one.
-                    Platform(center: (104.0, 6.0, 22.0), half_extents: (1.5, 1.5), thickness: 6.0, material: Limestone),
+                    // 1.2 m block, past a jump's catch without one. A stump
+                    // of stone, its sides on the lattice and its lip crisp.
+                    Massif(
+                        relief: Some((amplitude: 0.25, wavelength: 2.5, seed: 73)),
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(102.5, 20.5), (105.5, 20.5), (105.5, 23.5), (102.5, 23.5)], sharp: true),
+                                top: 6.0, shoulder: 0.0, swell: 0.0,
+                                rim: 2.0, bottom: 0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
                 ],
 
                 underside: [
