@@ -1,5 +1,4 @@
-//! Swan — a pearl-white swan that glides on the open water, trailing
-//! ribbons.
+//! Swan — a pearl-white swan that glides on the open water.
 //!
 //! A swimmer ([`Swimmer`]) like the fish and the turtle, the slowest and
 //! calmest of them: it rides on the surface, its body half out of the
@@ -7,17 +6,21 @@
 //! cannot be hurt and is no threat. `visual_bench swan` shows it.
 //!
 //! ```text
-//!   body     a boat of white plumage, its tail swept up to a point
-//!   neck     an S, a thin gilt collar at its foot
-//!   head     a vermilion bill with a black knob at its root, dark eyes
-//!   wings    raised in an arch over its back, the feathers' tips scalloped
-//!            along their edge, as the plates of the unicorn's mane are
-//!   ribbons  six streamers of lapis from the tip of its tail, arcing down
-//!            to lie trailing on the water behind it
+//!   body      clay: a full breast, the stern raised to an upswept tail,
+//!             tucked in at the waterline; faint warm freckles on its back
+//!   neck      an S, thick at its foot and slender under the head; a gilt
+//!             collar there, a band of lapis studs below it
+//!   head      long, running into a vermilion-rose bill with a black nail
+//!             and a black mask from bill to eye; dark eyes
+//!   wings     arched over its back, each a row of long round-tipped
+//!             feathers under a row of short ones
+//!   pennants  two slender lapis streamers from its tail, tipped in gilt,
+//!             lying on the water behind it
 //! ```
 //!
-//! In about six thousand triangles: twice a fish's, as it is bigger, rides
-//! in full view on the surface, and there are fewer of it.
+//! In about thirteen thousand triangles: more than four fish, as it is
+//! bigger, rides in full view on the surface, and there are fewer of it;
+//! past the swim rig's reach it is drawn at its coarser levels.
 
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -28,7 +31,7 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use super::anatomy::add_bead_eye;
 use super::in_water::spawn_point_in_water;
-use super::look::Likeness;
+use super::look::{Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
 use crate::animation::swim::{Stroke, SwimRig, Wave};
@@ -43,10 +46,9 @@ use crate::model::Transform;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Mottle, Part, Sculpture, Slot};
-use crate::shape::{Ellipsoid, Fin, FinPaint, FinRay, Ovoid, Scaled, Sweep, Warp};
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
+use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Ovoid, Sweep, Warp};
 use crate::systems::PhysicsResource;
-use crate::utils::noise::scatter;
 
 /// As dense as the water: buoyancy carries it and its feet only move it.
 const DENSITY: f32 = 1000.0;
@@ -60,26 +62,32 @@ const COLLIDER_RADIUS: f32 = 0.22;
 /// than awash, and its body two fifths under the water.
 const WATERLINE: f32 = 0.26;
 
-/// Its slots, and the bestiary paint each is drawn in.
+/// Its slots, and the bestiary paint each is drawn in. Studs are horn
+/// painted lapis: a metal stud shows only what it reflects.
 const PLUMAGE: Slot = Slot(0);
 const BILL: Slot = Slot(1);
 const EYE: Slot = Slot(2);
-const RIBBON: Slot = Slot(3);
+const PENNANT: Slot = Slot(3);
 const GILT: Slot = Slot(4);
-const PAINTS: [Paint; 5] = [
+const STUD: Slot = Slot(5);
+const PAINTS: [Paint; 6] = [
     Paint::Feather,
     Paint::Horn,
     Paint::Wet,
     Paint::Horn,
     Paint::Bronze,
+    Paint::Horn,
 ];
 
 /// Its look, sculpted once a run.
 static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
-/// Sides round its body and its neck.
-const BODY_SIDES: u32 = 22;
-const NECK_SIDES: u32 = 16;
+/// Side of the grid its body is skinned from, m.
+const BODY_GRAIN: f32 = 0.017;
+
+/// Sides round its neck, and rings between the points of its path.
+const NECK_SIDES: u32 = 18;
+const NECK_RINGS: u32 = 5;
 
 /// White plumage, faintly warm (linear).
 const WHITE: (f32, f32, f32) = (0.9, 0.87, 0.8);
@@ -92,11 +100,11 @@ const PLUMAGE_MOTTLE: Mottle = Mottle {
     seed: 81,
 };
 
-/// The ribbons' unevenness: a dyed silk's.
-const RIBBON_MOTTLE: Mottle = Mottle {
+/// The pennants' unevenness: a dyed silk's.
+const PENNANT_MOTTLE: Mottle = Mottle {
     frequency: 6.0,
-    value: 0.15,
-    warmth: 0.08,
+    value: 0.12,
+    warmth: 0.06,
     seed: 82,
 };
 
@@ -110,151 +118,209 @@ fn colour(c: (f32, f32, f32)) -> Colour {
     Colour::new(c.0, c.1, c.2, 1.0)
 }
 
-/// Its body: a round section swept from breast to tail and pressed flatter
-/// than round, its breast full and its tail swept up to a point.
-fn body() -> Scaled<Sweep> {
-    let path = [
-        (0.33, 0.29, 0.0002),
-        (0.31, 0.29, 0.07),
-        (0.24, 0.28, 0.15),
-        (0.12, 0.27, 0.19),
-        (-0.04, 0.28, 0.19),
-        (-0.2, 0.31, 0.15),
-        (-0.32, 0.37, 0.07),
-        (-0.39, 0.42, 0.0002),
-    ]
-    .iter()
-    .map(|&(z, y, r)| (v(0.0, y, z), r))
-    .collect();
-    let sweep = Sweep::through(path)
-        .sides(BODY_SIDES)
-        .rings(4)
-        .colour(colour(WHITE));
-    Scaled::new(sweep, v(0.0, 0.28, 0.0), v(1.0, 0.72, 1.0))
+/// Its body in clay: a long mass, a full breast, the back rising to the
+/// stern and swept up to the tail's point, cut flat well under the water.
+fn body() -> Clay {
+    Clay::new(0.12)
+        .add(Lump::mass((0.18, 0.12, 0.32), (0.0, 0.26, 0.0)), WHITE)
+        .add(Lump::mass((0.14, 0.13, 0.13), (0.0, 0.29, 0.19)), WHITE)
+        .add(Lump::mass((0.15, 0.1, 0.18), (0.0, 0.32, -0.12)), WHITE)
+        .add(
+            Lump::limb((0.0, 0.32, -0.2), (0.0, 0.43, -0.41), (0.1, 0.012)),
+            WHITE,
+        )
+        .cut(Lump::half_space(v(0.0, 0.12, 0.0), Vector3::y()), 0.03)
+        .grain(BODY_GRAIN)
 }
 
-/// Its neck: an S rising from its breast, thinning to its head.
+/// Its neck: an S rising from its breast, forward, back, then forward to
+/// its head, thick at its foot and slender under the head.
 fn neck() -> Sweep {
     Sweep::through(vec![
-        (v(0.0, 0.31, 0.19), 0.055),
-        (v(0.0, 0.43, 0.26), 0.045),
-        (v(0.0, 0.58, 0.27), 0.036),
-        (v(0.0, 0.72, 0.22), 0.031),
-        (v(0.0, 0.83, 0.21), 0.03),
-        (v(0.0, 0.88, 0.245), 0.03),
+        (v(0.0, 0.3, 0.2), 0.062),
+        (v(0.0, 0.42, 0.275), 0.05),
+        (v(0.0, 0.55, 0.29), 0.042),
+        (v(0.0, 0.67, 0.25), 0.036),
+        (v(0.0, 0.77, 0.205), 0.033),
+        (v(0.0, 0.855, 0.215), 0.032),
+        (v(0.0, 0.89, 0.25), 0.031),
     ])
     .sides(NECK_SIDES)
-    .rings(5)
+    .rings(NECK_RINGS)
     .colour(colour(WHITE))
 }
 
-/// The gilt collar at the foot of its neck.
-fn collar() -> Sweep {
-    let (centre, radius) = (v(0.0, 0.41, 0.248), 0.05);
-    let ring = (0..12)
-        .map(|step| {
-            let round = step as f32 / 12.0 * 2.0 * PI;
-            // Square to the neck there, which leans forward.
-            let tilt = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 0.5);
-            let at = tilt * v(round.cos() * radius, 0.0, round.sin() * radius);
-            (centre + at, 0.0055)
-        })
-        .collect();
-    Sweep::closed(ring)
-        .sides(6)
-        .rings(2)
-        .colour(Colour::new(1.0, 0.66, 0.22, 1.0))
-}
+/// Where its collar sits and how far round the neck it reaches.
+const COLLAR_CENTRE: (f32, f32, f32) = (0.0, 0.43, 0.276);
+const COLLAR_RADIUS: f32 = 0.052;
 
-/// The rays of the wing on `side` (+1 its right): feathers from the
-/// shoulder, arched up over the back and swept to the tail.
-fn wing_rays(side: f32) -> Vec<FinRay> {
-    (0..14)
-        .map(|ray| {
-            let a = ray as f32 / 13.0;
-            let root = v(side * 0.11, 0.35, 0.13 - 0.24 * a);
-            let tip = v(
-                side * (0.15 - 0.05 * a),
-                0.56 + 0.04 * a - 0.16 * a * a,
-                -0.02 - 0.38 * a,
-            );
-            FinRay::new(root, tip).bowed(v(side * 0.075, 0.06, 0.0))
+/// A ring of `count` points `radius` round the neck where the collar sits,
+/// `drop` m down it, square to the neck there, which leans forward.
+fn round_neck(count: usize, radius: f32, drop: f32) -> Vec<Vector3<f32>> {
+    let tilt = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 0.45);
+    let centre = v(COLLAR_CENTRE.0, COLLAR_CENTRE.1, COLLAR_CENTRE.2) - tilt * v(0.0, drop, 0.0);
+    (0..count)
+        .map(|step| {
+            let round = step as f32 / count as f32 * 2.0 * PI;
+            centre + tilt * v(round.cos() * radius, 0.0, round.sin() * radius)
         })
         .collect()
 }
 
-/// The wing on `side`: a thick web of plumage, its edge scalloped feather
-/// by feather.
-fn wing(side: f32) -> Fin {
+/// The gilt collar at the foot of its neck.
+fn collar() -> Sweep {
+    let ring = round_neck(14, COLLAR_RADIUS, 0.0)
+        .into_iter()
+        .map(|at| (at, 0.0095))
+        .collect();
+    Sweep::closed(ring)
+        .sides(8)
+        .rings(2)
+        .colour(Colour::new(1.0, 0.66, 0.22, 1.0))
+}
+
+/// The band of lapis studs just under the collar.
+fn studs() -> Vec<Ovoid> {
+    let lapis = Colour::new(0.07, 0.11, 0.36, 1.0);
+    round_neck(12, COLLAR_RADIUS - 0.004, 0.024)
+        .into_iter()
+        .map(|at| Ovoid::new(Ellipsoid::ball(0.0075, at), lapis).segments(8))
+        .collect()
+}
+
+/// One row of feathers of the wing on `side` (+1 its right): rays from
+/// the shoulder, arched up over the back and swept to the tail. `row` 0
+/// is the long flight feathers, 1 the short coverts laid over and inside
+/// them.
+fn feather_rays(side: f32, row: usize) -> Vec<FinRay> {
+    let reach = [1.0, 0.62][row];
+    let inset = 0.012 * row as f32;
+    (0..7)
+        .map(|ray| {
+            let a = ray as f32 / 6.0;
+            let root = v(
+                side * (0.11 - inset),
+                0.35 + 0.01 * row as f32,
+                0.13 - 0.24 * a,
+            );
+            let tip = v(
+                side * (0.15 - 0.05 * a),
+                0.5 + 0.06 * a - 0.14 * a * a,
+                -0.02 - 0.38 * a,
+            );
+            let tip = root + (tip - root) * reach;
+            FinRay::new(root, tip).bowed(v(side * (0.075 + 0.01 * row as f32), 0.06 * reach, 0.0))
+        })
+        .collect()
+}
+
+/// A row of feathers: a thick web, its edge swelling round between rays
+/// and notched at each, one round lobe a feather, paling to the edge.
+fn feathers(side: f32, row: usize) -> Fin {
     let paint = FinPaint {
-        ray: (0.86, 0.82, 0.74),
+        ray: (0.87, 0.84, 0.77),
         web: (0.9, 0.87, 0.8),
         edge: (0.96, 0.94, 0.9),
     };
-    let seed = if side > 0.0 { 83 } else { 84 };
-    Fin::on(wing_rays(side), paint, seed)
-        .thick(0.01, 0.006)
-        .edged(0.16, 0.02)
+    let seed = 83 + 2 * row as u32 + if side > 0.0 { 0 } else { 1 };
+    Fin::on(feather_rays(side, row), paint, seed)
+        .thick(0.003, 0.005)
+        .edged(-0.08, 0.0)
         .bellied(side * 0.03)
-        .divided(2, 8)
+        .divided(6, 4)
 }
 
-/// One ribbon, `index` of six across the tail: two rays a ribbon's width
-/// apart, from the tail's tip arcing down to lie on the water behind.
-fn ribbon(index: usize) -> Fin {
-    let key = index as u32;
-    let across = (index as f32 + 0.3 * scatter(key, 86)) / 5.0 * 2.0 - 1.0;
-    let root = v(0.012 * across, 0.4, -0.36);
-    let reach = 0.56 + 0.12 * scatter(key, 87);
-    let tip = v(0.3 * across, WATERLINE + 0.008, -0.36 - reach);
-    let width = v(0.024, 0.0, 0.0);
-    let bow = v(0.07 * across + 0.04 * scatter(key, 88), 0.09, 0.0);
+/// One pennant, `index` 0 or 1: two rays close at the tail, spreading a
+/// little and meeting again at a point, lying on the water behind.
+fn pennant(index: usize) -> Fin {
+    let side = if index == 0 { 1.0 } else { -1.0 };
+    let root = v(side * 0.01, 0.4, -0.38);
+    let tip = v(side * 0.07, WATERLINE + 0.006, -0.8);
+    let width = v(0.012, 0.0, 0.0);
+    let bow = v(side * 0.04, 0.02, 0.0);
     let rays = vec![
-        FinRay::new(root - width * 0.6, tip - width).bowed(bow),
-        FinRay::new(root + width * 0.6, tip + width).bowed(bow),
+        FinRay::new(root - width, tip).bowed(bow - width * 0.6),
+        FinRay::new(root + width, tip).bowed(bow + width * 0.6),
     ];
     let paint = FinPaint {
-        ray: (0.05, 0.11, 0.42),
-        web: (0.06, 0.13, 0.48),
-        edge: (0.14, 0.26, 0.62),
+        ray: (0.13, 0.2, 0.48),
+        web: (0.16, 0.24, 0.52),
+        edge: (0.95, 0.66, 0.24),
     };
-    Fin::on(rays, paint, 85 + index as u32)
+    Fin::on(rays, paint, 89 + index as u32)
         .thick(0.0012, 0.001)
         .edged(0.0, 0.0)
-        .divided(1, 16)
+        .divided(1, 20)
+}
+
+/// Faint warm freckles over its back, none low on its flanks.
+fn freckles() -> impl Tint {
+    let spots = Spots {
+        frequency: 30.0,
+        presence: 0.3,
+        radius: (0.15, 0.32),
+        tint: Vector3::new(0.86, 0.74, 0.62),
+        salt: 91,
+    };
+    Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let shown = ((spot.pos.y - 0.34) / 0.04).clamp(0.0, 1.0) * spot.normal.y.max(0.0);
+        let cover = spots.cover(spot.pos) * shown;
+        paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&spots.tint, cover))
+    })
+}
+
+/// The black mask from the root of its bill back to each eye.
+fn mask() -> impl Tint {
+    Painted(|spot: &Spot, paint: Vector3<f32>| {
+        // A wedge along the face's side, from the bill's root to the eye,
+        // narrowing as it goes back.
+        let back = ((0.315 - spot.pos.z) / 0.05).clamp(0.0, 1.0);
+        let half_height = 0.0075 - 0.0045 * back;
+        let off = (spot.pos.y - (0.888 + 0.004 * back)).abs();
+        let in_wedge = spot.pos.z > 0.272 && spot.pos.z < 0.32 && off < half_height;
+        let side_on = spot.normal.x.abs() > 0.25 || spot.pos.z > 0.3;
+        if in_wedge && side_on {
+            v(0.02, 0.02, 0.025)
+        } else {
+            paint
+        }
+    })
+}
+
+/// The bill's black nail at its tip and black root.
+fn nail() -> impl Tint {
+    Painted(|spot: &Spot, paint: Vector3<f32>| {
+        if spot.pos.z > 0.352 || spot.pos.z < 0.293 {
+            v(0.025, 0.02, 0.02)
+        } else {
+            paint
+        }
+    })
 }
 
 /// Its head, bill and eyes, added to `part`.
 fn head(part: Part) -> Part {
     let head = Ovoid::new(
-        Ellipsoid::new((0.034, 0.038, 0.062), (0.0, 0.884, 0.255)).pitched(0.25),
+        Ellipsoid::new((0.032, 0.036, 0.068), (0.0, 0.888, 0.262)).pitched(0.22),
         colour(WHITE),
     )
-    .segments(20);
+    .segments(26);
     let bill = Ovoid::new(
-        Ellipsoid::new((0.02, 0.016, 0.052), (0.0, 0.864, 0.318)).pitched(0.45),
-        Colour::new(0.78, 0.2, 0.06, 1.0),
+        Ellipsoid::new((0.019, 0.015, 0.05), (0.0, 0.872, 0.322)).pitched(0.4),
+        Colour::new(0.78, 0.3, 0.22, 1.0),
     )
-    .segments(14)
+    .segments(18)
     .warped(Warp::Taper {
-        along: v(0.0, -0.42, 0.9).normalize(),
-        tip: 0.35,
+        along: v(0.0, -0.39, 0.92).normalize(),
+        tip: 0.4,
     });
-    let knob = Ovoid::new(
-        Ellipsoid::new((0.012, 0.014, 0.017), (0.0, 0.884, 0.303)),
-        Colour::new(0.02, 0.02, 0.025, 1.0),
-    )
-    .segments(10);
-    let part = part
-        .shape(head, PLUMAGE)
-        .shape(bill, BILL)
-        .shape(knob, BILL);
+    let part = part.shape(head, PLUMAGE).shape(bill, BILL);
     [1.0_f32, -1.0].into_iter().fold(part, |part, side| {
         let at = Isometry3::from_parts(
-            Translation3::new(side * 0.029, 0.893, 0.268),
+            Translation3::new(side * 0.027, 0.896, 0.27),
             UnitQuaternion::face_towards(&v(side, 0.1, 0.35).normalize(), &Vector3::y()),
         );
-        add_bead_eye(part, 0.0075, (0.12, 0.06, 0.03), at, EYE)
+        add_bead_eye(part, 0.0072, (0.12, 0.06, 0.03), at, EYE)
     })
 }
 
@@ -266,27 +332,36 @@ fn sculpture() -> Sculpture {
             .shape(body(), PLUMAGE)
             .shape(neck(), PLUMAGE)
             .shape(collar(), GILT),
-    )
-    .shape(wing(1.0), PLUMAGE)
-    .shape(wing(-1.0), PLUMAGE);
-    for index in 0..6 {
-        part = part.shape(ribbon(index), RIBBON);
+    );
+    for stud in studs() {
+        part = part.shape(stud, STUD);
+    }
+    for side in [1.0_f32, -1.0] {
+        for row in 0..2 {
+            part = part.shape(feathers(side, row), PLUMAGE);
+        }
+    }
+    for index in 0..2 {
+        part = part.shape(pennant(index), PENNANT);
     }
     let part = part
         .tint(PLUMAGE, PLUMAGE_MOTTLE)
-        .tint(RIBBON, RIBBON_MOTTLE);
+        .tint(PLUMAGE, freckles())
+        .tint(PLUMAGE, mask())
+        .tint(BILL, nail())
+        .tint(PENNANT, PENNANT_MOTTLE);
     Sculpture::new().part(part)
 }
 
-/// Its stroke: nothing of it moves but its ribbons, a slow wave running
+/// Its stroke: nothing of it moves but its pennants, a slow wave running
 /// down them as its feet paddle under the water.
 fn stroke() -> Stroke {
     Stroke {
         waves: vec![Wave {
-            start: -0.37,
-            ramp: 0.45,
-            wavelength: 0.55,
-            sway: (0.04, 0.09),
+            start: -0.39,
+            ramp: 0.4,
+            wavelength: 0.8,
+            sway: (0.015, 0.035),
         }],
         flap: None,
     }
@@ -420,11 +495,12 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 mod tests {
     use super::*;
 
-    /// Most triangles it may have at its finest: decorative, but bigger and fewer than a fish.
-    const MOST_TRIANGLES: usize = 6500;
+    /// Most triangles it may have at its finest: decorative, but bigger and
+    /// fewer than a fish.
+    const MOST_TRIANGLES: usize = 15000;
 
     #[test]
-    fn it_is_whole_and_cheap_and_its_ribbons_lie_on_the_water() {
+    fn it_is_whole_and_cheap_and_its_pennants_lie_on_the_water() {
         let sculpted = sculpture().sculpt();
         let triangles: usize = sculpted
             .meshes_at(0)
@@ -432,7 +508,7 @@ mod tests {
             .sum();
         assert!(triangles > 1000, "it is next to nothing");
         assert!(triangles <= MOST_TRIANGLES, "it is {triangles} triangles");
-        let mut lowest_ribbon = f32::MAX;
+        let mut lowest_pennant = f32::MAX;
         for (_, slot, mesh) in sculpted.meshes_at(0) {
             for vertex in &mesh.vertices {
                 assert!(
@@ -440,14 +516,14 @@ mod tests {
                     "{slot:?} reaches {} m",
                     vertex.pos.norm()
                 );
-                if slot == RIBBON {
-                    lowest_ribbon = lowest_ribbon.min(vertex.pos.y);
+                if slot == PENNANT {
+                    lowest_pennant = lowest_pennant.min(vertex.pos.y);
                 }
             }
         }
         assert!(
-            (lowest_ribbon - WATERLINE).abs() < 0.015,
-            "its ribbons end {lowest_ribbon} m up, the water is at {WATERLINE} m"
+            (lowest_pennant - WATERLINE).abs() < 0.015,
+            "its pennants end {lowest_pennant} m up, the water is at {WATERLINE} m"
         );
     }
 }
