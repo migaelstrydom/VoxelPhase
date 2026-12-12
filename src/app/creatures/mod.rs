@@ -33,7 +33,8 @@
 //!   FlyingFish     flying                holds a height, stoops on the open
 //!   Mussel         does not move         snaps shut on whoever steps in
 //!   Fish, Turtle,  swimming              harmless; they keep clear
-//!   Swan
+//!   Swan,
+//!   Shieldback
 //!   HeartCritter   hopping               a collectable that runs away
 //!   FerryFish      flying, on a patrol   not a foe: a moving platform the
 //!                                        player rides across the garden
@@ -68,6 +69,7 @@ mod peeper;
 mod piper;
 mod roller;
 mod sculpted;
+mod shieldback;
 mod stalker;
 mod stilt_walker;
 mod swan;
@@ -86,6 +88,7 @@ pub use peeper::PeeperDef;
 pub use piper::PiperDef;
 pub use roller::RollerDef;
 pub use sculpted::Exhibit;
+pub use shieldback::ShieldbackDef;
 pub use stalker::StalkerDef;
 pub use swan::SwanDef;
 pub use turtle::TurtleDef;

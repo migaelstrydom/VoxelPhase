@@ -1,0 +1,393 @@
+//! Shieldback — a low pale shield that glides over the floor of the
+//! shallows, four cobalt streamers rippling out behind it.
+//!
+//! A swimmer ([`Swimmer`]) like the fish, the turtle and the swan, but one
+//! that keeps to the bottom (`depth_share` 1): seen through clear water,
+//! it drifts over the sand and slips away from whoever wades close. It
+//! cannot be hurt and is no threat. `visual_bench shieldback` shows it.
+//!
+//! ```text
+//!   shield     clay: a broad horseshoe of a shell, low, a keel down its
+//!              middle, a ridge either side and a plate behind; growth rings round its
+//!              crown, pale blue-white pitted fine with dark
+//!   spines     a fringe of short dark spines along its front edge
+//!   eyes       two small dark eyes set on the shield's brow
+//!   streamers  four cobalt streamers from its back edge, trailing low
+//!              over the floor, a slow wave running down them
+//! ```
+//!
+//! Not the turtle: no dome, no beads, no gilt; flat where it is high,
+//! pitted where it is studded, and on the floor where it is at the top.
+
+use std::f32::consts::PI;
+use std::sync::Arc;
+
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
+use serde::Deserialize;
+use specs::{Builder, Entity, World, WorldExt};
+
+use super::anatomy::add_bead_eye;
+use super::in_water::spawn_point_in_water;
+use super::look::{Likeness, Painted};
+use super::palette::{self, Paint, BESTIARY};
+use super::sculpted::Exhibit;
+use crate::animation::swim::{Stroke, SwimRig, Wave};
+use crate::app::spawnables::{MaterialCtx, Spawnable};
+use crate::character::CharacterIntent;
+use crate::components::{
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
+};
+use crate::core::error::EngineResult;
+use crate::creature::{Brain, Perception, Swimmer};
+use crate::model::Transform;
+use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
+use crate::rendering::colour::Colour;
+use crate::rendering::material::MaterialId;
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
+use crate::shape::{Clay, Fin, FinPaint, FinRay, Lump, Relief, Sweep};
+use crate::systems::PhysicsResource;
+
+/// As dense as the water: its fins hold it at the bottom, not its weight.
+const DENSITY: f32 = 1000.0;
+
+/// Radius of the sphere it collides as, m: its shield's middle.
+const COLLIDER_RADIUS: f32 = 0.08;
+
+/// How far over the floor its middle glides, m: its collider and a little
+/// more, so the shield's rim skims a hand's breadth over the sand.
+const CLEARANCE: f32 = 0.1;
+
+/// The height of the shield's underside under its middle, m.
+const UNDERSIDE: f32 = -0.05;
+
+/// Its slots, and the bestiary paint each is drawn in.
+const SHIELD: Slot = Slot(0);
+const SPINE: Slot = Slot(1);
+const EYE: Slot = Slot(2);
+const STREAMER: Slot = Slot(3);
+const PAINTS: [Paint; 4] = [Paint::Shell, Paint::Horn, Paint::Wet, Paint::Horn];
+
+/// Its look, sculpted once a run.
+static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
+
+/// Side of the grid its shield is skinned from, m.
+const SHIELD_GRAIN: f32 = 0.015;
+
+/// Pale blue-white, the shell's ground (linear).
+const PALE: (f32, f32, f32) = (0.5, 0.61, 0.77);
+
+/// Where its back edge lies, m along it.
+const BACK_EDGE: f32 = -0.28;
+
+/// The shell's unevenness.
+const SHIELD_MOTTLE: Mottle = Mottle {
+    frequency: 7.0,
+    value: 0.08,
+    warmth: 0.04,
+    seed: 101,
+};
+
+/// The streamers' unevenness: a dyed silk's.
+const STREAMER_MOTTLE: Mottle = Mottle {
+    frequency: 6.0,
+    value: 0.12,
+    warmth: 0.05,
+    seed: 102,
+};
+
+/// A point as three numbers.
+fn v(x: f32, y: f32, z: f32) -> Vector3<f32> {
+    Vector3::new(x, y, z)
+}
+
+/// Its shield in clay: a broad horseshoe, wider than it is long, a keel
+/// down its middle and a low ridge either side, a plate behind; cut flat beneath, ringed round its crown.
+fn shield() -> Clay {
+    Clay::new(0.05)
+        .add(Lump::mass((0.27, 0.07, 0.2), (0.0, UNDERSIDE, 0.05)), PALE)
+        .add(
+            Lump::mass((0.235, 0.045, 0.15), (0.0, UNDERSIDE, -0.11)),
+            PALE,
+        )
+        .add(
+            Lump::limb((0.0, 0.0, 0.16), (0.0, -0.012, -0.26), (0.016, 0.01)),
+            PALE,
+        )
+        .add(
+            Lump::limb((0.1, -0.008, 0.13), (0.075, -0.02, -0.16), (0.011, 0.008)),
+            PALE,
+        )
+        .add(
+            Lump::limb((-0.1, -0.008, 0.13), (-0.075, -0.02, -0.16), (0.011, 0.008)),
+            PALE,
+        )
+        .cut(
+            Lump::half_space(v(0.0, UNDERSIDE + 0.004, 0.0), Vector3::y()),
+            0.01,
+        )
+        .relief(Relief::Rings {
+            about: v(0.0, 0.03, 0.06),
+            spacing: 0.028,
+            depth: 0.0025,
+            seed: 103,
+        })
+        .grain(SHIELD_GRAIN)
+}
+
+/// The fringe of spines along its front edge: short dark cones, splayed
+/// out from the brow and a little down.
+fn spines() -> Vec<Sweep> {
+    let dark = Colour::new(0.07, 0.09, 0.15, 1.0);
+    (0..13)
+        .map(|spine| {
+            let a = (spine as f32 / 12.0 - 0.5) * 2.3;
+            let out = v(a.sin(), 0.0, a.cos());
+            let root = v(0.0, UNDERSIDE + 0.012, 0.05) + v(0.255 * a.sin(), 0.0, 0.185 * a.cos());
+            let long = 0.035 - 0.012 * (a / 1.15).abs();
+            let tip = root + (out + v(0.0, -0.15, 0.0)) * long;
+            Sweep::through(vec![(root - out * 0.01, 0.0055), (tip, 0.0001)])
+                .sides(6)
+                .rings(2)
+                .colour(dark)
+        })
+        .collect()
+}
+
+/// One streamer, `index` of four across its back edge: two rays close at
+/// the root, spreading to a ribbon's width, meeting at a point, trailing
+/// low over the floor.
+fn streamer(index: usize) -> Fin {
+    let across = index as f32 / 3.0 - 0.5;
+    let root = v(across * 0.18, UNDERSIDE + 0.02, BACK_EDGE + 0.04);
+    let long = 0.72 + 0.12 * (1.0 - (2.0 * across).abs());
+    let tip = v(across * 0.42, UNDERSIDE + 0.008, BACK_EDGE - long);
+    let width = v(0.014, 0.0, 0.0);
+    let bow = v(across * 0.1, -0.01, 0.0);
+    let rays = vec![
+        FinRay::new(root - width, tip).bowed(bow - width * 0.7),
+        FinRay::new(root + width, tip).bowed(bow + width * 0.7),
+    ];
+    let paint = FinPaint {
+        ray: (0.05, 0.12, 0.55),
+        web: (0.07, 0.17, 0.62),
+        edge: (0.42, 0.6, 0.9),
+    };
+    Fin::on(rays, paint, 104 + index as u32)
+        .thick(0.0015, 0.001)
+        .edged(0.0, 0.0)
+        .divided(1, 22)
+}
+
+/// Fine dark pits over the top of its shield, none on its rim.
+fn pits() -> impl Tint {
+    let spots = Spots {
+        frequency: 110.0,
+        presence: 0.6,
+        radius: (0.2, 0.36),
+        tint: Vector3::new(0.12, 0.16, 0.3),
+        salt: 108,
+    };
+    Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let shown = ((spot.normal.y - 0.35) / 0.3).clamp(0.0, 1.0);
+        let cover = spots.cover(spot.pos) * shown;
+        paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&spots.tint, cover))
+    })
+}
+
+/// Its rim, a shade bluer and darker than its crown, as a shell's edge is.
+fn rim() -> impl Tint {
+    Painted(|spot: &Spot, paint: Vector3<f32>| {
+        let edge = (1.0 - (spot.pos.y - UNDERSIDE) / 0.03)
+            .clamp(0.0, 1.0)
+            .powi(2);
+        paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&v(0.55, 0.66, 0.92), edge))
+    })
+}
+
+/// The shieldback, in its body's frame: +Z forward, +Y up, the collider's
+/// centre at the origin.
+fn sculpture() -> Sculpture {
+    let mut part = Part::new().shape(shield(), SHIELD);
+    for spine in spines() {
+        part = part.shape(spine, SPINE);
+    }
+    for index in 0..4 {
+        part = part.shape(streamer(index), STREAMER);
+    }
+    let part = [1.0_f32, -1.0].into_iter().fold(part, |part, side| {
+        let at = Isometry3::from_parts(
+            Translation3::new(side * 0.065, UNDERSIDE + 0.068, 0.12),
+            UnitQuaternion::face_towards(&v(side * 0.5, 0.75, 0.4).normalize(), &Vector3::z()),
+        );
+        add_bead_eye(part, 0.009, (0.05, 0.06, 0.1), at, EYE)
+    });
+    let part = part
+        .tint(SHIELD, SHIELD_MOTTLE)
+        .tint(SHIELD, pits())
+        .tint(SHIELD, rim())
+        .tint(STREAMER, STREAMER_MOTTLE);
+    Sculpture::new().part(part)
+}
+
+/// Its stroke: the shield glides still, a slow wave runs down its
+/// streamers.
+fn stroke() -> Stroke {
+    Stroke {
+        waves: vec![Wave {
+            start: BACK_EDGE + 0.02,
+            ramp: 0.35,
+            wavelength: 0.5,
+            sway: (0.03, 0.06),
+        }],
+        flap: None,
+    }
+}
+
+/// A shieldback. Position is `(x, z)`; it starts on the floor of the water
+/// over that point.
+#[derive(Deserialize)]
+pub struct ShieldbackDef {
+    pub pos: (f32, f32),
+    /// How close the player may come before it slips away, m.
+    #[serde(default = "ShieldbackDef::default_flee_range")]
+    pub flee_range: f32,
+}
+
+impl ShieldbackDef {
+    pub fn default_flee_range() -> f32 {
+        2.0
+    }
+
+    fn mass() -> f32 {
+        (4.0 / 3.0) * PI * COLLIDER_RADIUS.powi(3) * DENSITY
+    }
+
+    /// Its rig, its look at its finest in the level's bestiary materials.
+    fn rig(bestiary: &[MaterialId]) -> SwimRig {
+        SwimRig::new(LOOK.model(bestiary), Arc::new(stroke()))
+    }
+
+    /// Its rig in the palette's own slots: for tools that draw its stroke.
+    pub fn swim_rig() -> SwimRig {
+        let palette: Vec<MaterialId> = Paint::ALL.iter().map(|paint| paint.id()).collect();
+        Self::rig(&palette)
+    }
+
+    /// It set out for a tool to draw, resting on the ground.
+    pub fn exhibits() -> Vec<Exhibit> {
+        vec![Exhibit {
+            name: "gliding",
+            model: LOOK.exhibited(),
+            poses: vec![Transform::default()],
+            shaped: Vec::new(),
+            lift: -UNDERSIDE,
+            reach: 1.2,
+        }]
+    }
+}
+
+impl Spawnable for ShieldbackDef {
+    fn material_count(&self) -> usize {
+        Paint::ALL.len()
+    }
+
+    fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
+        Ok(ctx.palette(BESTIARY, palette::materials))
+    }
+
+    fn sculpt_looks(&self) {
+        LOOK.sculpted();
+    }
+
+    fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        let swimmer = Swimmer {
+            mass: Self::mass(),
+            yaw_inertia: 0.4 * Self::mass() * COLLIDER_RADIUS * COLLIDER_RADIUS,
+            sprint_speed: 0.9,
+            cruise_speed: 0.25,
+            accel_time: 1.2,
+            depth_share: 1.0,
+            clearance: CLEARANCE,
+            beat_rate: 0.7,
+            beat_swing: 0.03,
+            beat_phase: self.pos.0 * 0.9 + self.pos.1 * 1.7,
+        };
+        let Some(start) =
+            spawn_point_in_water(world, self.pos, swimmer.depth_share, swimmer.clearance)
+        else {
+            return Vec::new();
+        };
+        let rig = Self::rig(materials);
+
+        let body_handle = {
+            let mut physics = world.write_resource::<PhysicsResource>();
+            let handle = physics
+                .world
+                .create_body(RigidBodyDesc::dynamic().position(start));
+            physics.world.attach_collider(
+                handle,
+                ColliderDesc::sphere(COLLIDER_RADIUS)
+                    .density(DENSITY)
+                    .friction(0.5),
+            );
+            physics
+                .world
+                .create_constraint(ConstraintKind::KeepAttitude {
+                    body: handle,
+                    pitch: 0.0,
+                    compliance: 0.0,
+                    max_impulse: f32::INFINITY,
+                });
+            handle
+        };
+
+        vec![world
+            .create_entity()
+            .with(Position(start.coords))
+            .with(Velocity(Vector3::zeros()))
+            .with(Orientation::default())
+            .with(RigidBodyComponent(body_handle))
+            .with(ModelInstance::new(rig.model().clone()))
+            .with(rig)
+            .with(Renderable)
+            .with(CharacterIntent::default())
+            .with(Perception::ground_creature(8.0))
+            .with(Brain::skittish(self.flee_range))
+            .with(swimmer)
+            .build()]
+    }
+}
+
+/// Every look this file makes, as sculptures: for the sculpture catalogue's
+/// tests and bench sheet (`app::sculptures`).
+pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
+    vec![("shieldback", sculpture())]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Most triangles it may have at its finest: decorative, and kept to
+    /// the shallows, but seen close through clear water.
+    const MOST_TRIANGLES: usize = 6500;
+
+    #[test]
+    fn it_is_whole_and_cheap_and_glides_clear_of_the_floor() {
+        let sculpted = sculpture().sculpt();
+        let triangles: usize = sculpted
+            .meshes_at(0)
+            .map(|(_, _, mesh)| mesh.indices.len() / 3)
+            .sum();
+        assert!(triangles > 1000, "it is next to nothing");
+        assert!(triangles <= MOST_TRIANGLES, "it is {triangles} triangles");
+        let lowest = sculpted
+            .meshes_at(0)
+            .flat_map(|(_, _, mesh)| mesh.vertices.iter().map(|vertex| vertex.pos.y))
+            .fold(f32::MAX, f32::min);
+        assert!(
+            lowest > -CLEARANCE,
+            "it reaches {lowest} m down, the floor is {CLEARANCE} m under it"
+        );
+    }
+}

@@ -315,7 +315,8 @@ Level(
                 // Two metres over its back where it is highest: a jump from it.
                 Solid(pos: (-9.2, 16.25, 9.2), kind: Dodecahedron),
 
-                // The lake round the temple: fish of both kinds, and swans.
+                // The lake round the temple: fish of both kinds, swans, and
+                // shieldbacks on its floor.
                 Fish(pos: (-12.0, 8.0)),
                 Fish(pos: (-13.0, 6.0)),
                 Fish(pos: (12.0, 9.0)),
@@ -328,6 +329,9 @@ Level(
                 Swan(pos: (-11.5, -4.0)),
                 Swan(pos: (8.0, -10.0)),
                 Swan(pos: (-6.0, 11.5)),
+                Shieldback(pos: (10.5, 4.0)),
+                Shieldback(pos: (-10.0, 6.5)),
+                Shieldback(pos: (3.5, -12.0)),
 
                 // ── Arrival ───────────────────────────────────────────────
                 // Past the plug, the first thing seen.

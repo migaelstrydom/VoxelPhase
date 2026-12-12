@@ -259,6 +259,8 @@ Level(
                 // A pair of swans gliding in the bay.
                 Swan(pos: (5.5, 35.0)),
                 Swan(pos: (10.5, 35.5)),
+                Shieldback(pos: (7.0, 33.5)),
+                Shieldback(pos: (9.0, 36.5)),
             ],
         ),
     ],

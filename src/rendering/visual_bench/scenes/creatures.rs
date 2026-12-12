@@ -23,7 +23,8 @@ use crate::animation::stilts::{Dress, Mood, StiltAnimator, StiltRigConfig};
 use crate::animation::swim::SwimRig;
 use crate::app::creatures::{
     creature_materials, BellCarrierDef, EggWalkerDef, Exhibit, FerryFishDef, FishDef,
-    FishWalkerDef, FlyingFishDef, MusselDef, PeeperDef, PiperDef, RollerDef, StalkerDef, SwanDef,
+    FishWalkerDef, FlyingFishDef, MusselDef, PeeperDef, PiperDef, RollerDef, ShieldbackDef,
+    StalkerDef, SwanDef,
 };
 use crate::character::{CharacterIntent, Grounding};
 use crate::core::error::EngineResult;
@@ -60,6 +61,8 @@ pub enum Creature {
     Fish,
     /// The swan: not a foe either, and shown on the water.
     Swan,
+    /// The shieldback: not a foe, and shown on the floor it glides over.
+    Shieldback,
     /// All of them, in a row.
     Bestiary,
 }
@@ -100,6 +103,7 @@ impl Creature {
             Creature::FerryFish => FerryFishDef::exhibits(),
             Creature::Fish => FishDef::exhibits(),
             Creature::Swan => SwanDef::exhibits(),
+            Creature::Shieldback => ShieldbackDef::exhibits(),
             _ => Vec::new(),
         }
     }
@@ -458,6 +462,34 @@ fn swan_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     shots
 }
 
+/// The shots of the shieldback, on the ground: three quarters on, side
+/// on, from above along its streamers, its brow close; then its stroke.
+fn shieldback_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
+    let mut shots = Vec::new();
+    for exhibit in exhibits {
+        let middle = Point3::new(0.0, exhibit.lift, -0.25);
+        let brow = Point3::new(0.0, exhibit.lift, 0.12);
+        let meshes = || {
+            posed_meshes(
+                &exhibit.model,
+                &exhibit.poses,
+                Vector3::new(0.0, exhibit.lift, 0.0),
+            )
+        };
+        for (view, eye, target) in [
+            ("portrait", middle + Vector3::new(1.0, 0.8, 1.4), middle),
+            ("side", middle + Vector3::new(1.9, 0.25, 0.0), middle),
+            ("above", middle + Vector3::new(0.3, 2.1, -0.3), middle),
+            ("brow", brow + Vector3::new(0.25, 0.22, 0.4), brow),
+        ] {
+            let label = format!("{}_{view}", exhibit.name);
+            shots.push(shot(&label, eye, target, meshes()));
+        }
+    }
+    shots.push(stroke_shot("stroke", &ShieldbackDef::swim_rig(), 1.2, 0.05));
+    shots
+}
+
 impl VisualScene for Creature {
     fn name(&self) -> &str {
         match self {
@@ -473,6 +505,7 @@ impl VisualScene for Creature {
             Creature::FerryFish => "ferry_fish",
             Creature::Fish => "fish",
             Creature::Swan => "swan",
+            Creature::Shieldback => "shieldback",
             Creature::Bestiary => "bestiary",
         }
     }
@@ -496,6 +529,9 @@ impl VisualScene for Creature {
         }
         if *self == Creature::Swan {
             return Ok(swan_shots(&self.exhibits()));
+        }
+        if *self == Creature::Shieldback {
+            return Ok(shieldback_shots(&self.exhibits()));
         }
         Ok(match self.walker() {
             Some((rig, dress)) => walker_shots(rig, &dress),

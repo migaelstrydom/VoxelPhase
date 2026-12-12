@@ -31,7 +31,8 @@ use super::footprint::{Footprint, Support};
 
 use crate::app::creatures::{
     BellCarrierDef, EggWalkerDef, FerryFishDef, FishDef, FishWalkerDef, FlyingFishDef,
-    HeartCritterDef, MusselDef, PeeperDef, PiperDef, RollerDef, StalkerDef, SwanDef, TurtleDef,
+    HeartCritterDef, MusselDef, PeeperDef, PiperDef, RollerDef, ShieldbackDef, StalkerDef, SwanDef,
+    TurtleDef,
 };
 use crate::app::spawnables::{
     AshlarDef, BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef,
@@ -1481,8 +1482,17 @@ pub enum LevelObject {
         #[serde(default = "TurtleDef::default_flee_range")]
         flee_range: f32,
     },
-    /// Swan — a pearl-white swan trailing ribbons, riding on the water's
-    /// surface. Starts on the water over its position. See
+    /// Shieldback — a low pale shield trailing cobalt streamers, gliding
+    /// over the floor of the shallows. Starts on the floor of the water
+    /// over its position. See `src/app/creatures/`.
+    Shieldback {
+        /// Position (x, z). Y is the floor of the water there.
+        pos: (f32, f32),
+        #[serde(default = "ShieldbackDef::default_flee_range")]
+        flee_range: f32,
+    },
+    /// Swan — a pearl-white swan trailing two pennants, riding on the
+    /// water's surface. Starts on the water over its position. See
     /// `src/app/creatures/`.
     Swan {
         /// Position (x, z). Y is the water's surface there.
@@ -2052,6 +2062,7 @@ impl LevelObject {
             LevelObject::Fish { pos, .. } => ("Fish", anchored(pos)),
             LevelObject::Turtle { pos, .. } => ("Turtle", anchored(pos)),
             LevelObject::Swan { pos, .. } => ("Swan", anchored(pos)),
+            LevelObject::Shieldback { pos, .. } => ("Shieldback", anchored(pos)),
             LevelObject::Peeper { pos, .. } => ("Peeper", anchored(pos)),
             LevelObject::Stalker { pos } => ("Stalker", anchored(pos)),
             LevelObject::EggWalker { pos } => ("EggWalker", anchored(pos)),
@@ -2389,6 +2400,7 @@ impl LevelObject {
             LevelObject::Fish { .. } => Disc { radius: 0.2 },
             LevelObject::Turtle { .. } => Disc { radius: 0.45 },
             LevelObject::Swan { .. } => Disc { radius: 0.45 },
+            LevelObject::Shieldback { .. } => Disc { radius: 0.3 },
             // All legs: what it stands on is a stance barely wider than
             // its own haunch, whatever the eye on top of it measures.
             LevelObject::Peeper { .. } => Disc { radius: 0.25 },
@@ -2511,6 +2523,7 @@ impl LevelObject {
             | LevelObject::Fish { .. }
             | LevelObject::Turtle { .. }
             | LevelObject::Swan { .. }
+            | LevelObject::Shieldback { .. }
             | LevelObject::Peeper { .. }
             | LevelObject::Stalker { .. }
             | LevelObject::EggWalker { .. }
@@ -2660,6 +2673,7 @@ impl LevelObject {
             LevelObject::Fish { pos, .. } => p2(pos),
             LevelObject::Turtle { pos, .. } => p2(pos),
             LevelObject::Swan { pos, .. } => p2(pos),
+            LevelObject::Shieldback { pos, .. } => p2(pos),
             LevelObject::Peeper { pos, .. } => p2(pos),
             LevelObject::Stalker { pos } => p2(pos),
             LevelObject::EggWalker { pos } => p2(pos),
@@ -3191,6 +3205,11 @@ impl LevelObject {
             }),
 
             LevelObject::Swan { pos, flee_range } => Box::new(SwanDef {
+                pos: *pos,
+                flee_range: *flee_range,
+            }),
+
+            LevelObject::Shieldback { pos, flee_range } => Box::new(ShieldbackDef {
                 pos: *pos,
                 flee_range: *flee_range,
             }),
