@@ -207,7 +207,7 @@ Level(
                 Fish(pos: (0.0, 32.0)),
                 Fish(pos: (4.0, 33.0)),
                 // A few in the lake under the falls, clear of the flotsam.
-                Fish(pos: (26.5, -0.5)),
+                Fish(pos: (23.5, 1.0)),
                 Fish(pos: (21.0, -1.5)),
                 Fish(pos: (24.5, 3.5)),
                 // The garden. A grove on the meadow behind the spawn beach.
