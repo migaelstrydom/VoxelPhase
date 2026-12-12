@@ -14,8 +14,9 @@
 //!   spines     a fringe of long lapis spines along its front edge
 //!   eyes       two small dark eyes on its front rim
 //!   streamers  two cobalt streamers from each horn, fanned out sideways
-//!              and back, trailing low over the floor, a slow wave
-//!              running down them
+//!              and back, low over the floor: each a chain that trails
+//!              behind it as it swims and turns, a ripple running down
+//!              it (`animation::swim`)
 //! ```
 //!
 //! Seen from above, as it mostly is, its outline is what says what it
@@ -33,7 +34,7 @@ use super::in_water::spawn_point_in_water;
 use super::look::{Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
-use crate::animation::swim::{Stroke, SwimRig, Wave};
+use crate::animation::swim::{Stroke, SwimRig, TrailLine};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
@@ -72,6 +73,10 @@ const PAINTS: [Paint; 4] = [Paint::Shell, Paint::Horn, Paint::Wet, Paint::Horn];
 
 /// Segments round a stud: it is a centimetre and a half across.
 const STUD_SEGMENTS: u32 = 5;
+
+/// Its streamers, and the links each trails as.
+const STREAMERS: usize = 4;
+const STREAMER_LINKS: usize = 12;
 
 /// Its look, sculpted once a run.
 static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
@@ -215,10 +220,10 @@ fn spines() -> Vec<Sweep> {
         .collect()
 }
 
-/// One streamer, `index` of four, two from each horn's tip: two rays
-/// close at the root, spreading to a ribbon's width, meeting at a point,
-/// fanned out sideways and back, trailing low over the floor.
-fn streamer(index: usize) -> Fin {
+/// Where streamer `index` of four runs, two from each horn's tip: its
+/// root, its tip, how far its middle is bowed off straight, and which way
+/// across it is (level, square to it).
+fn streamer_course(index: usize) -> (Vector3<f32>, Vector3<f32>, Vector3<f32>, Vector3<f32>) {
     let side = if index < 2 { 1.0 } else { -1.0 };
     let outer = (index % 2) as f32;
     let root = v(
@@ -230,8 +235,17 @@ fn streamer(index: usize) -> Fin {
     let long = 0.7 - 0.12 * outer;
     let tip = root + v(side * angle.sin(), 0.0, -angle.cos()) * long;
     let tip = v(tip.x, UNDERSIDE + 0.008, tip.z);
-    let width = v(angle.cos(), 0.0, side * angle.sin()) * 0.012;
+    let across = v(angle.cos(), 0.0, side * angle.sin());
     let bow = v(-side * 0.04, -0.004, -0.04);
+    (root, tip, bow, across)
+}
+
+/// One streamer, `index` of four: two rays close at the root, spreading
+/// to a ribbon's width, meeting at a point, fanned out sideways and back,
+/// trailing low over the floor.
+fn streamer(index: usize) -> Fin {
+    let (root, tip, bow, across) = streamer_course(index);
+    let width = across * 0.012;
     let rays = vec![
         FinRay::new(root - width, tip).bowed(bow - width * 0.7),
         FinRay::new(root + width, tip).bowed(bow + width * 0.7),
@@ -245,6 +259,20 @@ fn streamer(index: usize) -> Fin {
         .thick(0.0015, 0.001)
         .edged(0.0, 0.0)
         .divided(1, 22)
+}
+
+/// The line down the middle of streamer `index`, root first: what its
+/// ribbon trails along as it swims.
+fn streamer_line(index: usize) -> TrailLine {
+    let (root, tip, bow, _) = streamer_course(index);
+    TrailLine::through(
+        (0..=STREAMER_LINKS)
+            .map(|link| {
+                let t = link as f32 / STREAMER_LINKS as f32;
+                root + (tip - root) * t + bow * (4.0 * t * (1.0 - t))
+            })
+            .collect(),
+    )
 }
 
 /// Its rim, a shade warmer and darker than its crown, as a shell's edge
@@ -270,7 +298,7 @@ fn sculpture() -> Sculpture {
     for spine in spines() {
         part = part.shape(spine, SPINE);
     }
-    for index in 0..4 {
+    for index in 0..STREAMERS {
         part = part.shape(streamer(index), STREAMER);
     }
     let part = [1.0_f32, -1.0].into_iter().fold(part, |part, side| {
@@ -287,16 +315,10 @@ fn sculpture() -> Sculpture {
     Sculpture::new().part(part)
 }
 
-/// Its stroke: the shield glides still, a slow wave runs down its
-/// streamers.
+/// Its stroke: none. The shield glides still; its streamers trail.
 fn stroke() -> Stroke {
     Stroke {
-        waves: vec![Wave {
-            start: BACK_EDGE + 0.02,
-            ramp: 0.35,
-            wavelength: 0.5,
-            sway: (0.03, 0.06),
-        }],
+        waves: Vec::new(),
         flap: None,
     }
 }
@@ -323,6 +345,7 @@ impl ShieldbackDef {
     /// Its rig, its look at its finest in the level's bestiary materials.
     fn rig(bestiary: &[MaterialId]) -> SwimRig {
         SwimRig::new(LOOK.model(bestiary), Arc::new(stroke()))
+            .trailing((0..STREAMERS).map(streamer_line).collect())
     }
 
     /// Its rig in the palette's own slots: for tools that draw its stroke.

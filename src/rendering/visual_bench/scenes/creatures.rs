@@ -17,7 +17,7 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 
 use crate::animation::stilts::{Dress, Mood, StiltAnimator, StiltRigConfig};
 use crate::animation::swim::SwimRig;
@@ -391,7 +391,12 @@ fn stroke_shot(label: &str, rig: &SwimRig, spacing: f32, lift: f32) -> SceneShot
     let mut meshes = Vec::new();
     let mut shaped = rig.rest_meshes();
     for moment in 0..4 {
-        rig.shape(moment as f32 / 4.0 * TAU, 1.0, &mut shaped);
+        rig.shape(
+            moment as f32 / 4.0 * TAU,
+            1.0,
+            &Isometry3::identity(),
+            &mut shaped,
+        );
         let aside = Vector3::new((moment as f32 - 1.5) * spacing, lift, 0.0);
         meshes.extend(shaped_meshes(&shaped, aside));
     }
@@ -428,8 +433,62 @@ fn fish_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     shots
 }
 
+/// A swimmer whose streamers trail, from above: swum for a few seconds
+/// at `speed` m/s turning steadily at each of `turns` rad/s, laid side by
+/// side `spacing` apart as each ends, its streamers where the swim left
+/// them.
+fn trailing_shot(
+    label: &str,
+    rig: &SwimRig,
+    speed: f32,
+    turns: &[f32],
+    spacing: f32,
+    lift: f32,
+) -> SceneShot {
+    const STEP: f32 = 1.0 / 60.0;
+    const SECONDS: f32 = 3.0;
+    let mut meshes = Vec::new();
+    for (index, turn) in turns.iter().enumerate() {
+        let mut rig = rig.clone();
+        let mut heading = 0.0_f32;
+        let mut at = Vector3::zeros();
+        let mut body = Isometry3::identity();
+        for _ in 0..(SECONDS / STEP) as usize {
+            heading += turn * STEP;
+            at += Vector3::new(heading.sin(), 0.0, heading.cos()) * speed * STEP;
+            body = Isometry3::from_parts(
+                Translation3::from(at),
+                UnitQuaternion::from_axis_angle(&Vector3::y_axis(), heading),
+            );
+            rig.follow(&body, STEP);
+        }
+        let mut shaped = rig.rest_meshes();
+        rig.shape(0.0, (speed / 0.9).min(1.0), &body, &mut shaped);
+        let aside = Vector3::new(
+            (index as f32 - 0.5 * (turns.len() - 1) as f32) * spacing,
+            lift,
+            0.0,
+        );
+        for mesh in &mut shaped {
+            for vertex in &mut mesh.vertices {
+                vertex.pos = body.rotation * vertex.pos;
+                vertex.normal = body.rotation * vertex.normal;
+            }
+        }
+        meshes.extend(shaped_meshes(&shaped, aside));
+    }
+    let middle = Point3::new(0.0, lift, -0.3 * spacing);
+    shot(
+        label,
+        middle + Vector3::new(0.0, 4.6 * spacing, -0.5 * spacing),
+        middle,
+        meshes,
+    )
+}
+
 /// The shots of the shieldback, on the ground: three quarters on, side
-/// on, from above along its streamers, its brow close; then its stroke.
+/// on, from above along its streamers, its brow close; then swum
+/// straight, turning and turning hard, its streamers trailing.
 fn shieldback_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     let mut shots = Vec::new();
     for exhibit in exhibits {
@@ -452,7 +511,14 @@ fn shieldback_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
             shots.push(shot(&label, eye, target, meshes()));
         }
     }
-    shots.push(stroke_shot("stroke", &ShieldbackDef::swim_rig(), 1.2, 0.05));
+    shots.push(trailing_shot(
+        "trailing",
+        &ShieldbackDef::swim_rig(),
+        0.6,
+        &[0.0, 0.6, -1.2],
+        1.4,
+        0.05,
+    ));
     shots
 }
 

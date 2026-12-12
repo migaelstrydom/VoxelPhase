@@ -1,11 +1,15 @@
 //! Shapes every swim rig near the camera on a frame, and draws the rest
 //! still.
 
-use specs::{Entities, Join, ReadStorage, System, WriteStorage};
+use nalgebra::{Isometry3, Translation3};
+use specs::{Entities, Join, Read, ReadStorage, System, WriteStorage};
 
 use super::rig::SwimRig;
-use crate::components::{CameraComponent, ModelInstance, Position, ProceduralMesh, Velocity};
+use crate::components::{
+    CameraComponent, ModelInstance, Orientation, Position, ProceduralMesh, Velocity,
+};
 use crate::creature::Swimmer;
+use crate::time::Time;
 
 /// Nearer the camera than this a swimmer is drawn swimming, m.
 const ANIMATED_WITHIN: f32 = 30.0;
@@ -25,7 +29,8 @@ fn animated(was: bool, distance: f32) -> bool {
 }
 
 /// Reshapes each [`SwimRig`] near the camera to its swimmer's beat and how
-/// hard it is swimming, a [`ProceduralMesh`]; farther off, it is its
+/// hard it is swimming, its streamers carried on behind it, a
+/// [`ProceduralMesh`]; farther off, it is its
 /// still look, a [`ModelInstance`] drawn at its distance's detail. It
 /// moves each across as it crosses. With no camera, all swim. It only
 /// draws.
@@ -34,10 +39,12 @@ pub struct SwimRigSystem;
 impl<'a> System<'a> for SwimRigSystem {
     type SystemData = (
         Entities<'a>,
-        ReadStorage<'a, SwimRig>,
+        Read<'a, Time>,
+        WriteStorage<'a, SwimRig>,
         ReadStorage<'a, Swimmer>,
         ReadStorage<'a, Velocity>,
         ReadStorage<'a, Position>,
+        ReadStorage<'a, Orientation>,
         ReadStorage<'a, CameraComponent>,
         WriteStorage<'a, ProceduralMesh>,
         WriteStorage<'a, ModelInstance>,
@@ -45,11 +52,30 @@ impl<'a> System<'a> for SwimRigSystem {
 
     fn run(
         &mut self,
-        (entities, rigs, swimmers, velocities, positions, cameras, mut meshes, mut stills): Self::SystemData,
+        (
+            entities,
+            time,
+            mut rigs,
+            swimmers,
+            velocities,
+            positions,
+            orientations,
+            cameras,
+            mut meshes,
+            mut stills,
+        ): Self::SystemData,
     ) {
         let camera = cameras.join().next().map(|camera| camera.0.position.coords);
-        for (entity, rig, swimmer, velocity, position) in
-            (&entities, &rigs, &swimmers, &velocities, &positions).join()
+        let dt = time.delta_seconds();
+        for (entity, rig, swimmer, velocity, position, orientation) in (
+            &entities,
+            &mut rigs,
+            &swimmers,
+            &velocities,
+            &positions,
+            &orientations,
+        )
+            .join()
         {
             let was = meshes.contains(entity);
             let distance = camera.map_or(0.0, |camera| (position.0 - camera).norm());
@@ -69,7 +95,9 @@ impl<'a> System<'a> for SwimRigSystem {
             };
             let flat = velocity.0.x.hypot(velocity.0.z);
             let effort = (flat / swimmer.sprint_speed.max(1e-3)).min(1.0);
-            rig.shape(swimmer.beat_phase, effort, &mut mesh.primitives);
+            let body = Isometry3::from_parts(Translation3::from(position.0), orientation.0);
+            rig.follow(&body, dt);
+            rig.shape(swimmer.beat_phase, effort, &body, &mut mesh.primitives);
         }
     }
 }
