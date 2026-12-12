@@ -682,6 +682,7 @@ impl Spawnable for FishDef {
             beat_rate: 4.0,
             beat_swing: 0.12,
             beat_phase: self.pos.0 * 3.1 + self.pos.1 * 1.7,
+            turn_rate: 4.0,
         };
         let Some(start) =
             spawn_point_in_water(world, self.pos, swimmer.depth_share, swimmer.clearance)

@@ -490,6 +490,7 @@ impl Spawnable for TurtleDef {
             beat_rate: 0.7,
             beat_swing: 0.06,
             beat_phase: 0.0,
+            turn_rate: 4.0,
         };
         let Some(start) =
             spawn_point_in_water(world, self.pos, swimmer.depth_share, swimmer.clearance)

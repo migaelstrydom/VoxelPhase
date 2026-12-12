@@ -65,6 +65,15 @@ const COLLIDER_RADIUS: f32 = 0.08 * SIZE;
 /// more, so the shield's rim skims a hand's breadth over the sand.
 const CLEARANCE: f32 = 0.1 * SIZE;
 
+/// Fastest it turns, rad/s: a broad shield comes about slowly, and sweeps
+/// round in an arc as it does.
+const TURN_RATE: f32 = 0.45;
+
+/// Seconds it holds a heading as it wanders, and the most it turns then,
+/// radians: it drifts on a long while and bends its way only a little.
+const WANDER_INTERVAL: f32 = 8.0;
+const WANDER_TURN: f32 = 0.6;
+
 /// The height of the shield's underside under its middle, m.
 const UNDERSIDE: f32 = -0.05;
 
@@ -400,6 +409,7 @@ impl Spawnable for ShieldbackDef {
             beat_rate: 0.7,
             beat_swing: 0.03,
             beat_phase: self.pos.0 * 0.9 + self.pos.1 * 1.7,
+            turn_rate: TURN_RATE,
         };
         let Some(start) =
             spawn_point_in_water(world, self.pos, swimmer.depth_share, swimmer.clearance)
@@ -441,7 +451,11 @@ impl Spawnable for ShieldbackDef {
             .with(Renderable)
             .with(CharacterIntent::default())
             .with(Perception::ground_creature(8.0))
-            .with(Brain::skittish(self.flee_range))
+            .with(Brain {
+                wander_interval: WANDER_INTERVAL,
+                wander_turn: WANDER_TURN,
+                ..Brain::skittish(self.flee_range)
+            })
             .with(swimmer)
             .build()]
     }

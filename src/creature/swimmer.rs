@@ -50,6 +50,11 @@ pub struct Swimmer {
     pub beat_swing: f32,
     /// Where in its beat the tail is, radians. Advanced by this system.
     pub beat_phase: f32,
+    /// Fastest it turns, rad/s. It swims the way it faces, bent toward
+    /// where it means to go by no more than it turns in [`TURN_LEAD`]
+    /// seconds: a slow turner sweeps round in an arc rather than sliding
+    /// sideways while its body comes about.
+    pub turn_rate: f32,
 }
 
 impl Swimmer {
@@ -80,8 +85,10 @@ const DEPTH_SPEED: f32 = 0.8;
 /// Yaw rate per radian off its heading that a swimmer asks for, 1/s.
 const TURN_GAIN: f32 = 4.0;
 
-/// Fastest it turns, rad/s.
-const TURN_RATE: f32 = 4.0;
+/// How far ahead of its turn a swimmer may push, in seconds of turning:
+/// enough that a quick one pushes straight where it means to go, little
+/// enough that a slow one is carried round by its own turn.
+const TURN_LEAD: f32 = 0.5;
 
 /// Share of a full beat a swimmer keeps up at rest, so a hovering fish still
 /// fins rather than freezing.
@@ -132,8 +139,10 @@ impl<'a> System<'a> for SwimmerLocomotionSystem {
 
             // Thrust: toward the heading, at cruise or sprint, out of shoals.
             let wanted = Vector3::new(intent.direction.x, 0.0, intent.direction.z);
+            let ahead = rotation * Vector3::z();
             let target_flat = match wanted.try_normalize(1e-4) {
                 Some(direction) => {
+                    let direction = bent_toward(ahead, direction, swimmer.turn_rate * TURN_LEAD);
                     let pace = if intent.sprint {
                         swimmer.sprint_speed
                     } else {
@@ -168,20 +177,32 @@ impl<'a> System<'a> for SwimmerLocomotionSystem {
             let Some(travel) = travel.try_normalize(1e-4) else {
                 continue;
             };
-            let forward = rotation * Vector3::z();
-            let facing = forward.z.atan2(forward.x);
+            let facing = ahead.z.atan2(ahead.x);
             let heading = travel.z.atan2(travel.x)
                 + swimmer.beat_swing * swimmer.beat_phase.sin() * speed_share.max(IDLE_BEAT);
             let off = wrap_angle(heading - facing);
             // atan2(z, x) grows clockwise seen from above; a yaw about +Y
             // turns +Z toward +X, so the rate that closes `off` is its negative.
-            let wanted_spin = (-off * TURN_GAIN).clamp(-TURN_RATE, TURN_RATE);
+            let wanted_spin = (-off * TURN_GAIN).clamp(-swimmer.turn_rate, swimmer.turn_rate);
             let spin_change = wanted_spin - spin.y;
             physics_res
                 .world
                 .apply_angular_impulse(rb.0, Vector3::y() * spin_change * swimmer.yaw_inertia);
         }
     }
+}
+
+/// Level `to`, turned back toward `from` (the way the body faces) if it
+/// lies more than `most` radians either side of it. Where `from` is
+/// straight up or down, `to`.
+fn bent_toward(from: Vector3<f32>, to: Vector3<f32>, most: f32) -> Vector3<f32> {
+    if from.x.hypot(from.z) < 1e-4 {
+        return to;
+    }
+    let from_angle = from.z.atan2(from.x);
+    let off = wrap_angle(to.z.atan2(to.x) - from_angle).clamp(-most, most);
+    let angle = from_angle + off;
+    Vector3::new(angle.cos(), 0.0, angle.sin())
 }
 
 /// The direction to swim on from `position`: `direction` if the water a
@@ -230,6 +251,17 @@ mod tests {
         let turned = rotate_flat(v, PI / 2.0);
         assert!(turned.dot(&v).abs() < 1e-6);
         assert!((turned.norm() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_swimmer_pushes_no_further_round_than_it_may_lead_its_turn() {
+        let ahead = Vector3::z();
+        // Wanting to go straight back, it bends only `most` off ahead.
+        let bent = bent_toward(ahead, -Vector3::z(), 0.3);
+        assert!((bent.dot(&ahead) - 0.3_f32.cos()).abs() < 1e-5);
+        // Wanting to go a little aside, it goes there.
+        let aside = Vector3::new(0.1_f32.sin(), 0.0, 0.1_f32.cos());
+        assert!((bent_toward(ahead, aside, 0.3) - aside).norm() < 1e-5);
     }
 
     #[test]
