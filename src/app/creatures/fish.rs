@@ -45,7 +45,7 @@ use crate::model::Transform;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
 use crate::shape::{Ellipsoid, Fin, FinPaint, FinRay, Ovoid, Scaled, Sweep};
 use crate::systems::PhysicsResource;
 
@@ -59,11 +59,17 @@ const COLLIDER_RADIUS: f32 = 0.1;
 
 /// Its slots, and the bestiary paint each is drawn in: a body of
 /// eggshell, which reads as painted where anything glossier reads as
-/// plastic or chrome.
+/// plastic or chrome; studs and dots of gilt or lapis, as the turtle
+/// wears, in horn painted their colour (a metal shows only what it
+/// reflects, and on a stud a few millimetres across that is a black dot).
 const BODY: Slot = Slot(0);
 const FIN: Slot = Slot(1);
 const EYE: Slot = Slot(2);
-const PAINTS: [Paint; 3] = [Paint::Shell, Paint::Horn, Paint::Wet];
+const STUD: Slot = Slot(3);
+const PAINTS: [Paint; 4] = [Paint::Shell, Paint::Horn, Paint::Wet, Paint::Horn];
+
+/// Segments round a stud: it is a few millimetres across.
+const STUD_SEGMENTS: u32 = 6;
 
 /// Sides round a body, and rings from one station of its profile to the
 /// next.
@@ -123,13 +129,14 @@ impl Profile {
     }
 }
 
-/// The pearl flier's body: a torpedo, a blunt snout, a slim tail stalk.
+/// The pearl flier's body: a torpedo, a tapered snout, a slim tail stalk.
 const PEARL_FLIER_BODY: Profile = Profile {
     stations: &[
-        (0.197, -0.004, 0.0002),
-        (0.19, -0.004, 0.013),
-        (0.17, -0.002, 0.03),
-        (0.13, 0.002, 0.046),
+        (0.216, -0.007, 0.0002),
+        (0.208, -0.007, 0.008),
+        (0.188, -0.005, 0.021),
+        (0.15, -0.001, 0.039),
+        (0.11, 0.002, 0.05),
         (0.06, 0.003, 0.055),
         (-0.02, 0.003, 0.052),
         (-0.1, 0.004, 0.036),
@@ -256,12 +263,40 @@ const BODY_MOTTLE: Mottle = Mottle {
 };
 
 /// A fin as fine as a small fish's: thin rays, a thinner web, its edge
-/// barely scalloped and whole (these fish are young and well).
+/// smooth and whole (these fish are young and well).
 fn fin(rays: Vec<FinRay>, paint: FinPaint, seed: u32, rows: u32) -> Fin {
     Fin::on(rays, paint, seed)
         .thick(0.0014, 0.0005)
-        .edged(0.035, 0.0)
+        .edged(0.0, 0.0)
         .divided(2, rows)
+}
+
+/// A stud of `radius` in `colour`, sunk by half into a surface at `at`.
+fn stud(at: Vector3<f32>, radius: f32, colour: Colour) -> Ovoid {
+    Ovoid::new(Ellipsoid::ball(radius, at), colour).segments(STUD_SEGMENTS)
+}
+
+/// How far out to its side `profile`'s surface is at `z`, `y` high, m.
+fn flank_at(profile: &Profile, z: f32, y: f32) -> f32 {
+    let (middle, r) = profile.at(z);
+    profile.width * (r * r - (y - middle) * (y - middle)).max(0.0).sqrt()
+}
+
+/// Faint freckles along the back, fading out down the flank below `from`
+/// (m high): the turtle's warm freckling, finer.
+fn freckles(from: f32, salt: u32) -> impl Tint {
+    let spots = Spots {
+        frequency: 55.0,
+        presence: 0.35,
+        radius: (0.25, 0.45),
+        tint: Vector3::new(0.62, 0.52, 0.44),
+        salt,
+    };
+    Painted(move |spot: &Spot, paint: Vector3<f32>| {
+        let shown = ((spot.pos.y - from) / 0.02).clamp(0.0, 1.0);
+        let cover = spots.cover(spot.pos) * shown * 0.7;
+        paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&spots.tint, cover))
+    })
 }
 
 /// The edge of a gill cover crossing the flank at `z` (m forward), bowed
@@ -289,14 +324,22 @@ fn eyes(part: Part, radius: f32, centre: Vector3<f32>, iris: (f32, f32, f32)) ->
     })
 }
 
+/// How high the line down the pearl flier's flank is at `z`, m: level
+/// along its body, rising a little to its tail.
+fn flier_line(z: f32) -> f32 {
+    0.004 - 0.03 * z.min(0.0)
+}
+
 /// A slim silver fish after the one leaping past the unicorn in the
 /// garden: a torpedo of a body, steel along its back and white beneath,
 /// a rose sheen along its flank; two wide white fins held up like wings,
-/// a forked tail, a small dorsal fin and two pelvic fins; big eyes ringed
-/// in pale gold. In its body's frame: +Z forward, +Y up, the collider's
+/// a big forked tail, a small dorsal fin and two pelvic fins; a row of
+/// gilt dots down its flank, faint freckles on its back, and small eyes
+/// ringed in gold. In its body's frame: +Z forward, +Y up, the collider's
 /// centre at the origin.
 fn pearl_flier() -> Sculpture {
-    let silver = Colour::new(0.8, 0.82, 0.85, 1.0);
+    let silver = Colour::new(0.82, 0.83, 0.84, 1.0);
+    let gilt = Colour::new(1.0, 0.7, 0.3, 1.0);
     let body = PEARL_FLIER_BODY.body(silver);
 
     let white = FinPaint {
@@ -311,7 +354,7 @@ fn pearl_flier() -> Sculpture {
         let rays = (0..7)
             .map(|ray| {
                 let a = ray as f32 / 6.0;
-                let root = v(side * 0.038, -0.004 - 0.008 * a, 0.078 - 0.03 * a);
+                let root = v(side * 0.03, -0.004 - 0.008 * a, 0.078 - 0.03 * a);
                 let sweep = 0.35 + 1.0 * a;
                 let lift = 0.75 - 0.5 * a;
                 let way = v(
@@ -341,9 +384,9 @@ fn pearl_flier() -> Sculpture {
         .map(|ray| {
             let a = ray as f32 / 3.0 - 1.0;
             let root = v(0.0, 0.006 + 0.008 * a, -0.192);
-            let angle = 0.72 * a;
+            let angle = 0.8 * a;
             let way = v(0.0, angle.sin(), -angle.cos());
-            let long = 0.055 + 0.08 * a.abs().powf(1.5);
+            let long = 1.6 * (0.055 + 0.08 * a.abs().powf(1.5));
             FinRay::new(root, root + way * long)
         })
         .collect();
@@ -362,55 +405,60 @@ fn pearl_flier() -> Sculpture {
         })
         .collect();
     part = part.shape(fin(dorsal, white, 68, 5), FIN);
+    // A row of gilt dots along the line down each flank.
+    for side in [1.0_f32, -1.0] {
+        for dot in 0..4 {
+            let z = 0.07 - 0.055 * dot as f32;
+            let y = flier_line(z);
+            let at = v(side * flank_at(&PEARL_FLIER_BODY, z, y), y, z);
+            part = part.shape(stud(at, 0.0032, gilt), STUD);
+        }
+    }
 
-    let part = eyes(part, 0.014, v(0.031, 0.012, 0.128), (0.5, 0.5, 0.46))
+    let part = eyes(part, 0.0095, v(0.026, 0.01, 0.142), (0.78, 0.56, 0.2))
         .tint(
             BODY,
             Countershade {
-                span: (-0.06, 0.06),
-                back: v(0.36, 0.44, 0.56),
-                belly: v(1.12, 1.1, 1.06),
-                flank: (0.3, 0.62),
+                span: (-0.055, 0.058),
+                back: v(0.2, 0.25, 0.36),
+                belly: v(1.15, 1.12, 1.06),
+                flank: (0.22, 0.5),
             },
         )
         .tint(
             BODY,
-            // A rose sheen along the flank, as on the leaping fish where
-            // the low sun catches it.
+            // A warm rose-gilt stripe down the flank, as on the leaping
+            // fish where the low sun catches it; none on the head.
             Painted(|spot: &Spot, paint: Vector3<f32>| {
-                let line = 0.004 - 0.03 * (spot.pos.z - 0.1).min(0.0);
-                let off = (spot.pos.y - line) / 0.012;
-                let sheen = (-off * off).exp() * (1.0 - spot.normal.y.abs());
-                paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&v(1.12, 0.92, 0.98), sheen))
+                let off = (spot.pos.y - flier_line(spot.pos.z)) / 0.007;
+                let behind_head = ((0.115 - spot.pos.z) / 0.03).clamp(0.0, 1.0);
+                let sheen = (-off * off).exp() * (1.0 - spot.normal.y.abs()) * behind_head;
+                paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&v(1.14, 0.98, 0.84), sheen))
             }),
         )
-        .tint(BODY, gill(0.1))
+        .tint(BODY, freckles(0.02, 43))
+        .tint(BODY, gill(0.112))
         .tint(BODY, BODY_MOTTLE)
         .tint(FIN, FIN_MOTTLE);
     Sculpture::new().part(part)
 }
 
-/// A deep, round fish: pearl, flushed coral along its back and over its
-/// small pouting mouth; a tall sail of a dorsal fin swept back to a point,
-/// a matching fin beneath, two long ventral streamers, small round
-/// pectorals, and a veil of a tail that droops behind it as it swims. Gold
-/// eyes. In its body's frame, as the pearl flier is.
+/// A deep, round fish: pearl, flushed coral along its back and on its
+/// lips; a tall sail of a dorsal fin swept back to a point, a row of lapis
+/// studs at its foot, a matching fin beneath, short webbed ventrals, small
+/// round pectorals, and a veil of a tail that droops behind it as it
+/// swims. Gold eyes. In its body's frame, as the pearl flier is.
 fn veil_fish() -> Sculpture {
     let pearl = Colour::new(0.86, 0.78, 0.7, 1.0);
-    let lips = Colour::new(0.82, 0.48, 0.42, 1.0);
+    let lapis = Colour::new(0.06, 0.1, 0.32, 1.0);
     let body = VEIL_FISH_BODY.body(pearl);
-    let mouth = Ovoid::new(
-        Ellipsoid::new((0.01, 0.009, 0.011), (0.0, -0.002, 0.15)),
-        lips,
-    )
-    .segments(10);
 
     let coral = FinPaint {
-        ray: (0.82, 0.4, 0.34),
-        web: (0.8, 0.5, 0.44),
-        edge: (0.96, 0.86, 0.78),
+        ray: (0.84, 0.48, 0.4),
+        web: (0.82, 0.52, 0.45),
+        edge: (0.98, 0.9, 0.84),
     };
-    let mut part = Part::new().shape(body, BODY).shape(mouth, BODY);
+    let mut part = Part::new().shape(body, BODY);
     // The sail: rooted along the back, rising swept back, longest behind.
     let sail = (0..6)
         .map(|ray| {
@@ -439,43 +487,51 @@ fn veil_fish() -> Sculpture {
         })
         .collect();
     part = part.shape(fin(anal, coral, 72, 6), FIN);
-    // The veil: drooping, its middle trailing longest, its lobes spread.
+    // The veil: drooping, its lower lobe the longest, sagging as it trails.
     let veil = (0..7)
         .map(|ray| {
             let a = ray as f32 / 3.0 - 1.0;
             let root = v(0.0, 0.004 + 0.009 * a, -0.143);
-            let angle = 0.85 * a - 0.2;
+            let angle = 0.7 * a - 0.55;
             let way = v(0.0, angle.sin(), -angle.cos());
-            let long = 0.17 + 0.06 * (1.0 - a * a);
-            FinRay::new(root, root + way * long).bowed(v(0.012 * a, -0.035 * long, 0.0))
+            let long = 0.17 + 0.05 * (1.0 - a * a) + 0.04 * (-a).max(0.0);
+            FinRay::new(root, root + way * long).bowed(v(0.012 * a, -0.08 * long, 0.0))
         })
         .collect();
     part = part.shape(fin(veil, coral, 73, 6).bellied(0.006), FIN);
     for side in [1.0_f32, -1.0] {
-        // Round little pectorals.
-        let rays = (0..4)
+        // Small round pectoral fans, held out and back.
+        let rays = (0..5)
             .map(|ray| {
-                let a = ray as f32 / 3.0;
-                let root = v(side * 0.03, -0.018 - 0.006 * a, 0.06 - 0.01 * a);
-                let sweep = 0.5 + 0.7 * a;
-                let way = v(side * sweep.cos(), -0.55, -sweep.sin()).normalize();
-                FinRay::new(root, root + way * (0.055 - 0.012 * a))
+                let a = ray as f32 / 4.0;
+                let root = v(side * 0.026, -0.016 - 0.008 * a, 0.062 - 0.012 * a);
+                let sweep = 0.6 + 0.9 * a;
+                let way = v(side * sweep.cos(), -0.2, -sweep.sin()).normalize();
+                let long = 0.05 + 0.012 * (a * PI).sin();
+                FinRay::new(root, root + way * long)
             })
             .collect();
         part = part.shape(fin(rays, coral, sided_seed(74, side), 4), FIN);
-        // A ventral streamer each side: two rays close together, long.
-        let rays = (0..2)
+        // A short webbed ventral fin each side.
+        let rays = (0..3)
             .map(|ray| {
-                let root = v(side * 0.012, -0.072, 0.03 - 0.012 * ray as f32);
-                let way = v(side * 0.15, -0.8, -0.58).normalize();
-                let long = 0.11 - 0.02 * ray as f32;
-                FinRay::new(root, root + way * long).bowed(v(0.0, 0.0, -0.12 * long))
+                let a = ray as f32 / 2.0;
+                let root = v(side * 0.01, -0.072 + 0.004 * a, 0.03 - 0.014 * a);
+                let way = v(side * 0.2, -0.75, -0.6 - 0.5 * a).normalize();
+                FinRay::new(root, root + way * (0.055 - 0.01 * a))
             })
             .collect();
-        part = part.shape(fin(rays, coral, sided_seed(76, side), 5), FIN);
+        part = part.shape(fin(rays, coral, sided_seed(76, side), 4), FIN);
+        // A row of lapis studs along the foot of the sail.
+        for dot in 0..4 {
+            let z = 0.05 - 0.04 * dot as f32;
+            let y = VEIL_FISH_BODY.back(z) - 0.016;
+            let at = v(side * flank_at(&VEIL_FISH_BODY, z, y), y, z);
+            part = part.shape(stud(at, 0.0035, lapis), STUD);
+        }
     }
 
-    let part = eyes(part, 0.012, v(0.026, 0.022, 0.105), (0.42, 0.22, 0.06))
+    let part = eyes(part, 0.012, v(0.026, 0.022, 0.105), (0.8, 0.52, 0.16))
         .tint(
             BODY,
             Countershade {
@@ -485,6 +541,15 @@ fn veil_fish() -> Sculpture {
                 flank: (0.35, 0.58),
             },
         )
+        .tint(
+            BODY,
+            // Its lips, flushed.
+            Painted(|spot: &Spot, paint: Vector3<f32>| {
+                let lip = ((spot.pos.z - 0.135) / 0.012).clamp(0.0, 1.0);
+                paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&v(1.0, 0.6, 0.55), lip))
+            }),
+        )
+        .tint(BODY, freckles(0.04, 44))
         .tint(BODY, gill(0.078))
         .tint(BODY, BODY_MOTTLE)
         .tint(FIN, FIN_MOTTLE);
