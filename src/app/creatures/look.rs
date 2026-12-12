@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use nalgebra::{Isometry3, Vector3};
 
 use super::palette::Paint;
-use crate::model::{MeshPrimitive, Model};
+use crate::model::Model;
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Sculpted, Sculpture, Spot, Tint};
 
@@ -98,15 +98,6 @@ impl Likeness {
         });
         *drawn = Some((ids, model.clone()));
         model
-    }
-
-    /// Its finest meshes as sculpted, about the sculpture's origin, in the
-    /// level whose bestiary materials are `bestiary`: the rest shape a rig
-    /// reshapes every frame. Only for a look of one part.
-    pub fn rest_meshes(&self, bestiary: &[MaterialId]) -> Vec<MeshPrimitive> {
-        let model = self.model(bestiary);
-        assert_eq!(model.parts().len(), 1, "a rest shape is one part's");
-        model.parts()[0].primitives.clone()
     }
 
     /// Its model in the palette's own slots: for tools that draw it with

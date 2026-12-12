@@ -1,31 +1,47 @@
-//! The rig: a swimmer's finest mesh as sculpted, and its stroke.
+//! The rig: a swimmer's look, its finest mesh as sculpted, and its stroke.
 
 use std::sync::Arc;
 
 use specs::{Component, VecStorage};
 
 use super::stroke::Stroke;
-use crate::model::MeshPrimitive;
+use crate::model::{MeshPrimitive, Model};
 
-/// A swimmer's look reshaped by its stroke every frame.
+/// A swimmer's look reshaped by its stroke every frame while it is near
+/// enough to be seen moving, and drawn still, at whatever detail its
+/// distance asks, while it is not.
 #[derive(Component)]
 #[storage(VecStorage)]
 pub struct SwimRig {
+    /// Its look, every level: what it is drawn as while it is still.
+    model: Arc<Model>,
     /// Its finest mesh as sculpted, a primitive a material, in its body's
-    /// frame; shared by every swimmer of the kind.
-    rest: Arc<Vec<MeshPrimitive>>,
+    /// frame: what the stroke reshapes.
+    rest: Vec<MeshPrimitive>,
     /// How it moves.
     stroke: Arc<Stroke>,
 }
 
 impl SwimRig {
-    pub fn new(rest: Arc<Vec<MeshPrimitive>>, stroke: Arc<Stroke>) -> Self {
-        Self { rest, stroke }
+    /// A rig for `model`, a look of one part, moving by `stroke`.
+    pub fn new(model: Arc<Model>, stroke: Arc<Stroke>) -> Self {
+        assert_eq!(model.parts().len(), 1, "a swimmer's look is one part");
+        let rest = model.parts()[0].primitives.clone();
+        Self {
+            model,
+            rest,
+            stroke,
+        }
     }
 
-    /// Its meshes at rest, for the first frame's drawing.
+    /// Its look, every level.
+    pub fn model(&self) -> &Arc<Model> {
+        &self.model
+    }
+
+    /// Its meshes at rest.
     pub fn rest_meshes(&self) -> Vec<MeshPrimitive> {
-        self.rest.to_vec()
+        self.rest.clone()
     }
 
     /// Write its meshes `phase` radians through a beat at `effort` (0 idle,

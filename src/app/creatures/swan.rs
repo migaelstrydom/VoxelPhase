@@ -34,7 +34,7 @@ use crate::animation::swim::{Stroke, SwimRig, Wave};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
-    Orientation, Position, ProceduralMesh, Renderable, RigidBodyComponent, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::creature::{Brain, Perception, Swimmer};
@@ -314,7 +314,7 @@ impl SwanDef {
 
     /// Its rig, its look at its finest in the level's bestiary materials.
     fn rig(bestiary: &[MaterialId]) -> SwimRig {
-        SwimRig::new(Arc::new(LOOK.rest_meshes(bestiary)), Arc::new(stroke()))
+        SwimRig::new(LOOK.model(bestiary), Arc::new(stroke()))
     }
 
     /// Its rig in the palette's own slots: for tools that draw its stroke.
@@ -398,9 +398,7 @@ impl Spawnable for SwanDef {
             .with(Velocity(Vector3::zeros()))
             .with(Orientation::default())
             .with(RigidBodyComponent(body_handle))
-            .with(ProceduralMesh {
-                primitives: rig.rest_meshes(),
-            })
+            .with(ModelInstance::new(rig.model().clone()))
             .with(rig)
             .with(Renderable)
             .with(CharacterIntent::default())

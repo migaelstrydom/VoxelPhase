@@ -37,7 +37,7 @@ use crate::app::spawnables::shared::textures::seed_from_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
-    Orientation, Position, ProceduralMesh, Renderable, RigidBodyComponent, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::creature::{Brain, Perception, Swimmer};
@@ -518,10 +518,7 @@ impl FishDef {
     /// materials, and its stroke.
     fn rig(&self, bestiary: &[MaterialId]) -> SwimRig {
         let kind = self.kind();
-        SwimRig::new(
-            Arc::new(kind.look.rest_meshes(bestiary)),
-            Arc::new((kind.stroke)()),
-        )
+        SwimRig::new(kind.look.model(bestiary), Arc::new((kind.stroke)()))
     }
 
     /// Each kind's rig in the palette's own slots, named: for tools that
@@ -531,8 +528,8 @@ impl FishDef {
         KINDS
             .iter()
             .map(|kind| {
-                let rest = Arc::new(kind.look.rest_meshes(&palette));
-                (kind.name, SwimRig::new(rest, Arc::new((kind.stroke)())))
+                let rig = SwimRig::new(kind.look.model(&palette), Arc::new((kind.stroke)()));
+                (kind.name, rig)
             })
             .collect()
     }
@@ -615,9 +612,7 @@ impl Spawnable for FishDef {
             .with(Velocity(Vector3::zeros()))
             .with(Orientation::default())
             .with(RigidBodyComponent(body_handle))
-            .with(ProceduralMesh {
-                primitives: rig.rest_meshes(),
-            })
+            .with(ModelInstance::new(rig.model().clone()))
             .with(rig)
             .with(Renderable)
             .with(CharacterIntent::default())

@@ -6,11 +6,14 @@
 //!   Swimmer::beat_phase ─┐
 //!   Velocity ──effort────┴─► SwimRig::shape(Stroke) ─► ProceduralMesh
 //!                            (its finest mesh, as sculpted, reshaped)
+//!   camera far ────────────► ModelInstance: still, at its distance's detail
 //! ```
 //!
 //! For the decorative swimmers (the fish, the swan), which are many and
 //! cheap: one rest mesh a slot, every vertex moved by a rule of where it
-//! lies, no bones. The rig only draws: the body is whatever moves it.
+//! lies, no bones. Only those near the camera are reshaped: one too far
+//! off to be seen moving is drawn still, as cheap as any prop. The rig only
+//! draws: the body is whatever moves it.
 
 mod rig;
 mod stroke;
