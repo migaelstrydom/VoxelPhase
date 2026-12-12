@@ -728,6 +728,13 @@ Massif(
             top: 10.0, shoulder: 0.8, swell: 0.3,
             rim: 8.0, bottom: 0.0, taper: 14.0,
         ),
+        // A ramp: level at 8 to x = 30, rising 3 m by x = 42, level at 11 beyond.
+        // Every height of the mass rises with it; a hollow's floor can too.
+        Mass(
+            outline: (points: [(24.0, 20.0), (50.0, 20.0), (50.0, 30.0), (24.0, 30.0)], sharp: true),
+            top: 8.0, shoulder: 0.8, rim: 6.0, bottom: 2.0, taper: 4.0,
+            slope: Some((from: (30.0, 25.0), to: (42.0, 25.0), rise: 3.0)),
+        ),
         Hollow(outline: (points: [(64.0, 25.0), (72.0, 26.0), (72.0, 33.0)]), floor: 6.0, corner: 1.0),
     ],
 )

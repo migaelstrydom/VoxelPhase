@@ -10,7 +10,7 @@ A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
 
 ```text
   Outline (plan) ─┐
-  Profile (section): MassProfile | HollowProfile ─┴─▶ Extrusion ─▶ Field
+  Profile (section): MassProfile | HollowProfile ─┴─▶ Extrusion ─▶ Field ─(Ramp)─▶ Sloped ─▶ Field
 
   masses  ─┐
   hollows ─┴─▶ Massif (smooth union, smooth subtract) ─▶ Relief ─▶ rasterise ◀─ SkinPaint
@@ -31,6 +31,12 @@ A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
   over `taper`, steepest under the rim.
 - **`HollowProfile`**: a pit open to the sky, walls down its outline, a level
   `floor`, the bottom corner rounded by `corner`.
+- **`Sloped`**: any field with every height lifted by a `Ramp` drawn in plan:
+  as authored up to `from`, rising `rise` by `to`, risen beyond, across the
+  whole plan. One mass can so be a low terrace, a ramp and a high terrace; the
+  top stays exact, the walls upright, the belly leans with the top. A
+  hollow's floor slopes the same way. Distances are divided by the shear's
+  greatest stretch, so none overstates how far the surface is.
 - **`Massif`**: every mass smooth-unioned (fillet `blend`, widening to `fuse`
   under the lowest rim so bellies melt together), then every hollow
   smooth-subtracted. Any `Field` can be a mass or a hollow.
@@ -56,6 +62,9 @@ A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
 - Masses fillet into each other: two tops at different heights closer than
   `blend` grow a ramp between them. Check reach with `level_check` when a
   rise matters.
+- A ramp keeps its turf and stays calm under `relief` up to a grade of about
+  1:1 (45°); steeper, it reads as a side, earth and swollen. The game's slopes
+  are far gentler than that already.
 - Wide and shallow reads as ground; deep and narrow reads as a pot. Aim for a
   mass about four times as wide as it is deep (`rim` to `bottom`).
 - A hollow cuts only the massif it is in, not other volumes or the

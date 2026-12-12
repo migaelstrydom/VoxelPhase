@@ -24,6 +24,7 @@ mod outline;
 mod profile;
 mod relief;
 mod skin;
+mod slope;
 
 pub use build::{massif_of, rasterise_massif};
 pub use hollow::HollowProfile;
@@ -33,5 +34,6 @@ pub use outline::Outline;
 pub use profile::{Extrusion, Profile};
 pub use relief::Relief;
 pub use skin::SkinPaint;
+pub use slope::{Ramp, Sloped};
 #[cfg(test)]
 mod tests;

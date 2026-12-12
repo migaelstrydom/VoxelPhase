@@ -43,6 +43,10 @@ pub enum MassifPart {
         /// m. Zero is a flat underside at `bottom`.
         #[serde(default)]
         taper: f32,
+        /// A ramp every height of the mass rises along; `None` keeps the top
+        /// level.
+        #[serde(default)]
+        slope: Option<SlopeDef>,
     },
     /// A pit carved out of the massif's masses, open to the sky: walls
     /// straight down its outline to a level floor.
@@ -54,7 +58,25 @@ pub enum MassifPart {
         /// Radius of the rounding where the floor meets the walls, m.
         #[serde(default)]
         corner: f32,
+        /// A ramp the floor rises along; `None` keeps it level.
+        #[serde(default)]
+        slope: Option<SlopeDef>,
     },
+}
+
+/// A ramp in plan, which a part's heights rise along: as authored up to
+/// `from`, rising by `rise` between `from` and `to`, and risen beyond. It runs
+/// across the whole plan, square to the line from `from` to `to`, so one mass
+/// can be a low terrace, a ramp and a high terrace. Everything rises with the
+/// top: the rim and the belly too.
+#[derive(Deserialize)]
+pub struct SlopeDef {
+    /// Where the rise starts, (x, z).
+    pub from: (f32, f32),
+    /// Where it ends, (x, z).
+    pub to: (f32, f32),
+    /// How far heights rise from `from` to `to`, m; below zero they fall.
+    pub rise: f32,
 }
 
 /// A closed curve in plan, authored as a few control points.
