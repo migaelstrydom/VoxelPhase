@@ -32,15 +32,16 @@ use super::in_water::spawn_point_in_water;
 use super::look::{Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
+use crate::animation::swim::{Flap, Stroke, SwimRig, Wave};
 use crate::app::spawnables::shared::textures::seed_from_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
+    Orientation, Position, ProceduralMesh, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::creature::{Brain, Perception, Swimmer};
-use crate::model::{Model, Transform};
+use crate::model::Transform;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
@@ -161,6 +162,8 @@ struct Kind {
     name: &'static str,
     describe: fn() -> Sculpture,
     look: &'static Likeness,
+    /// How it swims.
+    stroke: fn() -> Stroke,
     /// How far below its origin its lowest fin reaches, m: how high a tool
     /// holds it off the ground.
     depth: f32,
@@ -175,15 +178,53 @@ static KINDS: [Kind; 2] = [
         name: "fish_pearl_flier",
         describe: pearl_flier,
         look: &PEARL_FLIER,
+        stroke: pearl_flier_stroke,
         depth: 0.1,
     },
     Kind {
         name: "fish_veil_fish",
         describe: veil_fish,
         look: &VEIL_FISH,
+        stroke: veil_fish_stroke,
         depth: 0.17,
     },
 ];
+
+/// The pearl flier's stroke: a quick, tight beat of its tail, and its
+/// wings lifted and lowered a little behind it.
+fn pearl_flier_stroke() -> Stroke {
+    Stroke {
+        waves: vec![Wave {
+            start: 0.08,
+            ramp: 0.28,
+            wavelength: 0.38,
+            sway: (0.012, 0.03),
+        }],
+        flap: Some(Flap {
+            beyond: 0.042,
+            swing: (0.18, 0.4),
+            lag: 1.2,
+        }),
+    }
+}
+
+/// The veil fish's stroke: a longer, looser wave, which its veil carries
+/// on behind it, and its small pectorals sculling.
+fn veil_fish_stroke() -> Stroke {
+    Stroke {
+        waves: vec![Wave {
+            start: 0.05,
+            ramp: 0.25,
+            wavelength: 0.42,
+            sway: (0.014, 0.03),
+        }],
+        flap: Some(Flap {
+            beyond: 0.034,
+            swing: (0.25, 0.4),
+            lag: 1.2,
+        }),
+    }
+}
 
 /// The seed of the fin on `side` (+1 its right, −1 its left) of a pair
 /// seeded from `base`.
@@ -473,9 +514,27 @@ impl FishDef {
         &KINDS[seed_from_ground(self.pos, 7) as usize % KINDS.len()]
     }
 
-    /// Its look, every level, in the level's bestiary materials.
-    fn model(&self, bestiary: &[MaterialId]) -> Arc<Model> {
-        self.kind().look.model(bestiary)
+    /// Its rig: its look at its finest, in the level's bestiary
+    /// materials, and its stroke.
+    fn rig(&self, bestiary: &[MaterialId]) -> SwimRig {
+        let kind = self.kind();
+        SwimRig::new(
+            Arc::new(kind.look.rest_meshes(bestiary)),
+            Arc::new((kind.stroke)()),
+        )
+    }
+
+    /// Each kind's rig in the palette's own slots, named: for tools that
+    /// draw its stroke.
+    pub fn swim_rigs() -> Vec<(&'static str, SwimRig)> {
+        let palette: Vec<MaterialId> = Paint::ALL.iter().map(|paint| paint.id()).collect();
+        KINDS
+            .iter()
+            .map(|kind| {
+                let rest = Arc::new(kind.look.rest_meshes(&palette));
+                (kind.name, SwimRig::new(rest, Arc::new((kind.stroke)())))
+            })
+            .collect()
     }
 
     /// Each kind, set out level for a tool to draw.
@@ -517,7 +576,7 @@ impl Spawnable for FishDef {
             depth_share: 0.25,
             clearance: 0.2,
             beat_rate: 4.0,
-            beat_swing: 0.25,
+            beat_swing: 0.12,
             beat_phase: self.pos.0 * 3.1 + self.pos.1 * 1.7,
         };
         let Some(start) =
@@ -525,7 +584,7 @@ impl Spawnable for FishDef {
         else {
             return Vec::new();
         };
-        let model = self.model(materials);
+        let rig = self.rig(materials);
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -556,7 +615,10 @@ impl Spawnable for FishDef {
             .with(Velocity(Vector3::zeros()))
             .with(Orientation::default())
             .with(RigidBodyComponent(body_handle))
-            .with(ModelInstance::new(model))
+            .with(ProceduralMesh {
+                primitives: rig.rest_meshes(),
+            })
+            .with(rig)
             .with(Renderable)
             .with(CharacterIntent::default())
             .with(Perception::ground_creature(10.0))

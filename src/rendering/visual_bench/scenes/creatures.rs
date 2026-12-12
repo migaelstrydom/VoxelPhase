@@ -14,11 +14,13 @@
 //!   others:    one portrait more for each further state
 //! ```
 
+use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
 use crate::animation::stilts::{Dress, Mood, StiltAnimator, StiltRigConfig};
+use crate::animation::swim::SwimRig;
 use crate::app::creatures::{
     creature_materials, BellCarrierDef, EggWalkerDef, Exhibit, FerryFishDef, FishDef,
     FishWalkerDef, FlyingFishDef, MusselDef, PeeperDef, PiperDef, RollerDef, StalkerDef, SwanDef,
@@ -383,8 +385,28 @@ fn ferry_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     shots
 }
 
+/// A swimmer's stroke from above: its rig shaped at four moments through
+/// a beat at a sprint, laid side by side `spacing` apart.
+fn stroke_shot(label: &str, rig: &SwimRig, spacing: f32, lift: f32) -> SceneShot {
+    let mut meshes = Vec::new();
+    let mut shaped = rig.rest_meshes();
+    for moment in 0..4 {
+        rig.shape(moment as f32 / 4.0 * TAU, 1.0, &mut shaped);
+        let aside = Vector3::new((moment as f32 - 1.5) * spacing, lift, 0.0);
+        meshes.extend(shaped_meshes(&shaped, aside));
+    }
+    let middle = Point3::new(0.0, lift, -0.1 * spacing);
+    shot(
+        label,
+        middle + Vector3::new(0.0, 4.6 * spacing, -0.5 * spacing),
+        middle,
+        meshes,
+    )
+}
+
 /// The shots of the small fish: each kind three-quarters on, side on,
-/// from above, and from ahead, as close as a player wading after it.
+/// from above, and from ahead, as close as a player wading after it; then
+/// each kind's stroke.
 fn fish_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     let mut shots = Vec::new();
     for exhibit in exhibits {
@@ -399,6 +421,9 @@ fn fish_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
             let label = format!("{}_{view}", exhibit.name);
             shots.push(shot(&label, eye, middle, meshes()));
         }
+    }
+    for (name, rig) in FishDef::swim_rigs() {
+        shots.push(stroke_shot(&format!("{name}_stroke"), &rig, 0.55, 0.2));
     }
     shots
 }
@@ -429,6 +454,7 @@ fn swan_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
             );
         }
     }
+    shots.push(stroke_shot("stroke", &SwanDef::swim_rig(), 1.4, 0.0));
     shots
 }
 

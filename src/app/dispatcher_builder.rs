@@ -4,6 +4,7 @@ use crate::aim::AimPredictionSystem;
 use crate::animation::critter::{CritterAnimationSystem, CritterProbeConfigSystem};
 use crate::animation::fish::FishRigSystem;
 use crate::animation::stilts::{StiltAnimationSystem, StiltProbeConfigSystem};
+use crate::animation::swim::SwimRigSystem;
 use crate::animation::{AnimationProbeConfigSystem, CharacterAnimationSystem};
 use crate::burst::BurstSystem;
 use crate::character::ledge::LedgeSensorSystem;
@@ -214,6 +215,12 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         )
         // A fish's fins, wings and eyes are drawn from this frame's speed.
         .with(FishRigSystem, "fish_rig", &["physics_sync"])
+        // A small swimmer's stroke is drawn from this frame's beat and speed.
+        .with(
+            SwimRigSystem,
+            "swim_rig",
+            &["swimmer_locomotion", "physics_sync"],
+        )
         // Catching happens on this frame's synced positions, so a critter
         // caught at a sprint is caught where the player saw it.
         .with(CollectionSystem, "collection", &["physics_sync"])

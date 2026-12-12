@@ -19,6 +19,7 @@
 //! In about three thousand triangles: decorative, and there may be several.
 
 use std::f32::consts::PI;
+use std::sync::Arc;
 
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
@@ -29,10 +30,11 @@ use super::in_water::spawn_point_in_water;
 use super::look::Likeness;
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
+use crate::animation::swim::{Stroke, SwimRig, Wave};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
+    Orientation, Position, ProceduralMesh, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::creature::{Brain, Perception, Swimmer};
@@ -275,6 +277,20 @@ fn sculpture() -> Sculpture {
     Sculpture::new().part(part)
 }
 
+/// Its stroke: nothing of it moves but its ribbons, a slow wave running
+/// down them as its feet paddle under the water.
+fn stroke() -> Stroke {
+    Stroke {
+        waves: vec![Wave {
+            start: -0.37,
+            ramp: 0.45,
+            wavelength: 0.55,
+            sway: (0.04, 0.09),
+        }],
+        flap: None,
+    }
+}
+
 /// A swan. Position is `(x, z)`; it starts on the water over that point.
 #[derive(Deserialize)]
 pub struct SwanDef {
@@ -294,6 +310,17 @@ impl SwanDef {
 
     fn mass() -> f32 {
         (4.0 / 3.0) * PI * COLLIDER_RADIUS.powi(3) * DENSITY
+    }
+
+    /// Its rig, its look at its finest in the level's bestiary materials.
+    fn rig(bestiary: &[MaterialId]) -> SwimRig {
+        SwimRig::new(Arc::new(LOOK.rest_meshes(bestiary)), Arc::new(stroke()))
+    }
+
+    /// Its rig in the palette's own slots: for tools that draw its stroke.
+    pub fn swim_rig() -> SwimRig {
+        let palette: Vec<MaterialId> = Paint::ALL.iter().map(|paint| paint.id()).collect();
+        Self::rig(&palette)
     }
 
     /// It set out for a tool to draw, its origin [`WATERLINE`] under the
@@ -332,7 +359,7 @@ impl Spawnable for SwanDef {
             accel_time: 1.5,
             depth_share: 0.0,
             clearance: WATERLINE,
-            beat_rate: 0.5,
+            beat_rate: 0.8,
             beat_swing: 0.04,
             beat_phase: self.pos.0 * 1.3 + self.pos.1 * 0.7,
         };
@@ -341,7 +368,7 @@ impl Spawnable for SwanDef {
         else {
             return Vec::new();
         };
-        let model = LOOK.model(materials);
+        let rig = Self::rig(materials);
 
         let body_handle = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -371,7 +398,10 @@ impl Spawnable for SwanDef {
             .with(Velocity(Vector3::zeros()))
             .with(Orientation::default())
             .with(RigidBodyComponent(body_handle))
-            .with(ModelInstance::new(model))
+            .with(ProceduralMesh {
+                primitives: rig.rest_meshes(),
+            })
+            .with(rig)
             .with(Renderable)
             .with(CharacterIntent::default())
             .with(Perception::ground_creature(8.0))

@@ -1,0 +1,21 @@
+//! A small swimmer drawn swimming: a wave run down its body and whatever
+//! trails from it, and whatever it holds out at its sides flapped, both in
+//! time with the beat its locomotion keeps and harder the faster it goes.
+//!
+//! ```text
+//!   Swimmer::beat_phase ─┐
+//!   Velocity ──effort────┴─► SwimRig::shape(Stroke) ─► ProceduralMesh
+//!                            (its finest mesh, as sculpted, reshaped)
+//! ```
+//!
+//! For the decorative swimmers (the fish, the swan), which are many and
+//! cheap: one rest mesh a slot, every vertex moved by a rule of where it
+//! lies, no bones. The rig only draws: the body is whatever moves it.
+
+mod rig;
+mod stroke;
+mod system;
+
+pub use rig::SwimRig;
+pub use stroke::{Flap, Stroke, Wave};
+pub use system::SwimRigSystem;
