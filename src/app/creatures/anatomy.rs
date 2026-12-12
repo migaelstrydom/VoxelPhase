@@ -6,6 +6,8 @@
 //!                       stilts::Joint`): each about its own joint
 //!   hand                about its wrist, fingers along +Z, curling to −Y
 //!   eyeball             about its middle, looking along +Z
+//!   bead eye            the same, as two lenses of a few hundred triangles:
+//!                       for the small, decorative creatures there are many of
 //!   flesh()             a clay form skinned and painted as living skin
 //!   add_flesh(), add_foot()   the same as shapes in a sculpture's part, the
 //!                       skin's tints marked where the limb lay (`look::InFrame`)
@@ -27,7 +29,7 @@ use super::look::{InFrame, Painted};
 use crate::animation::FootSide;
 use crate::rendering::colour::Colour;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Slot, Spot, Spots, Tint, Veins};
-use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Shape};
+use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Ovoid, Shape};
 use crate::utils::noise::fbm_perlin_3d;
 
 /// Skin as it is pressed in clay (linear): pale, where the blood is near
@@ -600,6 +602,31 @@ pub fn add_eyeball(part: Part, radius: f32, look: EyeLook, at: Isometry3<f32>, s
             placed: at,
         },
     )
+}
+
+/// Segments round each lens of a bead eye.
+const BEAD_SEGMENTS: u32 = 8;
+
+/// `part` with a bead eye of `radius` placed by `at` in `slot`, looking
+/// along +Z: a lens of `iris` (linear) with a black pupil standing proud of
+/// its middle. No white shows, as in a fish's or a bird's eye, and it costs
+/// a few hundred triangles where [`add_eyeball`] costs thousands.
+pub fn add_bead_eye(
+    part: Part,
+    radius: f32,
+    iris: (f32, f32, f32),
+    at: Isometry3<f32>,
+    slot: Slot,
+) -> Part {
+    let iris = Colour::new(iris.0, iris.1, iris.2, 1.0);
+    let black = Colour::new(0.008, 0.008, 0.01, 1.0);
+    let lens = Ellipsoid::new((radius, radius, 0.45 * radius), (0.0, 0.0, 0.0));
+    let pupil = Ellipsoid::new(
+        (0.55 * radius, 0.55 * radius, 0.2 * radius),
+        (0.0, 0.0, 0.38 * radius),
+    );
+    part.shape_at(Ovoid::new(lens, iris).segments(BEAD_SEGMENTS), at, slot)
+        .shape_at(Ovoid::new(pupil, black).segments(BEAD_SEGMENTS), at, slot)
 }
 
 /// The paint of living skin at `spot`, `paint` the colour there before it,

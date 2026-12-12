@@ -255,6 +255,10 @@ Level(
                 // Turtles: one in the bay, one by the sandbar to the west.
                 Turtle(pos: (8.0, 33.0)),
                 Turtle(pos: (-38.0, -11.0)),
+
+                // A pair of swans gliding in the bay.
+                Swan(pos: (5.5, 35.0)),
+                Swan(pos: (10.5, 35.5)),
             ],
         ),
     ],

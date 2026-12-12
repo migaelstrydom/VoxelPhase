@@ -1,6 +1,6 @@
 //! What the fish-walker, the flying fish and the ferry fish share: a
 //! glassy eye, blunt teeth, and the paint of a hide that is dark above and
-//! pale below. Their fins are `shape::Fin`s.
+//! pale below (which the small fish wear too). Their fins are `shape::Fin`s.
 //!
 //! ```text
 //!   add_glass_eye  anatomy::add_eyeball, wide of iris and filmed over (GlassFilm)
