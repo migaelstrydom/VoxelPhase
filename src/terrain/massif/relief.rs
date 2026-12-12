@@ -20,8 +20,14 @@ const PERSISTENCE: f32 = 0.45;
 /// shoulder.
 const CALM_FROM: f32 = 0.7;
 const FULL_BELOW: f32 = 0.35;
-/// Step of the differences the surface's direction is found by, m.
+/// Least step of the differences the surface's facing is found by, m.
 const GRADIENT_STEP: f32 = 0.25;
+/// Step of those differences per metre of amplitude. Facing is judged over a
+/// breadth several times the farthest the relief moves the surface, so that
+/// by a crisp edge, where the facing turns at once, the relief fades in no
+/// faster than the surface can follow: judged more finely, it would tear
+/// pockets under the top's edge where the side's swelling meets the calm top.
+const GRADIENT_STEP_PER_AMPLITUDE: f32 = 5.0;
 /// Farthest from a surface the density written for it changes with it, m:
 /// a voxel, at the coarsest voxels a level uses.
 const ENCODED_REACH: f32 = 1.0;
@@ -61,7 +67,8 @@ impl<F: Field> Field for Relief<F> {
         if d.abs() > self.amplitude + ENCODED_REACH {
             return d;
         }
-        let up = gradient(&self.inner, p, GRADIENT_STEP).y;
+        let step = GRADIENT_STEP.max(GRADIENT_STEP_PER_AMPLITUDE * self.amplitude);
+        let up = gradient(&self.inner, p, step).y;
         let weight = 1.0 - smoothstep(FULL_BELOW, CALM_FROM, up);
         if weight <= 0.0 {
             return d;
@@ -77,5 +84,66 @@ impl<F: Field> Field for Relief<F> {
             b.min.map(|v| v - self.amplitude),
             b.max.map(|v| v + self.amplitude),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::Vector3;
+
+    use super::*;
+
+    /// A crisp edge: a level top at 0 over a wall at x = 0.
+    struct Edge;
+
+    impl Field for Edge {
+        fn distance(&self, p: Point3<f32>) -> f32 {
+            p.y.max(p.x)
+        }
+
+        fn bounds(&self, _voxel_size: f32) -> AABB {
+            AABB::new(Point3::new(-8.0, -8.0, -8.0), Point3::new(8.0, 8.0, 8.0))
+        }
+    }
+
+    /// Every seed's relief around a crisp edge, sampled on a fine grid.
+    fn around_edge(mut check: impl FnMut(&Relief<Edge>, Point3<f32>)) {
+        const STEP: f32 = 0.05;
+        for seed in 0..8 {
+            let relief = Relief::new(Edge, 0.6, 6.0, seed);
+            for i in -40..=10 {
+                for j in -40..=10 {
+                    for k in 0..4 {
+                        let p = Point3::new(i as f32 * STEP, j as f32 * STEP, k as f32 * 1.3);
+                        check(&relief, p);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_crisp_edge_is_swollen_without_tearing() {
+        let mut steepest = 0.0f32;
+        around_edge(|relief, p| {
+            let d = relief.distance(p);
+            for e in [Vector3::x(), Vector3::y()] {
+                let rate = (relief.distance(p + e * 0.05) - d).abs() / 0.05;
+                steepest = steepest.max(rate);
+            }
+        });
+        assert!(
+            steepest < 1.6,
+            "relief changes {steepest} per metre by a crisp edge"
+        );
+    }
+
+    #[test]
+    fn the_top_inland_of_a_crisp_edge_stays_level() {
+        around_edge(|relief, p| {
+            if p.x <= -1.0 && p.y.abs() < 0.3 {
+                assert_eq!(relief.distance(p), Edge.distance(p), "at {p:?}");
+            }
+        });
     }
 }
