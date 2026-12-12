@@ -1,14 +1,14 @@
 // Room E9 — a hole is a one-way door (docs/GAME_DESIGN.md, Earth).
 //
-// The player starts on an island of earth 2.5 m thick, floating high over a
-// floor far below. The exit is on a smaller island 10 m straight under the
+// The player starts on an island of earth 2.5 m thick, floating high over
+// nothing. The exit is on a smaller island 10 m straight under the
 // first, tucked 1.5 m in from its south edge: looked for over that edge it
 // shows, but stepping off the edge falls past it. Dig down through the upper
 // island where the lower one lies, and drop through the hole onto it.
 //
 // The islands are all earth under the grass: three grenades, each thrown
 // into the last one's crater, go through.
-// A fall that misses ends on the floor 25 m down, and the room must be reset.
+// A fall that misses drops out of the room, which restarts.
 //
 //   side view, looking west              plan
 //                                         N (+z)
@@ -19,7 +19,7 @@
 //                    lower, z 9.5–17.5    │                       │
 //                                         │      ┌─────┐          │
 //                                         │      │lower│          │
-//   ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  floor at -6   │      │  ◎  │          │
+//                          (nothing below)│      │  ◎  │          │
 //                                         │      └─────┘          │ z = 8
 //                                         └───────────────────────┘
 Level(
@@ -32,7 +32,10 @@ Level(
             terrain: Terrain(
                 voxel_size: 0.5,
                 bounds: (min: (0.0, -8.0, 0.0), max: (40.0, 24.0, 40.0)),
-                base_height: -6.0,
+                // Below the bounds: no ground but the islands. A fall past
+                // them restarts the room.
+                base_height: -20.0,
+                bedrock_thickness: 0.0,
                 material_layers: [
                     (depth: 0.5,   material: Grass),
                     (depth: 3.0,   material: Dirt),
@@ -41,9 +44,6 @@ Level(
 
                 features: [],
 
-                // Each island is a slab of dirt under a skin of grass. An
-                // `Island` volume takes its materials from the layers under the
-                // floor far below, and came out dirt on top and grass beneath.
                 volumes: [
                     Massif(
                         blend: 2.0,

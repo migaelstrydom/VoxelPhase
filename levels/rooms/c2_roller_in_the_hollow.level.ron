@@ -13,7 +13,7 @@
 //   ══════════╗                    ╔══════════  top 10
 //             ║       ●            ║
 //             ╚════════════════════╝            hollow, top 7, x 17.5–22.5
-//   z 2     z 11                 z 29      z 38    floor far below at -6
+//   z 2     z 11                 z 29      z 38    nothing below: a fall restarts
 Level(
     name: "C2 Roller in the Hollow",
 
@@ -24,7 +24,10 @@ Level(
             terrain: Terrain(
                 voxel_size: 0.5,
                 bounds: (min: (0.0, -8.0, 0.0), max: (40.0, 24.0, 40.0)),
-                base_height: -6.0,
+                // Below the bounds: no ground but the islands. A fall past
+                // them restarts the room.
+                base_height: -20.0,
+                bedrock_thickness: 0.0,
                 material_layers: [
                     (depth: 0.5,   material: Grass),
                     (depth: 3.0,   material: Dirt),
@@ -37,7 +40,9 @@ Level(
                     // One massif: two ends at 10 and, between them, a low
                     // trough at 7 whose sides are open to the sky. The trough
                     // runs a metre into each end, and the small blend leaves
-                    // the ends' faces standing as lips a jump catches.
+                    // the ends' faces standing as lips a jump catches. The ends'
+                    // outlines are not warped, so the lips stay on the lattice
+                    // and crisp.
                     Massif(
                         blend: 1.0,
                         fuse: 5.0,
@@ -45,13 +50,13 @@ Level(
                         parts: [
                             // The near end, where the player starts.
                             Mass(
-                                outline: (points: [(16.0, 2.0), (24.0, 2.0), (24.5, 7.0), (24.0, 11.0), (16.0, 11.0), (15.5, 6.0)], sharp: true, warp: 0.6, seed: 1),
+                                outline: (points: [(16.0, 2.0), (24.0, 2.0), (24.5, 7.0), (24.0, 11.0), (16.0, 11.0), (15.5, 6.0)], sharp: true, seed: 1),
                                 top: 10.0, shoulder: 0.0, swell: 0.2,
                                 rim: 8.0, bottom: 2.0, taper: 4.0,
                             ),
                             // The far end, with the brazier.
                             Mass(
-                                outline: (points: [(16.0, 29.0), (24.0, 29.0), (24.5, 34.0), (24.0, 38.0), (16.0, 38.0), (15.5, 33.0)], sharp: true, warp: 0.6, seed: 2),
+                                outline: (points: [(16.0, 29.0), (24.0, 29.0), (24.5, 34.0), (24.0, 38.0), (16.0, 38.0), (15.5, 33.0)], sharp: true, seed: 2),
                                 top: 10.0, shoulder: 0.0, swell: 0.2,
                                 rim: 8.0, bottom: 2.0, taper: 4.0,
                             ),

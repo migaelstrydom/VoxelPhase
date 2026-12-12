@@ -12,7 +12,7 @@
 //   ☺          │  upper   │
 //   ───────────┤          │  top 10
 //    lower     │          │
-//   z 4      z 16       z 28     floor far below at -6
+//   z 4      z 16       z 28     nothing below: a fall restarts the room
 Level(
     name: "B1 Up a Lip",
 
@@ -23,7 +23,10 @@ Level(
             terrain: Terrain(
                 voxel_size: 0.5,
                 bounds: (min: (0.0, -8.0, 0.0), max: (40.0, 24.0, 32.0)),
-                base_height: -6.0,
+                // Below the bounds: no ground but the islands. A fall past
+                // them restarts the room.
+                base_height: -20.0,
+                bedrock_thickness: 0.0,
                 material_layers: [
                     (depth: 0.5,   material: Grass),
                     (depth: 3.0,   material: Dirt),
@@ -37,7 +40,8 @@ Level(
                     // the upper, and their bellies melt into one. The upper's
                     // shoulder is zero, so its north face ends in a crisp lip
                     // at 13 that a jump catches; its swell is zero, so the face
-                    // stands straight over z = 16.
+                    // stands straight over z = 16; its outline is not warped,
+                    // so the lip stays on the lattice and crisp along its length.
                     Massif(
                         blend: 1.5,
                         fuse: 5.0,
@@ -51,7 +55,7 @@ Level(
                             ),
                             // The upper island, its face at z = 16.
                             Mass(
-                                outline: (points: [(14.0, 16.0), (26.0, 16.0), (26.5, 22.0), (25.5, 28.5), (20.0, 29.0), (14.5, 28.0), (13.5, 22.0)], sharp: true, warp: 0.5, seed: 2),
+                                outline: (points: [(14.0, 16.0), (26.0, 16.0), (26.5, 22.0), (25.5, 28.5), (20.0, 29.0), (14.5, 28.0), (13.5, 22.0)], sharp: true, seed: 2),
                                 top: 13.0, shoulder: 0.0, swell: 0.0,
                                 rim: 9.0, bottom: 0.0, taper: 7.0,
                             ),

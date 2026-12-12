@@ -48,6 +48,11 @@ A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
   anything that needs an exact height farther in.
 - A shoulder of a metre or more is not a lip a player catches; zero is. Choose
   per edge by splitting the mass.
+- A crisp lip is crisp only on the lattice. Marching cubes cuts off any edge
+  lying between lattice planes, up to a voxel wide, and the cut faces up
+  enough to take turf, so it reads as rounded. Run a lip along x or z on a
+  lattice plane, and give its mass no `warp`: a warped edge drifts on and off
+  the lattice, crisp in one stretch and rounded in the next.
 - Masses fillet into each other: two tops at different heights closer than
   `blend` grow a ramp between them. Check reach with `level_check` when a
   rise matters.
