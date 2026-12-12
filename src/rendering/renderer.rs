@@ -1351,11 +1351,12 @@ impl Renderer {
         }
 
         let in_view = self.camera_view.contains(&sphere);
-        // A material that lets light through is drawn blended, whatever pass
-        // it was asked for. The call site does not know what it is drawing —
-        // a model carries whatever material its spawnable gave it — so the
-        // decision belongs to the surface.
-        if surface.transparency.is_blended() {
+        // Drawn blended when asked for (light: a force field, a shaft), and
+        // whenever the material lets light through, whatever pass was asked
+        // for. The call site does not know what it is drawing — a model
+        // carries whatever material its spawnable gave it — so that decision
+        // belongs to the surface.
+        if options.pass == DrawPass::SceneBlended || surface.transparency.is_blended() {
             if in_view {
                 let geometry = self.committed(model, draw_info, surface, texture_set);
                 self.recording.counters.blended_draws += 1;
