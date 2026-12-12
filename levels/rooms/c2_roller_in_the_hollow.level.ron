@@ -34,15 +34,35 @@ Level(
                 features: [],
 
                 volumes: [
-                    // The near and far ends, run down to the hollow's
-                    // underside so that its walls are earth.
-                    Platform(center: (20.0, 10.0, 6.5), half_extents: (4.0, 4.5), thickness: 1.0, material: Grass),
-                    Platform(center: (20.0, 9.0, 6.5), half_extents: (4.0, 4.5), thickness: 4.0, material: Dirt),
-                    Platform(center: (20.0, 10.0, 33.5), half_extents: (4.0, 4.5), thickness: 1.0, material: Grass),
-                    Platform(center: (20.0, 9.0, 33.5), half_extents: (4.0, 4.5), thickness: 4.0, material: Dirt),
-                    // The hollow's floor, run half a metre into each end.
-                    Platform(center: (20.0, 7.0, 20.0), half_extents: (2.5, 9.5), thickness: 1.0, material: Grass),
-                    Platform(center: (20.0, 6.0, 20.0), half_extents: (2.5, 9.5), thickness: 1.0, material: Dirt),
+                    // One massif: two ends at 10 and, between them, a low
+                    // trough at 7 whose sides are open to the sky. The trough
+                    // runs a metre into each end, and the small blend leaves
+                    // the ends' faces standing as lips a jump catches.
+                    Massif(
+                        blend: 1.0,
+                        fuse: 5.0,
+                        relief: Some((amplitude: 0.5, wavelength: 6.0, seed: 21)),
+                        parts: [
+                            // The near end, where the player starts.
+                            Mass(
+                                outline: (points: [(16.0, 2.0), (24.0, 2.0), (24.5, 7.0), (24.0, 11.0), (16.0, 11.0), (15.5, 6.0)], sharp: true, warp: 0.6, seed: 1),
+                                top: 10.0, shoulder: 0.0, swell: 0.2,
+                                rim: 8.0, bottom: 2.0, taper: 4.0,
+                            ),
+                            // The far end, with the brazier.
+                            Mass(
+                                outline: (points: [(16.0, 29.0), (24.0, 29.0), (24.5, 34.0), (24.0, 38.0), (16.0, 38.0), (15.5, 33.0)], sharp: true, warp: 0.6, seed: 2),
+                                top: 10.0, shoulder: 0.0, swell: 0.2,
+                                rim: 8.0, bottom: 2.0, taper: 4.0,
+                            ),
+                            // The trough, 5 m wide.
+                            Mass(
+                                outline: (points: [(17.5, 10.0), (22.5, 10.0), (22.5, 30.0), (17.5, 30.0)], sharp: true, warp: 0.3, seed: 3),
+                                top: 7.0, shoulder: 0.4, swell: 0.3,
+                                rim: 5.5, bottom: 3.5, taper: 2.0,
+                            ),
+                        ],
+                    ),
                 ],
             ),
 

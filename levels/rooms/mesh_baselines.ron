@@ -2,11 +2,11 @@
 // `level_check` (see `levels/mesh_baselines.ron` for what the figures mean).
 (
     entries: [
-        (level: "b1_up_a_lip.level.ron", triangles: 30344, open_edges: 0),
+        (level: "b1_up_a_lip.level.ron", triangles: 33380, open_edges: 0),
         (level: "b2_shimmy.level.ron", triangles: 42552, open_edges: 0),
         (level: "c10_piper_and_the_stones.level.ron", triangles: 34424, open_edges: 0),
         (level: "c11_washed_off.level.ron", triangles: 47488, open_edges: 0),
-        (level: "c2_roller_in_the_hollow.level.ron", triangles: 35256, open_edges: 0),
+        (level: "c2_roller_in_the_hollow.level.ron", triangles: 36764, open_edges: 0),
         (level: "c4_bell_on_the_bridge.level.ron", triangles: 37312, open_edges: 0),
         (level: "c6_mussel_and_stalker.level.ron", triangles: 33688, open_edges: 0),
         (level: "e10_shared_support.level.ron", triangles: 34736, open_edges: 0),
@@ -16,7 +16,7 @@
         (level: "e5_bank_and_stair.level.ron", triangles: 32652, open_edges: 0),
         (level: "e6_through_the_hill.level.ron", triangles: 34544, open_edges: 0),
         (level: "e7_crates_on_the_corner.level.ron", triangles: 44196, open_edges: 0),
-        (level: "e9_one_way_down.level.ron", triangles: 40880, open_edges: 0),
+        (level: "e9_one_way_down.level.ron", triangles: 42344, open_edges: 0),
         (level: "f1_drop_the_ball.level.ron", triangles: 41592, open_edges: 0),
         (level: "m1_ride_across.level.ron", triangles: 36400, open_edges: 0),
         (level: "m2_platform_and_column.level.ron", triangles: 44456, open_edges: 0),

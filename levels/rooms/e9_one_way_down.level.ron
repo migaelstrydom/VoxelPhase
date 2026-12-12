@@ -45,12 +45,37 @@ Level(
                 // `Island` volume takes its materials from the layers under the
                 // floor far below, and came out dirt on top and grass beneath.
                 volumes: [
-                    // The upper island, where the player starts.
-                    Platform(center: (20.0, 19.25, 20.0), half_extents: (12.0, 12.0), thickness: 1.0, material: Grass),
-                    Platform(center: (20.0, 18.25, 20.0), half_extents: (12.0, 12.0), thickness: 1.5, material: Dirt),
-                    // The lower island, with the exit, under the upper's south edge.
-                    Platform(center: (20.0, 9.5, 13.5), half_extents: (4.0, 4.0), thickness: 1.0, material: Grass),
-                    Platform(center: (20.0, 8.5, 13.5), half_extents: (4.0, 4.0), thickness: 1.0, material: Dirt),
+                    Massif(
+                        blend: 2.0,
+                        fuse: 4.0,
+                        relief: Some((amplitude: 0.5, wavelength: 7.0, seed: 31)),
+                        parts: [
+                            // The upper island, where the player starts: a
+                            // slab 2.5 m thick with a flat underside, so that
+                            // three grenades go through anywhere.
+                            Mass(
+                                outline: (points: [(8.0, 8.0), (32.0, 8.0), (32.0, 32.0), (8.0, 32.0)], warp: 0.5, seed: 1),
+                                top: 19.25, shoulder: 0.5, swell: 0.2,
+                                rim: 17.5, bottom: 16.75,
+                            ),
+                            // A belly under the upper island's north half,
+                            // its top buried inside the slab: the island
+                            // looks thick from below, but not where the hole
+                            // is dug.
+                            Mass(
+                                outline: (points: [(10.0, 22.0), (30.0, 22.0), (31.0, 31.0), (9.0, 31.0)], warp: 0.8, seed: 2),
+                                top: 18.0, shoulder: 0.5, swell: 0.3,
+                                rim: 17.0, bottom: 9.0, taper: 6.0,
+                            ),
+                            // The lower island, with the exit, under the
+                            // upper's south edge.
+                            Mass(
+                                outline: (points: [(16.0, 9.5), (24.0, 9.5), (24.0, 17.5), (16.0, 17.5)], warp: 0.4, seed: 3),
+                                top: 9.5, shoulder: 0.4, swell: 0.3,
+                                rim: 8.5, bottom: 5.0, taper: 3.0,
+                            ),
+                        ],
+                    ),
                 ],
             ),
 

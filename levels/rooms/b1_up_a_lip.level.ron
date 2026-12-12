@@ -33,13 +33,30 @@ Level(
                 features: [],
 
                 volumes: [
-                    // The lower island, where the player starts.
-                    Platform(center: (20.0, 10.0, 10.0), half_extents: (6.0, 6.0), thickness: 1.0, material: Grass),
-                    Platform(center: (20.0, 9.0, 10.0), half_extents: (6.0, 6.0), thickness: 2.0, material: Dirt),
-                    // The upper island, its face at z = 16, run down past the
-                    // lower one's underside.
-                    Platform(center: (20.0, 13.0, 22.0), half_extents: (6.0, 6.0), thickness: 1.0, material: Grass),
-                    Platform(center: (20.0, 12.0, 22.0), half_extents: (6.0, 6.0), thickness: 5.0, material: Dirt),
+                    // Both islands are one massif: the lower one runs in under
+                    // the upper, and their bellies melt into one. The upper's
+                    // shoulder is zero, so its north face ends in a crisp lip
+                    // at 13 that a jump catches; its swell is zero, so the face
+                    // stands straight over z = 16.
+                    Massif(
+                        blend: 1.5,
+                        fuse: 5.0,
+                        relief: Some((amplitude: 0.6, wavelength: 6.0, seed: 11)),
+                        parts: [
+                            // The lower island, where the player starts.
+                            Mass(
+                                outline: (points: [(14.0, 4.0), (20.0, 3.0), (26.0, 4.5), (26.5, 12.0), (26.0, 19.0), (14.0, 19.0), (13.5, 11.0)], warp: 0.8, seed: 1),
+                                top: 10.0, shoulder: 0.6, swell: 0.3,
+                                rim: 8.5, bottom: 3.0, taper: 5.0,
+                            ),
+                            // The upper island, its face at z = 16.
+                            Mass(
+                                outline: (points: [(14.0, 16.0), (26.0, 16.0), (26.5, 22.0), (25.5, 28.5), (20.0, 29.0), (14.5, 28.0), (13.5, 22.0)], sharp: true, warp: 0.5, seed: 2),
+                                top: 13.0, shoulder: 0.0, swell: 0.0,
+                                rim: 9.0, bottom: 0.0, taper: 7.0,
+                            ),
+                        ],
+                    ),
                 ],
             ),
 
