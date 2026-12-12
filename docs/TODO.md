@@ -77,3 +77,40 @@ water spread. Keeping each surface at a stable place in the buffers, with room
 to grow, and uploading only the ranges that changed would make a rebuild cost
 what it changed. Measure with `render_perf --level levels/island_sea.level.ron
 --seconds 60 --csv`, column `cpu_water`.
+
+---
+
+## Grenades that explode under water
+
+Decide what a grenade that goes off under water should do: whether it carves
+the bed, what it does to the water above it (a dome, a plume, a surge), and
+what it shoves.
+
+---
+
+## A library of what can be placed
+
+A catalogue of the spawnables, creatures and enemies, to consult while
+designing a level: what each looks like, what it does, how it behaves and
+what it is for in a puzzle.
+
+---
+
+## Burrowing creatures
+
+Creatures that tunnel through terrain.
+
+---
+
+## Grenade scarcity
+
+How scarce grenades should be. `GAME_DESIGN.md` has a room give a few; one
+alternative is to replenish them automatically, one a minute up to a cap
+(say 5).
+
+---
+
+## More natural terrain primitives
+
+The terrain primitives look geometric. Levels want forms that read as natural
+ground.
