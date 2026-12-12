@@ -16,7 +16,8 @@
 //!            to lie trailing on the water behind it
 //! ```
 //!
-//! In about three thousand triangles: decorative, and there may be several.
+//! In about six thousand triangles: twice a fish's, as it is bigger, rides
+//! in full view on the surface, and there are fewer of it.
 
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -77,8 +78,8 @@ const PAINTS: [Paint; 5] = [
 static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Sides round its body and its neck.
-const BODY_SIDES: u32 = 14;
-const NECK_SIDES: u32 = 10;
+const BODY_SIDES: u32 = 22;
+const NECK_SIDES: u32 = 16;
 
 /// White plumage, faintly warm (linear).
 const WHITE: (f32, f32, f32) = (0.9, 0.87, 0.8);
@@ -127,7 +128,7 @@ fn body() -> Scaled<Sweep> {
     .collect();
     let sweep = Sweep::through(path)
         .sides(BODY_SIDES)
-        .rings(3)
+        .rings(4)
         .colour(colour(WHITE));
     Scaled::new(sweep, v(0.0, 0.28, 0.0), v(1.0, 0.72, 1.0))
 }
@@ -143,16 +144,16 @@ fn neck() -> Sweep {
         (v(0.0, 0.88, 0.245), 0.03),
     ])
     .sides(NECK_SIDES)
-    .rings(3)
+    .rings(5)
     .colour(colour(WHITE))
 }
 
 /// The gilt collar at the foot of its neck.
 fn collar() -> Sweep {
     let (centre, radius) = (v(0.0, 0.41, 0.248), 0.05);
-    let ring = (0..8)
+    let ring = (0..12)
         .map(|step| {
-            let round = step as f32 / 8.0 * 2.0 * PI;
+            let round = step as f32 / 12.0 * 2.0 * PI;
             // Square to the neck there, which leans forward.
             let tilt = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 0.5);
             let at = tilt * v(round.cos() * radius, 0.0, round.sin() * radius);
@@ -160,7 +161,7 @@ fn collar() -> Sweep {
         })
         .collect();
     Sweep::closed(ring)
-        .sides(5)
+        .sides(6)
         .rings(2)
         .colour(Colour::new(1.0, 0.66, 0.22, 1.0))
 }
@@ -168,9 +169,9 @@ fn collar() -> Sweep {
 /// The rays of the wing on `side` (+1 its right): feathers from the
 /// shoulder, arched up over the back and swept to the tail.
 fn wing_rays(side: f32) -> Vec<FinRay> {
-    (0..10)
+    (0..14)
         .map(|ray| {
-            let a = ray as f32 / 9.0;
+            let a = ray as f32 / 13.0;
             let root = v(side * 0.11, 0.35, 0.13 - 0.24 * a);
             let tip = v(
                 side * (0.15 - 0.05 * a),
@@ -195,7 +196,7 @@ fn wing(side: f32) -> Fin {
         .thick(0.01, 0.006)
         .edged(0.16, 0.02)
         .bellied(side * 0.03)
-        .divided(2, 5)
+        .divided(2, 8)
 }
 
 /// One ribbon, `index` of six across the tail: two rays a ribbon's width
@@ -220,7 +221,7 @@ fn ribbon(index: usize) -> Fin {
     Fin::on(rays, paint, 85 + index as u32)
         .thick(0.0012, 0.001)
         .edged(0.0, 0.0)
-        .divided(1, 8)
+        .divided(1, 16)
 }
 
 /// Its head, bill and eyes, added to `part`.
@@ -229,12 +230,12 @@ fn head(part: Part) -> Part {
         Ellipsoid::new((0.034, 0.038, 0.062), (0.0, 0.884, 0.255)).pitched(0.25),
         colour(WHITE),
     )
-    .segments(12);
+    .segments(20);
     let bill = Ovoid::new(
         Ellipsoid::new((0.02, 0.016, 0.052), (0.0, 0.864, 0.318)).pitched(0.45),
         Colour::new(0.78, 0.2, 0.06, 1.0),
     )
-    .segments(10)
+    .segments(14)
     .warped(Warp::Taper {
         along: v(0.0, -0.42, 0.9).normalize(),
         tip: 0.35,
@@ -243,7 +244,7 @@ fn head(part: Part) -> Part {
         Ellipsoid::new((0.012, 0.014, 0.017), (0.0, 0.884, 0.303)),
         Colour::new(0.02, 0.02, 0.025, 1.0),
     )
-    .segments(8);
+    .segments(10);
     let part = part
         .shape(head, PLUMAGE)
         .shape(bill, BILL)
@@ -419,8 +420,8 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 mod tests {
     use super::*;
 
-    /// Most triangles it may have at its finest: it is decorative.
-    const MOST_TRIANGLES: usize = 3200;
+    /// Most triangles it may have at its finest: decorative, but bigger and fewer than a fish.
+    const MOST_TRIANGLES: usize = 6500;
 
     #[test]
     fn it_is_whole_and_cheap_and_its_ribbons_lie_on_the_water() {
