@@ -1,5 +1,5 @@
-//! Shieldback — a low pale shield that glides over the floor of the
-//! shallows, four cobalt streamers rippling out behind it.
+//! Shieldback — a low pearl shield that glides over the floor of the
+//! shallows, cobalt streamers fanned out behind it.
 //!
 //! A swimmer ([`Swimmer`]) like the fish, the turtle and the swan, but one
 //! that keeps to the bottom (`depth_share` 1): seen through clear water,
@@ -7,17 +7,19 @@
 //! cannot be hurt and is no threat. `visual_bench shieldback` shows it.
 //!
 //! ```text
-//!   shield     clay: a broad horseshoe of a shell, low, a keel down its
-//!              middle, a ridge either side and a plate behind; growth rings round its
-//!              crown, pale blue-white pitted fine with dark
-//!   spines     a fringe of short dark spines along its front edge
-//!   eyes       two small dark eyes set on the shield's brow
-//!   streamers  four cobalt streamers from its back edge, trailing low
-//!              over the floor, a slow wave running down them
+//!   shield     clay: a broad horseshoe of a shell, low, its front a
+//!              crescent, its back notched between two swept-back horns;
+//!              a keel down its middle, growth rings round its crown,
+//!              warm pearl studded in even rows of lapis
+//!   spines     a fringe of long lapis spines along its front edge
+//!   eyes       two small dark eyes on its front rim
+//!   streamers  two cobalt streamers from each horn, fanned out sideways
+//!              and back, trailing low over the floor, a slow wave
+//!              running down them
 //! ```
 //!
-//! Not the turtle: no dome, no beads, no gilt; flat where it is high,
-//! pitted where it is studded, and on the floor where it is at the top.
+//! Seen from above, as it mostly is, its outline is what says what it
+//! is: a horseshoe with horns, never a round dome trailing strands.
 
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -43,8 +45,8 @@ use crate::model::Transform;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
-use crate::shape::{Clay, Fin, FinPaint, FinRay, Lump, Relief, Sweep};
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
+use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Ovoid, Relief, Sweep};
 use crate::systems::PhysicsResource;
 
 /// As dense as the water: its fins hold it at the bottom, not its weight.
@@ -60,24 +62,37 @@ const CLEARANCE: f32 = 0.1;
 /// The height of the shield's underside under its middle, m.
 const UNDERSIDE: f32 = -0.05;
 
-/// Its slots, and the bestiary paint each is drawn in.
+/// Its slots, and the bestiary paint each is drawn in: its studs share
+/// its spines' horn.
 const SHIELD: Slot = Slot(0);
 const SPINE: Slot = Slot(1);
 const EYE: Slot = Slot(2);
 const STREAMER: Slot = Slot(3);
 const PAINTS: [Paint; 4] = [Paint::Shell, Paint::Horn, Paint::Wet, Paint::Horn];
 
+/// Segments round a stud: it is a centimetre and a half across.
+const STUD_SEGMENTS: u32 = 5;
+
 /// Its look, sculpted once a run.
 static LOOK: Likeness = Likeness::new(sculpture, &PAINTS);
 
 /// Side of the grid its shield is skinned from, m.
-const SHIELD_GRAIN: f32 = 0.015;
+const SHIELD_GRAIN: f32 = 0.018;
 
-/// Pale blue-white, the shell's ground (linear).
-const PALE: (f32, f32, f32) = (0.5, 0.61, 0.77);
+/// Warm pearl, the shell's ground (linear): the turtle's family.
+const PEARL: (f32, f32, f32) = (0.86, 0.81, 0.72);
 
-/// Where its back edge lies, m along it.
-const BACK_EDGE: f32 = -0.28;
+/// How far back its horns reach, m along it.
+const BACK_EDGE: f32 = -0.25;
+
+/// Where each horn's tip lies on its right side (the left mirrors it).
+const HORN_TIP: (f32, f32, f32) = (0.25, UNDERSIDE + 0.008, BACK_EDGE);
+
+/// Lapis, its studs and its spines (linear).
+const LAPIS: (f32, f32, f32) = (0.05, 0.08, 0.24);
+
+/// From one stud to the next across its shield, m.
+const STUD_PITCH: f32 = 0.06;
 
 /// The shell's unevenness.
 const SHIELD_MOTTLE: Mottle = Mottle {
@@ -100,27 +115,30 @@ fn v(x: f32, y: f32, z: f32) -> Vector3<f32> {
     Vector3::new(x, y, z)
 }
 
-/// Its shield in clay: a broad horseshoe, wider than it is long, a keel
-/// down its middle and a low ridge either side, a plate behind; cut flat beneath, ringed round its crown.
+/// Its shield in clay: a broad horseshoe, wider than it is long, its
+/// front a crescent, its back cut in by a notch between two horns swept
+/// back at its corners; a keel down its middle; cut flat beneath, ringed
+/// round its crown.
 fn shield() -> Clay {
-    Clay::new(0.05)
-        .add(Lump::mass((0.27, 0.07, 0.2), (0.0, UNDERSIDE, 0.05)), PALE)
-        .add(
-            Lump::mass((0.235, 0.045, 0.15), (0.0, UNDERSIDE, -0.11)),
-            PALE,
+    let horn = |side: f32| {
+        Lump::limb(
+            (side * 0.11, UNDERSIDE, 0.0),
+            (side * HORN_TIP.0, UNDERSIDE, HORN_TIP.2),
+            (0.095, 0.022),
         )
+    };
+    Clay::new(0.04)
         .add(
-            Lump::limb((0.0, 0.0, 0.16), (0.0, -0.012, -0.26), (0.016, 0.01)),
-            PALE,
+            Lump::mass((0.27, 0.07, 0.19), (0.0, UNDERSIDE, 0.04)),
+            PEARL,
         )
+        .add(horn(1.0), PEARL)
+        .add(horn(-1.0), PEARL)
         .add(
-            Lump::limb((0.1, -0.008, 0.13), (0.075, -0.02, -0.16), (0.011, 0.008)),
-            PALE,
+            Lump::limb((0.0, -0.004, 0.17), (0.0, -0.02, -0.12), (0.014, 0.008)),
+            PEARL,
         )
-        .add(
-            Lump::limb((-0.1, -0.008, 0.13), (-0.075, -0.02, -0.16), (0.011, 0.008)),
-            PALE,
-        )
+        .cut(Lump::mass((0.09, 0.2, 0.1), (0.0, UNDERSIDE, -0.23)), 0.02)
         .cut(
             Lump::half_space(v(0.0, UNDERSIDE + 0.004, 0.0), Vector3::y()),
             0.01,
@@ -134,18 +152,62 @@ fn shield() -> Clay {
         .grain(SHIELD_GRAIN)
 }
 
-/// The fringe of spines along its front edge: short dark cones, splayed
-/// out from the brow and a little down.
+/// How high `shield`'s top is over `(x, z)`, if it is over it at all.
+fn shield_top(shield: &Clay, x: f32, z: f32) -> Option<f32> {
+    let (mut low, mut high) = (UNDERSIDE + 0.006, 0.08);
+    if shield.distance(v(x, low, z)) > 0.0 {
+        return None;
+    }
+    for _ in 0..20 {
+        let middle = 0.5 * (low + high);
+        if shield.distance(v(x, middle, z)) > 0.0 {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    Some(low)
+}
+
+/// Lapis studs over its shield in an even grid, sunk by half, kept off
+/// its rim and its keel: the reference's studded shell, in rows.
+fn studs(shield: &Clay) -> Vec<Ovoid> {
+    let lapis = Colour::new(LAPIS.0, LAPIS.1, LAPIS.2, 1.0);
+    let mut studs = Vec::new();
+    for row in -5..=4 {
+        let z = row as f32 * STUD_PITCH + 0.01;
+        let offset = if row % 2 == 0 { 0.0 } else { 0.5 };
+        for column in -6..=6 {
+            let x = (column as f32 + offset) * STUD_PITCH;
+            if x.abs() < 0.03 {
+                continue;
+            }
+            let Some(top) = shield_top(shield, x, z) else {
+                continue;
+            };
+            if top < UNDERSIDE + 0.03 {
+                continue;
+            }
+            studs.push(
+                Ovoid::new(Ellipsoid::ball(0.008, v(x, top, z)), lapis).segments(STUD_SEGMENTS),
+            );
+        }
+    }
+    studs
+}
+
+/// The fringe of spines along its front edge: dark cones splayed out
+/// from the brow and a little down, longest at the front.
 fn spines() -> Vec<Sweep> {
-    let dark = Colour::new(0.07, 0.09, 0.15, 1.0);
+    let dark = Colour::new(LAPIS.0, LAPIS.1, LAPIS.2, 1.0);
     (0..13)
         .map(|spine| {
-            let a = (spine as f32 / 12.0 - 0.5) * 2.3;
+            let a = (spine as f32 / 12.0 - 0.5) * 2.4;
             let out = v(a.sin(), 0.0, a.cos());
-            let root = v(0.0, UNDERSIDE + 0.012, 0.05) + v(0.255 * a.sin(), 0.0, 0.185 * a.cos());
-            let long = 0.035 - 0.012 * (a / 1.15).abs();
-            let tip = root + (out + v(0.0, -0.15, 0.0)) * long;
-            Sweep::through(vec![(root - out * 0.01, 0.0055), (tip, 0.0001)])
+            let root = v(0.0, UNDERSIDE + 0.012, 0.04) + v(0.255 * a.sin(), 0.0, 0.18 * a.cos());
+            let long = 0.1 - 0.035 * (a / 1.2).abs();
+            let tip = root + (out + v(0.0, -0.1, 0.0)) * long;
+            Sweep::through(vec![(root - out * 0.015, 0.009), (tip, 0.0001)])
                 .sides(6)
                 .rings(2)
                 .colour(dark)
@@ -153,16 +215,23 @@ fn spines() -> Vec<Sweep> {
         .collect()
 }
 
-/// One streamer, `index` of four across its back edge: two rays close at
-/// the root, spreading to a ribbon's width, meeting at a point, trailing
-/// low over the floor.
+/// One streamer, `index` of four, two from each horn's tip: two rays
+/// close at the root, spreading to a ribbon's width, meeting at a point,
+/// fanned out sideways and back, trailing low over the floor.
 fn streamer(index: usize) -> Fin {
-    let across = index as f32 / 3.0 - 0.5;
-    let root = v(across * 0.18, UNDERSIDE + 0.02, BACK_EDGE + 0.04);
-    let long = 0.72 + 0.12 * (1.0 - (2.0 * across).abs());
-    let tip = v(across * 0.42, UNDERSIDE + 0.008, BACK_EDGE - long);
-    let width = v(0.014, 0.0, 0.0);
-    let bow = v(across * 0.1, -0.01, 0.0);
+    let side = if index < 2 { 1.0 } else { -1.0 };
+    let outer = (index % 2) as f32;
+    let root = v(
+        side * (HORN_TIP.0 - 0.02),
+        HORN_TIP.1 + 0.006,
+        HORN_TIP.2 + 0.02,
+    );
+    let angle = 0.35 + 0.4 * outer;
+    let long = 0.7 - 0.12 * outer;
+    let tip = root + v(side * angle.sin(), 0.0, -angle.cos()) * long;
+    let tip = v(tip.x, UNDERSIDE + 0.008, tip.z);
+    let width = v(angle.cos(), 0.0, side * angle.sin()) * 0.012;
+    let bow = v(-side * 0.04, -0.004, -0.04);
     let rays = vec![
         FinRay::new(root - width, tip).bowed(bow - width * 0.7),
         FinRay::new(root + width, tip).bowed(bow + width * 0.7),
@@ -178,36 +247,26 @@ fn streamer(index: usize) -> Fin {
         .divided(1, 22)
 }
 
-/// Fine dark pits over the top of its shield, none on its rim.
-fn pits() -> impl Tint {
-    let spots = Spots {
-        frequency: 110.0,
-        presence: 0.6,
-        radius: (0.2, 0.36),
-        tint: Vector3::new(0.12, 0.16, 0.3),
-        salt: 108,
-    };
-    Painted(move |spot: &Spot, paint: Vector3<f32>| {
-        let shown = ((spot.normal.y - 0.35) / 0.3).clamp(0.0, 1.0);
-        let cover = spots.cover(spot.pos) * shown;
-        paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&spots.tint, cover))
-    })
-}
-
-/// Its rim, a shade bluer and darker than its crown, as a shell's edge is.
+/// Its rim, a shade warmer and darker than its crown, as a shell's edge
+/// is.
 fn rim() -> impl Tint {
     Painted(|spot: &Spot, paint: Vector3<f32>| {
         let edge = (1.0 - (spot.pos.y - UNDERSIDE) / 0.03)
             .clamp(0.0, 1.0)
             .powi(2);
-        paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&v(0.55, 0.66, 0.92), edge))
+        paint.component_mul(&v(1.0, 1.0, 1.0).lerp(&v(0.86, 0.74, 0.62), edge))
     })
 }
 
 /// The shieldback, in its body's frame: +Z forward, +Y up, the collider's
 /// centre at the origin.
 fn sculpture() -> Sculpture {
-    let mut part = Part::new().shape(shield(), SHIELD);
+    let shield = shield();
+    let mut part = Part::new();
+    for stud in studs(&shield) {
+        part = part.shape(stud, SPINE);
+    }
+    part = part.shape(shield, SHIELD);
     for spine in spines() {
         part = part.shape(spine, SPINE);
     }
@@ -216,14 +275,13 @@ fn sculpture() -> Sculpture {
     }
     let part = [1.0_f32, -1.0].into_iter().fold(part, |part, side| {
         let at = Isometry3::from_parts(
-            Translation3::new(side * 0.065, UNDERSIDE + 0.068, 0.12),
-            UnitQuaternion::face_towards(&v(side * 0.5, 0.75, 0.4).normalize(), &Vector3::z()),
+            Translation3::new(side * 0.075, UNDERSIDE + 0.03, 0.19),
+            UnitQuaternion::face_towards(&v(side * 0.45, 0.35, 0.8).normalize(), &Vector3::y()),
         );
         add_bead_eye(part, 0.009, (0.05, 0.06, 0.1), at, EYE)
     });
     let part = part
         .tint(SHIELD, SHIELD_MOTTLE)
-        .tint(SHIELD, pits())
         .tint(SHIELD, rim())
         .tint(STREAMER, STREAMER_MOTTLE);
     Sculpture::new().part(part)

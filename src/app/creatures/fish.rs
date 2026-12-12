@@ -8,8 +8,8 @@
 //! copies. `visual_bench fish` shows them.
 //!
 //! ```text
-//!   pearl flier   slim and silver, steel along its back, a rose sheen
-//!                 down its flank; wide white fins it could fly on, and a
+//!   pearl flier   slim, warm pearl, cool silver along its back, a rose
+//!                 sheen down its flank; wide white fins it could fly on, and a
 //!                 forked tail
 //!   veil fish     deep and round, pearl flushed coral above; a tall
 //!                 sail of a dorsal fin and a long drooping veil of a tail
@@ -59,7 +59,7 @@ const COLLIDER_RADIUS: f32 = 0.1;
 
 /// Its slots, and the bestiary paint each is drawn in: a body of
 /// eggshell, which reads as painted where anything glossier reads as
-/// plastic or chrome; studs and dots of gilt or lapis, as the turtle
+/// plastic or chrome; studs and dots of gilt, as the turtle
 /// wears, in horn painted their colour (a metal shows only what it
 /// reflects, and on a stud a few millimetres across that is a black dot).
 const BODY: Slot = Slot(0);
@@ -271,6 +271,18 @@ fn fin(rays: Vec<FinRay>, paint: FinPaint, seed: u32, rows: u32) -> Fin {
         .divided(2, rows)
 }
 
+/// Spots scattered over a patch, each as how far along it and how far
+/// across it, 0 to 1: even enough to cover it, uneven enough not to read
+/// as rows.
+const SCATTER: [(f32, f32); 6] = [
+    (0.08, 0.3),
+    (0.3, 0.75),
+    (0.45, 0.15),
+    (0.62, 0.55),
+    (0.8, 0.9),
+    (0.95, 0.35),
+];
+
 /// A stud of `radius` in `colour`, sunk by half into a surface at `at`.
 fn stud(at: Vector3<f32>, radius: f32, colour: Colour) -> Ovoid {
     Ovoid::new(Ellipsoid::ball(radius, at), colour).segments(STUD_SEGMENTS)
@@ -331,21 +343,21 @@ fn flier_line(z: f32) -> f32 {
 }
 
 /// A slim silver fish after the one leaping past the unicorn in the
-/// garden: a torpedo of a body, steel along its back and white beneath,
+/// garden: a torpedo of a body, cool silver along its back, pearl beneath,
 /// a rose sheen along its flank; two wide white fins held up like wings,
 /// a big forked tail, a small dorsal fin and two pelvic fins; a row of
 /// gilt dots down its flank, faint freckles on its back, and small eyes
 /// ringed in gold. In its body's frame: +Z forward, +Y up, the collider's
 /// centre at the origin.
 fn pearl_flier() -> Sculpture {
-    let silver = Colour::new(0.82, 0.83, 0.84, 1.0);
+    let pearl = Colour::new(0.88, 0.84, 0.76, 1.0);
     let gilt = Colour::new(1.0, 0.7, 0.3, 1.0);
-    let body = PEARL_FLIER_BODY.body(silver);
+    let body = PEARL_FLIER_BODY.body(pearl);
 
     let white = FinPaint {
-        ray: (0.86, 0.86, 0.85),
-        web: (0.72, 0.74, 0.76),
-        edge: (0.95, 0.94, 0.9),
+        ray: (0.58, 0.57, 0.56),
+        web: (0.84, 0.82, 0.78),
+        edge: (0.96, 0.95, 0.93),
     };
     let mut part = Part::new().shape(body, BODY);
     // The wings: seven rays from just behind the gill, the leading one
@@ -366,7 +378,7 @@ fn pearl_flier() -> Sculpture {
                 FinRay::new(root, root + way * long).bowed(v(0.0, -0.05 * long, -0.04 * long))
             })
             .collect();
-        let wing = fin(rays, white, sided_seed(61, side), 5).bellied(side * 0.006);
+        let wing = fin(rays, white, sided_seed(61, side), 5).bellied(side * 0.014);
         part = part.shape(wing, FIN);
         // Pelvic fins, small, down and back.
         let rays = (0..3)
@@ -420,8 +432,8 @@ fn pearl_flier() -> Sculpture {
             BODY,
             Countershade {
                 span: (-0.055, 0.058),
-                back: v(0.2, 0.25, 0.36),
-                belly: v(1.15, 1.12, 1.06),
+                back: v(0.5, 0.56, 0.66),
+                belly: v(1.08, 1.06, 1.02),
                 flank: (0.22, 0.5),
             },
         )
@@ -444,19 +456,19 @@ fn pearl_flier() -> Sculpture {
 }
 
 /// A deep, round fish: pearl, flushed coral along its back and on its
-/// lips; a tall sail of a dorsal fin swept back to a point, a row of lapis
-/// studs at its foot, a matching fin beneath, short webbed ventrals, small
+/// lips; a tall sail of a dorsal fin swept back to a point, gilt
+/// flecks over its shoulder, a matching fin beneath, short webbed ventrals, small
 /// round pectorals, and a veil of a tail that droops behind it as it
 /// swims. Gold eyes. In its body's frame, as the pearl flier is.
 fn veil_fish() -> Sculpture {
     let pearl = Colour::new(0.86, 0.78, 0.7, 1.0);
-    let lapis = Colour::new(0.06, 0.1, 0.32, 1.0);
+    let gilt = Colour::new(1.0, 0.62, 0.18, 1.0);
     let body = VEIL_FISH_BODY.body(pearl);
 
     let coral = FinPaint {
-        ray: (0.84, 0.48, 0.4),
-        web: (0.82, 0.52, 0.45),
-        edge: (0.98, 0.9, 0.84),
+        ray: (0.68, 0.3, 0.24),
+        web: (0.86, 0.56, 0.48),
+        edge: (0.97, 0.92, 0.88),
     };
     let mut part = Part::new().shape(body, BODY);
     // The sail: rooted along the back, rising swept back, longest behind.
@@ -522,12 +534,13 @@ fn veil_fish() -> Sculpture {
             })
             .collect();
         part = part.shape(fin(rays, coral, sided_seed(76, side), 4), FIN);
-        // A row of lapis studs along the foot of the sail.
-        for dot in 0..4 {
-            let z = 0.05 - 0.04 * dot as f32;
-            let y = VEIL_FISH_BODY.back(z) - 0.016;
+        // Gilt flecks scattered over the shoulder, as if dusted on.
+        for fleck in 0..6 {
+            let (along, up) = SCATTER[fleck];
+            let z = 0.09 - 0.08 * along;
+            let y = VEIL_FISH_BODY.back(z) - 0.012 - 0.04 * up;
             let at = v(side * flank_at(&VEIL_FISH_BODY, z, y), y, z);
-            part = part.shape(stud(at, 0.0035, lapis), STUD);
+            part = part.shape(stud(at, 0.0022, gilt), STUD);
         }
     }
 

@@ -433,7 +433,7 @@ fn fish_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
 }
 
 /// The shots of the swan, riding on a pool as it does in game: three
-/// quarters on, side on, from behind along its ribbons, from above, and
+/// quarters on, side on, from behind, from above, and
 /// its head close.
 fn swan_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     const SURFACE: f32 = 0.6;
@@ -458,7 +458,6 @@ fn swan_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
             );
         }
     }
-    shots.push(stroke_shot("stroke", &SwanDef::swim_rig(), 1.4, 0.0));
     shots
 }
 
