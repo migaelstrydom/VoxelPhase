@@ -24,13 +24,12 @@ use crate::animation::swim::SwimRig;
 use crate::app::creatures::{
     creature_materials, BellCarrierDef, EggWalkerDef, Exhibit, FerryFishDef, FishDef,
     FishWalkerDef, FlyingFishDef, MusselDef, PeeperDef, PiperDef, RollerDef, ShieldbackDef,
-    StalkerDef, SwanDef,
+    StalkerDef,
 };
 use crate::character::{CharacterIntent, Grounding};
 use crate::core::error::EngineResult;
 use crate::model::{MeshPrimitive, Model, Transform};
 use crate::rendering::colour::Colour;
-use crate::rendering::visual_bench::pool::ScenePool;
 use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
@@ -59,8 +58,6 @@ pub enum Creature {
     /// The small fish that make the water look lived in: not foes, so
     /// not in the row. A kind to an exhibit.
     Fish,
-    /// The swan: not a foe either, and shown on the water.
-    Swan,
     /// The shieldback: not a foe, and shown on the floor it glides over.
     Shieldback,
     /// All of them, in a row.
@@ -102,7 +99,6 @@ impl Creature {
             Creature::Mussel => MusselDef::exhibits(),
             Creature::FerryFish => FerryFishDef::exhibits(),
             Creature::Fish => FishDef::exhibits(),
-            Creature::Swan => SwanDef::exhibits(),
             Creature::Shieldback => ShieldbackDef::exhibits(),
             _ => Vec::new(),
         }
@@ -432,35 +428,6 @@ fn fish_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
     shots
 }
 
-/// The shots of the swan, riding on a pool as it does in game: three
-/// quarters on, side on, from behind, from above, and
-/// its head close.
-fn swan_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
-    const SURFACE: f32 = 0.6;
-    let mut shots = Vec::new();
-    for exhibit in exhibits {
-        let origin = Vector3::new(0.0, SURFACE - SwanDef::WATERLINE, 0.0);
-        let middle = Point3::new(0.0, SURFACE + 0.25, -0.1);
-        let head = Point3::new(0.0, origin.y + 0.86, 0.27);
-        for (view, eye, target) in [
-            ("portrait", middle + Vector3::new(1.3, 0.55, 1.7), middle),
-            ("side", middle + Vector3::new(2.4, 0.3, 0.0), middle),
-            ("behind", middle + Vector3::new(-0.9, 0.7, -2.2), middle),
-            ("above", middle + Vector3::new(0.6, 2.2, -0.4), middle),
-            ("head", head + Vector3::new(0.35, 0.05, 0.3), head),
-        ] {
-            let label = format!("{}_{view}", exhibit.name);
-            shots.push(
-                SceneShot::new(&label, SceneCamera::looking_at(eye, target).with_fov(36.0))
-                    .with_environment(daylight())
-                    .with_meshes(posed_meshes(&exhibit.model, &exhibit.poses, origin))
-                    .with_water(ScenePool::new(SURFACE, 0.0, 8.0)),
-            );
-        }
-    }
-    shots
-}
-
 /// The shots of the shieldback, on the ground: three quarters on, side
 /// on, from above along its streamers, its brow close; then its stroke.
 fn shieldback_shots(exhibits: &[Exhibit]) -> Vec<SceneShot> {
@@ -503,7 +470,6 @@ impl VisualScene for Creature {
             Creature::Mussel => "mussel",
             Creature::FerryFish => "ferry_fish",
             Creature::Fish => "fish",
-            Creature::Swan => "swan",
             Creature::Shieldback => "shieldback",
             Creature::Bestiary => "bestiary",
         }
@@ -525,9 +491,6 @@ impl VisualScene for Creature {
         }
         if *self == Creature::Fish {
             return Ok(fish_shots(&self.exhibits()));
-        }
-        if *self == Creature::Swan {
-            return Ok(swan_shots(&self.exhibits()));
         }
         if *self == Creature::Shieldback {
             return Ok(shieldback_shots(&self.exhibits()));

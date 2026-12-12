@@ -30,7 +30,6 @@ pub fn all_scenes() -> Vec<Box<dyn VisualScene>> {
         Box::new(Creature::FlyingFish),
         Box::new(Creature::FerryFish),
         Box::new(Creature::Fish),
-        Box::new(Creature::Swan),
         Box::new(Creature::Shieldback),
         Box::new(Creature::Mussel),
         Box::new(Marble),

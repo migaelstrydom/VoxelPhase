@@ -1,7 +1,7 @@
 //! Shieldback — a low pearl shield that glides over the floor of the
 //! shallows, cobalt streamers fanned out behind it.
 //!
-//! A swimmer ([`Swimmer`]) like the fish, the turtle and the swan, but one
+//! A swimmer ([`Swimmer`]) like the fish and the turtle, but one
 //! that keeps to the bottom (`depth_share` 1): seen through clear water,
 //! it drifts over the sand and slips away from whoever wades close. It
 //! cannot be hurt and is no threat. `visual_bench shieldback` shows it.
