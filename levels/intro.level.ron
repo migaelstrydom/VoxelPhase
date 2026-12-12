@@ -96,20 +96,24 @@ Level(
                     // `Basin` would be a bowl.
                     Channel(points: [(5.5, 14.6, -120.0), (6.5, 14.6, -120.0)], width: 6.0, bank: 1.0, warp: 0.6, seed: 34),
                     // The moat round the embankment's foot, a dry ditch a
-                    // metre deep: wherever the bank is breached, the flood
-                    // runs round it, falling from the back to the front, and
-                    // out into the swim pool, never over the plateau.
+                    // metre and a half deep: wherever the bank is breached,
+                    // the flood runs round it, falling from the back to the
+                    // front, and over a sill out into the swim pool, never
+                    // over the plateau. Its floor is below the pool, so the
+                    // sill at 13.15, over the 13.05 the spring holds the pool
+                    // at, keeps the pool out; what a flood leaves below it
+                    // stands and sleeps.
                     Channel(
-                        points: [(6.0, 13.30, -133.0), (12.5, 13.25, -131.3), (17.3, 13.20, -126.5), (19.0, 13.15, -120.0),
-                                 (17.3, 13.10, -113.5), (12.5, 13.05, -108.7), (6.0, 13.00, -107.0)],
+                        points: [(6.0, 12.80, -133.0), (12.5, 12.75, -131.3), (17.3, 12.70, -126.5), (19.0, 12.65, -120.0),
+                                 (17.3, 12.60, -113.5), (12.5, 12.55, -108.7), (6.0, 12.50, -107.0)],
                         width: 2.0, bank: 1.2, warp: 0.6, seed: 37,
                     ),
                     Channel(
-                        points: [(6.0, 13.30, -133.0), (-0.5, 13.25, -131.3), (-5.3, 13.20, -126.5), (-7.0, 13.15, -120.0),
-                                 (-5.3, 13.10, -113.5), (-0.5, 13.05, -108.7), (6.0, 13.00, -107.0)],
+                        points: [(6.0, 12.80, -133.0), (-0.5, 12.75, -131.3), (-5.3, 12.70, -126.5), (-7.0, 12.65, -120.0),
+                                 (-5.3, 12.60, -113.5), (-0.5, 12.55, -108.7), (6.0, 12.50, -107.0)],
                         width: 2.0, bank: 1.2, warp: 0.6, seed: 38,
                     ),
-                    Channel(points: [(6.0, 13.00, -107.0), (2.5, 12.95, -98.5), (1.0, 12.5, -96.0)],
+                    Channel(points: [(6.0, 12.50, -107.0), (3.5, 13.15, -101.0), (1.0, 12.5, -96.0)],
                             width: 2.0, bank: 1.2, warp: 0.6, seed: 39),
                     // The swim pool under the falls, the fountain tower in it.
                     Basin(center: (0.0, -92.0), radius: 7.0, floor: 11.0, warp: 1.5, seed: 35),
