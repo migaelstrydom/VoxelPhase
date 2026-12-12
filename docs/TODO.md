@@ -114,3 +114,63 @@ alternative is to replenish them automatically, one a minute up to a cap
 
 The terrain primitives look geometric. Levels want forms that read as natural
 ground.
+
+---
+
+## Grenade variants
+
+Grenades that do something besides blast: a sticky one that holds to what it
+hits, a bouncy one, a water grenade that floods where it lands, a freeze
+grenade that turns water to ice. Each is a new puzzle verb.
+
+---
+
+## Chain reactions
+
+Things that go off when a blast reaches them: volatile fruit, gas pockets in
+the terrain, explosive pods. A room can then be solved by setting up a chain
+rather than by aim.
+
+---
+
+## Water that changes state
+
+Ice that melts, and water that freezes: a pool frozen into a bridge, a
+dam of ice that melts and lets a lake go.
+
+---
+
+## Creatures that use the terrain
+
+Creatures that work the ground and what lies on it: one that builds dams (in
+the Bosch manner), one that digs nests, one that knocks rubble down onto the
+player.
+
+---
+
+## Creatures as tools
+
+Creatures the player lures, rides or knocks into place to solve a room. The
+roller is the first: something you aim.
+
+---
+
+## A soft, dissolving terrain type
+
+A soft terrain material that water dissolves: a breached channel deepens as
+water runs through it, and a bank washes away under a fall.
+
+---
+
+## A rain cloud
+
+A small cloud, floating about 4 m over the ground, that rains where it is: a
+moving water source. It travels either along a preset path, as the moving
+platforms do, or after a target, the player or an object in the world.
+
+---
+
+## Checkpoints inside a room
+
+A long room restarts from its start after a death. A checkpoint partway
+through would let the player respawn there.
