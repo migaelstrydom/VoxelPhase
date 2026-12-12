@@ -1,0 +1,108 @@
+// The Massif Garden: one island room built twice, side by side, with no ground
+// under either. West (x 0–40), as rooms are built today: boxes of `Platform`.
+// East (x 44–90), as a `Massif`: the same tops at the same heights, modelled
+// as masses melted together, with a pit carved out of the main one and a
+// stepping islet off its south-east corner.
+//
+//               N (+z)
+//   ┌──────────────────────────┬────────────────────────────────┐
+//   │  ┌─────┐                 │   ╭────╮                        │
+//   │  │ 13  │                 │  (  13  )╮                      │
+//   │  ├─────┴──────────┐      │   ╰─╮     ╰────────╮            │
+//   │  │  10            │      │     (   10  ╭──╮    )           │
+//   │  │                │      │     (       │6 │    )           │
+//   │  └────────────────┘ ┌─┐  │      ╰──────╰──╯───╯   ╭──╮     │
+//   │                     │8│  │                        (8 )     │
+//   │                     └─┘  │                         ╰─╯     │
+//   └──────────────────────────┴────────────────────────────────┘
+//    x 0                     40  44                            90
+Level(
+    name: "Massif Garden",
+
+    segments: [
+        (
+            name: "garden",
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (0.0, -8.0, 0.0), max: (92.0, 20.0, 60.0)),
+                // Below the bounds: no ground but what the volumes make.
+                base_height: -20.0,
+                bedrock_thickness: 0.0,
+                material_layers: [
+                    (depth: 0.5,   material: Grass),
+                    (depth: 3.0,   material: Dirt),
+                    (depth: 999.0, material: Rock),
+                ],
+                features: [],
+
+                volumes: [
+                    // ── As built today ─────────────────────────────────────
+                    // The main top at 10, grass over dirt.
+                    Platform(center: (20.0, 10.0, 30.0), half_extents: (12.0, 9.0), thickness: 0.5, material: Grass),
+                    Platform(center: (20.0, 9.5, 30.0), half_extents: (12.0, 9.0), thickness: 10.0, material: Dirt),
+                    // The terrace at 13 over its north-west corner.
+                    Platform(center: (11.0, 13.0, 43.0), half_extents: (6.0, 5.0), thickness: 0.5, material: Grass),
+                    Platform(center: (11.0, 12.5, 43.0), half_extents: (6.0, 5.0), thickness: 8.0, material: Dirt),
+                    // The stepping islet at 8.
+                    Platform(center: (36.0, 8.0, 15.0), half_extents: (3.0, 3.0), thickness: 0.5, material: Grass),
+                    Platform(center: (36.0, 7.5, 15.0), half_extents: (3.0, 3.0), thickness: 4.0, material: Dirt),
+
+                    // ── As a massif ────────────────────────────────────────
+                    Massif(
+                        blend: 3.5,
+                        fuse: 8.0,
+                        relief: Some((amplitude: 1.2, wavelength: 9.0, seed: 3)),
+                        parts: [
+                            // The main mass, its top at 10.
+                            Mass(
+                                outline: (points: [(51.0, 21.0), (64.0, 19.0), (76.0, 23.0), (78.0, 34.0), (70.0, 40.0), (53.0, 39.0), (49.0, 30.0)], warp: 1.5, seed: 1),
+                                top: 10.0, shoulder: 0.8, swell: 0.3,
+                                rim: 8.0, bottom: 0.0, taper: 14.0,
+                            ),
+                            // The terrace at 13, pressed into its north-west.
+                            Mass(
+                                outline: (points: [(48.0, 37.0), (58.0, 36.0), (61.0, 45.0), (55.0, 49.0), (47.0, 47.0)], warp: 1.0, seed: 2),
+                                top: 13.0, shoulder: 0.8, swell: 0.3,
+                                rim: 11.0, bottom: 7.0, taper: 5.0,
+                            ),
+                            // The stepping islet at 8, standing apart.
+                            Mass(
+                                outline: (points: [(81.0, 11.0), (87.0, 12.0), (87.0, 18.0), (81.0, 18.0)], warp: 0.6, seed: 4),
+                                top: 8.0, shoulder: 0.8, swell: 0.3,
+                                rim: 6.5, bottom: 4.0, taper: 3.0,
+                            ),
+                            // A pit in the main mass, its floor at 6.
+                            Hollow(
+                                outline: (points: [(64.0, 25.0), (72.0, 26.0), (72.0, 33.0), (64.0, 32.0)], warp: 0.5, seed: 5),
+                                floor: 6.0, corner: 1.0,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+
+            anchors: [],
+            objects: [
+                // For scale: a brazier on each main top.
+                Brazier(pos: (20.0, 10.0, 26.0), radius: 1.0),
+                Brazier(pos: (58.0, 10.0, 27.0), radius: 1.0),
+            ],
+        ),
+    ],
+
+    placements: [Root(segment: "garden")],
+
+    player_spawn: (20.0, 11.0, 24.0),
+
+    meadow: Some(()),
+
+    daylight: (
+        sun_bearing: 125.0,
+        sun_elevation: 30.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        visibility: Some(220.0),
+    ),
+)

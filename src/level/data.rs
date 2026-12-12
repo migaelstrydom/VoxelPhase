@@ -28,6 +28,7 @@ use crate::trampoline::TrampolineShape;
 
 use super::daylight::Daylight;
 use super::footprint::{Footprint, Support};
+use super::massif::{MassifPart, ReliefDef, Skin};
 
 use crate::app::creatures::{
     BellCarrierDef, EggWalkerDef, FerryFishDef, FishDef, FishWalkerDef, FlyingFishDef,
@@ -448,39 +449,6 @@ pub enum TerrainFeature {
         octaves: u32,
         seed: u32,
     },
-    /// Sharp height transition along a line segment, creating a cliff face.
-    ///
-    /// Terrain on the `high_side` of the edge is at `high_height`; terrain on
-    /// the opposite side is at `low_height`. The transition between them is
-    /// controlled by `steepness` — higher values produce a narrower, more
-    /// vertical face.
-    Cliff {
-        /// Start of the cliff edge line.
-        from: (f32, f32),
-        /// End of the cliff edge line.
-        to: (f32, f32),
-        /// Terrain height on the low side.
-        low_height: f32,
-        /// Terrain height on the high side.
-        high_height: f32,
-        /// Direction (xz) pointing toward the high side of the cliff.
-        /// Does not need to be normalised.
-        high_side: (f32, f32),
-        /// Controls how narrow the height transition is. Higher values
-        /// produce a steeper, more vertical cliff face.
-        steepness: f32,
-        /// Distance over which the cliff effect fades to nothing beyond each
-        /// endpoint of the edge line. 0.0 = cliff extends infinitely.
-        #[serde(default)]
-        end_falloff: f32,
-        /// Optional noise roughness applied to the cliff face. 0.0 = smooth.
-        #[serde(default)]
-        roughness: f32,
-        /// Noise seed for face roughness.
-        #[serde(default = "default_cliff_seed")]
-        roughness_seed: u32,
-    },
-
     // --- Landforms --------------------------------------------------------
     //
     // Shapes with natural outlines, set in absolute heights. A landmass only
@@ -546,10 +514,6 @@ pub enum TerrainFeature {
         #[serde(default)]
         seed: u32,
     },
-}
-
-fn default_cliff_seed() -> u32 {
-    42
 }
 
 /// A point on a depth-vs-threshold curve for cave generation.
@@ -662,7 +626,8 @@ pub enum VolumeFeature {
         mouths: Vec<CaveMouth>,
     },
     /// Solid rock lip extending horizontally from a cliff edge, creating
-    /// a dramatic overhang. Pairs with `TerrainFeature::Cliff`.
+    /// a dramatic overhang. Pairs with a `Landmass` whose short `rise` is a
+    /// cliff.
     Overhang {
         /// Start of the cliff edge line (xz).
         from: (f32, f32),
@@ -700,6 +665,32 @@ pub enum VolumeFeature {
         half_extents: (f32, f32),
         /// How far the block reaches below its top.
         depth: f32,
+    },
+
+    /// Ground modelled as clay: masses melted together where they meet and
+    /// hollows carved out of them, every walkable top at its authored height.
+    /// See `level::massif` and `docs/MASSIFS.md`.
+    Massif {
+        /// Masses and hollows. Every mass is joined before any hollow is cut.
+        parts: Vec<MassifPart>,
+        /// Width of the fillet where two masses meet, and of the rounding
+        /// round a hollow's rim, m.
+        #[serde(default)]
+        blend: f32,
+        /// Width of the fillet between the masses' bellies, m, reached
+        /// [`terrain::massif::FUSE_DEPTH`] below the lowest rim: wider than
+        /// `blend`, it melts the undersides into one without fattening the
+        /// seams between the tops. No wider than `blend` changes nothing.
+        ///
+        /// [`terrain::massif::FUSE_DEPTH`]: crate::terrain::massif::FUSE_DEPTH
+        #[serde(default)]
+        fuse: f32,
+        /// Soft swellings over the flanks and belly.
+        #[serde(default)]
+        relief: Option<ReliefDef>,
+        /// What it is made of, by which way its surface faces.
+        #[serde(default)]
+        skin: Skin,
     },
 
     // --- Traversal primitives ---------------------------------------------

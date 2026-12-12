@@ -32,7 +32,7 @@
 //! | [`OVERHANG`] — a lip jutting 3 m off the cliff top | a genuine downward-facing underside, which no heightfield can produce |
 //! | [`RIDGE`] and [`BOULDER`] | convex forms, which must *not* darken |
 //! | [`CRATER`] — carved by `damage_sphere` | destruction geometry, a different code path from generated terrain |
-//! | [`CLIFF_FACE`] — a sigmoid from flat to ~74° | a continuous slope sweep in one surface |
+//! | [`CLIFF_FACE`] — a landmass's rise, from flat to ~74° | a continuous slope sweep in one surface |
 //! | [`SPIRES`] — a 0.9 m pillar and a 0.7 m arch | the picket-row lesson: without something thin, a sheet cannot catch a filter or a bake that erases fine features |
 //!
 //! # Coordinates
@@ -81,12 +81,12 @@ const FLOOR_HEIGHT: f32 = -2.0;
 /// z of the cliff edge line. Everything at larger z is plateau.
 const CLIFF_Z: f32 = 21.0;
 
-/// How sharply the cliff's height transition is compressed.
+/// Horizontal run of the cliff's rise from the ground to the plateau.
 ///
-/// The face is a sigmoid, so its slope sweeps continuously from flat through a
-/// maximum of `(PLATEAU_HEIGHT - GROUND_HEIGHT) * steepness / 4` and back to
+/// The face is a smoothstep, so its slope sweeps continuously from flat through
+/// a maximum of `1.5 * (PLATEAU_HEIGHT - GROUND_HEIGHT) / rise` and back to
 /// flat — 3.6, or 74°, at this value. That single surface is the slope sweep.
-const CLIFF_STEEPNESS: f32 = 2.4;
+const CLIFF_RISE: f32 = 2.5;
 
 // === Where the features are ===
 
@@ -205,9 +205,10 @@ pub fn build() -> TerrainTableau {
 
 /// The authored plot.
 ///
-/// Feature order matters: `Cliff` sets an *absolute* height, so it has to come
-/// before anything that adds to it. Listed after it, the walls and the
-/// roughness would be flattened away across the whole plot.
+/// Feature order matters: the cliff's landmass raises the ground to an
+/// *absolute* height, so it has to come before anything that adds to it.
+/// Listed after it, the walls and the roughness would be flattened away over
+/// the plateau.
 fn description() -> Terrain {
     Terrain {
         voxel_size: VOXEL_SIZE,
@@ -286,18 +287,24 @@ fn description() -> Terrain {
     }
 }
 
-/// The cliff, and with it the slope sweep.
+/// The cliff, and with it the slope sweep: a landmass whose coast runs along
+/// `CLIFF_Z` and on past the plot's far side, falling back to the ground
+/// beyond its ends.
 fn cliff() -> TerrainFeature {
-    TerrainFeature::Cliff {
-        from: (1.0, CLIFF_Z),
-        to: (31.0, CLIFF_Z),
-        low_height: GROUND_HEIGHT,
-        high_height: PLATEAU_HEIGHT,
-        high_side: (0.0, 1.0),
-        steepness: CLIFF_STEEPNESS,
-        end_falloff: 4.0,
-        roughness: 0.8,
-        roughness_seed: 7,
+    TerrainFeature::Landmass {
+        outline: vec![
+            (1.0, CLIFF_Z - CLIFF_RISE * 0.5),
+            (31.0, CLIFF_Z - CLIFF_RISE * 0.5),
+            (31.0, PLOT_EXTENT + CLIFF_RISE),
+            (1.0, PLOT_EXTENT + CLIFF_RISE),
+        ],
+        shore_height: GROUND_HEIGHT,
+        height: PLATEAU_HEIGHT,
+        rise: CLIFF_RISE,
+        skirt: 4.0,
+        warp: 0.8,
+        relief: 0.0,
+        seed: 7,
     }
 }
 

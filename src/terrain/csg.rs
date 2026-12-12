@@ -47,6 +47,12 @@ fn debias(distance: f32, step: f32) -> f32 {
     }
 }
 
+/// Whether a sample `distance` from a surface is encoded as solid: inside
+/// it, or so near its surface that [`union_solid`] moves it inside.
+pub(super) fn encodes_solid(distance: f32, step: f32) -> bool {
+    debias(distance, step) < 0.0
+}
+
 /// Move an authored surface height out of the degenerate band, onto the inside
 /// of the solid below it.
 ///

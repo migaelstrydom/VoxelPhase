@@ -4,7 +4,8 @@ use nalgebra::Point3;
 
 use crate::collision::AABB;
 
-use super::solid::{above, below, Sample, TraversalSolid};
+use super::super::field::Field;
+use super::solid::{above, below};
 
 /// A straight flight of treads climbing from one height to another.
 ///
@@ -109,8 +110,8 @@ impl StaircaseSolid {
     }
 }
 
-impl TraversalSolid for StaircaseSolid {
-    fn sample(&self, p: Point3<f32>) -> Sample {
+impl Field for StaircaseSolid {
+    fn distance(&self, p: Point3<f32>) -> f32 {
         let (along, lateral) = self.axis_frame(p);
 
         let mut distance = f32::INFINITY;
@@ -123,12 +124,7 @@ impl TraversalSolid for StaircaseSolid {
             distance = distance.min(d);
         }
 
-        // The tread the player would be standing on here, for durability.
-        let index = ((along / self.tread).floor() as i32).clamp(0, self.steps as i32 - 1) as u32;
-        Sample {
-            distance,
-            surface_y: self.tread_top(index),
-        }
+        distance
     }
 
     fn bounds(&self, voxel_size: f32) -> AABB {

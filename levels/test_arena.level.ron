@@ -33,16 +33,6 @@ Level(
                         shore_height: 0.0, height: 5.0, rise: 0.6, skirt: 0.0,
                         warp: 0.0, relief: 0.0, seed: 51,
                     ),
-                    // Cliff(
-                    //     from: (-40.0, -60.0),
-                    //     to: (40.0, -60.0),
-                    //     low_height: 0.0,
-                    //     high_height: 8.0,
-                    //     high_side: (0.0, -1.0),
-                    //     steepness: 10.0,
-                    //     end_falloff: 0.0,
-                    //     roughness: 5.0,
-                    // ),
                 ],
                 volumes: [
                     Caves(

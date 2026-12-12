@@ -229,7 +229,7 @@ impl RouteMap {
                     if !contains(&route.local_bounds, local) {
                         continue;
                     }
-                    if solid.sample(local).distance <= 0.0 {
+                    if solid.distance(local) <= 0.0 {
                         return true;
                     }
                 }

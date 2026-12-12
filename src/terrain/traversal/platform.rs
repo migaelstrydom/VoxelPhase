@@ -4,7 +4,8 @@ use nalgebra::Point3;
 
 use crate::collision::AABB;
 
-use super::solid::{above, below, slab, Sample, TraversalSolid};
+use super::super::field::Field;
+use super::solid::{above, below, slab};
 
 /// A rectangular slab whose top face is the walking surface.
 ///
@@ -39,16 +40,13 @@ impl PlatformSolid {
     }
 }
 
-impl TraversalSolid for PlatformSolid {
-    fn sample(&self, p: Point3<f32>) -> Sample {
+impl Field for PlatformSolid {
+    fn distance(&self, p: Point3<f32>) -> f32 {
         let distance = slab(p.x, self.center.x, self.half_x)
             .max(slab(p.z, self.center.z, self.half_z))
             .max(below(p.y, self.center.y))
             .max(above(p.y, self.center.y - self.thickness));
-        Sample {
-            distance,
-            surface_y: self.center.y,
-        }
+        distance
     }
 
     fn bounds(&self, voxel_size: f32) -> AABB {

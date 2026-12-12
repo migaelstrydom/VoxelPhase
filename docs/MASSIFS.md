@@ -1,0 +1,69 @@
+# Massifs
+
+Ground modelled as clay is, for terrain that reads as the Bosch garden's
+sculpted, soft ground rather than as built boxes (`docs/VISUAL_DIRECTION.md`).
+A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
+`src/level/massif.rs`, a worked example in `levels/massif_garden.level.ron`
+(the same room as `Platform` boxes and as a massif, side by side).
+
+## Shape
+
+```text
+  Outline (plan) ─┐
+  Profile (section): MassProfile | HollowProfile ─┴─▶ Extrusion ─▶ Field
+
+  masses  ─┐
+  hollows ─┴─▶ Massif (smooth union, smooth subtract) ─▶ Relief ─▶ rasterise ◀─ SkinPaint
+```
+
+- **`Field`** (`terrain/field.rs`) is the contract every authored solid meets:
+  a signed distance and a box. The route primitives (`terrain/traversal/`)
+  meet it too, and `rasterise`/`excavate` turn any field into voxels. What a
+  solid is made of is a separate `Paint`.
+- **`Outline`**: a closed curve in plan from a few control points, corners cut
+  round (Chaikin) unless `sharp`, moved in and out by noise (`warp`).
+- **`Profile`**: a cross-section against distance outside the outline and
+  height. `Extrusion` carries one round an outline. A new kind of part is a new
+  profile.
+- **`MassProfile`**: a level `top`, exact wherever farther than `shoulder`
+  inland; a rounded `shoulder` (zero is a crisp, catchable lip); a side
+  leaning out by `swell` at the `rim`; a belly falling from the rim to `bottom`
+  over `taper`, steepest under the rim.
+- **`HollowProfile`**: a pit open to the sky, walls down its outline, a level
+  `floor`, the bottom corner rounded by `corner`.
+- **`Massif`**: every mass smooth-unioned (fillet `blend`, widening to `fuse`
+  under the lowest rim so bellies melt together), then every hollow
+  smooth-subtracted. Any `Field` can be a mass or a hollow.
+- **`Relief`**: noise swellings over a field's flanks and belly. Surfaces that
+  face up enough to stand on are left alone, so tops stay at their heights.
+- **`SkinPaint`**: materials by which way the surface faces (top, side,
+  under), read off the form before relief, and by depth counted from a voxel
+  under the surface (the sample that colours it). `waver` moves the
+  boundaries by noise so the bands lie in strokes, not voxel teeth.
+
+## Rules for authors
+
+- A top is exact; its edge is not. Within `shoulder` of the outline (and
+  within `blend` of another mass or a hollow) the ground rounds off. Put
+  anything that needs an exact height farther in.
+- A shoulder of a metre or more is not a lip a player catches; zero is. Choose
+  per edge by splitting the mass.
+- Masses fillet into each other: two tops at different heights closer than
+  `blend` grow a ramp between them. Check reach with `level_check` when a
+  rise matters.
+- Wide and shallow reads as ground; deep and narrow reads as a pot. Aim for a
+  mass about four times as wide as it is deep (`rim` to `bottom`).
+- A hollow cuts only the massif it is in, not other volumes or the
+  heightfield.
+
+## Open
+
+From the art review of the garden (`scratch/massif/review*`, not kept):
+
+- The belly reads cold grey in shade: the level's fill light and the
+  limestone's palette, not the massif.
+- Material boundaries switch per voxel; a shader blend across about half a
+  metre would end the speckle where two meet.
+- Two masses of similar size still read as twin lobes below; a per-mass
+  blend, or authoring one mass to dominate, may be needed.
+- A second, broader relief octave for a few large swellings on big bellies.

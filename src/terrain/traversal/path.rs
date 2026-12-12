@@ -9,7 +9,8 @@ use nalgebra::Point3;
 use crate::collision::AABB;
 use crate::level::PathProfile;
 
-use super::solid::{above, below, Sample, TraversalSolid};
+use super::super::field::Field;
+use super::solid::{above, below};
 
 /// A deck of constant width swept along a polyline.
 ///
@@ -106,26 +107,19 @@ impl PathSolid {
     }
 }
 
-impl TraversalSolid for PathSolid {
-    fn sample(&self, p: Point3<f32>) -> Sample {
+impl Field for PathSolid {
+    fn distance(&self, p: Point3<f32>) -> f32 {
         let mut distance = f32::INFINITY;
-        let mut surface_y = p.y;
 
         for leg in self.points.windows(2) {
             let (a, b) = (leg[0], leg[1]);
             let (t, lateral) = project_horizontal(p, a, b);
             let top = a.y + (b.y - a.y) * t;
             let d = self.cross_section(lateral, p.y - top);
-            if d < distance {
-                distance = d;
-                surface_y = top;
-            }
+            distance = distance.min(d);
         }
 
-        Sample {
-            distance,
-            surface_y,
-        }
+        distance
     }
 
     fn bounds(&self, voxel_size: f32) -> AABB {

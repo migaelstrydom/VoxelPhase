@@ -19,8 +19,10 @@ use super::csg::{
     carve_with_sdf, debias_height, index_range, paint_solid, sample_range, union_solid,
     SURFACE_BAND,
 };
+use super::field::{excavate, rasterise};
 use super::landform::{Basin, Channel, Landmass};
-use super::traversal::{excavate, rasterise, route_plan, RoutePart};
+use super::massif::rasterise_massif;
+use super::traversal::{route_plan, RoutePart};
 use super::underside::ColumnUnderside;
 use super::voxel::{Voxel, VoxelMaterial};
 use crate::collision::AABB;
@@ -631,75 +633,6 @@ fn contribute(feature: &TerrainFeature, x: f32, z: f32, current_h: f32) -> f32 {
             (n - 0.5) * 2.0 * amplitude
         }
 
-        TerrainFeature::Cliff {
-            from: (fx, fz),
-            to: (tx, tz),
-            low_height,
-            high_height,
-            high_side: (hx, hz),
-            steepness,
-            end_falloff,
-            roughness,
-            roughness_seed,
-        } => {
-            // Signed distance from the cliff edge line: positive on the
-            // high_side, negative on the low side.
-            let signed_dist = signed_dist_to_line(x, z, fx, fz, tx, tz, hx, hz);
-
-            // Sigmoid transition: maps signed distance to [0, 1] where
-            // 0 = fully low side, 1 = fully high side.
-            let t = sigmoid(signed_dist * steepness);
-
-            // Fade the cliff effect beyond the segment endpoints.
-            let end_factor = if end_falloff > 0.0 {
-                let edge_dx = tx - fx;
-                let edge_dz = tz - fz;
-                let len_sq = edge_dx * edge_dx + edge_dz * edge_dz;
-                if len_sq < 1e-10 {
-                    1.0
-                } else {
-                    // Unclamped parameter along the edge
-                    let raw_t = ((x - fx) * edge_dx + (z - fz) * edge_dz) / len_sq;
-                    if raw_t >= 0.0 && raw_t <= 1.0 {
-                        1.0
-                    } else {
-                        let edge_len = len_sq.sqrt();
-                        let overshoot = if raw_t < 0.0 {
-                            -raw_t * edge_len
-                        } else {
-                            (raw_t - 1.0) * edge_len
-                        };
-                        if overshoot >= end_falloff {
-                            0.0
-                        } else {
-                            let ft = overshoot / end_falloff;
-                            (1.0 + (ft * std::f32::consts::PI).cos()) * 0.5
-                        }
-                    }
-                }
-            } else {
-                1.0
-            };
-
-            if end_factor < 1e-6 {
-                return 0.0;
-            }
-
-            // Noise displacement localised to the cliff face.
-            // 4*t*(1-t) peaks at 1.0 at the transition midpoint and
-            // falls to 0.0 on both flat sides.
-            let noise_offset = if roughness > 0.0 {
-                let face_factor = 4.0 * t * (1.0 - t);
-                let n = fbm_2d_periodic(x * 0.3, z * 0.3, 3, 0.5, 2.0, roughness_seed, None);
-                (n - 0.5) * roughness * face_factor
-            } else {
-                0.0
-            };
-
-            let target = low_height + (high_height - low_height) * t + noise_offset;
-            (target - current_h) * end_factor
-        }
-
         TerrainFeature::Landmass {
             ref outline,
             shore_height,
@@ -773,7 +706,7 @@ fn apply_volume(
         for part in &plan.parts {
             match part {
                 RoutePart::Void(solid) => excavate(grid, solid.as_ref(), bounds),
-                RoutePart::Solid(solid) => rasterise(grid, solid.as_ref(), material, bounds),
+                RoutePart::Solid(solid) => rasterise(grid, solid.as_ref(), &material, bounds),
             }
         }
         return;
@@ -876,6 +809,16 @@ fn apply_volume(
         }
 
         // Traversal primitives are handled above, before the match.
+        VolumeFeature::Massif {
+            ref parts,
+            blend,
+            fuse,
+            ref relief,
+            ref skin,
+        } => {
+            rasterise_massif(grid, parts, blend, fuse, relief.as_ref(), skin, bounds);
+        }
+
         VolumeFeature::Path { .. }
         | VolumeFeature::Platform { .. }
         | VolumeFeature::Staircase { .. }
@@ -1665,42 +1608,6 @@ pub(super) fn to_voxel_material(id: VoxelMaterialId) -> VoxelMaterial {
 // ---------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------
-
-/// Signed perpendicular distance from point (px, pz) to the infinite line
-/// through (ax, az)→(bx, bz). Positive when the point is on the same side
-/// as the `high_side` direction (hx, hz).
-fn signed_dist_to_line(
-    px: f32,
-    pz: f32,
-    ax: f32,
-    az: f32,
-    bx: f32,
-    bz: f32,
-    hx: f32,
-    hz: f32,
-) -> f32 {
-    let edx = bx - ax;
-    let edz = bz - az;
-    let len = (edx * edx + edz * edz).sqrt();
-    if len < 1e-10 {
-        return 0.0;
-    }
-    // Outward normal of the edge (perpendicular in 2D)
-    let nx = -edz / len;
-    let nz = edx / len;
-    // Flip so the normal points toward the high side
-    let dot_high = nx * hx + nz * hz;
-    let sign = if dot_high >= 0.0 { 1.0 } else { -1.0 };
-    let nx = nx * sign;
-    let nz = nz * sign;
-    // Signed distance: positive on high side
-    (px - ax) * nx + (pz - az) * nz
-}
-
-/// Sigmoid function mapping any real value to (0, 1).
-fn sigmoid(x: f32) -> f32 {
-    1.0 / (1.0 + (-x).exp())
-}
 
 /// Shortest distance from point (px, pz) to line segment (ax, az)→(bx, bz).
 fn point_to_segment_dist(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {

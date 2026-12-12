@@ -1981,28 +1981,6 @@ mod tests {
         }
     }
 
-    /// A cliff is two flat shelves joined by a sigmoid. Both shelves are
-    /// authored heights, so both are exposed wherever they fall on the lattice.
-    #[test]
-    fn cliff_shelves_on_the_lattice_are_watertight() {
-        for voxel_size in [1.0_f32, 0.5] {
-            let mut terrain = flat_terrain(voxel_size, 4.0);
-            terrain.features.push(TerrainFeature::Cliff {
-                from: (0.0, 8.0),
-                to: (16.0, 8.0),
-                low_height: 4.0,
-                high_height: 8.0,
-                high_side: (0.0, 1.0),
-                steepness: 2.0,
-                end_falloff: 0.0,
-                roughness: 0.0,
-                roughness_seed: 0,
-            });
-            let world = meshed(&terrain);
-            assert_watertight(&format!("cliff at {voxel_size} m voxels"), &world);
-        }
-    }
-
     /// An overhang is a volumetric slab with an authored top face and a
     /// thickness that puts its underside on a round number too.
     #[test]

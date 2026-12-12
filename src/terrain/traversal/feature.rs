@@ -6,18 +6,18 @@
 
 use crate::level::{VolumeFeature, VoxelMaterialId};
 
+use super::super::field::Field;
 use super::path::PathSolid;
 use super::platform::PlatformSolid;
 use super::shaft::{ShaftBore, ShaftLedgeSolid};
-use super::solid::TraversalSolid;
 use super::staircase::StaircaseSolid;
 
 /// One step of a traversal primitive's realisation.
 pub enum RoutePart {
     /// Added to the grid.
-    Solid(Box<dyn TraversalSolid>),
+    Solid(Box<dyn Field>),
     /// Subtracted from it — a shaft's bore.
-    Void(Box<dyn TraversalSolid>),
+    Void(Box<dyn Field>),
 }
 
 /// Everything needed to realise one traversal primitive, in application order.
@@ -31,7 +31,7 @@ pub struct RoutePlan {
 
 impl RoutePlan {
     /// The solids a player could stand on — everything but the voids.
-    pub fn walkable(&self) -> impl Iterator<Item = &dyn TraversalSolid> {
+    pub fn walkable(&self) -> impl Iterator<Item = &dyn Field> {
         self.parts.iter().filter_map(|part| match part {
             RoutePart::Solid(s) => Some(s.as_ref()),
             RoutePart::Void(_) => None,

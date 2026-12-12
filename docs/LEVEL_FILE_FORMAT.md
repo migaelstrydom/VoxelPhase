@@ -629,7 +629,6 @@ Each feature modifies the height at (x, z) additively. Features are evaluated in
 | **Wall** | Thin raised strip along a line segment | from/to (xz), height, thickness |
 | **Ramp** | Linear height gradient between two points | from/to (xz), start/end height, width |
 | **TerrainRoughness** | FBM noise layer for natural surface variation | frequency, amplitude, octaves, seed |
-| **Cliff** | Sigmoid step between two heights along a line | from/to (xz), low/high height, high_side, steepness, end_falloff, roughness |
 | **Landmass** | Land rising inside a noise-warped outline; raises only | outline (xz polygon), shore_height, height, rise, skirt, warp, relief, seed |
 | **Channel** | Watercourse cut along a polyline to absolute bed heights; lowers only. A step in the bed is a fall | points (x, bed y, z), width, bank, warp, seed |
 | **Basin** | Level-floored hollow with an irregular rim: a tarn, a plunge pool; lowers only | center (xz), radius, floor, warp, seed |
@@ -707,6 +706,31 @@ After the heightfield is filled, volumetric features directly set or clear voxel
 | **Pillar** | Vertical column rising from the heightfield surface | center (xz), height, radius |
 | **Tunnel** | Horizontal bore that carves through existing terrain | center (xz), direction, length, radius, depth |
 | **Foundation** | Turns the ground inside a box to indestructible bedrock, leaving its shape alone; goes under a static building (the temple's stylobate) so no blast can leave it hanging. Keep it a voxel or so inside the footprint, since bedrock is dark | center (xyz, y = top), half_extents (x, z), depth |
+
+### Pass 2a: Massifs
+
+A `Massif` is ground modelled as clay: masses melted together and hollows cut
+out of them, every walkable top at its exact authored height. It is the way to
+build a floating room's ground; see [MASSIFS.md](MASSIFS.md) for the design and
+the knobs, and `levels/massif_garden.level.ron` for one built next to the same
+room in `Platform` boxes.
+
+```ron
+Massif(
+    blend: 3.5,           // fillet where masses meet, rounding round a hollow's rim
+    fuse: 8.0,            // wider fillet between the bellies, under the lowest rim
+    relief: Some((amplitude: 1.2, wavelength: 9.0, seed: 3)),   // flanks and belly only
+    skin: (waver: 0.8),   // materials by facing; every field has a default
+    parts: [
+        Mass(
+            outline: (points: [(51.0, 21.0), (64.0, 19.0), (76.0, 23.0), (78.0, 34.0)], warp: 1.5, seed: 1),
+            top: 10.0, shoulder: 0.8, swell: 0.3,
+            rim: 8.0, bottom: 0.0, taper: 14.0,
+        ),
+        Hollow(outline: (points: [(64.0, 25.0), (72.0, 26.0), (72.0, 33.0)]), floor: 6.0, corner: 1.0),
+    ],
+)
+```
 
 ### Pass 2b: Traversal primitives
 

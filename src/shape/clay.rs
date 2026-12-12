@@ -30,6 +30,7 @@ use crate::model::{Detail, Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::utils::noise::fbm_perlin_3d;
+use crate::utils::sdf::smooth_min;
 
 /// Cells of the coarse grid that finds where the surface is, to a side, in
 /// cells of the grid the skin is cut from.
@@ -146,15 +147,6 @@ fn round_cone(p: Vector3<f32>, a: Vector3<f32>, b: Vector3<f32>, r1: f32, r2: f3
         return (x2 + y2).sqrt() * il2 - r1;
     }
     ((x2 * a2 * il2).sqrt() + y * rr) * il2 - r1
-}
-
-/// The lesser of two distances, rounded off over `blend` where they meet.
-fn smooth_min(a: f32, b: f32, blend: f32) -> f32 {
-    if blend <= 0.0 {
-        return a.min(b);
-    }
-    let h = (blend - (a - b).abs()).max(0.0) / blend;
-    a.min(b) - h * h * blend * 0.25
 }
 
 /// Something raised on, or pressed into, a form's surface.

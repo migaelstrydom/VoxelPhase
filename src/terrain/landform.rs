@@ -202,7 +202,7 @@ impl Keel<'_> {
 }
 
 /// The point (x, z) moved by smooth noise up to `amplitude` on each axis.
-fn warp(x: f32, z: f32, amplitude: f32, seed: u32) -> (f32, f32) {
+pub(super) fn warp(x: f32, z: f32, amplitude: f32, seed: u32) -> (f32, f32) {
     if amplitude <= 0.0 {
         return (x, z);
     }
@@ -225,7 +225,7 @@ fn ramp(distance: f32, span: f32) -> f32 {
 }
 
 /// Distance from (x, z) to a closed outline: positive inside, negative outside.
-fn signed_distance_to_outline(x: f32, z: f32, outline: &[(f32, f32)]) -> f32 {
+pub(super) fn signed_distance_to_outline(x: f32, z: f32, outline: &[(f32, f32)]) -> f32 {
     let mut nearest = f32::INFINITY;
     let mut inside = false;
     for (i, &(ax, az)) in outline.iter().enumerate() {

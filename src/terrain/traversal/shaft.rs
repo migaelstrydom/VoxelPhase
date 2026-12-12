@@ -12,7 +12,8 @@ use nalgebra::Point3;
 
 use crate::collision::AABB;
 
-use super::solid::{above, below, Sample, TraversalSolid};
+use super::super::field::Field;
+use super::solid::{above, below};
 
 /// The cylindrical void of a shaft.
 pub struct ShaftBore {
@@ -47,15 +48,12 @@ impl ShaftBore {
     }
 }
 
-impl TraversalSolid for ShaftBore {
-    fn sample(&self, p: Point3<f32>) -> Sample {
+impl Field for ShaftBore {
+    fn distance(&self, p: Point3<f32>) -> f32 {
         let distance = (self.radial(p) - self.radius)
             .max(above(p.y, self.from_y))
             .max(below(p.y, self.to_y));
-        Sample {
-            distance,
-            surface_y: self.to_y,
-        }
+        distance
     }
 
     fn bounds(&self, voxel_size: f32) -> AABB {
@@ -146,8 +144,8 @@ impl ShaftLedgeSolid {
     }
 }
 
-impl TraversalSolid for ShaftLedgeSolid {
-    fn sample(&self, p: Point3<f32>) -> Sample {
+impl Field for ShaftLedgeSolid {
+    fn distance(&self, p: Point3<f32>) -> f32 {
         let (dx, dz) = (p.x - self.center_x, p.z - self.center_z);
         let radial = (dx * dx + dz * dz).sqrt();
         let theta = dz.atan2(dx);
@@ -163,10 +161,7 @@ impl TraversalSolid for ShaftLedgeSolid {
             .max(above(top, self.from_y))
             .max(below(top, self.to_y));
 
-        Sample {
-            distance,
-            surface_y: top,
-        }
+        distance
     }
 
     fn bounds(&self, voxel_size: f32) -> AABB {

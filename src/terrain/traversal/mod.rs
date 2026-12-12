@@ -7,14 +7,15 @@
 //! ```text
 //!   VolumeFeature::Path      ─▶ PathSolid      ─┐
 //!   VolumeFeature::Platform  ─▶ PlatformSolid  ─┤
-//!   VolumeFeature::Staircase ─▶ StaircaseSolid ─┼─▶ TraversalSolid ─┬─ rasterise ─▶ ChunkGrid
+//!   VolumeFeature::Staircase ─▶ StaircaseSolid ─┼─▶ field::Field ─┬─ rasterise ─▶ ChunkGrid
 //!   VolumeFeature::Shaft     ─▶ ShaftBore      ─┤                   └─ excavate  ─▶ ChunkGrid
 //!                             ╰ ShaftLedge     ─┘
 //! ```
 //!
-//! Every primitive is a signed-distance function in **segment-local**
-//! coordinates and nothing else; the rasteriser owns the voxel lattice, the
-//! sub-voxel density encoding and the CSG write. Adding a primitive is
+//! Every primitive is a [`Field`](super::field::Field): a signed-distance
+//! function in **segment-local** coordinates and nothing else; the rasteriser
+//! (`terrain::field`) owns the voxel lattice, the sub-voxel density encoding
+//! and the CSG write. Adding a primitive is
 //! therefore one distance function, not another triple-nested loop — and it
 //! rotates with its segment for free, because nothing here has ever seen a
 //! world coordinate.
@@ -32,5 +33,4 @@ pub use feature::{route_plan, RoutePart, RoutePlan};
 pub use path::PathSolid;
 pub use platform::PlatformSolid;
 pub use shaft::{ShaftBore, ShaftLedgeSolid};
-pub use solid::{excavate, rasterise, Sample, TraversalSolid};
 pub use staircase::StaircaseSolid;
