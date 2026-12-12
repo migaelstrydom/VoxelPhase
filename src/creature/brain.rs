@@ -44,9 +44,12 @@ pub enum Behaviour {
     /// Nothing to react to, so it mills about. `heading` is held for
     /// `remaining` seconds and then nudged, which reads as an animal
     /// pottering rather than as one teleporting its mind every frame.
+    /// `stalled` counts the seconds it has made no headway: against a wall,
+    /// say, which it gives up on after `Brain::stall_time`.
     Wandering {
         heading: Vector3<f32>,
         remaining: f32,
+        stalled: f32,
     },
 }
 
@@ -117,6 +120,9 @@ const KEEPING_APART: f32 = 4.0;
 /// comes at another.
 const LOOK_AHEAD: f32 = 0.5;
 
+/// Speed, m/s, below which a wanderer is making no headway.
+const STALL_SPEED: f32 = 0.05;
+
 /// What a creature knows about its own injuries.
 ///
 /// Two readings of the same `Health`, because breaking off needs both: how
@@ -169,6 +175,10 @@ pub struct Brain {
     /// Largest nudge to a wandering heading, in radians. A quarter turn
     /// wanders; a half turn dithers on the spot.
     pub wander_turn: f32,
+    /// Seconds a wanderer goes on making no headway (slower than
+    /// `STALL_SPEED`), up against a wall or a shore, before it gives up its
+    /// heading and turns back the way it came.
+    pub stall_time: f32,
     /// How near another creature's centre it lets its own come as it goes,
     /// m: it turns away from one that will be inside it, as they both go,
     /// the more the nearer (`steering::separate`). Zero keeps no distance.
@@ -201,6 +211,7 @@ impl Brain {
             search_arrival_radius: 1.5,
             wander_interval: 1.2,
             wander_turn: std::f32::consts::FRAC_PI_2,
+            stall_time: 3.0,
             spacing: 0.0,
             previous_damage_taken: 0.0,
         }
@@ -232,6 +243,7 @@ impl Brain {
             behaviour: Behaviour::Wandering {
                 heading: Vector3::zeros(),
                 remaining: 0.0,
+                stalled: 0.0,
             },
             temperament: Temperament::Skittish { flee_range },
             attack_range: 0.0,
@@ -314,7 +326,13 @@ impl<'a> System<'a> for BrainSystem {
                 taken: h.taken,
             });
 
-            brain.behaviour = next_behaviour(brain, perception, me, wounds, dt);
+            let speed = velocities.get(entity).map_or(0.0, |v| v.0.x.hypot(v.0.z));
+            brain.behaviour = unstalled(
+                brain,
+                next_behaviour(brain, perception, me, wounds, dt),
+                speed,
+                dt,
+            );
             brain.previous_damage_taken = wounds.taken;
             let others: Vec<Mover> = kin
                 .iter()
@@ -386,22 +404,58 @@ fn skittish_behaviour(
     }
 
     match brain.behaviour {
-        Behaviour::Wandering { heading, remaining } if remaining - dt > 0.0 => {
-            Behaviour::Wandering {
-                heading,
-                remaining: remaining - dt,
-            }
-        }
+        Behaviour::Wandering {
+            heading,
+            remaining,
+            stalled,
+        } if remaining - dt > 0.0 => Behaviour::Wandering {
+            heading,
+            remaining: remaining - dt,
+            stalled,
+        },
         // Either the heading has run its course or the creature has just
         // stopped running. Either way, pick a new one.
         Behaviour::Wandering { heading, .. } => Behaviour::Wandering {
             heading: nudge(heading, brain.wander_turn),
             remaining: brain.wander_interval,
+            stalled: 0.0,
         },
         _ => Behaviour::Wandering {
             heading: nudge(Vector3::zeros(), std::f32::consts::PI),
             remaining: brain.wander_interval,
+            stalled: 0.0,
         },
+    }
+}
+
+/// `behaviour`, but for a wanderer that has gone `stall_time` at `speed`
+/// below `STALL_SPEED`: that one turns back the way it came, give or take
+/// a wander's nudge, and holds the new heading a whole wander.
+fn unstalled(brain: &Brain, behaviour: Behaviour, speed: f32, dt: f32) -> Behaviour {
+    let Behaviour::Wandering {
+        heading,
+        remaining,
+        stalled,
+    } = behaviour
+    else {
+        return behaviour;
+    };
+    let stalled = if speed < STALL_SPEED {
+        stalled + dt
+    } else {
+        0.0
+    };
+    if stalled < brain.stall_time {
+        return Behaviour::Wandering {
+            heading,
+            remaining,
+            stalled,
+        };
+    }
+    Behaviour::Wandering {
+        heading: nudge(-heading, brain.wander_turn),
+        remaining: brain.wander_interval,
+        stalled: 0.0,
     }
 }
 
@@ -1058,5 +1112,32 @@ mod tests {
 
         let crowding = intent_for(&brain_in(Behaviour::Chasing), &seen, standing(), &beside);
         assert!(crowding.direction.z > 0.99, "{crowding:?}");
+    }
+
+    #[test]
+    fn a_wanderer_that_makes_no_headway_turns_back() {
+        let heading = Vector3::x();
+        let brain = Brain {
+            wander_turn: 0.5,
+            ..Brain::skittish(2.0)
+        };
+        let wandering = |stalled| Behaviour::Wandering {
+            heading,
+            remaining: 5.0,
+            stalled,
+        };
+
+        assert_eq!(unstalled(&brain, wandering(1.0), 0.3, 0.1), wandering(0.0));
+        assert_eq!(unstalled(&brain, wandering(1.0), 0.0, 0.1), wandering(1.1));
+        let Behaviour::Wandering {
+            heading: turned,
+            stalled,
+            ..
+        } = unstalled(&brain, wandering(brain.stall_time), 0.0, 0.1)
+        else {
+            panic!("it stopped wandering");
+        };
+        assert!(turned.dot(&heading) < -0.8, "{turned:?}");
+        assert_eq!(stalled, 0.0);
     }
 }
