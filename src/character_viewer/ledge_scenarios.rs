@@ -71,6 +71,149 @@ fn walk_in(name: &'static str, summary: &'static str, z: f32) -> Scenario {
     }
 }
 
+/// A station of natural lips in the Ledge Garden, and its scenarios' names,
+/// each naming the lip it is played on.
+struct NaturalLip {
+    /// The lane the station stands on.
+    z: f32,
+    /// Where a body starts on the lane, 15 cm off the face there.
+    start_x: f32,
+    hang: &'static str,
+    pull_up: &'static str,
+    shimmy: &'static str,
+    jump_mantle: &'static str,
+}
+
+/// The natural lips, massif walls 3.2 m high (`levels/ledge_garden.level.ron`,
+/// z 84 to 144).
+const NATURAL_LIPS: [NaturalLip; 11] = [
+    NaturalLip {
+        z: 84.0,
+        start_x: 6.6,
+        hang: "ledge_lip_shoulder_02_hang",
+        pull_up: "ledge_lip_shoulder_02_pull_up",
+        shimmy: "ledge_lip_shoulder_02_shimmy",
+        jump_mantle: "ledge_lip_shoulder_02_jump_mantle",
+    },
+    NaturalLip {
+        z: 90.0,
+        start_x: 6.6,
+        hang: "ledge_lip_shoulder_05_hang",
+        pull_up: "ledge_lip_shoulder_05_pull_up",
+        shimmy: "ledge_lip_shoulder_05_shimmy",
+        jump_mantle: "ledge_lip_shoulder_05_jump_mantle",
+    },
+    NaturalLip {
+        z: 96.0,
+        start_x: 6.6,
+        hang: "ledge_lip_shoulder_08_hang",
+        pull_up: "ledge_lip_shoulder_08_pull_up",
+        shimmy: "ledge_lip_shoulder_08_shimmy",
+        jump_mantle: "ledge_lip_shoulder_08_jump_mantle",
+    },
+    NaturalLip {
+        z: 102.0,
+        start_x: 6.6,
+        hang: "ledge_lip_swollen_01_hang",
+        pull_up: "ledge_lip_swollen_01_pull_up",
+        shimmy: "ledge_lip_swollen_01_shimmy",
+        jump_mantle: "ledge_lip_swollen_01_jump_mantle",
+    },
+    NaturalLip {
+        z: 108.0,
+        start_x: 6.6,
+        hang: "ledge_lip_swollen_025_hang",
+        pull_up: "ledge_lip_swollen_025_pull_up",
+        shimmy: "ledge_lip_swollen_025_shimmy",
+        jump_mantle: "ledge_lip_swollen_025_jump_mantle",
+    },
+    NaturalLip {
+        z: 114.0,
+        start_x: 6.6,
+        hang: "ledge_lip_slanting_hang",
+        pull_up: "ledge_lip_slanting_pull_up",
+        shimmy: "ledge_lip_slanting_shimmy",
+        jump_mantle: "ledge_lip_slanting_jump_mantle",
+    },
+    NaturalLip {
+        z: 120.0,
+        start_x: 6.6,
+        hang: "ledge_lip_rising_hang",
+        pull_up: "ledge_lip_rising_pull_up",
+        shimmy: "ledge_lip_rising_shimmy",
+        jump_mantle: "ledge_lip_rising_jump_mantle",
+    },
+    NaturalLip {
+        z: 126.0,
+        start_x: 6.6,
+        hang: "ledge_lip_falling_hang",
+        pull_up: "ledge_lip_falling_pull_up",
+        shimmy: "ledge_lip_falling_shimmy",
+        jump_mantle: "ledge_lip_falling_jump_mantle",
+    },
+    NaturalLip {
+        z: 132.0,
+        start_x: 6.6,
+        hang: "ledge_lip_leaning_hang",
+        pull_up: "ledge_lip_leaning_pull_up",
+        shimmy: "ledge_lip_leaning_shimmy",
+        jump_mantle: "ledge_lip_leaning_jump_mantle",
+    },
+    NaturalLip {
+        z: 138.0,
+        start_x: 7.0,
+        hang: "ledge_lip_winding_hang",
+        pull_up: "ledge_lip_winding_pull_up",
+        shimmy: "ledge_lip_winding_shimmy",
+        jump_mantle: "ledge_lip_winding_jump_mantle",
+    },
+    NaturalLip {
+        z: 144.0,
+        start_x: 6.85,
+        hang: "ledge_lip_natural_hang",
+        pull_up: "ledge_lip_natural_pull_up",
+        shimmy: "ledge_lip_natural_shimmy",
+        jump_mantle: "ledge_lip_natural_jump_mantle",
+    },
+];
+
+/// Each natural lip caught and hung from, pulled up onto, shimmied along,
+/// and climbed from the top of a jump.
+fn natural_lips() -> impl Iterator<Item = Scenario> {
+    NATURAL_LIPS.iter().flat_map(|station| {
+        let play = |name, summary, script| Scenario {
+            start: (station.start_x, station.z),
+            ..at_wall(name, summary, station.z, script)
+        };
+        [
+            play(
+                station.hang,
+                "Ledge: jump at a natural lip and hang from it",
+                hang_then(&[Beat::stand(1.5).named("hang")]),
+            ),
+            play(
+                station.pull_up,
+                "Ledge: hang from a natural lip and pull up onto it",
+                hang_then(&[Beat::walk(1.2).named("pull").towards(INTO)]),
+            ),
+            play(
+                station.shimmy,
+                "Ledge: hang from a natural lip and shimmy along it",
+                hang_then(&[Beat::walk(1.5).named("shimmy").towards(ALONG)]),
+            ),
+            play(
+                station.jump_mantle,
+                "Ledge: jump at a natural lip pushing in, and climb it",
+                Script::new()
+                    .then(Beat::stand(0.3))
+                    .then(Beat::jump(0.8).named("jump").towards(INTO))
+                    .then(Beat::walk(1.0).named("on").towards(INTO))
+                    .then(Beat::stand(1.0).named("after")),
+            ),
+        ]
+    })
+}
+
 pub fn catalogue() -> Vec<Scenario> {
     vec![
         at_wall(
@@ -243,4 +386,7 @@ pub fn catalogue() -> Vec<Scenario> {
             )
         },
     ]
+    .into_iter()
+    .chain(natural_lips())
+    .collect()
 }

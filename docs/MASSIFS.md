@@ -52,8 +52,11 @@ A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
 - A top is exact; its edge is not. Within `shoulder` of the outline (and
   within `blend` of another mass or a hollow) the ground rounds off. Put
   anything that needs an exact height farther in.
-- A shoulder of a metre or more is not a lip a player catches; zero is. Choose
-  per edge by splitting the mass.
+- A shoulder up to 0.5 m is a lip a player catches, hangs from and shimmies
+  along, on a lip slanting up to 25° along its wall, swollen, leaning out or
+  winding in plan (the Ledge Garden's natural lips, `docs/LEDGE_GRABS.md`);
+  a rounder one is a slope, not a ledge. Choose per edge by splitting the
+  mass.
 - A crisp lip is crisp only on the lattice. Marching cubes cuts off any edge
   lying between lattice planes, up to a voxel wide, and the cut faces up
   enough to take turf, so it reads as rounded. Run a lip along x or z on a

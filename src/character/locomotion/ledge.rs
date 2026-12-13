@@ -26,8 +26,12 @@ pub enum LedgePhase {
     /// The hands landing on the edge: the stick is ignored for `settle`.
     Grab { elapsed: f32 },
     /// Hanging, shimmying with the stick along the edge. `lean` is a drop or
-    /// a pull-up being held towards commitment.
-    Hang { lean: Option<Lean> },
+    /// a pull-up being held towards commitment; `stick`, how the stick read
+    /// when it was pushed, kept while it is held that way.
+    Hang {
+        lean: Option<Lean>,
+        stick: Option<HeldStick>,
+    },
     /// Climbing onto the top, `duration` seconds in all.
     PullUp { elapsed: f32, duration: f32 },
 }
@@ -78,6 +82,52 @@ impl StickOnEdge {
     }
 }
 
+/// The stick as it read against the edge when it was pushed, kept while it
+/// is held the same way: along a lip curving under the hands the face turns
+/// while the stick does not, and a shimmy read afresh each frame became a
+/// drop where the face had turned far enough.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeldStick {
+    pub reading: StickOnEdge,
+    /// Level and unit length: the way the stick was pushed.
+    pub push: Vector3<f32>,
+}
+
+impl HeldStick {
+    /// The stick held as `move_dir` this frame, after `previous`: kept while
+    /// it points within [`STICK_TURN_DEGREES`] of where it was pushed, read
+    /// afresh against `outward` when it turns further, gone in the dead zone.
+    pub fn read(
+        previous: Option<Self>,
+        move_dir: Vector3<f32>,
+        outward: Vector3<f32>,
+        config: &LedgeConfig,
+    ) -> Option<Self> {
+        let push = Vector3::new(move_dir.x, 0.0, move_dir.z);
+        if push.norm() < config.stick_dead_zone {
+            return None;
+        }
+        let push = push.normalize();
+        let turn = STICK_TURN_DEGREES.to_radians().cos();
+        match previous {
+            Some(held) if held.push.dot(&push) >= turn => Some(held),
+            _ => Some(Self {
+                reading: StickOnEdge::of(move_dir, outward, config),
+                push,
+            }),
+        }
+    }
+
+    /// What the stick asks of the edge: neutral when not held.
+    fn reading(held: Option<Self>) -> StickOnEdge {
+        held.map_or(StickOnEdge::Neutral, |held| held.reading)
+    }
+}
+
+/// How far the stick may turn from where it was pushed and still mean what
+/// it meant then, in degrees.
+const STICK_TURN_DEGREES: f32 = 45.0;
+
 impl Ledge {
     /// The ledge `from` takes, if its hands are free and the hands found an
     /// edge: climbed straight away if it is under the shoulders, climbable,
@@ -121,11 +171,20 @@ impl Ledge {
         else {
             return LocomotionState::Fall(Fall);
         };
+        let stick = match self.phase {
+            LedgePhase::Hang { stick, .. } => HeldStick::read(
+                stick,
+                requests.move_dir,
+                sensed.at.outward.into_inner(),
+                config,
+            ),
+            _ => None,
+        };
         let edge = match self.phase {
             LedgePhase::PullUp { .. } => self.edge,
             LedgePhase::Grab { .. } => self.edge.held_along(&sensed.edge, 0.0),
             LedgePhase::Hang { .. } => {
-                let slide = shimmy_speed(requests.move_dir, &sensed, config) * dt;
+                let slide = shimmy_speed(stick, requests.move_dir, &sensed, config) * dt;
                 self.edge.held_along(&sensed.edge, slide)
             }
         };
@@ -158,11 +217,14 @@ impl Ledge {
                         elapsed: elapsed + dt,
                     }
                 } else {
-                    LedgePhase::Hang { lean: None }
+                    LedgePhase::Hang {
+                        lean: None,
+                        stick: None,
+                    }
                 })
             }),
-            LedgePhase::Hang { lean } => {
-                let_go().unwrap_or_else(|| match leaned(lean, requests, &sensed, config, dt) {
+            LedgePhase::Hang { lean, .. } => {
+                let_go().unwrap_or_else(|| match leaned(lean, stick, dt) {
                     Some(Lean {
                         towards: LeanTowards::Drop,
                         held: t,
@@ -181,6 +243,7 @@ impl Ledge {
                             held: lean.held.min(config.commit_hold),
                             ..lean
                         }),
+                        stick,
                     }),
                 })
             }
@@ -211,14 +274,8 @@ impl Ledge {
 
 /// The lean the stick holds this frame: kept and grown while it holds the
 /// same way, started afresh when it turns, gone when it lets go or shimmies.
-fn leaned(
-    lean: Option<Lean>,
-    requests: &Requests,
-    sensed: &SensedEdge,
-    config: &LedgeConfig,
-    dt: f32,
-) -> Option<Lean> {
-    let towards = match StickOnEdge::of(requests.move_dir, sensed.at.outward.into_inner(), config) {
+fn leaned(lean: Option<Lean>, stick: Option<HeldStick>, dt: f32) -> Option<Lean> {
+    let towards = match HeldStick::reading(stick) {
         StickOnEdge::Away => LeanTowards::Drop,
         StickOnEdge::Towards => LeanTowards::PullUp,
         StickOnEdge::Neutral | StickOnEdge::Along => return None,
@@ -231,11 +288,15 @@ fn leaned(
 }
 
 /// How fast the hands shimmy towards `sensed.at.hands[1]`, in m/s (negative
-/// towards the other hand): with the stick along the edge, where the edge
-/// carries on that way.
-fn shimmy_speed(move_dir: Vector3<f32>, sensed: &SensedEdge, config: &LedgeConfig) -> f32 {
-    let outward = sensed.at.outward.into_inner();
-    if StickOnEdge::of(move_dir, outward, config) != StickOnEdge::Along {
+/// towards the other hand): with the stick held along the edge, where the
+/// edge carries on that way.
+fn shimmy_speed(
+    stick: Option<HeldStick>,
+    move_dir: Vector3<f32>,
+    sensed: &SensedEdge,
+    config: &LedgeConfig,
+) -> f32 {
+    if HeldStick::reading(stick) != StickOnEdge::Along {
         return 0.0;
     }
     let way = move_dir.dot(&sensed.at.along());

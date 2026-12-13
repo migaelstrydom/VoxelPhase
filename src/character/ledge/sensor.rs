@@ -1,6 +1,8 @@
 use nalgebra::Point3;
 use specs::{Component, DenseVecStorage};
 
+use super::face_below::FaceBelow;
+
 /// The hands' sense for edges. A body carrying one finds the edge at its
 /// hands each frame (`LedgeSensorSystem`) and hands it to the locomotion
 /// state as a request; a body without one never grabs a ledge. What else it
@@ -12,9 +14,9 @@ pub struct LedgeSensor {
     pub regrab_lock: f32,
     /// Whether the body was on a ledge last frame.
     pub was_holding: bool,
-    /// While hanging: whether a face stands below the edge where the feet
-    /// hang, for them to brace on.
-    pub wall_below: bool,
+    /// While hanging: the face below the edge where the legs hang, for the
+    /// feet to rest on and keep out of.
+    pub face_below: FaceBelow,
     /// In a jump or a fall: the edge the hands meet further along the arc,
     /// if they meet one soon.
     pub ahead: Option<EdgeAhead>,

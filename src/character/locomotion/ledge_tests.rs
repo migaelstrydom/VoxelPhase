@@ -128,7 +128,13 @@ fn ledge(edge: SensedEdge, phase: LedgePhase) -> LocomotionState {
 }
 
 fn hanging() -> LocomotionState {
-    ledge(hang_lip(), LedgePhase::Hang { lean: None })
+    ledge(
+        hang_lip(),
+        LedgePhase::Hang {
+            lean: None,
+            stick: None,
+        },
+    )
 }
 
 fn phase(state: LocomotionState) -> Option<LedgePhase> {
@@ -243,7 +249,13 @@ fn the_stick_is_ignored_until_the_grab_settles() {
     let settling = hold(grab, away, config().settle - 2.0 * DT);
     assert!(matches!(phase(settling), Some(LedgePhase::Grab { .. })));
     let settled = hold(settling, air().edge(hang_lip()), 2.0 * DT);
-    assert_eq!(phase(settled), Some(LedgePhase::Hang { lean: None }));
+    assert_eq!(
+        phase(settled),
+        Some(LedgePhase::Hang {
+            lean: None,
+            stick: None,
+        })
+    );
 }
 
 #[test]
@@ -257,13 +269,20 @@ fn a_drop_held_away_commits_and_one_let_go_early_does_not() {
                 lean: Some(Lean {
                     towards: LeanTowards::Drop,
                     ..
-                })
+                }),
+                ..
             })
         ),
         "{leaning:?}"
     );
     let released = advance(leaning, air().edge(hang_lip())).0;
-    assert_eq!(phase(released), Some(LedgePhase::Hang { lean: None }));
+    assert_eq!(
+        phase(released),
+        Some(LedgePhase::Hang {
+            lean: None,
+            stick: None,
+        })
+    );
     let (dropped, after) = until_let_go(hanging(), away);
     assert_eq!(dropped, LocomotionState::Fall(Fall));
     assert!(
@@ -280,12 +299,21 @@ fn a_pull_up_held_in_commits_only_where_the_body_can_stand() {
 
     let narrow = lip(0.5, false);
     let straining = hold(
-        ledge(narrow, LedgePhase::Hang { lean: None }),
+        ledge(
+            narrow,
+            LedgePhase::Hang {
+                lean: None,
+                stick: None,
+            },
+        ),
         air().edge(narrow).stick(INTO),
         1.0,
     );
     assert!(
-        matches!(phase(straining), Some(LedgePhase::Hang { lean: Some(_) })),
+        matches!(
+            phase(straining),
+            Some(LedgePhase::Hang { lean: Some(_), .. })
+        ),
         "{straining:?}"
     );
 }
@@ -293,7 +321,36 @@ fn a_pull_up_held_in_commits_only_where_the_body_can_stand() {
 #[test]
 fn a_shimmy_leans_nowhere() {
     let along = hold(hanging(), air().edge(hang_lip()).stick(ALONG), 1.0);
-    assert_eq!(phase(along), Some(LedgePhase::Hang { lean: None }));
+    assert!(
+        matches!(phase(along), Some(LedgePhase::Hang { lean: None, .. })),
+        "{along:?}"
+    );
+}
+
+/// The hanging lip with its face turned `degrees` towards +z, as a lip
+/// curving under the hands turns it.
+fn turned_lip(degrees: f32) -> SensedEdge {
+    let mut sensed = hang_lip();
+    let angle = degrees.to_radians();
+    let outward = Unit::new_normalize(Vector3::new(-angle.cos(), 0.0, angle.sin()));
+    sensed.at.outward = outward;
+    sensed.edge.outward = outward;
+    sensed
+}
+
+/// A stick pushed along the lip keeps meaning a shimmy as the face turns
+/// under it; pushed afresh the same way against the turned face, it is
+/// half away from the face, and drops.
+#[test]
+fn a_shimmy_around_a_curving_lip_is_no_drop() {
+    let shimmying = hold(hanging(), air().edge(hang_lip()).stick(ALONG), 0.5);
+    let around = hold(shimmying, air().edge(turned_lip(50.0)).stick(ALONG), 1.0);
+    assert!(
+        matches!(phase(around), Some(LedgePhase::Hang { lean: None, .. })),
+        "{around:?}"
+    );
+    let (pushed, _) = until_let_go(hanging(), air().edge(turned_lip(50.0)).stick(ALONG));
+    assert_eq!(pushed, LocomotionState::Fall(Fall));
 }
 
 #[test]

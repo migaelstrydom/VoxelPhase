@@ -27,6 +27,7 @@ use nalgebra::{Point3, Vector2, Vector3};
 use crate::animation::config::CharacterRigConfig;
 use crate::animation::pose::{FeetPose, FootAnchor, HandsPose, PoseFragment};
 use crate::animation::state::AnimationState;
+use crate::character::ledge::FaceBelow;
 
 /// What the animation reads of a hold on a ledge this frame, in the world.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,8 +43,8 @@ pub struct LedgeReading {
     pub stand: Option<Point3<f32>>,
     /// The velocity of the edge's body at the grip; zero for terrain.
     pub edge_velocity: Vector3<f32>,
-    /// Whether a face stands below the lip where the feet hang.
-    pub wall_below: bool,
+    /// The face below the lip where the legs hang.
+    pub face_below: FaceBelow,
 }
 
 /// Where in a hold the body is.
@@ -294,7 +295,11 @@ impl Hang {
     /// Where the legs hang at rest: a little in towards a wall below, to rest
     /// the toes on it; out from it when leaning to drop.
     fn swing_rest(&self) -> f32 {
-        let towards_wall = if self.reading.wall_below { -0.22 } else { 0.0 };
+        let towards_wall = if self.reading.face_below.any() {
+            -0.22
+        } else {
+            0.0
+        };
         towards_wall + 0.35 * (-self.lean).max(0.0)
     }
 
@@ -529,8 +534,8 @@ fn hanging_feet(
     [-1.0, 1.0].map(|side| {
         let hip = pelvis + right * (side * rig.hip_width);
         let mut foot = hip + hang_down * length + facing * (0.12 * hang.tuck);
-        if reading.wall_below {
-            let off = (foot - reading.face).dot(&out);
+        if let Some(face) = reading.face_below.at_height(foot.y) {
+            let off = (foot - face).dot(&out);
             if off < FOOT_CLEAR {
                 foot += out * (FOOT_CLEAR - off);
             }
@@ -756,7 +761,7 @@ pub fn sample_hanging(
         // stretching out to it, as a kick off it.
         _ => (
             hanging_feet(hang, pelvis, anim.facing, rig),
-            if hang.reading.wall_below {
+            if hang.reading.face_below.any() {
                 FootAnchor::World
             } else {
                 FootAnchor::Hips
@@ -839,7 +844,17 @@ mod tests {
         CharacterRigConfig::default()
     }
 
-    /// A lip at x = 0, the hands 4 cm in over it and `z` along it.
+    /// A face below the lip at `z`, standing `lean` metres further out for
+    /// every metre down.
+    fn face_below(z: f32, lean: f32) -> FaceBelow {
+        FaceBelow {
+            points: [0.25, 0.5, 0.75, 1.0]
+                .map(|drop| Some(Point3::new(-lean * drop, LIP - drop, z))),
+        }
+    }
+
+    /// A lip at x = 0, the hands 4 cm in over it and `z` along it, over a
+    /// plumb face if `wall_below`.
     fn reading(phase: HangPhase, z: f32, wall_below: bool) -> LedgeReading {
         LedgeReading {
             phase,
@@ -851,7 +866,11 @@ mod tests {
             face: Point3::new(0.0, LIP, z),
             stand: Some(Point3::new(0.39, LIP + 0.5, z)),
             edge_velocity: Vector3::zeros(),
-            wall_below,
+            face_below: if wall_below {
+                face_below(z, 0.0)
+            } else {
+                FaceBelow::default()
+            },
         }
     }
 
@@ -964,20 +983,35 @@ mod tests {
         assert!(hang.swing.norm() < 0.02, "settled swing {}", hang.swing);
     }
 
-    #[test]
-    fn feet_rest_on_a_wall_below_and_never_in_it() {
+    /// Feet resting on the face below, held from the catch on: never in it,
+    /// whether it stands plumb or leans out towards the hanger, where the
+    /// face under the lip is no guide to where it is at the feet.
+    fn assert_feet_out_of(held: LedgeReading) {
         let anim = anim(pelvis_at(0.0));
-        let held = hanging(0.0);
         let mut hang = Hang::begin(held, Vector3::new(-2.0, 0.0, 0.0));
         for _ in 0..(2.0 / DT) as usize {
             hang.advance(held, Vector3::zeros(), &figure(&anim), &rig(), DT);
             let posture = Posture::of(&hang, &anim, &rig());
             let pelvis = anim.pelvis_position + posture.pelvis_offset;
             for foot in hanging_feet(&hang, pelvis, FACING, &rig()) {
-                let off = (foot - held.face).dot(&held.outward);
+                let face = held.face_below.at_height(foot.y).expect("a face");
+                let off = (foot - face).dot(&held.outward);
                 assert!(off >= FOOT_CLEAR - 1.0e-4, "a foot {off} into the wall");
             }
         }
+    }
+
+    #[test]
+    fn feet_rest_on_a_wall_below_and_never_in_it() {
+        assert_feet_out_of(hanging(0.0));
+    }
+
+    #[test]
+    fn feet_rest_on_a_face_leaning_out_below_and_never_in_it() {
+        assert_feet_out_of(LedgeReading {
+            face_below: face_below(0.0, 0.4),
+            ..hanging(0.0)
+        });
     }
 
     #[test]

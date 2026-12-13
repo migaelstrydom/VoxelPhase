@@ -93,7 +93,10 @@ An edge is the lip of a surface the hands can hold. There are two tiers:
 
 - **Grippable**, which enters the Ledge: you can hang, shimmy, drop and
   back-jump.
-  - The top behind the lip faces up within `grip_slope` (45°) of vertical.
+  - The top behind the lip faces up within `grip_slope` (40°) of vertical.
+  - The face starts within 30 cm under the lip. That holds a lip rounded
+    to about half a metre (a massif's `shoulder` of 0.5 m), and no rounder:
+    a brow rounder than that is a slope, not a ledge.
   - The top is at least `grip_depth` (4 cm) deep behind the lip. That is a
     finger hold, not a foothold.
   - Below the lip, the surface is steeper than the walkable slope, or there is
@@ -167,7 +170,11 @@ side, with spheres of 2 cm radius (`src/character/ledge/probe.rs`):
    voxel mesh bevels a lip over about a voxel, and a shallow bevel is held
    at its crest, not wherever it first enters the band, which moved with the
    body (a body pushing into the Ledge Garden's box rode up the bevel, lost
-   the edge and bobbed).
+   the edge and bobbed). The bevel's facets lie at 37° to 45°, on either
+   side of `grip_slope`, so the climb goes on over facets up to 50°, and the
+   hand holds the last top on it the fingers hold, or the top it levels off
+   onto: stopped at the first facet too steep, one hand held the crest and
+   the other a facet under it, 12 cm lower.
 2. **The face.** A cast forward finds the face, nearest first at 6 cm, 15 cm
    and 30 cm under the lip: just under a free slab's sharp edge, and below a
    bevel. It must be steeper than `face_slope`, face the body, and be no
@@ -176,7 +183,7 @@ side, with spheres of 2 cm radius (`src/character/ledge/probe.rs`):
    begins if that is further in, must find the top again, within a few
    centimetres of the lip. That is where the hand holds; how far it is
    behind the face (`Edge::face_depth`) places the hanging body off the
-   face, not off the hands.
+   face, not off the hands. A bevel's facets are held here too.
 4. **Room for the hand.** A cast forward `hand_clearance` above the hold must
    be clear to the hand. Otherwise the top is a step in a wall that carries
    on up.
@@ -187,8 +194,9 @@ side, with spheres of 2 cm radius (`src/character/ledge/probe.rs`):
 `outward` is the horizontal part of the faces' normals, summed over both
 hands. On bumpy terrain each hand holds its own lip point, so the hands sit on
 the real geometry. The edge is grippable only if both hands find a lip on the
-same body, and the two lip heights differ by at most `hand_step` (4 cm, about
-8° over the hands' 0.3 m spacing).
+same body, and the lip runs from one hand to the other no steeper than
+`lip_slant` (25°, 14 cm over the hands' 0.3 m spacing): a lip slanting along
+a wall, or rough with swellings.
 
 All of that is about a dozen casts per test position. The planner's strip
 costs about 3000 for comparison.
@@ -287,6 +295,12 @@ direction (already world-space in `Requests::move_dir`) is split against
 | Away from the face | `lean_cone` of `outward` | lean to drop; commits after `commit_hold` |
 | Along the edge | anything between | shimmy at `shimmy_speed` along the edge |
 | Jump pressed | | back-jump, at once |
+
+- **Held as pushed.** What the stick means is read when it is pushed, and
+  kept while it points within 45° of that (`HeldStick`). Along a lip curving
+  under the hands the face turns and the stick does not: read afresh each
+  frame, a shimmy round a curve became a drop where the face had turned
+  45°. Turned further, or let go, it is read again.
 
 - **Settle.** For `settle` (0.3 s) after the grab, the stick is ignored, so a
   stick still held from the jump doesn't drop or pull up the moment the hands
@@ -483,10 +497,14 @@ physics-free. Nothing is a canned clip:
   hang.
 - **Legs.** A damped pendulum from the hips, set swinging by every change in
   the body's velocity relative to the edge: the catch, a platform's reversal.
-  The knees give on a catch and settle. With a wall below (one cast from the
-  shins, `LedgeSensor::wall_below`), the legs hang in to it and the toes rest
-  on it, never in it. Those feet are anchored to the world, so a back-jump or
-  drop blends out of them as a kick off the wall.
+  The knees give on a catch and settle. With a face below
+  (`LedgeSensor::face_below`: felt for at four heights down to `brace_depth`,
+  0.8 m under the body's centre, at each hip, the point standing furthest
+  out at each height), the legs hang in to it and the toes rest on it where
+  it is at their height, never in it. Kept off a plane through the face
+  under the lip, they went into a face leaning out or swelling below it.
+  Those feet are anchored to the world, so a back-jump or drop blends out of
+  them as a kick off the wall.
 - **Hands.** Planted on the edge like feet on the ground, and moved in an
   arc, one hand at a time. Along a shimmy the leading hand reaches out first,
   18 cm past its place, once the body has caught up with it; the figure
@@ -516,10 +534,13 @@ physics-free. Nothing is a canned clip:
   - a top tilted at 30° and 50°;
   - a free slab edge;
   - a terrain wall, as static geometry;
-  - two hands at lip heights that differ by 2 cm and by 6 cm;
+  - two hands at lip heights that differ by 10 cm and by 20 cm (18° and 34°
+    over their spacing);
   - an edge carried by its body when the body moves and turns.
 - The same on the Traversal Garden's cave roof as voxel terrain,
   `garden_tests.rs` (`traversal_scenarios`).
+- The face below the lip, `face_below.rs`, and feet kept off it, plumb and
+  leaning out, `animation/humanoid/hang.rs`.
 - The grip carrying a body, `grip_tests.rs`: a swimmer caught lying over
   stands up into the hang without spinning, and a body caught upright is
   held upright from the first frame.
@@ -529,7 +550,8 @@ physics-free. Nothing is a canned clip:
   - the mantle, on foot and from the air, and what does not mantle;
   - the settle, a drop committed and one let go early;
   - a pull-up committed only where the body can stand;
-  - a shimmy leaning nowhere;
+  - a shimmy leaning nowhere, and a shimmy round a curving lip that does
+    not drop where a stick pushed afresh would;
   - crouch dropping at once;
   - the back-jump, straight or steered by the stick;
   - an edge lost, or found on another body;
@@ -558,6 +580,7 @@ physics-free. Nothing is a canned clip:
 | `ledge_platform_lift` | catches the rim of a platform rising from 1 m to 3.5 m, rides it up and back down, and stands when its feet reach the ground |
 | `ledge_platform_side`, `ledge_platform_diagonal` | catches the rim of a platform going side to side, and one going diagonally to the side and up, and rides it; at a reversal the hanger's momentum tugs the deck's edge and turns the 270 kg deck a little |
 | `ledge_platform_still` | hangs from a platform holding still, pulls up and stands on the deck, which tips under them |
+| `ledge_lip_<lip>_{hang,pull_up,shimmy,jump_mantle}` | each of eleven natural lips (z 84 to 144: massif walls 3.2 m high with shoulders of 0.2, 0.5 and 0.8 m, swellings, a lip slanting along the wall, tops rising and falling inland, a face leaning out, a lip winding in plan, and all together) caught, hung from, climbed and shimmied along to where it turns. The 0.8 m shoulder is not caught: rounder than a lip |
 
 And in `levels/swim_test.level.ron`, `swim_to_quay` (`character_viewer/scenarios.rs`): a
 swimmer stroking into the quay's side catches its lip lying at 79°, stands

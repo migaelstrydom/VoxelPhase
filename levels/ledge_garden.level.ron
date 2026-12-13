@@ -20,6 +20,11 @@
 //   z  66   a platform going diagonally, to the side and up
 //   z  74   a platform at 3 m holding still: it gives only as a deck does,
 //           tipping under a body on its edge
+//   z  84…  natural lips, walls of stone 3.2 m high with turf on top, every
+//   …144    6 m: shoulders of 0.2, 0.5 (the roundest held) and 0.8 m; swellings of 0.1 and
+//           0.25 m; a lip slanting along the wall; a top rising and one
+//           falling inland; a face leaning out towards the hanger; a lip
+//           winding in plan; and all of them together
 //
 // Each box's and platform's face is at x = 7. The player's capsule is 1 m
 // tall and 0.5 m across, and weighs 56 kg; a moving body bears a hold only
@@ -34,7 +39,7 @@ Level(
 
             terrain: Terrain(
                 voxel_size: 0.25,
-                bounds: (min: (-8.0, -8.0, -8.0), max: (24.0, 16.0, 82.0)),
+                bounds: (min: (-8.0, -8.0, -8.0), max: (24.0, 16.0, 150.0)),
                 base_height: 0.0,
                 material_layers: [
                     (depth: 1.0,  material: Grass),
@@ -54,6 +59,143 @@ Level(
                     // its underside 0.6 m over the top.
                     Platform(center: (11.0, 3.2, 18.0), half_extents: (4.0, 2.0), thickness: 4.0),
                     Platform(center: (11.25, 4.4, 18.0), half_extents: (3.75, 2.0), thickness: 0.6),
+
+                    // Natural lips: massif walls 3.2 m high, faces at x = 7.
+                    // z 84: a 0.2 m shoulder
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 82.0), (11.0, 82.0), (11.0, 86.0), (7.0, 86.0)]),
+                                top: 3.2, shoulder: 0.2, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
+                    // z 90: a 0.5 m shoulder, the roundest lip a hand holds
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 88.0), (11.0, 88.0), (11.0, 92.0), (7.0, 92.0)]),
+                                top: 3.2, shoulder: 0.5, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
+                    // z 96: a 0.8 m shoulder
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 94.0), (11.0, 94.0), (11.0, 98.0), (7.0, 98.0)]),
+                                top: 3.2, shoulder: 0.8, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
+                    // z 102: a 0.3 m shoulder, its top and side swollen 0.1 m
+                    Massif(
+                        relief: Some((amplitude: 0.1, wavelength: 2.0, seed: 102)),
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 100.0), (11.0, 100.0), (11.0, 104.0), (7.0, 104.0)]),
+                                top: 3.2, shoulder: 0.3, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
+                    // z 108: a 0.3 m shoulder, its top and side swollen 0.25 m
+                    Massif(
+                        relief: Some((amplitude: 0.25, wavelength: 2.5, seed: 108)),
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 106.0), (11.0, 106.0), (11.0, 110.0), (7.0, 110.0)]),
+                                top: 3.2, shoulder: 0.3, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
+                    // z 114: a lip slanting up along z, 2.9 m to 3.5 m over the lane
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 112.0), (11.0, 112.0), (11.0, 116.0), (7.0, 116.0)]),
+                                top: 2.9, shoulder: 0.3, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                                slope: Some((from: (7.0, 112.0), to: (7.0, 116.0), rise: 0.6)),
+                            ),
+                        ],
+                    ),
+                    // z 120: a top rising 10° inland from the lip
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 118.0), (11.0, 118.0), (11.0, 122.0), (7.0, 122.0)]),
+                                top: 3.2, shoulder: 0.3, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                                slope: Some((from: (7.0, 120.0), to: (11.0, 120.0), rise: 0.7)),
+                            ),
+                        ],
+                    ),
+                    // z 126: a top falling 10° inland from the lip
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 124.0), (11.0, 124.0), (11.0, 128.0), (7.0, 128.0)]),
+                                top: 3.2, shoulder: 0.3, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                                slope: Some((from: (7.0, 126.0), to: (11.0, 126.0), rise: -0.7)),
+                            ),
+                        ],
+                    ),
+                    // z 132: a face leaning out 0.4 m to its foot, towards the hanger
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.0, 130.0), (11.0, 130.0), (11.0, 134.0), (7.0, 134.0)]),
+                                top: 3.2, shoulder: 0.3, swell: 0.4,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
+                    // z 138: a lip winding in plan, warped 0.4 m
+                    Massif(
+                        relief: None,
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.45, 136.0), (11.0, 136.0), (11.0, 140.0), (7.45, 140.0)], warp: 0.4, seed: 138),
+                                top: 3.2, shoulder: 0.3, swell: 0.0,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
+                    // z 144: all of it: a 0.4 m shoulder, a 0.3 m lean, 0.15 m swellings and a 0.4 m warp
+                    Massif(
+                        relief: Some((amplitude: 0.15, wavelength: 2.0, seed: 144)),
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(7.45, 142.0), (11.0, 142.0), (11.0, 146.0), (7.45, 146.0)], warp: 0.4, seed: 144),
+                                top: 3.2, shoulder: 0.4, swell: 0.3,
+                                rim: 0.0, bottom: -0.5, taper: 1.0,
+                            ),
+                        ],
+                    ),
                 ],
             ),
 

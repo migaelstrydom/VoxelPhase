@@ -238,11 +238,13 @@ fn stepped_lip(step: f32) -> Option<Edge> {
     edge_in(&world(), &scenery)
 }
 
+/// The hands are 0.3 m apart: a 10 cm step between them slants the lip 18°,
+/// under `lip_slant_degrees`; a 20 cm one, 34°, is past it.
 #[test]
-fn hands_at_two_heights_hold_only_a_small_step() {
-    assert!(stepped_lip(0.02).is_some(), "a 2 cm step is held");
-    assert!(stepped_lip(0.06).is_none(), "a 6 cm step is held");
+fn hands_at_two_heights_hold_a_lip_slanting_no_more_than_the_limit() {
     assert!(stepped_lip(0.0).is_some(), "a level lip is held");
+    assert!(stepped_lip(0.1).is_some(), "a 10 cm step is held");
+    assert!(stepped_lip(0.2).is_none(), "a 20 cm step is held");
 }
 
 #[test]

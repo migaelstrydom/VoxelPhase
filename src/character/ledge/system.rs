@@ -18,6 +18,7 @@ use crate::traversal::{carriers, TraversalPlanState, WorldCaster};
 
 use super::config::LedgeConfig;
 use super::edge::{SensedEdge, WorldEdge};
+use super::face_below::{FaceBelow, FACE_BELOW_SAMPLES};
 use super::probe::{edge_at_hands, Reach};
 use super::sensor::{EdgeAhead, LedgeSensor};
 
@@ -135,7 +136,7 @@ impl<'a> System<'a> for LedgeSensorSystem {
             };
             let gravity = world.config().gravity;
             let velocity = rigid.linear_velocity();
-            sensor.wall_below = match (state.locomotion, &intent.edge) {
+            sensor.face_below = match (state.locomotion, &intent.edge) {
                 (LocomotionState::Ledge(_), Some(held)) => face_below(
                     &caster,
                     rigid.position(),
@@ -143,7 +144,7 @@ impl<'a> System<'a> for LedgeSensorSystem {
                     config.collider_radius,
                     ledge,
                 ),
-                _ => false,
+                _ => FaceBelow::default(),
             };
             let flying = matches!(
                 state.locomotion,
@@ -214,22 +215,42 @@ fn found_again(
     sensed(world, edge, room)
 }
 
-/// Whether a face stands below the held edge where the hanging feet are: a
-/// cast from the shins towards the wall.
+/// The face below the held edge where the legs hang: felt for at even steps
+/// down to `brace_depth` under the body's centre, at each hip, from out in
+/// front of the body towards the wall; at each height the point standing
+/// furthest out, the one a foot there must keep off.
 fn face_below(
     caster: &WorldCaster,
     centre: Point3<f32>,
     held: &SensedEdge,
     radius: f32,
     config: &LedgeConfig,
-) -> bool {
-    let shins = centre - Vector3::y() * config.brace_drop;
-    let towards = -held.at.outward.into_inner();
-    let reach = radius + config.face_gap + config.reach_ahead;
-    caster
-        .cast(shins, towards, reach, FOOT)
-        .is_some_and(|hit| hit.contact.normal.dot(&towards) < -0.5)
+) -> FaceBelow {
+    let outward = held.at.outward.into_inner();
+    let across = outward.cross(&Vector3::y());
+    let reach = FEEL_FROM + radius + config.face_gap + config.reach_ahead;
+    let mut points = [None; FACE_BELOW_SAMPLES];
+    for (i, point) in points.iter_mut().enumerate() {
+        let drop = config.brace_depth * (i + 1) as f32 / FACE_BELOW_SAMPLES as f32;
+        *point = [-HIP, HIP]
+            .into_iter()
+            .filter_map(|side| {
+                let from = centre - Vector3::y() * drop + across * side + outward * FEEL_FROM;
+                caster
+                    .cast(from, -outward, reach, FOOT)
+                    .filter(|hit| hit.contact.normal.dot(&outward) > 0.5)
+                    .map(|hit| hit.contact.point)
+            })
+            .max_by(|a, b| a.coords.dot(&outward).total_cmp(&b.coords.dot(&outward)));
+    }
+    FaceBelow { points }
 }
+
+/// How far out in front of the body's axis the face below is felt for
+/// from, in metres: beyond any swelling of the face under the feet.
+const FEEL_FROM: f32 = 0.5;
+/// How far to each side of the body's axis the hips are, in metres.
+const HIP: f32 = 0.12;
 
 /// Radius of the sphere the feet feel for a face with, in metres.
 const FOOT: f32 = 0.05;

@@ -136,7 +136,10 @@ fn catch_from_the_stroke(pitch: f32, seconds: f32) -> Caught {
         let phase = if elapsed < config.ledge.settle {
             LedgePhase::Grab { elapsed }
         } else {
-            LedgePhase::Hang { lean: None }
+            LedgePhase::Hang {
+                lean: None,
+                stick: None,
+            }
         };
         let state = LocomotionState::Ledge(Ledge {
             edge: sensed.edge,

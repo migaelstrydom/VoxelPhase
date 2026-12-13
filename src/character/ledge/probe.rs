@@ -52,7 +52,7 @@ pub fn edge_at_hands(caster: &WorldCaster, reach: &Reach, config: &LedgeConfig) 
     let side = reach.heading.cross(&Vector3::y());
     let left = hand_hold(caster, reach, side * config.hand_offset, config)?;
     let right = hand_hold(caster, reach, -side * config.hand_offset, config)?;
-    if left.body != right.body || (left.at.y - right.at.y).abs() > config.hand_step {
+    if left.body != right.body || slant(left.at, right.at) > config.lip_slant_degrees {
         return None;
     }
     if !bears(caster, left.body, reach.mass, config) {
@@ -142,7 +142,9 @@ fn hand_hold(
             config.hand_clearance + 2.0 * TOP_MATCH,
             FINGER,
         )
-        .filter(|hit| grips(hit) && (hit.contact.point.y - lip).abs() <= TOP_MATCH)?;
+        .filter(|hit| {
+            (grips(hit) || on_bevel(hit)) && (hit.contact.point.y - lip).abs() <= TOP_MATCH
+        })?;
 
     let above = Point3::new(
         origin.x,
@@ -169,7 +171,8 @@ fn hand_hold(
 /// `band`'s heights, followed up to its crest: from the capsule out to
 /// `reach_ahead`, and a bevel's width beyond. A bevelled lip's shallow slope
 /// is held where it levels off, not wherever it first enters the band, which
-/// would move with the body.
+/// would move with the body; the climb goes on over facets of the bevel too
+/// steep to hold, and the hand holds the last top on it that it can.
 fn first_top_ahead(
     caster: &WorldCaster,
     reach: &Reach,
@@ -179,20 +182,33 @@ fn first_top_ahead(
     grips: &dyn Fn(&WorldHit) -> bool,
 ) -> Option<WorldHit> {
     let steps = ((config.reach_ahead + BEVEL) / TOP_STEP).ceil() as usize;
-    let top_at = |step: usize| {
+    let look = |step: usize, holds: &dyn Fn(&WorldHit) -> bool| {
         let ahead = reach.radius + FINGER + step as f32 * TOP_STEP;
         let above = origin + reach.heading * ahead;
         let from = Point3::new(above.x, highest + FINGER, above.z);
         caster
             .cast(from, -Vector3::y(), highest - lowest, FINGER)
-            .filter(|hit| grips(hit))
+            .filter(|hit| holds(hit))
     };
-    let (first, mut top) = (0..=steps).find_map(|step| top_at(step).map(|hit| (step, hit)))?;
+    let top_at = |step: usize| look(step, &|hit: &WorldHit| grips(hit) || on_bevel(hit));
+    let (first, mut top) = (0..=steps)
+        .find_map(|step| top_at(step).filter(|hit| grips(hit)).map(|hit| (step, hit)))?;
+    let mut crest = top.contact.point.y;
     for step in first + 1..=steps {
-        match top_at(step) {
-            Some(next) if next.contact.point.y > top.contact.point.y + CREST_RISE => top = next,
-            _ => break,
+        let Some(next) = top_at(step) else { break };
+        let rising = next.contact.point.y > crest + CREST_RISE;
+        // Levelled off onto a top the fingers hold, past facets too steep
+        // for them since the last such top.
+        let crested = !rising
+            && next.contact.point.y >= crest - CREST_RISE
+            && top.contact.point.y < crest - CREST_RISE;
+        if grips(&next) && (rising || crested) {
+            top = next;
         }
+        if !rising {
+            break;
+        }
+        crest = next.contact.point.y;
     }
     Some(top)
 }
@@ -200,6 +216,25 @@ fn first_top_ahead(
 /// How much a top must rise from one look to the next to be still climbing
 /// to its crest, in metres.
 const CREST_RISE: f32 = 0.01;
+
+/// Steepest facet of a lip's bevel the climb to its crest goes on over, in
+/// degrees from level. A voxel mesh bevels a lip at 37° to 45°, its facets on
+/// either side of the steepest top the fingers hold, and the climb stopped
+/// at the first too steep for them, partway up: one hand on the crest, the
+/// other under it. A bank steeper than this behind a lip is not climbed.
+const BEVEL_SLOPE_DEGREES: f32 = 50.0;
+
+/// Whether `hit` is on a lip's bevel: steeper than a hand holds, but no
+/// steeper than [`BEVEL_SLOPE_DEGREES`].
+fn on_bevel(hit: &WorldHit) -> bool {
+    hit.contact.normal.y >= BEVEL_SLOPE_DEGREES.to_radians().cos()
+}
+
+/// How steeply the lip runs from one hand to the other, in degrees from level.
+fn slant(a: Point3<f32>, b: Point3<f32>) -> f32 {
+    let across = (b - a).xz().norm();
+    (b.y - a.y).abs().atan2(across).to_degrees()
+}
 
 /// Where the body's centre stands on the top once pulled up: `stand_depth`
 /// behind the lip, on a top it can stand on, with room overhead for it.

@@ -27,8 +27,10 @@ pub struct LedgeConfig {
     pub grip_depth: f32,
     /// Open air above the lip a hand needs, in metres.
     pub hand_clearance: f32,
-    /// Most the two hands' lips may differ in height, in metres.
-    pub hand_step: f32,
+    /// Steepest the lip may run from one hand to the other, in degrees from
+    /// level: each hand holds its own lip point, on a lip slanting along a
+    /// wall or rough with swellings.
+    pub lip_slant_degrees: f32,
     /// Steepest face under a lip that still counts as ground rather than a
     /// face, in degrees from level: a face must be steeper.
     pub face_slope_degrees: f32,
@@ -92,9 +94,10 @@ pub struct LedgeConfig {
     pub reach_ahead_time: f32,
     /// Spacing of the looks along the arc, in seconds.
     pub reach_ahead_step: f32,
-    /// How far below the capsule's centre the feet look for a face to brace
-    /// on while hanging, in metres.
-    pub brace_drop: f32,
+    /// How far below the capsule's centre the face is felt for while
+    /// hanging, in metres: down past where the feet hang. It is felt for at
+    /// even steps down to here (`FaceBelow`).
+    pub brace_depth: f32,
 
     /// Speed out from the wall a back-jump leaves at, in m/s.
     pub back_jump_speed: f32,
@@ -115,7 +118,7 @@ impl Default for LedgeConfig {
             grip_slope_degrees: 40.0,
             grip_depth: 0.04,
             hand_clearance: 0.05,
-            hand_step: 0.04,
+            lip_slant_degrees: 25.0,
             face_slope_degrees: 60.0,
             stand_slope_degrees: 45.0,
             stand_depth: 0.35,
@@ -138,7 +141,7 @@ impl Default for LedgeConfig {
             lip_clearance: 0.03,
             reach_ahead_time: 0.3,
             reach_ahead_step: 0.05,
-            brace_drop: 0.35,
+            brace_depth: 0.8,
             back_jump_speed: 4.0,
             back_jump_lock: 0.6,
         }

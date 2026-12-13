@@ -11,7 +11,7 @@ use super::foot_placer::{FootPhase, FootPlacer};
 use super::humanoid::down::{GroundPlane, Lying};
 use super::humanoid::hang::{HangPhase, LedgeReading};
 use crate::character::grab::GrabConfig;
-use crate::character::ledge::LedgeSensor;
+use crate::character::ledge::{FaceBelow, LedgeSensor};
 use crate::character::locomotion::{LeanTowards, Ledge, LedgePhase};
 use crate::character::{
     CharacterIntent, CharacterState, Grounding, Immersion, LocomotionConfig, LocomotionState,
@@ -148,7 +148,9 @@ impl<'a> System<'a> for CharacterAnimationSystem {
                     (LocomotionState::Ledge(ledge), Some(config)) => ledge_reading(
                         ledge,
                         &physics.world,
-                        sensors.get(entity).is_some_and(|s| s.wall_below),
+                        sensors
+                            .get(entity)
+                            .map_or_else(FaceBelow::default, |s| s.face_below),
                         config,
                     ),
                     _ => None,
@@ -199,7 +201,7 @@ impl<'a> System<'a> for CharacterAnimationSystem {
 fn ledge_reading(
     ledge: &Ledge,
     world: &PhysicsWorld,
-    wall_below: bool,
+    face_below: FaceBelow,
     config: &LocomotionConfig,
 ) -> Option<LedgeReading> {
     let at = ledge.edge.in_world(world)?;
@@ -208,7 +210,7 @@ fn ledge_reading(
         LedgePhase::Grab { elapsed } => HangPhase::Catch {
             progress: (elapsed / timing.settle).clamp(0.0, 1.0),
         },
-        LedgePhase::Hang { lean } => HangPhase::Hang {
+        LedgePhase::Hang { lean, .. } => HangPhase::Hang {
             lean: lean.map_or(0.0, |lean| {
                 let held = (lean.held / timing.commit_hold).clamp(0.0, 1.0);
                 match lean.towards {
@@ -235,7 +237,7 @@ fn ledge_reading(
         face: at.face(),
         stand: at.stand,
         edge_velocity,
-        wall_below,
+        face_below,
     })
 }
 

@@ -1142,7 +1142,10 @@ mod tests {
             .unwrap()
             .locomotion = LocomotionState::Ledge(Ledge {
             edge: sensed.edge,
-            phase: LedgePhase::Hang { lean: None },
+            phase: LedgePhase::Hang {
+                lean: None,
+                stick: None,
+            },
         });
         {
             let mut intents = world.write_storage::<CharacterIntent>();
