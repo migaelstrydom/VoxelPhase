@@ -799,6 +799,10 @@ fn is_sane_query(aabb: &AABB) -> bool {
 }
 
 impl StaticGeometry for TerrainWorld {
+    fn edge_rounding_at(&self, point: Point3<f32>) -> f32 {
+        self.voxel_size_at(point)
+    }
+
     fn query_region(&self, aabb: &AABB) -> MeshPatch {
         if !admit_query(aabb) {
             return MeshPatch {

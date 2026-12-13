@@ -6,6 +6,8 @@
 //! detection (sphere-triangle, OBB-triangle, swept tests) is handled
 //! by the physics engine itself.
 
+use nalgebra::Point3;
+
 use crate::collision::{MeshPatch, SurfaceId, Triangle, AABB};
 
 use super::static_surface::StaticSurface;
@@ -58,5 +60,12 @@ pub trait StaticGeometry: Sync {
     /// the collider's values unchanged.
     fn surface(&self, _id: SurfaceId) -> Option<StaticSurface> {
         None
+    }
+
+    /// How far the mesh may have rounded off an edge near `point`, in
+    /// metres: a voxel mesh cuts any edge lying between its lattice planes
+    /// back by up to a voxel. Zero, the default, for geometry meshed exactly.
+    fn edge_rounding_at(&self, _point: Point3<f32>) -> f32 {
+        0.0
     }
 }

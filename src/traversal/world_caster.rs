@@ -48,6 +48,15 @@ pub struct WorldHit {
 }
 
 impl WorldCaster<'_> {
+    /// How far the mesh may have rounded off an edge where `hit` touched,
+    /// in metres: the terrain's voxel, nothing on a body.
+    pub fn edge_rounding_at(&self, hit: &WorldHit) -> f32 {
+        match hit.contact.body {
+            None => self.scenery.edge_rounding_at(hit.contact.point),
+            Some(_) => 0.0,
+        }
+    }
+
     /// A sphere of `radius` swept from `origin` along the unit `direction`
     /// for `length` metres.
     pub fn cast(

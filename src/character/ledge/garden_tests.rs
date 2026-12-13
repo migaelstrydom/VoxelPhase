@@ -1,6 +1,6 @@
 //! The edge test on voxel terrain, meshed as the game meshes it: the roof
 //! over the Traversal Garden's cave lip, 2.5 m up, and the Ledge Garden's
-//! bevelled box.
+//! bevelled box, and the intro's pillar, rounded and meshed at 0.5 m voxels.
 
 use std::path::Path;
 
@@ -95,4 +95,47 @@ fn a_bevelled_lip_is_held_at_its_top_wherever_the_body_rides() {
             assert!(edge.climbable());
         }
     }
+}
+
+/// The intro's pillar for a scroll: a winding stump of stone whose brow is
+/// rounded 0.35 m, meshed at 0.5 m voxels, which round it further. Caught
+/// from every side by a body jumping at it, its hands about 0.55 m over its
+/// centre, as a 0.25 m mesh's lip of the same shape is.
+#[test]
+fn the_intro_pillar_meshed_coarse_is_held_from_every_side() {
+    let level = load_level(Path::new("levels/intro.level.ron")).expect("the intro");
+    let terrain = build_terrain(&level);
+    let world = PhysicsWorld::new(PhysicsConfig::default());
+    let caster = WorldCaster {
+        world: &world,
+        scenery: &terrain,
+        exclude: &[],
+        filter: CollisionFilter::DEFAULT,
+        carriers: &[],
+    };
+    let (middle, radius) = (Point3::new(104.0, 0.0, 22.0), 0.25);
+    let refused: Vec<u32> = (0..24u32)
+        .map(|side| side * 15)
+        .filter(|&degrees| {
+            let bearing = (degrees as f32).to_radians();
+            let out = Vector3::new(bearing.cos(), 0.0, bearing.sin());
+            let held = (0..40).any(|step| {
+                let reach_out = 3.0 - step as f32 * 0.05;
+                [5.3, 5.45, 5.6, 5.75].into_iter().any(|y| {
+                    let centre = middle + out * reach_out + Vector3::y() * y;
+                    let reach = Reach {
+                        centre,
+                        heading: -out,
+                        radius,
+                        half_height: 0.5,
+                        mass: 70.0,
+                    };
+                    edge_at_hands(&caster, &reach, &LedgeConfig::default())
+                        .is_some_and(|edge| edge.climbable())
+                })
+            });
+            !held
+        })
+        .collect();
+    assert!(refused.is_empty(), "the pillar refused from {refused:?}°");
 }

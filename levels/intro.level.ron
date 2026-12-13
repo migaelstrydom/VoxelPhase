@@ -333,15 +333,20 @@ Level(
                     ),
                     // A pillar for a scroll, 4 m up: within reach from a
                     // 1.2 m block, past a jump's catch without one. A stump
-                    // of stone, its sides on the lattice and its lip crisp.
+                    // of stone, winding and leaning out to its foot, its
+                    // brow rounded 0.35 m (a lip holds to 0.5 m) and its
+                    // top rising a little away from the timber's side.
                     Massif(
-                        relief: Some((amplitude: 0.25, wavelength: 2.5, seed: 73)),
+                        relief: Some((amplitude: 0.2, wavelength: 2.0, seed: 73)),
                         skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
                         parts: [
                             Mass(
-                                outline: (points: [(102.5, 20.5), (105.5, 20.5), (105.5, 23.5), (102.5, 23.5)], sharp: true),
-                                top: 6.0, shoulder: 0.0, swell: 0.0,
+                                outline: (points: [(102.4, 21.0), (103.6, 20.3), (105.2, 20.6), (105.9, 21.8),
+                                                   (105.5, 23.3), (104.1, 23.8), (102.6, 23.1)],
+                                          warp: 0.3, seed: 73),
+                                top: 6.0, shoulder: 0.35, swell: 0.2,
                                 rim: 2.0, bottom: 0.5, taper: 1.0,
+                                slope: Some((from: (102.5, 22.0), to: (105.8, 22.0), rise: 0.25)),
                             ),
                         ],
                     ),

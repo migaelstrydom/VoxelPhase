@@ -94,8 +94,11 @@ An edge is the lip of a surface the hands can hold. There are two tiers:
 - **Grippable**, which enters the Ledge: you can hang, shimmy, drop and
   back-jump.
   - The top behind the lip faces up within `grip_slope` (40°) of vertical.
-  - The face starts within 30 cm under the lip. That holds a lip rounded
-    to about half a metre (a massif's `shoulder` of 0.5 m), and no rounder:
+  - The face starts within 30 cm under the lip, or on voxel terrain within
+    a voxel and 5 cm of it, whichever is deeper (`edge_rounding_at`): a
+    voxel mesh rounds a lip by up to a voxel. That holds a lip rounded to
+    about half a metre (a massif's `shoulder` of 0.5 m), at 0.25 m voxels
+    and at 0.5 m, where the mesh rounds the same lip further; and no rounder:
     a brow rounder than that is a slope, not a ledge.
   - The top is at least `grip_depth` (4 cm) deep behind the lip. That is a
     finger hold, not a foothold.
@@ -539,6 +542,8 @@ physics-free. Nothing is a canned clip:
   - an edge carried by its body when the body moves and turns.
 - The same on the Traversal Garden's cave roof as voxel terrain,
   `garden_tests.rs` (`traversal_scenarios`).
+- The intro's pillar, its brow rounded 0.35 m and meshed at 0.5 m voxels,
+  held from every side, `garden_tests.rs`.
 - The face below the lip, `face_below.rs`, and feet kept off it, plumb and
   leaning out, `animation/humanoid/hang.rs`.
 - The grip carrying a body, `grip_tests.rs`: a swimmer caught lying over

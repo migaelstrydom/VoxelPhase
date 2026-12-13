@@ -139,4 +139,8 @@ impl StaticGeometry for SceneryView<'_> {
     fn surface(&self, id: SurfaceId) -> Option<StaticSurface> {
         self.source.surface(id)
     }
+
+    fn edge_rounding_at(&self, point: Point3<f32>) -> f32 {
+        self.source.edge_rounding_at(point)
+    }
 }

@@ -11,8 +11,27 @@ use super::edge::{Edge, WorldEdge};
 const FINGER: f32 = 0.02;
 /// How far under the lip the face is felt for, in metres, nearest first:
 /// just under a sharp lip (a free slab's), and further down below the bevel
-/// a voxel mesh cuts on a lip, about a voxel high.
+/// a voxel mesh cuts on a lip, about a voxel high at 0.25 m voxels.
 const FACE_DROPS: [f32; 3] = [0.06, 0.15, 0.3];
+/// How far under the lip the face is felt for beyond the mesh's own rounding
+/// of the edge, in metres. A voxel mesh cuts a lip back by up to a voxel: at
+/// 0.25 m voxels, `FACE_DROPS` reach this far past it, and hold a lip
+/// rounded to about half a metre; at 0.5 m voxels the mesh rounds that lip
+/// further, and the face is felt for further down, to a voxel and this.
+const FACE_BEYOND_ROUNDING: f32 = 0.05;
+/// Spacing of the looks for the face past `FACE_DROPS`, in metres.
+const FACE_STEP: f32 = 0.15;
+
+/// How far under a lip the face is felt for, nearest first, where the mesh
+/// may have rounded the edge by `rounding`.
+fn face_drops(rounding: f32) -> impl Iterator<Item = f32> {
+    let last = FACE_DROPS[FACE_DROPS.len() - 1];
+    let deepest = (rounding + FACE_BEYOND_ROUNDING).max(last);
+    let beyond = ((deepest - last) / FACE_STEP - 1.0e-3).ceil().max(0.0) as usize;
+    FACE_DROPS
+        .into_iter()
+        .chain((1..=beyond).map(move |i| (last + i as f32 * FACE_STEP).min(deepest)))
+}
 /// How far beyond the face the top may begin, in metres: a voxel mesh's
 /// bevel on a lip, about a voxel wide.
 const BEVEL: f32 = 0.3;
@@ -119,7 +138,7 @@ fn hand_hold(
 
     let face_length = reach.radius + config.reach_ahead + FINGER;
     let steep = config.face_slope_degrees.to_radians().cos();
-    let face = FACE_DROPS.iter().find_map(|drop| {
+    let face = face_drops(caster.edge_rounding_at(&top)).find_map(|drop| {
         let from = Point3::new(origin.x, lip - drop, origin.z);
         caster
             .cast(from, reach.heading, face_length, FINGER)
