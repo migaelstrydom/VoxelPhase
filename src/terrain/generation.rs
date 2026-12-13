@@ -23,7 +23,7 @@ use super::field::{excavate, rasterise};
 use super::landform::{Basin, Channel, Landmass};
 use super::massif::rasterise_massif;
 use super::traversal::{route_plan, RoutePart};
-use super::underside::ColumnUnderside;
+use super::underside::{ColumnUnderside, Laid};
 use super::voxel::{Voxel, VoxelMaterial};
 use crate::collision::AABB;
 use crate::level::{
@@ -334,17 +334,20 @@ impl<'a> Column<'a> {
     /// face only a few voxels wide began its layers again, and a ramp's flank
     /// wore stripes of turf and soil parallel to the ramp.
     ///
-    /// In a hung column, what lies nearer the underside than the surface is
-    /// the underside's own material.
+    /// In a hung column, what lies nearer a keel's underside or side than
+    /// the surface is the keel's own material, and over a keel's shoulder
+    /// the depth runs from the rounded surface.
     fn material_at(&self, y: f32, step: f32) -> VoxelMaterial {
-        if let Some(material) = self
+        let lowered = match self
             .underside
             .as_ref()
-            .and_then(|underside| underside.material_at(y, step, self.height))
+            .map(|underside| underside.laid_at(y, step, self.height))
         {
-            return material;
-        }
-        let depth = self.depth_origin - y;
+            Some(Laid::Keel(material)) => return material,
+            Some(Laid::Surface { lowered }) => lowered,
+            None => 0.0,
+        };
+        let depth = self.depth_origin - y - lowered;
         let on_face = self.under_face || (depth >= step && y > self.face_below);
         material_at_depth(
             depth,
@@ -366,10 +369,11 @@ impl<'a> Column<'a> {
     ///
     /// A hung column is bounded by its underside as well (`underside`).
     fn density_at(&self, y: f32, step: f32) -> f32 {
-        let mut density = (self.height - y) / (step * self.stretch);
-        if let Some(underside) = &self.underside {
-            density = density.min(underside.density_at(y, step));
-        }
+        let surface = (self.height - y) / (step * self.stretch);
+        let density = self
+            .underside
+            .as_ref()
+            .map_or(surface, |underside| underside.density_at(y, surface, step));
         let density = density.clamp(-1.0, 1.0);
         density.signum() * density.abs().max(SURFACE_BAND)
     }
@@ -1743,6 +1747,7 @@ mod tests {
                 taper: 6.0,
                 warp: 0.0,
                 roughness: 0.0,
+                shoulder: 0.0,
                 seed: 0,
                 material: VoxelMaterialId::Slate,
             }],
@@ -1836,8 +1841,44 @@ mod tests {
         );
     }
 
-    /// What lies nearer the underside than the surface is the keel's
-    /// material; the surface's own layers lay the rest, turf on top. The
+    /// A keel's shoulder rolls the surface over into the side along a
+    /// quarter circle of its radius, here 1 m round a corner at (7.1, 2.0):
+    /// the side is pulled in and the surface pulled down near the edge. With
+    /// the rim at -1 m, the side between the shoulder and the foot stands
+    /// where the outline puts it, and the foot, rounded too, is pulled in.
+    #[test]
+    fn a_keels_shoulder_rounds_the_coasts_lip_and_foot() {
+        let mut terrain = hung_island();
+        let UndersideFeature::Keel { shoulder, rim, .. } = &mut terrain.underside[0];
+        *shoulder = 1.0;
+        *rim = -1.0;
+        let step = terrain.voxel_size;
+        let grid = generated(&terrain);
+        let on_circle = |across: f32| (1.0 - across * across).sqrt();
+
+        let side = crossing(&grid, Point3::new(7.5, 2.5, 0.0), 0, step);
+        let expected = 7.1 + on_circle(0.5);
+        assert!(
+            (side - expected).abs() < 0.02,
+            "side at x = {side}, not {expected}"
+        );
+        let top = crossing(&grid, Point3::new(7.5, 2.5, 0.0), 1, step);
+        let expected = 2.0 + on_circle(0.4);
+        assert!(
+            (top - expected).abs() < 0.02,
+            "top at y = {top}, not {expected}"
+        );
+        let between = crossing(&grid, Point3::new(8.0, 1.0, 0.0), 0, step);
+        assert!(
+            (between - 8.1).abs() < 0.02,
+            "side between at x = {between}"
+        );
+        let foot = crossing(&grid, Point3::new(8.0, -0.5, 0.0), 0, step);
+        assert!(foot < 8.08, "foot at x = {foot}");
+    }
+
+    /// What lies nearer the underside or the side than the surface is the
+    /// keel's material; the surface's own layers lay the rest, turf on top. The
     /// bedrock band at the floor of the bounds is far below and lays nothing.
     #[test]
     fn a_keels_underside_is_its_own_material() {
@@ -1848,9 +1889,10 @@ mod tests {
         assert_eq!(material(0.0, 2.5), VoxelMaterial::Grass);
         assert_eq!(material(0.0, -1.0), VoxelMaterial::Dirt);
         assert_eq!(material(0.0, -7.5), VoxelMaterial::Slate);
-        // 0.6 m in from the rim the belly is down at -0.7 m: soil over the
-        // keel's stone, parted halfway.
-        assert_eq!(material(7.5, 2.0), VoxelMaterial::Dirt);
+        // 0.6 m in from the side, what lies deeper than that under the
+        // surface is the side's stone; turf over it.
+        assert_eq!(material(7.5, 2.5), VoxelMaterial::Grass);
+        assert_eq!(material(7.5, 2.0), VoxelMaterial::Slate);
         assert_eq!(material(7.5, -0.5), VoxelMaterial::Slate);
     }
 

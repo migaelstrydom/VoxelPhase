@@ -138,6 +138,8 @@ pub struct Keel<'a> {
     pub taper: f32,
     pub warp: f32,
     pub roughness: f32,
+    /// Radius of the lip where the surface rolls over into the side, m.
+    pub shoulder: f32,
     pub seed: u32,
 }
 
@@ -312,6 +314,7 @@ mod tests {
             taper: 6.0,
             warp: 0.0,
             roughness: 0.0,
+            shoulder: 0.0,
             seed: 0,
         };
         let edge = keel.sample(10.0, 0.0);

@@ -662,14 +662,14 @@ shape's outline. Around and below the land there is nothing.
 
 | Shape | Effect | Parameters |
 |-------|--------|------------|
-| **Keel** | The rock under a floating island: a sheer side on its outline from the surface down to `rim`, then a belly leaning in like a mountain upside down, steepest at the rim and level `taper` inland, at `bottom` | outline (xz polygon), rim, bottom, taper, warp, roughness, seed, material (default `Rock`) |
+| **Keel** | The rock under a floating island: a sheer side on its outline from the surface down to `rim`, then a belly leaning in like a mountain upside down, steepest at the rim and level `taper` inland, at `bottom`; a `shoulder` rounds the side into the surface above and the belly below | outline (xz polygon), rim, bottom, taper, warp, roughness, shoulder, seed, material (default `Rock`) |
 
 ```ron
 base_height: 3.0,        // the shore's height: the surface runs on past the coast
 bedrock_thickness: 0.0,  // nothing reaches the floor of the bounds
 features: [ Landmass(outline: [...], shore_height: 3.0, height: 6.0, rise: 10.0, warp: 3.0, seed: 1) ],
 underside: [
-    Keel(outline: [...], rim: 1.0, bottom: -24.0, taper: 24.0,
+    Keel(outline: [...], rim: -2.0, bottom: -24.0, taper: 24.0, shoulder: 3.0,
          warp: 3.0, roughness: 3.0, seed: 1, material: Limestone),
 ],
 ```
@@ -681,9 +681,16 @@ underside: [
 - **Share the landmass's outline, `warp` and `seed`** and the keel's edge is
   that landmass's coast.
 - **`rim` sets the edge's thickness:** the surface on the coast less `rim`.
-  The solid nearer the underside than the surface is the keel's `material`;
-  the terrain's layers lay the rest, so the edge shows the turf and soil over
-  the stone.
+  The solid nearer the underside or the side than the surface is the keel's
+  `material`; the terrain's layers lay the rest, so the edge is stone under a
+  rind of turf.
+- **`shoulder` rolls the coast** (m): the surface curves over into the side,
+  and the side into the belly, along quarter circles of that radius, and the
+  turf rolls over with the surface. Without one the coast is a sharp lip on a
+  sheer cut, which reads from afar as a slice of cake. Give the edge room for
+  it: an edge 5 m thick takes a 3.5 m shoulder; a thinner one rounds to a
+  bullnose. Ground within `shoulder` of the coast falls away, so nothing
+  placed there should need a level floor.
 - **`roughness`** moves the belly in and out (ribs and gullies down its
   flanks) and up and down (crags under its flat). A rib reaching the outline
   leaves a sheer face under the coast, deep in proportion to the rib over

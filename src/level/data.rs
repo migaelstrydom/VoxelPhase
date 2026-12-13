@@ -321,6 +321,12 @@ pub enum UndersideFeature {
         /// short of `taper` for a belly without walls.
         #[serde(default)]
         roughness: f32,
+        /// Radius of the coast's lip (m): the surface rolls over into the
+        /// side along a quarter circle this wide and this deep, where without
+        /// one they meet at a sharp edge. Keep it under the edge's thickness
+        /// (the surface on the coast less `rim`).
+        #[serde(default)]
+        shoulder: f32,
         /// Noise seed for warp and crags.
         #[serde(default)]
         seed: u32,

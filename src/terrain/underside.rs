@@ -7,9 +7,24 @@
 //! of what the keels hold:
 //!
 //! ```text
-//!   density = min( surface − y ,  max over keels of min( y − underside , inland ) )
-//!                  └ heightfield ┘  └──────────────── this module ─────────────────┘
+//!   density = max over keels of min( lip( surface − y , inland ) , foot( y − underside , inland ) )
+//!                                    └──────────────────────── this module ─────────────────────────┘
 //! ```
+//!
+//! `lip` is where the surface meets the side and `foot` where the side meets
+//! the underside: each their minimum, a sharp edge, or with a keel's
+//! `shoulder` a round intersection, which rolls one into the other along a
+//! quarter circle of that radius:
+//!
+//! ```text
+//!   surface ────────╮           without:  ──────────┐
+//!                   │ side                          │
+//!   underside ─────╯                      ──────────┘
+//! ```
+//!
+//! What lies nearer a keel's underside or side than the surface is the
+//! keel's material, and the surface's layers lay the rest, rolled over a
+//! shoulder with the surface.
 //!
 //! Every term is a distance in voxels, so marching cubes puts the island's
 //! edge on its outline rather than where the lattice switches columns on and
@@ -40,6 +55,8 @@ struct Hold {
     stretch: f32,
     /// Distance inside the keel's outline, m; negative outside it.
     inland: f32,
+    /// Radius of the lip where the surface rolls over into the side, m.
+    shoulder: f32,
     /// What the keel's underside is made of.
     material: VoxelMaterial,
 }
@@ -76,6 +93,7 @@ impl ColumnUnderside {
                     underside,
                     stretch,
                     inland: here.inland,
+                    shoulder: keel.shoulder,
                     material: to_voxel_material(material),
                 })
             })
@@ -98,32 +116,73 @@ impl ColumnUnderside {
             .unwrap_or(i32::MAX)
     }
 
-    /// Signed distance from the solid the keels hold at height `y`, in
-    /// voxels and unclamped: positive inside.
-    pub(super) fn density_at(&self, y: f32, step: f32) -> f32 {
+    /// Signed distance from the solid the keels hold at height `y` under a
+    /// surface `surface` voxels above it, in voxels and unclamped: positive
+    /// inside.
+    pub(super) fn density_at(&self, y: f32, surface: f32, step: f32) -> f32 {
         self.holds
             .iter()
-            .map(|hold| hold.density_at(y, step))
+            .map(|hold| hold.density_under(surface, y, step))
             .fold(f32::NEG_INFINITY, f32::max)
     }
 
-    /// The material at height `y` where it lies nearer the underside of the
-    /// keel holding it than the `surface` above; `None` leaves it to the
-    /// surface's layers.
-    pub(super) fn material_at(&self, y: f32, step: f32, surface: f32) -> Option<VoxelMaterial> {
-        let hold = self
-            .holds
-            .iter()
-            .max_by(|a, b| a.density_at(y, step).total_cmp(&b.density_at(y, step)))?;
-        (y - hold.underside < surface - y).then_some(hold.material)
+    /// Who lays the solid at height `y` under a surface at `surface`: the
+    /// keel holding it, where it lies nearer that keel's underside or side
+    /// than the surface, and the surface's layers otherwise.
+    pub(super) fn laid_at(&self, y: f32, step: f32, surface: f32) -> Laid {
+        let above = (surface - y) / step;
+        let Some(hold) = self.holds.iter().max_by(|a, b| {
+            a.density_under(above, y, step)
+                .total_cmp(&b.density_under(above, y, step))
+        }) else {
+            return Laid::Surface { lowered: 0.0 };
+        };
+        let depth = surface - y;
+        if y - hold.underside < depth || hold.inland < depth {
+            return Laid::Keel(hold.material);
+        }
+        Laid::Surface {
+            lowered: depth - round_intersection(depth, hold.inland, hold.shoulder),
+        }
     }
 }
 
+/// Who lays the solid at a point of a hung column.
+pub(super) enum Laid {
+    /// The keel holding it, in its own material.
+    Keel(VoxelMaterial),
+    /// The surface's layers, by depth below a surface `lowered` metres
+    /// lower than the column's: where a keel's shoulder rolls the surface
+    /// over, its layers roll over with it.
+    Surface { lowered: f32 },
+}
+
 impl Hold {
-    /// Distance in voxels from the solid this keel holds: above its
-    /// underside and inside its outline.
-    fn density_at(&self, y: f32, step: f32) -> f32 {
-        ((y - self.underside) / (step * self.stretch)).min(self.inland / step)
+    /// Distance in voxels from the solid this keel holds under a surface
+    /// `surface` voxels above `y`: inside the side, rounded by the shoulder
+    /// into the surface above it and into the underside below.
+    fn density_under(&self, surface: f32, y: f32, step: f32) -> f32 {
+        let (side, radius) = (self.inland / step, self.shoulder / step);
+        let lip = round_intersection(surface, side, radius);
+        let foot = round_intersection(self.above_underside(y, step), side, radius);
+        lip.min(foot)
+    }
+
+    /// Distance in voxels above the underside.
+    fn above_underside(&self, y: f32, step: f32) -> f32 {
+        (y - self.underside) / (step * self.stretch)
+    }
+}
+
+/// The intersection of two solids given as distances inside them, its edge
+/// rounded to a quarter circle of `radius`: where both lie within `radius`
+/// of their surfaces, the distance inside the circle around the corner's
+/// centre. With no radius it is their minimum, a sharp edge.
+fn round_intersection(a: f32, b: f32, radius: f32) -> f32 {
+    if radius > 0.0 && a < radius && b < radius {
+        radius - (radius - a).hypot(radius - b)
+    } else {
+        a.min(b)
     }
 }
 
@@ -143,6 +202,7 @@ fn keel_of(feature: &UndersideFeature) -> (Keel<'_>, VoxelMaterialId) {
             taper,
             warp,
             roughness,
+            shoulder,
             seed,
             material,
         } => (
@@ -153,6 +213,7 @@ fn keel_of(feature: &UndersideFeature) -> (Keel<'_>, VoxelMaterialId) {
                 taper,
                 warp,
                 roughness,
+                shoulder,
                 seed,
             },
             material,
