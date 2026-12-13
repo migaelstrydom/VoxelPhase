@@ -1,7 +1,7 @@
 //! `Relief`: soft swellings over a solid's flanks, its walkable tops left
 //! calm.
 
-use nalgebra::Point3;
+use nalgebra::{Point3, Vector3};
 
 use crate::collision::AABB;
 use crate::utils::math::smoothstep;
@@ -27,6 +27,11 @@ const GRADIENT_STEP: f32 = 0.25;
 /// by a crisp edge, where the facing turns at once, the relief fades in no
 /// faster than the surface can follow: judged more finely, it would tear
 /// pockets under the top's edge where the side's swelling meets the calm top.
+///
+/// It is judged from a step above the point, so that the fade lies on the
+/// side, under the lip: judged at the point, it straddled the edge, and the
+/// top's last step was swollen and dug by the side's relief, a trough of
+/// shadow along the lip of anything narrow.
 const GRADIENT_STEP_PER_AMPLITUDE: f32 = 5.0;
 /// Farthest from a surface the density written for it changes with it, m:
 /// a voxel, at the coarsest voxels a level uses.
@@ -68,7 +73,7 @@ impl<F: Field> Field for Relief<F> {
             return d;
         }
         let step = GRADIENT_STEP.max(GRADIENT_STEP_PER_AMPLITUDE * self.amplitude);
-        let up = gradient(&self.inner, p, step).y;
+        let up = gradient(&self.inner, p + Vector3::y() * step, step).y;
         let weight = 1.0 - smoothstep(FULL_BELOW, CALM_FROM, up);
         if weight <= 0.0 {
             return d;
@@ -89,8 +94,6 @@ impl<F: Field> Field for Relief<F> {
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::Vector3;
-
     use super::*;
 
     /// A crisp edge: a level top at 0 over a wall at x = 0.
@@ -138,12 +141,26 @@ mod tests {
         );
     }
 
+    /// The top is calm up to its lip, even a narrow top's last metre.
     #[test]
-    fn the_top_inland_of_a_crisp_edge_stays_level() {
+    fn the_top_of_a_crisp_edge_stays_level_to_its_lip() {
         around_edge(|relief, p| {
-            if p.x <= -1.0 && p.y.abs() < 0.3 {
+            if p.x < -0.3 && p.y.abs() < 0.3 {
                 assert_eq!(relief.distance(p), Edge.distance(p), "at {p:?}");
             }
         });
+    }
+
+    /// Below the fade under the lip, the side takes the whole relief.
+    #[test]
+    fn the_side_under_a_crisp_edge_takes_the_relief() {
+        let moved = (0..8)
+            .map(|seed| {
+                let relief = Relief::new(Edge, 0.6, 6.0, seed);
+                let p = Point3::new(0.0, -7.0, 0.5);
+                (relief.distance(p) - Edge.distance(p)).abs()
+            })
+            .fold(0.0f32, f32::max);
+        assert!(moved > 0.1, "the side moved at most {moved} m");
     }
 }
