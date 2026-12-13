@@ -449,7 +449,10 @@ pull-up rising at 4 m/s now reports 4.2.
   upright. The physics counts a contact up to 60° off vertical as support,
   which a capsule's side meets once it leans past 30°, so a swimmer still
   standing up from its stroke, its side against a slope, would otherwise
-  be stood up mid-catch.
+  be stood up mid-catch. Nor does ground steeper than `stand_slope_degrees`
+  (45°) stand it up: under the intro's spawn boulder, a hanger's feet met
+  its swollen flank at 59.9°, inside the physics' 60°, and stood on it,
+  slid off it into a fall and caught the lip again, round and round.
 
 **Bodies too light to hold.** An edge on a moving body lighter than
 `bearing_mass_ratio` (3) times the hanger is not sensed (`probe::bears`).
@@ -584,6 +587,7 @@ physics-free. Nothing is a canned clip:
 | `ledge_heavy_tall` | a 14 t box 3.1 m high: hang, pull up, stand on top |
 | `ledge_platform_lift` | catches the rim of a platform rising from 1 m to 3.5 m, rides it up and back down, and stands when its feet reach the ground |
 | `ledge_platform_side`, `ledge_platform_diagonal` | catches the rim of a platform going side to side, and one going diagonally to the side and up, and rides it; at a reversal the hanger's momentum tugs the deck's edge and turns the 270 kg deck a little |
+| `intro_flank_hang` (`traversal_scenarios.rs`) | in the intro, a jump from the dell floor at the spawn boulder's south corner hangs from its lip, the feet on its flank, and stays hanging |
 | `ledge_platform_still` | hangs from a platform holding still, pulls up and stands on the deck, which tips under them |
 | `ledge_lip_<lip>_{hang,pull_up,shimmy,jump_mantle}` | each of eleven natural lips (z 84 to 144: massif walls 3.2 m high with shoulders of 0.2, 0.5 and 0.8 m, swellings, a lip slanting along the wall, tops rising and falling inland, a face leaning out, a lip winding in plan, and all together) caught, hung from, climbed and shimmied along to where it turns. The 0.8 m shoulder is not caught: rounder than a lip |
 

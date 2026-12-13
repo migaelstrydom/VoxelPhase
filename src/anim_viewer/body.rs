@@ -143,6 +143,7 @@ impl Body {
             dt,
             facts: Facts {
                 grounded: self.grounded,
+                ground_normal: self.grounded.then(Vector3::y),
                 immersion: Immersion::dry(),
                 position: self.position,
                 velocity: self.velocity,

@@ -19,6 +19,9 @@ pub struct Facts {
     /// Whether the body is supported, its contact chatter forgiven
     /// (`Conditioning::support`).
     pub grounded: bool,
+    /// The normal of what holds the body up, pointing away from it, while
+    /// `grounded`: how steep the ground under it is.
+    pub ground_normal: Option<Vector3<f32>>,
     /// The water at the body.
     pub immersion: Immersion,
     /// The body's centre.
@@ -42,6 +45,15 @@ impl Facts {
     /// Speed across the ground, in m/s.
     pub fn horizontal_speed(&self) -> f32 {
         self.velocity.x.hypot(self.velocity.z)
+    }
+
+    /// Whether the body is held up by ground no steeper than
+    /// `steepest_degrees` from level.
+    pub fn on_ground_within(&self, steepest_degrees: f32) -> bool {
+        self.grounded
+            && self
+                .ground_normal
+                .is_some_and(|normal| normal.y >= steepest_degrees.to_radians().cos())
     }
 
     /// Whether the body is moving up.

@@ -55,6 +55,7 @@ fn frame(grounded: bool) -> Frame {
     Frame {
         facts: Facts {
             grounded,
+            ground_normal: grounded.then(Vector3::y),
             immersion: Immersion::dry(),
             position: CENTRE,
             velocity: Vector3::zeros(),
@@ -69,6 +70,14 @@ fn frame(grounded: bool) -> Frame {
 
 fn air() -> Frame {
     frame(false)
+}
+
+/// `frame` held up by ground sloping `degrees` from level.
+fn on_ground(mut frame: Frame, degrees: f32) -> Frame {
+    let slope = degrees.to_radians();
+    frame.facts.grounded = true;
+    frame.facts.ground_normal = Some(Vector3::new(0.0, slope.cos(), -slope.sin()));
+    frame
 }
 
 impl Frame {
@@ -460,8 +469,7 @@ fn the_hands_are_free_on_foot_in_flight_and_in_the_water() {
 
 #[test]
 fn a_hanger_whose_feet_find_the_ground_stands() {
-    let mut grounded = air().edge(hang_lip());
-    grounded.facts.grounded = true;
+    let grounded = on_ground(air().edge(hang_lip()), 0.0);
     assert_eq!(
         advance(hanging(), grounded).0,
         LocomotionState::OnFoot(OnFoot::default())
@@ -483,9 +491,27 @@ fn a_hanger_whose_feet_find_the_ground_stands() {
 }
 
 #[test]
+fn a_hanger_whose_feet_find_a_face_too_steep_to_stand_on_hangs_on() {
+    let flank = on_ground(air().edge(hang_lip()), 59.0);
+    let caught = ledge(hang_lip(), LedgePhase::Grab { elapsed: 0.1 });
+    assert!(
+        matches!(advance(caught, flank).0, LocomotionState::Ledge(_)),
+        "a steep flank under the feet is not ground to stand on"
+    );
+    assert!(matches!(
+        advance(hanging(), flank).0,
+        LocomotionState::Ledge(_)
+    ));
+    let floor = on_ground(air().edge(hang_lip()), config().stand_slope_degrees - 1.0);
+    assert_eq!(
+        advance(caught, floor).0,
+        LocomotionState::OnFoot(OnFoot::default())
+    );
+}
+
+#[test]
 fn a_swimmer_still_standing_up_from_its_stroke_is_not_stood_up_by_its_side() {
-    let mut leaning = air().edge(hang_lip());
-    leaning.facts.grounded = true;
+    let mut leaning = on_ground(air().edge(hang_lip()), 0.0);
     leaning.facts.tilt = 75.0f32.to_radians();
     let caught = ledge(hang_lip(), LedgePhase::Grab { elapsed: 0.1 });
     assert!(

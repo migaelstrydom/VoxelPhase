@@ -34,7 +34,8 @@ pub struct LedgeConfig {
     /// Steepest face under a lip that still counts as ground rather than a
     /// face, in degrees from level: a face must be steeper.
     pub face_slope_degrees: f32,
-    /// Steepest top the body stands on after a pull-up, in degrees.
+    /// Steepest ground the body stands on out of a ledge, in degrees: the
+    /// top after a pull-up, or ground come up to a hanger's feet.
     pub stand_slope_degrees: f32,
     /// How far behind the lip the body stands after a pull-up, in metres:
     /// its radius and a margin.

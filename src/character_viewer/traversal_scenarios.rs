@@ -231,6 +231,21 @@ pub fn catalogue() -> Vec<Scenario> {
             "Traversal: stand still on the 0.7 m ledge's top, just behind the brink; stays",
             Script::new().then(Beat::stand(2.0)),
         ),
+        Scenario {
+            name: "intro_flank_hang",
+            summary:
+                "Intro: jump from the dell floor at the spawn boulder's south corner and hang, \
+                      the feet on its swollen flank, too steep to stand on; hangs",
+            level: "levels/intro.level.ron",
+            start: (-53.2, 51.35),
+            yaw: 0.0,
+            script: Script::new()
+                .then(Beat::stand(0.3))
+                .then(Beat::jump(0.8).towards(Vector3::zeros()))
+                .then(Beat::stand(8.0)),
+            camera: CameraRig::side().with_distance(6.0),
+            judged: Judged::Motion,
+        },
     ]
 }
 

@@ -19,6 +19,7 @@ fn ground() -> Frame {
     Frame {
         facts: Facts {
             grounded: true,
+            ground_normal: Some(Vector3::y()),
             immersion: Immersion::dry(),
             position: Point3::new(0.0, 0.5, 0.0),
             velocity: Vector3::zeros(),
@@ -35,6 +36,7 @@ fn ground() -> Frame {
 fn air() -> Frame {
     let mut frame = ground();
     frame.facts.grounded = false;
+    frame.facts.ground_normal = None;
     frame
 }
 

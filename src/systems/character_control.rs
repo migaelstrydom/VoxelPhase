@@ -151,6 +151,7 @@ impl<'a> System<'a> for CharacterControlSystem {
                 dt,
                 facts: Facts {
                     grounded: is_grounded,
+                    ground_normal: support.normal.filter(|_| is_grounded),
                     immersion,
                     position: Point3::from(pos.0),
                     velocity: motion.linear,
