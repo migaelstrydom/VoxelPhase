@@ -535,6 +535,38 @@ mod tests {
         );
     }
 
+    /// A landing on one block of a compound is that block's blow alone:
+    /// asked after another of its blocks, it is none of that one's.
+    #[test]
+    fn a_blow_on_one_collider_is_not_another_s() {
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let (body, colliders) = compound_slab(&mut world, 4.0, Vector3::new(0.0, -12.0, 0.0));
+        let (struck, spared) = (&colliders[..2], &colliders[2..]);
+        // Tilted onto one end, so only that end's blocks land.
+        world
+            .body_mut(body)
+            .unwrap()
+            .set_rotation(nalgebra::UnitQuaternion::from_axis_angle(
+                &Vector3::z_axis(),
+                0.3,
+            ));
+        let geometry = FlatQuadGeometry::new(50.0);
+        let mut stepper = SequentialStepper::new(FRAME_DT, 4);
+        let mut debug = DebugLines::default();
+        let (mut on_struck, mut on_spared) = (0.0f32, 0.0f32);
+        for _ in 0..20 {
+            stepper.step(&mut world, FRAME_DT, &geometry, &[], &[], &mut debug);
+            let blows = contact_blows(&world, body, &colliders);
+            if blows.iter().any(|blow| blow.magnitude > 0.0) {
+                on_struck = strongest(&world, body, struck);
+                on_spared = strongest(&world, body, spared);
+                break;
+            }
+        }
+        assert!(on_struck > 0.0, "the landing dealt no blow");
+        assert_eq!(on_spared, 0.0, "the raised end took the landing's blow");
+    }
+
     /// Waking up is not an impact: a slab that slept and is set sliding
     /// deals its colliders no blow.
     #[test]

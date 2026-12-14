@@ -30,6 +30,7 @@ use smallvec::SmallVec;
 use crate::collision::continuous::{
     gjk_raycast, swept_sphere_capsule, swept_sphere_sphere, swept_sphere_triangle, GjkRaycastHit,
 };
+use crate::collision::convex_hull::ConvexHull;
 use crate::collision::segment::closest_point_on_segment;
 use crate::collision::shape_view::ShapeView;
 use crate::collision::{SurfaceId, Triangle, AABB};
@@ -224,15 +225,10 @@ fn cast_against_collider(
             sphere_against_faces(start, travel, *radius, faces)
         }
         ColliderShape::ConvexHull { hull } => {
-            let faces = hull.faces.iter().map(|face| {
-                let corners: SmallVec<[Point3<f32>; 4]> = face
-                    .vertex_indices
-                    .iter()
-                    .map(|&i| obstacle.center + obstacle.rotation * hull.vertices[i as usize])
-                    .collect();
-                (obstacle.rotation * face.normal, corners)
-            });
-            sphere_against_faces(start, travel, *radius, faces)
+            if misses_grown_hull(start, travel, *radius, obstacle, hull) {
+                return None;
+            }
+            sphere_against_hull(start, travel, *radius, obstacle, hull)
         }
         ColliderShape::Capsule {
             half_height,
@@ -295,6 +291,136 @@ fn sphere_inside(view: &ShapeView, obstacle: &ShapeView) -> Option<FaceHit> {
         normal,
         point: view.center + normal * depth,
     }))
+}
+
+/// Slack on [`misses_grown_hull`]'s planes, m: rounding must never turn a
+/// touch into a miss.
+const GROWN_HULL_SLACK: f32 = 1.0e-4;
+
+/// Whether a sphere of `radius` cast from `start` along `travel` surely
+/// misses `hull`, standing as `obstacle`: its centre's path never enters the
+/// hull with every face pushed out by the radius, which holds every place
+/// the centre could touch from. A cast that only enters the hull's bounds,
+/// most of those met, is turned away here, without testing a face.
+fn misses_grown_hull(
+    start: Point3<f32>,
+    travel: Vector3<f32>,
+    radius: f32,
+    obstacle: &ShapeView,
+    hull: &ConvexHull,
+) -> bool {
+    let inverse = obstacle.rotation.inverse();
+    let from = inverse * (start - obstacle.center);
+    let along = inverse * travel;
+    let (mut enter, mut leave) = (0.0f32, 1.0f32);
+    for face in &hull.faces {
+        let on_face = hull.vertices[face.vertex_indices[0] as usize];
+        let reach = face.normal.dot(&on_face) + radius + GROWN_HULL_SLACK;
+        let height = face.normal.dot(&from) - reach;
+        let closing = face.normal.dot(&along);
+        if closing.abs() < f32::EPSILON {
+            if height > 0.0 {
+                return true;
+            }
+            continue;
+        }
+        let at = -height / closing;
+        if closing < 0.0 {
+            enter = enter.max(at);
+        } else {
+            leave = leave.min(at);
+        }
+        if enter > leave {
+            return true;
+        }
+    }
+    false
+}
+
+/// The share of `along` at which a point setting out `from` a ball's middle
+/// first comes within `reach` of it; `None` if it never does.
+fn reaches_ball(from: Vector3<f32>, along: Vector3<f32>, reach: f32) -> Option<f32> {
+    let outside = from.norm_squared() - reach * reach;
+    if outside <= 0.0 {
+        return Some(0.0);
+    }
+    let (square, closing) = (along.norm_squared(), from.dot(&along));
+    if closing >= 0.0 {
+        return None;
+    }
+    let discriminant = closing * closing - square * outside;
+    (discriminant >= 0.0).then(|| (-closing - discriminant.sqrt()) / square)
+}
+
+/// [`sphere_against_faces`] for `hull`, standing as `obstacle`, its faces
+/// met in the order the sphere could first reach them: none can be touched
+/// before the centre comes within the radius of its plane, so once that is
+/// later than the touch found, no face left can come first, nor before it
+/// comes within the radius of the ball round the face's corners; and a face
+/// the centre is already that far behind, or whose ball it passes by, it
+/// never reaches. A hull of a
+/// hundred faces is met in two or three of them.
+fn sphere_against_hull(
+    start: Point3<f32>,
+    travel: Vector3<f32>,
+    radius: f32,
+    obstacle: &ShapeView,
+    hull: &ConvexHull,
+) -> Option<FaceHit> {
+    let end = start + travel;
+    let inverse = obstacle.rotation.inverse();
+    let from = inverse * (start - obstacle.center);
+    let along = inverse * travel;
+    let mut reachable: SmallVec<[(f32, usize, Vector3<f32>); 64]> = hull
+        .faces
+        .iter()
+        .enumerate()
+        .filter_map(|(index, face)| {
+            let closing = face.normal.dot(&along);
+            if closing >= 0.0 {
+                return None;
+            }
+            let height = face
+                .normal
+                .dot(&(from - hull.vertices[face.vertex_indices[0] as usize]));
+            // Further behind its plane than the radius and going deeper,
+            // the sphere never comes near the face.
+            if height < -radius {
+                return None;
+            }
+            let by_plane = ((height - radius) / -closing).max(0.0);
+            let (middle, spread) = hull.face_ball(index);
+            let by_ball = reaches_ball(from - middle, along, radius + spread + GROWN_HULL_SLACK)?;
+            let earliest = by_plane.max(by_ball);
+            (earliest <= 1.0).then_some((earliest, index, obstacle.rotation * face.normal))
+        })
+        .collect();
+    reachable.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut first = FirstTouch::new(travel);
+    for (earliest, index, normal) in reachable {
+        if first.settled_before(earliest) {
+            break;
+        }
+        let corners: SmallVec<[Point3<f32>; 6]> = hull.faces[index]
+            .vertex_indices
+            .iter()
+            .map(|&i| obstacle.center + obstacle.rotation * hull.vertices[i as usize])
+            .collect();
+        for i in 1..corners.len() - 1 {
+            let triangle = Triangle::new(corners[0], corners[i], corners[i + 1]);
+            if let Some(hit) = swept_sphere_triangle(start, end, radius, &triangle) {
+                first.offer(FaceHit {
+                    hit: GjkRaycastHit {
+                        t: hit.t,
+                        normal: hit.normal,
+                        point: hit.point,
+                    },
+                    face_normal: normal,
+                });
+            }
+        }
+    }
+    first.into_hit()
 }
 
 /// Where a sphere of `radius` cast from `start` along `travel` first touches
@@ -381,6 +507,15 @@ impl FirstTouch {
             }
             best.face_normal = face_normal;
         }
+    }
+
+    /// Whether no touch from `fraction` of the travel on could still count:
+    /// the first one found is earlier, beyond being the same touch.
+    fn settled_before(&self, fraction: f32) -> bool {
+        let same = SAME_TOUCH / self.length.max(1.0e-9);
+        self.best
+            .as_ref()
+            .is_some_and(|best| fraction > best.hit.t + same)
     }
 
     fn into_hit(self) -> Option<FaceHit> {
@@ -652,6 +787,82 @@ mod tests {
 
     fn down(distance: f32) -> Vector3<f32> {
         Vector3::new(0.0, -distance, 0.0)
+    }
+
+    /// Every cast the grown hull turns away misses the hull's faces too, and
+    /// a hull met in the order its faces could be reached is met where every
+    /// face of it would be.
+    #[test]
+    fn the_grown_hull_turns_away_only_casts_that_miss() {
+        use crate::collision::convex_hull::prism_hull;
+        let hull = prism_hull(7, 0.6, 0.4);
+        let rotation = nalgebra::UnitQuaternion::from_euler_angles(0.3, 0.8, -0.2);
+        let obstacle = ShapeView {
+            center: Point3::new(0.2, 1.0, -0.1),
+            rotation,
+            shape: &ColliderShape::ConvexHull {
+                hull: std::sync::Arc::new(hull.clone()),
+            },
+        };
+        let mut seed = 12345u32;
+        let mut random = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
+        };
+        let (mut turned, mut touched) = (0, 0);
+        for _ in 0..4000 {
+            let start = obstacle.center + Vector3::new(random(), random(), random()) * 2.0;
+            let travel = Vector3::new(random(), random(), random()) * 3.0;
+            let radius = 0.05 + 0.3 * random().abs();
+            let faces = hull.faces.iter().map(|face| {
+                let corners: SmallVec<[Point3<f32>; 4]> = face
+                    .vertex_indices
+                    .iter()
+                    .map(|&i| obstacle.center + rotation * hull.vertices[i as usize])
+                    .collect();
+                (rotation * face.normal, corners)
+            });
+            let touch = sphere_against_faces(start, travel, radius, faces);
+            if misses_grown_hull(start, travel, radius, &obstacle, &hull) {
+                turned += 1;
+                assert!(
+                    touch.is_none(),
+                    "turned away a cast from {start:?} that touches"
+                );
+            } else if touch.is_some() {
+                touched += 1;
+            }
+            let sphere = ColliderShape::Sphere { radius };
+            let caster = ShapeView {
+                center: start,
+                rotation: nalgebra::UnitQuaternion::identity(),
+                shape: &sphere,
+            };
+            let met = cast_against_collider(&caster, &obstacle, travel);
+            match (&touch, &met) {
+                (None, None) => {}
+                (Some(all), Some(met)) => {
+                    assert!((all.hit.t - met.hit.t).abs() < 1.0e-6, "from {start:?}");
+                    assert!(
+                        (all.face_normal - met.face_normal).norm() < 1.0e-5,
+                        "from {start:?}"
+                    );
+                    assert!(
+                        (all.hit.point - met.hit.point).norm() < 1.0e-5,
+                        "from {start:?}"
+                    );
+                }
+                _ => panic!(
+                    "from {start:?}: every face {touch:?}, met {met:?}",
+                    touch = touch.is_some(),
+                    met = met.is_some()
+                ),
+            }
+        }
+        assert!(
+            turned > 1000 && touched > 100,
+            "{turned} turned, {touched} touched"
+        );
     }
 
     /// A half-metre cube three metres up lands on the ground after 2.5 m.

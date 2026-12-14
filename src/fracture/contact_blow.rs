@@ -80,8 +80,9 @@ impl ContactBlow {
 }
 
 /// The hardest blow each of `colliders`, on `body`, took in the last step,
-/// in their order. A hit that names no collider on the body's side (a
-/// sweep's) lands on the nearest of them.
+/// in their order. A hit on another of the body's colliders lands on none
+/// of them; one that names no collider on the body's side (a sweep's) lands
+/// on the nearest of them.
 pub fn contact_blows(
     world: &PhysicsWorld,
     body: RigidBodyHandle,
@@ -96,10 +97,12 @@ pub fn contact_blows(
         if !blow.magnitude.is_finite() {
             continue;
         }
-        let index = side
-            .collider()
-            .and_then(|own| colliders.iter().position(|&c| c == own))
-            .or_else(|| nearest(world, body, colliders, hit.point));
+        // A hit on another of the body's colliders is not theirs: the
+        // stone round a bubble takes the player's shoulder, not the glass.
+        let index = match side.collider() {
+            Some(own) => colliders.iter().position(|&c| c == own),
+            None => nearest(world, body, colliders, hit.point),
+        };
         if let Some(index) = index {
             if blow.magnitude > blows[index].magnitude {
                 blows[index] = blow;

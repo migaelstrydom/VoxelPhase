@@ -41,8 +41,16 @@ const FILL: f32 = 1.4;
 const LEAST_POINTS: usize = 40;
 /// Deepest the cuts go.
 const DEEPEST: usize = 9;
-/// Directions a piece's hull is found along: its extreme point along each.
+/// Directions a piece's hull is judged along while it is being cut: its
+/// extreme point along each.
 const DIRECTIONS: usize = 60;
+/// Corners a tile's collider takes spread over its faces, besides its
+/// extremes: a gently curved face holds few extremes along directions
+/// spread over the sphere, and its hull would cut its curve in long chords.
+const SPREAD_CORNERS: usize = 40;
+/// How near two corners of a tile's collider may come, in grid spacings:
+/// nearer, and the hull's faces between them are slivers.
+const WELD: f32 = 0.5;
 /// How near two tiles' points must be to count as meeting, in grid
 /// spacings.
 const MEETING: f32 = 1.5;
@@ -94,7 +102,7 @@ impl Tiling {
         let tiles = groups
             .iter()
             .map(|points| Tile {
-                corners: extremes(points),
+                corners: corners(form, points, floor),
                 foot: foot_of(points, floor),
             })
             .collect();
@@ -212,21 +220,21 @@ fn filled(points: &[Vector3<f32>]) -> f32 {
     points.len() as f32 * SPACING.powi(3)
 }
 
-/// Directions spread evenly over the sphere.
-fn directions() -> impl Iterator<Item = Vector3<f32>> {
+/// `count` directions spread evenly over the sphere.
+fn directions(count: usize) -> impl Iterator<Item = Vector3<f32>> {
     let golden = PI * (3.0 - 5.0f32.sqrt());
-    (0..DIRECTIONS).map(move |k| {
-        let y = 1.0 - 2.0 * (k as f32 + 0.5) / DIRECTIONS as f32;
+    (0..count).map(move |k| {
+        let y = 1.0 - 2.0 * (k as f32 + 0.5) / count as f32;
         let ring = (1.0 - y * y).sqrt();
         let turn = golden * k as f32;
         Vector3::new(ring * turn.cos(), y, ring * turn.sin())
     })
 }
 
-/// The points of `points` furthest along each direction: the corners of a
-/// hull close to theirs, and few enough for a collider.
-fn extremes(points: &[Vector3<f32>]) -> Vec<Vector3<f32>> {
-    let mut corners: Vec<Vector3<f32>> = directions()
+/// The points of `points` furthest along each of `count` directions: the
+/// corners of a hull close to theirs, and few enough for a collider.
+fn extremes_along(points: &[Vector3<f32>], count: usize) -> Vec<Vector3<f32>> {
+    let mut corners: Vec<Vector3<f32>> = directions(count)
         .map(|direction| {
             *points
                 .iter()
@@ -243,9 +251,104 @@ fn extremes(points: &[Vector3<f32>]) -> Vec<Vector3<f32>> {
     corners
 }
 
+/// The corners of the collider of a tile of `points`: its extremes, and
+/// corners spread over its faces, each on the surface of `form` where it
+/// is near it.
+fn corners(form: &Clay, points: &[Vector3<f32>], floor: f32) -> Vec<Vector3<f32>> {
+    let moved = onto_surface(form, points, floor);
+    let faces: Vec<Vector3<f32>> = moved
+        .iter()
+        .zip(points)
+        .filter(|(moved, point)| moved != point)
+        .map(|(moved, _)| *moved)
+        .collect();
+    let mut corners: Vec<Vector3<f32>> = Vec::new();
+    for candidate in extremes_along(&moved, DIRECTIONS)
+        .into_iter()
+        .chain(spread(&faces, SPREAD_CORNERS))
+    {
+        if corners
+            .iter()
+            .all(|corner| (corner - candidate).norm() > WELD * SPACING)
+        {
+            corners.push(candidate);
+        }
+    }
+    corners
+}
+
+/// Up to `count` of `points`, each the furthest from those taken before.
+fn spread(points: &[Vector3<f32>], count: usize) -> Vec<Vector3<f32>> {
+    let Some(&first) = points.first() else {
+        return Vec::new();
+    };
+    let mut taken = vec![first];
+    let mut nearest: Vec<f32> = points.iter().map(|p| (p - first).norm_squared()).collect();
+    while taken.len() < count {
+        let Some((index, &far)) = nearest.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))
+        else {
+            break;
+        };
+        if far == 0.0 {
+            break;
+        }
+        let next = points[index];
+        taken.push(next);
+        for (distance, point) in nearest.iter_mut().zip(points) {
+            *distance = distance.min((point - next).norm_squared());
+        }
+    }
+    taken
+}
+
+/// `points`, grid points inside the stone of `form`, each within a grid
+/// spacing of its surface moved out onto it, kept on or above the floor:
+/// the grid stops short of the surface by up to a spacing, and a hull of
+/// grid points alone would stand that far inside the look.
+fn onto_surface(form: &Clay, points: &[Vector3<f32>], floor: f32) -> Vec<Vector3<f32>> {
+    points
+        .par_iter()
+        .map(|&point| match form.distance(point) {
+            depth if depth < -SPACING => point,
+            _ => {
+                let mut moved = surface_near(form, point);
+                moved.y = moved.y.max(floor);
+                moved
+            }
+        })
+        .collect()
+}
+
+/// The point on the surface of `form` nearest `point`, found by stepping
+/// down its distance; `point` itself if the steps stray.
+fn surface_near(form: &Clay, point: Vector3<f32>) -> Vector3<f32> {
+    const STEP: f32 = 0.1 * SPACING;
+    const ROUNDS: usize = 3;
+    let mut moved = point;
+    for _ in 0..ROUNDS {
+        let along = |axis: Vector3<f32>| {
+            form.distance(moved + axis * STEP) - form.distance(moved - axis * STEP)
+        };
+        let gradient = Vector3::new(
+            along(Vector3::x()),
+            along(Vector3::y()),
+            along(Vector3::z()),
+        );
+        let Some(outward) = gradient.try_normalize(1.0e-6) else {
+            break;
+        };
+        moved -= outward * form.distance(moved);
+    }
+    if (moved - point).norm() > 2.0 * SPACING {
+        point
+    } else {
+        moved
+    }
+}
+
 /// The volume of the hull of `points`, m³; zero for points that hold none.
 fn hull_volume(points: &[Vector3<f32>]) -> f32 {
-    let corners = extremes(points);
+    let corners = extremes_along(points, DIRECTIONS);
     let Some((corners, triangles)) = convex_hull(&corners) else {
         return 0.0;
     };
@@ -328,6 +431,7 @@ fn joints(groups: &[Vec<Vector3<f32>>]) -> Vec<Joint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collision::convex_hull::MAX_HULL_VERTICES;
     use crate::shape::Lump;
 
     /// A hollow half ball of radius 1.5, its shell 0.2 thick, standing on
@@ -397,7 +501,45 @@ mod tests {
     fn every_tile_is_few_enough_corners_to_collide() {
         let (tiling, _) = tiling();
         for tile in &tiling.tiles {
-            assert!(tile.corners.len() >= 4 && tile.corners.len() <= DIRECTIONS);
+            assert!(tile.corners.len() >= 4 && tile.corners.len() <= MAX_HULL_VERTICES);
         }
+    }
+
+    /// How far `point` lies outside the hull of `corners`, m; negative
+    /// inside.
+    fn outside(corners: &[Vector3<f32>], point: Vector3<f32>) -> f32 {
+        let (corners, triangles) = convex_hull(corners).expect("a tile encloses a volume");
+        triangles
+            .iter()
+            .map(|&[a, b, c]| {
+                let normal = (corners[b] - corners[a])
+                    .cross(&(corners[c] - corners[a]))
+                    .normalize();
+                normal.dot(&(point - corners[a]))
+            })
+            .fold(f32::MIN, f32::max)
+    }
+
+    #[test]
+    fn the_tiles_reach_the_stone_s_outer_face() {
+        const LEAST_REACH: f32 = 0.03;
+        let (tiling, hole) = tiling();
+        let mut worst: f32 = 0.0;
+        for direction in directions(400).filter(|d| d.y > 0.05) {
+            let point = direction * 1.5;
+            if (point - hole).norm() < 0.6 {
+                continue;
+            }
+            let short = tiling
+                .tiles
+                .iter()
+                .map(|tile| outside(&tile.corners, point))
+                .fold(f32::MAX, f32::min);
+            worst = worst.max(short);
+        }
+        assert!(
+            worst < LEAST_REACH,
+            "the face stands {worst:.3} m out of every tile"
+        );
     }
 }

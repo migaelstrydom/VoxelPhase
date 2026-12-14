@@ -122,9 +122,10 @@ const HORN_RADII: (f32, f32) = (0.3, 0.04);
 const HORN_STEPS: usize = 10;
 /// The ring on the mound's crown: its radius, and its tube's.
 const RING: (f32, f32) = (0.6, 0.12);
-/// Limbs the ring is modelled in, and capsules it collides as.
+/// Limbs the ring is modelled in, and capsules it collides as: as many, or
+/// the chords of fewer would stand proud of its inner curve.
 const RING_STEPS: usize = 16;
-const RING_BLOCKS: usize = 6;
+const RING_BLOCKS: usize = RING_STEPS;
 
 /// A form an outcrop can take, with what can be chosen of it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
@@ -666,7 +667,7 @@ fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
             root + out * 0.6 + Vector3::y() * rise + side * twist,
             HORN_STEPS,
         );
-        let (shaped, colliders) = tube(form, &points, horn_radius, 3, SPIKE_FLARE);
+        let (shaped, colliders) = tube(form, &points, horn_radius, 1, SPIKE_FLARE);
         form = shaped;
         limbs.push(Limb {
             colliders,

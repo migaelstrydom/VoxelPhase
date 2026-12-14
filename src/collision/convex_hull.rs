@@ -74,6 +74,9 @@ pub struct ConvexHull {
     /// Each face's area vector, m²: its outward normal times its area, in
     /// the order of `faces`.
     face_areas: Vec<Vector3<f32>>,
+    /// Each face's bounding ball, in the order of `faces`: the middle of
+    /// its corners, and how far the furthest corner is from it.
+    face_balls: Vec<(Vector3<f32>, f32)>,
 }
 
 impl ConvexHull {
@@ -119,6 +122,11 @@ impl ConvexHull {
             .map(|face| face_area(&vertices, face))
             .collect();
 
+        let face_balls = canonical_faces
+            .iter()
+            .map(|face| face_ball(&vertices, face))
+            .collect();
+
         Self {
             vertices,
             faces: canonical_faces,
@@ -127,6 +135,7 @@ impl ConvexHull {
             box_center: (min_v + max_v) / 2.0,
             box_half_extents: extent / 2.0,
             face_areas,
+            face_balls,
         }
     }
 
@@ -245,7 +254,18 @@ impl ConvexHull {
                 .iter()
                 .map(|area| area * (factor * factor))
                 .collect(),
+            face_balls: self
+                .face_balls
+                .iter()
+                .map(|(middle, spread)| (middle * factor, spread * factor))
+                .collect(),
         }
+    }
+
+    /// The bounding ball of face `index`, in hull space: the middle of its
+    /// corners, and how far its furthest corner is from that.
+    pub fn face_ball(&self, index: usize) -> (Vector3<f32>, f32) {
+        self.face_balls[index]
     }
 
     /// Compute the inertia tensor for this hull at the given mass.
@@ -489,6 +509,15 @@ fn canonicalize_faces(
     }
 
     faces
+}
+
+/// The middle of `face`'s corners, and how far its furthest corner is from
+/// it.
+fn face_ball(vertices: &[Vector3<f32>], face: &HullFace) -> (Vector3<f32>, f32) {
+    let corners = || face.vertex_indices.iter().map(|&i| vertices[i as usize]);
+    let middle = corners().sum::<Vector3<f32>>() / face.vertex_indices.len() as f32;
+    let spread = corners().map(|c| (c - middle).norm()).fold(0.0, f32::max);
+    (middle, spread)
 }
 
 fn compute_face_normal(

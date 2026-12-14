@@ -383,7 +383,7 @@ impl Tint for InOutcrop {
 
 /// The convex hull of `points`, reduced to at most a hull's corners.
 fn hull_of(points: &[Vector3<f32>]) -> ConvexHull {
-    let (corners, triangles) = convex_hull(points).expect("an outcrop's block encloses a volume");
+    let (corners, triangles) = without_slivers(points);
     assert!(
         corners.len() <= MAX_HULL_VERTICES,
         "a block of {} corners",
@@ -406,6 +406,47 @@ fn hull_of(points: &[Vector3<f32>]) -> ConvexHull {
         })
         .collect();
     build_convex_hull(&corners, &faces)
+}
+
+/// Smallest share of the square of its hull's size a face's doubled area
+/// may be: well clear of what a collider's hull takes for a face with no
+/// direction, so rounding never makes one.
+const LEAST_FACE_SHARE: f32 = 1.0e-4;
+
+/// The hull of `points` as corners and triangles, a corner taken out and
+/// the hull found again while any face is a sliver: a point a hair outside
+/// a nearly flat face leaves one, and a collider's hull refuses it.
+fn without_slivers(points: &[Vector3<f32>]) -> (Vec<Vector3<f32>>, Vec<[usize; 3]>) {
+    let mut points = points.to_vec();
+    loop {
+        let (corners, triangles) =
+            convex_hull(&points).expect("an outcrop's block encloses a volume");
+        let size = corners
+            .iter()
+            .flat_map(|a| corners.iter().map(move |b| (a - b).norm()))
+            .fold(0.0, f32::max);
+        let sliver = triangles.iter().find(|&&[a, b, c]| {
+            (corners[b] - corners[a])
+                .cross(&(corners[c] - corners[a]))
+                .norm()
+                <= LEAST_FACE_SHARE * size * size
+        });
+        let Some(&[a, b, c]) = sliver else {
+            return (corners, triangles);
+        };
+        // The corner nearest the line through the other two is the one
+        // that barely stands out.
+        let off_line = |p: usize, q: usize, r: usize| {
+            let line = corners[r] - corners[q];
+            (corners[p] - corners[q]).cross(&line).norm() / line.norm().max(f32::EPSILON)
+        };
+        let barely = [(a, b, c), (b, c, a), (c, a, b)]
+            .into_iter()
+            .min_by(|x, y| off_line(x.0, x.1, x.2).total_cmp(&off_line(y.0, y.1, y.2)))
+            .map(|(p, _, _)| corners[p])
+            .expect("a triangle has corners");
+        points.retain(|point| *point != barely);
+    }
 }
 
 /// Points on `ellipsoid` at or above height `floor`, and round where the
@@ -520,5 +561,40 @@ mod tests {
         // deep.
         assert!((frequency / 4.0 - 1.3).abs() < 1.0e-5);
         assert!((depth * 4.0 - 0.05 * 0.75).abs() < 1.0e-6);
+    }
+
+    /// Every rod a limb collides as lies in its stone: none stands proud of
+    /// the form where the body would meet nothing it can see.
+    #[test]
+    fn no_rod_stands_proud_of_the_stone() {
+        const LEAST_PROUD: f32 = 0.03;
+        for (name, form) in super::super::form::OutcropForm::catalogue() {
+            for seed in [3, 7, 11] {
+                let design = form.design(seed);
+                for limb in &design.limbs {
+                    for collider in &limb.colliders {
+                        let Collider::Rod { radius, foot, top } = collider else {
+                            continue;
+                        };
+                        let axis = (top - foot).normalize();
+                        let across = axis.cross(&Vector3::new(0.3, 0.9, 0.1)).normalize();
+                        let other = axis.cross(&across);
+                        for step in 0..=8 {
+                            let along = foot + (top - foot) * (step as f32 / 8.0);
+                            for turn in 0..12 {
+                                let angle = TAU * turn as f32 / 12.0;
+                                let point =
+                                    along + (across * angle.cos() + other * angle.sin()) * *radius;
+                                let proud = design.form.distance(point);
+                                assert!(
+                                    proud < LEAST_PROUD,
+                                    "{name} seed {seed}: a rod stands {proud:.3} m proud at {point:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
