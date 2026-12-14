@@ -18,6 +18,7 @@ pub mod drive;
 pub mod explosion;
 pub mod fire;
 pub mod fit;
+pub mod fit_probe;
 pub mod flinders;
 pub mod foliage;
 pub mod force_field;

@@ -27,10 +27,21 @@ pub struct Fit {
 
 /// How well `collided` fits `drawn`, both surfaces sampled every `spacing`.
 pub fn gauge(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> Fit {
-    let (proud, worst_proud) = farthest(&collided.surface(spacing), |p, enough| {
+    gauge_where(drawn, collided, spacing, |_| true)
+}
+
+/// [`gauge`] over the points `counts` keeps: for a thing standing part
+/// buried, the points in the open.
+pub fn gauge_where(
+    drawn: &Drawn,
+    collided: &dyn Collided,
+    spacing: f32,
+    counts: impl Fn(Point3<f32>) -> bool + Sync,
+) -> Fit {
+    let (proud, worst_proud) = farthest(&collided.surface(spacing), &counts, |p, enough| {
         drawn.outside_past(p, enough)
     });
-    let (sunk, worst_sunk) = farthest(&drawn.surface(spacing), |p, _| collided.outside(p));
+    let (sunk, worst_sunk) = farthest(&drawn.surface(spacing), &counts, |p, _| collided.outside(p));
     Fit {
         proud,
         sunk,
@@ -39,10 +50,12 @@ pub fn gauge(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> Fit {
     }
 }
 
-/// The farthest outside any of `points` is and where, by `outside`, which
-/// is told the farthest found so far: it need be exact only past that.
+/// The farthest outside any of `points` that `counts` is and where, by
+/// `outside`, which is told the farthest found so far: it need be exact
+/// only past that.
 fn farthest(
     points: &[SurfacePoint],
+    counts: impl Fn(Point3<f32>) -> bool + Sync,
     outside: impl Fn(Point3<f32>, f32) -> f32 + Sync,
 ) -> (f32, Point3<f32>) {
     // A distance's bits order as the distance does, as none kept is negative.
@@ -52,10 +65,14 @@ fn farthest(
         .map(|point| {
             let enough = f32::from_bits(found.load(Ordering::Relaxed));
             let distance = outside(point.at, enough);
-            if distance > enough {
+            // Only a point that would be the farthest is asked whether it
+            // counts: few are.
+            if distance > enough && counts(point.at) {
                 found.fetch_max(distance.to_bits(), Ordering::Relaxed);
+                (distance, point.at)
+            } else {
+                (0.0, Point3::origin())
             }
-            (distance, point.at)
         })
         .reduce(
             || (0.0, Point3::origin()),
@@ -131,6 +148,18 @@ mod tests {
         );
         assert_eq!(fit.proud, 0.0, "{fit:?}");
         assert!((fit.sunk - 0.01 * 3.0f32.sqrt()).abs() < 1e-5, "{fit:?}");
+    }
+
+    #[test]
+    fn only_the_points_that_count_are_gauged() {
+        // Stood in by a centimetre all round, and judged above mid-height:
+        // the corners that count are the top four.
+        let stood_in = box_collider([0.5; 3], [0.49; 3]);
+        let fit = gauge_where(&unit_box_drawn(), &stood_in, SPACING, |p| p.y > 0.5);
+        assert!((fit.sunk - 0.01 * 3.0f32.sqrt()).abs() < 1e-5, "{fit:?}");
+        assert!(fit.worst_sunk.y > 0.5, "{fit:?}");
+        let nowhere = gauge_where(&unit_box_drawn(), &stood_in, SPACING, |_| false);
+        assert_eq!((nowhere.proud, nowhere.sunk), (0.0, 0.0));
     }
 
     #[test]

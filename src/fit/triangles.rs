@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 
 use super::collided::{Collided, SurfacePoint};
 use super::sampling::triangle_points;
-use crate::collision::triangle_bins::TriangleBins;
+use crate::collision::triangle_tree::TriangleTree;
 use crate::collision::Triangle;
 
 /// Corners nearer than this are one corner, m, when edges are matched.
@@ -24,7 +24,7 @@ const SIGHT_LINES: [[f32; 3]; 3] = [
 /// A closed triangle mesh as a solid, its triangles wound anticlockwise
 /// seen from outside.
 pub struct Triangles {
-    bins: TriangleBins,
+    tree: TriangleTree,
     open_edges: usize,
 }
 
@@ -37,7 +37,7 @@ impl Triangles {
             .collect();
         let open_edges = open_edges(&triangles);
         Self {
-            bins: TriangleBins::new(triangles),
+            tree: TriangleTree::new(triangles),
             open_edges,
         }
     }
@@ -52,7 +52,7 @@ impl Triangles {
     /// anything nearer comes back as some distance no more than `enough`,
     /// found sooner.
     pub(super) fn outside_past(&self, p: Point3<f32>, enough: f32) -> f32 {
-        let distance = self.bins.distance(p.coords, f32::INFINITY, enough);
+        let distance = self.tree.distance(p, enough);
         if distance > enough && self.holds(p) {
             -distance
         } else {
@@ -64,7 +64,7 @@ impl Triangles {
     fn holds(&self, p: Point3<f32>) -> bool {
         let inside = SIGHT_LINES
             .iter()
-            .filter(|&&line| self.bins.crossings(p, Vector3::from(line)) % 2 == 1)
+            .filter(|&&line| self.tree.crossings(p, Vector3::from(line)) % 2 == 1)
             .count();
         2 * inside > SIGHT_LINES.len()
     }
@@ -77,7 +77,7 @@ impl Collided for Triangles {
 
     fn surface(&self, spacing: f32) -> Vec<SurfacePoint> {
         let mut points = Vec::new();
-        for triangle in self.bins.triangles() {
+        for triangle in self.tree.triangles() {
             let corners = [triangle.v0, triangle.v1, triangle.v2];
             triangle_points(corners, triangle.normal(), spacing, &mut points);
         }

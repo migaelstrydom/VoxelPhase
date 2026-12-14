@@ -350,6 +350,21 @@ impl RestTrial {
         &self.objects
     }
 
+    /// Every body being judged, with its object's label.
+    pub fn labelled_bodies(&self) -> impl Iterator<Item = (&str, RigidBodyHandle)> {
+        self.objects.iter().flat_map(|object| {
+            object
+                .bodies
+                .iter()
+                .map(|(handle, _, _)| (object.label.as_str(), *handle))
+        })
+    }
+
+    /// The world the objects spawned into, to read what each is made of.
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
     /// Every body being judged.
     pub fn handles(&self) -> Vec<RigidBodyHandle> {
         self.objects

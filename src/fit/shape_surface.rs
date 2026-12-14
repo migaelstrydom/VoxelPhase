@@ -7,7 +7,7 @@ use nalgebra::{Point3, Vector3};
 
 use super::collided::SurfacePoint;
 use super::sampling::triangle_points;
-use crate::collision::convex_hull::{cube_hull, HullFace};
+use crate::collision::convex_hull::HullFace;
 use crate::collision::segment::closest_point_on_segment;
 use crate::collision::ConvexHull;
 use crate::physics::ColliderShape;
@@ -21,7 +21,7 @@ pub(super) fn outside(shape: &ColliderShape, q: Point3<f32>) -> f32 {
             half_height,
             radius,
         } => {
-            let reach = half_height - radius;
+            let reach = shaft_reach(*half_height, *radius);
             let on_axis = Point3::new(0.0, q.y.clamp(-reach, reach), 0.0);
             (q - on_axis).norm() - radius
         }
@@ -42,13 +42,21 @@ pub(super) fn surface(shape: &ColliderShape, spacing: f32, out: &mut Vec<Surface
             half_height,
             radius,
         } => {
-            let reach = half_height - radius;
+            let reach = shaft_reach(*half_height, *radius);
             ball_points(*radius, reach, spacing, out);
             shaft_points(*radius, reach, spacing, out);
         }
-        ColliderShape::Box { half_extents } => hull_points(&cube_hull(*half_extents), spacing, out),
+        ColliderShape::Box { half_extents } => box_points(*half_extents, spacing, out),
         ColliderShape::ConvexHull { hull } => hull_points(hull, spacing, out),
     }
+}
+
+/// How far a capsule's shaft runs each way from its middle. A capsule made
+/// shorter than it is wide has an end past each end of its shaft, and the
+/// engine collides it as the longer capsule that makes
+/// ([`Capsule::segment_endpoints`](crate::collision::capsule::Capsule::segment_endpoints)).
+fn shaft_reach(half_height: f32, radius: f32) -> f32 {
+    (half_height - radius).abs()
 }
 
 /// How far outside `hull` the point `q` is: outside, how far from the
@@ -89,6 +97,33 @@ fn distance_to_face(hull: &ConvexHull, face: &HullFace, q: Vector3<f32>, height:
         beyond
     } else {
         height
+    }
+}
+
+/// Points over a box's six faces. Not by way of a hull: a pane is thinner
+/// than a hull may be.
+fn box_points(half_extents: Vector3<f32>, spacing: f32, out: &mut Vec<SurfacePoint>) {
+    for axis in 0..3 {
+        let (across, along) = ((axis + 1) % 3, (axis + 2) % 3);
+        for side in [-1.0, 1.0] {
+            let corner = |u: f32, v: f32| {
+                let mut at = Point3::origin();
+                at[axis] = side * half_extents[axis];
+                at[across] = u * half_extents[across];
+                at[along] = v * half_extents[along];
+                at
+            };
+            let mut normal = Vector3::zeros();
+            normal[axis] = side;
+            let [a, b, c, d] = [
+                corner(-1.0, -1.0),
+                corner(1.0, -1.0),
+                corner(1.0, 1.0),
+                corner(-1.0, 1.0),
+            ];
+            triangle_points([a, b, c], normal, spacing, out);
+            triangle_points([a, c, d], normal, spacing, out);
+        }
     }
 }
 
@@ -151,6 +186,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::collision::convex_hull::cube_hull;
 
     fn every_shape() -> Vec<ColliderShape> {
         vec![
@@ -161,6 +197,10 @@ mod tests {
             },
             ColliderShape::Box {
                 half_extents: Vector3::new(0.3, 0.5, 0.7),
+            },
+            // A pane, thinner than a hull may be.
+            ColliderShape::Box {
+                half_extents: Vector3::new(1.2, 0.8, 0.0075),
             },
             ColliderShape::ConvexHull {
                 hull: Arc::new(cube_hull(Vector3::new(0.3, 0.5, 0.7))),

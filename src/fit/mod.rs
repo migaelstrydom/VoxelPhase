@@ -20,6 +20,6 @@ mod triangles;
 
 pub use collided::{Collided, SurfacePoint};
 pub use drawn::Drawn;
-pub use gauge::{gauge, Fit};
+pub use gauge::{gauge, gauge_where, Fit};
 pub use shapes::Shapes;
 pub use triangles::Triangles;
