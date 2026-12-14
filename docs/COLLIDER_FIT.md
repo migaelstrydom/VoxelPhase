@@ -6,7 +6,9 @@ glass, plants, creature shells. It decides what collides for a solid, how the
 solid comes apart, and what becomes of each piece. What collides is measured
 against what is drawn, both ways, for every kind of collider.
 
-Status: phase 0 under way.
+Status: phase 0 under way. Phases 0 to 2 (the gauge, the fitter, the checks
+and the build side for outcrops) are committed to. Standing stone and the
+fracture runtime are designs behind gates A and B.
 
 ---
 
@@ -148,9 +150,18 @@ What the numbers change:
 3. **A rod shorter than it is wide is a malformed capsule**
    (`outcrop/design.rs:103`): the ring's sixteen are. The engine collides
    each as a longer one (`Capsule::segment_endpoints`).
-4. **Rows the inventory missed:** voussoirs (34.7 cm), the brazier (35.8),
-   the menhir (15.1). Ice's bevel costs 8.1 cm, not the 5 guessed.
-5. **Most sculpted looks are not closed** (up to 9494 open edges on one
+4. **Rows the inventory missed:** voussoirs (34.7 cm, cause not traced),
+   the brazier (35.8), the menhir (15.1). Ice's bevel costs 8.1 cm, not the
+   5 guessed.
+5. **A look derived from its collider still drifts.** The menhir's collider
+   is its egg hull, and its look is that hull weathered (`weathered_stone`,
+   `stone/mesh.rs`), which wears the surface inward. At a half-height of
+   2 m the drawn tip is 15.2 cm under the hull's, the foot 5.9 cm above it
+   and the flank 3.4 cm inside. The wear was written for blocks of a few
+   arrises; on an egg every facet's edge is rounded and many meet at the
+   pole (my reading, not traced). Rocks (4.7 cm) and trilithons (7.4) are
+   drawn the same way and are likely the same.
+6. **Most sculpted looks are not closed** (up to 9494 open edges on one
    outcrop's parts together): "a look with open edges fails its build" has
    work behind it.
 
@@ -168,6 +179,19 @@ What the numbers change:
    inner face alone, and the lumps on the outer face dimple it at radii near
    1 m, which asks for 0.4 m tiles there. A hull budget and a 2 cm tolerance
    cannot both hold on big hollow stone.
+4. **An author states one solid several times.** An outcrop's files say its
+   look, its colliders, the regions that cut the look into parts, and its
+   bonds, each by hand and each by its own rule. Nothing holds them
+   together. The largest errors measured are two of those statements
+   disagreeing (a part's look and its colliders, 0.8 to 1.5 m apart) or a
+   statement nobody measured (eleven tiles on the big dome, 86 cm). None
+   has been shown to be a hull that could not be made to fit. The next
+   object's author will state theirs again, and differently.
+5. **Stating it once is necessary and not enough.** The menhir has one
+   statement and drifts 15 cm, because what derives its look moves the
+   surface and nothing measures the result. The check has to be the gauge
+   on what is finally drawn, for every object, whether or not its author
+   thought of it.
 
 ### Fracture today
 
@@ -176,7 +200,10 @@ ways: hand-built boxes, outcrop tiles, `cleave`'s wedges, glass's craze
 cells, creature shells' boxes, and terrain's bricks. What becomes of a small
 piece is decided four ways: flinders, glass shards, `DebrisBudget` and
 `src/rubble/`. Release is decided by bond loads for compounds and by a flood
-through the lattice for terrain. None of this is worth preserving as it is.
+through the lattice for terrain. The ways of making pieces are what the
+measurements fault, and the sculpted ones are replaced (phases 1 and 2). The
+runtime has not been measured against anything yet: the battery does that,
+and gate B decides what of it is rebuilt.
 
 ## Goals
 
@@ -193,10 +220,15 @@ through the lattice for terrain. None of this is worth preserving as it is.
    reported and never silent.
 4. **Chipping.** A big solid loses material locally, a hit at a time, and
    what is left stands or falls by what still holds it.
-5. **One pipeline.** A new breakable thing declares a solid, a cutter and its
-   materials. It writes no collider code.
+5. **Stated once.** A new sculpted thing says what it is, where it comes
+   apart and what it is made of. Its colliders, its parts' looks and its
+   bonds are derived from that. It writes no collider code, and one that
+   never breaks says only what it is.
 6. **Narrow components.** Each stage knows as little as possible about what
    it works on and can be replaced alone.
+7. **Held without opting in.** Every spawnable is gauged and broken by tests
+   its author did not write. A mistake this design has already met cannot
+   be written, or fails with a number.
 
 Not goals: water; plastic deformation; a mover's own collider (row 11);
 preserving any current breakage behaviour.
@@ -205,15 +237,21 @@ preserving any current breakage behaviour.
 
 1. **One reference, one gauge, two views.** The reference is the drawn
    surface. The gauge measures any collider against it, as a shape (at build
-   time) and as the engine treats it (probes in a physics world).
-2. **What stands collides as its drawn triangles. What moves collides as
-   hulls.** A sculpted solid held rigidly to the world is served to physics
-   as static geometry, the way terrain is. Only pieces that move get hulls,
-   and a moving piece is small or is a group of small cells, so its chords
-   are short. This removes the conflict in point 3 above instead of
-   budgeting for it. Its corollary: a sculpted solid too big for the hull
-   budget is standing or it is rubble, and never moves whole. Gate A, after
-   phase 1, decides whether this holds.
+   time) and as the engine treats it (probes in a physics world). The
+   surface is the one finally drawn, after every wear and bevel, so the
+   order is solid, then look, then collider. Where a collider must keep a
+   plain shape (a block that stacks), the look's wear is held to the
+   tolerance instead, and the gauge checks either.
+2. **What moves collides as hulls. What stands may collide as its drawn
+   triangles.** Fitted cells on a welded body are tried first (phase 2):
+   the big dome's eleven tiles say they never were. If they cannot hold the
+   tolerance within the collider budget, a sculpted solid held rigidly to
+   the world is served to physics as static geometry, the way terrain is.
+   Only pieces that move then get hulls, and a moving piece is small or is
+   a group of small cells, so its chords are short. That removes the
+   conflict in point 3 above instead of budgeting for it. Its corollary: a
+   sculpted solid too big for the hull budget is standing or it is rubble,
+   and never moves whole. Gate A, after phase 2, decides.
 3. **Fracture cells are not colliders.** A cutter decides how a solid comes
    apart. A fitter decides what collides for each cell. Tightening a
    tolerance never changes how a thing breaks.
@@ -231,6 +269,20 @@ preserving any current breakage behaviour.
 7. **Cut when it is cheap.** A solid that must be sampled is cut ahead. A
    convex polytope is cut at the blow, in microseconds. Terrain is cut at the
    carve. The same cutter trait serves all three.
+8. **A solid is stated once.** One division cuts a part's look and bounds
+   its colliders, and the bonds are that division's contacts. No second
+   rule says which part owns a triangle or a hull.
+9. **The fitter stands alone.** "Fit colliders to this look" is the smallest
+   thing an author needs, and things that never break need it too (the
+   brazier, the menhir). It sits beside the gauge, below the build side,
+   and a cell is only the bound it clips to.
+10. **Nothing is exempt in silence.** A tolerance stated for one object, a
+    default of `BreakableDesc` overridden, a collider made by hand for a
+    sculpted look: each is allowed, each is one line in one list with its
+    reason, and the list is counted.
+
+Decisions 1, 3, 7 (for sampled solids) and 8 to 10 are committed to.
+Decision 2 waits on gate A; 4, 5 and 6 on gate B.
 
 ---
 
@@ -446,7 +498,7 @@ divide when struck (`Growth::AtBlow`, `Polytope` only).
 
 ```rust
 pub trait Fitter: Send + Sync {
-    fn fit(&self, cell: &dyn Region, drawn: &Drawn, tolerance: Tolerance) -> Fitted; // shapes, Fit
+    fn fit(&self, bound: Option<&dyn Bound>, drawn: &Drawn, tolerance: Tolerance) -> Fitted; // shapes, Fit
 }
 ```
 
@@ -467,6 +519,12 @@ loop, with the gauge in place of their volume tests:
 
 It returns the measured `Fit` even when the limits ran out first. The caller
 decides whether that fails a test.
+
+`Fitter` and `HullFitter` live in `src/fit/`, beside the gauge, and take a
+cell only as a `Bound` to clip to: how far outside it a point is, which a
+`Region` answers. With no bound they fit a whole look, which is all a
+sculpted thing that never breaks asks for. `HullLimits` also
+refuses a capsule shorter than it is wide.
 
 Where one hull fits an inner node of the tree within the *coarse* tolerance,
 the node keeps it. A big piece then flies as few hulls.
@@ -746,7 +804,8 @@ chitin are rows of data.
 
 - **Standing ground** is the field. It collides as its drawn triangles
   already. It is held to the engine view of the gauge like everything else,
-  and phase 1 fixes whichever of T1–T7 the probes show.
+  and whichever of T1–T7 the probes show is fixed if the engine floor says
+  so (K1).
 - **Release** is the carve and the grounded flood
   (`src/terrain/fragment.rs:9-30`). A field has no cells until it is cut.
 - **A fragment** is a `Solid` over its own samples and a `Sampled` region on
@@ -768,7 +827,7 @@ chitin are rows of data.
 | `Region` | Its own lump: mass, contacts, how to divide | Which cutter, which collider |
 | `Cutter` | A region, perhaps a strike | Hulls, looks, materials, fit |
 | `TreeBuilder` | A cutter, cell limits | Colliders, looks, physics |
-| `Fitter` | A cell, its drawn surface, a tolerance | How the cell was cut, bonds, bodies |
+| `Fitter` | A drawn surface, a bound to clip to, a tolerance | What the bound is, how it was cut, bonds, bodies |
 | `Skinner` | A look, a division | Colliders, bodies |
 | `StandingGeometry` | Triangles by member | Cells, bonds, what a member is |
 | Physics | Triangles, hulls, an opaque member | Cells, compounds |
@@ -780,21 +839,28 @@ chitin are rows of data.
 | `Fate` | A piece's size, a ladder | What it was part of |
 | `WorldBudget` | Live pieces, their class and cost | What any of them is |
 
-A spawnable states what it is:
+A spawnable answers three questions and leaves the rest alone:
 
 ```rust
 pub struct BreakableDesc {
+    // What it is.
     pub solid: Arc<dyn Solid>,
     pub look: Arc<Look>,
+    // Where it comes apart.
     pub cutter: Arc<dyn Cutter>,
+    // What it is made of.
+    pub stuff: Arc<Stuff>,
+    pub profile: Arc<BreakProfile>,
+    // Defaults, chosen by the kind of solid. Changing one is an exemption.
     pub growth: Growth,
     pub fitter: Arc<dyn Fitter>,
     pub skinner: Arc<dyn Skinner>,
-    pub stuff: Arc<Stuff>,
-    pub profile: Arc<BreakProfile>,
     pub tolerance: Tolerance,       // proud, sunk, m; for standing and for loose
 }
 ```
+
+`BreakableDesc::new(solid, look, cutter, stuff, profile)` is the whole of
+what an author writes. Nothing on it attaches a collider.
 
 ### Dependencies
 
@@ -803,6 +869,7 @@ spawnables, harm, glass, rubble ──▶ fracture ──▶ breakable ──▶
                                        │              └──▶ shape, model
                                        └──▶ standing ──▶ physics (StaticGeometry)
 rubble ──▶ terrain          fit_probe (tools) ──▶ fit, physics
+spawnables that never break ──▶ fit (the fitter alone)
 ```
 
 `fit` and `breakable` import none of `fracture`, `standing`, the physics
@@ -868,138 +935,263 @@ test fails with the measured `Fit`. The fix is a seam, a different cutter, a
 looser tolerance stated for that object, or a simpler look (a narrower
 bevel). In play the budget wins.
 
+A tolerance stated for one object is an exemption (decision 10), with the
+surface it covers named. One worst point is a blunt measure: the menhir's
+15 cm is at a tip nothing rests on, its 3 cm on the flank the player
+brushes. The whole surface is held all the same, because a thrown body
+finds the tip. Whether a second, looser tolerance for faces nothing can
+rest on earns its keep is decided by how many exemptions ask for it.
+
 ---
 
 ## Phases
 
 Each phase leaves main working, with tests, and deletes the route it
-replaces. Phases 0 and 1 commit to nothing after them: whether stone stands
-is decided at gate A, and whether the fracture half is built at gate B.
+replaces. Phases 0 to 2 are committed to: they are what an author uses, and
+they run on today's fracture runtime. Whether stone stands is decided at
+gate A, and whether the runtime is rebuilt at gate B.
 
-0. **Measure, and decide.**
+0. **Measure.**
    - *Done:* `fit`: `Drawn`, `Collided`, `gauge`, with the tests that it
      fails (the engine view's is still owed).
    - *Done, as far as spawn allows:* the snapshots, each reproduced as a
      number that fails, before anything else is measured. If the gauge
      passes what was seen to be wrong, the instrument or the hypothesis is
      at fault, and the plan changes here.
-   - *Done for the shape view:* `fit_probe`. Still owed: `Probed`, and
-     `level_check --fit`: the engine view over a level, per object and per
-     terrain chunk, with the worst points.
-   - The engine floor on the bench's quad, ramp, step and bowl
-     (`src/physics/bench_harness/geometry.rs`) for a sphere, capsule, box and
-     hull, arriving slow and fast.
-   - *Done for `test_arena`:* the shape view on today's colliders for every
-     row of the inventory. Still owed: creature shells and boulders, which
-     are made by a break, and the chord arithmetic per catalogue form.
-   - A drawn-gap audit at contacts in `character_viewer` and `rubble_viewer`:
-     the distance between the two *drawn* surfaces along each held contact's
-     normal. The player is reported apart from everything else.
-   - Cost: patch triangles per query, hull pairs, casts (`traversal_perf`).
+   - *Done for `test_arena`:* `fit_probe`, the shape view on today's
+     colliders for every row of the inventory.
+   - The survey over any world, not only a level as spawned, so that pieces
+     are gauged where they lie after a break. Two of the three snapshots
+     could not be replayed for want of it.
    - A baseline of today's breaking, kept for every later comparison: a
      grenade on the big dome and on a bridge (bodies made, physics time on
      the blast frame, time for the pile to sleep).
-   - Spike B: `ImpulseCut` offline on the graphs of a dome, a solid standing
-     stone, a bridge and a pane, with a picture of each result, its cells
-     coloured by island. Whether the chunks look right is judged by eye.
+   - The engine floor, once: `Probed` (sphere casts, and small bodies let
+     settle) on the bench's quad, ramp, step and bowl
+     (`src/physics/bench_harness/geometry.rs`) for a sphere, capsule, box
+     and hull, arriving slow and fast. Its known-bad case is a plane stood
+     3 cm above a drawn one.
 
-   **Kill criteria.**
-   - *K1.* If the engine floor exceeds 1 cm and phase 1 cannot bring it
-     under, the tolerances are restated from the floor.
+   **Kill criterion.**
+   - *K1.* A floor above 1 cm puts terrain's mesh path in scope: whichever
+     of T1–T7 the probes show is fixed in `collision/mesh/` and the
+     narrowphase, and if that cannot bring it under, the tolerances are
+     restated from the floor. A floor under 1 cm leaves T1–T8 alone: all
+     three snapshots are outcrops, and nothing measured so far points at
+     terrain.
+1. **The fitter and the checks.** What every author gets, before anything
+   is cut.
+   - `Fitter` and `HullFitter` in `src/fit/`, fitting a whole look within
+     `HullLimits` and returning the measured `Fit`.
+   - The sculpted things that never break take their colliders from it:
+     the brazier, the menhir, and whatever else in the table has no parts
+     and fails. The menhir's hull is then fitted to its worn look, not the
+     look worn from its hull.
+   - *The catalogue gauge:* one of every kind of spawnable, spawned
+     headless as `fit_probe` spawns a level, gauged whole and part by part
+     against the tolerances. A test refuses a kind it does not spawn, so
+     no file opts in.
+   - *The refusal:* no file under `app/` or `creature/` builds a hull or
+     lays out several colliders for one body by hand. Those come from the
+     fitter or from `BreakableDesc`. It is the rule `app/sculptures.rs`
+     holds for meshes, applied to colliders. One primitive that is its own
+     look (a ball, a box, a capsule) is free, and the gauge judges it.
+   - *The exemptions list* (decision 10), beside the refusal. It opens
+     with what is not yet ported: each outcrop form, and each block whose
+     look strays (voussoirs, ice), with today's measured `Fit` as a
+     ceiling that may only fall.
+   - *Seeded faults* (see Done): each mistake found so far, written into a
+     fixture and shown to fail.
+2. **Cells, for outcrops, on today's runtime.**
+   - The build side for sampled solids: `Sampled`, `Seams`, `Voronoi`,
+     `TreeBuilder`, `CutMesh`, and `BreakableDesc` with its defaults. One
+     division cuts a part's look and bounds its colliders.
+   - It emits what today's runtime takes: parts with their colliders
+     (`PartGraph`), their looks (`PartLooks`), and a bond for each leaf
+     contact, by its area.
+   - Every outcrop form moves onto it. `Tiling`, `form.rs`'s limb regions,
+     the hand-laid rods and cones and `shell.rs`'s own fitting go, and
+     with them the outcrops' lines in the exemptions list.
+   - The hull side of gate A, measured: cell size against `Fit` and
+     collider count for the big dome and a small outcrop, tabulated beside
+     the chord arithmetic; and what a whole body of that many colliders
+     costs a frame under the player and under a pile at rest, since
+     today's runtime has no cover to keep an unbroken solid coarse.
+   - The battery (see Done), every row. Outcrops run on the new build
+     side; glass, blocks, timber, shells, trees and terrain's boulders run
+     as they are today. What fails is gate B's list.
+   - The three snapshots become scenarios that pass.
+   - The first artist trial.
+
+   **Gate A: does stone stand?** Asked only if phase 2's table shows that
+   fitted cells cannot hold the tolerance within the collider budget, or
+   that a whole body of them costs too much, at a scale the catalogue
+   uses. Then spike A: the big dome and a small outcrop standing as
+   members of a composite `StaticGeometry`, against the same two on
+   phase 2's cells, which are the bar. Probed with a sphere, a box and a
+   boulder's hull at the foot, on the crown and against the inside of the
+   wall; crossed by the player; and with a blast's pile at rest on it.
+   The engine view over a level (`level_check --fit`, per object and per
+   terrain chunk) and the query costs (patch triangles, hull pairs and
+   casts, by `traversal_perf`) are built for this spike and not before.
+   - *K2.* If standing does not beat fitted cells on engine-view fit at
+     equal or lower frame cost, standing stone stays hulls on a welded
+     body, with a looser tolerance stated for the faces nothing stands on,
+     and phase 3 is dropped.
+3. **Standing solids** (only through gate A). `StandingGeometry`, the
+   composite, the member on hits. Outcrops stand as their triangles;
+   `CLAUDE.md`'s rule is rewritten.
+
+   **Gate B: is the runtime worth rebuilding?** The list is the battery's
+   failing cells, the baseline's comparisons and what play shows: pieces
+   that are two lumps, breaks over budget, a blast that frees every cell
+   singly, a whole solid that costs too much for want of a cover. Each
+   item is first tried on today's runtime, which has bonds by area after
+   phase 2. Phases 4 to 6 go ahead for what is left, a kind at a time, and
+   a kind whose row passes does not move. An empty list ends the work
+   here.
+   - Spike B, for what is left: `ImpulseCut` offline on the graphs of a
+     dome, a solid standing stone, a bridge and a pane, with a picture of
+     each result, its cells coloured by island. Whether the chunks look
+     right is judged by eye.
    - *K3.* If spike B's pieces are wrong or its cost shows in a frame, the
      rule starts as a threshold per bond in the new units, behind the same
      trait.
-1. **Fix what is measured, where it is.**
-   - *Terrain:* whichever of T1–T7 the probes show, in `collision/mesh/` and
-     the narrowphase. Terrain passes the engine view on every shipped level.
-   - *Hulls:* `HullFitter` extracted from `shell.rs` and `BrickShaper` and
-     used in place by both. Outcrop tiles gain the flood fill and the gauge;
-     the solid base and limbs take fitted hulls for rods and cones; boulders
-     are gauged.
-   - The three snapshots become scenarios that pass, on today's runtime.
-
-   **Gate A: does stone stand?** Spike A: the big dome and a small outcrop
-   standing as members of a composite `StaticGeometry`, against the same
-   two on phase 1's fitted tiles, which are the bar, not today's. Probed
-   with a sphere, a box and a boulder's hull at the foot, on the crown and
-   against the inside of the wall; crossed by the player; and with a
-   blast's pile at rest on it.
-   - *K2.* If standing does not beat fitted tiles on engine-view fit at
-     equal or lower frame cost, standing stone stays hulls on a welded body,
-     with a hull count from the chord arithmetic and a looser tolerance on
-     faces nothing stands on, and phase 2 is dropped.
-2. **Standing solids** (if K2 holds). `StandingGeometry`, the composite, the
-   member on hits. Outcrops stand as their triangles; `CLAUDE.md`'s rule is
-   rewritten.
-
-   **Gate B: is the rest worth building?** A list of what phases 0–2 left
-   wrong, by the gauge, the baseline and play: pieces that are two lumps,
-   breaks over budget, a blast that frees every tile singly. Phases 3–5 go
-   ahead for what is on the list and cannot be had cheaply from today's
-   runtime (giving `PartGraph`'s bonds their area is the first thing to
-   try). An empty list ends the work here.
-3. **Cells and the graph, for stone**, in three steps:
-   - *a. The build side* (`Sampled`, `Polytope`, `Seams`, `Voronoi`,
-     `TreeBuilder`, `CutMesh`), gauged in catalogue tests. Nothing changes
-     at run time.
-   - *b. One outcrop on the graph:* `BondGraph`, cover, `Lodging`, the rule
-     and support, beside today's runtime and judged against the baseline.
-   - *c. The rest:* `Grouper`, `Fate`, `WorldBudget`. Every outcrop and
-     terrain's fragments move; `Tiling`, `Cracker`'s caller and the two
-     budgets go.
-4. **Polytopes.** Blocks and ice (`Wedges`), glass (`Craze`, held edges as
+4. **The graph, for stone.** `BondGraph`, cover, `Lodging`, the rule and
+   support on one outcrop, beside today's runtime and judged against the
+   baseline. Then `Grouper`, `Fate` and `WorldBudget`, every outcrop and
+   terrain's fragments; `Cracker`'s caller and the two budgets go.
+5. **Polytopes.** Blocks and ice (`Wedges`), glass (`Craze`, held edges as
    `held`), timber, the table and the bridge (`Seams`, `Strata`). Each
    bevelled look is decided by its measured `Fit`. `cleave` and glass's cell
    making go.
-5. **Sheets and plants.** Creature shells and bubbles (`Sheet`, `Fiat`);
+6. **Sheets and plants.** Creature shells and bubbles (`Sheet`, `Fiat`);
    trees.
 
 ## Done
 
-- **Fit**
-  - The gauge fails on its three known-bad cases.
-  - Shape view: every design, at several scales and seeds, holds its
-    tolerance in every cell, cut faces included, or its test names the
-    measured `Fit`.
-  - Engine view: every shipped level holds the standing tolerance plus the
-    floor, terrain included, by `level_check --fit`.
-  - The drawn-gap audit holds over a walk across every outcrop and through
-    the `room_*` and rubble scenarios, for everything but the player.
-  - No piece is two lumps. No bonded hulls overlap.
-- **Feel**
-  - Crossing a dome costs no more speed and no more snags than flat ground,
-    by the traversal summary's measures.
-- **Breaking**
-  - The same broken bonds give the same colliders in any order.
-  - A blow is attributed to the same leaf whatever is lodged.
-  - A regroup conserves mass, centre of mass and each neighbour's bond area.
-  - A grenade on the big dome makes at most the break budget in bodies, and
-    no piece above the flinder size vanishes.
-  - A big dome whose footing is carved away comes down as at most the break
-    budget in bodies, each holding the loose tolerance.
-  - Each of N separated small hits frees between 1 and k pieces.
-  - After any break nothing stands unheld, and nothing fails the weight
-    check.
-- **Looks**
-  - Caps are watertight at every level of detail; a pattern does not move
-    across a regroup.
-- **Cost**
-  - The worst blast on the busiest level stays inside a physics time, a cast
-    time and a draw re-merge time stated in phase 0.
-  - A pile from that blast is asleep within a stated time.
-  - Every level's designs build within the load budget.
-  - Budgets hold under `physics_fuzz`.
-- **One pipeline**
-  - No spawnable makes a collider for a breakable part.
-  - Each replaced route is gone and its object fits better or costs less, by
-    the numbers above.
+The aim is that the next author does not repeat these mistakes, and that
+breaking works for every kind of thing with no work per object. Neither is a
+number. Each is held by a test that stands in for it, and two counts say
+whether the tests are being kept honest.
+
+### A new object cannot make these mistakes
+
+- **Nothing opts in.** The catalogue gauge, the refusal and the battery run
+  over every kind of spawnable. A kind none of them reaches fails a test.
+- **Seeded faults.** Every mistake found so far is written on purpose into a
+  fixture. Each either cannot be written through `BreakableDesc` and the
+  fitter, or fails a check with its number:
+
+  | Fault | Where it was met |
+  |---|---|
+  | Two parts' regions overlap, so a look and its colliders are owned apart | The horns and their ring |
+  | A hull bridges an opening | The big dome |
+  | A capsule shorter than it is wide | The ring's rods |
+  | A look worn away from its collider | The menhir's tip |
+  | A look with open edges | Most sculpted looks |
+  | A piece in two lumps | Goal 2 |
+  | A sliver | Goal 2 |
+  | Bonded hulls that overlap, or freed neighbours that start flush | Goal 2; shards frozen by CCD |
+
+  The score is faults caught of faults seeded, and it is all of them. A
+  mistake met later is seeded before it is fixed.
+- **The artist trial.** At the end of phase 2 and of each later phase, a
+  fresh agent is given `src/app/spawnables/README.md` and a brief for an
+  object it has not seen: three briefs, of kinds the framework covers by
+  then. The brief tells it to escalate when a step does not fit. Recorded
+  for each:
+  - whether it passed every check on its first run;
+  - the lines it wrote that are not the look, against today's outcrop
+    counted the same way (`laid.rs` and `shell.rs` alone are 773);
+  - whether it changed the framework, worked round it, or escalated.
+
+  A workaround or an escalation is a gap, and is closed in the framework,
+  not in the object.
+
+### Breaking works for every kind
+
+One battery, a scenario suite of its own (`breakage_scenarios`, stepped
+through `app::breakage`): a row for each kind, a column for each insult, the
+same checks in every cell, and no test code per object.
+
+- **Kinds:** flat glass, a glass bubble, a convex block, timber, a small
+  sculpted stone, the big dome, a terrain boulder, a creature's shell, a
+  tree.
+- **Insults:** a light knock, a heavy blow, a grenade close by, a grenade
+  further off, its footing carved away, small hits one after another.
+- **Held in every cell, once the pile sleeps:**
+  - every loose piece holds the loose tolerance against its own look,
+    gauged where it lies;
+  - the drawn-gap audit: along each held contact's normal the two *drawn*
+    surfaces are no further apart, and no deeper in each other, than the
+    tolerance and the floor (the player is reported apart);
+  - no piece is two lumps, none is a sliver, and bonded hulls do not
+    overlap;
+  - nothing stands unheld;
+  - mass is conserved, flinders and dust counted;
+  - bodies per break, colliders per body and loose bodies stay in budget;
+  - the blast frame's physics time and the time to sleep stay inside the
+    times stated with the baseline;
+  - proportion, judged by order and not by number: a light knock frees
+    nothing, no insult frees more than a harder one of its kind, a grenade
+    close by frees something from anything that can break, and on a kind
+    that chips each small hit frees between 1 and k pieces.
+
+A new kind is a new row and gets every column. The battery first runs on
+today's code in phase 2, where its failing cells are gate B's list.
+
+### Also held
+
+- **The gauge** fails on its known-bad cases, in both views.
+- **Feel.** Crossing a dome costs no more speed and no more snags than flat
+  ground, by the traversal summary's measures.
+- **Looks.** Caps are watertight at every level of detail. A pattern does
+  not move when a piece comes off.
+- **Cost.** The worst blast on the busiest level stays inside a physics
+  time, a cast time and a draw re-merge time stated with the baseline.
+  Every level's designs build within the load budget. Budgets hold under
+  `physics_fuzz`.
+- **Routes.** Each replaced route is gone, and its object fits better or
+  costs less by the numbers above.
+- **Through gate A:** every shipped level holds the standing tolerance plus
+  the floor, terrain included, by `level_check --fit`. A big dome whose
+  footing is carved away comes down as at most the break budget in bodies.
+- **Through gate B:** the same broken bonds give the same colliders in any
+  order. A blow is attributed to the same leaf whatever is lodged. A
+  regroup conserves mass, centre of mass and each neighbour's bond area.
+
+### Two counts
+
+- **Exemptions.** The length of decision 10's list, reported at each gate.
+  It should fall as routes are ported and stay flat as objects are added.
+  If it grows with each new object the framework has failed, whatever the
+  tests say.
+- **Fixes after landing.** How many collider or fracture fixes the next
+  real object needs once it is in. Only the trial estimates this
+  beforehand, so it is tallied as it happens.
+
+### By eye
+
+Whether a break looks right is not a number. At each gate there is one
+contact sheet per kind, before and after each insult, rendered headless and
+accepted or refused by eye, as the block families were.
 
 ## Where this departs from what was asked or settled
 
-- **A rule is reversed.** Rigidly held sculpted solids become static
-  geometry, against `CLAUDE.md`. Gate A decides it by measurement.
-- **The second half is not committed to.** Phases 3–5 replace six working
-  routes, and pass gate B first.
+- **Today's outcrop code is replaced, and today's runtime is not.** The
+  first measurements fault how pieces and colliders are made, not how bonds
+  are judged. The cheapest repair would patch the outcrop's files where
+  they stand. That leaves the next author to state a solid four times
+  again, so the build side is built first and the outcrops move onto it.
+- **A rule may be reversed.** Rigidly held sculpted solids become static
+  geometry, against `CLAUDE.md`, only through gate A, and fitted cells are
+  tried before it is asked.
+- **The second half is not committed to.** Phases 4–6 replace working
+  routes, and pass gate B first, a kind at a time.
+- **Part of done is a trial, not a test.** The artist trial costs tokens and
+  each run is three samples. It is run at gates only, and its result is
+  evidence, not proof.
 - **The player is not evidence about terrain.** Gameplay tests with the
   player mix row 11 into every result. Some of terrain's reported misfit may
   be the capsule. The audit keeps them apart; closing the player's gap
@@ -1009,12 +1201,29 @@ is decided at gate A, and whether the fracture half is built at gate B.
   only meaningful with the engine view, which is why it exists.
 - **Terrain keeps its own release.** One law for bonded things; the carve for
   the field.
-- **Flat glass and plain boxes already fit.** They move for the single
-  runtime, not for fit, so they move late and must show a gain in budget or
-  behaviour.
+- **Flat glass and plain boxes already fit.** They stay on `cleave` and
+  glass's own cells unless their rows of the battery put them on gate B's
+  list.
 
 ## Open questions
 
+- **Does `PartGraph` take a bond per leaf contact, by its area?** Its API
+  looks like a match and I have not tried it. Phase 2 depends on it.
+- **What a whole body of a hundred fitted cells costs**, with no cover to
+  keep it coarse while unbroken. Phase 2 measures it; it is the first
+  evidence for both gates.
+- **What the fitter needs of a cell beyond a bound.** Step 3 parts halves
+  into connected lumps. If that needs the region, the fitter cannot sit
+  below `breakable` as decision 9 has it.
+- **How the refusal tells a hand-made collider:** by source, as
+  `app/sculptures.rs` tells a hand-built mesh, or by a mark the fitter
+  leaves on what it makes.
+- **Three causes not traced:** why the weathering takes 15 cm off an egg's
+  tip, why a voussoir is 35 cm proud, and why a tile's look reaches 1.25 m
+  from its hull. The first is fixed by fitting to the look whatever the
+  cause, and the third goes with `Tiling`. A voussoir's hull has to keep
+  the faces its arch stands on, so its cause is traced before anything is
+  fitted.
 - **Which of T1–T8 are real**, and can the margin's rest gap be removed
   without unsettling stacks? The margin exists for a reason I have not
   traced.
