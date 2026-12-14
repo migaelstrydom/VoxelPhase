@@ -368,6 +368,7 @@ mod tests {
 
     use super::*;
     use crate::app::breakage;
+    use crate::app::spawnables::outcrop::form::SpireStyle;
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
@@ -409,7 +410,10 @@ mod tests {
     fn spires() -> OutcropDef {
         OutcropDef {
             pos: (0.0, 0.0),
-            form: OutcropForm::Spires { spikes: 5 },
+            form: OutcropForm::Spires {
+                spikes: 5,
+                style: SpireStyle::Finials,
+            },
             scale: 1.0,
             yaw: 0.0,
             seed: Some(7),
