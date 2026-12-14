@@ -114,7 +114,7 @@ fn open_edges(triangles: &[Triangle]) -> usize {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The twelve triangles of the box from `low` to `high`.

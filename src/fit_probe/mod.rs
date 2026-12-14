@@ -1,14 +1,22 @@
-//! The gauge run over a level's objects as they spawn: what each collides
-//! as against what it is drawn as (`docs/COLLIDER_FIT.md`).
+//! The gauge run over a level's objects, as they spawn or as a blast leaves
+//! them: what each collides as against what it is drawn as
+//! (`docs/COLLIDER_FIT.md`).
 //!
 //! ```text
-//!   level ──▶ RestTrial (headless) ──▶ each body ─┬─ what is drawn of it ─┐
-//!                                                 └─ its colliders ───────┴─▶ gauge ──▶ ObjectFit
+//!   level ──▶ RestTrial (headless) ──▶ blasts, played out ──▶ each body
+//!                                                                │
+//!                  ┌─ what is drawn of it ─┐                     │
+//!                  └─ its colliders ───────┴─▶ gauge ──▶ ObjectFit
+//!                                          └─▶ a loose piece against the ground ──▶ Lying
 //! ```
 
+mod blast;
 mod drawn_of;
+mod lying;
 mod stand;
 mod survey;
 
+pub use blast::Aftermath;
+pub use lying::Lying;
 pub use stand::Stand;
-pub use survey::{survey, Measured, ObjectFit, Standing, Survey};
+pub use survey::{survey, Measured, ObjectFit, Standing, Survey, Surveyed};

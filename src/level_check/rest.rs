@@ -365,6 +365,12 @@ impl RestTrial {
         &self.world
     }
 
+    /// The world, to play it on by hand. What breaks then becomes entities
+    /// and bodies of its own, which the trial's objects do not list.
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
     /// Every body being judged.
     pub fn handles(&self) -> Vec<RigidBodyHandle> {
         self.objects

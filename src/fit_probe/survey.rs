@@ -1,4 +1,5 @@
-//! Every object of a level gauged: its colliders against what it draws.
+//! Every object of a level gauged, and every piece a blast broke off one:
+//! its colliders against what it draws.
 
 use std::path::Path;
 
@@ -6,7 +7,9 @@ use nalgebra::{Isometry3, Point3};
 use rustc_hash::FxHashMap;
 use specs::{Entity, Join, WorldExt};
 
+use super::blast::{set_off_each, Aftermath};
 use super::drawn_of::{look_triangles, model_triangles};
+use super::lying::{lying, Lying};
 use super::stand::Stand;
 use crate::collision::Triangle;
 use crate::components::{ModelInstance, RigidBodyComponent};
@@ -31,6 +34,9 @@ pub struct Survey<'a> {
     /// Where a character's capsule stood, to say how far it was from each
     /// object it was near.
     pub stands: &'a [Stand],
+    /// Grenades set off in order before anything is gauged, each played
+    /// out until what it broke lies still.
+    pub blasts: &'a [Point3<f32>],
 }
 
 /// How near a capsule must be to an object for its standing there to be
@@ -68,8 +74,11 @@ pub struct Measured {
 /// One body of a level, gauged.
 #[derive(Debug, Clone)]
 pub struct ObjectFit {
-    /// The object it is a body of, as the rest trial names it.
+    /// The object it is a body of, as the rest trial names it; for a piece
+    /// a blast broke off, the object it came off and where it lies.
     pub label: String,
+    /// How it lies on the ground, if it is a piece a blast broke off.
+    pub lying: Option<Lying>,
     /// All its colliders against all that is drawn of it, where neither is
     /// under the ground: how it fits as it stands.
     pub whole: Measured,
@@ -78,10 +87,21 @@ pub struct ObjectFit {
     pub parts: Vec<Measured>,
 }
 
-/// Spawns `level` headless and gauges every body that draws something.
-pub fn survey(level: &Path, spec: &Survey) -> Result<Vec<ObjectFit>, String> {
+/// A level's objects gauged, and what each blast made of them first.
+#[derive(Debug, Clone)]
+pub struct Surveyed {
+    pub aftermaths: Vec<Aftermath>,
+    pub objects: Vec<ObjectFit>,
+}
+
+/// Spawns `level` headless, sets off `spec`'s blasts and gauges every body
+/// that draws something: each object, and each piece broken off one.
+pub fn survey(level: &Path, spec: &Survey) -> Result<Surveyed, String> {
     let level = load_level(level).map_err(|error| error.to_string())?;
-    let trial = RestTrial::spawn(&level, build_terrain(&level));
+    let mut trial = RestTrial::spawn(&level, build_terrain(&level));
+    let labels = labels(&trial);
+    let (aftermaths, lineage) = set_off_each(trial.world_mut(), spec.blasts);
+
     let world = trial.world();
     let terrain = trial.terrain();
     let physics = &trial.physics().world;
@@ -91,19 +111,20 @@ pub fn survey(level: &Path, spec: &Survey) -> Result<Vec<ObjectFit>, String> {
     let models = world.read_storage::<ModelInstance>();
     let compounds = world.read_storage::<CompoundFracture>();
     let glass = world.read_storage::<GlassBubbles>();
-    let entity_of: FxHashMap<RigidBodyHandle, Entity> = (&entities, &bodies)
-        .join()
-        .map(|(entity, body)| (body.0, entity))
-        .collect();
 
-    let mut fits = Vec::new();
-    for (label, handle) in trial.labelled_bodies() {
-        if spec.only.is_some_and(|only| !label.contains(only)) {
-            continue;
-        }
-        let (Some(&entity), Some(body)) = (entity_of.get(&handle), physics.body(handle)) else {
+    let mut objects = Vec::new();
+    for (entity, handle) in (&entities, &bodies).join() {
+        let root = lineage.root(entity);
+        let Some(origin) = labels.get(&root) else {
             continue;
         };
+        if spec.only.is_some_and(|only| !origin.contains(only)) {
+            continue;
+        }
+        let Some(body) = physics.body(handle.0) else {
+            continue;
+        };
+        let piece = root != entity;
         let to_world = Isometry3::from_parts(body.position().coords.into(), body.rotation());
         let mut placed = placed_colliders(physics, body.colliders());
         if let Some(glass) = glass.get(entity).filter(|_| spec.burst) {
@@ -135,13 +156,45 @@ pub fn survey(level: &Path, spec: &Survey) -> Result<Vec<ObjectFit>, String> {
         let Some(solids) = Solids::new(drawn, &all) else {
             continue;
         };
-        fits.push(ObjectFit {
-            label: label.to_owned(),
+        let label = if piece {
+            let at = body.position();
+            format!(
+                "piece of {origin}, now at ({:.1}, {:.1}, {:.1})",
+                at.x, at.y, at.z
+            )
+        } else {
+            origin.clone()
+        };
+        objects.push(ObjectFit {
+            label,
+            lying: piece
+                .then(|| solids.lying(&to_world, spec, &terrain))
+                .flatten(),
             whole: solids.measured(&to_world, spec, Some(&terrain)),
             parts,
         });
     }
-    Ok(fits)
+    Ok(Surveyed {
+        aftermaths,
+        objects,
+    })
+}
+
+/// The trial's name for each of its objects, by the entity of each of the
+/// object's bodies.
+fn labels(trial: &RestTrial) -> FxHashMap<Entity, String> {
+    let world = trial.world();
+    let named: FxHashMap<RigidBodyHandle, &str> = trial
+        .labelled_bodies()
+        .map(|(label, handle)| (handle, label))
+        .collect();
+    (
+        &world.entities(),
+        &world.read_storage::<RigidBodyComponent>(),
+    )
+        .join()
+        .filter_map(|(entity, body)| Some((entity, (*named.get(&body.0)?).to_owned())))
+        .collect()
 }
 
 /// A collider, its frame on its body and its shape.
@@ -207,6 +260,23 @@ impl Solids {
             shapes: Shapes::new(colliders.iter().map(|(_, at, shape)| (*at, shape.clone()))),
             colliders: colliders.len(),
         })
+    }
+
+    /// How it lies on `ground`, as a loose piece.
+    fn lying(
+        &self,
+        to_world: &Isometry3<f32>,
+        spec: &Survey,
+        ground: &TerrainWorld,
+    ) -> Option<Lying> {
+        lying(
+            &self.drawn,
+            &self.shapes,
+            to_world,
+            ground,
+            |p| ground.is_mesh_solid_at(p.x, p.y, p.z),
+            spec.spacing,
+        )
     }
 
     /// The fit, its worst points in the world, judged only where `ground`,

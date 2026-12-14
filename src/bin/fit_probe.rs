@@ -5,6 +5,8 @@
 //! ```text
 //! cargo run --profile quick --bin fit_probe -- levels/test_arena.level.ron --only Outcrop
 //! cargo run --profile quick --bin fit_probe -- levels/test_arena.level.ron --spacing 0.02 --parts
+//! cargo run --profile quick --bin fit_probe -- levels/test_arena.level.ron --only Outcrop \
+//!     --blast -11.5,1.5,46.5
 //! ```
 //!
 //! - `--only text`: only the objects whose label holds `text` (a kind's
@@ -18,6 +20,15 @@
 //!   without their colliders or their looks.
 //! - `--parts`: under each compound, its parts gauged alone, as the pieces
 //!   they would be once loose; without it, only the worst of them.
+//! - `--blast x,y,z` (repeatable): a grenade set off there before anything
+//!   is gauged, each played out until what it broke lies still. It shoves
+//!   and breaks objects and leaves the ground as it was. Each piece broken
+//!   off is then a row of its own, with how it lies: how far its colliders
+//!   are from the ground (more than a few centimetres and it rests on
+//!   something else), how far they stand outside what is drawn of it where
+//!   they touch the ground (the gap seen under it), and how deep what is
+//!   drawn reaches into the ground. Each blast says what it made and what
+//!   it cost (timed in whatever profile this was built with).
 //!
 //! One row per body, the worst first. *proud* is how far the colliders
 //! stand outside what is drawn (what rests on it floats by that much),
@@ -31,16 +42,17 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use nalgebra::Point3;
-use voxel_phase::fit_probe::{survey, Measured, ObjectFit, Stand, Survey};
+use voxel_phase::fit_probe::{survey, Aftermath, Measured, ObjectFit, Stand, Survey};
 
 const USAGE: &str =
-    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--burst] [--parts]";
+    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--blast x,y,z]... [--burst] [--parts]";
 
 struct Args {
     level: PathBuf,
     only: Option<String>,
     spacing: f32,
     stands: Vec<Stand>,
+    blasts: Vec<Point3<f32>>,
     burst: bool,
     parts: bool,
 }
@@ -62,7 +74,7 @@ fn point(text: &str) -> Result<Point3<f32>, String> {
 
 fn parse(args: &[String]) -> Result<Args, String> {
     let (mut level, mut only, mut spacing, mut parts) = (None, None, 0.01, false);
-    let (mut stands, mut burst) = (Vec::new(), false);
+    let (mut stands, mut blasts, mut burst) = (Vec::new(), Vec::new(), false);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
@@ -74,6 +86,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                     .map_err(|error| format!("--spacing: {error}"))?
             }
             "--player" => stands.push(Stand::player(point(value()?)?)),
+            "--blast" => blasts.push(point(value()?)?),
             "--burst" => burst = true,
             "--parts" => parts = true,
             other if other.starts_with("--") => return Err(format!("unknown option {other}")),
@@ -85,9 +98,29 @@ fn parse(args: &[String]) -> Result<Args, String> {
         only,
         spacing,
         stands,
+        blasts,
         burst,
         parts,
     })
+}
+
+/// What one blast made and what it cost.
+fn aftermath_row(aftermath: &Aftermath) -> String {
+    let still = match aftermath.still_after {
+        Some(seconds) => format!("still after {seconds:.1} s"),
+        None => "never still".to_owned(),
+    };
+    format!(
+        "blast at ({:.1}, {:.1}, {:.1}): {} pieces, {} flinders, {still}; its frame {:.2} ms of physics and {:.2} ms of breaking, the worst frame after {:.2} ms of physics",
+        aftermath.at.x,
+        aftermath.at.y,
+        aftermath.at.z,
+        aftermath.pieces,
+        aftermath.flinders,
+        aftermath.blast_physics_seconds * 1e3,
+        aftermath.blast_break_seconds * 1e3,
+        aftermath.worst_physics_seconds * 1e3,
+    )
 }
 
 fn row(name: &str, measured: &Measured) -> String {
@@ -118,6 +151,14 @@ fn row(name: &str, measured: &Measured) -> String {
 /// any a capsule stood near.
 fn print(object: &ObjectFit, every_part: bool) {
     println!("{}", row(&object.label, &object.whole));
+    if let Some(lying) = &object.lying {
+        println!(
+            "    lies with its colliders {:6.1} cm from the ground, floats {:6.1} cm where they touch it, drawn {:6.1} cm into it",
+            lying.colliders_from_ground * 100.0,
+            lying.floats * 100.0,
+            lying.drawn_in_ground * 100.0,
+        );
+    }
     if object.parts.is_empty() {
         return;
     }
@@ -154,16 +195,22 @@ fn main() -> ExitCode {
         only: args.only.as_deref(),
         burst: args.burst,
         stands: &args.stands,
+        blasts: &args.blasts,
     };
-    let mut fits = match survey(&args.level, &spec) {
-        Ok(fits) => fits,
+    let mut surveyed = match survey(&args.level, &spec) {
+        Ok(surveyed) => surveyed,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::FAILURE;
         }
     };
-    fits.sort_by(|a, b| b.whole.fit.proud.total_cmp(&a.whole.fit.proud));
-    for object in &fits {
+    for aftermath in &surveyed.aftermaths {
+        println!("{}", aftermath_row(aftermath));
+    }
+    surveyed
+        .objects
+        .sort_by(|a, b| b.whole.fit.proud.total_cmp(&a.whole.fit.proud));
+    for object in &surveyed.objects {
         print(object, args.parts);
     }
     ExitCode::SUCCESS

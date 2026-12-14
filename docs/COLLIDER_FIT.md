@@ -130,11 +130,32 @@ The snapshots:
 - **The dome's opening is reproduced.** With the glass burst, the player's
   capsule there is 3.8 cm from the dome's colliders and 26.0 cm from
   anything drawn. At spawn a glass bubble fills that opening.
-- **The horns and the loose pieces cannot be replayed from spawn**: both
-  were broken before the snapshot. Their parts gauged alone say why pieces
-  float: the horns' base hull stands 40 cm proud of the base's own look, the
-  ring 82 cm proud of its, and each horn's look reaches 1.4 m past its own
-  colliders.
+- **The horns and the loose pieces are replayed in kind** (`fit_probe
+  --blast`; where the snapshots' grenades went off is not known). A grenade
+  beside the horns frees the ring and both horns and leaves the base.
+  - The base's hull stands 40 cm proud of the base's own look. Where the
+    snapshot's player stood the hull is 18 cm outside the stone. The capsule
+    there overlaps the hull by 12 cm, so the snapshot's base did not lie
+    quite as this one does.
+  - The ring comes to rest on the ground with 72 cm of air under it where
+    its colliders touch, and with what is drawn of it 41 cm into the ground
+    elsewhere. Each horn lies 3 to 4 cm up, its look 32 to 41 cm into the
+    ground.
+  - A grenade beside the egg at (−15.5, 52.6) frees 23 of its tiles. Those
+    on the ground lie 1 to 4 cm up, their looks up to 2.6 cm into it. Those
+    lying on other tiles are not judged yet: that takes the drawn-gap audit
+    between bodies.
+
+What breaking costs today, from the same runs (a quick-profile build, one
+thread; the first blast of a run also pays the world's first step, so each
+range is over two orders of blasts):
+
+| Grenade | Bodies freed | Flinders | Break pipeline, blast frame | Worst physics frame after | Still after |
+|---|---|---|---|---|---|
+| Beside the egg | 23, one part left standing | 9 | 50 to 66 ms | 11.5 ms | 4 s |
+| Beside the horns | 3 | 0 | 1 to 13 ms | 2 to 12 ms | 8 to 25 s |
+| Against the big dome's wall, outside | 0 | 0 | | | |
+| Inside the big dome, 1.2 m from its wall | 0 | 9 (its glass) | | | |
 
 What the numbers change:
 
@@ -161,7 +182,11 @@ What the numbers change:
    arrises; on an egg every facet's edge is rounded and many meet at the
    pole (my reading, not traced). Rocks (4.7 cm) and trilithons (7.4) are
    drawn the same way and are likely the same.
-6. **Most sculpted looks are not closed** (up to 9494 open edges on one
+6. **A grenade frees nothing or everything.** The big dome loses nothing to
+   one, inside or out. The egg loses every tile but one, in a frame that
+   spends 50 to 66 ms breaking. Chipping (goal 4) fails at both ends, and
+   the second is on gate B's list already.
+7. **Most sculpted looks are not closed** (up to 9494 open edges on one
    outcrop's parts together): "a look with open edges fails its build" has
    work behind it.
 
@@ -960,12 +985,13 @@ gate A, and whether the runtime is rebuilt at gate B.
      at fault, and the plan changes here.
    - *Done for `test_arena`:* `fit_probe`, the shape view on today's
      colliders for every row of the inventory.
-   - The survey over any world, not only a level as spawned, so that pieces
-     are gauged where they lie after a break. Two of the three snapshots
-     could not be replayed for want of it.
-   - A baseline of today's breaking, kept for every later comparison: a
-     grenade on the big dome and on a bridge (bodies made, physics time on
-     the blast frame, time for the pile to sleep).
+   - *Done:* the survey after a blast (`fit_probe --blast`): each piece
+     gauged where it lies, and against the ground it lies on. Pieces lying
+     on other pieces wait for the battery's drawn-gap audit.
+   - *Done in part:* a baseline of today's breaking, kept for every later
+     comparison: a grenade on the big dome, the egg and the horns (bodies
+     made, time on the blast frame, time for the pile to sleep). Still
+     owed: a bridge, and the times from a release build.
    - The engine floor, once: `Probed` (sphere casts, and small bodies let
      settle) on the bench's quad, ramp, step and bowl
      (`src/physics/bench_harness/geometry.rs`) for a sphere, capsule, box

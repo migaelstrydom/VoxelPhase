@@ -22,4 +22,6 @@ pub use collided::{Collided, SurfacePoint};
 pub use drawn::Drawn;
 pub use gauge::{gauge, gauge_where, Fit};
 pub use shapes::Shapes;
+#[cfg(test)]
+pub(crate) use triangles::tests::box_triangles;
 pub use triangles::Triangles;
