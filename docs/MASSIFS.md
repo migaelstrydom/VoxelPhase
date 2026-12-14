@@ -55,13 +55,19 @@ A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
 - A shoulder up to 0.5 m is a lip a player catches, hangs from and shimmies
   along, on a lip slanting up to 25° along its wall, swollen, leaning out or
   winding in plan (the Ledge Garden's natural lips, `docs/LEDGE_GRABS.md`);
-  a rounder one is a slope, not a ledge. Choose per edge by splitting the
-  mass.
+  a rounder one is a slope, not a ledge. That holds at 0.25 m voxels. A
+  0.5 m mesh rounds every lip by up to a voxel itself, and the hands look
+  for the face as deep as that (`edge_rounding_at`), so there brows to
+  about 1.2 m hold, and the intro ridge's 1.5 m one holds in places. Choose
+  per edge by splitting the mass. The intro's ledge and pillar and the
+  lips of B1 and C2 are rounded 0.35 m; `every_puzzle_lip_is_held_along_its_length`
+  (`character/ledge/garden_tests.rs`) walks each.
 - A crisp lip is crisp only on the lattice. Marching cubes cuts off any edge
   lying between lattice planes, up to a voxel wide, and the cut faces up
   enough to take turf, so it reads as rounded. Run a lip along x or z on a
   lattice plane, and give its mass no `warp`: a warped edge drifts on and off
-  the lattice, crisp in one stretch and rounded in the next.
+  the lattice, crisp in one stretch and rounded in the next. No puzzle needs
+  a crisp lip any more: a rounded one is held (above).
 - Masses fillet into each other: two tops at different heights closer than
   `blend` grow a ramp between them. Check reach with `level_check` when a
   rise matters.

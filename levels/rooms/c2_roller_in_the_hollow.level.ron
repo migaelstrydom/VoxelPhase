@@ -40,9 +40,9 @@ Level(
                     // One massif: two ends at 10 and, between them, a low
                     // trough at 7 whose sides are open to the sky. The trough
                     // runs a metre into each end, and the small blend leaves
-                    // the ends' faces standing as lips a jump catches. The ends'
-                    // outlines are not warped, so the lips stay on the lattice
-                    // and crisp.
+                    // the ends' faces standing as lips a jump catches: winding
+                    // a little, their brows rounded 0.35 m (a lip holds to
+                    // 0.5 m).
                     Massif(
                         blend: 1.0,
                         fuse: 5.0,
@@ -50,14 +50,14 @@ Level(
                         parts: [
                             // The near end, where the player starts.
                             Mass(
-                                outline: (points: [(16.0, 2.0), (24.0, 2.0), (24.5, 7.0), (24.0, 11.0), (16.0, 11.0), (15.5, 6.0)], sharp: true, seed: 1),
-                                top: 10.0, shoulder: 0.0, swell: 0.2,
+                                outline: (points: [(16.0, 2.0), (24.0, 2.0), (24.5, 7.0), (24.0, 11.0), (16.0, 11.0), (15.5, 6.0)], sharp: true, warp: 0.3, seed: 1),
+                                top: 10.0, shoulder: 0.35, swell: 0.2,
                                 rim: 8.0, bottom: 2.0, taper: 4.0,
                             ),
                             // The far end, with the brazier.
                             Mass(
-                                outline: (points: [(16.0, 29.0), (24.0, 29.0), (24.5, 34.0), (24.0, 38.0), (16.0, 38.0), (15.5, 33.0)], sharp: true, seed: 2),
-                                top: 10.0, shoulder: 0.0, swell: 0.2,
+                                outline: (points: [(16.0, 29.0), (24.0, 29.0), (24.5, 34.0), (24.0, 38.0), (16.0, 38.0), (15.5, 33.0)], sharp: true, warp: 0.3, seed: 2),
+                                top: 10.0, shoulder: 0.35, swell: 0.2,
                                 rim: 8.0, bottom: 2.0, taper: 4.0,
                             ),
                             // The trough, 5 m wide.

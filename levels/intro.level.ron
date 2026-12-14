@@ -307,10 +307,10 @@ Level(
 
                     // ── Blocks ────────────────────────────────────────────
                     // The ledge, 4.5 m up: past a jump's 3.2 m catch. An
-                    // outcrop of stone, rough and rounded but for its west
-                    // face, where the hamper waits: a strip straight down
-                    // x = 111, unwarped and unrounded, so its lip is crisp
-                    // along its length. No blend, so the two tops meet level.
+                    // outcrop of stone, rough and rounded, and on its west
+                    // face, where the hamper waits, a strip down x = 111
+                    // winding a little, its brow rounded 0.35 m (a lip holds
+                    // to 0.5 m). No blend, so the two tops meet level.
                     Massif(
                         blend: 0.0,
                         fuse: 2.0,
@@ -318,8 +318,8 @@ Level(
                         skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
                         parts: [
                             Mass(
-                                outline: (points: [(111.0, -7.0), (114.5, -7.0), (114.5, 11.0), (111.0, 11.0)], sharp: true),
-                                top: 6.5, shoulder: 0.0, swell: 0.0,
+                                outline: (points: [(111.0, -7.0), (114.5, -7.0), (114.5, 11.0), (111.0, 11.0)], sharp: true, warp: 0.3, seed: 71),
+                                top: 6.5, shoulder: 0.35, swell: 0.2,
                                 rim: 2.0, bottom: 0.5, taper: 1.0,
                             ),
                             Mass(

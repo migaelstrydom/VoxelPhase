@@ -38,10 +38,9 @@ Level(
                 volumes: [
                     // Both islands are one massif: the lower one runs in under
                     // the upper, and their bellies melt into one. The upper's
-                    // shoulder is zero, so its north face ends in a crisp lip
-                    // at 13 that a jump catches; its swell is zero, so the face
-                    // stands straight over z = 16; its outline is not warped,
-                    // so the lip stays on the lattice and crisp along its length.
+                    // face over z = 16 winds a little and swells, and its brow
+                    // at 13 is rounded 0.35 m: a lip a jump catches (a lip
+                    // holds to 0.5 m).
                     Massif(
                         blend: 1.5,
                         fuse: 5.0,
@@ -55,8 +54,8 @@ Level(
                             ),
                             // The upper island, its face at z = 16.
                             Mass(
-                                outline: (points: [(14.0, 16.0), (26.0, 16.0), (26.5, 22.0), (25.5, 28.5), (20.0, 29.0), (14.5, 28.0), (13.5, 22.0)], sharp: true, seed: 2),
-                                top: 13.0, shoulder: 0.0, swell: 0.0,
+                                outline: (points: [(14.0, 16.0), (26.0, 16.0), (26.5, 22.0), (25.5, 28.5), (20.0, 29.0), (14.5, 28.0), (13.5, 22.0)], sharp: true, warp: 0.3, seed: 2),
+                                top: 13.0, shoulder: 0.35, swell: 0.2,
                                 rim: 9.0, bottom: 0.0, taper: 7.0,
                             ),
                         ],

@@ -139,3 +139,107 @@ fn the_intro_pillar_meshed_coarse_is_held_from_every_side() {
         .collect();
     assert!(refused.is_empty(), "the pillar refused from {refused:?}°");
 }
+
+/// A puzzle's lip, held along its length: the level, the lip's ends, out
+/// of its face, and its top.
+struct PuzzleLip {
+    level: &'static str,
+    from: (f32, f32),
+    to: (f32, f32),
+    outward: (f32, f32),
+    top: f32,
+}
+
+const PUZZLE_LIPS: [PuzzleLip; 4] = [
+    // The intro's ledge, where the hamper is pushed.
+    PuzzleLip {
+        level: "levels/intro.level.ron",
+        from: (111.0, -6.0),
+        to: (111.0, 10.0),
+        outward: (-1.0, 0.0),
+        top: 6.5,
+    },
+    // B1's upper island, its face over the lower one.
+    PuzzleLip {
+        level: "levels/rooms/b1_up_a_lip.level.ron",
+        from: (15.0, 16.0),
+        to: (25.0, 16.0),
+        outward: (0.0, -1.0),
+        top: 13.0,
+    },
+    // C2's two ends, over the hollow.
+    PuzzleLip {
+        level: "levels/rooms/c2_roller_in_the_hollow.level.ron",
+        from: (18.0, 11.0),
+        to: (22.0, 11.0),
+        outward: (0.0, 1.0),
+        top: 10.0,
+    },
+    PuzzleLip {
+        level: "levels/rooms/c2_roller_in_the_hollow.level.ron",
+        from: (18.0, 29.0),
+        to: (22.0, 29.0),
+        outward: (0.0, -1.0),
+        top: 10.0,
+    },
+];
+
+/// Where along `lip` a body come up its face, its hands at the top, finds
+/// no climbable edge.
+fn refused_along(lip: &PuzzleLip) -> Vec<(f32, f32)> {
+    let level = load_level(Path::new(lip.level)).expect(lip.level);
+    let terrain = build_terrain(&level);
+    let world = PhysicsWorld::new(PhysicsConfig::default());
+    let caster = WorldCaster {
+        world: &world,
+        scenery: &terrain,
+        exclude: &[],
+        filter: CollisionFilter::DEFAULT,
+        carriers: &[],
+    };
+    let out = Vector3::new(lip.outward.0, 0.0, lip.outward.1);
+    let samples = 12;
+    (0..=samples)
+        .map(|i| {
+            let t = i as f32 / samples as f32;
+            Point3::new(
+                lip.from.0 + (lip.to.0 - lip.from.0) * t,
+                lip.top,
+                lip.from.1 + (lip.to.1 - lip.from.1) * t,
+            )
+        })
+        .filter(|on_lip| {
+            !(0..30).any(|step| {
+                let off = 1.5 - step as f32 * 0.05;
+                [0.45, 0.6, 0.75].into_iter().any(|below| {
+                    let centre = on_lip + out * off - Vector3::y() * below;
+                    let reach = Reach {
+                        centre,
+                        heading: -out,
+                        radius: 0.25,
+                        half_height: 0.5,
+                        mass: 70.0,
+                    };
+                    edge_at_hands(&caster, &reach, &LedgeConfig::default())
+                        .is_some_and(|edge| edge.climbable())
+                })
+            })
+        })
+        .map(|on_lip| (on_lip.x, on_lip.z))
+        .collect()
+}
+
+/// Every puzzle's lip is held, and climbable, all along it, by a body come
+/// up its face with its hands at the top.
+#[test]
+fn every_puzzle_lip_is_held_along_its_length() {
+    let refused: Vec<String> = PUZZLE_LIPS
+        .iter()
+        .flat_map(|lip| {
+            refused_along(lip)
+                .into_iter()
+                .map(move |(x, z)| format!("{} at ({x:.1}, {z:.1})", lip.level))
+        })
+        .collect();
+    assert!(refused.is_empty(), "refused:\n  {}", refused.join("\n  "));
+}
