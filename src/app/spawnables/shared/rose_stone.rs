@@ -42,11 +42,14 @@ pub const MATERIAL_COUNT: usize = 2;
 /// The stone's materials, in the order [`Looks::of`] reads them: the carved
 /// stone and the gilt.
 pub fn materials() -> Vec<Material> {
-    let plain = || Material::coloured(Colour::WHITE);
-    vec![
-        plain().with_finish(CARVED).with_grain(CARVED_GRAIN),
-        plain().with_finish(GILT),
-    ]
+    vec![stone(), Material::coloured(Colour::WHITE).with_finish(GILT)]
+}
+
+/// The carved stone alone, white, for a look coloured by its sculpture.
+pub fn stone() -> Material {
+    Material::coloured(Colour::WHITE)
+        .with_finish(CARVED)
+        .with_grain(CARVED_GRAIN)
 }
 
 /// The unevenness of the stone's colour on a piece `size` metres across.

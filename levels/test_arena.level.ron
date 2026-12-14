@@ -91,6 +91,15 @@ Level(
                 Scroll(pos: (15.0, 1.3, -2.0), proposition: Circumcircle),
                 Scroll(pos: (-12.0, -0.8, 12.0), proposition: Pentagon),
 
+                // A garden outcrop: one of each form of the catalogue and a
+                // few small ones, on open ground south of the crater.
+                Outcrop(pos: (-8.0, 42.0), form: Spires(spikes: 5), scale: 1.2),
+                Outcrop(pos: (-13.5, 37.5), form: Dome(holes: 3, notches: 1), yaw: 20.0),
+                Outcrop(pos: (-3.0, 38.0), form: Egg(openings: 2), yaw: -35.0),
+                Outcrop(pos: (-12.0, 47.5), form: Horns(horns: 2, ring: true), scale: 1.1),
+                Outcrop(pos: (-3.5, 46.5), form: Dome(holes: 1), scale: 0.6),
+                Outcrop(pos: (-16.5, 43.0), form: Spires(spikes: 3), scale: 0.6),
+
                 // Lighting/material test subjects. Same physics as BeachBall.
                 // `glow` is emitted luminance, so the same number is the same
                 // brightness at any hue and blooms above the 1.3 threshold.

@@ -31,6 +31,7 @@ mod menhir;
 mod metal_cube;
 mod moving_platform;
 mod octahedron;
+mod outcrop;
 mod pendulum;
 mod plank_bridge;
 mod plant;
@@ -94,6 +95,7 @@ pub use menhir::MenhirDef;
 pub use metal_cube::{Metal, MetalCubeDef};
 pub use moving_platform::{MovingPlatformDef, PoweredBody};
 pub use octahedron::OctahedronDef;
+pub use outcrop::{OutcropDef, OutcropForm};
 pub use pendulum::PendulumDef;
 pub use plank_bridge::PlankBridgeDef;
 #[cfg(all(test, feature = "foliage_scenarios"))]

@@ -1,0 +1,344 @@
+//! An outcrop as designed: its pieces, each a sculpted mass of clay and the
+//! colliders it is held up by, and how the pieces partition one form.
+//!
+//! ```text
+//!   whole form (Clay) ── region of piece 1 ──▶ piece 1 = whole ∩ region 1
+//!          │         ── region of piece 2 ──▶ piece 2 = whole ∩ region 2 − region 1
+//!          └──────── minus every region ────▶ the base, welded into the ground
+//! ```
+//!
+//! Every piece is cut from the same field, so whole, the outcrop is one
+//! smooth form with no seam to see; broken, each piece and the base keep
+//! the faces they met along.
+
+use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
+
+use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
+use crate::collision::convex_hull::{ConvexHull, MAX_HULL_VERTICES};
+use crate::geometry::convex_hull;
+use crate::model::Transform;
+use crate::physics::ColliderDesc;
+use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
+use crate::shape::{Clay, Ellipsoid, Lump, Scaled};
+
+/// The slot every piece is sculpted in: the stone.
+pub(super) const STONE: Slot = Slot(0);
+
+/// One collider of an outcrop as designed, at scale 1 in the outcrop's
+/// frame.
+pub(super) enum Collider {
+    /// The convex hull of `points`, cleaving as that hull if `brittle`.
+    Hull {
+        points: Vec<Vector3<f32>>,
+        brittle: bool,
+    },
+    /// A rod of `radius` from `foot` to `top`, ends rounded, that never
+    /// cleaves.
+    Rod {
+        radius: f32,
+        foot: Vector3<f32>,
+        top: Vector3<f32>,
+    },
+}
+
+impl Collider {
+    /// The block it is on an outcrop of `scale`.
+    fn block(&self, scale: f32) -> Block {
+        match self {
+            Collider::Hull { points, brittle } => {
+                let points: Vec<Vector3<f32>> = points.iter().map(|p| p * scale).collect();
+                Block::hull(&points, *brittle)
+            }
+            Collider::Rod { radius, foot, top } => {
+                Block::rod(radius * scale, foot * scale, top * scale)
+            }
+        }
+    }
+}
+
+/// One collider of an outcrop and where it sits in the outcrop's frame.
+pub(super) struct Block {
+    pub collider: ColliderDesc,
+    pub frame: Isometry3<f32>,
+    /// The shape it cleaves as, in its own frame; `None` for a block that
+    /// never does.
+    pub stone: Option<Arc<ConvexHull>>,
+}
+
+impl Block {
+    /// A block of stone that is the convex hull of `points` (in the
+    /// outcrop's frame), framed at their middle, cleaving as that hull if
+    /// `brittle`.
+    fn hull(points: &[Vector3<f32>], brittle: bool) -> Self {
+        let middle = points.iter().sum::<Vector3<f32>>() / points.len() as f32;
+        let local: Vec<Vector3<f32>> = points.iter().map(|p| p - middle).collect();
+        let hull = Arc::new(hull_of(&local));
+        Self {
+            collider: ColliderDesc::convex_hull(hull.clone()),
+            frame: Isometry3::from_parts(Translation3::from(middle), UnitQuaternion::identity()),
+            stone: brittle.then_some(hull),
+        }
+    }
+
+    /// A rod of `radius` from `foot` to `top`, ends rounded.
+    fn rod(radius: f32, foot: Vector3<f32>, top: Vector3<f32>) -> Self {
+        let turn = UnitQuaternion::rotation_between(&Vector3::y(), &(top - foot))
+            .unwrap_or_else(UnitQuaternion::identity);
+        Self {
+            collider: ColliderDesc::capsule(0.5 * (top - foot).norm(), radius),
+            frame: Isometry3::from_parts(Translation3::from(0.5 * (foot + top)), turn),
+            stone: None,
+        }
+    }
+}
+
+/// Where a piece is bonded to the base, in the outcrop's frame.
+#[derive(Clone, Copy)]
+pub(super) struct Root {
+    /// Where the bond is.
+    pub at: Vector3<f32>,
+    /// How far from it a contact spike still loads the bond, m.
+    pub reach: f32,
+}
+
+/// A piece that can break off the base: the colliders it is held up by,
+/// the region of the whole form it takes, and where it is bonded.
+pub(super) struct Limb {
+    pub colliders: Vec<Collider>,
+    pub region: Lump,
+    pub root: Root,
+}
+
+/// An outcrop as designed at scale 1, in its own frame: the ground at
+/// height 0, up +Y. Its base is welded where it stands; each limb is
+/// bonded to it.
+pub(super) struct Design {
+    /// The whole form.
+    pub form: Clay,
+    /// The base's colliders.
+    pub base: Vec<Collider>,
+    pub limbs: Vec<Limb>,
+    /// How finely its skin is cut, m.
+    pub grain: f32,
+}
+
+/// One piece of an outcrop as it is drawn and held, at its scale: its
+/// blocks, the first of which carries its look, its share of the form, and
+/// for a limb where it is bonded to the base.
+pub(super) struct Piece {
+    pub blocks: Vec<Block>,
+    pub clay: Clay,
+    pub root: Option<Root>,
+}
+
+impl Design {
+    /// Its pieces at `scale`, the base first: each its share of the form
+    /// (at scale 1), none overlapping another.
+    pub fn pieces(&self, scale: f32) -> Vec<Piece> {
+        let blocks = |colliders: &[Collider]| -> Vec<Block> {
+            colliders.iter().map(|c| c.block(scale)).collect()
+        };
+        let base = self
+            .limbs
+            .iter()
+            .fold(self.form.clone(), |clay, limb| clay.cut(limb.region, 0.0));
+        let mut pieces = vec![Piece {
+            blocks: blocks(&self.base),
+            clay: base.grain(self.grain),
+            root: None,
+        }];
+        for (index, limb) in self.limbs.iter().enumerate() {
+            let clay = self.limbs[..index]
+                .iter()
+                .fold(self.form.clone(), |clay, earlier| {
+                    clay.cut(earlier.region, 0.0)
+                })
+                .within(grown(limb.region, OVERLAP * self.grain))
+                .grain(self.grain);
+            pieces.push(Piece {
+                blocks: blocks(&limb.colliders),
+                clay,
+                root: Some(Root {
+                    at: limb.root.at * scale,
+                    reach: limb.root.reach * scale,
+                }),
+            });
+        }
+        pieces
+    }
+}
+
+/// The look of `pieces` of an outcrop of `scale`: a part per piece,
+/// carried by the piece's first block and in its frame, mottled as one
+/// stone.
+pub(super) fn sculpture(pieces: &[Piece], scale: f32, mottle: Mottle) -> Sculpture {
+    pieces
+        .iter()
+        .map(|piece| {
+            let frame = piece.blocks[0].frame;
+            let clay = Scaled::new(piece.clay.clone(), Vector3::zeros(), Vector3::repeat(scale));
+            Part::new()
+                .transform(Transform {
+                    translation: frame.translation.vector,
+                    rotation: frame.rotation,
+                    ..Transform::default()
+                })
+                .shape_at(clay, frame.inverse(), STONE)
+                .tint(STONE, InOutcrop { mottle, frame })
+        })
+        .fold(Sculpture::new(), Sculpture::part)
+}
+
+/// How far a limb's skin reaches past the face it meets the base along,
+/// in grains: the two skins are cut from different grids, and a limb that
+/// stopped where the base does would leave a crack between them.
+const OVERLAP: f32 = 2.5;
+
+/// `lump` grown all round by `by` metres.
+fn grown(lump: Lump, by: f32) -> Lump {
+    match lump {
+        Lump::Ball(mut ball) => {
+            ball.radii.add_scalar_mut(by);
+            Lump::Ball(ball)
+        }
+        Lump::Limb { from, to, radii } => Lump::Limb {
+            from,
+            to,
+            radii: (radii.0 + by, radii.1 + by),
+        },
+    }
+}
+
+/// The stone's mottle on a piece, read where the piece sits in the outcrop,
+/// so it runs on unbroken from one piece to the next.
+#[derive(Clone, Copy)]
+struct InOutcrop {
+    mottle: Mottle,
+    /// Where the piece's look sits in the outcrop's frame.
+    frame: Isometry3<f32>,
+}
+
+impl Tint for InOutcrop {
+    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
+        self.mottle.mark(&Spot {
+            pos: (self.frame * Point3::from(spot.pos)).coords,
+            ..*spot
+        })
+    }
+}
+
+/// The convex hull of `points`, reduced to at most a hull's corners.
+fn hull_of(points: &[Vector3<f32>]) -> ConvexHull {
+    let (corners, triangles) = convex_hull(points).expect("an outcrop's block encloses a volume");
+    assert!(
+        corners.len() <= MAX_HULL_VERTICES,
+        "a block of {} corners",
+        corners.len()
+    );
+    let faces: Vec<SolidFace> = triangles
+        .iter()
+        .map(|&[a, b, c]| {
+            let normal = (corners[b] - corners[a]).cross(&(corners[c] - corners[a]));
+            let deepest = (0..corners.len())
+                .min_by(|&i, &j| {
+                    let depth = |k: usize| normal.dot(&(corners[k] - corners[a]));
+                    depth(i).total_cmp(&depth(j))
+                })
+                .expect("a hull has corners");
+            SolidFace {
+                vertex_indices: vec![a, b, c],
+                opposite_vertex: deepest,
+            }
+        })
+        .collect();
+    build_convex_hull(&corners, &faces)
+}
+
+/// Points on `ellipsoid` at or above height `floor`, and round where the
+/// floor cuts it: the corners of a hull of what stands above the floor.
+pub(super) fn cap_points(ellipsoid: &Ellipsoid, floor: f32) -> Vec<Vector3<f32>> {
+    const SIDES: usize = 12;
+    const RINGS: usize = 5;
+    let mut points = Vec::new();
+    for ring in 0..=RINGS {
+        let elevation = -0.5 * PI + PI * ring as f32 / RINGS as f32;
+        let sides = if ring == 0 || ring == RINGS { 1 } else { SIDES };
+        for side in 0..sides {
+            let azimuth = TAU * side as f32 / SIDES as f32;
+            let (point, _) = ellipsoid.surface_at(azimuth, elevation);
+            if point.y >= floor {
+                points.push(point);
+            }
+        }
+    }
+    // Where the floor cuts it: each side's meridian followed down to it.
+    for side in 0..SIDES {
+        let azimuth = TAU * side as f32 / SIDES as f32;
+        let (mut low, mut high) = (-0.5 * PI, 0.5 * PI);
+        if ellipsoid.surface_at(azimuth, low).0.y >= floor {
+            continue;
+        }
+        for _ in 0..24 {
+            let mid = 0.5 * (low + high);
+            if ellipsoid.surface_at(azimuth, mid).0.y < floor {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        let mut point = ellipsoid.surface_at(azimuth, high).0;
+        point.y = floor;
+        points.push(point);
+    }
+    points
+}
+
+/// The corners of a hull round a tapering limb from `from` to `to`, of
+/// radii `radii` there.
+pub(super) fn cone_points(
+    from: Vector3<f32>,
+    to: Vector3<f32>,
+    radii: (f32, f32),
+) -> Vec<Vector3<f32>> {
+    const SIDES: usize = 8;
+    let axis = (to - from).normalize();
+    let across = if axis.x.abs() < 0.9 {
+        Vector3::x()
+    } else {
+        Vector3::z()
+    };
+    let u = axis.cross(&across).normalize();
+    let v = axis.cross(&u);
+    let mut points = Vec::new();
+    for (at, radius) in [(0.0, radii.0), (0.5, 0.5 * (radii.0 + radii.1))] {
+        let centre = from + (to - from) * at;
+        for side in 0..SIDES {
+            let azimuth = TAU * side as f32 / SIDES as f32;
+            points.push(centre + (u * azimuth.cos() + v * azimuth.sin()) * radius);
+        }
+    }
+    points.push(to + axis * radii.1);
+    points
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cap_hull_stands_on_its_floor() {
+        let ellipsoid = Ellipsoid::new((1.5, 1.2, 1.5), (0.0, -0.3, 0.0));
+        let block = Collider::Hull {
+            points: cap_points(&ellipsoid, -0.3),
+            brittle: true,
+        }
+        .block(1.0);
+        let hull = block.stone.as_ref().unwrap();
+        let low = block.frame.translation.vector.y
+            + hull.vertices.iter().map(|v| v.y).fold(f32::MAX, f32::min);
+        assert!((low + 0.3).abs() < 1.0e-4, "its floor is at {low}");
+    }
+}

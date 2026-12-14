@@ -41,11 +41,11 @@ use crate::app::spawnables::{
     FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef,
     GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef,
     IceWallDef, IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef,
-    MovingPlatformDef, OctahedronDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef,
-    PlayWheelDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef,
-    Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef,
-    TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS,
-    BEACH_BALL_RADIUS,
+    MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, PendulumDef, PlankBridgeDef,
+    PlankDef, PlatonicSolidDef, PlayWheelDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef,
+    SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef,
+    TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef,
+    BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -1335,6 +1335,26 @@ pub enum LevelObject {
         #[serde(default = "FountainDef::default_jet_speed")]
         jet_speed: f32,
     },
+    /// A sculpted garden rock of a form from the catalogue (`OutcropForm`:
+    /// `Dome`, `Egg`, `Spires`, `Horns`), welded into the ground; a blast
+    /// breaks its spikes, horns and ring off.
+    Outcrop {
+        /// Position (x, z). It stands on the lowest ground round its
+        /// footprint there.
+        pos: (f32, f32),
+        /// Which form, and what is chosen of it, e.g. `Spires(spikes: 5)`.
+        form: OutcropForm,
+        /// Its size against the form at scale 1.
+        #[serde(default = "OutcropDef::default_scale")]
+        scale: f32,
+        /// Rotation about `+Y` in degrees, within the segment's frame.
+        #[serde(default)]
+        yaw: f32,
+        /// What varies it from others of its form; by default one taken
+        /// from where it stands.
+        #[serde(default)]
+        seed: Option<u32>,
+    },
     /// A stone bulb with a standpipe, welded into the bed of a pond, that
     /// lifts the pond's water and throws it from spouts round the pipe's head.
     Pump {
@@ -2040,6 +2060,7 @@ impl LevelObject {
             LevelObject::Menhir { pos, .. } => ("Menhir", anchored(pos)),
             LevelObject::Pump { pos, .. } => ("Pump", anchored(pos)),
             LevelObject::Fountain { pos, .. } => ("Fountain", anchored(pos)),
+            LevelObject::Outcrop { pos, .. } => ("Outcrop", anchored(pos)),
             LevelObject::Rock { pos, .. } => ("Rock", anchored(pos)),
             LevelObject::FencePost { pos, .. } => ("FencePost", anchored(pos)),
             LevelObject::Shrub { pos, .. } => ("Shrub", anchored(pos)),
@@ -2367,6 +2388,9 @@ impl LevelObject {
             LevelObject::Fountain { scale, .. } => Disc {
                 radius: 1.2 * scale,
             },
+            LevelObject::Outcrop { form, scale, .. } => Disc {
+                radius: form.footprint() * scale,
+            },
             LevelObject::FencePost { radius, .. } => Disc { radius: *radius },
             // Its core is what touches the ground; the leaves round it give.
             LevelObject::Shrub { radius, .. } => Disc {
@@ -2477,6 +2501,7 @@ impl LevelObject {
             | LevelObject::Dolos { .. }
             | LevelObject::Trilithon { .. }
             | LevelObject::PlankBridge { .. }
+            | LevelObject::Outcrop { .. }
             // Domino carries its axis as a vector, which place_in rotates.
             | LevelObject::Domino { .. } => Turns,
 
@@ -2648,6 +2673,10 @@ impl LevelObject {
             LevelObject::Menhir { pos, .. } => p2(pos),
             LevelObject::Pump { pos, .. } => p2(pos),
             LevelObject::Fountain { pos, .. } => p2(pos),
+            LevelObject::Outcrop { pos, yaw, .. } => {
+                p2(pos);
+                *yaw += turn;
+            }
             LevelObject::Rock { pos, .. } => p2(pos),
             LevelObject::FencePost { pos, .. } => p2(pos),
             LevelObject::Shrub { pos, .. } => p2(pos),
@@ -3066,6 +3095,19 @@ impl LevelObject {
                 friction: *friction,
             }),
 
+            LevelObject::Outcrop {
+                pos,
+                form,
+                scale,
+                yaw,
+                seed,
+            } => Box::new(OutcropDef {
+                pos: *pos,
+                form: *form,
+                scale: *scale,
+                yaw: *yaw,
+                seed: *seed,
+            }),
             LevelObject::Fountain {
                 pos,
                 scale,
