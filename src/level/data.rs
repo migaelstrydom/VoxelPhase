@@ -41,11 +41,11 @@ use crate::app::spawnables::{
     FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef,
     GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef,
     IceWallDef, IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef,
-    MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, PendulumDef, PlankBridgeDef,
-    PlankDef, PlatonicSolidDef, PlayWheelDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef,
-    SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef,
-    TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef,
-    BARREL_RADIUS, BEACH_BALL_RADIUS,
+    MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone, PendulumDef,
+    PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef, Proposition, PumpDef, PyramidDef,
+    RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef, TableDef,
+    TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
+    VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -1337,7 +1337,8 @@ pub enum LevelObject {
     },
     /// A sculpted garden rock of a form from the catalogue (`OutcropForm`:
     /// `Dome`, `Egg`, `Spires`, `Horns`), welded into the ground; a blast
-    /// breaks its spikes, horns and ring off.
+    /// breaks its spikes, horns and ring off, bites into a dome or an egg,
+    /// and bursts the glass in its openings.
     Outcrop {
         /// Position (x, z). It stands on the lowest ground round its
         /// footprint there.
@@ -1354,6 +1355,11 @@ pub enum LevelObject {
         /// from where it stands.
         #[serde(default)]
         seed: Option<u32>,
+        /// The stone it is carved from: its colour, mottle, grain and
+        /// roughness, e.g. `stone: (colour: (0.3, 0.32, 0.28))`, to match
+        /// the ground round it or stand apart from it.
+        #[serde(default)]
+        stone: OutcropStone,
     },
     /// A stone bulb with a standpipe, welded into the bed of a pond, that
     /// lifts the pond's water and throws it from spouts round the pipe's head.
@@ -3101,12 +3107,14 @@ impl LevelObject {
                 scale,
                 yaw,
                 seed,
+                stone,
             } => Box::new(OutcropDef {
                 pos: *pos,
                 form: *form,
                 scale: *scale,
                 yaw: *yaw,
                 seed: *seed,
+                stone: *stone,
             }),
             LevelObject::Fountain {
                 pos,

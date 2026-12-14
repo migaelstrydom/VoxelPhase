@@ -25,7 +25,7 @@ use crate::model::Transform;
 use crate::physics::ColliderDesc;
 use crate::rendering::colour::Colour;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
-use crate::shape::{Clay, Ellipsoid, Lump, Ovoid, Scaled};
+use crate::shape::{Clay, Ellipsoid, Lump, Ovoid, Relief, Scaled};
 
 use super::shell::Tiling;
 
@@ -147,8 +147,54 @@ pub(super) struct Design {
     pub limbs: Vec<Limb>,
     /// Glass stopping its openings.
     pub plugs: Vec<Plug>,
-    /// How finely its skin is cut, m.
+    pub skin: Skin,
+}
+
+/// How an outcrop's skin is cut and roughened, at scale 1.
+#[derive(Clone, Copy)]
+pub(super) struct Skin {
+    /// How finely it is cut, m.
     pub grain: f32,
+    /// Its unevenness: swellings to the metre, and how far they stand out,
+    /// m.
+    pub lumps: (f32, f32),
+}
+
+/// The coarsest an outcrop's skin is cut on the ground, m: a big one is cut
+/// no coarser, or its relief would go soft and its outline faceted.
+const COARSEST_GRAIN: f32 = 0.05;
+/// Seed of the lumps a scaled-up outcrop keeps of its scale-1 size.
+const FINE_LUMPS_SEED: u32 = 91;
+
+impl Skin {
+    /// The grain its clay is cut at on an outcrop of `scale`, in the form's
+    /// metres (at scale 1): what it is at scale 1, but never coarser than
+    /// [`COARSEST_GRAIN`] on the ground.
+    fn grain_at(&self, scale: f32) -> f32 {
+        (self.grain * scale).min(COARSEST_GRAIN) / scale
+    }
+
+    /// For an outcrop scaled up by `scale`, lumps of the size a scale-1 one
+    /// has, in the form's metres: so a big rock keeps a small rock's
+    /// unevenness under its own broad swellings, rather than reading as a
+    /// small rock blown up. They grow in from nothing at scale 1.
+    fn fine_lumps(&self, scale: f32) -> Option<Relief> {
+        (scale > 1.0).then(|| Relief::Lumps {
+            frequency: self.lumps.0 * scale,
+            depth: self.lumps.1 * (1.0 - 1.0 / scale) / scale,
+            seed: FINE_LUMPS_SEED,
+        })
+    }
+
+    /// `clay` as a skin of this at `scale`: cut at its grain there, with its
+    /// fine lumps.
+    fn on(&self, clay: Clay, scale: f32) -> Clay {
+        let clay = clay.grain(self.grain_at(scale));
+        match self.fine_lumps(scale) {
+            Some(lumps) => clay.relief(lumps),
+            None => clay,
+        }
+    }
 }
 
 /// What a piece is made of.
@@ -200,17 +246,18 @@ impl Design {
                 .first()
                 .map_or_else(Isometry3::identity, |block| block.frame),
             blocks: base_blocks,
-            matter: Matter::Stone(base.grain(self.grain)),
+            matter: Matter::Stone(self.skin.on(base, scale)),
             hold: Hold::Base,
         }];
+        let grain = self.skin.grain_at(scale);
         for (index, limb) in self.limbs.iter().enumerate() {
             let clay = self.limbs[..index]
                 .iter()
                 .fold(self.form.clone(), |clay, earlier| {
                     clay.cut(earlier.region, 0.0)
                 })
-                .within(grown(limb.region, OVERLAP * self.grain))
-                .grain(self.grain);
+                .within(grown(limb.region, OVERLAP * grain));
+            let clay = self.skin.on(clay, scale);
             let blocks = blocks(&limb.colliders);
             pieces.push(Piece {
                 frame: blocks[0].frame,
@@ -252,8 +299,8 @@ impl Design {
 }
 
 /// The look of `pieces` of an outcrop of `scale`: a part per piece, in
-/// the piece's frame, the stone mottled as one stone.
-pub(super) fn sculpture(pieces: &[Piece], scale: f32, mottle: Mottle) -> Sculpture {
+/// the piece's frame, the stone `colour` mottled as one stone.
+pub(super) fn sculpture(pieces: &[Piece], scale: f32, colour: Colour, mottle: Mottle) -> Sculpture {
     let scaled = Vector3::repeat(scale);
     pieces
         .iter()
@@ -271,7 +318,14 @@ pub(super) fn sculpture(pieces: &[Piece], scale: f32, mottle: Mottle) -> Sculptu
                         frame.inverse(),
                         STONE,
                     )
-                    .tint(STONE, InOutcrop { mottle, frame }),
+                    .tint(
+                        STONE,
+                        InOutcrop {
+                            colour,
+                            mottle,
+                            frame,
+                        },
+                    ),
                 Matter::Glass(plug) => {
                     let (r, g, b) = plug.tint;
                     let glass = Ovoid::new(plug.glass, Colour::new(r, g, b, 1.0));
@@ -306,10 +360,11 @@ fn grown(lump: Lump, by: f32) -> Lump {
     }
 }
 
-/// The stone's mottle on a piece, read where the piece sits in the outcrop,
-/// so it runs on unbroken from one piece to the next.
+/// The stone's colour on a piece, mottled as read where the piece sits in
+/// the outcrop, so it runs on unbroken from one piece to the next.
 #[derive(Clone, Copy)]
 struct InOutcrop {
+    colour: Colour,
     mottle: Mottle,
     /// Where the piece's look sits in the outcrop's frame.
     frame: Isometry3<f32>,
@@ -317,10 +372,12 @@ struct InOutcrop {
 
 impl Tint for InOutcrop {
     fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
-        self.mottle.mark(&Spot {
+        let (mottle, weight) = self.mottle.mark(&Spot {
             pos: (self.frame * Point3::from(spot.pos)).coords,
             ..*spot
-        })
+        });
+        let colour = self.colour.to_vec4().xyz();
+        (mottle.component_mul(&colour), weight)
     }
 }
 
@@ -434,5 +491,34 @@ mod tests {
         let low = block.frame.translation.vector.y
             + hull.vertices.iter().map(|v| v.y).fold(f32::MAX, f32::min);
         assert!((low + 0.3).abs() < 1.0e-4, "its floor is at {low}");
+    }
+
+    const SKIN: Skin = Skin {
+        grain: 0.03,
+        lumps: (1.3, 0.05),
+    };
+
+    #[test]
+    fn a_big_outcrop_is_cut_no_coarser_than_the_coarsest_grain() {
+        assert_eq!(SKIN.grain_at(1.0), 0.03);
+        assert!((SKIN.grain_at(4.0) * 4.0 - COARSEST_GRAIN).abs() < 1.0e-6);
+        // A small one is cut as finely, for its size, as one of scale 1.
+        assert!((SKIN.grain_at(0.5) - 0.03).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_big_outcrop_keeps_lumps_of_the_size_a_small_one_has() {
+        assert!(SKIN.fine_lumps(1.0).is_none());
+        assert!(SKIN.fine_lumps(0.6).is_none());
+        let Some(Relief::Lumps {
+            frequency, depth, ..
+        }) = SKIN.fine_lumps(4.0)
+        else {
+            panic!("a scale-4 outcrop has fine lumps");
+        };
+        // On the ground: as many to the metre as at scale 1, and nearly as
+        // deep.
+        assert!((frequency / 4.0 - 1.3).abs() < 1.0e-5);
+        assert!((depth * 4.0 - 0.05 * 0.75).abs() < 1.0e-6);
     }
 }

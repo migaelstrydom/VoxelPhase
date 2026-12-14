@@ -21,12 +21,13 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use nalgebra::{UnitQuaternion, Vector3};
 use serde::Deserialize;
 
-use super::design::{cap_points, cone_points, Base, Collider, Design, Limb, Plug, Root};
+use super::design::{cap_points, cone_points, Base, Collider, Design, Limb, Plug, Root, Skin};
 use crate::app::spawnables::shared::textures::TextureRng;
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 
-/// The stone's colour: a warm ivory (linear red, green, blue).
-const IVORY: (f32, f32, f32) = (0.74, 0.55, 0.36);
+/// The paint a form's stone is pressed in: white, coloured by its stone
+/// when it is sculpted (`OutcropStone`).
+const PAINT: (f32, f32, f32) = (1.0, 1.0, 1.0);
 
 /// How finely a form's skin is cut at scale 1, m.
 const GRAIN: f32 = 0.03;
@@ -37,6 +38,11 @@ const MASS_BLEND: f32 = 0.35;
 /// The surface's unevenness at scale 1: swellings to the metre, and how
 /// far they stand out, m.
 const LUMPS: (f32, f32) = (1.3, 0.05);
+/// The skin of every form.
+const SKIN: Skin = Skin {
+    grain: GRAIN,
+    lumps: LUMPS,
+};
 
 /// The Dome: its radii, and its centre's height.
 const DOME_RADII: (f32, f32, f32) = (1.5, 1.3, 1.5);
@@ -297,7 +303,7 @@ fn massed(masses: &[Ellipsoid], seed: u32) -> Clay {
     masses
         .iter()
         .fold(Clay::new(MASS_BLEND), |clay, &mass| {
-            clay.add(Lump::Ball(mass), IVORY)
+            clay.add(Lump::Ball(mass), PAINT)
         })
         .relief(Relief::Lumps {
             frequency: LUMPS.0,
@@ -420,7 +426,7 @@ fn dome(holes: u32, notches: u32, rng: &mut TextureRng) -> Design {
         base: Base::Shell { floor: -SUNK },
         limbs: Vec::new(),
         plugs,
-        grain: GRAIN,
+        skin: SKIN,
     }
 }
 
@@ -461,7 +467,7 @@ fn egg(openings: u32, rng: &mut TextureRng) -> Design {
         base: Base::Shell { floor: -SUNK },
         limbs: Vec::new(),
         plugs,
-        grain: GRAIN,
+        skin: SKIN,
     }
 }
 
@@ -525,7 +531,7 @@ fn spires(spikes: u32, shape: &SpikeShape, rng: &mut TextureRng) -> Design {
                     tuple(swell),
                     (radius, shape.swell * radius),
                 ),
-                IVORY,
+                PAINT,
             )
             .add(
                 Lump::limb(
@@ -533,12 +539,12 @@ fn spires(spikes: u32, shape: &SpikeShape, rng: &mut TextureRng) -> Design {
                     tuple(tip),
                     (shape.swell * radius, shape.tip * radius),
                 ),
-                IVORY,
+                PAINT,
             );
         if spike == 0 && shape.bead > 0.0 {
             form = form.add(
                 Lump::ball(shape.bead * radius, tuple(tip + axis * 0.1)),
-                IVORY,
+                PAINT,
             );
         }
         limbs.push(Limb {
@@ -566,7 +572,7 @@ fn spires(spikes: u32, shape: &SpikeShape, rng: &mut TextureRng) -> Design {
         base: base_of(&masses),
         limbs,
         plugs: Vec::new(),
-        grain: GRAIN,
+        skin: SKIN,
     }
 }
 
@@ -606,7 +612,7 @@ fn tube(
                     radius_at((index + 1) as f32 / last),
                 ),
             ),
-            IVORY,
+            PAINT,
         );
     }
     let blocks = (0..points.len() - 1)
@@ -686,7 +692,7 @@ fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
         let (shaped, _) = tube(form, &points, |_| RING.1, RING_STEPS, 0.0);
         form = shaped
             .smoothing(SPIKE_FLARE)
-            .add(Lump::ball(1.3 * RING.1, tuple(at(0.0, top, 0.0))), IVORY);
+            .add(Lump::ball(1.3 * RING.1, tuple(at(0.0, top, 0.0))), PAINT);
         let colliders = (0..RING_BLOCKS)
             .map(|block| Collider::Rod {
                 radius: RING.1,
@@ -708,6 +714,6 @@ fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
         base: base_of(&masses),
         limbs,
         plugs: Vec::new(),
-        grain: GRAIN,
+        skin: SKIN,
     }
 }

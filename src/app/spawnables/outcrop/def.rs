@@ -25,8 +25,9 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::design::{sculpture, Piece};
 use super::form::OutcropForm;
 use super::laid::Laid;
+use super::stone::OutcropStone;
 use crate::app::spawnables::shared::finish::ColliderSurface;
-use crate::app::spawnables::shared::rose_stone::{self, STONE};
+use crate::app::spawnables::shared::rose_stone::STONE;
 use crate::app::spawnables::shared::textures::seed_from_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::cleave::{BrittleSolid, CleaveRule};
@@ -43,12 +44,16 @@ use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::substance;
-use crate::sculpture::{millimetres, Mottle, SculptCache, Sculpted, Sculpture};
+use crate::sculpture::{millimetres, SculptCache, Sculpted, Sculpture};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
-/// Every outcrop's look, by form, scale in millimetres and seed.
-static LOOKS: LazyLock<SculptCache<(OutcropForm, i32, u32)>> = LazyLock::new(SculptCache::new);
+/// What one outcrop's look is told apart by: its form, its scale in
+/// millimetres, its seed, and the paint of its stone.
+type LookKey = (OutcropForm, i32, u32, [u32; 5]);
+
+/// Every outcrop's look, by its [`LookKey`].
+static LOOKS: LazyLock<SculptCache<LookKey>> = LazyLock::new(SculptCache::new);
 
 /// The blast loading at a glass bubble's middle that bursts it, N·s/m²,
 /// and the blow on it that does, N·s: a grenade within about 3.5 m bursts
@@ -65,8 +70,6 @@ const CLEAVE_BLOW: f32 = 1750.0;
 const CLEAVE_PIECES: u32 = 3;
 const CLEAVE_TILT: f32 = 18.0;
 const MIN_WEDGE_VOLUME: f32 = 0.004;
-/// The inside of the stone, where it has just broken.
-const FRESH: Colour = Colour::new(0.74, 0.62, 0.50, 1.0);
 
 /// How far under the foot the ground must still be there for the weld to
 /// hold, m.
@@ -93,6 +96,9 @@ pub struct OutcropDef {
     /// where it stands.
     #[serde(default)]
     pub seed: Option<u32>,
+    /// The stone it is carved from.
+    #[serde(default)]
+    pub stone: OutcropStone,
 }
 
 impl OutcropDef {
@@ -110,11 +116,15 @@ impl OutcropDef {
         self.form.design(self.seed()).pieces(self.scale)
     }
 
-    /// Its look, sculpted once for its form, scale and seed.
+    /// Its look, sculpted once for its form, scale, seed and stone.
     fn sculpted(&self) -> Arc<Sculpted> {
-        LOOKS.get((self.form, millimetres(self.scale), self.seed()), || {
-            look(&self.pieces(), self.scale)
-        })
+        let key = (
+            self.form,
+            millimetres(self.scale),
+            self.seed(),
+            self.stone.look_key(),
+        );
+        LOOKS.get(key, || look(&self.pieces(), self.scale, &self.stone))
     }
 
     /// How a brittle limb cleaves.
@@ -147,17 +157,9 @@ impl OutcropDef {
     }
 }
 
-/// The look of `pieces` at `scale`.
-fn look(pieces: &[Piece], scale: f32) -> Sculpture {
-    sculpture(pieces, scale, stone_mottle(scale))
-}
-
-/// The stone's mottle on an outcrop of `scale`.
-fn stone_mottle(scale: f32) -> Mottle {
-    Mottle {
-        seed: 31,
-        ..rose_stone::mottle(3.0 * scale)
-    }
+/// The look of `pieces` at `scale`, carved from `stone`.
+fn look(pieces: &[Piece], scale: f32, stone: &OutcropStone) -> Sculpture {
+    sculpture(pieces, scale, stone.colour(), stone.mottle(scale))
 }
 
 impl Spawnable for OutcropDef {
@@ -179,7 +181,7 @@ impl Spawnable for OutcropDef {
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
         let glass = substance::GLASS.shade(Material::coloured(Colour::WHITE));
         Ok(vec![
-            ctx.materials.register(rose_stone::stone()),
+            ctx.materials.register(self.stone.material()),
             ctx.materials.register(glass),
         ])
     }
@@ -207,7 +209,7 @@ impl OutcropDef {
         let design = self.form.design(self.seed());
         let breaks = BreakFace {
             material: materials[0],
-            colour: FRESH.to_vec4(),
+            colour: self.stone.fresh().to_vec4(),
             texture_span: 1.0,
         };
         let laid = Laid::out(
@@ -376,7 +378,10 @@ impl OutcropDef {
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     OutcropForm::catalogue()
         .into_iter()
-        .map(|(name, form)| (name, look(&form.design(1).pieces(1.0), 1.0)))
+        .map(|(name, form)| {
+            let stone = OutcropStone::default();
+            (name, look(&form.design(1).pieces(1.0), 1.0, &stone))
+        })
         .collect()
 }
 
@@ -438,6 +443,7 @@ mod tests {
             scale: 1.0,
             yaw: 0.0,
             seed: Some(7),
+            stone: OutcropStone::default(),
         }
     }
 
@@ -538,6 +544,7 @@ mod tests {
             scale: 1.0,
             yaw: 0.0,
             seed: Some(7),
+            stone: OutcropStone::default(),
         }
     }
 

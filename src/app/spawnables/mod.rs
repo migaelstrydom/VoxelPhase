@@ -95,7 +95,7 @@ pub use menhir::MenhirDef;
 pub use metal_cube::{Metal, MetalCubeDef};
 pub use moving_platform::{MovingPlatformDef, PoweredBody};
 pub use octahedron::OctahedronDef;
-pub use outcrop::{OutcropDef, OutcropForm};
+pub use outcrop::{OutcropDef, OutcropForm, OutcropStone};
 pub use pendulum::PendulumDef;
 pub use plank_bridge::PlankBridgeDef;
 #[cfg(all(test, feature = "foliage_scenarios"))]

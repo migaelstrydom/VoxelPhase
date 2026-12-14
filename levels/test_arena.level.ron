@@ -99,6 +99,13 @@ Level(
                 Outcrop(pos: (-12.0, 47.5), form: Horns(horns: 2, ring: true), scale: 1.1),
                 Outcrop(pos: (-3.5, 46.5), form: Dome(holes: 1), scale: 0.6),
                 Outcrop(pos: (-16.5, 43.0), form: Spires(spikes: 4, style: Thorns), scale: 0.7),
+                // A landmark dome, and an egg in a stone authored grey-green to
+                // sit into the ground rather than stand out of it.
+                Outcrop(pos: (-6.0, 57.0), form: Dome(holes: 3, notches: 2), scale: 3.5, yaw: 50.0),
+                Outcrop(
+                    pos: (-15.5, 52.5), form: Egg(openings: 1), yaw: 120.0,
+                    stone: (colour: (0.30, 0.31, 0.24), fresh: (0.52, 0.50, 0.42), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95),
+                ),
 
                 // Lighting/material test subjects. Same physics as BeachBall.
                 // `glow` is emitted luminance, so the same number is the same

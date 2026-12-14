@@ -14,11 +14,11 @@ pub const STONE: PhysicalSurface = PhysicalSurface {
 };
 
 /// The stone's finish: matte, with a fine tooth.
-const CARVED: SurfaceFinish = SurfaceFinish {
+pub const CARVED: SurfaceFinish = SurfaceFinish {
     roughness: 0.8,
     metallic: 0.0,
 };
-const CARVED_GRAIN: GrainSpec = GrainSpec::STONE.with_scale(1.2).with_strength(0.3);
+pub const CARVED_GRAIN: GrainSpec = GrainSpec::STONE.with_scale(1.2).with_strength(0.3);
 
 /// Gilding. Half metallic reads as gold; fully metallic goes olive against
 /// a blue sky.
