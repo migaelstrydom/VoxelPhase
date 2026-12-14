@@ -190,6 +190,54 @@ What the numbers change:
    outcrop's parts together): "a look with open edges fails its build" has
    work behind it.
 
+### The engine floor
+
+`fit_probe --floor`: a ball, a capsule lying down, a box and a box-shaped
+hull, each 0.3 m across, set down from 0.3 m and thrown down at 8 m/s, on
+the physics bench's grounds and on a block that is itself a body at rest.
+The gap is from the collider's surface to the triangles, or to the block,
+once it lies still.
+
+| Where | Set down | Thrown |
+|---|---|---|
+| One flat face, or a grid of 25 cm faces | 19.3 to 19.8 mm | 13.5 to 15.4 mm |
+| A slope of 1 in 4 (box and hull at rest; ball and capsule rolling) | 13.6 to 19.5 mm | 14.7 to 17.9 mm |
+| A step's brink | 19.3 to 19.8 mm | 13.5 to 18.5 mm |
+| A bowl's bottom | 5.4 to 16.1 mm | 11.7 to 19.7 mm |
+| A block at rest, under a ball or a capsule | 18.6 to 18.8 mm | 16.1 to 18.9 mm |
+| A block at rest, under a box or a hull, face to face | 34.4 mm | 37.6 mm |
+| A ball cast down at any of the grounds | 0.0 mm | |
+
+- **The floor is the contact margin (T1).** A body is arrested as soon as
+  it comes within 2 cm of what it meets, and rests there. Two flat faces
+  rest 3.5 cm apart. A cast stops on the surface itself, so a cast and a
+  body disagree by the same 2 cm. Every loose piece in the replays above
+  lies 1.7 to 2.0 cm off the ground for this reason.
+- **K1 is met.** The floor is above 1 cm, on every ground and for every
+  shape, and it is not the mesh path's doing: a body on a body has it too.
+- **A trial, not kept.** A margin contact was given its true separation as
+  the `gap` the solver already lets a speculative contact close
+  (`ContactPoint::new`, one line). Every row on flat ground, at the brink
+  and between bodies then reads within 0.1 mm; a ball rolls 6 mm into the
+  slope, and a thrown capsule ends 5 mm into the bowl. Of the 2809 unit,
+  physics-scenario and level-scenario tests, 2803 still pass. The six that
+  fail:
+  - `shipped_levels_are_at_rest_where_authored`: every level was laid with
+    the gap, so everything in it settles by it;
+  - `a_bridge_that_is_stood_on_or_nudged_keeps_its_planks`;
+  - `a_heavy_cube_on_a_tall_light_column_stands`;
+  - `velocity_driven_sphere_against_wall_no_bounce`;
+  - `crate_push` (the traction drive);
+  - `a_knocked_arch_regains_no_energy`.
+
+  The cure is small in code and wide in what it moves: authored
+  placements, the traction drive's ride, and whatever reads a contact with
+  a gap as not yet touching (`pair.rs`, the statics gate, the drive's
+  support). It is a piece of work of its own and is left as a decision.
+- **Until then** tolerances are stated for the shape view, which is what
+  fitting controls. The engine view adds 2 cm on the ground and 3.5 cm
+  between flat faces, and nothing fitted can be seen to fit better.
+
 ### What the inventory says
 
 1. **Every hull path fails the same way.** It decides by volume (1.4, 1.3) or
@@ -944,7 +992,7 @@ Starting values. Phase 0 replaces them with measurements.
 
 | Setting | Start | Notes |
 |---|---|---|
-| Engine floor | ≤ 1 cm | A small body's rest gap on a flat quad. No collider can beat it |
+| Engine floor | 2 cm on triangles, 3.5 cm between flat faces (measured) | The contact margin (T1). No collider can be seen to fit better |
 | Standing: `proud`, `sunk` | 2 cm, 2 cm | Shape view picks the level of detail; engine view adds the floor |
 | Loose: `proud`, `sunk` | 3 cm, 2 cm | A chip of 0.5 m on the dome chords 7 mm |
 | Gauge spacing | ½ the smaller tolerance | On surfaces only |
@@ -992,19 +1040,20 @@ gate A, and whether the runtime is rebuilt at gate B.
      comparison: a grenade on the big dome, the egg and the horns (bodies
      made, time on the blast frame, time for the pile to sleep). Still
      owed: a bridge, and the times from a release build.
-   - The engine floor, once: `Probed` (sphere casts, and small bodies let
-     settle) on the bench's quad, ramp, step and bowl
-     (`src/physics/bench_harness/geometry.rs`) for a sphere, capsule, box
-     and hull, arriving slow and fast. Its known-bad case is a plane stood
-     3 cm above a drawn one.
+   - *Done:* the engine floor (`fit_probe --floor`): small bodies let
+     settle, and a sphere cast, on the bench's quad, grid, ramp, step and
+     bowl (`src/physics/bench_harness/geometry.rs`) and on a body, for a
+     ball, capsule, box and hull, set down and thrown. Its known-bad case
+     is ground that collides 3 cm above where it is drawn.
 
    **Kill criterion.**
-   - *K1.* A floor above 1 cm puts terrain's mesh path in scope: whichever
-     of T1–T7 the probes show is fixed in `collision/mesh/` and the
-     narrowphase, and if that cannot bring it under, the tolerances are
-     restated from the floor. A floor under 1 cm leaves T1–T8 alone: all
-     three snapshots are outcrops, and nothing measured so far points at
-     terrain.
+   - *K1.* A floor above 1 cm puts the engine in scope: what the probes
+     show is fixed there, and if that cannot bring it under, the tolerances
+     are restated from the floor. *Met:* the floor is the contact margin,
+     2 cm, and is the same on a body as on triangles, so T2–T7 are not
+     shown and terrain's mesh path is left alone. The cure for T1 was
+     tried and is a decision of its own ("The engine floor"); the
+     tolerances stand restated meanwhile.
 1. **The fitter and the checks.** What every author gets, before anything
    is cut.
    - `Fitter` and `HullFitter` in `src/fit/`, fitting a whole look within
@@ -1250,9 +1299,10 @@ accepted or refused by eye, as the block families were.
   cause, and the third goes with `Tiling`. A voussoir's hull has to keep
   the faces its arch stands on, so its cause is traced before anything is
   fitted.
-- **Which of T1–T8 are real**, and can the margin's rest gap be removed
-  without unsettling stacks? The margin exists for a reason I have not
-  traced.
+- **Is the margin's rest gap to be removed?** T1 is real and is the whole
+  of the floor. The one-line trial removes it and unsettles six tests of
+  2809, a tall light column and a knocked arch among them. T2–T7 are not
+  shown by any measurement so far.
 - **Can the mesh path carry sculpted triangles?** They are denser than
   terrain's. The level of detail chosen by tolerance may still be too many
   triangles per patch, and four points per collider (T2) matters more on a

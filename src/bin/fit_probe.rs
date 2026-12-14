@@ -7,6 +7,7 @@
 //! cargo run --profile quick --bin fit_probe -- levels/test_arena.level.ron --spacing 0.02 --parts
 //! cargo run --profile quick --bin fit_probe -- levels/test_arena.level.ron --only Outcrop \
 //!     --blast -11.5,1.5,46.5
+//! cargo run --profile quick --bin fit_probe -- --floor
 //! ```
 //!
 //! - `--only text`: only the objects whose label holds `text` (a kind's
@@ -30,6 +31,11 @@
 //!   drawn reaches into the ground. Each blast says what it made and what
 //!   it cost (timed in whatever profile this was built with).
 //!
+//! `--floor` takes no level: it prints the engine floor, how far off the
+//! triangles it lies on the engine brings a small ball, capsule, box and
+//! hull to rest (set down and thrown) on the physics bench's grounds, and
+//! where it stops a ball cast down at each. No collider fits better.
+//!
 //! One row per body, the worst first. *proud* is how far the colliders
 //! stand outside what is drawn (what rests on it floats by that much),
 //! *sunk* how far what is drawn stands outside its colliders (what rests on
@@ -42,10 +48,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use nalgebra::Point3;
-use voxel_phase::fit_probe::{survey, Aftermath, Measured, ObjectFit, Stand, Survey};
+use voxel_phase::fit_probe::{floor, survey, Aftermath, Measured, ObjectFit, Stand, Survey};
 
 const USAGE: &str =
-    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--blast x,y,z]... [--burst] [--parts]";
+    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--blast x,y,z]... [--burst] [--parts]\n       fit_probe --floor";
 
 struct Args {
     level: PathBuf,
@@ -181,8 +187,33 @@ fn print(object: &ObjectFit, every_part: bool) {
     }
 }
 
+/// Prints the engine floor, a row for each probe brought to each ground.
+fn print_floor() {
+    for rested in floor() {
+        let gap = match rested.gap {
+            Some(gap) => format!("{:6.1} mm", gap * 1e3),
+            None => "did not stay on it".to_owned(),
+        };
+        println!(
+            "{:<18} {:<8} {:<9} {gap}{}",
+            rested.ground,
+            rested.probe,
+            rested.arrival,
+            if rested.at_rest {
+                ""
+            } else {
+                "  (still moving)"
+            },
+        );
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args == ["--floor"] {
+        print_floor();
+        return ExitCode::SUCCESS;
+    }
     let args = match parse(&args) {
         Ok(args) => args,
         Err(error) => {

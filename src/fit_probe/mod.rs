@@ -12,11 +12,13 @@
 
 mod blast;
 mod drawn_of;
+mod floor;
 mod lying;
 mod stand;
 mod survey;
 
 pub use blast::Aftermath;
+pub use floor::{floor, Rested};
 pub use lying::Lying;
 pub use stand::Stand;
 pub use survey::{survey, Measured, ObjectFit, Standing, Survey, Surveyed};

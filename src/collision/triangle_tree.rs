@@ -16,6 +16,10 @@ use super::AABB;
 /// The most triangles a leaf holds.
 const LEAF: usize = 4;
 
+/// How much farther than the nearest a triangle may be and still count as
+/// nearest, as a fraction of the distance and in metres.
+const TIE: f32 = 1e-4;
+
 /// Triangles in a tree of boxes.
 pub struct TriangleTree {
     /// In leaf order: each leaf's lie together.
@@ -82,6 +86,40 @@ impl TriangleTree {
             }
         }
         nearest
+    }
+
+    /// How far `point` stands off a surface whose triangles all face
+    /// outward: its distance from the nearest, negative if it is behind
+    /// every triangle that near (at a brink a point is nearest two faces,
+    /// and outside if it is in front of either). Infinitely far from none.
+    pub fn height(&self, point: Point3<f32>) -> f32 {
+        let distance = self.distance(point, 0.0);
+        if distance == f32::INFINITY {
+            return distance;
+        }
+        let as_near = distance * (1.0 + TIE) + TIE;
+        let mut in_front = false;
+        let mut pending = vec![0usize];
+        while let Some(index) = pending.pop() {
+            let node = &self.nodes[index];
+            if (node.bounds.closest_point(point) - point).norm() > as_near {
+                continue;
+            }
+            match node.kind {
+                Kind::Leaf { first, count } => {
+                    in_front |= self.triangles[first..first + count].iter().any(|triangle| {
+                        (closest_point_on_triangle(point, triangle) - point).norm() <= as_near
+                            && (point - triangle.v0).dot(&triangle.normal_unnormalized()) >= 0.0
+                    });
+                }
+                Kind::Fork { children } => pending.extend(children),
+            }
+        }
+        if in_front {
+            distance
+        } else {
+            -distance
+        }
     }
 
     /// How many of the triangles a ray from `origin` along `direction`
@@ -175,6 +213,46 @@ mod tests {
     }
 
     const SKEW: [f32; 3] = [0.53, 0.71, 0.46];
+
+    #[test]
+    fn a_point_stands_off_the_side_a_triangle_faces_and_behind_the_other() {
+        let facing_up = Triangle::new(
+            Point3::origin(),
+            Point3::new(0.0, 0.0, 1.0),
+            Point3::new(1.0, 0.0, 0.0),
+        );
+        let tree = TriangleTree::new(vec![facing_up]);
+        assert!((tree.height(Point3::new(0.2, 0.3, 0.2)) - 0.3).abs() < 1e-6);
+        assert!((tree.height(Point3::new(0.2, -0.3, 0.2)) + 0.3).abs() < 1e-6);
+        assert_eq!(
+            TriangleTree::new(Vec::new()).height(Point3::origin()),
+            f32::INFINITY
+        );
+    }
+
+    #[test]
+    fn a_point_over_a_brink_is_outside_though_it_is_behind_one_of_its_faces() {
+        // A step: a tread facing up to the right of a riser facing left.
+        let tread = Triangle::new(
+            Point3::new(0.0, 0.0, -1.0),
+            Point3::new(0.0, 0.0, 1.0),
+            Point3::new(1.0, 0.0, 0.0),
+        );
+        let riser = Triangle::new(
+            Point3::new(0.0, -1.0, 0.0),
+            Point3::new(0.0, 0.0, 1.0),
+            Point3::new(0.0, 0.0, -1.0),
+        );
+        assert!(tread.normal().y > 0.9 && riser.normal().x < -0.9);
+        for order in [vec![tread, riser], vec![riser, tread]] {
+            let tree = TriangleTree::new(order);
+            // Straight over the brink, and a hair to either side of it.
+            for x in [-1e-6, 0.0, 1e-6] {
+                assert!((tree.height(Point3::new(x, 0.2, 0.0)) - 0.2).abs() < 1e-5);
+            }
+            assert!(tree.height(Point3::new(0.2, -0.2, 0.0)) < 0.0);
+        }
+    }
 
     #[test]
     fn a_ray_from_inside_a_cube_crosses_it_once() {
