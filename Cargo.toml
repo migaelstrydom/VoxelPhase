@@ -45,6 +45,7 @@ level_scenarios = []
 traversal_scenarios = []
 foliage_scenarios = []
 sculpture_scenarios = []
+fit_scenarios = []
 
 
 [dev-dependencies]

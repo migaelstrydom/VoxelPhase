@@ -247,19 +247,54 @@ A port that works round the guide in silence (a hand-built mesh, a
 loosened test, a file added to `CUTTERS` to get past the door) is the debt this guide exists
 to prevent; one raised in your report is how the guide gets better.
 
-### Physics hulls
+### Colliders
 
-The collider is not the look: build it from the same dimensions, not from
-the mesh.
+What collides is what is drawn, to within 2 cm either way: no further
+*proud* (collider outside the look: what rests on it floats) and no
+further *sunk* (look outside the collider: what rests on it sinks in).
+`docs/COLLIDER_FIT.md` has the reasons. You do not arrange this by eye:
 
-- Use `ColliderDesc::box_shape` when the shape is a box: box colliders are
-  cheaper than convex hulls in the narrowphase and solver. Only use
-  `ColliderDesc::convex_hull` for genuinely non-box shapes (columns,
-  wedges, arches, polyhedra).
-- `build_convex_hull(vertices, faces)` (`shared/models.rs`) builds a
-  `ConvexHull` from corners and `SolidFace`s. A `SolidFace` is a face's
-  corner indices plus an `opposite_vertex`, any corner on the inside of
-  the face, which settles which way it faces.
+- **A ball, a box or a capsule that is its own look** takes
+  `ColliderDesc::sphere`, `box_shape` or `capsule`, one of them. A box is
+  the cheapest thing to collide.
+- **Anything sculpted** takes its colliders from the fitter, which is
+  given the look and nothing else:
+
+  ```rust
+  let mut triangles = Vec::new();
+  model_triangles(&model, &mut triangles);          // or look_triangles
+  let fitted = HullFitter::default().fit(&Drawn::new(triangles), Tolerance::STANDING);
+  for collider in fitted.colliders() {
+      physics.world.attach_collider(body, collider.density(density));
+  }
+  ```
+
+  It cuts a look apart where one hull would bridge a hollow, joins what
+  fits as one, and keeps within `HullLimits` (16 hulls of 24 corners for
+  something that moves; say your own, with the reason, where they do not
+  suit). `fitted.fit` is how well it came out, measured. `menhir.rs` is
+  the example: its look is worn from an egg, and its collider is fitted
+  to the worn look, not to the egg.
+- **Do not build a hull collider or lay out several colliders by hand.**
+  A test refuses a file that does (`app::colliders`). If the fitter's
+  answer is wrong for your object, say why in `BY_HAND` there; if you
+  find yourself computing a collider from the same numbers as the look,
+  stop: that is the mistake this replaces, and the two drift apart.
+- **Place one of your kind in `levels/every_kind.catalogue.ron`.** A test
+  refuses a kind that is not there. The catalogue gauge then measures it:
+
+  ```bash
+  cargo run --profile quick --bin fit_probe -- levels/every_kind.catalogue.ron --only YourKind
+  cargo test --profile quick --lib --features fit_scenarios fit_probe
+  ```
+
+  Past the tolerance, fix the look or the limits. Only when the misfit is
+  meant, or cannot be helped, add a line to `EXEMPTIONS` in
+  `app::colliders` with the reason and the measured ceiling; that list is
+  counted, and a new object should not lengthen it.
+
+If a step here does not fit your object, or you see a better way, say so
+in your report instead of working round it.
 
 ## Procedural textures
 
@@ -411,7 +446,7 @@ let body = physics.world.create_body(
 );
 physics.world.attach_collider(
     body,
-    ColliderDesc::box_shape(half_extents)   // or ::convex_hull(arc_hull)
+    ColliderDesc::box_shape(half_extents)   // sculpted looks: see "Colliders"
         .density(800.0)
         .restitution(0.1)
         .friction(0.7),
@@ -425,7 +460,8 @@ physics.world.attach_collider(
 - `ColliderDesc::sphere(radius)` — sphere. `radius: f32`.
 - `ColliderDesc::capsule(half_height, radius)` — capsule. Both `f32`.
 - `ColliderDesc::convex_hull(arc_hull)` — arbitrary convex shape.
-  `arc_hull: Arc<ConvexHull>`.
+  `arc_hull: Arc<ConvexHull>`. Not made by hand in a spawnable: the
+  fitter makes them ("Colliders").
 
 All collider types support these builder methods:
 - `.density(f32)` — mass = density x volume.

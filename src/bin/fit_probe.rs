@@ -8,6 +8,7 @@
 //! cargo run --profile quick --bin fit_probe -- levels/test_arena.level.ron --only Outcrop \
 //!     --blast -11.5,1.5,46.5
 //! cargo run --profile quick --bin fit_probe -- --floor
+//! cargo run --profile quick --bin fit_probe -- --catalogue
 //! ```
 //!
 //! - `--only text`: only the objects whose label holds `text` (a kind's
@@ -36,6 +37,15 @@
 //! hull to rest (set down and thrown) on the physics bench's grounds, and
 //! where it stops a ball cast down at each. No collider fits better.
 //!
+//! `--catalogue` takes no level either: it spawns one of every kind of
+//! spawnable (`levels/every_kind.catalogue.ron`, which any of the options
+//! above reads as a level), gauges each every 2 cm and holds it to the
+//! tolerance (2 cm either way as it stands; each part alone 3 cm proud,
+//! 2 cm sunk) or to what `app::colliders` lets it off. A row per kind, the
+//! furthest astray first, then what is wrong, and how many lines the lists
+//! of what is let off have. It fails if anything is wrong. The same check
+//! is `cargo test --profile quick --lib --features fit_scenarios fit_probe`.
+//!
 //! One row per body, the worst first. *proud* is how far the colliders
 //! stand outside what is drawn (what rests on it floats by that much),
 //! *sunk* how far what is drawn stands outside its colliders (what rests on
@@ -48,10 +58,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use nalgebra::Point3;
-use voxel_phase::fit_probe::{floor, survey, Aftermath, Measured, ObjectFit, Stand, Survey};
+use voxel_phase::fit_probe::{
+    allowance, catalogue, floor, let_off, survey, Aftermath, KindFit, Measured, ObjectFit, Stand,
+    Survey,
+};
 
 const USAGE: &str =
-    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--blast x,y,z]... [--burst] [--parts]\n       fit_probe --floor";
+    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--blast x,y,z]... [--burst] [--parts]\n       fit_probe --floor\n       fit_probe --catalogue";
 
 struct Args {
     level: PathBuf,
@@ -208,11 +221,62 @@ fn print_floor() {
     }
 }
 
+/// One kind's row of the catalogue: how far it strays and what it is let
+/// off.
+fn kind_row(fit: &KindFit) -> String {
+    let cm = |m: f32| 100.0 * m;
+    let allowed = match allowance(&fit.kind) {
+        (Some(exemption), _) => format!(
+            "let off {:.1} / {:.1} cm: {}",
+            cm(exemption.proud),
+            cm(exemption.sunk),
+            exemption.why
+        ),
+        _ => String::new(),
+    };
+    format!(
+        "{:<16}{:>3} bodies   whole {:>6.1} / {:>6.1} cm   parts {:>6.1} / {:>6.1} cm   {allowed}",
+        fit.kind,
+        fit.bodies,
+        cm(fit.whole.0),
+        cm(fit.whole.1),
+        cm(fit.parts.0),
+        cm(fit.parts.1),
+    )
+}
+
+/// Gauges one of every kind and prints each (proud / sunk), what is wrong,
+/// and how much is let off. Fails if anything is wrong.
+fn print_catalogue() -> ExitCode {
+    let judged = match catalogue() {
+        Ok(judged) => judged,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for fit in &judged.kinds {
+        println!("{}", kind_row(fit));
+    }
+    println!("{} lines let off", let_off());
+    for finding in &judged.findings {
+        println!("WRONG: {finding}");
+    }
+    if judged.findings.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args == ["--floor"] {
         print_floor();
         return ExitCode::SUCCESS;
+    }
+    if args == ["--catalogue"] {
+        return print_catalogue();
     }
     let args = match parse(&args) {
         Ok(args) => args,

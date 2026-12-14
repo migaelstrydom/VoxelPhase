@@ -8,15 +8,20 @@
 //!                  ┌─ what is drawn of it ─┐                     │
 //!                  └─ its colliders ───────┴─▶ gauge ──▶ ObjectFit
 //!                                          └─▶ a loose piece against the ground ──▶ Lying
+//!
+//!   one of every kind ──▶ survey ──▶ catalogue: each kind held to the
+//!                                    tolerance or to what it is let off
 //! ```
 
 mod blast;
+mod catalogue;
 mod floor;
 mod lying;
 mod stand;
 mod survey;
 
 pub use blast::Aftermath;
+pub use catalogue::{allowance, catalogue, catalogue_level, let_off, Judged, KindFit};
 pub use floor::{floor, Rested};
 pub use lying::Lying;
 pub use stand::Stand;

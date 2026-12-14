@@ -2021,6 +2021,27 @@ pub struct ObjectInfo {
 }
 
 impl LevelObject {
+    /// The name of every kind of object a level can place: this enum's
+    /// variants, as its own deserializer lists them when asked for one
+    /// that is not among them, but for `Dropped`, which wraps an object
+    /// of another kind.
+    pub fn kinds() -> Vec<&'static str> {
+        match ron::from_str::<LevelObject>("NoSuchKind()") {
+            Err(ron::error::SpannedError {
+                code: ron::Error::NoSuchEnumVariant { expected, .. },
+                ..
+            }) => expected
+                .iter()
+                .copied()
+                .filter(|&kind| kind != "Dropped")
+                .collect(),
+            other => unreachable!(
+                "a kind that is none of the variants is refused with their names, not {:?}",
+                other.err()
+            ),
+        }
+    }
+
     /// Variant name and authored placement, for validation and schematics.
     ///
     /// Deliberately exhaustive rather than derived: adding a spawnable should

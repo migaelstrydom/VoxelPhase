@@ -89,7 +89,9 @@ built.
 
 Phase 0's first measurements: `fit_probe levels/test_arena.level.ron
 --spacing 0.02 --burst`, the shape view of every body as it spawns, judged
-above ground. The worst of each kind, cm:
+above ground. The worst of each kind, cm, as first measured (phase 1 then
+fitted the menhir, and mended two faults in the gauge that move the plants
+and the spires: see phase 1):
 
 | Kind | Bodies | Proud | Sunk | Proudest part alone | Most sunk part alone |
 |---|---|---|---|---|---|
@@ -571,33 +573,52 @@ divide when struck (`Growth::AtBlow`, `Polytope` only).
 
 ```rust
 pub trait Fitter: Send + Sync {
-    fn fit(&self, bound: Option<&dyn Bound>, drawn: &Drawn, tolerance: Tolerance) -> Fitted; // shapes, Fit
+    fn fit(&self, drawn: &Drawn, tolerance: Tolerance) -> Fitted; // hulls, Fit
 }
 ```
 
-The default, `HullFitter`, owns `HullLimits` (hulls per cell, corners per
-hull, inset). It is `shell.rs`'s `corners` and `spread` and `BrickShaper`'s
-loop, with the gauge in place of their volume tests:
+The default, `HullFitter`, owns `HullLimits` (hulls per fit, corners per
+hull). *Built in phase 1* (`src/fit/hull_fitter.rs`), for a whole look:
 
-1. Corners from the *drawn* vertices in the cell: the extremes along a set of
-   directions, and others spread over its faces. A hull of drawn vertices
-   contains the drawn surface, so sunk starts at zero.
-2. Clip to the cell and stand every face in by `inset`, a hairline, so freed
-   neighbours never start flush.
-3. Gauge it. While proud exceeds the tolerance and hulls remain: split the
-   cell's *collider* (not the cell) by the best of several planes through
-   the worst point, part the halves into connected lumps, and refit.
-4. Merge neighbouring hulls whose joint hull still fits.
-5. Prune corners and faces that leave slivers.
+1. The drawn triangles are parted into the lumps that hang together. A
+   look of several shells gets a hull for each.
+2. A lump's hull is made of its own drawn corners: the extremes along a
+   few directions, then whichever corner stands furthest out of the hull
+   so far, until none stands out by half the sunk tolerance or the limit
+   on corners is met. A hull of drawn corners is inside the drawn hull,
+   so it starts sunk and never proud of a convex look.
+3. Each hull is gauged against everything drawn. While one is proud past
+   the tolerance and hulls remain, the proudest lump is cut by a plane
+   through the bottom of the hollow it bridges (the drawn point straight
+   in under the hull's worst point). Nineteen planes are tried: across
+   the axes and the diagonals, and round the line out to the worst point.
+   The one kept leaves the least hull in all, or of those as good, the
+   fewest pieces. A cut that takes under 0.2% off the hull is not worth
+   one.
+4. Lumps whose hull as one fits no worse than they do apart are joined,
+   and while there are more than the limit, the two whose joining adds
+   the least.
+5. A hull with a sliver face loses the corner that makes it. A hull whose
+   faces do not close, or too thin to collide, is no hull.
 
 It returns the measured `Fit` even when the limits ran out first. The caller
 decides whether that fails a test.
 
-`Fitter` and `HullFitter` live in `src/fit/`, beside the gauge, and take a
-cell only as a `Bound` to clip to: how far outside it a point is, which a
-`Region` answers. With no bound they fit a whole look, which is all a
-sculpted thing that never breaks asks for. `HullLimits` also
-refuses a capsule shorter than it is wide.
+`Fitter` and `HullFitter` live in `src/fit/`, beside the gauge. Still to
+come with phase 2, where a cell first needs them: a `Bound` to clip to (how
+far outside it a point is, which a `Region` answers) and the `inset` that
+stands every face in by a hairline, so freed neighbours never start flush.
+A capsule shorter than it is wide is not refused anywhere yet; the gauge
+measures it as the longer capsule the engine collides.
+
+What it cannot do: follow a shallow dish in a surface that is convex over
+all. The menhir's worn look has dishes 6 cm deep and half a metre across;
+no plane takes 0.2% off its hull, and cutting anyway buys little. One hull
+of 128 corners is sunk 1.8 cm and proud 6.0 cm there, where the egg it is
+worn from stood 15.1 cm over the tip. Fewer corners trade the other way:
+48 give 4.5 cm proud and 5.1 cm sunk, 24 give 13.8 cm sunk. Fitting it
+takes 83 ms (quick profile), at each spawn, since each menhir is worn
+differently.
 
 Where one hull fits an inner node of the tree within the *coarse* tolerance,
 the node keeps it. A big piece then flies as few hulls.
@@ -1055,28 +1076,62 @@ gate A, and whether the runtime is rebuilt at gate B.
      tried and is a decision of its own ("The engine floor"); the
      tolerances stand restated meanwhile.
 1. **The fitter and the checks.** What every author gets, before anything
-   is cut.
-   - `Fitter` and `HullFitter` in `src/fit/`, fitting a whole look within
-     `HullLimits` and returning the measured `Fit`.
-   - The sculpted things that never break take their colliders from it:
-     the brazier, the menhir, and whatever else in the table has no parts
-     and fails. The menhir's hull is then fitted to its worn look, not the
-     look worn from its hull.
-   - *The catalogue gauge:* one of every kind of spawnable, spawned
-     headless as `fit_probe` spawns a level, gauged whole and part by part
-     against the tolerances. A test refuses a kind it does not spawn, so
-     no file opts in.
-   - *The refusal:* no file under `app/` or `creature/` builds a hull or
-     lays out several colliders for one body by hand. Those come from the
-     fitter or from `BreakableDesc`. It is the rule `app/sculptures.rs`
-     holds for meshes, applied to colliders. One primitive that is its own
-     look (a ball, a box, a capsule) is free, and the gauge judges it.
-   - *The exemptions list* (decision 10), beside the refusal. It opens
-     with what is not yet ported: each outcrop form, and each block whose
-     look strays (voussoirs, ice), with today's measured `Fit` as a
-     ceiling that may only fall.
-   - *Seeded faults* (see Done): each mistake found so far, written into a
-     fixture and shown to fail.
+   is cut. *Built, but for what is marked.*
+   - *Done:* `Fitter` and `HullFitter` in `src/fit/`, fitting a whole look
+     within `HullLimits` and returning the measured `Fit` ("`Fitter`"
+     above says how, and what it cannot do).
+   - *Done for the menhir:* its hull is fitted to its worn look, not the
+     look worn from its hull: 15.1 cm proud becomes 6.0, with 1.8 sunk.
+     *Not done for the brazier:* its one hull from feet to lip is meant
+     (a walker pushes it and does not wedge under the bowl), so it has a
+     line in `BY_HAND` and one in the exemptions. *Not done* for the rock,
+     the pump, the sled and the rest that fail with no parts: each is let
+     off at what it measures, its cause not traced.
+   - *Done: the catalogue gauge* (`fit_probe --catalogue`; the
+     `fit_scenarios` suite). `levels/every_kind.catalogue.ron` places one
+     of each of the 76 kinds a level can place (and each outcrop form);
+     each is gauged every 2 cm, whole against the standing tolerance and
+     part by part against the loose one. A unit test refuses a kind that
+     is not placed there, and the kinds are read from `LevelObject`
+     itself, so no file opts in. It judges by kind: the outcrop's line is
+     its worst form.
+   - *Done: the refusal* (`app::colliders`). A file under `app/` or
+     `creature/` that says `ColliderDesc::convex_hull(`, or makes more
+     than one ball, box or capsule, fails a test unless it is listed. One
+     primitive that is its own look is free, and so is whatever comes
+     from the fitter.
+   - *Done: the exemptions list* (decision 10), in `app::colliders`, in
+     four parts, every line with its reason:
+
+     | List | Lines | What it lets off |
+     |---|---|---|
+     | `EXEMPTIONS` | 27 | A kind past the tolerance, to a ceiling in cm. The gauge fails it past the ceiling, and fails a ceiling more than 1 cm over what it now measures |
+     | `NOT_GAUGED` | 17 | A kind the gauge cannot judge: twelve creatures (contact envelopes by design), two pickups, the rooted shrub, and the two driven bodies the survey does not reach |
+     | `BY_HAND` | 6 | A file whose hand-made collider is meant: the brazier, and the five solids whose hull is what they draw |
+     | `PREDATES` | 25 | A file that made colliders by hand before the fitter. It only shrinks |
+
+   - *Done in part: seeded faults.* Held now, each by a test that fails
+     on it: a hull bridging an opening (the gauge; the fitter's L), a look
+     worn away from its collider (the menhir against its egg), a kind
+     astray, got worse, not gauged or let off for nothing (the catalogue's
+     judge), a collider made by hand (the door). A look with open edges
+     is counted and not judged; a capsule shorter than it is wide is
+     measured and not refused. The rest wait for `BreakableDesc`.
+
+   Found on the way:
+   - **The gauge had two faults.** Inside was told by the parity of
+     crossings, so where two shells of a look overlap read as outside;
+     and a point on one of two hull faces in a plane could be measured
+     from the other. Both are fixed and tested. In the arena they move
+     the plants (leaves overlap), the spires (4.5 cm proud becomes 2.2)
+     and one part of an egg; no other row changes.
+   - **How well an outcrop fits depends on where it stands.** Its seed is
+     its ground. Moving the catalogue's four forms one grid cell took the
+     worst from 44 cm proud and 228 cm sunk (a part alone) to 69 and 130.
+     The catalogue judges one of each where it stands; a ceiling says
+     nothing about the same form elsewhere.
+   - **The survey reads dynamic bodies only.** The moving platform and
+     the ferry fish, which the player stands on, are not gauged.
 2. **Cells, for outcrops, on today's runtime.**
    - The build side for sampled solids: `Sampled`, `Seams`, `Voronoi`,
      `TreeBuilder`, `CutMesh`, and `BreakableDesc` with its defaults. One
@@ -1241,7 +1296,9 @@ today's code in phase 2, where its failing cells are gate B's list.
 - **Exemptions.** The length of decision 10's list, reported at each gate.
   It should fall as routes are ported and stay flat as objects are added.
   If it grows with each new object the framework has failed, whatever the
-  tests say.
+  tests say. At the end of phase 1: 27 kinds let off and 17 not gauged
+  (`fit_probe --catalogue` prints the 44), 6 files by hand on purpose and
+  25 that predate the fitter.
 - **Fixes after landing.** How many collider or fracture fixes the next
   real object needs once it is in. Only the trial estimates this
   beforehand, so it is tallied as it happens.

@@ -2,6 +2,7 @@
 
 mod app;
 pub mod breakage;
+pub mod colliders;
 pub(crate) mod creatures;
 mod debug_snapshot;
 mod dispatcher_builder;
