@@ -6,7 +6,7 @@ glass, plants, creature shells. It decides what collides for a solid, how the
 solid comes apart, and what becomes of each piece. What collides is measured
 against what is drawn, both ways, for every kind of collider.
 
-Status: design, not started.
+Status: phase 0 under way.
 
 ---
 
@@ -71,6 +71,19 @@ gameplay still shows it failing, so the fault is after the triangles.
 
 The source does not rank these. Phase 0 does.
 
+### What was seen
+
+Four snapshots from `levels/test_arena.level.ron` are the complaint this
+design answers. Phase 0 reproduces each as a number before anything is
+built.
+
+| Where the player was | What it shows |
+|---|---|
+| (−10.5, 1.3, 57.9) | The player standing in the air in an opening of the scale-3.5 dome |
+| (−12.0, 1.6, 47.7) | The player standing above the base of the horns |
+| (−28.5, 0.5, 48.0) | A tile and a length of limb, cut loose by a blast, at rest in the air |
+| (−3.5, 0.5, 39.1) | The player against the egg's side (what is wrong there is to confirm) |
+
 ### What the inventory says
 
 1. **Every hull path fails the same way.** It decides by volume (1.4, 1.3) or
@@ -124,11 +137,13 @@ preserving any current breakage behaviour.
    surface. The gauge measures any collider against it, as a shape (at build
    time) and as the engine treats it (probes in a physics world).
 2. **What stands collides as its drawn triangles. What moves collides as
-   hulls.** A solid held rigidly to the world is served to physics as static
-   geometry, the way terrain is. Only pieces that move get hulls, and a
-   moving piece is small or is a group of small cells, so its chords are
-   short. This removes the conflict in point 3 above instead of budgeting
-   for it.
+   hulls.** A sculpted solid held rigidly to the world is served to physics
+   as static geometry, the way terrain is. Only pieces that move get hulls,
+   and a moving piece is small or is a group of small cells, so its chords
+   are short. This removes the conflict in point 3 above instead of
+   budgeting for it. Its corollary: a sculpted solid too big for the hull
+   budget is standing or it is rubble, and never moves whole. Gate A, after
+   phase 1, decides whether this holds.
 3. **Fracture cells are not colliders.** A cutter decides how a solid comes
    apart. A fitter decides what collides for each cell. Tightening a
    tolerance never changes how a thing breaks.
@@ -437,32 +452,58 @@ shared by every placement.
 ### Standing solids (`src/standing/`)
 
 `StandingGeometry` is a resource that implements `StaticGeometry`. Physics is
-handed terrain and it together, as one composite. Every path that already
-meets static geometry (contacts, CCD, casts, ledge probes, the planner's
-strips, flinders' rays) meets standing solids with no new code.
+handed terrain and it together, as a composite of **members**: terrain is
+one, each standing solid is one. Casts, CCD, ledge probes, the planner's
+strips and flinders' rays read the members' triangles together, with no new
+code.
+
+Contacts are made **per member**: a collider gets one manifold against
+terrain and one against each standing solid it touches. A standing solid
+passes through the ground, as a welded outcrop does now
+(`src/app/spawnables/outcrop/def.rs:225`), so its foot is a crease between
+two meshes that share no edges. One patch of both would give a body there
+one manifold of four points (T2), and a box one face of it (T3), where
+today it gets a manifold with the ground and another with the stone.
 
 - A standing group registers its **exposed triangles** at the coarsest level
   of detail whose measured deviation (`Sculpted::deviation`,
   `src/sculpture/sculpted.rs:384`) is inside the tolerance. Triangle density
-  is this representation's cost knob, as hull count is the other's.
+  is this representation's cost knob, as hull count is the other's. Sculpted
+  skin does not merge in the seam filter, so every triangle is a face.
 - Triangles keep their neighbours across cells, stitched at build. When a
   neighbour cell leaves, the cap takes its place along that edge.
-- Each triangle carries an opaque `StaticTag`. A `Hit` on static geometry,
-  which today names nothing (`src/physics/hit/event.rs:11`), carries the tag
-  of what was struck. Physics never interprets it; `standing` maps it to an
-  entity and a leaf.
+- A manifold against static geometry names its member, an opaque
+  `StaticMember`, and so does its `Hit`, which today names nothing
+  (`src/physics/hit/event.rs:11`). Physics never interprets it; `standing`
+  maps it to an entity, and the leaf is `CutTree::leaf_at(hit.point)`, as
+  for a body.
 
-The engine changes are those two: a tag on `PatchTriangle` and on `Hit`, and
-the composite.
+The engine changes:
 
-**What stands.** A group of cells held rigidly to the world: an outcrop on
-its footing, a pane in a wall's frame. A group that is free, rides another
-body, or is held by a joint that lets it move is a body with ties, as now.
+- the composite, and contacts per member (the member is part of a static
+  pair's identity wherever manifolds are matched across frames);
+- the member on a static manifold and on `Hit`;
+- `edge_rounding_at` answered by the member a point lies on;
+- bodies resting on a member woken when its triangles change, as a carve
+  must already do for terrain (not traced).
+
+**What stands.** A sculpted solid held rigidly to the world: an outcrop on
+its footing. A polytope fits its hull exactly, so a pane in a wall's frame
+stays a body with ties, as does anything free, riding another body, or held
+by a joint that lets it move. A glass plug in a standing shell is such a
+body, tied to the world while the cells round it hold.
+
+**Standing or rubble.** A big hollow solid cannot be covered within the
+collider budget without a hull bridging an opening. When its footing goes,
+`Grouper` splits it to the break budget; it does not fall as one body.
 
 This reverses a rule in `CLAUDE.md`: "Nothing breakable is a static body:
 what must not move is welded where it stands." The rule's purpose, that
 anything can break, is kept: a standing solid breaks by releasing cells into
-bodies. What is given up is in Open questions.
+bodies. For outcrops nothing else is given up: their weld has no give and no
+limit (`def.rs:280`: compliance 0, `max_impulse` `f32::MAX`) and the body
+ignores static geometry, so it cannot rock or settle today. Other welds are
+in Open questions.
 
 **Why big stone is not simply terrain.** Standing stone now collides exactly
 as terrain does. The remaining difference is the medium that breaks. A
@@ -506,8 +547,8 @@ pub trait Lodging {
 }
 ```
 
-- `Standing` registers exposed triangles in `StandingGeometry` and reads the
-  leaf from the hit's tag.
+- `Standing` registers exposed triangles in `StandingGeometry`, and finds
+  the leaf from the hit's member and `CutTree::leaf_at(hit.point)`.
 - `OnBody` swaps a body's colliders to the cover's hulls, and finds the leaf
   from the collider's node and `CutTree::leaf_at(hit.point)`.
 
@@ -656,8 +697,8 @@ chitin are rows of data.
 | `TreeBuilder` | A cutter, cell limits | Colliders, looks, physics |
 | `Fitter` | A cell, its drawn surface, a tolerance | How the cell was cut, bonds, bodies |
 | `Skinner` | A look, a division | Colliders, bodies |
-| `StandingGeometry` | Triangles and tags | Cells, bonds, what a tag means |
-| Physics | Triangles, hulls, an opaque tag | Cells, compounds |
+| `StandingGeometry` | Triangles by member | Cells, bonds, what a member is |
+| Physics | Triangles, hulls, an opaque member | Cells, compounds |
 | `BondGraph` | Leaves, bonds, health | Colliders, looks, where it is lodged |
 | `Lodging` | A cover, where its group is | Why bonds broke |
 | `LoadSource` | One kind of load | The rule that judges it |
@@ -759,10 +800,15 @@ bevel). In play the budget wins.
 ## Phases
 
 Each phase leaves main working, with tests, and deletes the route it
-replaces.
+replaces. Phases 0 and 1 commit to nothing after them: whether stone stands
+is decided at gate A, and whether the fracture half is built at gate B.
 
 0. **Measure, and decide.**
    - `fit`: `Drawn`, `Collided`, `gauge`, with the tests that it fails.
+   - The four snapshots, each reproduced as a number that fails, before
+     anything else is measured. If the gauge passes what was seen to be
+     wrong, the instrument or the hypothesis is at fault, and the plan
+     changes here.
    - `fit_probe`, and `level_check --fit`: the engine view over a level, per
      object and per terrain chunk, with the worst points.
    - The engine floor on the bench's quad, ramp, step and bowl
@@ -774,17 +820,16 @@ replaces.
      the distance between the two *drawn* surfaces along each held contact's
      normal. The player is reported apart from everything else.
    - Cost: patch triangles per query, hull pairs, casts (`traversal_perf`).
-   - Spike A: one dome standing in a composite `StaticGeometry`.
-   - Spike B: `ImpulseCut` offline on a dome's, a bridge's and a pane's
-     graphs.
+   - A baseline of today's breaking, kept for every later comparison: a
+     grenade on the big dome and on a bridge (bodies made, physics time on
+     the blast frame, time for the pile to sleep).
+   - Spike B: `ImpulseCut` offline on the graphs of a dome, a solid standing
+     stone, a bridge and a pane, with a picture of each result, its cells
+     coloured by island. Whether the chunks look right is judged by eye.
 
    **Kill criteria.**
    - *K1.* If the engine floor exceeds 1 cm and phase 1 cannot bring it
      under, the tolerances are restated from the floor.
-   - *K2.* If spike A does not beat tiles on engine-view fit at equal or
-     lower frame cost with the player on it, standing stone stays hulls on a
-     welded body, with a hull count from the chord arithmetic and a looser
-     tolerance on faces nothing stands on.
    - *K3.* If spike B's pieces are wrong or its cost shows in a frame, the
      rule starts as a threshold per bond in the new units, behind the same
      trait.
@@ -796,14 +841,36 @@ replaces.
      the solid base and limbs take fitted hulls for rods and cones; boulders
      are gauged.
    - The four snapshots become scenarios that pass, on today's runtime.
+
+   **Gate A: does stone stand?** Spike A: the big dome and a small outcrop
+   standing as members of a composite `StaticGeometry`, against the same
+   two on phase 1's fitted tiles, which are the bar, not today's. Probed
+   with a sphere, a box and a boulder's hull at the foot, on the crown and
+   against the inside of the wall; crossed by the player; and with a
+   blast's pile at rest on it.
+   - *K2.* If standing does not beat fitted tiles on engine-view fit at
+     equal or lower frame cost, standing stone stays hulls on a welded body,
+     with a hull count from the chord arithmetic and a looser tolerance on
+     faces nothing stands on, and phase 2 is dropped.
 2. **Standing solids** (if K2 holds). `StandingGeometry`, the composite, the
-   tag on hits. Outcrops stand as their triangles; `CLAUDE.md`'s rule is
+   member on hits. Outcrops stand as their triangles; `CLAUDE.md`'s rule is
    rewritten.
-3. **Cells and the graph, for stone.** The build side (`Sampled`,
-   `Polytope`, `Seams`, `Voronoi`, `TreeBuilder`, `CutMesh`), `BondGraph`,
-   cover, `Lodging`, the rule, support, `Grouper`, `Fate`, `WorldBudget`.
-   Outcrops and terrain fragments move together; `Tiling`, `Cracker`'s
-   caller and the two budgets go.
+
+   **Gate B: is the rest worth building?** A list of what phases 0–2 left
+   wrong, by the gauge, the baseline and play: pieces that are two lumps,
+   breaks over budget, a blast that frees every tile singly. Phases 3–5 go
+   ahead for what is on the list and cannot be had cheaply from today's
+   runtime (giving `PartGraph`'s bonds their area is the first thing to
+   try). An empty list ends the work here.
+3. **Cells and the graph, for stone**, in three steps:
+   - *a. The build side* (`Sampled`, `Polytope`, `Seams`, `Voronoi`,
+     `TreeBuilder`, `CutMesh`), gauged in catalogue tests. Nothing changes
+     at run time.
+   - *b. One outcrop on the graph:* `BondGraph`, cover, `Lodging`, the rule
+     and support, beside today's runtime and judged against the baseline.
+   - *c. The rest:* `Grouper`, `Fate`, `WorldBudget`. Every outcrop and
+     terrain's fragments move; `Tiling`, `Cracker`'s caller and the two
+     budgets go.
 4. **Polytopes.** Blocks and ice (`Wedges`), glass (`Craze`, held edges as
    `held`), timber, the table and the bridge (`Seams`, `Strata`). Each
    bevelled look is decided by its measured `Fit`. `cleave` and glass's cell
@@ -832,6 +899,8 @@ replaces.
   - A regroup conserves mass, centre of mass and each neighbour's bond area.
   - A grenade on the big dome makes at most the break budget in bodies, and
     no piece above the flinder size vanishes.
+  - A big dome whose footing is carved away comes down as at most the break
+    budget in bodies, each holding the loose tolerance.
   - Each of N separated small hits frees between 1 and k pieces.
   - After any break nothing stands unheld, and nothing fails the weight
     check.
@@ -851,8 +920,10 @@ replaces.
 
 ## Where this departs from what was asked or settled
 
-- **A rule is reversed.** Rigidly held things become static geometry, against
-  `CLAUDE.md`. K2 decides it by measurement.
+- **A rule is reversed.** Rigidly held sculpted solids become static
+  geometry, against `CLAUDE.md`. Gate A decides it by measurement.
+- **The second half is not committed to.** Phases 3–5 replace six working
+  routes, and pass gate B first.
 - **The player is not evidence about terrain.** Gameplay tests with the
   player mix row 11 into every result. Some of terrain's reported misfit may
   be the capsule. The audit keeps them apart; closing the player's gap
@@ -876,9 +947,19 @@ replaces.
   triangles per patch, and four points per collider (T2) matters more on a
   fine mesh.
 - **What standing gives up.** A standing thing cannot rock, settle or pass a
-  load on. I have not checked whether any weld today is meant to break under
-  load, nor how a standing solid on terrain that moves should behave; it is
-  probably a body there.
+  load on. An outcrop cannot today either (see Standing solids). I have not
+  checked the other welds, nor how a standing solid on terrain that moves
+  should behave; it is probably a body there.
+- **A held group has no mass in `ImpulseCut`.** It takes no rigid share, so a
+  standing five-tonne stone parts at its foot under the same blast as a post
+  with the same foot, though that blast would move it at under half a metre
+  a second. Today's unbreakable weld hides this. A held leaf's own inertia
+  probably has to take its share first; spike B's standing stone shows
+  whether it matters.
+- **Rough cells are not convex.** With `roughness` above zero a cell's hull
+  reaches into its neighbour, against "bonded hulls do not overlap". Either
+  the hull is clipped to the seam's mean plane, or rough seams are drawn
+  and not collided.
 - **`ImpulseCut` is unproven.** Adding magnitudes overstates opposed loads;
   ignoring moments understates a lever. Whether its chunks look right, and
   how two `hold` values tune, is spike B's to show.
@@ -897,7 +978,9 @@ replaces.
   box. Which blocks keep the box is a per-block decision from its `Fit`.
 - **Rooted trees.** Standing triangles for the wood, or a body as now? The
   crown's core and `FoliageDrag` assume a body.
-- **A hit's impulse on a static side** (`HitSide::impulse_through`) is
-  assumed to be readable; `HitSide` is built from a body today.
+- **A hit's impulse on a static side** (`HitSide::impulse_through`). `Hit`
+  already carries what the pair's solve passed (`carried`) and an infinite
+  mass for a side that cannot move (`src/physics/hit/event.rs`); `HitSide`
+  is built from a body today and needs a static form.
 - **Very big stone as lattice.** At scale 3 and above an outcrop's skin is
   about a fine voxel. Carving it might then be the better medium.
