@@ -9,6 +9,7 @@
 //! - AABB for spatial queries
 //! - Sphere-triangle intersection tests and the closest point of a triangle
 //! - Ray-triangle intersection (Möller–Trumbore)
+//! - Triangles binned in a grid, for nearest-distance and ray-crossing queries
 //! - Continuous collision detection (CCD)
 //! - Mesh patch types for terrain queries
 
@@ -33,6 +34,7 @@ pub mod sphere_triangle;
 pub mod support;
 mod surface;
 pub mod triangle;
+pub mod triangle_bins;
 pub mod triangle_closest;
 
 pub use aabb::AABB;

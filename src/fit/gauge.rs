@@ -1,0 +1,166 @@
+//! The gauge itself: one definition of what "fits" means.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use nalgebra::Point3;
+use rayon::prelude::*;
+
+use super::collided::{Collided, SurfacePoint};
+use super::drawn::Drawn;
+
+/// How far what collides strays from what is drawn, each way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    /// How far the collider stands outside what is drawn, at its worst, m:
+    /// how high over the drawn surface something rests on it.
+    pub proud: f32,
+    /// How far what is drawn stands outside its collider, at its worst, m:
+    /// how deep something sinks into the drawn surface.
+    pub sunk: f32,
+    /// The point of the collider's surface that is `proud`; the origin if
+    /// none is.
+    pub worst_proud: Point3<f32>,
+    /// The point of the drawn surface that is `sunk`; the origin if none
+    /// is.
+    pub worst_sunk: Point3<f32>,
+}
+
+/// How well `collided` fits `drawn`, both surfaces sampled every `spacing`.
+pub fn gauge(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> Fit {
+    let (proud, worst_proud) = farthest(&collided.surface(spacing), |p, enough| {
+        drawn.outside_past(p, enough)
+    });
+    let (sunk, worst_sunk) = farthest(&drawn.surface(spacing), |p, _| collided.outside(p));
+    Fit {
+        proud,
+        sunk,
+        worst_proud,
+        worst_sunk,
+    }
+}
+
+/// The farthest outside any of `points` is and where, by `outside`, which
+/// is told the farthest found so far: it need be exact only past that.
+fn farthest(
+    points: &[SurfacePoint],
+    outside: impl Fn(Point3<f32>, f32) -> f32 + Sync,
+) -> (f32, Point3<f32>) {
+    // A distance's bits order as the distance does, as none kept is negative.
+    let found = AtomicU32::new(0.0f32.to_bits());
+    points
+        .par_iter()
+        .map(|point| {
+            let enough = f32::from_bits(found.load(Ordering::Relaxed));
+            let distance = outside(point.at, enough);
+            if distance > enough {
+                found.fetch_max(distance.to_bits(), Ordering::Relaxed);
+            }
+            (distance, point.at)
+        })
+        .reduce(
+            || (0.0, Point3::origin()),
+            |a, b| if b.0 > a.0 { b } else { a },
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::{Isometry3, Vector3};
+
+    use super::*;
+    use crate::fit::triangles::tests::box_triangles;
+    use crate::fit::{Shapes, Triangles};
+    use crate::physics::ColliderShape;
+
+    const SPACING: f32 = 0.02;
+
+    fn unit_box_drawn() -> Drawn {
+        Drawn::new(box_triangles(Point3::origin(), Point3::new(1.0, 1.0, 1.0)))
+    }
+
+    fn box_collider(centre: [f32; 3], half_extents: [f32; 3]) -> Shapes {
+        Shapes::new([(
+            Isometry3::translation(centre[0], centre[1], centre[2]),
+            ColliderShape::Box {
+                half_extents: Vector3::from(half_extents),
+            },
+        )])
+    }
+
+    #[test]
+    fn a_box_fits_the_box_it_is_drawn_as() {
+        let fit = gauge(
+            &unit_box_drawn(),
+            &box_collider([0.5; 3], [0.5; 3]),
+            SPACING,
+        );
+        assert!(fit.proud < 1e-5 && fit.sunk < 1e-5, "{fit:?}");
+    }
+
+    #[test]
+    fn a_hull_bridging_an_opening_is_proud_by_half_the_opening() {
+        let mut posts = box_triangles(Point3::origin(), Point3::new(1.0, 1.0, 1.0));
+        posts.extend(box_triangles(
+            Point3::new(2.0, 0.0, 0.0),
+            Point3::new(3.0, 1.0, 1.0),
+        ));
+        let bridge = box_collider([1.5, 0.5, 0.5], [1.5, 0.5, 0.5]);
+        let fit = gauge(&Drawn::new(posts), &bridge, SPACING);
+        assert!((fit.proud - 0.5).abs() < SPACING, "{fit:?}");
+        assert!((fit.worst_proud.x - 1.5).abs() < SPACING, "{fit:?}");
+        assert!(fit.sunk < 1e-5, "{fit:?}");
+    }
+
+    #[test]
+    fn a_mesh_shifted_is_proud_and_sunk_by_the_shift() {
+        let shifted = Triangles::new(box_triangles(
+            Point3::new(0.03, 0.0, 0.0),
+            Point3::new(1.03, 1.0, 1.0),
+        ));
+        let fit = gauge(&unit_box_drawn(), &shifted, SPACING);
+        assert!((fit.proud - 0.03).abs() < 1e-5, "{fit:?}");
+        assert!((fit.sunk - 0.03).abs() < 1e-5, "{fit:?}");
+    }
+
+    #[test]
+    fn a_collider_stood_in_leaves_the_drawn_corners_sunk() {
+        let fit = gauge(
+            &unit_box_drawn(),
+            &box_collider([0.5; 3], [0.49; 3]),
+            SPACING,
+        );
+        assert_eq!(fit.proud, 0.0, "{fit:?}");
+        assert!((fit.sunk - 0.01 * 3.0f32.sqrt()).abs() < 1e-5, "{fit:?}");
+    }
+
+    #[test]
+    fn a_ball_in_the_box_drawn_leaves_its_corners_sunk() {
+        let ball = Shapes::new([(
+            Isometry3::translation(0.5, 0.5, 0.5),
+            ColliderShape::Sphere { radius: 0.5 },
+        )]);
+        let fit = gauge(&unit_box_drawn(), &ball, SPACING);
+        assert!(fit.proud < 1e-5, "{fit:?}");
+        assert!((fit.sunk - (0.75f32.sqrt() - 0.5)).abs() < 1e-5, "{fit:?}");
+    }
+
+    #[test]
+    fn a_rod_through_a_drawn_post_is_proud_at_its_ends() {
+        // A capsule as tall as the post and as wide: its round ends stay
+        // inside, its shaft bulges out of the flat sides.
+        let post = Drawn::new(box_triangles(
+            Point3::new(-0.25, 0.0, -0.25),
+            Point3::new(0.25, 3.0, 0.25),
+        ));
+        let rod = Shapes::new([(
+            Isometry3::translation(0.0, 1.5, 0.0),
+            ColliderShape::Capsule {
+                half_height: 1.5,
+                radius: 0.25 * 2.0f32.sqrt(),
+            },
+        )]);
+        let fit = gauge(&post, &rod, SPACING);
+        let bulge = 0.25 * 2.0f32.sqrt() - 0.25;
+        assert!((fit.proud - bulge).abs() < 2e-3, "{fit:?}");
+    }
+}
