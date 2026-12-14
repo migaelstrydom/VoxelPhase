@@ -176,7 +176,7 @@ const GLITTER_EMITTER_LIFETIME: f32 = 0.05;
 
 /// The emitter for one glitter burst of `count` flecks, which deletes itself
 /// once the burst is out.
-pub(super) fn glitter_emitter(count: u32) -> ParticleEmitter {
+pub fn glitter_emitter(count: u32) -> ParticleEmitter {
     ParticleEmitter::new(ParticleEffectType::ShardGlitter)
         .with_burst(count)
         .with_lifetime(GLITTER_EMITTER_LIFETIME)

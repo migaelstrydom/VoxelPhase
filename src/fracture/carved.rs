@@ -111,16 +111,13 @@ impl CarvedPieces {
             .iter()
             .min_by(|a, b| outside(a).total_cmp(&outside(b)))
     }
+}
 
+impl BreakFace {
     /// The face that closes the holes whose edges are `rim`, in a plane
     /// facing `normal`, in a piece's frame; `at` is where that frame sits in
     /// the texture's.
-    fn break_face(
-        &self,
-        rim: &[[Vector3<f32>; 2]],
-        normal: Vector3<f32>,
-        at: Vector3<f32>,
-    ) -> MeshPrimitive {
+    fn closing(&self, rim: &[[Vector3<f32>; 2]], normal: Vector3<f32>, at: Vector3<f32>) -> Mesh {
         let (positions, indices) = cap(rim, normal);
         // The texture is laid flat on the break, in the texture's frame, so
         // the two sides of one break wear the same markings.
@@ -134,15 +131,69 @@ impl CarvedPieces {
             .into_iter()
             .map(|pos| Vertex {
                 pos,
-                color: self.breaks.colour,
+                color: self.colour,
                 tex_coords: Vector2::new((at + pos).dot(&across), (at + pos).dot(&along))
-                    / self.breaks.texture_span,
+                    / self.texture_span,
                 normal,
                 ao: 1.0,
             })
             .collect();
-        MeshPrimitive::new(Mesh::new(vertices, indices), self.breaks.material)
+        Mesh::new(vertices, indices)
     }
+}
+
+/// `look` cut in two by the plane `normal · x = offset`, at every level it
+/// has, each side's break closed as `breaks` draws it: what lies behind the
+/// plane, and what lies ahead of it.
+///
+/// For a thing cut into pieces before it is ever whole on screen (a shell
+/// laid in tiles), so that neighbours meet exactly where they were cut. Each
+/// break is drawn into the primitive already in the break's material, or a
+/// new one after the rest, so every level keeps its materials in one order.
+pub fn split_look(
+    look: &Look,
+    normal: Vector3<f32>,
+    offset: f32,
+    breaks: &BreakFace,
+) -> (Look, Look) {
+    let side = |primitives: &[MeshPrimitive], normal: Vector3<f32>, offset: f32| {
+        let mut rim = Vec::new();
+        let mut kept: Vec<MeshPrimitive> = primitives
+            .iter()
+            .map(|mesh| {
+                let sliced = slice(mesh, normal, offset);
+                rim.extend(sliced.rim);
+                sliced.kept
+            })
+            .collect();
+        let closing = breaks.closing(&rim, normal, Vector3::zeros());
+        match kept
+            .iter_mut()
+            .find(|mesh| mesh.material == breaks.material)
+        {
+            Some(mesh) => mesh.append(closing),
+            None => kept.push(MeshPrimitive::new(closing, breaks.material)),
+        }
+        kept
+    };
+    let level = |primitives: &[MeshPrimitive]| {
+        (
+            side(primitives, normal, offset),
+            side(primitives, -normal, -offset),
+        )
+    };
+    let (behind, ahead) = level(look.primitives());
+    let (mut behind_coarser, mut ahead_coarser) = (Vec::new(), Vec::new());
+    for coarser in 1..=look.coarser_levels() {
+        let (primitives, deviation) = look.at_level(coarser);
+        let (b, a) = level(primitives);
+        behind_coarser.push((b, deviation));
+        ahead_coarser.push((a, deviation));
+    }
+    (
+        Look::from_levels(behind, behind_coarser),
+        Look::from_levels(ahead, ahead_coarser),
+    )
 }
 
 impl FaceMesher for CarvedPieces {
@@ -179,7 +230,10 @@ impl FaceMesher for CarvedPieces {
                 rim.extend(sliced.rim);
                 *mesh = sliced.kept;
             }
-            meshes.push(self.break_face(&rim, face.normal, at));
+            meshes.push(MeshPrimitive::new(
+                self.breaks.closing(&rim, face.normal, at),
+                self.breaks.material,
+            ));
         }
         meshes.retain(|mesh| !mesh.indices.is_empty());
         Look::single_level(meshes)
@@ -289,5 +343,27 @@ mod tests {
         let middle = quarter.centroid();
         let look = carved_cube(Vector3::zeros()).look(&quarter.translated(-middle), middle);
         assert!((area(&look, FRESH) - 2.0 * 1.1 * 0.55).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn a_look_split_in_two_keeps_each_side_and_closes_each_break() {
+        let breaks = BreakFace {
+            material: FRESH,
+            colour: Vector4::repeat(1.0),
+            texture_span: 1.0,
+        };
+        let whole = box_look(Vector3::repeat(0.5), 0.0);
+        let (behind, ahead) = split_look(&whole, Vector3::x(), 0.2, &breaks);
+        let xs = |look: &Look| {
+            look.primitives()
+                .iter()
+                .flat_map(|mesh| mesh.vertices.iter().map(|v| v.pos.x))
+                .collect::<Vec<f32>>()
+        };
+        assert!(xs(&behind).iter().all(|x| *x <= 0.2 + 1.0e-5));
+        assert!(xs(&ahead).iter().all(|x| *x >= 0.2 - 1.0e-5));
+        // Each break is the cube's cross-section, a metre square.
+        assert!((area(&behind, FRESH) - 1.0).abs() < 1.0e-3);
+        assert!((area(&ahead, FRESH) - 1.0).abs() < 1.0e-3);
     }
 }

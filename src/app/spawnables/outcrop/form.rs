@@ -21,7 +21,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use nalgebra::{UnitQuaternion, Vector3};
 use serde::Deserialize;
 
-use super::design::{cap_points, cone_points, Collider, Design, Limb, Plug, Root};
+use super::design::{cap_points, cone_points, Base, Collider, Design, Limb, Plug, Root};
 use crate::app::spawnables::shared::textures::TextureRng;
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 
@@ -312,15 +312,15 @@ fn floored(clay: Clay) -> Clay {
 }
 
 /// The hull of `masses` above the floor, as the base's one block.
-fn base_of(masses: &[Ellipsoid]) -> Vec<Collider> {
+fn base_of(masses: &[Ellipsoid]) -> Base {
     let points = masses
         .iter()
         .flat_map(|mass| cap_points(mass, -SUNK))
         .collect();
-    vec![Collider::Hull {
+    Base::Solid(vec![Collider::Hull {
         points,
         brittle: false,
-    }]
+    }])
 }
 
 /// A few lumps round a mass's flanks, `count` of them, each `size` (a
@@ -417,7 +417,7 @@ fn dome(holes: u32, notches: u32, rng: &mut TextureRng) -> Design {
     }
     Design {
         form: floored(form),
-        base: base_of(&[body]),
+        base: Base::Shell { floor: -SUNK },
         limbs: Vec::new(),
         plugs,
         grain: GRAIN,
@@ -458,7 +458,7 @@ fn egg(openings: u32, rng: &mut TextureRng) -> Design {
     }
     Design {
         form: floored(form),
-        base: base_of(&[body, back]),
+        base: Base::Shell { floor: -SUNK },
         limbs: Vec::new(),
         plugs,
         grain: GRAIN,
@@ -664,7 +664,7 @@ fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
         form = shaped;
         limbs.push(Limb {
             colliders,
-            region: ball_round(&points[1..], |t| horn_radius(t)),
+            region: ball_round(&points[1..], horn_radius),
             root: Root {
                 at: root,
                 reach: rise,

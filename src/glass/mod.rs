@@ -1,4 +1,5 @@
-//! Brittle sheets: glass that cracks where it is hit.
+//! Brittle glass: sheets that crack where they are hit, and bubbles set in
+//! a compound's openings that burst into shards (`bubble`).
 //!
 //! ```text
 //!   hits / blasts / held load
@@ -16,6 +17,7 @@
 //!   SheetShareSystem ──▶ a split-off cluster's share of the BrittleSheet
 //! ```
 
+mod bubble;
 mod components;
 mod crazing;
 mod fatigue;
@@ -28,6 +30,7 @@ pub mod systems;
 mod voronoi;
 mod web;
 
+pub use bubble::{Bubble, BubbleBurstSystem, GlassBubbles};
 pub use components::BrittleSheet;
 pub use crazing::CrazeRule;
 pub use fatigue::{FatigueRule, FatigueTracker};

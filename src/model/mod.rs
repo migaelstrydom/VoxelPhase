@@ -13,6 +13,7 @@
 
 mod assemble;
 mod bulge;
+mod deal;
 mod detail;
 mod jaw;
 mod look;
@@ -24,6 +25,7 @@ mod transform;
 
 pub use assemble::{assemble_by_material, PlacedMesh};
 pub use bulge::Bulge;
+pub use deal::{centres, gathered, shattered, spread};
 pub use detail::{Detail, DetailLevel};
 pub use jaw::Jaw;
 pub use look::{Look, PartLooks};

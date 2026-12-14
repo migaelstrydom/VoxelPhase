@@ -3,8 +3,9 @@
 //! the order the dispatcher runs them.
 //!
 //! ```text
-//!   GlassCrackSystem ─┐
-//!   SolidCleaveSystem ┴▶ FractureSystem ──▶ SheetShareSystem ─┐
+//!   GlassCrackSystem ──┐
+//!   BubbleBurstSystem ─┤
+//!   SolidCleaveSystem ─┴▶ FractureSystem ──▶ SheetShareSystem ─┐
 //!                                           SolidShareSystem  │
 //!                                           AnchorShareSystem ├▶ PartDrawSystem
 //!                                           PlantShareSystem  │
@@ -22,8 +23,11 @@ use crate::debug::DebugLog;
 use crate::flinders::Flinder;
 use crate::foliage::Foliage;
 use crate::fracture::{CompoundFracture, Debris, DebrisBudget, FractureSystem, PieceSplits};
-use crate::glass::{BrittleSheet, GlassCrackSystem, SheetShareSystem};
+use crate::glass::{
+    BrittleSheet, BubbleBurstSystem, GlassBubbles, GlassCrackSystem, SheetShareSystem,
+};
 use crate::model::PartLooks;
+use crate::particles::ParticleEmitter;
 use crate::physics::PhysicsImpulseQueue;
 use crate::plants::{PlantPiece, PlantShareSystem};
 use crate::pump::{Plumbing, PlumbingShareSystem, WaterPump};
@@ -42,8 +46,10 @@ pub fn register(world: &mut World) {
     world.register::<CompoundFracture>();
     world.register::<BrittleSheet>();
     world.register::<BrittleSolid>();
+    world.register::<GlassBubbles>();
     world.register::<Debris>();
     world.register::<Flinder>();
+    world.register::<ParticleEmitter>();
     world.register::<Burstable>();
     world.register::<TerrainAnchored>();
     world.register::<PlantPiece>();
@@ -61,6 +67,7 @@ pub fn register(world: &mut World) {
 /// One frame of the break pipeline, after the physics step.
 pub fn run(world: &mut World) {
     GlassCrackSystem.run_now(world);
+    BubbleBurstSystem.run_now(world);
     SolidCleaveSystem.run_now(world);
     FractureSystem.run_now(world);
     SheetShareSystem.run_now(world);

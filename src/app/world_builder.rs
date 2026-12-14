@@ -34,6 +34,7 @@ use crate::foliage::Foliage;
 use crate::force_field::ForceFieldVisual;
 use crate::fracture::{CompoundFracture, Debris, DebrisBudget, PieceSplits};
 use crate::glass::BrittleSheet;
+use crate::glass::GlassBubbles;
 use crate::harm::Harm;
 use crate::input::{GameplayActions, InputState};
 use crate::light_shaft::LightShaft;
@@ -152,6 +153,7 @@ impl WorldBuilder {
         world.register::<PartLooks>();
         world.register::<BrittleSheet>();
         world.register::<BrittleSolid>();
+        world.register::<GlassBubbles>();
         world.register::<TerrainAnchored>();
         world.register::<PointLight>();
         world.register::<MaterialModulation>();

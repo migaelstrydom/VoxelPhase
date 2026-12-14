@@ -34,11 +34,11 @@ mod piece_split;
 pub mod systems;
 mod torn_side;
 
-pub use carved::{BreakFace, CarvedBlock, CarvedPieces};
+pub use carved::{split_look, BreakFace, CarvedBlock, CarvedPieces};
 pub use components::{CompoundFracture, PieceTraits};
 pub use contact_blow::{contact_blows, ContactBlow};
 pub use cutting::{replace_part, CutPiece, Cuttable, FaceMesher, MadePart};
-pub use debris::{Debris, DebrisBudget, DebrisCullSystem};
+pub use debris::{glitter_emitter, Debris, DebrisBudget, DebrisCullSystem};
 pub use depth::BreakDepths;
 pub use load::BondLoads;
 pub use parts::{Bond, NewPart, Part, PartGraph, PartId, Tie};

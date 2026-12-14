@@ -1,0 +1,225 @@
+//! Glass bubbles: balls of glass set in the openings of a compound (a
+//! window in a stone), which burst into shards on a light blow and leave
+//! their openings open.
+//!
+//! ```text
+//!   a blast's loading at a bubble's middle, or a blow on its collider
+//!        │ over what the glass takes
+//!        ▼  BubbleBurstSystem, before the fracture judges the compound
+//!   its look dealt out into shards ──▶ each a flinder, flung out from its
+//!                                      middle, glittering where it lands
+//!   its collider detached, its part dropped from the compound, its look
+//!   dropped, the body re-centred ──▶ the opening is open
+//! ```
+//!
+//! A bubble is a part of the compound like any other, bonded to what holds
+//! it, so the stone stays whole while it stands; it is far weaker than
+//! those bonds, so a blast that would break them bursts it first. A bubble
+//! carried off on a piece before it burst stays whole on it.
+
+use std::sync::Arc;
+
+use nalgebra::{Point3, Vector3};
+use rand::Rng;
+use specs::{
+    Builder, Component, DenseVecStorage, Entities, Join, LazyUpdate, LendJoin, Read, ReadStorage,
+    System, Write, WriteStorage,
+};
+
+use crate::components::{ModelInstance, Orientation, Position, Renderable, RigidBodyComponent};
+use crate::flinders::{surface_area, Flight, Flinder};
+use crate::fracture::{contact_blows, glitter_emitter, CompoundFracture};
+use crate::model::{shattered, Model, ModelPart, PartLooks};
+use crate::physics::{ColliderHandle, PhysicsImpulseQueue, PhysicsWorld, RigidBodyHandle};
+use crate::systems::PhysicsResource;
+
+/// Shards one bubble bursts into.
+const SHARDS: usize = 9;
+/// How fast its shards fly out of its middle, m/s: slowest and fastest.
+const SHARD_SPEED: (f32, f32) = (2.0, 5.0);
+/// How much of a blast's way its shards take, against their own way out.
+const BLAST_BIAS: f32 = 1.5;
+/// How fast a shard tumbles at most, rad/s about each axis.
+const SHARD_SPIN: f32 = 18.0;
+/// Glass's density, kg/m³, and a shard's thickness, m: what weighs it.
+const GLASS_DENSITY: f32 = 2500.0;
+const SHARD_THICKNESS: f32 = 0.006;
+/// Flecks of glitter where a shard lands, and where the bubble burst.
+const LANDING_GLITTER: u32 = 3;
+const BURST_GLITTER: u32 = 14;
+
+/// One bubble of glass in a compound.
+#[derive(Clone, Copy, Debug)]
+pub struct Bubble {
+    /// What it collides as, on the compound's body; its look is keyed by
+    /// it in the body's `PartLooks`.
+    pub collider: ColliderHandle,
+}
+
+/// The glass bubbles set in a compound, and what bursts them.
+#[derive(Component, Clone, Debug)]
+#[storage(DenseVecStorage)]
+pub struct GlassBubbles {
+    pub bubbles: Vec<Bubble>,
+    /// The blast loading at a bubble's middle that bursts it, N·s/m².
+    pub strength: f32,
+    /// The blow on a bubble that bursts it, N·s.
+    pub toughness: f32,
+}
+
+/// Bursts the bubbles a blast or a blow was too much for.
+pub struct BubbleBurstSystem;
+
+impl<'a> System<'a> for BubbleBurstSystem {
+    type SystemData = (
+        Entities<'a>,
+        WriteStorage<'a, GlassBubbles>,
+        ReadStorage<'a, RigidBodyComponent>,
+        WriteStorage<'a, PartLooks>,
+        WriteStorage<'a, CompoundFracture>,
+        Write<'a, PhysicsResource>,
+        Read<'a, PhysicsImpulseQueue>,
+        Read<'a, LazyUpdate>,
+    );
+
+    fn run(
+        &mut self,
+        (entities, mut bubbles, bodies, mut looks, mut fractures, mut physics, impulses, lazy): Self::SystemData,
+    ) {
+        let blasts = impulses.last_impulses();
+        let mut rng = rand::thread_rng();
+        for (glass, body, looks, fracture) in
+            (&mut bubbles, &bodies, &mut looks, (&mut fractures).maybe()).join()
+        {
+            let world = &mut physics.world;
+            let Some(rigid) = world.body(body.0) else {
+                continue;
+            };
+            let on_body = rigid.colliders().to_vec();
+            glass
+                .bubbles
+                .retain(|bubble| on_body.contains(&bubble.collider));
+            if glass.bubbles.is_empty() {
+                continue;
+            }
+            let handles: Vec<ColliderHandle> = glass.bubbles.iter().map(|b| b.collider).collect();
+            let blows = contact_blows(world, body.0, &handles);
+            let (position, rotation) = (rigid.position(), rigid.rotation());
+            let mut burst = Vec::new();
+            for (bubble, blow) in glass.bubbles.iter().zip(&blows) {
+                let Some(collider) = world.collider(bubble.collider) else {
+                    continue;
+                };
+                let centre = Point3::from(
+                    collider
+                        .world_transform(position, rotation)
+                        .translation
+                        .vector,
+                );
+                let blast = blasts
+                    .iter()
+                    .filter_map(|blast| blast.loading_at(centre))
+                    .max_by(|a, b| a.per_area.magnitude().total_cmp(&b.per_area.magnitude()));
+                let blasted = blast
+                    .as_ref()
+                    .is_some_and(|loading| loading.per_area.magnitude() > glass.strength);
+                if blasted || blow.magnitude > glass.toughness {
+                    let push = blast.map_or(blow.push, |loading| loading.per_area.normalize());
+                    burst.push((bubble.collider, push));
+                }
+            }
+            if burst.is_empty() {
+                continue;
+            }
+            for (collider, push) in &burst {
+                if let Some(look) = looks.get(*collider).cloned() {
+                    fling_shards(
+                        world, body.0, *collider, &look, *push, &entities, &lazy, &mut rng,
+                    );
+                }
+                world.detach_collider(body.0, *collider);
+                looks.remove(*collider);
+            }
+            glass
+                .bubbles
+                .retain(|bubble| burst.iter().all(|(gone, _)| *gone != bubble.collider));
+            let kept = world
+                .body(body.0)
+                .map_or_else(Vec::new, |b| b.colliders().to_vec());
+            if let Some(fracture) = fracture {
+                fracture.retain(&kept);
+            }
+            world.recenter_on_colliders(body.0);
+            world.wake_body(body.0);
+            looks.mark_changed();
+        }
+    }
+}
+
+/// The bubble `collider` on `body`, drawn as `look`, burst: a glitter where
+/// it was, and its shards flung out of its middle as flinders, the way a
+/// blast pushed it (`push`) more than any other.
+#[allow(clippy::too_many_arguments)]
+fn fling_shards(
+    world: &PhysicsWorld,
+    body: RigidBodyHandle,
+    collider: ColliderHandle,
+    look: &crate::model::Look,
+    push: Vector3<f32>,
+    entities: &Entities,
+    lazy: &LazyUpdate,
+    rng: &mut impl Rng,
+) {
+    let (Some(rigid), Some(shape)) = (world.body(body), world.collider(collider)) else {
+        return;
+    };
+    let frame = shape.world_transform(rigid.position(), rigid.rotation());
+    let middle = Point3::from(frame.translation.vector);
+    lazy.create_entity(entities)
+        .with(Position(middle.coords))
+        .with(glitter_emitter(BURST_GLITTER))
+        .build();
+    for mut primitives in shattered(look.primitives(), SHARDS) {
+        let vertices: Vec<Vector3<f32>> = primitives
+            .iter()
+            .flat_map(|mesh| mesh.vertices.iter().map(|v| v.pos))
+            .collect();
+        let centre = vertices.iter().sum::<Vector3<f32>>() / vertices.len().max(1) as f32;
+        for vertex in primitives.iter_mut().flat_map(|mesh| &mut mesh.vertices) {
+            vertex.pos -= centre;
+        }
+        let area: f32 = primitives
+            .iter()
+            .map(|mesh| {
+                let points: Vec<Vector3<f32>> = mesh.vertices.iter().map(|v| v.pos).collect();
+                surface_area(&points, &mesh.indices)
+            })
+            .sum();
+        let at = frame * Point3::from(centre);
+        let out = (frame.rotation * centre)
+            .try_normalize(1e-6)
+            .unwrap_or_else(Vector3::y);
+        let way = (out + push * BLAST_BIAS).try_normalize(1e-6).unwrap_or(out);
+        let spin = Vector3::new(rng.gen(), rng.gen(), rng.gen())
+            .map(|c: f32| (c - 0.5) * 2.0 * SHARD_SPIN);
+        let velocity = rigid.velocity_at(at) + way * rng.gen_range(SHARD_SPEED.0..SHARD_SPEED.1);
+        let mut flight = Flight::new(
+            at,
+            velocity,
+            spin,
+            primitives
+                .iter()
+                .flat_map(|mesh| mesh.vertices.iter().map(|v| v.pos)),
+        )
+        .with_drag(area, (area * SHARD_THICKNESS * GLASS_DENSITY).max(1e-4));
+        flight.orientation = frame.rotation;
+        let model = Arc::new(Model::single_level(vec![ModelPart::new(primitives)]));
+        lazy.create_entity(entities)
+            .with(Position(at.coords))
+            .with(Orientation(flight.orientation))
+            .with(ModelInstance::new(model))
+            .with(Renderable)
+            .with(Flinder::new(flight, Some(glitter_emitter(LANDING_GLITTER))).off(body))
+            .build();
+    }
+}

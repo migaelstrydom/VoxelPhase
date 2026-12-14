@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Vector3};
 use rustc_hash::FxHashMap;
 use specs::{Component, VecStorage};
 
@@ -72,6 +72,31 @@ impl Look {
         Self {
             primitives: finest,
             coarser,
+        }
+    }
+
+    /// The same look with every level moved by `by`, for a piece of
+    /// something carved in the thing's frame and drawn in its own.
+    pub fn moved(&self, by: Vector3<f32>) -> Self {
+        let shifted = |primitives: &[MeshPrimitive]| -> Vec<MeshPrimitive> {
+            primitives
+                .iter()
+                .map(|mesh| {
+                    let mut mesh = mesh.clone();
+                    for vertex in &mut mesh.vertices {
+                        vertex.pos += by;
+                    }
+                    mesh
+                })
+                .collect()
+        };
+        Self {
+            primitives: shifted(&self.primitives),
+            coarser: self
+                .coarser
+                .iter()
+                .map(|(level, deviation)| (shifted(level), *deviation))
+                .collect(),
         }
     }
 

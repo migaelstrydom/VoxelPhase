@@ -27,7 +27,7 @@ use crate::foliage::{
 };
 use crate::force_field::ForceFieldSystem;
 use crate::fracture::{DebrisCullSystem, FractureSystem};
-use crate::glass::{GlassCrackSystem, SheetShareSystem};
+use crate::glass::{BubbleBurstSystem, GlassCrackSystem, SheetShareSystem};
 use crate::harm::HarmSystem;
 use crate::input::InputActionSystem;
 use crate::light_shaft::LightShaftSystem;
@@ -120,12 +120,18 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // Brittle sheets craze under this frame's impacts first, so that a
         // hit on a pane is judged against a web of shards and not one slab.
         .with(GlassCrackSystem, "glass_crack", &["physics_sync"])
+        .with(BubbleBurstSystem, "bubble_burst", &["physics_sync"])
         .with(SolidCleaveSystem, "solid_cleave", &["physics_sync"])
         // Compound body fracture (uses solver impulses from this frame)
         .with(
             FractureSystem,
             "fracture",
-            &["physics_sync", "glass_crack", "solid_cleave"],
+            &[
+                "physics_sync",
+                "glass_crack",
+                "bubble_burst",
+                "solid_cleave",
+            ],
         )
         // A piece split off a compound gets its owners' shares: a cluster of
         // glass its sheet, a wedge its solid, a welded piece its anchoring, a

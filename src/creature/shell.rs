@@ -34,7 +34,7 @@ use crate::components::{
 };
 use crate::fracture::Debris;
 use crate::harm::Harm;
-use crate::model::{Look, Mesh, MeshPrimitive, Model, PartLooks, Transform};
+use crate::model::{centres, gathered, spread, Look, MeshPrimitive, Model, PartLooks, Transform};
 use crate::physics::{ColliderDesc, ColliderShape, PhysicsWorld, RigidBodyDesc, RigidBodyHandle};
 use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
@@ -323,29 +323,6 @@ fn scaled(primitives: &[MeshPrimitive], scale: Vector3<f32>) -> Vec<MeshPrimitiv
     scaled
 }
 
-/// The middle of each triangle of `primitives`, with the primitive and the
-/// triangle it is.
-fn centres(primitives: &[MeshPrimitive]) -> Vec<(usize, usize, Vector3<f32>)> {
-    primitives
-        .iter()
-        .enumerate()
-        .flat_map(|(p, primitive)| {
-            primitive
-                .indices
-                .chunks_exact(3)
-                .enumerate()
-                .map(move |(t, corners)| {
-                    let centre = corners
-                        .iter()
-                        .map(|&i| primitive.vertices[i as usize].pos)
-                        .sum::<Vector3<f32>>()
-                        / 3.0;
-                    (p, t, centre)
-                })
-        })
-        .collect()
-}
-
 /// The shell `levels` (finest first), modelled about its middle, broken as
 /// `cracks` says: each piece placed and shaped by its finest triangles, and
 /// drawn at every level by the triangles of that level that lie where it
@@ -426,56 +403,6 @@ fn shatter(levels: &[Level], cracks: &Cracks) -> Vec<Shard> {
             })
         })
         .collect()
-}
-
-/// `count` seeds to deal `triangles` among: the first triangle's middle,
-/// and then each the middle farthest from those already chosen.
-fn spread(triangles: &[(usize, usize, Vector3<f32>)], count: usize) -> Vec<Vector3<f32>> {
-    let mut distance = vec![f32::MAX; triangles.len()];
-    let mut seeds = Vec::new();
-    let mut seed = triangles[0].2;
-    for _ in 0..count.min(triangles.len()) {
-        seeds.push(seed);
-        for ((_, _, centre), far) in triangles.iter().zip(&mut distance) {
-            *far = far.min((centre - seed).norm_squared());
-        }
-        let farthest = distance
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(b.1));
-        seed = triangles[farthest.map_or(0, |(at, _)| at)].2;
-    }
-    seeds
-}
-
-/// The triangles `mine` of `primitives` (each a primitive and a triangle in
-/// it), as primitives of their own; `None` for none.
-fn gathered(
-    primitives: &[MeshPrimitive],
-    mine: impl Iterator<Item = (usize, usize)>,
-) -> Option<Vec<MeshPrimitive>> {
-    let mut pieces: Vec<MeshPrimitive> = primitives
-        .iter()
-        .map(|primitive| MeshPrimitive::new(Mesh::default(), primitive.material))
-        .collect();
-    let mut renumbered: Vec<Vec<u32>> = primitives
-        .iter()
-        .map(|p| vec![u32::MAX; p.vertices.len()])
-        .collect();
-    for (p, t) in mine {
-        for &corner in &primitives[p].indices[3 * t..3 * t + 3] {
-            let slot = &mut renumbered[p][corner as usize];
-            if *slot == u32::MAX {
-                *slot = pieces[p].vertices.len() as u32;
-                pieces[p]
-                    .vertices
-                    .push(primitives[p].vertices[corner as usize]);
-            }
-            pieces[p].indices.push(*slot);
-        }
-    }
-    pieces.retain(|piece| !piece.indices.is_empty());
-    (!pieces.is_empty()).then_some(pieces)
 }
 
 /// `primitives` moved by `into`.

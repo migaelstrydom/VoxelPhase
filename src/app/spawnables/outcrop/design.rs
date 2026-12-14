@@ -9,7 +9,9 @@
 //!
 //! Every piece is cut from the same field, so whole, the outcrop is one
 //! smooth form with no seam to see; broken, each piece and the base keep
-//! the faces they met along.
+//! the faces they met along. A hollow base (a dome's, an egg's) is laid in
+//! tiles when it is placed ([`Tiling`]), and each glass plug in its
+//! openings is a piece of its own, which bursts.
 
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
@@ -25,13 +27,15 @@ use crate::rendering::colour::Colour;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Ovoid, Scaled};
 
+use super::shell::Tiling;
+
 /// The slots of its sculpture: the stone, and the glass its openings are
 /// stopped with.
 pub(super) const STONE: Slot = Slot(0);
 pub(super) const GLASS: Slot = Slot(1);
 
 /// Glass stopping an opening of the form, at scale 1 in the outcrop's
-/// frame: drawn with the base, which it is part of.
+/// frame: a piece of its own, set among the base's.
 #[derive(Clone, Copy)]
 pub(super) struct Plug {
     pub glass: Ellipsoid,
@@ -58,7 +62,7 @@ pub(super) enum Collider {
 
 impl Collider {
     /// The block it is on an outcrop of `scale`.
-    fn block(&self, scale: f32) -> Block {
+    pub fn block(&self, scale: f32) -> Block {
         match self {
             Collider::Hull { points, brittle } => {
                 let points: Vec<Vector3<f32>> = points.iter().map(|p| p * scale).collect();
@@ -124,14 +128,22 @@ pub(super) struct Limb {
     pub root: Root,
 }
 
+/// What an outcrop's base collides as.
+pub(super) enum Base {
+    /// These colliders: a solid base.
+    Solid(Vec<Collider>),
+    /// Tiles laid over its stone, standing on a floor at this height: a
+    /// hollow base, whose hollow and openings stay open.
+    Shell { floor: f32 },
+}
+
 /// An outcrop as designed at scale 1, in its own frame: the ground at
 /// height 0, up +Y. Its base is welded where it stands; each limb is
 /// bonded to it.
 pub(super) struct Design {
     /// The whole form.
     pub form: Clay,
-    /// The base's colliders.
-    pub base: Vec<Collider>,
+    pub base: Base,
     pub limbs: Vec<Limb>,
     /// Glass stopping its openings.
     pub plugs: Vec<Plug>,
@@ -139,15 +151,33 @@ pub(super) struct Design {
     pub grain: f32,
 }
 
-/// One piece of an outcrop as it is drawn and held, at its scale: its
-/// blocks, the first of which carries its look, its share of the form, and
-/// for a limb where it is bonded to the base.
+/// What a piece is made of.
+pub(super) enum Matter {
+    /// Its share of the form's stone, at scale 1.
+    Stone(Clay),
+    /// A plug of glass.
+    Glass(Plug),
+}
+
+/// What holds a piece up.
+#[derive(Clone, Copy)]
+pub(super) enum Hold {
+    /// The base: welded where it stands.
+    Base,
+    /// A limb, bonded to the base here, at its scale.
+    Limb(Root),
+    /// A bubble of glass, bonded to the base round it, which bursts.
+    Bubble,
+}
+
+/// One piece of an outcrop as it is drawn and held, at its scale: where
+/// its look sits in the outcrop's frame, its blocks, what it is and what
+/// holds it. A shell base has no blocks until it is laid in tiles.
 pub(super) struct Piece {
+    pub frame: Isometry3<f32>,
     pub blocks: Vec<Block>,
-    pub clay: Clay,
-    /// Glass set in its openings, at scale 1.
-    pub plugs: Vec<Plug>,
-    pub root: Option<Root>,
+    pub matter: Matter,
+    pub hold: Hold,
 }
 
 impl Design {
@@ -161,11 +191,17 @@ impl Design {
             .limbs
             .iter()
             .fold(self.form.clone(), |clay, limb| clay.cut(limb.region, 0.0));
+        let base_blocks = match &self.base {
+            Base::Solid(colliders) => blocks(colliders),
+            Base::Shell { .. } => Vec::new(),
+        };
         let mut pieces = vec![Piece {
-            blocks: blocks(&self.base),
-            clay: base.grain(self.grain),
-            plugs: self.plugs.clone(),
-            root: None,
+            frame: base_blocks
+                .first()
+                .map_or_else(Isometry3::identity, |block| block.frame),
+            blocks: base_blocks,
+            matter: Matter::Stone(base.grain(self.grain)),
+            hold: Hold::Base,
         }];
         for (index, limb) in self.limbs.iter().enumerate() {
             let clay = self.limbs[..index]
@@ -175,47 +211,77 @@ impl Design {
                 })
                 .within(grown(limb.region, OVERLAP * self.grain))
                 .grain(self.grain);
+            let blocks = blocks(&limb.colliders);
             pieces.push(Piece {
-                blocks: blocks(&limb.colliders),
-                clay,
-                plugs: Vec::new(),
-                root: Some(Root {
+                frame: blocks[0].frame,
+                blocks,
+                matter: Matter::Stone(clay),
+                hold: Hold::Limb(Root {
                     at: limb.root.at * scale,
                     reach: limb.root.reach * scale,
                 }),
             });
         }
+        let floor = match self.base {
+            Base::Shell { floor } => floor,
+            Base::Solid(_) => f32::NEG_INFINITY,
+        };
+        for plug in &self.plugs {
+            let block = Collider::Hull {
+                points: cap_points(&plug.glass, floor),
+                brittle: false,
+            }
+            .block(scale);
+            pieces.push(Piece {
+                frame: block.frame,
+                blocks: vec![block],
+                matter: Matter::Glass(*plug),
+                hold: Hold::Bubble,
+            });
+        }
         pieces
+    }
+
+    /// Its base laid in tiles, if it is a shell.
+    pub fn tiling(&self) -> Option<Tiling> {
+        match self.base {
+            Base::Solid(_) => None,
+            Base::Shell { floor } => Some(Tiling::of(&self.form, floor)),
+        }
     }
 }
 
-/// The look of `pieces` of an outcrop of `scale`: a part per piece,
-/// carried by the piece's first block and in its frame, mottled as one
-/// stone, with the glass in its openings.
+/// The look of `pieces` of an outcrop of `scale`: a part per piece, in
+/// the piece's frame, the stone mottled as one stone.
 pub(super) fn sculpture(pieces: &[Piece], scale: f32, mottle: Mottle) -> Sculpture {
+    let scaled = Vector3::repeat(scale);
     pieces
         .iter()
         .map(|piece| {
-            let frame = piece.blocks[0].frame;
-            let scaled = Vector3::repeat(scale);
-            let clay = Scaled::new(piece.clay.clone(), Vector3::zeros(), scaled);
-            let part = Part::new()
-                .transform(Transform {
-                    translation: frame.translation.vector,
-                    rotation: frame.rotation,
-                    ..Transform::default()
-                })
-                .shape_at(clay, frame.inverse(), STONE)
-                .tint(STONE, InOutcrop { mottle, frame });
-            piece.plugs.iter().fold(part, |part, plug| {
-                let (r, g, b) = plug.tint;
-                let glass = Ovoid::new(plug.glass, Colour::new(r, g, b, 1.0));
-                part.shape_at(
-                    Scaled::new(glass, Vector3::zeros(), scaled),
-                    frame.inverse(),
-                    GLASS,
-                )
-            })
+            let frame = piece.frame;
+            let part = Part::new().transform(Transform {
+                translation: frame.translation.vector,
+                rotation: frame.rotation,
+                ..Transform::default()
+            });
+            match &piece.matter {
+                Matter::Stone(clay) => part
+                    .shape_at(
+                        Scaled::new(clay.clone(), Vector3::zeros(), scaled),
+                        frame.inverse(),
+                        STONE,
+                    )
+                    .tint(STONE, InOutcrop { mottle, frame }),
+                Matter::Glass(plug) => {
+                    let (r, g, b) = plug.tint;
+                    let glass = Ovoid::new(plug.glass, Colour::new(r, g, b, 1.0));
+                    part.shape_at(
+                        Scaled::new(glass, Vector3::zeros(), scaled),
+                        frame.inverse(),
+                        GLASS,
+                    )
+                }
+            }
         })
         .fold(Sculpture::new(), Sculpture::part)
 }

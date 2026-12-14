@@ -524,7 +524,7 @@ impl Clay {
     }
 
     /// The box that holds the form: its low and high corners.
-    fn bounds(&self) -> (Vector3<f32>, Vector3<f32>) {
+    pub fn bounds(&self) -> (Vector3<f32>, Vector3<f32>) {
         let (mut low, mut high) = (Vector3::repeat(f32::MAX), Vector3::repeat(f32::MIN));
         for pressed in &self.lumps {
             let (centre, radius) = pressed.lump.bounds();

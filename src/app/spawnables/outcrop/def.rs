@@ -24,6 +24,7 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use super::design::{sculpture, Piece};
 use super::form::OutcropForm;
+use super::laid::Laid;
 use crate::app::spawnables::shared::finish::ColliderSurface;
 use crate::app::spawnables::shared::rose_stone::{self, STONE};
 use crate::app::spawnables::shared::textures::seed_from_ground;
@@ -36,7 +37,8 @@ use crate::core::error::EngineResult;
 use crate::fracture::{
     Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph,
 };
-use crate::model::{Look, PartLooks};
+use crate::glass::GlassBubbles;
+use crate::model::PartLooks;
 use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
@@ -48,13 +50,12 @@ use crate::terrain::TerrainWorld;
 /// Every outcrop's look, by form, scale in millimetres and seed.
 static LOOKS: LazyLock<SculptCache<(OutcropForm, i32, u32)>> = LazyLock::new(SculptCache::new);
 
-/// Blast loading that breaks a limb off, N·s/m², and the knock that does,
-/// N·s: a grenade's loading falls from 2250 at its centre to nothing 5 m
-/// out, so one within about 2.5 m of a spike's middle breaks it off (one
-/// landing at the plinth's foot does), one across a clearing does not, and
-/// nothing walking into it comes near.
-const LIMB_STRENGTH: f32 = 1100.0;
-const LIMB_TOUGHNESS: f32 = 3000.0;
+/// The blast loading at a glass bubble's middle that bursts it, N·s/m²,
+/// and the blow on it that does, N·s: a grenade within about 3.5 m bursts
+/// it, well before one breaks the stone round it; a body thrown into it
+/// does, and a hand laid on it does not.
+const GLASS_STRENGTH: f32 = 700.0;
+const GLASS_TOUGHNESS: f32 = 120.0;
 
 /// The blow that cleaves a brittle limb, N·s/m² or N·s: a grenade right
 /// beside a spike, where one that only breaks it off can be further away.
@@ -203,13 +204,24 @@ impl OutcropDef {
     /// Spawn it standing on the ground at `foot`, welded there, drawn in
     /// `materials`.
     fn spawn_on(&self, world: &mut World, foot: Point3<f32>, materials: &[MaterialId]) -> Entity {
-        let pieces = self.pieces();
-        let looks = self.sculpted().looks(materials);
+        let design = self.form.design(self.seed());
+        let breaks = BreakFace {
+            material: materials[0],
+            colour: FRESH.to_vec4(),
+            texture_span: 1.0,
+        };
+        let laid = Laid::out(
+            &design,
+            design.pieces(self.scale),
+            self.sculpted().looks(materials),
+            self.scale,
+            &breaks,
+        );
         let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), self.yaw.to_radians());
 
         let mut physics = world.write_resource::<PhysicsResource>();
         // Welded with its foot in the ground, which it passes through until
-        // released: the weld holds it where the ground would.
+        // released: the welds hold it where the ground would.
         let body = physics.world.create_body(
             RigidBodyDesc::dynamic()
                 .position(foot)
@@ -218,11 +230,11 @@ impl OutcropDef {
                 .angular_damping(0.1)
                 .ignores_static(true),
         );
-        let handles: Vec<Vec<ColliderHandle>> = pieces
+        let handles: Vec<Vec<ColliderHandle>> = laid
+            .parts
             .iter()
-            .map(|piece| {
-                piece
-                    .blocks
+            .map(|part| {
+                part.blocks
                     .iter()
                     .map(|block| {
                         physics
@@ -244,39 +256,45 @@ impl OutcropDef {
         // The body's origin goes to its centre of mass; what was measured
         // from the foot follows it.
         let moved = physics.world.recenter_on_colliders(body);
-        let weld = physics.world.create_constraint(ConstraintKind::world_fixed(
-            body,
-            foot,
-            -moved,
-            &turn,
-            0.0,
-            f32::MAX,
-        ));
 
         let mut graph = PartGraph::default();
         let parts: Vec<_> = handles
             .iter()
-            .map(|piece| graph.add_part(piece.iter().copied()))
+            .map(|colliders| graph.add_part(colliders.iter().copied()))
             .collect();
-        for (piece, &part) in pieces.iter().zip(&parts).skip(1) {
-            let root = piece.root.expect("every piece but the base is rooted");
+        for bond in laid.bonds() {
             graph.bond(Bond {
-                a: parts[0],
-                b: part,
-                anchor: Point3::from(root.at - moved),
-                reach: root.reach,
-                threshold: LIMB_STRENGTH,
-                toughness: Some(LIMB_TOUGHNESS),
+                a: parts[bond.a],
+                b: parts[bond.b],
+                anchor: Point3::from(bond.at - moved),
+                reach: bond.reach,
+                threshold: bond.strength.0,
+                toughness: Some(bond.strength.1),
             });
         }
-        graph.tie(weld, parts[0]);
+        let mut welds = Vec::new();
+        let mut anchor_points = Vec::new();
+        for (part, at) in laid.feet() {
+            let weld = physics.world.create_constraint(ConstraintKind::world_fixed(
+                body,
+                foot + turn * at,
+                at - moved,
+                &turn,
+                0.0,
+                f32::MAX,
+            ));
+            graph.tie(weld, parts[part]);
+            welds.push(weld);
+            anchor_points.push(foot + turn * at - Vector3::y() * ANCHOR_PROBE);
+        }
 
-        let brittle = self.brittle(&pieces, &handles, &looks, materials);
+        let brittle = self.brittle(&laid, &handles, &breaks);
+        let bubbles = laid.bubbles(&handles);
         let part_looks = PartLooks::new(
             handles
                 .iter()
-                .zip(looks)
-                .map(|(piece, look)| (piece[0], Arc::new(look))),
+                .zip(laid.parts)
+                .map(|(colliders, part)| (colliders[0], Arc::new(part.look))),
         );
         let model = part_looks
             .drawn(&physics.world, body)
@@ -294,34 +312,40 @@ impl OutcropDef {
             .with(part_looks)
             .with(CompoundFracture::new(graph))
             .with(TerrainAnchored {
-                constraints: vec![weld],
-                anchor_points: vec![foot - Vector3::y() * ANCHOR_PROBE],
+                constraints: welds,
+                anchor_points,
                 released_model: None,
             });
         if let Some(brittle) = brittle {
             entity = entity.with(brittle);
         }
+        if !bubbles.is_empty() {
+            entity = entity.with(GlassBubbles {
+                bubbles,
+                strength: GLASS_STRENGTH,
+                toughness: GLASS_TOUGHNESS,
+            });
+        }
         entity.build()
     }
 
     /// What cleaves its brittle blocks, if it has any: each with how its
-    /// piece looks whole, cut where it breaks and closed with fresh stone.
+    /// part looks whole, cut where it breaks and closed with fresh stone.
     fn brittle(
         &self,
-        pieces: &[Piece],
+        laid: &Laid,
         handles: &[Vec<ColliderHandle>],
-        looks: &[Look],
-        materials: &[MaterialId],
+        breaks: &BreakFace,
     ) -> Option<BrittleSolid> {
-        // Only a piece of one block cleaves: its look is that block's.
-        let stones: Vec<_> = pieces
+        // Only a part of one block cleaves: its look is that block's.
+        let stones: Vec<_> = laid
+            .parts
             .iter()
             .zip(handles)
-            .zip(looks)
-            .filter(|((piece, _), _)| piece.blocks.len() == 1)
-            .filter_map(|((piece, handles), look)| {
-                let block = &piece.blocks[0];
-                Some((block.stone.clone()?, block.frame, handles[0], look))
+            .filter(|(part, _)| part.blocks.len() == 1)
+            .filter_map(|(part, handles)| {
+                let block = &part.blocks[0];
+                Some((block.stone.clone()?, block.frame, handles[0], &part.look))
             })
             .collect();
         if stones.is_empty() {
@@ -335,15 +359,9 @@ impl OutcropDef {
                 look: Arc::new((*look).clone()),
             })
             .collect();
-        let mesher = CarvedPieces::new(
-            blocks,
-            BreakFace {
-                material: materials[0],
-                colour: FRESH.to_vec4(),
-                texture_span: 1.0,
-            },
-            |hull| ColliderDesc::convex_hull(hull).with_physical_surface(STONE),
-        );
+        let mesher = CarvedPieces::new(blocks, *breaks, |hull| {
+            ColliderDesc::convex_hull(hull).with_physical_surface(STONE)
+        });
         let cuttable = stones.iter().fold(
             Cuttable::new(Arc::new(mesher)),
             |cuttable, (_, frame, handle, _)| cuttable.with(*handle, frame.translation.vector),
@@ -368,9 +386,12 @@ mod tests {
 
     use super::*;
     use crate::app::breakage;
+    use crate::app::spawnables::outcrop::design::Hold;
     use crate::app::spawnables::outcrop::form::SpireStyle;
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
+    use crate::flinders::Flinder;
+    use crate::glass::GlassBubbles;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{PhysicsImpulseQueue, SequentialStepper, Stepper};
     use crate::time::Time;
@@ -485,7 +506,10 @@ mod tests {
     fn a_blast_beside_a_spike_breaks_it_off_and_the_base_stands() {
         let def = spires();
         let design = def.pieces();
-        let spike = design[2].root.unwrap().at;
+        let Hold::Limb(root) = design[2].hold else {
+            panic!("a spire's third piece is a spike");
+        };
+        let spike = root.at;
         let out = Vector3::new(spike.x, 0.0, spike.z).normalize();
         let mut world = world();
         let outcrop = def.spawn_on(
@@ -502,5 +526,139 @@ mod tests {
         let start = base_after(&mut world, outcrop, 1);
         let end = base_after(&mut world, outcrop, 60);
         assert!((end - start).norm() < 1.0e-2, "the base moved");
+    }
+
+    fn dome() -> OutcropDef {
+        OutcropDef {
+            pos: (0.0, 0.0),
+            form: OutcropForm::Dome {
+                holes: 3,
+                notches: 1,
+            },
+            scale: 1.0,
+            yaw: 0.0,
+            seed: Some(7),
+        }
+    }
+
+    /// Where each collider still on the outcrop's own body is, world space.
+    fn colliders_at(world: &World, outcrop: Entity) -> Vec<(ColliderHandle, Vector3<f32>)> {
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(outcrop)
+            .unwrap()
+            .0;
+        let physics = world.read_resource::<PhysicsResource>();
+        let rigid = physics.world.body(body).unwrap();
+        rigid
+            .colliders()
+            .iter()
+            .map(|&handle| {
+                let collider = physics.world.collider(handle).unwrap();
+                let at = collider.world_transform(rigid.position(), rigid.rotation());
+                (handle, at.translation.vector)
+            })
+            .collect()
+    }
+
+    /// How many glass bubbles the outcrop still has.
+    fn bubbles(world: &World, outcrop: Entity) -> usize {
+        world
+            .read_storage::<GlassBubbles>()
+            .get(outcrop)
+            .map_or(0, |glass| glass.bubbles.len())
+    }
+
+    /// How many shards are in flight.
+    fn shards(world: &World) -> usize {
+        world.read_storage::<Flinder>().join().count()
+    }
+
+    #[test]
+    fn every_form_of_the_catalogue_spawns_and_stands() {
+        for (name, form) in OutcropForm::catalogue() {
+            let mut world = world();
+            let def = OutcropDef { form, ..dome() };
+            let outcrop = def.spawn_on(
+                &mut world,
+                Point3::origin(),
+                &[MaterialId(0), MaterialId(1)],
+            );
+            let start = colliders_at(&world, outcrop);
+            step(&mut world, 60);
+            let end = colliders_at(&world, outcrop);
+            assert_eq!(pieces(&world), 1, "{name} broke standing");
+            for ((_, a), (_, b)) in start.iter().zip(&end) {
+                assert!((a - b).norm() < 1.0e-3, "{name} moved");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dome_is_laid_in_tiles_and_stands_whole() {
+        let mut world = world();
+        let outcrop = dome().spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
+        let colliders = {
+            let body = world
+                .read_storage::<RigidBodyComponent>()
+                .get(outcrop)
+                .unwrap()
+                .0;
+            let physics = world.read_resource::<PhysicsResource>();
+            physics.world.body(body).unwrap().colliders().len()
+        };
+        assert!(colliders > 8, "{colliders} colliders");
+        assert_eq!(bubbles(&world, outcrop), 4);
+        let start = base_after(&mut world, outcrop, 0);
+        let end = base_after(&mut world, outcrop, 120);
+        assert!(
+            (end - start).norm() < 1.0e-3,
+            "it moved {}",
+            (end - start).norm()
+        );
+        assert_eq!(pieces(&world), 1);
+        assert_eq!(bubbles(&world, outcrop), 4);
+    }
+
+    #[test]
+    fn a_blast_a_few_metres_off_bursts_the_glass_and_leaves_the_stone() {
+        let mut world = world();
+        let outcrop = dome().spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
+        blast(&mut world, Point3::new(0.0, 4.2, 0.0));
+        assert_eq!(pieces(&world), 1, "the stone broke");
+        assert!(bubbles(&world, outcrop) < 4, "no glass burst");
+        world.maintain();
+        assert!(shards(&world) > 0, "the glass left no shards");
+    }
+
+    #[test]
+    fn a_blast_against_a_dome_takes_a_bite_and_the_rest_stands() {
+        let mut world = world();
+        let outcrop = dome().spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
+        blast(&mut world, Point3::new(2.1, 0.4, 0.0));
+        assert!(pieces(&world) > 1, "the shell held");
+        step(&mut world, 1);
+        let start = colliders_at(&world, outcrop);
+        step(&mut world, 60);
+        let end = colliders_at(&world, outcrop);
+        let kept: Vec<_> = start
+            .iter()
+            .filter_map(|(handle, at)| Some((end.iter().find(|(h, _)| h == handle)?.1 - at).norm()))
+            .collect();
+        assert!(kept.len() > start.len() / 2, "most of it went");
+        let drift = kept.iter().copied().fold(0.0, f32::max);
+        assert!(drift < 1.0e-2, "the rest moved {drift}");
     }
 }
