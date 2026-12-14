@@ -139,6 +139,7 @@ fn catch_from_the_stroke(pitch: f32, seconds: f32) -> Caught {
             LedgePhase::Hang {
                 lean: None,
                 stick: None,
+                shimmy: Vector3::zeros(),
             }
         };
         let state = LocomotionState::Ledge(Ledge {

@@ -27,10 +27,13 @@ pub enum LedgePhase {
     Grab { elapsed: f32 },
     /// Hanging, shimmying with the stick along the edge. `lean` is a drop or
     /// a pull-up being held towards commitment; `stick`, how the stick read
-    /// when it was pushed, kept while it is held that way.
+    /// when it was pushed, kept while it is held that way; `shimmy`, the
+    /// velocity the hands carry the body along the edge at this frame, in
+    /// m/s, zero hanging still.
     Hang {
         lean: Option<Lean>,
         stick: Option<HeldStick>,
+        shimmy: Vector3<f32>,
     },
     /// Climbing onto the top, `duration` seconds in all.
     PullUp { elapsed: f32, duration: f32 },
@@ -181,14 +184,17 @@ impl Ledge {
             ),
             _ => None,
         };
+        let shimmy = match self.phase {
+            LedgePhase::Hang { .. } => shimmy_speed(stick, requests.move_dir, &sensed, config),
+            _ => 0.0,
+        };
         let edge = match self.phase {
             LedgePhase::PullUp { .. } => self.edge,
-            LedgePhase::Grab { .. } => self.edge.held_along(&sensed.edge, 0.0),
-            LedgePhase::Hang { .. } => {
-                let slide = shimmy_speed(stick, requests.move_dir, &sensed, config) * dt;
-                self.edge.held_along(&sensed.edge, slide)
+            LedgePhase::Grab { .. } | LedgePhase::Hang { .. } => {
+                self.edge.held_along(&sensed.edge, shimmy * dt)
             }
         };
+        let shimmy = sensed.at.along() * shimmy;
         let held = |phase| LocomotionState::Ledge(Self { edge, phase });
         let let_go = || {
             let feet_down = input.facts.tilt <= config.stand_tilt_degrees.to_radians();
@@ -221,6 +227,7 @@ impl Ledge {
                     LedgePhase::Hang {
                         lean: None,
                         stick: None,
+                        shimmy: Vector3::zeros(),
                     }
                 })
             }),
@@ -245,6 +252,7 @@ impl Ledge {
                             ..lean
                         }),
                         stick,
+                        shimmy,
                     }),
                 })
             }

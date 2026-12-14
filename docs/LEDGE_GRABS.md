@@ -517,7 +517,12 @@ physics-free. Nothing is a canned clip:
   shifts its weight towards it (up to 8 cm); then the trailing hand follows,
   landing 5 cm nearer it than the hands' spacing. The moves quicken with the
   shimmy, down to 0.06 s. A body held still (a turning deck carrying it)
-  shuffles a hand left 7 cm off its place back to it.
+  shuffles a hand left 7 cm off its place back to it. What is a shimmy is
+  the state's to say (`LedgePhase::Hang::shimmy`, the velocity the hands
+  carry the body along the edge at), not the body's velocity: hanging still
+  against the intro's spawn boulder, its flank slanting at 60°, the body
+  jittered along the lip at up to 0.19 m/s, and read as a shimmy, the
+  leading hand reached out and came back every few frames.
 - **Climb.** The capsule has to clear the lip, which puts its pelvis higher
   than hands on the lip can reach. So the figure follows its own path, held
   to the edge: from the hang (or, for a mantle, from standing), to over the

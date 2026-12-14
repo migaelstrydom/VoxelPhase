@@ -210,7 +210,8 @@ fn ledge_reading(
         LedgePhase::Grab { elapsed } => HangPhase::Catch {
             progress: (elapsed / timing.settle).clamp(0.0, 1.0),
         },
-        LedgePhase::Hang { lean, .. } => HangPhase::Hang {
+        LedgePhase::Hang { lean, shimmy, .. } => HangPhase::Hang {
+            shimmy,
             lean: lean.map_or(0.0, |lean| {
                 let held = (lean.held / timing.commit_hold).clamp(0.0, 1.0);
                 match lean.towards {

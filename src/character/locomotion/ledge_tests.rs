@@ -142,6 +142,7 @@ fn hanging() -> LocomotionState {
         LedgePhase::Hang {
             lean: None,
             stick: None,
+            shimmy: Vector3::zeros(),
         },
     )
 }
@@ -263,6 +264,7 @@ fn the_stick_is_ignored_until_the_grab_settles() {
         Some(LedgePhase::Hang {
             lean: None,
             stick: None,
+            shimmy: Vector3::zeros(),
         })
     );
 }
@@ -290,6 +292,7 @@ fn a_drop_held_away_commits_and_one_let_go_early_does_not() {
         Some(LedgePhase::Hang {
             lean: None,
             stick: None,
+            shimmy: Vector3::zeros(),
         })
     );
     let (dropped, after) = until_let_go(hanging(), away);
@@ -313,6 +316,7 @@ fn a_pull_up_held_in_commits_only_where_the_body_can_stand() {
             LedgePhase::Hang {
                 lean: None,
                 stick: None,
+                shimmy: Vector3::zeros(),
             },
         ),
         air().edge(narrow).stick(INTO),

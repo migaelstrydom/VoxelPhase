@@ -54,8 +54,9 @@ pub enum HangPhase {
     /// settle.
     Catch { progress: f32 },
     /// Hanging. `lean` is a drop (towards -1) or a pull-up (towards +1)
-    /// being held, as a fraction of the hold that commits it.
-    Hang { lean: f32 },
+    /// being held, as a fraction of the hold that commits it; `shimmy`, the
+    /// velocity the hands carry the body along the edge at, in m/s.
+    Hang { lean: f32, shimmy: Vector3<f32> },
     /// Climbing onto the top, `progress` of the way.
     Climb { progress: f32 },
 }
@@ -258,7 +259,7 @@ impl Hang {
 
         // A climb is a pull held: the lean it began with stays.
         let lean_target = match reading.phase {
-            HangPhase::Hang { lean } => lean.clamp(-1.0, 1.0),
+            HangPhase::Hang { lean, .. } => lean.clamp(-1.0, 1.0),
             HangPhase::Catch { .. } => 0.0,
             HangPhase::Climb { .. } => self.lean,
         };
@@ -281,9 +282,16 @@ impl Hang {
         self.tuck_rate += tuck_accel * dt;
         self.tuck = (self.tuck + self.tuck_rate * dt).clamp(0.0, 1.0);
 
+        // The hands stay where they hold as the body moves under them, and go
+        // hand over hand only on a shimmy: hanging still, a body pressed to
+        // a slanting face jitters along it, millimetres either way.
         let moved = relative.dot(&right) * dt;
+        let shimmy = match reading.phase {
+            HangPhase::Hang { shimmy, .. } => shimmy.dot(&right),
+            HangPhase::Catch { .. } | HangPhase::Climb { .. } => 0.0,
+        };
         let climbing = matches!(reading.phase, HangPhase::Climb { .. });
-        self.keep_holds(moved, relative.dot(&right), climbing, dt);
+        self.keep_holds(moved, shimmy, climbing, dt);
         let sway = (SWAY_GAIN * self.weight_along()).clamp(-SWAY_LIMIT, SWAY_LIMIT);
         self.sway += (sway - self.sway) * (1.0 - (-dt / SWAY_EASE).exp());
 
@@ -304,10 +312,10 @@ impl Hang {
     }
 
     /// Hands keep their place on the edge as the body slides along it by
-    /// `moved`. On the move they go hand over hand, leading hand first
-    /// ([`Self::shimmy_holds`]); still, a hand left `HAND_SLACK` off its place
-    /// moves to it, one hand at a time.
-    fn keep_holds(&mut self, moved: f32, speed: f32, climbing: bool, dt: f32) {
+    /// `moved`. Shimmying at `shimmy` they go hand over hand, leading hand
+    /// first ([`Self::shimmy_holds`]); still, a hand left `HAND_SLACK` off its
+    /// place moves to it, one hand at a time.
+    fn keep_holds(&mut self, moved: f32, shimmy: f32, climbing: bool, dt: f32) {
         for hold in &mut self.holds {
             hold.along -= moved;
             hold.planted += dt;
@@ -329,8 +337,8 @@ impl Hang {
         }
         let offset = self.reading.hand_offset();
         let places = [-offset, offset];
-        if speed.abs() > 0.05 {
-            self.shimmy_holds(places, speed);
+        if shimmy != 0.0 {
+            self.shimmy_holds(places, shimmy);
             return;
         }
         let lagging = (0..2)
@@ -875,7 +883,14 @@ mod tests {
     }
 
     fn hanging(lean: f32) -> LedgeReading {
-        reading(HangPhase::Hang { lean }, 0.0, true)
+        reading(
+            HangPhase::Hang {
+                lean,
+                shimmy: Vector3::zeros(),
+            },
+            0.0,
+            true,
+        )
     }
 
     /// The physics body hanging from the lip: its pelvis, at `z`.
@@ -1014,12 +1029,45 @@ mod tests {
         });
     }
 
+    /// Hanging still against a slanting face, the body jitters along the
+    /// lip at up to 0.19 m/s on a four-frame cycle (the intro's spawn
+    /// boulder): the hands stay where they hold.
+    #[test]
+    fn a_still_hang_jittering_along_the_lip_keeps_its_hands() {
+        let held = reading(
+            HangPhase::Hang {
+                lean: 0.0,
+                shimmy: Vector3::zeros(),
+            },
+            0.0,
+            true,
+        );
+        let mut hang = Hang::begin(held, Vector3::zeros());
+        let anim = anim(pelvis_at(0.0));
+        let jitter = [-0.19, 0.005, 0.14, -0.008];
+        for frame in 0..(2.0 / DT) as usize {
+            let velocity = Vector3::z() * jitter[frame % jitter.len()];
+            hang.advance(held, velocity, &figure(&anim), &rig(), DT);
+            assert!(
+                hang.holds.iter().all(|h| h.shift.is_none()),
+                "a hand moved at frame {frame}"
+            );
+        }
+    }
+
     #[test]
     fn a_shimmy_leads_with_the_forward_hand_and_planted_hands_stay_put() {
         let speed = 1.0;
         let mut z = 0.0;
         let mut hang = Hang::begin(
-            reading(HangPhase::Hang { lean: 0.0 }, z, true),
+            reading(
+                HangPhase::Hang {
+                    lean: 0.0,
+                    shimmy: Vector3::zeros(),
+                },
+                z,
+                true,
+            ),
             Vector3::zeros(),
         );
         let velocity = Vector3::z() * speed;
@@ -1029,7 +1077,14 @@ mod tests {
         let (mut lead_near, mut trail_far) = (f32::MAX, f32::MIN);
         for _ in 0..(2.0 / DT) as usize {
             z += speed * DT;
-            let held = reading(HangPhase::Hang { lean: 0.0 }, z, true);
+            let held = reading(
+                HangPhase::Hang {
+                    lean: 0.0,
+                    shimmy: velocity,
+                },
+                z,
+                true,
+            );
             let anim = anim(pelvis_at(z));
             let before: Vec<bool> = hang.holds.iter().map(|h| h.shift.is_some()).collect();
             hang.advance(held, velocity, &figure(&anim), &rig(), DT);

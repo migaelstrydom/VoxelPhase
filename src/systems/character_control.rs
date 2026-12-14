@@ -1146,6 +1146,7 @@ mod tests {
             phase: LedgePhase::Hang {
                 lean: None,
                 stick: None,
+                shimmy: Vector3::zeros(),
             },
         });
         {
