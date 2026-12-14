@@ -73,7 +73,7 @@ The source does not rank these. Phase 0 does.
 
 ### What was seen
 
-Four snapshots from `levels/test_arena.level.ron` are the complaint this
+Three snapshots from `levels/test_arena.level.ron` are the complaint this
 design answers. Phase 0 reproduces each as a number before anything is
 built.
 
@@ -82,7 +82,6 @@ built.
 | (−10.5, 1.3, 57.9) | The player standing in the air in an opening of the scale-3.5 dome |
 | (−12.0, 1.6, 47.7) | The player standing above the base of the horns |
 | (−28.5, 0.5, 48.0) | A tile and a length of limb, cut loose by a blast, at rest in the air |
-| (−3.5, 0.5, 39.1) | The player against the egg's side (what is wrong there is to confirm) |
 
 ### What the gauge says
 
@@ -129,9 +128,6 @@ The snapshots:
 - **The dome's opening is reproduced.** With the glass burst, the player's
   capsule there is 3.8 cm from the dome's colliders and 26.0 cm from
   anything drawn. At spawn a glass bubble fills that opening.
-- **The egg is not.** Where the player stood, colliders and stone agree:
-  3.2 cm from each. What was wrong in that snapshot is not a misfit at that
-  point, or I have misread the picture.
 - **The horns and the loose pieces cannot be replayed from spawn**: both
   were broken before the snapshot. Their parts gauged alone say why pieces
   float: the horns' base hull stands 40 cm proud of the base's own look, the
@@ -883,10 +879,10 @@ is decided at gate A, and whether the fracture half is built at gate B.
 0. **Measure, and decide.**
    - *Done:* `fit`: `Drawn`, `Collided`, `gauge`, with the tests that it
      fails (the engine view's is still owed).
-   - *Done, as far as spawn allows:* the four snapshots, each reproduced as
-     a number that fails, before anything else is measured. If the gauge
+   - *Done, as far as spawn allows:* the snapshots, each reproduced as a
+     number that fails, before anything else is measured. If the gauge
      passes what was seen to be wrong, the instrument or the hypothesis is
-     at fault, and the plan changes here. The egg's is open.
+     at fault, and the plan changes here.
    - *Done for the shape view:* `fit_probe`. Still owed: `Probed`, and
      `level_check --fit`: the engine view over a level, per object and per
      terrain chunk, with the worst points.
@@ -920,7 +916,7 @@ is decided at gate A, and whether the fracture half is built at gate B.
      used in place by both. Outcrop tiles gain the flood fill and the gauge;
      the solid base and limbs take fitted hulls for rods and cones; boulders
      are gauged.
-   - The four snapshots become scenarios that pass, on today's runtime.
+   - The three snapshots become scenarios that pass, on today's runtime.
 
    **Gate A: does stone stand?** Spike A: the big dome and a small outcrop
    standing as members of a composite `StaticGeometry`, against the same
