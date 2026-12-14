@@ -8,12 +8,11 @@ use rustc_hash::FxHashMap;
 use specs::{Entity, Join, WorldExt};
 
 use super::blast::{set_off_each, Aftermath};
-use super::drawn_of::{look_triangles, model_triangles};
 use super::lying::{lying, Lying};
 use super::stand::Stand;
 use crate::collision::Triangle;
 use crate::components::{ModelInstance, RigidBodyComponent};
-use crate::fit::{gauge_where, Collided, Drawn, Fit, Shapes};
+use crate::fit::{gauge_where, look_triangles, model_triangles, Collided, Drawn, Fit, Shapes};
 use crate::fracture::CompoundFracture;
 use crate::glass::GlassBubbles;
 use crate::level::load_level;

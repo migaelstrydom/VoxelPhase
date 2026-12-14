@@ -35,6 +35,17 @@ impl Drawn {
         self.solid.open_edges()
     }
 
+    /// Its triangles.
+    pub fn triangles(&self) -> &[Triangle] {
+        self.solid.triangles()
+    }
+
+    /// The point of the drawn surface nearest `p`; `None` if nothing is
+    /// drawn.
+    pub fn nearest(&self, p: Point3<f32>) -> Option<Point3<f32>> {
+        self.solid.nearest(p)
+    }
+
     /// [`Self::outside`], exact only where it is more than `enough`.
     pub(super) fn outside_past(&self, p: Point3<f32>, enough: f32) -> f32 {
         self.solid.outside_past(p, enough)

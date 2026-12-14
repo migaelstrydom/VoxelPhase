@@ -48,6 +48,16 @@ impl Triangles {
         self.open_edges
     }
 
+    /// Its triangles.
+    pub fn triangles(&self) -> &[Triangle] {
+        self.tree.triangles()
+    }
+
+    /// The point of its surface nearest `p`; `None` if it has no surface.
+    pub fn nearest(&self, p: Point3<f32>) -> Option<Point3<f32>> {
+        self.tree.closest(p)
+    }
+
     /// [`Collided::outside`], exact only where it is more than `enough`:
     /// anything nearer comes back as some distance no more than `enough`,
     /// found sooner.
@@ -64,7 +74,7 @@ impl Triangles {
     fn holds(&self, p: Point3<f32>) -> bool {
         let inside = SIGHT_LINES
             .iter()
-            .filter(|&&line| self.tree.crossings(p, Vector3::from(line)) % 2 == 1)
+            .filter(|&&line| self.tree.winding(p, Vector3::from(line)) > 0)
             .count();
         2 * inside > SIGHT_LINES.len()
     }
@@ -173,6 +183,20 @@ pub(crate) mod tests {
         let mut triangles = box_triangles(Point3::origin(), Point3::new(1.0, 1.0, 1.0));
         triangles.truncate(10);
         assert_eq!(Triangles::new(triangles).open_edges(), 4);
+    }
+
+    #[test]
+    fn where_two_lumps_overlap_is_inside_them() {
+        let mut triangles = box_triangles(Point3::origin(), Point3::new(1.0, 1.0, 1.0));
+        triangles.extend(box_triangles(
+            Point3::new(0.6, 0.0, 0.0),
+            Point3::new(1.6, 1.0, 1.0),
+        ));
+        let solid = Triangles::new(triangles);
+        let in_both = solid.outside(Point3::new(0.8, 0.5, 0.5));
+        assert!((in_both + 0.2).abs() < 1e-6, "{in_both}");
+        assert!(solid.outside(Point3::new(0.3, 0.5, 0.5)) < 0.0);
+        assert!(solid.outside(Point3::new(1.8, 0.5, 0.5)) > 0.0);
     }
 
     #[test]

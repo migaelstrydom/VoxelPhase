@@ -58,7 +58,20 @@ impl TriangleTree {
     /// none. A caller that does not care how near anything nearer than
     /// `enough` is gets the first such distance found.
     pub fn distance(&self, point: Point3<f32>, enough: f32) -> f32 {
+        self.nearest(point, enough).0
+    }
+
+    /// The point of the triangles nearest `point`; `None` of none.
+    pub fn closest(&self, point: Point3<f32>) -> Option<Point3<f32>> {
+        let (distance, closest) = self.nearest(point, 0.0);
+        (distance < f32::INFINITY).then_some(closest)
+    }
+
+    /// How far `point` lies from the nearest triangle and the point of it
+    /// that is nearest; the first found nearer than `enough`, if any is.
+    fn nearest(&self, point: Point3<f32>, enough: f32) -> (f32, Point3<f32>) {
         let mut nearest = f32::INFINITY;
+        let mut at = point;
         let mut pending = Vec::with_capacity(64);
         pending.extend((!self.nodes.is_empty()).then_some((0usize, 0.0f32)));
         while let Some((index, least)) = pending.pop() {
@@ -69,10 +82,13 @@ impl TriangleTree {
                 Kind::Leaf { first, count } => {
                     for triangle in &self.triangles[first..first + count] {
                         let closest = closest_point_on_triangle(point, triangle);
-                        nearest = nearest.min((closest - point).norm());
+                        let distance = (closest - point).norm();
+                        if distance < nearest {
+                            (nearest, at) = (distance, closest);
+                        }
                     }
                     if nearest <= enough {
-                        return nearest;
+                        return (nearest, at);
                     }
                 }
                 Kind::Fork { children } => {
@@ -85,7 +101,7 @@ impl TriangleTree {
                 }
             }
         }
-        nearest
+        (nearest, at)
     }
 
     /// How far `point` stands off a surface whose triangles all face
@@ -122,11 +138,14 @@ impl TriangleTree {
         }
     }
 
-    /// How many of the triangles a ray from `origin` along `direction`
-    /// crosses, from either side.
-    pub fn crossings(&self, origin: Point3<f32>, direction: Vector3<f32>) -> usize {
+    /// How many more of the triangles a ray from `origin` along `direction`
+    /// leaves through than enters through, a triangle being entered from
+    /// the side it faces. For closed shells that face outward, how many of
+    /// them hold `origin`: shells may overlap, which a count of crossings
+    /// from either side cannot tell from being outside both.
+    pub fn winding(&self, origin: Point3<f32>, direction: Vector3<f32>) -> i32 {
         let inverse = direction.map(|d| 1.0 / d);
-        let mut crossed = 0;
+        let mut wound = 0;
         let mut pending = Vec::with_capacity(64);
         pending.extend((!self.nodes.is_empty()).then_some(0usize));
         while let Some(index) = pending.pop() {
@@ -136,17 +155,17 @@ impl TriangleTree {
             }
             match node.kind {
                 Kind::Leaf { first, count } => {
-                    crossed += self.triangles[first..first + count]
-                        .iter()
-                        .filter(|triangle| {
-                            ray_triangle(origin, direction, triangle, f32::INFINITY).is_some()
-                        })
-                        .count();
+                    for triangle in &self.triangles[first..first + count] {
+                        if ray_triangle(origin, direction, triangle, f32::INFINITY).is_some() {
+                            let leaves = triangle.normal_unnormalized().dot(&direction) > 0.0;
+                            wound += if leaves { 1 } else { -1 };
+                        }
+                    }
                 }
                 Kind::Fork { children } => pending.extend(children),
             }
         }
-        crossed
+        wound
     }
 }
 
@@ -204,7 +223,12 @@ mod tests {
                 for u in 0..cuts {
                     for v in 0..cuts {
                         let [a, b, c, d] = [at(u, v), at(u + 1, v), at(u + 1, v + 1), at(u, v + 1)];
-                        triangles.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+                        // Wound to face out of the cube on either side.
+                        triangles.extend(if side == 1.0 {
+                            [Triangle::new(a, b, c), Triangle::new(a, c, d)]
+                        } else {
+                            [Triangle::new(a, c, b), Triangle::new(a, d, c)]
+                        });
                     }
                 }
             }
@@ -255,22 +279,38 @@ mod tests {
     }
 
     #[test]
-    fn a_ray_from_inside_a_cube_crosses_it_once() {
+    fn a_ray_from_inside_a_cube_leaves_it_once() {
         let tree = TriangleTree::new(cube(8));
         let within = Point3::new(0.3, 0.4, 0.6);
-        assert_eq!(tree.crossings(within, Vector3::from(SKEW)), 1);
-        assert_eq!(tree.crossings(within, -Vector3::from(SKEW)), 1);
+        assert_eq!(tree.winding(within, Vector3::from(SKEW)), 1);
+        assert_eq!(tree.winding(within, -Vector3::from(SKEW)), 1);
     }
 
     #[test]
-    fn a_ray_from_outside_crosses_a_cube_twice_or_misses_it() {
+    fn a_ray_from_outside_a_cube_leaves_it_as_often_as_it_enters() {
         let tree = TriangleTree::new(cube(8));
         let before = Point3::new(-0.2, -0.3, -0.1);
-        assert_eq!(tree.crossings(before, Vector3::from(SKEW)), 2);
-        assert_eq!(tree.crossings(before, -Vector3::from(SKEW)), 0);
+        assert_eq!(tree.winding(before, Vector3::from(SKEW)), 0);
+        assert_eq!(tree.winding(before, -Vector3::from(SKEW)), 0);
         assert_eq!(
-            tree.crossings(Point3::new(5.0, 0.5, 0.5), Vector3::from(SKEW)),
+            tree.winding(Point3::new(5.0, 0.5, 0.5), Vector3::from(SKEW)),
             0
+        );
+    }
+
+    #[test]
+    fn a_ray_from_inside_two_cubes_that_overlap_leaves_both() {
+        let mut both = cube(4);
+        both.extend(cube(4).into_iter().map(|t| {
+            let along = Vector3::new(0.5, 0.0, 0.0);
+            Triangle::new(t.v0 + along, t.v1 + along, t.v2 + along)
+        }));
+        let tree = TriangleTree::new(both);
+        let in_both = Point3::new(0.7, 0.4, 0.6);
+        assert_eq!(tree.winding(in_both, Vector3::from(SKEW)), 2);
+        assert_eq!(
+            tree.winding(Point3::new(0.2, 0.4, 0.6), Vector3::from(SKEW)),
+            1
         );
     }
 
@@ -286,6 +326,21 @@ mod tests {
     }
 
     #[test]
+    fn the_closest_point_of_a_cube_is_on_its_nearest_face() {
+        let tree = TriangleTree::new(cube(8));
+        let closest = tree
+            .closest(Point3::new(0.3, 1.7, 0.6))
+            .expect("a cube has a nearest point");
+        assert!(
+            (closest - Point3::new(0.3, 1.0, 0.6)).norm() < 1e-6,
+            "{closest}"
+        );
+        assert!(TriangleTree::new(Vec::new())
+            .closest(Point3::origin())
+            .is_none());
+    }
+
+    #[test]
     fn nothing_nearer_than_enough_is_sought() {
         let tree = TriangleTree::new(cube(8));
         let near = tree.distance(Point3::new(0.5, 1.2, 0.5), 5.0);
@@ -296,6 +351,6 @@ mod tests {
     fn a_point_is_infinitely_far_from_no_triangles() {
         let tree = TriangleTree::new(Vec::new());
         assert_eq!(tree.distance(Point3::origin(), 0.0), f32::INFINITY);
-        assert_eq!(tree.crossings(Point3::origin(), Vector3::from(SKEW)), 0);
+        assert_eq!(tree.winding(Point3::origin(), Vector3::from(SKEW)), 0);
     }
 }

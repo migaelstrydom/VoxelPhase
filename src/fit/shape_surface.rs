@@ -59,6 +59,12 @@ fn shaft_reach(half_height: f32, radius: f32) -> f32 {
     (half_height - radius).abs()
 }
 
+/// How near a face's plane a point counts as looked at by the face, m. A
+/// point on one of two faces in a plane is, by rounding, a hair over
+/// either: were only the wrong one to count, it would be as far out as it
+/// is from that face's edge.
+const IN_THE_PLANE: f32 = 1e-5;
+
 /// How far outside `hull` the point `q` is: outside, how far from the
 /// nearest face that looks at it.
 fn outside_hull(hull: &ConvexHull, q: Vector3<f32>) -> f32 {
@@ -67,8 +73,8 @@ fn outside_hull(hull: &ConvexHull, q: Vector3<f32>) -> f32 {
     for face in &hull.faces {
         let height = (q - hull.vertices[face.vertex_indices[0] as usize]).dot(&face.normal);
         highest = highest.max(height);
-        if height > 0.0 {
-            nearest = nearest.min(distance_to_face(hull, face, q, height));
+        if height > -IN_THE_PLANE {
+            nearest = nearest.min(distance_to_face(hull, face, q, height.max(0.0)));
         }
     }
     if highest <= 0.0 {
@@ -206,6 +212,47 @@ mod tests {
                 hull: Arc::new(cube_hull(Vector3::new(0.3, 0.5, 0.7))),
             },
         ]
+    }
+
+    /// A box as a hull whose faces are triangles, two to a side.
+    fn box_of_triangles(half: Vector3<f32>) -> ConvexHull {
+        let quads = cube_hull(half);
+        let faces = quads
+            .faces
+            .iter()
+            .flat_map(|face| {
+                let corners = &face.vertex_indices;
+                [[0, 1, 2], [0, 2, 3]].map(|[a, b, c]| HullFace {
+                    vertex_indices: [corners[a], corners[b], corners[c]].into_iter().collect(),
+                    normal: face.normal,
+                })
+            })
+            .collect();
+        ConvexHull::new(quads.vertices.clone(), faces)
+    }
+
+    #[test]
+    fn a_point_on_one_of_two_faces_in_a_plane_is_on_the_hull() {
+        let half = Vector3::new(0.3, 0.5, 0.7);
+        let hull = box_of_triangles(half);
+        assert_eq!(hull.faces.len(), 12);
+        // Over every side, points on it, a hair inside and a hair outside.
+        for axis in 0..3 {
+            for side in [-1.0, 1.0] {
+                for (u, v) in [(-0.8, 0.6), (0.7, -0.9), (0.5, 0.5), (-0.3, -0.2)] {
+                    for hair in [-1e-7, 0.0, 1e-7] {
+                        let mut q = Vector3::zeros();
+                        q[axis] = side * (half[axis] + hair);
+                        q[(axis + 1) % 3] = u * half[(axis + 1) % 3];
+                        q[(axis + 2) % 3] = v * half[(axis + 2) % 3];
+                        let out = outside_hull(&hull, q);
+                        assert!(out.abs() < 1e-5, "{out} at {q:?}");
+                    }
+                }
+            }
+        }
+        let off = outside_hull(&hull, Vector3::new(0.1, 0.5 + 0.25, -0.4));
+        assert!((off - 0.25).abs() < 1e-6, "{off}");
     }
 
     #[test]

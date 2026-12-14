@@ -9,10 +9,22 @@
 //!
 //! *Proud* is collider outside what is drawn: what a thing stands on in the
 //! air. *Sunk* is what is drawn outside its collider: what clips.
+//!
+//! And the fitter, which makes what collides from what is drawn and answers
+//! with the gauge's reading of it:
+//!
+//! ```text
+//!   Drawn ──▶ Fitter (HullFitter, within HullLimits) ──▶ Fitted { hulls, Fit }
+//! ```
 
 mod collided;
 mod drawn;
+mod fitter;
 mod gauge;
+mod hull;
+mod hull_fitter;
+mod looks;
+mod lump;
 mod sampling;
 mod shape_surface;
 mod shapes;
@@ -20,7 +32,10 @@ mod triangles;
 
 pub use collided::{Collided, SurfacePoint};
 pub use drawn::Drawn;
-pub use gauge::{gauge, gauge_where, Fit};
+pub use fitter::{Fitted, Fitter, Tolerance};
+pub use gauge::{gauge, gauge_where, proud, Fit};
+pub use hull_fitter::{HullFitter, HullLimits};
+pub use looks::{look_triangles, model_triangles};
 pub use shapes::Shapes;
 #[cfg(test)]
 pub(crate) use triangles::tests::box_triangles;

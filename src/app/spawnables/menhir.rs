@@ -1,15 +1,21 @@
 //! Menhir spawnable — terrain-anchored standing stone.
 //!
 //! An egg-shaped monolith pinned to the terrain via a Fixed constraint,
-//! drawn as old weathered stone. The collider is a UV sphere whose horizontal
+//! drawn as old weathered stone. Its form is a UV sphere whose horizontal
 //! radius blends linearly from `bottom_radius` (wide base) to `top_radius`
 //! (narrow tip) as a function of latitude, producing a natural egg profile.
+//!
+//! ```text
+//!   egg (the form) ──▶ weathered look ──▶ HullFitter ──▶ collider
+//! ```
+//!
+//! The weather takes most off the tip, so the collider is fitted to the
+//! look and not to the egg it was worn from (`docs/COLLIDER_FIT.md`).
 //!
 //! The bottom portion is buried below the surface. When the terrain beneath
 //! is destroyed, the anchor releases and the menhir topples as a free body.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::sync::Arc;
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
@@ -23,7 +29,9 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
+use crate::fit::{model_triangles, Drawn, Fitted, Fitter, HullFitter, HullLimits, Tolerance};
+use crate::model::Model;
+use crate::physics::{ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::Sculpture;
@@ -37,6 +45,14 @@ const SEGMENTS: usize = 8;
 const RINGS: usize = 6;
 /// Fraction of the menhir buried below the terrain surface.
 const BURIED_FRACTION: f32 = 0.2;
+/// What bounds its collider: one hull, since no cut brings a hull nearer
+/// the shallow dishes the weather leaves, and as many corners as a hull
+/// may have, since a stone this size is round to within the tolerance
+/// only with that many.
+const LIMITS: HullLimits = HullLimits {
+    hulls: 1,
+    corners: 128,
+};
 
 #[derive(Deserialize)]
 pub struct MenhirDef {
@@ -121,16 +137,14 @@ impl Spawnable for MenhirDef {
             top_radius: self.top_radius,
         };
 
-        let hull = Arc::new(build_egg_hull(&egg));
         let thickness = 2.0 * self.bottom_radius.min(self.top_radius);
         let model = weathered_model(
-            &hull,
+            &build_egg_hull(&egg),
             initial_pos.coords,
             StoneTexture::WEATHERED.uvs(thickness),
             material,
         );
-
-        let collider = ColliderDesc::convex_hull(hull).of(&self.substance());
+        let fitted = fitted_to(&model);
 
         let (body_handle, anchor_handle, upright_handle) = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -145,7 +159,11 @@ impl Spawnable for MenhirDef {
                 .ignores_static(true);
 
             let body_handle = physics.world.create_body(body_desc);
-            physics.world.attach_collider(body_handle, collider);
+            for collider in fitted.colliders() {
+                physics
+                    .world
+                    .attach_collider(body_handle, collider.of(&self.substance()));
+            }
 
             let local_anchor = Vector3::new(0.0, -self.half_height, 0.0);
             let world_anchor = Point3::new(self.pos.0, surface_y - buried_depth, self.pos.1);
@@ -183,6 +201,14 @@ impl Spawnable for MenhirDef {
             })
             .build()]
     }
+}
+
+/// What collides for a menhir drawn as `model`: fitted to the look as
+/// worn.
+fn fitted_to(model: &Model) -> Fitted {
+    let mut triangles = Vec::new();
+    model_triangles(model, &mut triangles);
+    HullFitter::new(LIMITS).fit(&Drawn::new(triangles), Tolerance::STANDING)
 }
 
 // ---------------------------------------------------------------------------
@@ -298,9 +324,19 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use nalgebra::Isometry3;
+
     use super::*;
     use crate::app::spawnables::stone::inside_out;
+    use crate::fit::{gauge, Shapes};
+    use crate::physics::ColliderShape;
     use crate::rendering::vertex::Vertex;
+
+    /// The deepest dish the weather wears in a menhir's side, m, which one
+    /// hull stands over.
+    const WORN_DISH: f32 = 0.07;
 
     fn drawing(egg: &EggParams) -> Vec<(Vec<Vertex>, Vec<u32>)> {
         let hull = build_egg_hull(egg);
@@ -317,6 +353,53 @@ mod tests {
             .flat_map(|part| part.primitives.iter())
             .map(|p| (p.vertices.clone(), p.indices.clone()))
             .collect()
+    }
+
+    /// The arena's menhir, where it stands.
+    fn arena_menhir() -> (crate::collision::ConvexHull, Arc<Model>) {
+        let egg = EggParams {
+            half_height: 2.0,
+            bottom_radius: 0.8,
+            top_radius: 0.5,
+        };
+        let form = build_egg_hull(&egg);
+        let model = weathered_model(
+            &form,
+            Vector3::new(15.0, 1.2, 0.0),
+            StoneTexture::WEATHERED.uvs(1.0),
+            MaterialId(0),
+        );
+        (form, model)
+    }
+
+    #[test]
+    fn a_menhir_collides_as_it_is_drawn_worn_and_not_as_the_egg_it_was_worn_from() {
+        let (form, model) = arena_menhir();
+        let mut triangles = Vec::new();
+        model_triangles(&model, &mut triangles);
+        let drawn = Drawn::new(triangles);
+        assert_eq!(drawn.open_edges(), 0);
+
+        // The egg stands 15 cm over the worn tip.
+        let egg = Shapes::new([(
+            Isometry3::identity(),
+            ColliderShape::ConvexHull {
+                hull: Arc::new(form),
+            },
+        )]);
+        let unworn = gauge(&drawn, &egg, Tolerance::STANDING.spacing());
+        assert!(unworn.proud > 0.14, "{unworn:?}");
+
+        // Fitted, it stands out only over the dishes worn in its sides,
+        // and the stone nowhere stands out of it past the tolerance.
+        let fitted = fitted_to(&model);
+        assert_eq!(fitted.hulls.len(), 1);
+        assert!(fitted.fit.proud < WORN_DISH, "{:?}", fitted.fit);
+        assert!(
+            fitted.fit.sunk <= Tolerance::STANDING.sunk,
+            "{:?}",
+            fitted.fit
+        );
     }
 
     /// The egg's facets meet at shallow angles, many to a vertex, unlike the

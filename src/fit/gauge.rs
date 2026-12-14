@@ -50,6 +50,16 @@ pub fn gauge_where(
     }
 }
 
+/// The proud half of [`gauge`] alone: how far `collided` stands outside
+/// what is `drawn` at its worst, and where.
+pub fn proud(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> (f32, Point3<f32>) {
+    farthest(
+        &collided.surface(spacing),
+        |_| true,
+        |p, enough| drawn.outside_past(p, enough),
+    )
+}
+
 /// The farthest outside any of `points` that `counts` is and where, by
 /// `outside`, which is told the farthest found so far: it need be exact
 /// only past that.

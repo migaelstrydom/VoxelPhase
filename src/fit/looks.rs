@@ -1,4 +1,5 @@
-//! What is drawn of a body, as triangles in the body's frame.
+//! What is drawn of a body, as triangles in the body's frame: what a
+//! [`Drawn`](super::Drawn) is made of.
 
 use nalgebra::{Isometry3, Point3, Vector3};
 
@@ -7,14 +8,14 @@ use crate::model::{Look, Mesh, Model};
 
 /// Appends `look`'s triangles at its finest, `at` being the frame of the
 /// collider it is the look of.
-pub(super) fn look_triangles(look: &Look, at: &Isometry3<f32>, out: &mut Vec<Triangle>) {
+pub fn look_triangles(look: &Look, at: &Isometry3<f32>, out: &mut Vec<Triangle>) {
     for primitive in look.primitives() {
         mesh_triangles(primitive, |p| at * Point3::from(p), out);
     }
 }
 
 /// Appends `model`'s triangles at its finest, in the model's frame.
-pub(super) fn model_triangles(model: &Model, out: &mut Vec<Triangle>) {
+pub fn model_triangles(model: &Model, out: &mut Vec<Triangle>) {
     for part in model.parts() {
         let placing = part.local_transform.to_matrix();
         for primitive in &part.primitives {

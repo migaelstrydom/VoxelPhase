@@ -11,7 +11,6 @@
 //! ```
 
 mod blast;
-mod drawn_of;
 mod floor;
 mod lying;
 mod stand;
