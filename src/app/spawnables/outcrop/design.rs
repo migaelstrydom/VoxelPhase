@@ -21,11 +21,23 @@ use crate::collision::convex_hull::{ConvexHull, MAX_HULL_VERTICES};
 use crate::geometry::convex_hull;
 use crate::model::Transform;
 use crate::physics::ColliderDesc;
+use crate::rendering::colour::Colour;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
-use crate::shape::{Clay, Ellipsoid, Lump, Scaled};
+use crate::shape::{Clay, Ellipsoid, Lump, Ovoid, Scaled};
 
-/// The slot every piece is sculpted in: the stone.
+/// The slots of its sculpture: the stone, and the glass its openings are
+/// stopped with.
 pub(super) const STONE: Slot = Slot(0);
+pub(super) const GLASS: Slot = Slot(1);
+
+/// Glass stopping an opening of the form, at scale 1 in the outcrop's
+/// frame: drawn with the base, which it is part of.
+#[derive(Clone, Copy)]
+pub(super) struct Plug {
+    pub glass: Ellipsoid,
+    /// Its tint (linear red, green, blue).
+    pub tint: (f32, f32, f32),
+}
 
 /// One collider of an outcrop as designed, at scale 1 in the outcrop's
 /// frame.
@@ -121,6 +133,8 @@ pub(super) struct Design {
     /// The base's colliders.
     pub base: Vec<Collider>,
     pub limbs: Vec<Limb>,
+    /// Glass stopping its openings.
+    pub plugs: Vec<Plug>,
     /// How finely its skin is cut, m.
     pub grain: f32,
 }
@@ -131,6 +145,8 @@ pub(super) struct Design {
 pub(super) struct Piece {
     pub blocks: Vec<Block>,
     pub clay: Clay,
+    /// Glass set in its openings, at scale 1.
+    pub plugs: Vec<Plug>,
     pub root: Option<Root>,
 }
 
@@ -148,6 +164,7 @@ impl Design {
         let mut pieces = vec![Piece {
             blocks: blocks(&self.base),
             clay: base.grain(self.grain),
+            plugs: self.plugs.clone(),
             root: None,
         }];
         for (index, limb) in self.limbs.iter().enumerate() {
@@ -161,6 +178,7 @@ impl Design {
             pieces.push(Piece {
                 blocks: blocks(&limb.colliders),
                 clay,
+                plugs: Vec::new(),
                 root: Some(Root {
                     at: limb.root.at * scale,
                     reach: limb.root.reach * scale,
@@ -173,21 +191,31 @@ impl Design {
 
 /// The look of `pieces` of an outcrop of `scale`: a part per piece,
 /// carried by the piece's first block and in its frame, mottled as one
-/// stone.
+/// stone, with the glass in its openings.
 pub(super) fn sculpture(pieces: &[Piece], scale: f32, mottle: Mottle) -> Sculpture {
     pieces
         .iter()
         .map(|piece| {
             let frame = piece.blocks[0].frame;
-            let clay = Scaled::new(piece.clay.clone(), Vector3::zeros(), Vector3::repeat(scale));
-            Part::new()
+            let scaled = Vector3::repeat(scale);
+            let clay = Scaled::new(piece.clay.clone(), Vector3::zeros(), scaled);
+            let part = Part::new()
                 .transform(Transform {
                     translation: frame.translation.vector,
                     rotation: frame.rotation,
                     ..Transform::default()
                 })
                 .shape_at(clay, frame.inverse(), STONE)
-                .tint(STONE, InOutcrop { mottle, frame })
+                .tint(STONE, InOutcrop { mottle, frame });
+            piece.plugs.iter().fold(part, |part, plug| {
+                let (r, g, b) = plug.tint;
+                let glass = Ovoid::new(plug.glass, Colour::new(r, g, b, 1.0));
+                part.shape_at(
+                    Scaled::new(glass, Vector3::zeros(), scaled),
+                    frame.inverse(),
+                    GLASS,
+                )
+            })
         })
         .fold(Sculpture::new(), Sculpture::part)
 }

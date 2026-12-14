@@ -39,7 +39,8 @@ use crate::fracture::{
 use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
-use crate::rendering::material::MaterialId;
+use crate::rendering::material::{Material, MaterialId};
+use crate::rendering::substance;
 use crate::sculpture::{millimetres, Mottle, SculptCache, Sculpted, Sculpture};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -170,11 +171,16 @@ impl Spawnable for OutcropDef {
     }
 
     fn material_count(&self) -> usize {
-        1
+        2
     }
 
+    /// The stone and the glass, in the order of its sculpture's slots.
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(vec![ctx.materials.register(rose_stone::stone())])
+        let glass = substance::GLASS.shade(Material::coloured(Colour::WHITE));
+        Ok(vec![
+            ctx.materials.register(rose_stone::stone()),
+            ctx.materials.register(glass),
+        ])
     }
 
     fn sculpt_looks(&self) {
@@ -444,7 +450,11 @@ mod tests {
     #[test]
     fn whole_it_stands_where_it_is_welded() {
         let mut world = world();
-        let outcrop = spires().spawn_on(&mut world, Point3::origin(), &[MaterialId(0)]);
+        let outcrop = spires().spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
         let start = base_after(&mut world, outcrop, 0);
         let end = base_after(&mut world, outcrop, 120);
         assert!(
@@ -458,7 +468,11 @@ mod tests {
     #[test]
     fn a_blast_across_the_clearing_breaks_nothing() {
         let mut world = world();
-        spires().spawn_on(&mut world, Point3::origin(), &[MaterialId(0)]);
+        spires().spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
         blast(&mut world, Point3::new(8.0, 1.0, 0.0));
         assert_eq!(pieces(&world), 1);
     }
@@ -470,7 +484,11 @@ mod tests {
         let spike = design[2].root.unwrap().at;
         let out = Vector3::new(spike.x, 0.0, spike.z).normalize();
         let mut world = world();
-        let outcrop = def.spawn_on(&mut world, Point3::origin(), &[MaterialId(0)]);
+        let outcrop = def.spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
         blast(
             &mut world,
             Point3::from(spike + out * 1.2 + Vector3::y() * 0.5),

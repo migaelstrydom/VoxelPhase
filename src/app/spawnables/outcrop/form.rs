@@ -5,8 +5,10 @@
 //!   Dome    a broad mound sunk in the ground, hollow, pierced by holes in
 //!           its crown and flanks and arched notches at its foot
 //!   Egg     an egg lying on its side, hollow, a slit mouth across its nose
-//!   Spires  a lumpy plinth from which spikes rise, the middle one tallest,
-//!           the rest leaning out; each spike breaks off on its own
+//!           (every opening of a hollow form is stopped with glass: what
+//!           collides is the solid form, so nothing may look open)
+//!   Spires  a lumpy plinth from which spikes rise, the middle one tallest:
+//!           finials or thorns; each spike breaks off on its own
 //!   Horns   a mound from which curved horns rise and curl, and a standing
 //!           ring on its crown; each breaks off on its own
 //! ```
@@ -19,7 +21,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use nalgebra::{UnitQuaternion, Vector3};
 use serde::Deserialize;
 
-use super::design::{cap_points, cone_points, Collider, Design, Limb, Root};
+use super::design::{cap_points, cone_points, Collider, Design, Limb, Plug, Root};
 use crate::app::spawnables::shared::textures::TextureRng;
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 
@@ -58,14 +60,50 @@ const SPIKE_SINK: f32 = 0.35;
 const SPIKE_FLARE: f32 = 0.18;
 /// How much wider than a spike's root the region it breaks off with is.
 const SPIKE_SOCKET: f32 = 1.7;
-/// A spike's shape, as shares of its root's radius: how far its foot
-/// swells, how far up its height the swelling sits, and how blunt its tip
-/// is, so it reads as a finial rather than a thorn.
-const SPIKE_SWELL: f32 = 1.3;
+/// How far up a spike's height the swelling of its foot sits.
 const SPIKE_SWELL_AT: f32 = 0.18;
-const SPIKE_TIP: f32 = 0.22;
-/// The bead that crowns the middle spire, as a share of its root's radius.
-const SPIRE_BEAD: f32 = 0.45;
+
+/// How the spikes of a Spires are shaped and set round the middle one.
+struct SpikeShape {
+    /// How far out from the middle the outer spikes are rooted, m.
+    roots: (f32, f32),
+    /// How tall the outer spikes are, m.
+    heights: (f32, f32),
+    /// How thick the outer spikes are at the root, m.
+    radii: (f32, f32),
+    /// How far the outer spikes lean out (negative: in), radians.
+    lean: (f32, f32),
+    /// How far a spike's foot swells, and how thick its tip is, as shares
+    /// of its root's radius.
+    swell: f32,
+    tip: f32,
+    /// The bead crowning the middle spike, as a share of its root's
+    /// radius; zero for none.
+    bead: f32,
+}
+
+/// Finials: upright and gathered round the middle one, swelling at the
+/// foot and blunt, the middle one beaded. The garden's own.
+const FINIALS: SpikeShape = SpikeShape {
+    roots: (0.55, 0.72),
+    heights: (1.1, 1.8),
+    radii: (0.14, 0.19),
+    lean: (-0.12, 0.1),
+    swell: 1.3,
+    tip: 0.22,
+    bead: 0.45,
+};
+
+/// Thorns: splayed outward and drawn to a point.
+const THORNS: SpikeShape = SpikeShape {
+    roots: (0.45, 0.65),
+    heights: (1.0, 1.8),
+    radii: (0.17, 0.24),
+    lean: (0.25, 0.5),
+    swell: 1.0,
+    tip: 0.06,
+    bead: 0.0,
+};
 
 /// The Horns' mound and its centre's height.
 const MOUND_RADII: (f32, f32, f32) = (1.0, 1.0, 1.0);
@@ -107,6 +145,9 @@ pub enum OutcropForm {
         /// How many spikes, the middle one the tallest.
         #[serde(default = "OutcropForm::five")]
         spikes: u32,
+        /// How they are shaped.
+        #[serde(default)]
+        style: SpireStyle,
     },
     /// A mound from which curved horns rise.
     Horns {
@@ -117,6 +158,25 @@ pub enum OutcropForm {
         #[serde(default = "OutcropForm::yes")]
         ring: bool,
     },
+}
+
+/// How the spikes of a Spires are shaped.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+pub enum SpireStyle {
+    /// Upright, swelling at the foot, blunt, the middle one beaded.
+    #[default]
+    Finials,
+    /// Splayed outward and drawn to a point.
+    Thorns,
+}
+
+impl SpireStyle {
+    fn shape(self) -> &'static SpikeShape {
+        match self {
+            SpireStyle::Finials => &FINIALS,
+            SpireStyle::Thorns => &THORNS,
+        }
+    }
 }
 
 impl OutcropForm {
@@ -145,7 +205,20 @@ impl OutcropForm {
                 },
             ),
             ("outcrop_egg", OutcropForm::Egg { openings: 2 }),
-            ("outcrop_spires", OutcropForm::Spires { spikes: 5 }),
+            (
+                "outcrop_spires",
+                OutcropForm::Spires {
+                    spikes: 5,
+                    style: SpireStyle::Finials,
+                },
+            ),
+            (
+                "outcrop_thorns",
+                OutcropForm::Spires {
+                    spikes: 5,
+                    style: SpireStyle::Thorns,
+                },
+            ),
             (
                 "outcrop_horns",
                 OutcropForm::Horns {
@@ -181,7 +254,7 @@ impl OutcropForm {
                 within("notches", notches, 4)
             }
             OutcropForm::Egg { openings } => within("openings", openings, 4),
-            OutcropForm::Spires { spikes } => {
+            OutcropForm::Spires { spikes, .. } => {
                 within("spikes", spikes, 9)?;
                 if spikes == 0 {
                     return Err("an outcrop's spires need at least one spike".into());
@@ -198,7 +271,7 @@ impl OutcropForm {
         match *self {
             OutcropForm::Dome { holes, notches } => dome(holes, notches, &mut rng),
             OutcropForm::Egg { openings } => egg(openings, &mut rng),
-            OutcropForm::Spires { spikes } => spires(spikes, &mut rng),
+            OutcropForm::Spires { spikes, style } => spires(spikes, style.shape(), &mut rng),
             OutcropForm::Horns { horns, ring } => horned(horns, ring, &mut rng),
         }
     }
@@ -273,6 +346,31 @@ fn flank_lumps(
         .collect()
 }
 
+/// The glass the openings of a hollow form are stopped with: mostly a pale
+/// sea-green, now and then a rose (linear red, green, blue).
+const GLASS_TINTS: [(f32, f32, f32); 2] = [(0.58, 0.86, 0.82), (0.96, 0.66, 0.72)];
+/// How often an opening's glass is the rose.
+const ROSE_GLASS: f32 = 0.3;
+
+/// A glass bubble welling out of the opening `radius` across at `point`,
+/// facing out along `normal`: wider than the opening, its middle sunk in it,
+/// so it stops it and swells proud of the stone.
+fn bubble(point: Vector3<f32>, normal: Vector3<f32>, radius: f32, rng: &mut TextureRng) -> Plug {
+    plug(
+        Ellipsoid::ball(1.2 * radius, point - normal * 0.4 * radius),
+        rng,
+    )
+}
+
+/// `glass`, in a tint drawn from `rng`.
+fn plug(glass: Ellipsoid, rng: &mut TextureRng) -> Plug {
+    let rose = rng.unit() < ROSE_GLASS;
+    Plug {
+        glass,
+        tint: GLASS_TINTS[usize::from(rose)],
+    }
+}
+
 /// A hole bored through a shell at `point` on its surface, facing out
 /// along `normal`, `radius` across and flaring a little to the outside.
 fn bored(clay: Clay, point: Vector3<f32>, normal: Vector3<f32>, radius: f32) -> Clay {
@@ -291,15 +389,18 @@ fn dome(holes: u32, notches: u32, rng: &mut TextureRng) -> Design {
     let mut form = massed(&[body], rng.u32()).hollow(SHELL);
     let crown = at(0.0, DOME_CENTRE + DOME_RADII.1, 0.0);
     let offset = rng.range(0.0, TAU);
+    let mut plugs = Vec::new();
     for hole in 0..holes {
-        if hole == 0 {
-            form = bored(form, crown, Vector3::y(), 0.4);
-            continue;
-        }
-        let flank = holes - 1;
-        let azimuth = offset + TAU * (hole - 1) as f32 / flank as f32 + rng.range(-0.3, 0.3);
-        let (point, normal) = body.surface_at(azimuth, rng.range(0.45, 0.8));
-        form = bored(form, point, normal, rng.range(0.2, 0.3));
+        let (point, normal, radius) = if hole == 0 {
+            (crown, Vector3::y(), 0.4)
+        } else {
+            let flank = holes - 1;
+            let azimuth = offset + TAU * (hole - 1) as f32 / flank as f32 + rng.range(-0.3, 0.3);
+            let (point, normal) = body.surface_at(azimuth, rng.range(0.45, 0.8));
+            (point, normal, rng.range(0.2, 0.3))
+        };
+        form = bored(form, point, normal, radius);
+        plugs.push(bubble(point, normal, radius, rng));
     }
     // Notches: arched openings where the dome meets the ground, between
     // the flank holes.
@@ -307,12 +408,18 @@ fn dome(holes: u32, notches: u32, rng: &mut TextureRng) -> Design {
     for notch in 0..notches {
         let azimuth = offset + TAU * (notch as f32 + 0.5) / notches.max(1) as f32;
         let foot = facing(azimuth) * ground;
-        form = form.cut(Lump::mass((0.42, 0.65, 0.42), (foot.x, 0.0, foot.z)), 0.08);
+        let (arch, centre) = ((0.42, 0.65, 0.42), (foot.x, 0.0, foot.z));
+        form = form.cut(Lump::mass(arch, centre), 0.08);
+        plugs.push(plug(
+            Ellipsoid::new((arch.0 + 0.06, arch.1 + 0.05, arch.2 + 0.06), centre),
+            rng,
+        ));
     }
     Design {
         form: floored(form),
         base: base_of(&[body]),
         limbs: Vec::new(),
+        plugs,
         grain: GRAIN,
     }
 }
@@ -321,14 +428,21 @@ fn egg(openings: u32, rng: &mut TextureRng) -> Design {
     let body = Ellipsoid::new(EGG_RADII, (EGG_CENTRE.0, EGG_CENTRE.1, 0.0));
     let back = Ellipsoid::new(EGG_BACK_RADII, (EGG_BACK, EGG_CENTRE.1, 0.0));
     let mut form = massed(&[body, back], rng.u32()).hollow(SHELL);
+    let mut plugs = Vec::new();
     for opening in 0..openings {
         if opening == 0 {
-            // A slit across its nose, wider than it is tall.
+            // A slit across its nose, wider than it is tall, and a lens of
+            // glass set in it.
             let nose = EGG_CENTRE.0 + EGG_RADII.0;
-            form = form.cut(
-                Lump::mass((0.55, 0.13, 0.6), (nose - 0.1, EGG_CENTRE.1 + 0.08, 0.0)),
-                0.04,
-            );
+            let (slit, centre) = ((0.55, 0.13, 0.6), (nose - 0.1, EGG_CENTRE.1 + 0.08, 0.0));
+            form = form.cut(Lump::mass(slit, centre), 0.04);
+            // Set back in the slit, so it fills it without standing out of
+            // the nose.
+            let lens = (centre.0 - 0.25, centre.1, centre.2);
+            plugs.push(plug(
+                Ellipsoid::new((slit.0 - 0.15, slit.1 + 0.04, slit.2 + 0.02), lens),
+                rng,
+            ));
             continue;
         }
         let azimuth = rng.range(-FRAC_PI_2 - 0.9, -FRAC_PI_2 + 0.9)
@@ -338,12 +452,15 @@ fn egg(openings: u32, rng: &mut TextureRng) -> Design {
                 0.0
             };
         let (point, normal) = back.surface_at(azimuth, rng.range(0.6, 1.0));
-        form = bored(form, point, normal, rng.range(0.16, 0.24));
+        let radius = rng.range(0.16, 0.24);
+        form = bored(form, point, normal, radius);
+        plugs.push(bubble(point, normal, radius, rng));
     }
     Design {
         form: floored(form),
         base: base_of(&[body, back]),
         limbs: Vec::new(),
+        plugs,
         grain: GRAIN,
     }
 }
@@ -362,7 +479,7 @@ fn leaning(out: Vector3<f32>, lean: f32) -> Vector3<f32> {
     Vector3::y() * lean.cos() + out * lean.sin()
 }
 
-fn spires(spikes: u32, rng: &mut TextureRng) -> Design {
+fn spires(spikes: u32, shape: &SpikeShape, rng: &mut TextureRng) -> Design {
     let plinth = Ellipsoid::new(PLINTH_RADII, (0.0, PLINTH_CENTRE, 0.0));
     let mut masses = vec![plinth];
     masses.extend(flank_lumps(
@@ -391,12 +508,10 @@ fn spires(spikes: u32, rng: &mut TextureRng) -> Design {
             let out = facing(azimuth);
             (
                 out,
-                out * rng.range(0.55, 0.72),
-                rng.range(1.1, 1.8),
-                rng.range(0.14, 0.19),
-                // Upright, some a little in toward the spire: a cluster, not
-                // a palisade.
-                rng.range(-0.12, 0.1),
+                out * rng.range(shape.roots.0, shape.roots.1),
+                rng.range(shape.heights.0, shape.heights.1),
+                rng.range(shape.radii.0, shape.radii.1),
+                rng.range(shape.lean.0, shape.lean.1),
             )
         };
         let axis = leaning(out, lean);
@@ -408,7 +523,7 @@ fn spires(spikes: u32, rng: &mut TextureRng) -> Design {
                 Lump::limb(
                     tuple(root - axis * SPIKE_SINK),
                     tuple(swell),
-                    (radius, SPIKE_SWELL * radius),
+                    (radius, shape.swell * radius),
                 ),
                 IVORY,
             )
@@ -416,13 +531,13 @@ fn spires(spikes: u32, rng: &mut TextureRng) -> Design {
                 Lump::limb(
                     tuple(swell),
                     tuple(tip),
-                    (SPIKE_SWELL * radius, SPIKE_TIP * radius),
+                    (shape.swell * radius, shape.tip * radius),
                 ),
                 IVORY,
             );
-        if spike == 0 {
+        if spike == 0 && shape.bead > 0.0 {
             form = form.add(
-                Lump::ball(SPIRE_BEAD * radius, tuple(tip + axis * 0.1)),
+                Lump::ball(shape.bead * radius, tuple(tip + axis * 0.1)),
                 IVORY,
             );
         }
@@ -431,7 +546,7 @@ fn spires(spikes: u32, rng: &mut TextureRng) -> Design {
                 points: cone_points(
                     root - axis * 0.1,
                     tip,
-                    (SPIKE_SWELL * radius, SPIKE_TIP * radius),
+                    (shape.swell * radius, shape.tip * radius),
                 ),
                 brittle: true,
             }],
@@ -450,6 +565,7 @@ fn spires(spikes: u32, rng: &mut TextureRng) -> Design {
         form: floored(form),
         base: base_of(&masses),
         limbs,
+        plugs: Vec::new(),
         grain: GRAIN,
     }
 }
@@ -591,6 +707,7 @@ fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
         form: floored(form),
         base: base_of(&masses),
         limbs,
+        plugs: Vec::new(),
         grain: GRAIN,
     }
 }

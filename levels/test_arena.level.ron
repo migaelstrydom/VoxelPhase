@@ -98,7 +98,7 @@ Level(
                 Outcrop(pos: (-3.0, 38.0), form: Egg(openings: 2), yaw: -35.0),
                 Outcrop(pos: (-12.0, 47.5), form: Horns(horns: 2, ring: true), scale: 1.1),
                 Outcrop(pos: (-3.5, 46.5), form: Dome(holes: 1), scale: 0.6),
-                Outcrop(pos: (-16.5, 43.0), form: Spires(spikes: 3), scale: 0.6),
+                Outcrop(pos: (-16.5, 43.0), form: Spires(spikes: 4, style: Thorns), scale: 0.7),
 
                 // Lighting/material test subjects. Same physics as BeachBall.
                 // `glow` is emitted luminance, so the same number is the same
