@@ -57,7 +57,15 @@ const SPIRE: (f32, f32) = (2.6, 0.3);
 const SPIKE_SINK: f32 = 0.35;
 const SPIKE_FLARE: f32 = 0.18;
 /// How much wider than a spike's root the region it breaks off with is.
-const SPIKE_SOCKET: f32 = 1.45;
+const SPIKE_SOCKET: f32 = 1.7;
+/// A spike's shape, as shares of its root's radius: how far its foot
+/// swells, how far up its height the swelling sits, and how blunt its tip
+/// is, so it reads as a finial rather than a thorn.
+const SPIKE_SWELL: f32 = 1.3;
+const SPIKE_SWELL_AT: f32 = 0.18;
+const SPIKE_TIP: f32 = 0.22;
+/// The bead that crowns the middle spire, as a share of its root's radius.
+const SPIRE_BEAD: f32 = 0.45;
 
 /// The Horns' mound and its centre's height.
 const MOUND_RADII: (f32, f32, f32) = (1.0, 1.0, 1.0);
@@ -383,28 +391,54 @@ fn spires(spikes: u32, rng: &mut TextureRng) -> Design {
             let out = facing(azimuth);
             (
                 out,
-                out * rng.range(0.45, 0.65),
-                rng.range(1.0, 1.8),
-                rng.range(0.17, 0.24),
-                rng.range(0.25, 0.5),
+                out * rng.range(0.55, 0.72),
+                rng.range(1.1, 1.8),
+                rng.range(0.14, 0.19),
+                // Upright, some a little in toward the spire: a cluster, not
+                // a palisade.
+                rng.range(-0.12, 0.1),
             )
         };
         let axis = leaning(out, lean);
         let root = at(foot.x, top_of(&plinth, foot.x, foot.z), foot.z);
         let tip = root + axis * height;
-        form = form.add(
-            Lump::limb(tuple(root - axis * SPIKE_SINK), tuple(tip), (radius, 0.015)),
-            IVORY,
-        );
+        let swell = root + axis * height * SPIKE_SWELL_AT;
+        form = form
+            .add(
+                Lump::limb(
+                    tuple(root - axis * SPIKE_SINK),
+                    tuple(swell),
+                    (radius, SPIKE_SWELL * radius),
+                ),
+                IVORY,
+            )
+            .add(
+                Lump::limb(
+                    tuple(swell),
+                    tuple(tip),
+                    (SPIKE_SWELL * radius, SPIKE_TIP * radius),
+                ),
+                IVORY,
+            );
+        if spike == 0 {
+            form = form.add(
+                Lump::ball(SPIRE_BEAD * radius, tuple(tip + axis * 0.1)),
+                IVORY,
+            );
+        }
         limbs.push(Limb {
             colliders: vec![Collider::Hull {
-                points: cone_points(root - axis * 0.1, tip, (0.95 * radius, 0.03)),
+                points: cone_points(
+                    root - axis * 0.1,
+                    tip,
+                    (SPIKE_SWELL * radius, SPIKE_TIP * radius),
+                ),
                 brittle: true,
             }],
             region: Lump::limb(
                 tuple(root + axis * 0.05),
                 tuple(tip + axis * 0.3),
-                (SPIKE_SOCKET * radius, 0.15),
+                (SPIKE_SOCKET * radius, 0.3),
             ),
             root: Root {
                 at: root,
