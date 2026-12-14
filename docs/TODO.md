@@ -174,3 +174,14 @@ platforms do, or after a target, the player or an object in the world.
 
 A long room restarts from its start after a death. A checkpoint partway
 through would let the player respawn there.
+
+---
+
+## Bubbles
+
+Proper bubbles, in the Bosch manner: light glass spheres that float on the
+air, drift, bounce off what they meet and burst on a sharp blow, a blast or
+a thorn. Things emit them: creatures that trail or blow them, and pieces of
+terrain (a vent, a pool, a mouth in a rock) that let them go. The outcrops'
+glass plugs (`glass::BubbleBurstSystem`) already burst into shards and could
+share how a bubble bursts.
