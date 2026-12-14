@@ -84,6 +84,80 @@ built.
 | (−28.5, 0.5, 48.0) | A tile and a length of limb, cut loose by a blast, at rest in the air |
 | (−3.5, 0.5, 39.1) | The player against the egg's side (what is wrong there is to confirm) |
 
+### What the gauge says
+
+Phase 0's first measurements: `fit_probe levels/test_arena.level.ron
+--spacing 0.02 --burst`, the shape view of every body as it spawns, judged
+above ground. The worst of each kind, cm:
+
+| Kind | Bodies | Proud | Sunk | Proudest part alone | Most sunk part alone |
+|---|---|---|---|---|---|
+| Outcrop | 8 | 85.8 | 26.8 | 85.8 | 149.0 |
+| Brazier | 1 | 35.8 | 14.1 | | |
+| Voussoir arch | 17 | 34.7 | 0 | 34.7 | 0 |
+| Menhir | 1 | 15.1 | 0 | | |
+| Ice box | 4 | 8.1 | 0 | 8.1 | 0 |
+| Trilithon | 3 | 7.4 | 0 | 7.4 | 0 |
+| Rock | 20 | 4.7 | 0 | | |
+| Ice wall, igloo | 28 | 3.2 | 0 | 3.2 | 0 |
+| Temple, metal cube | 42 | 1.6 | 0 | | |
+| Pump, banana | 4 | 4.3 | 22.2 | | |
+| Cypress, tree, shrub | 9 | 16.3 | 30.5 | 16.3 | 30.5 |
+| Hover sled | 1 | 13.4 | 1.8 | | |
+| Play wheel | 1 | 0 | 3.8 | | |
+| Boxes, planks, dominoes, jenga, the Platonic solids, glass, honeycomb, balls, capsules and the like | 105 | ≤ 0.5 | 0 | | |
+
+Plants are gauged with their leaves, which are dressing: their numbers
+wait for looks that say what is solid. A pendulum's arm (115 cm sunk) is
+drawn and does not collide; a roller is a mover.
+
+The eight outcrops, as they stand:
+
+| Outcrop | Colliders | Proud | Sunk |
+|---|---|---|---|
+| Dome, scale 3.5 | 11 | 85.8 | 13.2 |
+| Dome | 12 | 30.5 | 4.7 |
+| Egg, grey-green | 16 | 29.9 | 14.9 |
+| Egg | 17 | 27.2 | 15.4 |
+| Dome, scale 0.6 | 27 | 22.8 | 26.8 |
+| Thorns | 5 | 10.2 | 9.7 |
+| Horns | 37 | 5.2 | 12.5 |
+| Spires | 6 | 4.5 | 20.1 |
+
+The snapshots:
+
+- **The dome's opening is reproduced.** With the glass burst, the player's
+  capsule there is 3.8 cm from the dome's colliders and 26.0 cm from
+  anything drawn. At spawn a glass bubble fills that opening.
+- **The egg is not.** Where the player stood, colliders and stone agree:
+  3.2 cm from each. What was wrong in that snapshot is not a misfit at that
+  point, or I have misread the picture.
+- **The horns and the loose pieces cannot be replayed from spawn**: both
+  were broken before the snapshot. Their parts gauged alone say why pieces
+  float: the horns' base hull stands 40 cm proud of the base's own look, the
+  ring 82 cm proud of its, and each horn's look reaches 1.4 m past its own
+  colliders.
+
+What the numbers change:
+
+1. **The big dome is laid in eleven tiles.** No budget was reached; the
+   tiling stops far short of what the chord arithmetic asks for. Gate A's
+   bar, fitted tiles, has not been tried yet.
+2. **The largest errors are bookkeeping, not fit.** A limb's look is cut
+   out by a coarse region (`outcrop/form.rs:647`: a ball round each horn,
+   a ball round the ring) and the regions overlap, so a horn's look takes
+   pieces of the ring while the ring keeps all sixteen of its colliders.
+   Tiles show the same (a tile's look up to 1.25 m from its hull; cause not
+   traced). A part's look and its colliders must be cut by one division.
+3. **A rod shorter than it is wide is a malformed capsule**
+   (`outcrop/design.rs:103`): the ring's sixteen are. The engine collides
+   each as a longer one (`Capsule::segment_endpoints`).
+4. **Rows the inventory missed:** voussoirs (34.7 cm), the brazier (35.8),
+   the menhir (15.1). Ice's bevel costs 8.1 cm, not the 5 guessed.
+5. **Most sculpted looks are not closed** (up to 9494 open edges on one
+   outcrop's parts together): "a look with open edges fails its build" has
+   work behind it.
+
 ### What the inventory says
 
 1. **Every hull path fails the same way.** It decides by volume (1.4, 1.3) or
@@ -245,15 +319,17 @@ pub fn gauge(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> Fit;
   surface, cut faces included.
 
 `gauge` is one function, not a trait, because it defines what "fits" means.
+`gauge_where` is the same over the points a caller says count: for a thing
+standing part buried, those in the open.
 What varies is the collider's view:
 
 | `Collided` | What it is | Where it runs |
 |---|---|---|
-| `Hulls` | A set of convex hulls; `outside` is exact | Build, tests |
+| `Shapes` | The engine's convex shapes, each placed (hulls, boxes, capsules, balls); `outside` is exact | Build, tests, `fit_probe` |
 | `Triangles` | A mesh used as a collider, such as a coarser level of detail | Build, tests |
 | `Probed` | The engine's answer: sphere casts (`src/physics/sphere_cast.rs`) and small bodies let settle | `fit_probe`, `level_check`, scenario audits |
 
-The **shape view** (`Hulls`, `Triangles`) drives fitting. The **engine view**
+The **shape view** (`Shapes`, `Triangles`) drives fitting. The **engine view**
 (`Probed`) is the only one that can fail the mesh path, and it is what
 terrain is held to. `Probed` reports two numbers per point, because they have
 different readers: where a *cast* stops (the planner, ledge probes, flinders)
@@ -691,6 +767,7 @@ chitin are rows of data.
 | Component | Knows | Does not know |
 |---|---|---|
 | `gauge` | A drawn surface, a `Collided` | What kind of collider, what the thing is |
+| `fit_probe` | A level's bodies, their looks and colliders | Why any of them fits or does not |
 | `Solid` | Where it is solid, its seams | Regions, colliders, looks, physics |
 | `Region` | Its own lump: mass, contacts, how to divide | Which cutter, which collider |
 | `Cutter` | A region, perhaps a strike | Hulls, looks, materials, fit |
@@ -804,18 +881,21 @@ replaces. Phases 0 and 1 commit to nothing after them: whether stone stands
 is decided at gate A, and whether the fracture half is built at gate B.
 
 0. **Measure, and decide.**
-   - `fit`: `Drawn`, `Collided`, `gauge`, with the tests that it fails.
-   - The four snapshots, each reproduced as a number that fails, before
-     anything else is measured. If the gauge passes what was seen to be
-     wrong, the instrument or the hypothesis is at fault, and the plan
-     changes here.
-   - `fit_probe`, and `level_check --fit`: the engine view over a level, per
-     object and per terrain chunk, with the worst points.
+   - *Done:* `fit`: `Drawn`, `Collided`, `gauge`, with the tests that it
+     fails (the engine view's is still owed).
+   - *Done, as far as spawn allows:* the four snapshots, each reproduced as
+     a number that fails, before anything else is measured. If the gauge
+     passes what was seen to be wrong, the instrument or the hypothesis is
+     at fault, and the plan changes here. The egg's is open.
+   - *Done for the shape view:* `fit_probe`. Still owed: `Probed`, and
+     `level_check --fit`: the engine view over a level, per object and per
+     terrain chunk, with the worst points.
    - The engine floor on the bench's quad, ramp, step and bowl
      (`src/physics/bench_harness/geometry.rs`) for a sphere, capsule, box and
      hull, arriving slow and fast.
-   - The shape view on today's colliders for every row of the inventory, and
-     the chord arithmetic per catalogue form.
+   - *Done for `test_arena`:* the shape view on today's colliders for every
+     row of the inventory. Still owed: creature shells and boulders, which
+     are made by a break, and the chord arithmetic per catalogue form.
    - A drawn-gap audit at contacts in `character_viewer` and `rubble_viewer`:
      the distance between the two *drawn* surfaces along each held contact's
      normal. The player is reported apart from everything else.
