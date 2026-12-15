@@ -32,6 +32,12 @@ use crate::shape::Clay;
 /// landing at the plinth's foot does), one across a clearing does not, and
 /// nothing walking into it comes near.
 const LIMB_STRENGTH: (f32, f32) = (1100.0, 3000.0);
+
+/// How much of a piece cut off at a limb's neck must be near the limb's own
+/// clay for the piece to be the limb: a limb freed alone is that all over,
+/// and one that has run together with its neighbour at most nine parts in
+/// ten.
+const ITS_OWN: f32 = 0.95;
 /// What breaks a tile of a shell from its neighbours, likewise: a grenade
 /// against a dome takes a bite out of the side it lands on.
 const TILE_STRENGTH: (f32, f32) = (1200.0, 3000.0);
@@ -120,7 +126,9 @@ pub(super) struct PartBond {
 
 /// Two tiles that meet, by part index.
 struct Meeting {
+    /// One tile's part.
     a: usize,
+    /// The other's.
     b: usize,
     /// Where, in the outcrop's frame.
     at: Vector3<f32>,
@@ -189,10 +197,12 @@ impl Laid {
         let mut base = look;
         let mut limbs: Vec<(&Limb, Look)> = Vec::new();
         for limb in &design.limbs {
-            // Of what the neck's plane cuts off, the limb is what is
-            // mostly its own clay.
+            // Of what the neck's plane cuts off, the limb is what is its
+            // own clay all but all over: a piece it shares with a
+            // neighbour is neither's, and stays stone of the base.
             let its_own = |corners: &[Vector3<f32>]| {
-                2 * corners.iter().filter(|at| limb.near(*at / scale)).count() > corners.len()
+                let own = corners.iter().filter(|at| limb.near(*at / scale)).count();
+                own as f32 > ITS_OWN * corners.len() as f32
             };
             let (rest, off) = sever_look(
                 &base,

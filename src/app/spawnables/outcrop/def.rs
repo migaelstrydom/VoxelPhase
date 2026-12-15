@@ -395,13 +395,14 @@ mod tests {
 
     use super::*;
     use crate::app::breakage;
-    use crate::app::spawnables::outcrop::design::Hold;
+    use crate::app::spawnables::outcrop::design::{Hold, Limb};
     use crate::app::spawnables::outcrop::form::SpireStyle;
     use crate::app::spawnables::outcrop::laid::Part as Tile;
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
     use crate::flinders::Flinder;
     use crate::glass::GlassBubbles;
+    use crate::model::MeshPrimitive;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{ColliderShape, PhysicsImpulseQueue, SequentialStepper, Stepper};
     use crate::time::Time;
@@ -516,7 +517,9 @@ mod tests {
     #[test]
     fn a_blast_beside_a_spike_breaks_it_off_and_the_base_stands() {
         let def = spires();
-        let spike = def.form.design(def.seed()).limbs[1].root.at;
+        let design = def.form.design(def.seed());
+        let limb = &design.limbs[1];
+        let spike = limb.root.at;
         let out = Vector3::new(spike.x, 0.0, spike.z).normalize();
         let mut world = world();
         let outcrop = def.spawn_on(
@@ -524,11 +527,20 @@ mod tests {
             Point3::origin(),
             &[MaterialId(0), MaterialId(1)],
         );
+        // The spike's own colliders still on the outcrop: a corner of the
+        // plinth coming away is not the spike breaking off.
+        let of_the_spike = |world: &World| {
+            colliders_at(world, outcrop)
+                .iter()
+                .filter(|(_, at)| limb.holds(*at))
+                .count()
+        };
+        assert!(of_the_spike(&world) > 0, "the spike is no part of its own");
         blast(
             &mut world,
             Point3::from(spike + out * 1.2 + Vector3::y() * 0.5),
         );
-        assert!(pieces(&world) > 1, "the spike held");
+        assert_eq!(of_the_spike(&world), 0, "the spike held");
         // Its origin follows its centre of mass, which the spike took some of.
         let start = base_after(&mut world, outcrop, 1);
         let end = base_after(&mut world, outcrop, 60);
@@ -705,15 +717,110 @@ mod tests {
             .fold(f32::MIN, f32::max)
     }
 
-    /// A limb the cut at its neck did not free, or freed with something
-    /// else, is no part: its stone stays on the base with no hull of its
-    /// own. And a limb held by a tile it does not stand on hangs in the
-    /// air from it when the tiles under it are blown away.
-    #[test]
-    fn every_limb_breaks_off_as_parts_of_its_own_held_by_the_tiles_it_stands_on() {
+    /// The corners of `part`'s hull, in the outcrop's frame.
+    fn corners(part: &Tile) -> Vec<Vector3<f32>> {
+        let block = &part.blocks[0];
+        let ColliderShape::ConvexHull { hull } = &block.collider.shape else {
+            panic!("a tile is a hull");
+        };
+        hull.vertices
+            .iter()
+            .map(|corner| (block.frame * Point3::from(*corner)).coords)
+            .collect()
+    }
+
+    /// The box `primitives` reach to, if they draw anything.
+    fn reach(primitives: &[MeshPrimitive]) -> Option<(Vector3<f32>, Vector3<f32>)> {
+        primitives
+            .iter()
+            .flat_map(|mesh| mesh.vertices.iter().map(|vertex| vertex.pos))
+            .fold(None, |reach, at| {
+                let (low, high) = reach.unwrap_or((at, at));
+                Some((low.inf(&at), high.sup(&at)))
+            })
+    }
+
+    /// What holds of the limbs of any outcrop, as `def` lays it, and how
+    /// many of them the cuts freed. A limb held by a tile it does not
+    /// stand on hangs in the air from it when the tiles under it are blown
+    /// away; a part that is two limbs' stone collides as the air between
+    /// them too; and a limb that a coarser level cuts otherwise is drawn,
+    /// from afar, with its neighbour's stone or not at all.
+    fn sound_limbs(name: &str, def: &OutcropDef, laid: &Laid) -> usize {
         /// How near a bond is to both the tiles it joins, m: they meet
         /// there, give or take the grid the meeting was found on.
         const AT_BOTH: f32 = 0.1;
+        /// How much of a limb's hull is one limb's own stone.
+        const ONE_LIMB_S: f32 = 0.9;
+        let design = def.form.design(def.seed());
+        let bonds = laid.bonds();
+        let is_base = |part: usize| matches!(laid.parts[part].hold, Hold::Base);
+        let is_limb = |part: usize| matches!(laid.parts[part].hold, Hold::Limb);
+        for root in bonds
+            .iter()
+            .filter(|bond| is_base(bond.a) && is_limb(bond.b))
+        {
+            for part in [root.a, root.b] {
+                let off = outside(&laid.parts[part], root.at);
+                assert!(off < AT_BOTH, "{name}: a root {off} m from a tile it joins");
+            }
+        }
+        // Every part is held, through its bonds, by a tile of the base.
+        let mut held: Vec<bool> = (0..laid.parts.len()).map(is_base).collect();
+        while bonds.iter().any(|bond| held[bond.a] != held[bond.b]) {
+            for bond in &bonds {
+                if held[bond.a] != held[bond.b] {
+                    (held[bond.a], held[bond.b]) = (true, true);
+                }
+            }
+        }
+        assert!(held.iter().all(|held| *held), "{name}: a part hangs free");
+
+        let mut freed = vec![false; design.limbs.len()];
+        for part in laid
+            .parts
+            .iter()
+            .filter(|part| matches!(part.hold, Hold::Limb))
+        {
+            let corners = corners(part);
+            let on = |limb: &Limb| {
+                corners
+                    .iter()
+                    .filter(|at| limb.near(*at / def.scale))
+                    .count()
+            };
+            let (whose, most) = (0..design.limbs.len())
+                .map(|limb| (limb, on(&design.limbs[limb])))
+                .max_by_key(|(_, on)| *on)
+                .expect("a limb's part in a design with limbs");
+            assert!(
+                most as f32 >= ONE_LIMB_S * corners.len() as f32,
+                "{name}: a limb's part with {most} of {} corners on one limb",
+                corners.len()
+            );
+            freed[whose] = true;
+            let (low, high) = reach(part.look.primitives()).expect("a part draws something");
+            for level in 1..=part.look.coarser_levels() {
+                let (primitives, strays) = part.look.at_level(level);
+                let off = match reach(primitives) {
+                    Some((low_here, high_here)) => {
+                        (low - low_here).amax().max((high - high_here).amax())
+                    }
+                    None => (high - low).amax(),
+                };
+                assert!(
+                    off <= 2.0 * strays + 0.005,
+                    "{name}: a limb drawn {off} m otherwise at level {level}, which strays {strays}"
+                );
+            }
+        }
+        freed.into_iter().filter(|freed| *freed).count()
+    }
+
+    /// A limb the cut at its neck did not free is no part: its stone stays
+    /// on the base with no hull of its own.
+    #[test]
+    fn a_form_s_limbs_break_off_as_parts_of_their_own_held_by_the_tiles_they_stand_on() {
         for (name, form) in OutcropForm::catalogue() {
             for seed in [3, 7, 11, 19, 23, 42] {
                 let def = OutcropDef {
@@ -722,62 +829,43 @@ mod tests {
                     ..spires()
                 };
                 let limbs = def.form.design(seed).limbs.len();
-                let laid = laid(&def);
-                let of = |hold: fn(&Hold) -> bool| {
-                    laid.parts.iter().filter(|part| hold(&part.hold)).count()
-                };
-                let of_limbs = of(|hold| matches!(hold, Hold::Limb));
-                assert!(of_limbs >= limbs, "{name} seed {seed}: {of_limbs} parts");
+                let freed = sound_limbs(&format!("{name} seed {seed}"), &def, &laid(&def));
                 // Limbs set so close that they part nowhere are given up
-                // to the base; a form keeps most of what it asks for.
+                // to the base, by the design or by the cut that finds
+                // them still joined; a form keeps most of what it asks
+                // for.
                 let asked = match form {
                     OutcropForm::Spires { spikes, .. } => spikes as usize,
                     OutcropForm::Horns { horns, ring } => horns as usize + ring as usize,
                     _ => 0,
                 };
                 assert!(limbs + 1 >= asked, "{name} seed {seed}: {limbs} of {asked}");
-
-                let bonds = laid.bonds();
-                let is = |part: usize, hold: fn(&Hold) -> bool| hold(&laid.parts[part].hold);
-                let roots: Vec<_> = bonds
-                    .iter()
-                    .filter(|bond| {
-                        is(bond.a, |hold| matches!(hold, Hold::Base))
-                            && is(bond.b, |hold| matches!(hold, Hold::Limb))
-                    })
-                    .collect();
-                assert!(
-                    roots.len() >= limbs,
-                    "{name} seed {seed}: {} roots",
-                    roots.len()
-                );
-                for root in roots {
-                    for part in [root.a, root.b] {
-                        let off = outside(&laid.parts[part], root.at);
-                        assert!(
-                            off < AT_BOTH,
-                            "{name} seed {seed}: a root {off} m from a tile it joins"
-                        );
-                    }
-                }
-                // Every part is held, through its bonds, by a tile of the
-                // base.
-                let mut held: Vec<bool> = (0..laid.parts.len())
-                    .map(|part| is(part, |hold| matches!(hold, Hold::Base)))
-                    .collect();
-                while bonds.iter().any(|bond| held[bond.a] != held[bond.b]) {
-                    for bond in &bonds {
-                        if held[bond.a] != held[bond.b] {
-                            (held[bond.a], held[bond.b]) = (true, true);
-                        }
-                    }
-                }
-                assert!(
-                    held.iter().all(|held| *held),
-                    "{name} seed {seed}: a part hangs free"
-                );
+                assert!(freed + 1 >= limbs, "{name} seed {seed}: {freed} of {limbs}");
             }
         }
+    }
+
+    #[test]
+    fn limbs_that_run_together_past_their_necks_are_cut_as_no_part_and_at_no_level() {
+        let thorns = |spikes: u32, seed: u32| OutcropDef {
+            form: OutcropForm::Spires {
+                spikes,
+                style: SpireStyle::Thorns,
+            },
+            seed: Some(seed),
+            ..spires()
+        };
+        // Two thorns still joined above where one's neck was lifted to:
+        // its cut frees them as one piece, which is neither's, so it
+        // stays on the base; the other's cut, higher, frees it alone.
+        let joined = thorns(5, 32);
+        assert_eq!(joined.form.design(32).limbs.len(), 5);
+        assert_eq!(sound_limbs("joined thorns", &joined, &laid(&joined)), 4);
+        // Thorns that part at the finest level and run together at a
+        // coarser one (the catalogue level's, at its seed there): every
+        // limb is freed, and drawn as itself from any distance.
+        let far = thorns(4, 3_171_115_734);
+        assert_eq!(sound_limbs("thorns joined from afar", &far, &laid(&far)), 4);
     }
 
     #[cfg(feature = "fit_scenarios")]

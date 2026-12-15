@@ -221,6 +221,7 @@ fn picked(mesh: &MeshPrimitive, keep: impl Fn(usize) -> bool) -> MeshPrimitive {
 
 /// Which corners hang together: a forest, each tree one piece.
 struct Together {
+    /// Each corner's parent in its tree; a root is its own.
     parent: Vec<usize>,
 }
 
@@ -393,7 +394,9 @@ fn holds(flat: &[Vector2<f32>], ring: &[usize], point: Vector2<f32>) -> bool {
 /// The anticlockwise outline `ring` and the clockwise `holes` in it as one
 /// outline: each hole joined to it by a slit, there and back, from the
 /// hole's corner furthest along x to a corner of the outline it can see. A
-/// hole that can be joined nowhere is left out, and so faced over.
+/// slit leaves its two ends in the outline twice, once for each side of
+/// it, and a later hole is joined to the copy on its own side. A hole that
+/// can be joined nowhere is left out, and so faced over.
 fn with_holes(flat: &[Vector2<f32>], ring: Vec<usize>, mut holes: Vec<Vec<usize>>) -> Vec<usize> {
     let furthest = |hole: &[usize]| {
         (0..hole.len())
@@ -418,14 +421,20 @@ fn with_holes(flat: &[Vector2<f32>], ring: Vec<usize>, mut holes: Vec<Vec<usize>
 
 /// Where in the outline `ring` is a corner that `from`, inside it, sees
 /// with nothing between: found by looking straight along x to the nearest
-/// edge, taking that edge's further end, and then, if corners of the
-/// outline lie in the triangle between, the one nearest the line of sight.
+/// edge that faces it, taking that edge's further end, and then, if
+/// corners of the outline lie in the triangle between, the one nearest the
+/// line of sight. Of a corner that is in the outline more than once, the
+/// two ends of a slit, it is the place whose side of the slit `from` is
+/// on.
 fn seen_from(flat: &[Vector2<f32>], ring: &[usize], from: Vector2<f32>) -> Option<usize> {
     let count = ring.len();
     let met = (0..count)
         .filter_map(|k| {
             let (a, b) = (flat[ring[k]], flat[ring[(k + 1) % count]]);
-            if (a.y > from.y) == (b.y > from.y) {
+            // The solid is on the left of an outline's edges, so only one
+            // running up faces what looks at it along x: of a slit's two
+            // edges, which lie on each other, the one on this side.
+            if !(a.y <= from.y && b.y > from.y) {
                 return None;
             }
             let x = a.x + (from.y - a.y) / (b.y - a.y) * (b.x - a.x);
@@ -450,8 +459,31 @@ fn seen_from(flat: &[Vector2<f32>], ring: &[usize], from: Vector2<f32>) -> Optio
         .min_by(|&a, &b| {
             let (a, b) = (flat[ring[a]], flat[ring[b]]);
             off(a).total_cmp(&off(b)).then(a.x.total_cmp(&b.x))
-        });
-    Some(nearest.unwrap_or(end))
+        })
+        .unwrap_or(end);
+    let facing = (0..count).find(|&k| ring[k] == ring[nearest] && faces(flat, ring, k, from));
+    Some(facing.unwrap_or(nearest))
+}
+
+/// Whether the corner at place `k` of the anticlockwise outline `ring`
+/// opens towards `point`: whether `point` is in the wedge of solid between
+/// the edge that comes to the corner and the edge that leaves it.
+fn faces(flat: &[Vector2<f32>], ring: &[usize], k: usize, point: Vector2<f32>) -> bool {
+    let count = ring.len();
+    let (before, at, after) = (
+        flat[ring[(k + count - 1) % count]],
+        flat[ring[k]],
+        flat[ring[(k + 1) % count]],
+    );
+    let left_of_coming = (at - before).perp(&(point - before)) >= 0.0;
+    let left_of_leaving = (after - at).perp(&(point - at)) >= 0.0;
+    // A corner that turns left has the solid on the left of both its
+    // edges; one that turns right, on the left of either.
+    if (at - before).perp(&(after - at)) >= 0.0 {
+        left_of_coming && left_of_leaving
+    } else {
+        left_of_coming || left_of_leaving
+    }
 }
 
 /// The rim's edges chained end to start into closed outlines, each a run of
@@ -550,6 +582,8 @@ fn triangles(outline: &[Vector2<f32>], mut ring: Vec<usize>) -> Vec<[usize; 3]> 
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::TAU;
+
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
@@ -815,9 +849,162 @@ mod tests {
     }
 
     #[test]
+    fn a_hollow_that_looks_onto_another_s_slit_is_joined_on_its_own_side_of_it() {
+        let moved = |rim: Vec<RimEdge>, by: Vector3<f32>| -> Vec<RimEdge> {
+            rim.into_iter()
+                .map(|edge| edge.map(|end| end + by))
+                .collect()
+        };
+        // The second hollow's line of sight runs into the slit that joins
+        // the first to the outline, from either side of it.
+        for second in [Vector3::new(-1.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0)] {
+            let mut rim = square_rim(2.0, true);
+            rim.extend(moved(square_rim(0.3, false), Vector3::new(0.0, 0.0, -1.0)));
+            rim.extend(moved(square_rim(0.3, false), second));
+            let (lid, indices) = cap(&rim, Vector3::y());
+            let covered = lid_area(&lid, &indices);
+            assert!(
+                (covered - (16.0 - 0.72)).abs() < 1.0e-4,
+                "{covered} m² covered"
+            );
+        }
+    }
+
+    /// Numbers in [0, 1), the same every run.
+    struct Dice(u64);
+
+    impl Dice {
+        fn roll(&mut self) -> f32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (self.0 >> 40) as f32 / (1u64 << 24) as f32
+        }
+
+        fn between(&mut self, low: f32, high: f32) -> f32 {
+            low + (high - low) * self.roll()
+        }
+
+        /// A ragged outline of `corners` round `middle`, each between
+        /// `near` and `far` of it, in the lid's plane, as (along, across).
+        fn outline(
+            &mut self,
+            middle: (f32, f32),
+            (near, far): (f32, f32),
+            corners: usize,
+        ) -> Vec<(f32, f32)> {
+            let turn = self.between(0.0, TAU);
+            (0..corners)
+                .map(|k| {
+                    let angle = turn + TAU * (k as f32 + self.between(-0.3, 0.3)) / corners as f32;
+                    let out = self.between(near, far);
+                    (middle.0 + out * angle.cos(), middle.1 + out * angle.sin())
+                })
+                .collect()
+        }
+    }
+
+    /// The rim of `outline`, with the solid inside it or, `hollow`, outside.
+    fn rim_of(outline: &[(f32, f32)], hollow: bool) -> Vec<RimEdge> {
+        let at = |(u, v): (f32, f32)| Vector3::new(-v, 0.0, -u);
+        (0..outline.len())
+            .map(|k| {
+                let (from, to) = (at(outline[k]), at(outline[(k + 1) % outline.len()]));
+                if hollow {
+                    [to, from]
+                } else {
+                    [from, to]
+                }
+            })
+            .collect()
+    }
+
+    fn within(outline: &[(f32, f32)], (u, v): (f32, f32)) -> bool {
+        let mut inside = false;
+        for k in 0..outline.len() {
+            let (a, b) = (outline[k], outline[(k + 1) % outline.len()]);
+            if (a.1 > v) != (b.1 > v) {
+                inside ^= a.0 + (v - a.1) / (b.1 - a.1) * (b.0 - a.0) > u;
+            }
+        }
+        inside
+    }
+
+    fn outlined(outline: &[(f32, f32)]) -> f32 {
+        let doubled: f32 = (0..outline.len())
+            .map(|k| {
+                let (a, b) = (outline[k], outline[(k + 1) % outline.len()]);
+                a.0 * b.1 - a.1 * b.0
+            })
+            .sum();
+        0.5 * doubled.abs()
+    }
+
+    #[test]
+    fn ragged_solids_with_many_hollows_and_cores_are_faced_and_nothing_else_is() {
+        for case in 0..600u64 {
+            let mut dice = Dice(0x9E37_79B9_7F4A_7C15 ^ (case * 7919));
+            let corners = 8 + (dice.roll() * 40.0) as usize;
+            let solid = dice.outline((0.0, 0.0), (2.4, 3.0), corners);
+            let mut rim = rim_of(&solid, false);
+            let mut solid_area = outlined(&solid);
+            let (mut hollows, mut cores) = (Vec::new(), Vec::new());
+            for (u, v) in [-0.8f32, 0.0, 0.8]
+                .into_iter()
+                .flat_map(|u| [-0.8f32, 0.0, 0.8].map(|v| (u, v)))
+            {
+                if dice.roll() > 0.4 {
+                    continue;
+                }
+                let middle = (u + dice.between(-0.08, 0.08), v + dice.between(-0.08, 0.08));
+                let corners = 5 + (dice.roll() * 12.0) as usize;
+                let hollow = dice.outline(middle, (0.1, 0.3), corners);
+                rim.extend(rim_of(&hollow, true));
+                solid_area -= outlined(&hollow);
+                if dice.roll() < 0.3 {
+                    let corners = 5 + (dice.roll() * 5.0) as usize;
+                    let core = dice.outline(middle, (0.02, 0.045), corners);
+                    rim.extend(rim_of(&core, false));
+                    solid_area += outlined(&core);
+                    cores.push(core);
+                }
+                hollows.push(hollow);
+            }
+            // A rim's edges come in no order.
+            for k in (1..rim.len()).rev() {
+                rim.swap(k, ((dice.roll() * (k + 1) as f32) as usize).min(k));
+            }
+
+            let (lid, indices) = cap(&rim, Vector3::y());
+            let mut covered = 0.0;
+            for t in indices.chunks_exact(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| lid[i as usize]);
+                let facing = 0.5 * (b - a).cross(&(c - a)).dot(&Vector3::y());
+                assert!(facing >= -1.0e-6, "case {case}: a triangle faces away");
+                covered += facing;
+                if facing > 1.0e-4 {
+                    let middle = (a + b + c) / 3.0;
+                    let at = (-middle.z, -middle.x);
+                    let open = hollows.iter().any(|hollow| within(hollow, at))
+                        && !cores.iter().any(|core| within(core, at));
+                    assert!(
+                        within(&solid, at) && !open,
+                        "case {case}: a triangle of {facing} m² lies over nothing"
+                    );
+                }
+            }
+            assert!(
+                (covered - solid_area).abs() < 1.0e-3 * solid_area,
+                "case {case}: {covered} m² covered of {solid_area}"
+            );
+        }
+    }
+
+    #[test]
     fn solids_one_inside_another_are_each_faced_and_a_mesh_inside_out_is_faced_too() {
         // Two closed surfaces wound alike, one through the other: a face
-        // each, as before.
+        // each.
         let mut rim = square_rim(1.0, true);
         rim.extend(square_rim(0.5, true));
         let (lid, indices) = cap(&rim, Vector3::y());

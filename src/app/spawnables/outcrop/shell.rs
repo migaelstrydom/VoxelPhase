@@ -22,7 +22,9 @@
 //! it by its chord squared over 8R, so how far a hull may stand off its
 //! stone, in metres on the ground, sets how wide a tile may be. A big
 //! outcrop is laid in more tiles than a small one of the same form, and
-//! tiles step round its openings. The look is cut along the same tree
+//! tiles step round its openings. A hull is judged over its faces and
+//! inside it: a shell closed all round has every face of its one hull on
+//! stone. The look is cut along the same tree
 //! ([`Tiling::looks`]), so neighbouring tiles meet exactly where they were
 //! cut, and a tile's collider is a hull round its share of the look.
 
@@ -55,6 +57,10 @@ const STRAY: f32 = 0.12;
 /// The least share of how far a point stands off the stone that the form's
 /// field reads, in a fold between masses blended together.
 const READS_SHORT: f32 = 0.4;
+/// How far apart a hull's inside is probed for a hollow, in grid spacings:
+/// a hollow shows if it is deeper than a hull may stand off the stone by
+/// about this much.
+const HOLLOW_PROBE: f32 = 2.0;
 /// Fewest grid points a tile may hold: a piece smaller than this is a
 /// sliver, so a cut that would leave one is not made.
 const LEAST_POINTS: usize = 20;
@@ -225,7 +231,9 @@ impl Sample {
 /// The samples of one tile, and the cuts that bound it, each facing away
 /// from it.
 struct Group {
+    /// The grid points inside the stone that the tile holds.
     samples: Vec<Sample>,
+    /// The planes the tile lies behind.
     cuts: Vec<Plane>,
 }
 
@@ -342,9 +350,10 @@ impl Laying<'_> {
     }
 
     /// Whether the hull of a tile of `samples` stands off the stone
-    /// further than it may anywhere on its faces: across the hollow a
+    /// further than it may: anywhere on its faces, across the hollow a
     /// curved wall leaves under its chord, over an opening, or over a
-    /// fold between two masses.
+    /// fold between two masses; or inside it, round a hollow that no face
+    /// of it spans.
     ///
     /// The form's field says how far, and reads short in a fold, where
     /// two masses are blended: a point it puts well off the stone is
@@ -360,10 +369,43 @@ impl Laying<'_> {
         let clear = self.stray * self.stray + SPACING * SPACING;
         let clear_of_its_own =
             |point: Vector3<f32>| surface.iter().all(|on| (on - point).norm_squared() > clear);
-        faces.par_iter().any(|&[a, b, c]| {
+        let over_a_face = faces.par_iter().any(|&[a, b, c]| {
             over_face(corners[a], corners[b], corners[c]).any(|point| {
                 let read = self.form.distance(point);
                 read > self.stray || (read > READS_SHORT * self.stray && clear_of_its_own(point))
+            })
+        });
+        over_a_face || self.holds_a_hollow(&corners, &faces)
+    }
+
+    /// Whether the hull of `corners`, its `faces` wound to face outwards,
+    /// has air inside it further from the stone than a hull may stand: a
+    /// shell closed all round has every face of its one hull on stone,
+    /// and that hull is a solid ball.
+    fn holds_a_hollow(&self, corners: &[Vector3<f32>], faces: &[[usize; 3]]) -> bool {
+        let sides: Vec<(Vector3<f32>, f32)> = faces
+            .iter()
+            .map(|&[a, b, c]| {
+                let normal = (corners[b] - corners[a]).cross(&(corners[c] - corners[a]));
+                (normal, normal.dot(&corners[a]))
+            })
+            .collect();
+        let (low, high) = corners
+            .iter()
+            .fold((corners[0], corners[0]), |(low, high), corner| {
+                (low.inf(corner), high.sup(corner))
+            });
+        let pitch = HOLLOW_PROBE * SPACING;
+        let cells = ((high - low) / pitch).map(|side| side.floor() as usize + 1);
+        (0..cells.x).into_par_iter().any(|i| {
+            (0..cells.y).any(|j| {
+                (0..cells.z).any(|k| {
+                    let point = low + Vector3::new(i as f32, j as f32, k as f32) * pitch;
+                    sides
+                        .iter()
+                        .all(|(normal, offset)| normal.dot(&point) <= *offset)
+                        && self.form.distance(point) > self.stray
+                })
             })
         })
     }
@@ -743,6 +785,28 @@ mod tests {
                     "tile {index} fills {point:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_shell_closed_all_round_is_laid_in_tiles_too_and_its_hollow_left_open() {
+        // A hollow ball: one hull round it has every face on stone.
+        let middle = Vector3::new(0.0, 1.2, 0.0);
+        let clay = Clay::new(0.0)
+            .add(
+                Lump::ball(1.0, (middle.x, middle.y, middle.z)),
+                (1.0, 1.0, 1.0),
+            )
+            .hollow(0.2);
+        let tiling = Tilings::of(&clay, 0.0, 1.0, &[]).base;
+        assert!(tiling.tiles.len() > 8, "{} tiles", tiling.tiles.len());
+        for (index, tile) in tiling.tiles.iter().enumerate() {
+            assert!(
+                !inside(&tile.corners, middle),
+                "tile {index} fills the hollow"
+            );
+            let off = stands_off(&clay, tile);
+            assert!(off <= STRAY, "tile {index} stands {off:.3} m off its stone");
         }
     }
 

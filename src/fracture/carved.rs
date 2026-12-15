@@ -26,6 +26,12 @@ use crate::physics::ColliderDesc;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 
+/// How far a coarser level's lump may reach past the finest's, or fall
+/// short of it, and be the same lump: in what that level strays from the
+/// finest, and a slack on top of that, m.
+const SAME_LUMP: f32 = 2.0;
+const SAME_LUMP_SLACK: f32 = 0.005;
+
 /// How nearly a piece's face must lie along a face of its whole block to be
 /// the block's surface: the cosine between their normals, and the gap
 /// between their planes as a share of the block's reach. Loose enough for a
@@ -202,6 +208,11 @@ pub fn split_look(
 /// For a limb that breaks off at its neck, cut from a look sculpted whole:
 /// the two meet exactly where they were cut, and whatever else the plane
 /// crosses stays as it was.
+///
+/// The finest level says what the lump is. A coarser mesh hangs together
+/// differently, so the same cut may free the lump's neighbour with it
+/// there, or nothing; a level whose lump is not the finest's, within what
+/// the level strays, is drawn as the level finer was cut, on both sides.
 pub fn sever_look(
     look: &Look,
     normal: Vector3<f32>,
@@ -209,7 +220,7 @@ pub fn sever_look(
     takes: impl Fn(&[Vector3<f32>]) -> bool,
     breaks: &BreakFace,
 ) -> (Look, Look) {
-    by_level(look, |primitives| {
+    let cut = |primitives: &[MeshPrimitive]| {
         let (mut rest, mut lump, mut rim) = (Vec::new(), Vec::new(), Vec::new());
         for mesh in primitives {
             let severed = sever(mesh, normal, offset, &takes);
@@ -222,7 +233,56 @@ pub fn sever_look(
             breaks.closed(rest, &rim, normal),
             breaks.closed(lump, &turned, -normal),
         )
-    })
+    };
+    let (rest, lump) = cut(look.primitives());
+    let finest = Reach::of(&lump);
+    let mut coarser: Vec<(Vec<MeshPrimitive>, Vec<MeshPrimitive>, f32)> = Vec::new();
+    for level in 1..=look.coarser_levels() {
+        let (primitives, strays) = look.at_level(level);
+        let (rest_here, lump_here) = cut(primitives);
+        let same = finest.is(&Reach::of(&lump_here), SAME_LUMP * strays + SAME_LUMP_SLACK);
+        coarser.push(match (same, coarser.last()) {
+            (true, _) => (rest_here, lump_here, strays),
+            (false, Some((rest, lump, _))) => (rest.clone(), lump.clone(), strays),
+            (false, None) => (rest.clone(), lump.clone(), strays),
+        });
+    }
+    let (rest_coarser, lump_coarser) = coarser
+        .into_iter()
+        .map(|(rest, lump, strays)| ((rest, strays), (lump, strays)))
+        .unzip();
+    (
+        Look::from_levels(rest, rest_coarser),
+        Look::from_levels(lump, lump_coarser),
+    )
+}
+
+/// The box a level of a look reaches to, or nothing if it draws nothing.
+struct Reach(Option<(Vector3<f32>, Vector3<f32>)>);
+
+impl Reach {
+    fn of(primitives: &[MeshPrimitive]) -> Self {
+        let corners = primitives
+            .iter()
+            .flat_map(|mesh| mesh.vertices.iter().map(|vertex| vertex.pos));
+        Self(corners.fold(None, |reach, at| {
+            let (low, high) = reach.unwrap_or((at, at));
+            Some((low.inf(&at), high.sup(&at)))
+        }))
+    }
+
+    /// Whether `other` reaches where this does, each side of its box
+    /// within `within` of this one's: nothing is the same as something no
+    /// bigger than `within`.
+    fn is(&self, other: &Reach, within: f32) -> bool {
+        match (self.0, other.0) {
+            (Some((low, high)), Some((other_low, other_high))) => {
+                (low - other_low).amax() <= within && (high - other_high).amax() <= within
+            }
+            (Some((low, high)), None) | (None, Some((low, high))) => (high - low).amax() <= within,
+            (None, None) => true,
+        }
+    }
 }
 
 /// `look` parted in two at every level it has, as `parted` parts one
@@ -392,6 +452,68 @@ mod tests {
         let middle = quarter.centroid();
         let look = carved_cube(Vector3::zeros()).look(&quarter.translated(-middle), middle);
         assert!((area(&look, FRESH) - 2.0 * 1.1 * 0.55).abs() < 1.0e-3);
+    }
+
+    /// A box of half-size `half` standing at `centre`, as one mesh.
+    fn box_at(centre: Vector3<f32>, half: Vector3<f32>) -> MeshPrimitive {
+        let look = box_look(half, 0.0).moved(centre);
+        look.primitives()[0].clone()
+    }
+
+    /// A slab with posts through its top, each (where along x, how thick).
+    fn posts(each: &[(f32, f32)]) -> Vec<MeshPrimitive> {
+        let mut mesh = box_at(Vector3::zeros(), Vector3::new(2.0, 0.5, 2.0));
+        for &(x, half) in each {
+            let post = box_at(Vector3::new(x, 1.5, 0.0), Vector3::new(half, 1.5, 0.3));
+            mesh.append(post.mesh);
+        }
+        vec![mesh]
+    }
+
+    #[test]
+    fn a_level_that_hangs_together_otherwise_draws_the_lump_the_finest_cut() {
+        let breaks = BreakFace {
+            material: FRESH,
+            colour: Vector4::repeat(1.0),
+            texture_span: 1.0,
+        };
+        // Two posts at the finest. The first coarser level keeps them
+        // apart, a little thinner; in the second they have run together
+        // into one block.
+        let whole = Look::from_levels(
+            posts(&[(-1.0, 0.3), (1.0, 0.3)]),
+            vec![
+                (posts(&[(-1.0, 0.28), (1.0, 0.28)]), 0.02),
+                (posts(&[(0.0, 1.3)]), 0.05),
+            ],
+        );
+        let across = |primitives: &[MeshPrimitive]| {
+            let xs = primitives
+                .iter()
+                .flat_map(|mesh| mesh.vertices.iter().map(|vertex| vertex.pos.x));
+            xs.fold((f32::MAX, f32::MIN), |(low, high), x| {
+                (low.min(x), high.max(x))
+            })
+        };
+        let corners = |primitives: &[MeshPrimitive]| -> usize {
+            primitives.iter().map(|mesh| mesh.vertices.len()).sum()
+        };
+        // The post at -1 is the lump, whether a level's vote takes the
+        // block the posts ran into or leaves it.
+        let votes: [fn(&[Vector3<f32>]) -> bool; 2] = [
+            |piece| piece.iter().all(|corner| corner.x < 0.0),
+            |piece| piece.iter().any(|corner| corner.x < 0.0),
+        ];
+        for takes in votes {
+            let (rest, lump) = sever_look(&whole, Vector3::y(), 1.0, takes, &breaks);
+            assert_eq!(across(lump.primitives()), (-1.3, -0.7));
+            // A level that cut the same lump keeps its own mesh.
+            assert_eq!(across(lump.at_level(1).0), (-1.28, -0.72));
+            // The level that did not is drawn as the one before it was.
+            assert_eq!(across(lump.at_level(2).0), (-1.28, -0.72));
+            assert_eq!(corners(rest.at_level(2).0), corners(rest.at_level(1).0));
+            assert_eq!(rest.at_level(2).1, 0.05);
+        }
     }
 
     #[test]

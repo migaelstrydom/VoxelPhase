@@ -1225,6 +1225,54 @@ gate A, and whether the runtime is rebuilt at gate B.
      the base in tiles it bonded a spike to a tile up to 1.4 m from it,
      and the spike hung in the air when a grenade took the tiles between.
      No number caught it; the second eye on the sheet did.
+   - **An independent review of the limbs and tiles** (a fresh agent,
+     given the commits and not their author's view of them) found five
+     more, each now fixed with a test that fails on the old code:
+     - *A coarser level hangs together differently.* The limb's cut asked
+       of each level's mesh afresh which piece was the limb's, and a
+       simplified mesh webs two thorns that the finest parts: at three or
+       four centimetres of deviation one thorn drew its neighbour's stone
+       and the neighbour next to nothing, in the catalogue level's own
+       thorns. Whole, nothing shows, since the parts still sum to the
+       look; broken off and seen from afar, a thorn would carry its
+       neighbour or vanish. `sever_look` now takes the finest level's
+       lump as what the limb is, and a level whose lump reaches elsewhere
+       by more than twice what the level strays is drawn as the level
+       finer was cut. Over 507 limbs that redraws no first or second
+       level, 4 third levels, 19 fourth and 83 fifth (the coarsest, which
+       strays 0.3 to 1.4 m and has often lost the limb altogether).
+     - *A bare majority frees two limbs as one.* A piece 53% one thorn's
+       and the rest its neighbour's was taken as the limb, and collided
+       as one hull over both and the air between: 0.14 m³ of stone in a
+       0.53 m³ hull. Of 2264 pieces voted on, 879 were a limb's own to
+       99% or more, 13 were between 30% and 89%, and none between 89%
+       and 99%; the vote is now nineteen in twenty. One of the limb
+       test's own six seeds had been freeing such a piece unnoticed.
+     - *A slit has two sides.* `model::cap` joins each hollow to its
+       outline by a slit, and a second hollow that looked along its line
+       of sight onto the first's slit was joined to whichever of the
+       slit's two coincident edges came first, and to whichever copy of
+       a slit's corner had the lower index: triangles flipped and laid
+       over the hollow, in 82 of 627 lids with two hollows. A hollow now
+       sees only an edge that faces it, and is joined to the copy of a
+       corner whose side of the slit it is on. No outcrop's cut makes
+       such a lid; any cleave may.
+     - *A shell closed all round has every face of its one hull on
+       stone.* The stray rule looked only at a hull's faces, so an egg
+       asked for with no openings was one tile, a solid ball that would
+       cleave as a block. The rule now also looks inside a hull, for air
+       further from the stone than the dial.
+     - *A test that counts pieces passes when the wrong piece comes
+       away.* The spike test asked only for more than one piece, which a
+       corner of the tiled plinth satisfies with the spike made
+       unbreakable. It now asks that the spike's own colliders have left.
+
+     What it measured and left: a base tile's hull runs 2 to 12 cm into a
+     limb's at the neck, since base tiles are not stood in from necks
+     (freed limbs were not thrown by it); `parted` judges the un-skinned
+     form at scale 1, so a seed may give up a limb at one scale and not
+     another; and the eggs' coarsest level, half a metre off the finest,
+     has caps that face the wrong way.
    - **An independent review of the fitter** (a fresh agent, given the
      code and not its author's view of it) found it could panic on a flat
      hull at a slant, leave a lump without a hull in four ways, stop
@@ -1315,9 +1363,13 @@ gate A, and whether the runtime is rebuilt at gate B.
      `outcrop/laid.rs`). An outcrop's stone is sculpted as one look. A limb
      says only where it breaks off, the plane across its neck, and which
      clay is its own; the look is cut there (`fracture::sever_look`), and
-     of what lies ahead of the plane the limb takes only the piece that
-     hangs together and is mostly its own, so a plane that also crosses a
-     neighbour leaves the neighbour whole. Base and limbs are then each
+     of what lies ahead of the plane the limb takes each piece that hangs
+     together and is its own all but all over (nineteen corners in
+     twenty), so a plane that also crosses a neighbour leaves the
+     neighbour whole, and a piece that is two limbs run together is
+     neither's and stays on the base. The finest level says what the limb
+     is; a coarser level whose cut frees something else draws the cut of
+     the level finer. Base and limbs are then each
      laid in tiles by the stray rule and wrapped, a solid plinth and a
      curved horn like a shell's wall. The limb regions, the rods, the cones
      and the hull over a base's masses are gone from `form.rs`, and with
