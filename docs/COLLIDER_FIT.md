@@ -6,9 +6,13 @@ glass, plants, creature shells. It decides what collides for a solid, how the
 solid comes apart, and what becomes of each piece. What collides is measured
 against what is drawn, both ways, for every kind of collider.
 
-Status: phase 0 under way. Phases 0 to 2 (the gauge, the fitter, the checks
-and the build side for outcrops) are committed to. Standing stone and the
-fracture runtime are designs behind gates A and B.
+Status: phases 0 and 1 (the gauge, the fitter, the checks) are built. Of
+phase 2, the outcrops are built on their own code (`app/spawnables/outcrop/`:
+one look cut where it breaks, base and limbs laid in tiles, each tile a hull
+wrapped round its look); the shared build side (`src/breakable/`), the
+battery and the artist trial are not started. Phase 2's measurements trigger
+gate A, which is the maintainer's to answer. Standing stone and the fracture
+runtime are designs behind gates A and B.
 
 ---
 
@@ -1273,6 +1277,9 @@ gate A, and whether the runtime is rebuilt at gate B.
      form at scale 1, so a seed may give up a limb at one scale and not
      another; and the eggs' coarsest level, half a metre off the finest,
      has caps that face the wrong way.
+
+     The fixes left the arena's eight as they were gauged: the same parts
+     in each, and every number within 0.3 cm.
    - **An independent review of the fitter** (a fresh agent, given the
      code and not its author's view of it) found it could panic on a flat
      hull at a slant, leave a lump without a hull in four ways, stop
@@ -1387,8 +1394,8 @@ gate A, and whether the runtime is rebuilt at gate B.
      | Egg, grey-green | 16 | 43 | 30.3 | 7.2 | 11.7 | 12.9 | 113.5 | 1.1 |
      | Egg | 17 | 46 | 27.2 | 7.4 | 10.9 | 12.3 | 117.4 | 1.1 |
      | Dome, scale 0.6 | 27 | 16 | 22.8 | 7.5 | 8.6 | 9.0 | 56.4 | 1.0 |
-     | Spires, scale 1.2 | 6 | 53 | 52.8 | 6.8 | 14.0 | 19.0 | 52.1 | 5.4 |
-     | Thorns, scale 0.7 | 5 | 26 | 30.8 | 2.9 | 10.8 | 13.1 | 30.4 | 2.4 |
+     | Spires, scale 1.2 | 6 | 53 | 52.8 | 6.8 | 14.0 | 19.3 | 52.1 | 5.4 |
+     | Thorns, scale 0.7 | 5 | 26 | 30.8 | 2.9 | 10.8 | 13.2 | 30.4 | 2.4 |
      | Horns, scale 1.1 | 4 | 27 | 82.3 | 3.1 | 12.2 | 13.2 | 149.0 | 6.4 |
 
      Sunk is within the tolerance on all but a few parts: the largest
