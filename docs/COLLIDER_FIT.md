@@ -11,8 +11,10 @@ phase 2, the outcrops are built on their own code (`app/spawnables/outcrop/`:
 one look cut where it breaks, base and limbs laid in tiles, each tile a hull
 wrapped round its look); the shared build side (`src/breakable/`), the
 battery and the artist trial are not started. Phase 2's measurements trigger
-gate A, which is the maintainer's to answer. Standing stone and the fracture
-runtime are designs behind gates A and B.
+gate A, and spike A is run (see gate A): stone standing as triangles is
+within 1 cm of what is drawn where tiles are up to 15 cm out, at an equal or
+lower frame cost, so K2 is not met and phase 3 is the maintainer's to start.
+The fracture runtime is a design behind gate B.
 
 ---
 
@@ -1484,6 +1486,127 @@ gate A, and whether the runtime is rebuilt at gate B.
      equal or lower frame cost, standing stone stays hulls on a welded
      body, with a looser tolerance stated for the faces nothing stands on,
      and phase 3 is dropped.
+
+   **Spike A, run (2026-12-15).** Branch `spike-standing` (`d008a99d`, not
+   for landing). One level (`scratch/spike_a.level.ron` there): the arena's
+   landmark dome at ×3.5, a dome at ×0.6 and spires at ×1.2 on flat ground,
+   stood two ways by one switch. As it is they are phase 2's tiles; with
+   `VP_STANDING=1` each is a mesh of triangles the terrain world answers
+   physics with, and has no body. Measured by `standing_spike`,
+   `character_viewer spike_*` and `traversal_perf`, in the quick profile,
+   on the stone alone.
+
+   *What stands is not a drawn level.* A look is drawn far finer than
+   anything collides: the big dome's finest is 328,000 triangles, and its
+   first coarser level already strays 11 cm at that scale, so the rule
+   "the coarsest level inside tolerance" picks the finest. Standing on the
+   finest fits exactly and costs: 276 triangles a cast, and a heap lying
+   on the small dome (a level of 20,700 triangles on 1.8 m) took 2.3 ms a
+   frame against the tiles' 1.8. So the spike reduces the finest for
+   colliding with the simplifier, positions only, to stray no more than
+   3 cm, measured both ways: 13,900 triangles (2.2 cm), 1,600 (1.2 cm) and
+   5,200 (2.6 cm), every one a closed surface. The rest is measured on
+   those. Reducing took 5.3 s for the big dome and about 1 s for each of
+   the others, uncached; with it the level spawns in 9.5 s against the
+   tiles' 4.6 s, and without it in 2.4 s.
+
+   *Fit, the engine's view.* Where a 15 cm ball cast at the stone stops,
+   off the drawn surface, cm: mean, 95th percentile, furthest off, furthest
+   in, and the share within 3 cm.
+
+   | cast | tiles | standing |
+   |---|---|---|
+   | spires, down | 1.7, 6.2, +15.1, −4.3, 83% | 0.2, 0.4, +0.5, −0.8, 100% |
+   | spires, in at the foot | 1.7, 6.4, +15.3, −4.0, 88% | 0.2, 0.5, +0.4, −0.7, 100% |
+   | big dome, down | 0.3, 0.8, +2.2, −1.1, 100% | 0.2, 0.4, +0.8, −0.8, 100% |
+   | big dome, in at the foot | 0.3, 0.8, +1.6, −1.6, 100% | 0.2, 0.4, +0.4, −0.9, 100% |
+   | big dome, out from inside | 5.2, 10.2, +12.8, +0.5, 24% | 0.2, 0.5, +0.6, −0.5, 100% |
+   | small dome, down | 0.3, 0.7, +0.1, −0.9, 100% | 0.2, 0.6, +0.2, −0.7, 100% |
+
+   Tiles hold a broad convex face within 2 cm already. They are out where
+   no hull can follow: the inside of a wall, where a hull across the
+   hollow stands up to 13 cm into it, and limbs, up to 15 cm. Standing is
+   within 1 cm everywhere. Of 256 boxes set down over the big dome, 19
+   stayed on the tiles, 3.1 cm off the stone on average (2.0 to 3.7), and
+   11 on the standing stone, 1.6 cm off (1.0 to 1.9), which is the
+   engine's own floor. Nothing ended inside the standing stone: not of
+   the probes set down, not of four heaps of 50 boulders at each foot, and
+   not of balls and shards (8 by 12 by 20 cm) thrown level at the walls
+   from outside and from inside at 10, 25 and 50 m/s. On tiles two shards
+   did, of 61 thrown out from inside the big dome at 10 m/s, lying more
+   than 2 cm inside the drawn wall; nothing else.
+
+   *Cost.* A physics frame, ms, unless said:
+
+   | | tiles | standing |
+   |---|---|---|
+   | 256 boxes settling on the big dome | 2.93 | 0.44 |
+   | 256 boulders, the same | 1.86 | 0.58 |
+   | 256 balls, the same | 1.32 | 0.72 |
+   | 90 boxes on the spires | 0.52 | 0.37 |
+   | 36 boxes on the small dome | 0.60 | 0.28 |
+   | 112 shards in flight at the big dome, 25 m/s | 1.23 | 0.65 |
+   | 112 shards at the spires, 50 m/s | 1.51 | 2.13 |
+   | 50 boulders heaped at the spires' foot, lying awake | 2.02 | 2.03 |
+   | the same at the small dome's foot | 2.05 | 1.99 |
+   | one cast at the spires, big dome, small dome, µs | 6.4, 5.6, 4.3 | 9.0, 5.5, 5.5 |
+   | traversal planning walked at the big dome, median and 99th (the plugs still standing as stone) | 0.67, 2.54 | 0.61, 1.17 |
+   | the same at the spires | 0.33, 3.31 | 0.32, 2.38 |
+
+   Bodies on the stone cost less standing, because a hull against a
+   compound's hulls costs more than a hull against a few triangles; a heap
+   that mostly lies on the ground costs the same. Two rows go the other
+   way and neither shows in a frame: a cast at small or spiky stone meets
+   24 to 50 triangles where the tiles' ground gives 3, and is 1 to 3 µs
+   dearer, and shards at 50 m/s past the spires sweep more triangles.
+   Nothing costs anything in either arm while nothing is near. Drawn, the
+   big dome whole is 328,000 triangles at its finest and its tiles
+   579,000, for the faces each cut adds.
+
+   *The player*, the plan driving: light hits the meter read, and how much
+   the body's vertical speed churned (the sum of its changes, m/s).
+
+   | | tiles | standing |
+   |---|---|---|
+   | inside the big dome, held against its wall 6 s, then the far wall 4 s | 301, 7.7 | 2, 0.3 |
+   | from outside, into the wall | 15, 20.1 | 2, 4.6 |
+   | past it, meeting the wall aslant | 7, 2.8 | 3, 5.8 |
+   | over the small dome | 5, 16.6 | 2, 15.1 |
+   | through the spires | 10, 10.4 | 4, 12.2 |
+
+   Every crossing went the same way in both, ending up to 3 m apart by
+   how far the body slid along a wall; none snagged. Pressing on tiles
+   reads as a light hit every frame, the welded body giving and coming
+   back; pressing on standing stone is still.
+
+   *Reading against K2.* Standing beats tiles on the engine's view of fit
+   wherever tiles are out, and matches them where they are not, at an
+   equal or lower frame cost in every row a frame shows. K2 is not met;
+   the recommendation is to build phase 3.
+
+   *What the spike found that phase 3 carries:*
+   - **The colliding surface is its own reduction of the look**, made by
+     the simplifier to the tolerance and measured, baked once and kept
+     with the look. It is not a drawn level, and not the finest.
+   - **Glass stays a body.** The spike first stood the plugs as stone,
+     and the player stopped at a glazed doorway they burst through on
+     tiles; a hull's misfit on a bubble (12 cm) also read as the tiles'
+     until the glass was taken out of both arms. Only what never bursts
+     stands.
+   - **Nothing pushes a body out of standing stone**, as nothing pushes
+     one out of the ground: of 200 boulders let fall half over the big
+     dome's wall, some begun inside it, 12 ended in the stone (20 on the
+     tiles, the glass still in both arms then). What a break makes must
+     be made in the open.
+   - **What the spike did not build or try:** breaking (a blast does
+     nothing to standing stone), the hand-over from standing to pieces,
+     a member on hits, the composite (the meshes sit inside
+     `TerrainWorld`), a surface of the stone's own (it borrows rock's),
+     `edge_rounding_at` (the ground's voxel is answered for stone meshed
+     exactly), and every reader that asks the ground directly and not
+     through `StaticGeometry` (water, stains, probes, a spawnable's foot).
+     `level_check --fit` was not built: the spike's own tool gauges the
+     engine's view.
 3. **Standing solids** (only through gate A). `StandingGeometry`, the
    composite, the member on hits. Outcrops stand as their triangles;
    `CLAUDE.md`'s rule is rewritten.
