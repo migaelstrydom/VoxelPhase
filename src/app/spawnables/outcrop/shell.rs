@@ -120,11 +120,19 @@ pub(super) struct Tiling {
     pub joints: Vec<Joint>,
 }
 
+/// A limb's stone laid in tiles.
+pub(super) struct LimbTiling {
+    pub tiling: Tiling,
+    /// Where its tiles meet the base's across its neck: `a` a tile of the
+    /// limb, `b` one of the base.
+    pub roots: Vec<Joint>,
+}
+
 /// An outcrop's stone laid in tiles.
 pub(super) struct Tilings {
     pub base: Tiling,
     /// Each limb's, in their order.
-    pub limbs: Vec<Tiling>,
+    pub limbs: Vec<LimbTiling>,
 }
 
 impl Tilings {
@@ -139,7 +147,7 @@ impl Tilings {
             stray: STRAY / scale,
         };
         let mut rest = stone(form, low, high, floor);
-        let limbs = limbs
+        let limbs: Vec<(Tiling, Vec<Group>)> = limbs
             .iter()
             .map(|limb| {
                 let (own, others) = std::mem::take(&mut rest)
@@ -155,10 +163,15 @@ impl Tilings {
                 laying.tiling(own, vec![neck], None)
             })
             .collect();
-        Self {
-            base: laying.tiling(rest, Vec::new(), Some(floor)),
-            limbs,
-        }
+        let (base, base_groups) = laying.tiling(rest, Vec::new(), Some(floor));
+        let limbs = limbs
+            .into_iter()
+            .map(|(tiling, groups)| LimbTiling {
+                tiling,
+                roots: meetings(&groups, &base_groups, false),
+            })
+            .collect();
+        Self { base, limbs }
     }
 }
 
@@ -254,11 +267,17 @@ struct Laying<'a> {
 impl Laying<'_> {
     /// `samples`, which lie within `bounds` (each facing away from them),
     /// laid in tiles; those on the floor at `floor`, if there is one,
-    /// standing there. Stone too slight for the grid to have found is one
-    /// tile, with no corners.
-    fn tiling(&self, samples: Vec<Sample>, mut bounds: Vec<Plane>, floor: Option<f32>) -> Tiling {
+    /// standing there: the tiling, and each tile's points. Stone too
+    /// slight for the grid to have found is one tile, with no corners
+    /// and no points.
+    fn tiling(
+        &self,
+        samples: Vec<Sample>,
+        mut bounds: Vec<Plane>,
+        floor: Option<f32>,
+    ) -> (Tiling, Vec<Group>) {
         if samples.is_empty() {
-            return Tiling {
+            let slight = Tiling {
                 cuts: Node::Leaf(Some(0)),
                 tiles: vec![Tile {
                     cuts: bounds,
@@ -267,6 +286,7 @@ impl Laying<'_> {
                 }],
                 joints: Vec::new(),
             };
+            return (slight, Vec::new());
         }
         let mut groups = Vec::new();
         let cuts = self.laid(samples, &mut bounds, &mut groups);
@@ -278,11 +298,12 @@ impl Laying<'_> {
                 foot: floor.and_then(|floor| foot_of(&group.samples, floor)),
             })
             .collect();
-        Tiling {
+        let tiling = Tiling {
             cuts,
             tiles,
-            joints: joints(&groups),
-        }
+            joints: meetings(&groups, &groups, true),
+        };
+        (tiling, groups)
     }
 
     /// `samples`, bounded by `cuts`, laid in tiles, each pushed onto
@@ -542,8 +563,10 @@ fn foot_of(samples: &[Sample], floor: f32) -> Option<Vector3<f32>> {
 /// A cell of the grid tiles' points are binned in to find where they meet.
 type Cell = (i32, i32, i32);
 
-/// The tiles of `groups` whose points meet, and where.
-fn joints(groups: &[Group]) -> Vec<Joint> {
+/// Where tiles of `of` meet tiles of `with`: a joint for each pair whose
+/// points come near, `a` the tile of `of` and `b` the tile of `with`. If
+/// the two are `one_tiling`, each pair of its tiles is told once.
+fn meetings(of: &[Group], with: &[Group], one_tiling: bool) -> Vec<Joint> {
     let cell = MEETING * SPACING;
     let key = |p: &Vector3<f32>| {
         (
@@ -553,22 +576,23 @@ fn joints(groups: &[Group]) -> Vec<Joint> {
         )
     };
     let mut grid: FxHashMap<Cell, Vec<(usize, Vector3<f32>)>> = FxHashMap::default();
-    for (tile, group) in groups.iter().enumerate() {
+    for (tile, group) in with.iter().enumerate() {
         for p in group.samples.iter().map(|sample| sample.at) {
             grid.entry(key(&p)).or_default().push((tile, p));
         }
     }
     // Where each pair meets: the sum of the points along it, and how many.
-    let mut meetings: FxHashMap<(usize, usize), (Vector3<f32>, usize)> = FxHashMap::default();
-    for (tile, group) in groups.iter().enumerate() {
+    let mut met: FxHashMap<(usize, usize), (Vector3<f32>, usize)> = FxHashMap::default();
+    for (tile, group) in of.iter().enumerate() {
         for p in group.samples.iter().map(|sample| sample.at) {
             let (x, y, z) = key(&p);
             for neighbour in (-1..=1).flat_map(|dx| {
                 (-1..=1).flat_map(move |dy| (-1..=1).map(move |dz| (x + dx, y + dy, z + dz)))
             }) {
                 for (other, q) in grid.get(&neighbour).into_iter().flatten() {
-                    if *other > tile && (p - q).norm() <= cell {
-                        let meeting = meetings.entry((tile, *other)).or_default();
+                    let apart = !one_tiling || *other > tile;
+                    if apart && (p - q).norm() <= cell {
+                        let meeting = met.entry((tile, *other)).or_default();
                         meeting.0 += 0.5 * (p + q);
                         meeting.1 += 1;
                     }
@@ -576,7 +600,7 @@ fn joints(groups: &[Group]) -> Vec<Joint> {
             }
         }
     }
-    let mut joints: Vec<Joint> = meetings
+    let mut joints: Vec<Joint> = met
         .into_iter()
         .map(|((a, b), (sum, count))| Joint {
             a,

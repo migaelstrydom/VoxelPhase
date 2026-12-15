@@ -397,12 +397,13 @@ mod tests {
     use crate::app::breakage;
     use crate::app::spawnables::outcrop::design::Hold;
     use crate::app::spawnables::outcrop::form::SpireStyle;
+    use crate::app::spawnables::outcrop::laid::Part as Tile;
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
     use crate::flinders::Flinder;
     use crate::glass::GlassBubbles;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
-    use crate::physics::{PhysicsImpulseQueue, SequentialStepper, Stepper};
+    use crate::physics::{ColliderShape, PhysicsImpulseQueue, SequentialStepper, Stepper};
     use crate::time::Time;
 
     fn world() -> World {
@@ -686,11 +687,33 @@ mod tests {
         )
     }
 
+    /// How far outside `part`'s hull `at` is, in the outcrop's frame: the
+    /// furthest it stands ahead of any face, which is near enough for a
+    /// point close by. Negative inside.
+    fn outside(part: &Tile, at: Vector3<f32>) -> f32 {
+        let block = &part.blocks[0];
+        let ColliderShape::ConvexHull { hull } = &block.collider.shape else {
+            panic!("a tile is a hull");
+        };
+        let local = block.frame.inverse() * Point3::from(at);
+        hull.faces
+            .iter()
+            .map(|face| {
+                face.normal
+                    .dot(&(local.coords - hull.vertices[face.vertex_indices[0] as usize]))
+            })
+            .fold(f32::MIN, f32::max)
+    }
+
     /// A limb the cut at its neck did not free, or freed with something
     /// else, is no part: its stone stays on the base with no hull of its
-    /// own.
+    /// own. And a limb held by a tile it does not stand on hangs in the
+    /// air from it when the tiles under it are blown away.
     #[test]
-    fn every_limb_of_every_form_breaks_off_as_parts_of_its_own() {
+    fn every_limb_breaks_off_as_parts_of_its_own_held_by_the_tiles_it_stands_on() {
+        /// How near a bond is to both the tiles it joins, m: they meet
+        /// there, give or take the grid the meeting was found on.
+        const AT_BOTH: f32 = 0.1;
         for (name, form) in OutcropForm::catalogue() {
             for seed in [3, 7, 11, 19, 23, 42] {
                 let def = OutcropDef {
@@ -700,12 +723,10 @@ mod tests {
                 };
                 let limbs = def.form.design(seed).limbs.len();
                 let laid = laid(&def);
-                assert_eq!(laid.roots.len(), limbs, "{name} seed {seed}");
-                let of_limbs = laid
-                    .parts
-                    .iter()
-                    .filter(|part| matches!(part.hold, Hold::Limb))
-                    .count();
+                let of = |hold: fn(&Hold) -> bool| {
+                    laid.parts.iter().filter(|part| hold(&part.hold)).count()
+                };
+                let of_limbs = of(|hold| matches!(hold, Hold::Limb));
                 assert!(of_limbs >= limbs, "{name} seed {seed}: {of_limbs} parts");
                 // Limbs set so close that they part nowhere are given up
                 // to the base; a form keeps most of what it asks for.
@@ -715,6 +736,46 @@ mod tests {
                     _ => 0,
                 };
                 assert!(limbs + 1 >= asked, "{name} seed {seed}: {limbs} of {asked}");
+
+                let bonds = laid.bonds();
+                let is = |part: usize, hold: fn(&Hold) -> bool| hold(&laid.parts[part].hold);
+                let roots: Vec<_> = bonds
+                    .iter()
+                    .filter(|bond| {
+                        is(bond.a, |hold| matches!(hold, Hold::Base))
+                            && is(bond.b, |hold| matches!(hold, Hold::Limb))
+                    })
+                    .collect();
+                assert!(
+                    roots.len() >= limbs,
+                    "{name} seed {seed}: {} roots",
+                    roots.len()
+                );
+                for root in roots {
+                    for part in [root.a, root.b] {
+                        let off = outside(&laid.parts[part], root.at);
+                        assert!(
+                            off < AT_BOTH,
+                            "{name} seed {seed}: a root {off} m from a tile it joins"
+                        );
+                    }
+                }
+                // Every part is held, through its bonds, by a tile of the
+                // base.
+                let mut held: Vec<bool> = (0..laid.parts.len())
+                    .map(|part| is(part, |hold| matches!(hold, Hold::Base)))
+                    .collect();
+                while bonds.iter().any(|bond| held[bond.a] != held[bond.b]) {
+                    for bond in &bonds {
+                        if held[bond.a] != held[bond.b] {
+                            (held[bond.a], held[bond.b]) = (true, true);
+                        }
+                    }
+                }
+                assert!(
+                    held.iter().all(|held| *held),
+                    "{name} seed {seed}: a part hangs free"
+                );
             }
         }
     }

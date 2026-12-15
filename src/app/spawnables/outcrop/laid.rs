@@ -16,9 +16,7 @@
 
 use nalgebra::{Isometry3, Vector3};
 
-use std::ops::Range;
-
-use super::design::{Base, Block, Design, Hold, Limb, Matter, Piece, Root};
+use super::design::{Base, Block, Design, Hold, Limb, Matter, Piece};
 use super::shell::{Tile, Tiling, Tilings};
 use crate::collision::hull_split::Plane;
 use crate::fit::{look_triangles, Drawn, HullFitter, HullLimits, Tolerance};
@@ -130,13 +128,24 @@ struct Meeting {
     holds: f32,
 }
 
+/// A tile of a limb held by a tile of the base it stands on, by part
+/// index.
+struct Rooted {
+    limb: usize,
+    base: usize,
+    /// Where they meet, in the outcrop's frame.
+    at: Vector3<f32>,
+    /// How far from there a contact spike still loads the bond, m.
+    reach: f32,
+}
+
 /// An outcrop laid out as the parts of one body.
 pub(super) struct Laid {
     pub parts: Vec<Part>,
     /// Tiles that meet.
     joints: Vec<Meeting>,
-    /// The part each limb is rooted by, and where, at its scale.
-    pub roots: Vec<(usize, Root)>,
+    /// What holds each limb to the base.
+    roots: Vec<Rooted>,
     scale: f32,
 }
 
@@ -201,30 +210,59 @@ impl Laid {
         let freed: Vec<&Limb> = limbs.iter().map(|(limb, _)| *limb).collect();
         let tilings = Tilings::of(stone, design.floor, scale, &freed);
         let shell = design.base == Base::Shell;
-        self.lay(&tilings.base, &base, Hold::Base, shell, breaks);
-        for ((limb, look), tiling) in limbs.iter().zip(&tilings.limbs) {
-            let parts = self.lay(tiling, look, Hold::Limb, true, breaks);
-            let root = Root {
-                at: limb.root.at * scale,
-                reach: limb.root.reach * scale,
-            };
+        let of_base = self.lay(&tilings.base, &base, Hold::Base, shell, breaks);
+        for ((limb, look), laid) in limbs.iter().zip(&tilings.limbs) {
+            let of_limb = self.lay(&laid.tiling, look, Hold::Limb, true, breaks);
+            let reach = limb.root.reach * scale;
+            // Held by every tile of the base it stands on: were it held by
+            // one alone, it would hang from that one when the rest went.
+            let met: Vec<Rooted> = laid
+                .roots
+                .iter()
+                .filter_map(|joint| {
+                    Some(Rooted {
+                        limb: of_limb[joint.a]?,
+                        base: of_base[joint.b]?,
+                        at: joint.at * scale,
+                        reach,
+                    })
+                })
+                .collect();
+            if !met.is_empty() {
+                self.roots.extend(met);
+                continue;
+            }
+            // A neck too slight for the grid to find where it meets the
+            // base: held at its root by the base part nearest.
+            let at = limb.root.at * scale;
             let away = |part: usize| {
                 self.parts[part]
                     .corners
                     .iter()
-                    .map(|corner| (corner - root.at).norm())
+                    .map(|corner| (corner - at).norm())
                     .fold(f32::MAX, f32::min)
             };
-            if let Some(rooted) = parts.min_by(|&a, &b| away(a).total_cmp(&away(b))) {
-                self.roots.push((rooted, root));
+            let rooted = of_limb
+                .iter()
+                .flatten()
+                .copied()
+                .min_by(|&a, &b| away(a).total_cmp(&away(b)));
+            if let Some(limb) = rooted {
+                let base = self.nearest_base(at);
+                self.roots.push(Rooted {
+                    limb,
+                    base,
+                    at,
+                    reach,
+                });
             }
         }
     }
 
     /// `tiling`'s tiles as parts held as `hold`, each its share of `look`
-    /// (in the outcrop's frame) and a hull round that: the parts they
-    /// became, which cleave if `brittle`. A tile with nothing to draw, or
-    /// nothing to collide as, is no part.
+    /// (in the outcrop's frame) and a hull round that, cleaving if
+    /// `brittle`: the part each tile became. A tile with nothing to draw,
+    /// or nothing to collide as, is no part.
     fn lay(
         &mut self,
         tiling: &Tiling,
@@ -232,9 +270,8 @@ impl Laid {
         hold: Hold,
         brittle: bool,
         breaks: &BreakFace,
-    ) -> Range<usize> {
+    ) -> Vec<Option<usize>> {
         let scale = self.scale;
-        let first = self.parts.len();
         let mut part_of: Vec<Option<usize>> = Vec::new();
         for (tile, look) in tiling.tiles.iter().zip(tiling.looks(look, scale, breaks)) {
             let block = (!empty(&look))
@@ -263,7 +300,7 @@ impl Laid {
                 holds: (joint.area / TILE_JOINT).max(1.0),
             })
         }));
-        first..self.parts.len()
+        part_of
     }
 
     /// Where each part is welded into the ground, in the outcrop's frame.
@@ -287,9 +324,9 @@ impl Laid {
                 strength: (TILE_STRENGTH.0 * joint.holds, TILE_STRENGTH.1 * joint.holds),
             })
             .collect();
-        bonds.extend(self.roots.iter().map(|&(limb, root)| PartBond {
-            a: self.nearest_base(root.at),
-            b: limb,
+        bonds.extend(self.roots.iter().map(|root| PartBond {
+            a: root.base,
+            b: root.limb,
             at: root.at,
             reach: root.reach,
             strength: LIMB_STRENGTH,

@@ -1220,6 +1220,11 @@ gate A, and whether the runtime is rebuilt at gate B.
      past where there is stone near both limbs; a limb with no free
      length left stays stone of the base (two spikes in thirty, over six
      seeds).
+   - **A limb held by one tile hangs from it.** With the base one part,
+     bonding a limb to "the base part nearest its root" was right. With
+     the base in tiles it bonded a spike to a tile up to 1.4 m from it,
+     and the spike hung in the air when a grenade took the tiles between.
+     No number caught it; the second eye on the sheet did.
    - **An independent review of the fitter** (a fresh agent, given the
      code and not its author's view of it) found it could panic on a flat
      hull at a slant, leave a lump without a hull in four ways, stop
@@ -1548,12 +1553,15 @@ accepted or refused by eye, as the block families were. The eye is the
 agent's doing the work and a fresh agent's who has not seen the code; the
 sheets go to the maintainer with the verdicts, to overrule.
 
-A sheet is a pair of frames of the real game from one camera, the second
-ten seconds after a grenade dropped beside the thing:
+A sheet is frames of the real game: the thing whole, and ten seconds after
+a grenade dropped beside it, from the same camera and again from one a
+quarter-turn round and low, since one camera cannot tell a piece lying on
+the lawn behind from one hanging in the air:
 
 ```bash
 render_perf --snapshot before.png --seconds 0.5 --eye X,Y,Z --look X,Y,Z
 render_perf --snapshot after.png --at X,Z --drop-at 0.5 --seconds 10 --eye X,Y,Z --look X,Y,Z
+render_perf --snapshot side.png --at X,Z --drop-at 0.5 --seconds 10 --eye X2,1.2,Z2 --look X,Y,Z
 ```
 
 **The baseline, the arena's outcrops as phase 1 left them:**
@@ -1583,14 +1591,38 @@ seam: a limb and its base are one skin until they break.
 | Egg | Accepted | Thick blocks of stone strewn round the crater, each with a curved outer face and flat fresh breaks. The card-thin plates are gone: they were the faces drawn across the hollow at each cut |
 | Dome, scale 3.5 | Accepted | A breach a couple of metres across low on one flank, blocks of wall tumbled in it, the rest standing with its glass whole |
 | Spires | Accepted | The near side of the plinth comes away in a heap of angular blocks, the far side stands with its stumps, and the spikes lie about whole or in wedges, each cut clean across its neck with fresh stone on the cut. No brims, no saw-teeth |
-| Horns with a ring | Accepted | The mound stands in its crater with a corner knocked off. One horn lies in front of it, whole, curved and tapering, cut clean at its root; the other is still on. The ring lies in short round lengths |
+| Horns with a ring | Accepted | The mound stands in its crater with a corner knocked off. The horns lie by it, whole, curved and tapering, cut clean at the root. The ring lies in short round lengths |
 
-Every cut face is ruled straight, in the big dome's breach and in the
-plinth's rubble most of all, which reads as masonry more than as rock; a
-cutter that wanders is the cure and is not built. A first try, in which a
-solid base's tiles cleaved as a shell's do, turned the whole plinth to
-crystal wedges in one frame of 300 ms; it was refused on both counts, and
-a solid base's tiles now part only along their cuts.
+A first try, in which a solid base's tiles cleaved as a shell's do, turned
+the whole plinth to crystal wedges in one frame of 300 ms; it was refused
+on both counts, and a solid base's tiles now part only along their cuts.
+
+**The second eye** (a fresh agent given the sheet and no code) passed four
+and refused the spires for one thing, which was a fault: the top of the
+middle spike hung in the air over the broken plinth. A limb was bonded to
+the one base tile nearest its root, so it stayed on that tile when the
+tiles under it went. It is now bonded to every base tile it stands on,
+found as tiles of one tiling are found to meet, and a test holds every
+root to the two tiles it joins. Rendered again from two sides, nothing
+hangs. What else it saw, none of it built against yet:
+
+- Every break is a ruler-flat plane meeting untouched skin at a razor
+  edge: sawn tiles, arch bricks, a polygon for a breach, crystals for a
+  plinth's rubble, ovals where a horn came off. A fracture face wants a
+  rough surface and a crumbled rim. This is the largest fault in all
+  five, and a cutter that wanders is the cure.
+- No size hierarchy: the pieces of any one outcrop are within a factor of
+  two of each other. A break wants two or three pieces that still read as
+  part of the thing, a middle tier, and crumbs.
+- The rubble has lost what marked the rock: the egg's pitted skin hardly
+  shows on its blocks, a rock made of spikes leaves two pieces that read
+  as spike, and the ring, the most recognisable shape there is, leaves an
+  arc and crumbs.
+- The ground where a rock stood, and the skin beside a breach, are
+  spotless; glass an arm's length from a breach is whole.
+- One still at ten seconds from one side cannot judge a flight or see the
+  blast side. A sheet wants a second camera and a frame a third of a
+  second in.
 
 ## Where this departs from what was asked or settled
 
