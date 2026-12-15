@@ -10,33 +10,61 @@
 //! ```
 //!
 //! Nothing is let off in silence: a kind whose colliders stray past the
-//! tolerance has a line in [`EXEMPTIONS`] with its reason and a ceiling
+//! tolerance has a line in [`EXEMPTIONS`] with its reason and ceilings
 //! that may only fall, a kind the gauge cannot judge has one in
 //! [`NOT_GAUGED`], and a file that makes a hull or lays out colliders by
 //! hand has one in `BY_HAND` or was there before the fitter (`PREDATES`).
 //! The lists are counted (`fit_probe --catalogue`); they should shrink as
 //! kinds move onto the fitter and stay as they are when a kind is added.
+//!
+//! The door reads source, so it sees what a file says and not what it
+//! does: a hull made by a route it does not know by name, or a layout it
+//! cannot tell from one collider to a body, passes it. What holds those is
+//! the catalogue gauge, which measures every kind whatever made it.
+
+/// How far colliders may stray from what is drawn, m, each way: 0 for a
+/// way the tolerance is held.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Astray {
+    /// How far the colliders may stand outside what is drawn.
+    pub proud: f32,
+    /// How far what is drawn may stand outside the colliders.
+    pub sunk: f32,
+}
 
 /// A kind of spawnable whose colliders are let stray past the tolerance.
 #[derive(Debug, Clone, Copy)]
 pub struct Exemption {
     /// The kind, as a level names it.
     pub kind: &'static str,
-    /// How far its colliders may stand outside what it draws, m, whole or
-    /// part by part; 0 for a kind that holds the tolerance that way.
-    pub proud: f32,
-    /// How far what it draws may stand outside its colliders, m; 0 for a
-    /// kind that holds the tolerance that way.
-    pub sunk: f32,
+    /// What it is let off as it stands, whole: what the player and
+    /// whatever rests on it meet.
+    pub standing: Astray,
+    /// What its parts are let off, each alone against its own look, as
+    /// the loose piece it would be.
+    pub parts: Astray,
     /// Why it is let off.
     pub why: &'static str,
 }
 
-const fn let_off(kind: &'static str, proud_cm: f32, sunk_cm: f32, why: &'static str) -> Exemption {
+/// `kind` let off these centimetres, proud and sunk, as it stands and
+/// part by part.
+const fn let_off(
+    kind: &'static str,
+    standing_cm: (f32, f32),
+    parts_cm: (f32, f32),
+    why: &'static str,
+) -> Exemption {
     Exemption {
         kind,
-        proud: proud_cm / 100.0,
-        sunk: sunk_cm / 100.0,
+        standing: Astray {
+            proud: standing_cm.0 / 100.0,
+            sunk: standing_cm.1 / 100.0,
+        },
+        parts: Astray {
+            proud: parts_cm.0 / 100.0,
+            sunk: parts_cm.1 / 100.0,
+        },
         why,
     }
 }
@@ -53,41 +81,45 @@ const WORN_BLOCK: &str =
 const CREATURE: &str = "a creature: it collides as a contact envelope by design";
 /// Measured, and the cause not yet looked for.
 const UNTRACED: &str = "measured, its cause not yet traced";
+/// Its file is one of `PREDATES`: a hull or a layout made by hand beside
+/// the look, which has since drifted from it or never matched it.
+const MADE_BY_HAND: &str = "colliders made by hand beside its look; not yet fitted";
 /// A plant is gauged with its leaves, which nothing collides with.
 const LEAVES: &str = "gauged with its leaves, which nothing collides with";
 
 /// Every kind let stray past the tolerance, with the furthest it strayed
-/// when it was listed, in centimetres. A ceiling may only fall: the
-/// catalogue gauge fails a kind that strays past its ceiling, and one
-/// that has come to fit more than a centimetre better than it.
+/// when it was listed, in centimetres: proud and sunk as it stands, then
+/// proud and sunk part by part. A ceiling may only fall: the catalogue
+/// gauge fails a kind that strays past one, and one that has come to fit
+/// more than a centimetre better than it.
 pub const EXEMPTIONS: &[Exemption] = &[
-    let_off("Ashlar", 2.5, 0.0, WORN_BLOCK),
-    let_off("Banana", 3.0, 22.5, UNTRACED),
-    let_off("Brazier", 36.0, 14.5, "one hull from its feet to its lip on purpose, so that a walker pushes it and does not wedge under its bowl; what stands out of the hull is not yet traced"),
-    let_off("ColumnDrum", 2.5, 0.0, UNTRACED),
-    let_off("Coral", 7.5, 0.0, WORN_BLOCK),
-    let_off("Cypress", 6.0, 25.5, LEAVES),
-    let_off("FleshStone", 9.0, 5.0, WORN_BLOCK),
-    let_off("Fountain", 13.5, 32.0, UNTRACED),
-    let_off("Fruit", 9.5, 15.0, UNTRACED),
-    let_off("GlazedOrb", 0.0, 30.5, UNTRACED),
-    let_off("HoverSled", 13.5, 0.0, UNTRACED),
-    let_off("IceBox", 6.0, 0.0, WORN_BLOCK),
-    let_off("IceWall", 3.5, 0.0, WORN_BLOCK),
-    let_off("Igloo", 2.5, 0.0, WORN_BLOCK),
-    let_off("Menhir", 6.5, 0.0, "one hull stands over the dishes worn in its sides, and no cut brings a hull nearer them"),
-    let_off("Outcrop", 69.5, 130.5, OUTCROP),
-    let_off("Pendulum", 0.0, 115.5, "its arm is drawn and does not collide"),
-    let_off("PlayWheel", 0.0, 4.0, UNTRACED),
-    let_off("Pump", 4.5, 18.5, UNTRACED),
-    let_off("Rock", 2.5, 0.0, UNTRACED),
-    let_off("Roller", 20.5, 6.5, CREATURE),
-    let_off("Timber", 5.0, 0.0, WORN_BLOCK),
-    let_off("Trampoline", 0.0, 4.0, UNTRACED),
-    let_off("Tree", 7.0, 11.5, LEAVES),
-    let_off("Trilithon", 9.0, 0.0, UNTRACED),
-    let_off("VoussoirArch", 12.0, 0.0, UNTRACED),
-    let_off("Wicker", 8.0, 3.5, WORN_BLOCK),
+    let_off("Ashlar", (2.5, 0.0), (0.0, 0.0), WORN_BLOCK),
+    let_off("Banana", (3.0, 22.5), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Brazier", (36.0, 14.5), (0.0, 0.0), "one hull from its feet to its lip on purpose, so that a walker pushes it and does not wedge under its bowl; what stands out of the hull is not yet traced"),
+    let_off("ColumnDrum", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Coral", (7.5, 0.0), (7.5, 0.0), WORN_BLOCK),
+    let_off("Cypress", (6.0, 25.5), (6.0, 25.5), LEAVES),
+    let_off("FleshStone", (9.0, 5.0), (0.0, 0.0), WORN_BLOCK),
+    let_off("Fountain", (13.5, 32.0), (13.5, 32.0), MADE_BY_HAND),
+    let_off("Fruit", (9.5, 15.0), (0.0, 0.0), UNTRACED),
+    let_off("GlazedOrb", (0.0, 30.5), (0.0, 0.0), UNTRACED),
+    let_off("HoverSled", (13.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
+    let_off("IceBox", (6.0, 0.0), (6.0, 0.0), WORN_BLOCK),
+    let_off("IceWall", (3.5, 0.0), (3.5, 0.0), WORN_BLOCK),
+    let_off("Igloo", (2.5, 0.0), (0.0, 0.0), WORN_BLOCK),
+    let_off("Menhir", (6.5, 0.0), (0.0, 0.0), "one hull stands over the dishes worn in its sides, and no cut brings a hull nearer them"),
+    let_off("Outcrop", (27.5, 16.5), (69.5, 130.5), OUTCROP),
+    let_off("Pendulum", (0.0, 115.5), (0.0, 0.0), "its arm is drawn and does not collide"),
+    let_off("PlayWheel", (0.0, 4.0), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Pump", (4.5, 18.5), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Rock", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Roller", (20.5, 6.5), (0.0, 0.0), CREATURE),
+    let_off("Timber", (5.0, 0.0), (0.0, 0.0), WORN_BLOCK),
+    let_off("Trampoline", (0.0, 4.0), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Tree", (7.0, 11.5), (7.0, 11.5), LEAVES),
+    let_off("Trilithon", (9.0, 0.0), (9.0, 0.0), MADE_BY_HAND),
+    let_off("VoussoirArch", (12.0, 0.0), (12.0, 0.0), MADE_BY_HAND),
+    let_off("Wicker", (8.0, 3.5), (0.0, 0.0), WORN_BLOCK),
 ];
 
 /// A body that is moved and not simulated: the survey reads the bodies a
@@ -133,9 +165,8 @@ pub fn not_gauged(kind: &str) -> Option<&'static str> {
         .map(|(_, why)| *why)
 }
 
-/// The files that make a hull collider or lay out several colliders by
-/// hand because a fitted one would be wrong, each with why. Add one only
-/// with its reason.
+/// The files that make a hull or lay out several colliders by hand and
+/// are meant to, each with why. Add one only with its reason.
 #[cfg(test)]
 const BY_HAND: &[(&str, &str)] = &[
     (
@@ -155,12 +186,24 @@ const BY_HAND: &[(&str, &str)] = &[
         "its hull is the solid it draws",
     ),
     (
+        "src/app/spawnables/menhir.rs",
+        "the hull it makes is the egg its look is worn from; what collides is fitted to the look",
+    ),
+    (
         "src/app/spawnables/octahedron.rs",
         "its hull is the solid it draws",
     ),
     (
+        "src/app/spawnables/shared/models.rs",
+        "`build_convex_hull` itself, which the files that predate the fitter call",
+    ),
+    (
         "src/app/spawnables/tetrahedron.rs",
         "its hull is the solid it draws",
+    ),
+    (
+        "src/creature/shell.rs",
+        "re-shapes the colliders a creature already has as its shell breaks: shards of its hull, the thinner capsule and the lower box left",
     ),
 ];
 
@@ -170,10 +213,14 @@ const BY_HAND: &[(&str, &str)] = &[
 #[cfg(test)]
 const PREDATES: &[&str] = &[
     "src/app/creatures/ferry_fish/def.rs",
+    "src/app/creatures/ferry_fish/form.rs",
+    "src/app/spawnables/banana.rs",
     "src/app/spawnables/barrel/def.rs",
+    "src/app/spawnables/barrel/profile.rs",
     "src/app/spawnables/blocks/ashlar/block.rs",
     "src/app/spawnables/blocks/coral/head.rs",
     "src/app/spawnables/blocks/drum/drum.rs",
+    "src/app/spawnables/dolos.rs",
     "src/app/spawnables/fence_post.rs",
     "src/app/spawnables/fountain/blocks.rs",
     "src/app/spawnables/fountain/tower.rs",
@@ -182,6 +229,8 @@ const PREDATES: &[&str] = &[
     "src/app/spawnables/house.rs",
     "src/app/spawnables/hover_sled/def.rs",
     "src/app/spawnables/ice/block.rs",
+    "src/app/spawnables/ice/igloo.rs",
+    "src/app/spawnables/jack.rs",
     "src/app/spawnables/outcrop/def.rs",
     "src/app/spawnables/outcrop/design.rs",
     "src/app/spawnables/pendulum.rs",
@@ -194,6 +243,8 @@ const PREDATES: &[&str] = &[
     "src/app/spawnables/table.rs",
     "src/app/spawnables/temple.rs",
     "src/app/spawnables/trampoline.rs",
+    "src/app/spawnables/trilithon.rs",
+    "src/app/spawnables/voussoir_arch.rs",
 ];
 
 #[cfg(test)]
@@ -203,8 +254,15 @@ mod tests {
     use super::*;
     use crate::level::LevelObject;
 
-    /// What a file that makes a hull collider by hand says.
-    const A_HULL: &str = "ColliderDesc::convex_hull(";
+    /// What a file that makes a hull by hand says, by any of the routes
+    /// there are to one.
+    const HULLS: [&str; 5] = [
+        "ColliderDesc::convex_hull(",
+        "build_convex_hull(",
+        "ConvexHull::new(",
+        "ColliderShape::ConvexHull {",
+        "StoneShape::Hull(",
+    ];
     /// What a file says once for each ball, box or capsule it makes: one
     /// that is its own look is free, and more than one is a layout.
     const PRIMITIVES: [&str; 3] = [
@@ -212,23 +270,91 @@ mod tests {
         "ColliderDesc::box_shape(",
         "ColliderDesc::capsule(",
     ];
+    /// What a file says where it makes a body.
+    const A_BODY: &str = "create_body(";
+    /// What comes before the bracket of an iterator's closure.
+    const ADAPTERS: [&str; 4] = [".map", ".flat_map", ".filter_map", ".for_each"];
 
-    /// Whether `source` makes a hull collider or lays out several
-    /// colliders by hand, outside its tests.
-    fn by_hand(source: &str) -> bool {
+    /// `source` outside its tests and its comments.
+    fn code(source: &str) -> String {
         let source = source
             .find("#[cfg(test)]\nmod tests")
             .map_or(source, |tests| &source[..tests]);
-        let primitives: usize = PRIMITIVES
+        source
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(line))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Whether what stands at `at` in `code` is said once and done many
+    /// times: inside a `for`, a `while` or a `loop` of its function, or
+    /// the closure of an iterator.
+    fn in_a_loop(code: &str, at: usize) -> bool {
+        let bytes = code.as_bytes();
+        let (mut braces, mut brackets) = (0usize, 0usize);
+        for i in (0..at).rev() {
+            match bytes[i] {
+                b'}' => braces += 1,
+                b')' => brackets += 1,
+                b'{' if braces > 0 => braces -= 1,
+                b'(' if brackets > 0 => brackets -= 1,
+                // The block it stands in: what opens it says what it is.
+                b'{' => {
+                    let opens = code[..i]
+                        .rfind([';', '{', '}'])
+                        .map_or(0, |before| before + 1);
+                    let header = code[opens..i].trim();
+                    let words: Vec<&str> = header.split_whitespace().collect();
+                    if words.contains(&"fn") {
+                        return false;
+                    }
+                    let repeats = (words.contains(&"for") && words.contains(&"in"))
+                        || words.contains(&"while")
+                        || words.contains(&"loop");
+                    let closure = header.ends_with('|')
+                        && ADAPTERS
+                            .iter()
+                            .any(|adapter| header.contains(&format!("{adapter}(")));
+                    if repeats || closure {
+                        return true;
+                    }
+                }
+                b'(' => {
+                    let before = code[..i].trim_end();
+                    if ADAPTERS.iter().any(|adapter| before.ends_with(adapter)) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Whether `source` makes a hull, or lays out several colliders on one
+    /// body, by hand, outside its tests: more than one ball, box or
+    /// capsule, or one made in a loop its body is not made in.
+    fn by_hand(source: &str) -> bool {
+        let code = code(source);
+        let primitives: Vec<usize> = PRIMITIVES
             .iter()
-            .map(|made| source.matches(made).count())
-            .sum();
-        source.contains(A_HULL) || primitives > 1
+            .flat_map(|made| code.match_indices(made).map(|(at, _)| at))
+            .collect();
+        let a_body_each_turn = code
+            .match_indices(A_BODY)
+            .any(|(at, _)| in_a_loop(&code, at));
+        let laid_in_a_loop = !a_body_each_turn && primitives.iter().any(|&at| in_a_loop(&code, at));
+        HULLS.iter().any(|made| code.contains(made)) || primitives.len() > 1 || laid_in_a_loop
     }
 
     #[test]
     fn a_hull_or_a_layout_is_by_hand_and_one_primitive_or_a_fitted_collider_is_not() {
         assert!(by_hand("let c = ColliderDesc::convex_hull(hull);"));
+        assert!(by_hand(
+            "StoneShape::Hull(Arc::new(build_convex_hull(&corners, &faces)))"
+        ));
+        assert!(by_hand("let shape = ColliderShape::ConvexHull { hull };"));
         assert!(by_hand(
             "ColliderDesc::box_shape(top); ColliderDesc::box_shape(leg);"
         ));
@@ -239,11 +365,36 @@ mod tests {
         assert!(!by_hand(
             "ColliderDesc::sphere(r)\n#[cfg(test)]\nmod tests { ColliderDesc::convex_hull(h) }"
         ));
+        assert!(!by_hand(
+            "// ColliderDesc::convex_hull( is not for you\nColliderDesc::sphere(r)"
+        ));
+    }
+
+    #[test]
+    fn one_primitive_said_in_a_loop_is_a_layout_unless_each_turn_makes_its_own_body() {
+        // A chain of capsules on one body.
+        assert!(by_hand(
+            "fn spawn() { let body = world.create_body(desc);\n for link in &links {\n world.attach_collider(body, ColliderDesc::capsule(link.half, link.radius)); } }"
+        ));
+        assert!(by_hand(
+            "fn spawn() { let body = world.create_body(desc);\n let made: Vec<_> = links.iter().map(|link| ColliderDesc::capsule(link.half, link.radius)).collect(); }"
+        ));
+        assert!(by_hand(
+            "fn spawn() { let body = world.create_body(desc);\n links.iter().for_each(|link| {\n attach(ColliderDesc::capsule(link.half, link.radius)); }); }"
+        ));
+        // A stack of boxes, each a body.
+        assert!(!by_hand(
+            "fn spawn() { for at in places {\n let body = world.create_body(desc.position(at));\n world.attach_collider(body, ColliderDesc::box_shape(half)); } }"
+        ));
+        // A loop elsewhere in the function is not its loop.
+        assert!(!by_hand(
+            "fn spawn() { for at in places { mark(at); }\n let body = world.create_body(desc);\n world.attach_collider(body, ColliderDesc::box_shape(half)); }"
+        ));
     }
 
     /// The door: a file under `app/` or `creature/` takes its colliders
-    /// from the fitter, or is one ball, box or capsule, unless it is
-    /// listed.
+    /// from the fitter, or is one ball, box or capsule to a body, unless
+    /// it is listed.
     #[test]
     fn no_collider_is_made_by_hand_but_what_is_listed() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -316,8 +467,11 @@ mod tests {
                 "{} says no reason",
                 exemption.kind
             );
+            let ceilings = [exemption.standing, exemption.parts];
             assert!(
-                exemption.proud > 0.0 || exemption.sunk > 0.0,
+                ceilings
+                    .iter()
+                    .any(|astray| astray.proud > 0.0 || astray.sunk > 0.0),
                 "{} is let off nothing",
                 exemption.kind
             );

@@ -40,14 +40,37 @@ pub struct KindFit {
 }
 
 impl KindFit {
-    /// How far it strays past what stands and what lies loose are allowed,
-    /// m: proud, sunk; none past is nothing.
-    fn past(&self) -> (f32, f32) {
+    /// The four ways it can stray, each with how far it does, what the
+    /// tolerance allows that way and what `allowed` lets it off, m.
+    fn ways(&self, allowed: Option<&Exemption>) -> [(&'static str, f32, f32, f32); 4] {
         let (standing, loose) = (Tolerance::STANDING, Tolerance::LOOSE);
-        (
-            (self.whole.0 - standing.proud).max(self.parts.0 - loose.proud),
-            (self.whole.1 - standing.sunk).max(self.parts.1 - loose.sunk),
-        )
+        let ceiling = |of: fn(&Exemption) -> f32| allowed.map_or(0.0, of);
+        [
+            (
+                "proud as it stands",
+                self.whole.0,
+                standing.proud,
+                ceiling(|e| e.standing.proud),
+            ),
+            (
+                "sunk as it stands",
+                self.whole.1,
+                standing.sunk,
+                ceiling(|e| e.standing.sunk),
+            ),
+            (
+                "proud in a part alone",
+                self.parts.0,
+                loose.proud,
+                ceiling(|e| e.parts.proud),
+            ),
+            (
+                "sunk in a part alone",
+                self.parts.1,
+                loose.sunk,
+                ceiling(|e| e.parts.sunk),
+            ),
+        ]
     }
 
     /// The furthest it strays either as it stands or part by part, m:
@@ -82,6 +105,7 @@ pub fn catalogue() -> Result<Judged, String> {
         burst: false,
         stands: &[],
         blasts: &[],
+        refit: None,
     };
     let surveyed = survey(&catalogue_level(), &spec)?;
     let mut kinds = by_kind(&surveyed.objects);
@@ -151,41 +175,34 @@ pub fn judge(
     }
     for fit in gauged {
         let allowed = exemptions.iter().find(|e| e.kind == fit.kind);
-        let (past_proud, past_sunk) = fit.past();
-        let (proud, sunk) = fit.worst();
-        let Some(allowed) = allowed else {
-            if past_proud > 0.0 || past_sunk > 0.0 {
+        let mut let_off_something = false;
+        for (way, strays, tolerance, ceiling) in fit.ways(allowed) {
+            let_off_something |= ceiling > 0.0;
+            let astray = strays > tolerance;
+            if astray && allowed.is_none() {
                 findings.push(format!(
-                    "{} strays {:.1} cm proud and {:.1} cm sunk: fit its colliders to its look (fit::HullFitter), or let it off in EXEMPTIONS with the reason",
+                    "{} strays {:.1} cm {way}: fit its colliders to its look (fit::HullFitter), or let it off in EXEMPTIONS with the reason",
                     fit.kind,
-                    cm(proud),
-                    cm(sunk)
+                    cm(strays)
                 ));
-            }
-            continue;
-        };
-        for (way, strays, past, ceiling) in [
-            ("proud", proud, past_proud, allowed.proud),
-            ("sunk", sunk, past_sunk, allowed.sunk),
-        ] {
-            if past > 0.0 && strays > ceiling {
+            } else if astray && strays > ceiling {
                 findings.push(format!(
                     "{} strays {:.1} cm {way}, past the {:.1} cm it is let off: it has got worse",
                     fit.kind,
                     cm(strays),
                     cm(ceiling)
                 ));
-            } else if ceiling > 0.0 && (past <= 0.0 || strays < ceiling - SLACK) {
+            } else if ceiling > 0.0 && (!astray || strays < ceiling - SLACK) {
                 findings.push(format!(
                     "{} strays {:.1} cm {way} and is let off {:.1} cm: bring its ceiling down{}",
                     fit.kind,
                     cm(strays),
                     cm(ceiling),
-                    if past <= 0.0 { " to nothing" } else { "" }
+                    if astray { "" } else { " to nothing" }
                 ));
             }
         }
-        if allowed.proud == 0.0 && allowed.sunk == 0.0 {
+        if allowed.is_some() && !let_off_something {
             findings.push(format!(
                 "{} is let off nothing: take it off EXEMPTIONS",
                 fit.kind
@@ -217,6 +234,7 @@ pub fn allowance(kind: &str) -> (Option<&'static Exemption>, Option<&'static str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::colliders::Astray;
     use crate::level::load_level;
 
     fn fit(kind: &str, whole: (f32, f32), parts: (f32, f32)) -> KindFit {
@@ -228,11 +246,13 @@ mod tests {
         }
     }
 
-    fn let_off(kind: &'static str, proud: f32, sunk: f32) -> Exemption {
+    /// `kind` let off as it stands and part by part, each proud and sunk.
+    fn let_off(kind: &'static str, standing: (f32, f32), parts: (f32, f32)) -> Exemption {
+        let astray = |(proud, sunk)| Astray { proud, sunk };
         Exemption {
             kind,
-            proud,
-            sunk,
+            standing: astray(standing),
+            parts: astray(parts),
             why: "for the test",
         }
     }
@@ -266,11 +286,14 @@ mod tests {
     fn a_kind_astray_is_found_unless_it_is_let_off_that_much() {
         let gauged = [fit("Dome", (0.30, 0.01), (0.10, 0.0))];
         let found = judge(&gauged, &["Dome"], &[], &[]);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("30.0 cm proud"), "{found:?}");
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].contains("30.0 cm proud as it stands"), "{found:?}");
+        assert!(found[1].contains("10.0 cm proud in a part"), "{found:?}");
 
-        assert!(judge(&gauged, &["Dome"], &[let_off("Dome", 0.305, 0.0)], &[]).is_empty());
-        let worse = judge(&gauged, &["Dome"], &[let_off("Dome", 0.25, 0.0)], &[]);
+        let held = let_off("Dome", (0.305, 0.0), (0.10, 0.0));
+        assert!(judge(&gauged, &["Dome"], &[held], &[]).is_empty());
+        let worse = let_off("Dome", (0.25, 0.0), (0.10, 0.0));
+        let worse = judge(&gauged, &["Dome"], &[worse], &[]);
         assert!(
             worse.len() == 1 && worse[0].contains("got worse"),
             "{worse:?}"
@@ -278,8 +301,23 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_cannot_get_worse_under_cover_of_a_worse_part() {
+        // A part alone strays 6 cm and is let off that; the whole strayed
+        // 1 cm when it was listed and strays 5.9 cm now.
+        let allowed = let_off("Horns", (0.0, 0.0), (0.06, 0.0));
+        let was = [fit("Horns", (0.01, 0.0), (0.06, 0.0))];
+        assert!(judge(&was, &["Horns"], &[allowed], &[]).is_empty());
+        let now = [fit("Horns", (0.059, 0.0), (0.06, 0.0))];
+        let found = judge(&now, &["Horns"], &[allowed], &[]);
+        assert!(
+            found.len() == 1 && found[0].contains("5.9 cm proud as it stands"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
     fn a_part_astray_alone_is_found_though_the_whole_fits() {
-        let gauged = [fit("Horns", (0.0, 0.0), (0.031, 0.5))];
+        let gauged = [fit("Horns", (0.0, 0.0), (0.03, 0.5))];
         let found = judge(&gauged, &["Horns"], &[], &[]);
         assert!(
             found.len() == 1 && found[0].contains("50.0 cm sunk"),
@@ -291,20 +329,23 @@ mod tests {
     fn a_ceiling_comes_down_as_its_kind_comes_to_fit() {
         let gauged = [fit("Menhir", (0.06, 0.018), (0.0, 0.0))];
         // More than the slack over what it strays.
-        let slack = judge(&gauged, &["Menhir"], &[let_off("Menhir", 0.151, 0.0)], &[]);
+        let high = let_off("Menhir", (0.151, 0.0), (0.0, 0.0));
+        let slack = judge(&gauged, &["Menhir"], &[high], &[]);
         assert!(
             slack.len() == 1 && slack[0].contains("bring its ceiling down"),
             "{slack:?}"
         );
         // A way it no longer strays at all.
-        let idle = judge(&gauged, &["Menhir"], &[let_off("Menhir", 0.065, 0.05)], &[]);
+        let stale = let_off("Menhir", (0.065, 0.05), (0.0, 0.0));
+        let idle = judge(&gauged, &["Menhir"], &[stale], &[]);
         assert!(
             idle.len() == 1 && idle[0].contains("to nothing"),
             "{idle:?}"
         );
         // Let off for nothing.
         let fits = [fit("Menhir", (0.01, 0.01), (0.0, 0.0))];
-        let none = judge(&fits, &["Menhir"], &[let_off("Menhir", 0.0, 0.0)], &[]);
+        let nothing = let_off("Menhir", (0.0, 0.0), (0.0, 0.0));
+        let none = judge(&fits, &["Menhir"], &[nothing], &[]);
         assert!(
             none.len() == 1 && none[0].contains("take it off"),
             "{none:?}"
@@ -327,7 +368,7 @@ mod tests {
             "{stale:?}"
         );
 
-        let gone = judge(&[], &[], &[let_off("Gone", 0.1, 0.0)], &[]);
+        let gone = judge(&[], &[], &[let_off("Gone", (0.1, 0.0), (0.0, 0.0))], &[]);
         assert!(
             gone.len() == 1 && gone[0].contains("was not gauged"),
             "{gone:?}"

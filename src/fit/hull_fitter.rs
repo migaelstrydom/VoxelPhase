@@ -22,8 +22,6 @@ use crate::collision::hull_split::Plane;
 use crate::collision::ConvexHull;
 use crate::physics::ColliderShape;
 
-/// How many directions a hull's first corners are the extremes along.
-const SEED_DIRECTIONS: usize = 14;
 /// How many directions the corners a cut is judged by are the extremes
 /// along: enough that a hull of them has nearly its lump's volume.
 const OUTLINE_DIRECTIONS: usize = 64;
@@ -34,8 +32,6 @@ const SUNK_AIM: f32 = 0.5;
 /// How many planes a cut is tried along that hold the line from the drawn
 /// surface out to the hull's worst point.
 const PLANES_THROUGH_WORST: usize = 6;
-/// How nearly as far out as another a corner is, m, to be as far out.
-const OUT_AS_FAR: f32 = 1e-5;
 /// The least a cut must take off its lump's hull, as a share of its
 /// volume, to be worth a hull: over what a hull of an outline's few
 /// corners understates of its lump.
@@ -82,6 +78,46 @@ impl HullFitter {
     pub fn new(limits: HullLimits) -> Self {
         Self { limits }
     }
+
+    /// One hull round everything `drawn`, of no more corners than the
+    /// limit, with nothing cut and nothing gauged: what a cell already cut
+    /// small enough for one hull collides as, made in the milliseconds a
+    /// spawn has for each of a hundred. `None` if what is drawn encloses
+    /// nothing a collider takes.
+    ///
+    /// Whether one hull does fit is the cutter's to see to, and the
+    /// catalogue gauge's to check: [`Fitter::fit`] measures, and costs a
+    /// hundred times this.
+    pub fn wrap(&self, drawn: &Drawn, tolerance: Tolerance) -> Option<Wrapped> {
+        let corners = Lump {
+            triangles: drawn.triangles().to_vec(),
+        }
+        .corners();
+        let (hull, left_out) = Corners::round(&corners, self.limits.corners, sunk_aim(tolerance))?;
+        let (frame, hull) = hull.collider()?;
+        Some(Wrapped {
+            frame,
+            hull: Arc::new(hull),
+            left_out,
+        })
+    }
+}
+
+/// One hull round a look, not gauged against it.
+#[derive(Debug, Clone)]
+pub struct Wrapped {
+    /// Where the hull is, in the frame of what was drawn.
+    pub frame: Isometry3<f32>,
+    pub hull: Arc<ConvexHull>,
+    /// How far a drawn corner stands over a face of it, m: what the limit
+    /// on corners left out.
+    pub left_out: f32,
+}
+
+/// How far a hull's corners are chosen to leave the rest standing over
+/// its faces, m.
+fn sunk_aim(tolerance: Tolerance) -> f32 {
+    SUNK_AIM * tolerance.sunk
 }
 
 impl Fitter for HullFitter {
@@ -183,46 +219,9 @@ impl Fitting<'_> {
     }
 
     /// A hull of no more of `corners` than the limit, and how far the rest
-    /// stand over its faces: the extremes along a few directions, then
-    /// whichever corner stands furthest out, until none stands out by more
-    /// than the aim or the limit is met.
+    /// stand over its faces.
     fn hull(&self, corners: &[Vector3<f32>]) -> Option<(Corners, f32)> {
-        let limit = self.limits.corners.max(4);
-        let aim = SUNK_AIM * self.tolerance.sunk;
-        // Of corners as far out as each other, as all on a flat side over
-        // a face are, the one furthest from the hull's middle: that one is
-        // a corner of the side, and the rest lie on it.
-        let furthest = |hull: &Corners| {
-            let middle = hull.middle();
-            corners
-                .iter()
-                .map(|&corner| (hull.outside(corner), corner))
-                .max_by(|a, b| {
-                    let level = (a.0 - b.0).abs() <= OUT_AS_FAR;
-                    if level {
-                        (a.1 - middle).norm().total_cmp(&(b.1 - middle).norm())
-                    } else {
-                        a.0.total_cmp(&b.0)
-                    }
-                })
-                .expect("a hull has corners")
-        };
-        let mut hull = Corners::of(&extremes(corners, SEED_DIRECTIONS.min(limit)))?;
-        loop {
-            let (out, corner) = furthest(&hull);
-            if out <= aim || hull.at.len() >= limit {
-                return Some((hull, out.max(0.0)));
-            }
-            let mut wider = hull.at.clone();
-            wider.push(corner);
-            match Corners::of(&wider) {
-                // A corner the hull would not keep is no way forward.
-                Some(next) if next.at.len() <= limit && next.outside(corner) < 0.5 * out => {
-                    hull = next;
-                }
-                _ => return Some((hull, out)),
-            }
-        }
+        Corners::round(corners, self.limits.corners, sunk_aim(self.tolerance))
     }
 
     /// Whether a piece is as good as the tolerance asks.
@@ -296,7 +295,8 @@ impl Fitting<'_> {
 
     /// Joins pieces whose hull as one fits no worse than they do apart, and
     /// then, while there are more than the limit, the two whose joining
-    /// adds the least hull.
+    /// adds the least hull; or, if no two make a hull as one, drops the
+    /// least of them.
     fn join(&self, pieces: &mut Vec<Piece>) {
         // Pairs already found not to fit as one, by their hulls.
         let mut refused: Vec<(Arc<ConvexHull>, Arc<ConvexHull>)> = Vec::new();
@@ -325,13 +325,13 @@ impl Fitting<'_> {
                 let skin = self.tolerance.proud
                     * (first.collider.surface_area() + second.collider.surface_area());
                 if added > skin {
-                    break;
+                    continue;
                 }
                 let Some(one) = self.piece(first.lump.with(&second.lump)) else {
                     continue;
                 };
                 let allowed_proud = self.tolerance.proud.max(first.proud).max(second.proud);
-                let allowed_out = (SUNK_AIM * self.tolerance.sunk)
+                let allowed_out = sunk_aim(self.tolerance)
                     .max(first.left_out)
                     .max(second.left_out);
                 if one.proud <= allowed_proud && one.left_out <= allowed_out {
@@ -346,14 +346,25 @@ impl Fitting<'_> {
                     Some((a, b, one))
                 });
             }
-            let Some((a, b, one)) = joined else {
-                return;
-            };
-            // `b` is the later of the two, so taking it out first leaves
-            // `a` where it was.
-            pieces.swap_remove(b);
-            pieces.swap_remove(a);
-            pieces.push(one);
+            match joined {
+                Some((a, b, one)) => {
+                    // `b` is the later of the two, so taking it out first
+                    // leaves `a` where it was.
+                    pieces.swap_remove(b);
+                    pieces.swap_remove(a);
+                    pieces.push(one);
+                }
+                // No two of them make a hull as one (far apart and small,
+                // their hull would be a needle): the limit holds, and the
+                // least of them goes without, which the fit then says.
+                None if over => {
+                    let least = (0..pieces.len())
+                        .min_by(|&a, &b| pieces[a].volume.total_cmp(&pieces[b].volume))
+                        .expect("more pieces than the limit");
+                    pieces.swap_remove(least);
+                }
+                None => return,
+            }
         }
     }
 }
@@ -407,7 +418,10 @@ fn cut_normals(out: Option<Vector3<f32>>) -> impl Iterator<Item = Vector3<f32>> 
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::UnitQuaternion;
+
     use super::*;
+    use crate::collision::convex_hull::MAX_HULL_VERTICES;
     use crate::collision::Triangle;
     use crate::fit::box_triangles;
 
@@ -517,14 +531,14 @@ mod tests {
         assert!((fitted.fit.proud - 1.0).abs() < 0.02, "{:?}", fitted.fit);
     }
 
-    #[test]
-    fn a_round_thing_is_sunk_by_what_its_corners_leave_out() {
-        // A ball of 1 m, drawn in 32 by 16 facets.
-        let (around, down) = (32, 16);
+    /// A ball drawn in `around` by `down` facets, each corner
+    /// `radius(turn, tilt)` from its middle.
+    fn ball(around: usize, down: usize, radius: impl Fn(f32, f32) -> f32) -> Drawn {
         let at = |i: usize, j: usize| {
-            let turn = std::f32::consts::TAU * i as f32 / around as f32;
+            let turn = std::f32::consts::TAU * (i % around) as f32 / around as f32;
             let tilt = std::f32::consts::PI * j as f32 / down as f32;
             Point3::new(tilt.sin() * turn.cos(), tilt.cos(), tilt.sin() * turn.sin())
+                * radius(turn, tilt)
         };
         let mut triangles = Vec::new();
         for i in 0..around {
@@ -535,6 +549,12 @@ mod tests {
         }
         let drawn = Drawn::new(triangles);
         assert_eq!(drawn.open_edges(), 0);
+        drawn
+    }
+
+    #[test]
+    fn a_round_thing_is_sunk_by_what_its_corners_leave_out() {
+        let drawn = ball(32, 16, |_, _| 1.0);
 
         let few = HullFitter::default().fit(&drawn, Tolerance::STANDING);
         assert_eq!(few.hulls.len(), 1);
@@ -550,5 +570,151 @@ mod tests {
         assert!(many.hulls[0].1.vertices.len() > 24);
         assert!(many.fit.proud < 1e-3, "{:?}", many.fit);
         assert!(many.fit.sunk < 0.5 * few.fit.sunk, "{:?}", many.fit);
+    }
+
+    #[test]
+    fn a_wrap_is_the_one_hull_a_fit_of_one_hull_makes_and_says_what_it_left_out() {
+        let limits = HullLimits {
+            hulls: 1,
+            corners: 24,
+        };
+        let drawn = ball(24, 12, |_, _| 1.0);
+        let fitter = HullFitter::new(limits);
+        let wrapped = fitter
+            .wrap(&drawn, Tolerance::STANDING)
+            .expect("a ball has a hull");
+        let fitted = fitter.fit(&drawn, Tolerance::STANDING);
+        assert_eq!(wrapped.hull.vertices, fitted.hulls[0].1.vertices);
+        assert_eq!(wrapped.frame, fitted.hulls[0].0);
+        // What it says it left out is under what the gauge finds sunk, and
+        // most of it: a corner's height over a face understates how far it
+        // is from the hull.
+        assert!(
+            wrapped.left_out <= fitted.fit.sunk + 1e-4 && wrapped.left_out > 0.5 * fitted.fit.sunk,
+            "left out {} of {:?}",
+            wrapped.left_out,
+            fitted.fit
+        );
+
+        // An L is wrapped all the same: one hull, bridging its hollow.
+        let wrapped = fitter
+            .wrap(&an_l(), Tolerance::STANDING)
+            .expect("an L has a hull");
+        assert!(wrapped.left_out < 1e-4, "{}", wrapped.left_out);
+        // And a card is not.
+        let card = boxes(&[([0.0, 0.0, 0.0], [1.0, 1.0, 0.001])]);
+        assert!(fitter.wrap(&card, Tolerance::STANDING).is_none());
+    }
+
+    #[test]
+    fn a_low_pyramid_gets_its_hull_though_no_seed_direction_finds_its_peak() {
+        let peak = Point3::new(0.0, 0.3, 0.0);
+        let base = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            .map(|(x, z)| Point3::new(x, 0.0, z));
+        let mut triangles = vec![
+            Triangle::new(base[0], base[1], base[2]),
+            Triangle::new(base[0], base[2], base[3]),
+        ];
+        for k in 0..4 {
+            triangles.push(Triangle::new(base[(k + 1) % 4], base[k], peak));
+        }
+        let drawn = Drawn::new(triangles);
+        assert_eq!(drawn.open_edges(), 0);
+        let fitted = HullFitter::default().fit(&drawn, Tolerance::STANDING);
+        assert_eq!(fitted.hulls.len(), 1);
+        assert_eq!(fitted.hulls[0].1.vertices.len(), 5);
+        assert!(Tolerance::STANDING.holds(&fitted.fit), "{:?}", fitted.fit);
+    }
+
+    #[test]
+    fn a_card_at_a_slant_gets_no_hull_and_the_fit_says_so() {
+        let turn = UnitQuaternion::from_euler_angles(0.4, 0.2, 0.9);
+        let corner = |x: f32, z: f32| turn * Point3::new(x, 0.0, z);
+        let [a, b, c, d] = [
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(1.0, 2.0),
+            corner(0.0, 2.0),
+        ];
+        // Both its sides, which share its four corners.
+        let drawn = Drawn::new(vec![
+            Triangle::new(a, b, c),
+            Triangle::new(a, c, d),
+            Triangle::new(a, c, b),
+            Triangle::new(a, d, c),
+        ]);
+        let fitted = HullFitter::default().fit(&drawn, Tolerance::STANDING);
+        assert!(fitted.hulls.is_empty());
+        assert!(!Tolerance::STANDING.holds(&fitted.fit), "{:?}", fitted.fit);
+    }
+
+    #[test]
+    fn blocks_that_fit_as_one_are_joined_though_a_pair_that_does_not_adds_less() {
+        // Two pebbles far apart add less hull, joined, than the two blocks
+        // do, and far more than a skin over the pebbles: they are tried
+        // first and are no reason to leave the blocks apart.
+        let drawn = boxes(&[
+            ([0.0, 0.0, 0.0], [10.0, 10.0, 10.0]),
+            ([10.05, 0.0, 0.0], [20.05, 10.0, 10.0]),
+            ([100.0, 0.0, 0.0], [100.1, 0.1, 0.1]),
+            ([103.0, 0.0, 0.0], [103.1, 0.1, 0.1]),
+        ]);
+        let loose = Tolerance {
+            proud: 0.1,
+            sunk: 0.1,
+        };
+        let fitted = HullFitter::default().fit(&drawn, loose);
+        assert_eq!(fitted.hulls.len(), 3);
+    }
+
+    #[test]
+    fn lumps_that_make_no_hull_as_one_keep_the_limit_and_the_fit_says_what_went_without() {
+        // Two small cubes 10 m apart: a hull round both would be a needle.
+        let drawn = boxes(&[
+            ([0.0, 0.0, 0.0], [0.1, 0.1, 0.1]),
+            ([10.0, 0.0, 0.0], [10.1, 0.1, 0.1]),
+        ]);
+        let fitted = HullFitter::new(HullLimits {
+            hulls: 1,
+            ..HullLimits::MOVING
+        })
+        .fit(&drawn, Tolerance::STANDING);
+        assert_eq!(fitted.hulls.len(), 1);
+        assert!(fitted.fit.sunk > 9.0, "{:?}", fitted.fit);
+    }
+
+    #[test]
+    fn a_hull_asked_for_more_corners_than_a_collider_takes_has_as_many_as_it_takes() {
+        let drawn = ball(48, 24, |_, _| 1.0);
+        let fitted = HullFitter::new(HullLimits {
+            hulls: 1,
+            corners: 500,
+        })
+        .fit(&drawn, Tolerance::STANDING);
+        assert_eq!(fitted.hulls.len(), 1);
+        assert_eq!(fitted.hulls[0].1.vertices.len(), MAX_HULL_VERTICES);
+    }
+
+    #[test]
+    fn a_waisted_thing_at_a_slant_is_cut_at_its_waist_and_no_lump_goes_without() {
+        // Two lobes about an axis square to none of the cuts' fixed planes,
+        // 1 m out at their ends and 0.4 m at the waist between them: round,
+        // so its cuts leave lumps with slivers along their rims.
+        let axis = Vector3::new(1.0, 2.0, 3.0).normalize();
+        let drawn = ball(32, 16, |turn, tilt| {
+            let way = Vector3::new(tilt.sin() * turn.cos(), tilt.cos(), tilt.sin() * turn.sin());
+            0.4 + 0.6 * way.dot(&axis).powi(2)
+        });
+        let one = HullFitter::new(HullLimits {
+            hulls: 1,
+            ..HullLimits::MOVING
+        })
+        .fit(&drawn, Tolerance::STANDING);
+        assert!(one.fit.proud > 0.05, "{:?}", one.fit);
+
+        let fitted = HullFitter::default().fit(&drawn, Tolerance::STANDING);
+        assert!(fitted.hulls.len() > 1 && fitted.hulls.len() <= HullLimits::MOVING.hulls);
+        assert!(fitted.fit.proud < 0.25 * one.fit.proud, "{:?}", fitted.fit);
+        assert!(fitted.fit.sunk <= one.fit.sunk, "{:?}", fitted.fit);
     }
 }

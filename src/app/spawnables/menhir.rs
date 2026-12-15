@@ -47,8 +47,8 @@ const RINGS: usize = 6;
 const BURIED_FRACTION: f32 = 0.2;
 /// What bounds its collider: one hull, since no cut brings a hull nearer
 /// the shallow dishes the weather leaves, and as many corners as a hull
-/// may have, since a stone this size is round to within the tolerance
-/// only with that many.
+/// may have: with them a stone 4 m tall is round to within 2 cm nearly
+/// everywhere it can stand, and one 6 m tall to within 2.6 cm.
 const LIMITS: HullLimits = HullLimits {
     hulls: 1,
     corners: 128,
@@ -330,13 +330,15 @@ mod tests {
 
     use super::*;
     use crate::app::spawnables::stone::inside_out;
+    use crate::collision::ConvexHull;
     use crate::fit::{gauge, Shapes};
     use crate::physics::ColliderShape;
     use crate::rendering::vertex::Vertex;
 
-    /// The deepest dish the weather wears in a menhir's side, m, which one
-    /// hull stands over.
-    const WORN_DISH: f32 = 0.07;
+    /// The deepest dish the weather wears in a menhir's side, as a share of
+    /// how thick its foot is: what one hull stands over. Measured over
+    /// forty places at each of three sizes, the worst is 4.8%.
+    const WORN_DISH: f32 = 0.05;
 
     fn drawing(egg: &EggParams) -> Vec<(Vec<Vertex>, Vec<u32>)> {
         let hull = build_egg_hull(egg);
@@ -355,17 +357,20 @@ mod tests {
             .collect()
     }
 
-    /// The arena's menhir, where it stands.
-    fn arena_menhir() -> (crate::collision::ConvexHull, Arc<Model>) {
-        let egg = EggParams {
-            half_height: 2.0,
-            bottom_radius: 0.8,
-            top_radius: 0.5,
-        };
-        let form = build_egg_hull(&egg);
+    /// The arena's menhir.
+    const ARENA: EggParams = EggParams {
+        half_height: 2.0,
+        bottom_radius: 0.8,
+        top_radius: 0.5,
+    };
+
+    /// The egg a menhir of `egg` is worn from, and how it looks worn where
+    /// it stands at `anchor`.
+    fn worn(egg: &EggParams, anchor: Vector3<f32>) -> (ConvexHull, Arc<Model>) {
+        let form = build_egg_hull(egg);
         let model = weathered_model(
             &form,
-            Vector3::new(15.0, 1.2, 0.0),
+            anchor,
             StoneTexture::WEATHERED.uvs(1.0),
             MaterialId(0),
         );
@@ -374,7 +379,7 @@ mod tests {
 
     #[test]
     fn a_menhir_collides_as_it_is_drawn_worn_and_not_as_the_egg_it_was_worn_from() {
-        let (form, model) = arena_menhir();
+        let (form, model) = worn(&ARENA, Vector3::new(15.0, 1.2, 0.0));
         let mut triangles = Vec::new();
         model_triangles(&model, &mut triangles);
         let drawn = Drawn::new(triangles);
@@ -391,10 +396,13 @@ mod tests {
         assert!(unworn.proud > 0.14, "{unworn:?}");
 
         // Fitted, it stands out only over the dishes worn in its sides,
-        // and the stone nowhere stands out of it past the tolerance.
+        // and here the stone nowhere stands out of it past the tolerance.
+        // How it is worn depends on where it stands: the sweep in the fit
+        // scenarios holds every place and size.
         let fitted = fitted_to(&model);
         assert_eq!(fitted.hulls.len(), 1);
-        assert!(fitted.fit.proud < WORN_DISH, "{:?}", fitted.fit);
+        let dish = WORN_DISH * 2.0 * ARENA.bottom_radius;
+        assert!(fitted.fit.proud < dish, "{:?}", fitted.fit);
         assert!(
             fitted.fit.sunk <= Tolerance::STANDING.sunk,
             "{:?}",
@@ -420,6 +428,52 @@ mod tests {
         ] {
             for (vertices, indices) in drawing(&egg) {
                 assert_eq!(inside_out(&vertices, &indices), 0);
+            }
+        }
+    }
+
+    #[cfg(feature = "fit_scenarios")]
+    mod scenarios {
+        use super::*;
+
+        /// Wherever a menhir stands, and whatever its size, its one hull
+        /// stands over its dishes and no further, and the stone stands out of
+        /// it by little more than the tolerance at worst.
+        #[test]
+        fn a_menhir_of_any_size_fits_wherever_it_stands() {
+            /// What 128 corners leave of the tallest stone, m.
+            const ROUND_TO: f32 = 0.026;
+            let sizes = [
+                ARENA,
+                EggParams {
+                    half_height: 1.0,
+                    bottom_radius: 0.4,
+                    top_radius: 0.25,
+                },
+                EggParams {
+                    half_height: 3.0,
+                    bottom_radius: 0.6,
+                    top_radius: 0.3,
+                },
+            ];
+            for egg in &sizes {
+                for place in 0..40 {
+                    let anchor = Vector3::new(
+                        15.0 + 7.3 * place as f32,
+                        1.2 + 0.31 * (place % 5) as f32,
+                        -20.0 + 11.7 * (place % 7) as f32,
+                    );
+                    let (_, model) = worn(egg, anchor);
+                    let fitted = fitted_to(&model);
+                    assert_eq!(fitted.hulls.len(), 1);
+                    let dish = WORN_DISH * 2.0 * egg.bottom_radius;
+                    assert!(
+                        fitted.fit.proud < dish && fitted.fit.sunk < ROUND_TO,
+                        "{} m tall at {anchor:?}: {:?}",
+                        2.0 * egg.half_height,
+                        fitted.fit
+                    );
+                }
             }
         }
     }

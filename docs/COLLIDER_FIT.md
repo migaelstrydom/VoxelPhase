@@ -583,10 +583,13 @@ hull). *Built in phase 1* (`src/fit/hull_fitter.rs`), for a whole look:
 1. The drawn triangles are parted into the lumps that hang together. A
    look of several shells gets a hull for each.
 2. A lump's hull is made of its own drawn corners: the extremes along a
-   few directions, then whichever corner stands furthest out of the hull
-   so far, until none stands out by half the sunk tolerance or the limit
-   on corners is met. A hull of drawn corners is inside the drawn hull,
-   so it starts sunk and never proud of a convex look.
+   few directions and four far-flung ones (so a lump whose peak no
+   direction finds still starts as a solid), then whichever corner stands
+   furthest out of the hull so far, until none stands out by half the
+   sunk tolerance or the limit on corners is met. A corner the hull
+   refuses is passed over for the next, and the turns are bounded. A hull
+   of drawn corners is inside the drawn hull, so it starts sunk and never
+   proud of a convex look.
 3. Each hull is gauged against everything drawn. While one is proud past
    the tolerance and hulls remain, the proudest lump is cut by a plane
    through the bottom of the hollow it bridges (the drawn point straight
@@ -597,12 +600,29 @@ hull). *Built in phase 1* (`src/fit/hull_fitter.rs`), for a whole look:
    one.
 4. Lumps whose hull as one fits no worse than they do apart are joined,
    and while there are more than the limit, the two whose joining adds
-   the least.
-5. A hull with a sliver face loses the corner that makes it. A hull whose
-   faces do not close, or too thin to collide, is no hull.
+   the least. If no two left make a hull as one, the least lump goes
+   without: the limit on hulls always holds.
+5. A hull with a sliver face, or a face its middle is not clearly behind,
+   loses the corner that makes it. A hull thinner across any of its faces
+   than a fiftieth of its size is no hull, whichever way it lies.
 
-It returns the measured `Fit` even when the limits ran out first. The caller
-decides whether that fails a test.
+It returns the measured `Fit` even when the limits ran out first, and when a
+lump got no hull: what that lump draws is then sunk by its whole thickness,
+and the fit says so. The caller decides whether that fails a test. A kind
+left with no collider at all is found by the catalogue gauge; the fitter
+does not invent a hull for it.
+
+A cell already cut small enough for one hull takes `HullFitter::wrap`: step
+2 alone, over everything drawn, with nothing gauged. It answers with the
+hull and what its corners left out, in milliseconds where a fit takes
+tenths of a second, which is what a spawn of a hundred cells can afford.
+Whether one hull does fit such a cell is the cutter's to see to and the
+catalogue gauge's to check.
+
+Two things the gauge and the fitter leave as they are, known: a look wound
+inside out reads as its own outside (the gauge trusts the winding), and a
+fitted hull's flat side is several triangles in a plane, each a face to the
+engine, where one polygon would give contacts a wider patch to rest on.
 
 `Fitter` and `HullFitter` live in `src/fit/`, beside the gauge. Still to
 come with phase 2, where a cell first needs them: a `Bound` to clip to (how
@@ -611,14 +631,40 @@ stands every face in by a hairline, so freed neighbours never start flush.
 A capsule shorter than it is wide is not refused anywhere yet; the gauge
 measures it as the longer capsule the engine collides.
 
-What it cannot do: follow a shallow dish in a surface that is convex over
-all. The menhir's worn look has dishes 6 cm deep and half a metre across;
-no plane takes 0.2% off its hull, and cutting anyway buys little. One hull
-of 128 corners is sunk 1.8 cm and proud 6.0 cm there, where the egg it is
-worn from stood 15.1 cm over the tip. Fewer corners trade the other way:
-48 give 4.5 cm proud and 5.1 cm sunk, 24 give 13.8 cm sunk. Fitting it
-takes 83 ms (quick profile), at each spawn, since each menhir is worn
-differently.
+What it cannot do:
+
+- **Follow a shallow dish in a surface that is convex over all.** The
+  menhir's worn look has dishes several centimetres deep and half a metre
+  across; no plane takes 0.2% off its hull, and cutting anyway buys
+  little. A menhir is worn by where it stands, so its numbers are a
+  range, measured at forty places for each of three sizes with one hull
+  of 128 corners:
+
+  | Menhir (height, foot) | Proud, worst | Sunk, worst | Fitting, each |
+  |---|---|---|---|
+  | 2 m, 0.8 m | 3.5 cm | 1.0 cm | 48 ms |
+  | 4 m, 1.6 m (the arena's) | 7.2 cm | 2.1 cm | 92 ms |
+  | 6 m, 1.2 m | 5.8 cm | 2.5 cm | 134 ms |
+
+  Proud is the depth of the deepest dish, which is 4.5% to 4.8% of the
+  foot's width at every size. Sunk passes the 2 cm tolerance at one place
+  in forty for the two larger: 128 corners are as many as a hull has.
+  Where the arena's stands it is 6.4 proud and 1.8 sunk; the egg it is
+  worn from stood 15.1 cm over its tip. Fewer corners trade the other
+  way: 48 give 4.5 cm proud and 5.1 cm sunk there, 24 give 13.8 cm sunk.
+  The time is paid at each spawn (quick profile).
+- **Cut a thin shell or a shallow dome into what one hull each fits.** A
+  cut is worth making by the hull volume it saves, and a shell's hull is
+  mostly its hollow either side of any plane. Gate A's table below is
+  what that costs: an outcrop's tile fitted alone takes nine to fourteen
+  hulls. Cells must be cut small enough for one hull each before they
+  reach the fitter.
+- **Bring a round thing within the sunk tolerance at few corners.** At 24
+  corners a ball or a limb's rounded end is sunk about a tenth of its
+  radius.
+- **Be quick.** 0.4 to 1 s for a tile a metre across, several seconds for
+  a big one, in the quick profile; most of it is the gauging of every
+  candidate cut. Nothing fits at spawn but the menhir.
 
 Where one hull fits an inner node of the tree within the *coarse* tolerance,
 the node keeps it. A big piece then flies as few hulls.
@@ -1081,7 +1127,10 @@ gate A, and whether the runtime is rebuilt at gate B.
      within `HullLimits` and returning the measured `Fit` ("`Fitter`"
      above says how, and what it cannot do).
    - *Done for the menhir:* its hull is fitted to its worn look, not the
-     look worn from its hull: 15.1 cm proud becomes 6.0, with 1.8 sunk.
+     look worn from its hull: where the arena's stands, 15.1 cm proud
+     becomes 6.4, with 1.8 sunk. A sweep of forty places at three sizes
+     holds proud under 5% of the foot's width and sunk under 2.6 cm
+     (`fit_scenarios`).
      *Not done for the brazier:* its one hull from feet to lip is meant
      (a walker pushes it and does not wedge under the bowl), so it has a
      line in `BY_HAND` and one in the exemptions. *Not done* for the rock,
@@ -1089,26 +1138,31 @@ gate A, and whether the runtime is rebuilt at gate B.
      off at what it measures, its cause not traced.
    - *Done: the catalogue gauge* (`fit_probe --catalogue`; the
      `fit_scenarios` suite). `levels/every_kind.catalogue.ron` places one
-     of each of the 76 kinds a level can place (and each outcrop form);
+     of each of the 75 kinds a level can place (and each outcrop form);
      each is gauged every 2 cm, whole against the standing tolerance and
      part by part against the loose one. A unit test refuses a kind that
      is not placed there, and the kinds are read from `LevelObject`
      itself, so no file opts in. It judges by kind: the outcrop's line is
      its worst form.
    - *Done: the refusal* (`app::colliders`). A file under `app/` or
-     `creature/` that says `ColliderDesc::convex_hull(`, or makes more
-     than one ball, box or capsule, fails a test unless it is listed. One
+     `creature/` fails a test unless it is listed, if it makes a hull by
+     any of the five routes there are to one (`ColliderDesc::convex_hull`,
+     `build_convex_hull`, `ConvexHull::new`, a `ColliderShape::ConvexHull`
+     or a `StoneShape::Hull` written out), makes more than one ball, box
+     or capsule, or makes one in a loop its body is not made in. One
      primitive that is its own look is free, and so is whatever comes
-     from the fitter.
+     from the fitter. The door reads source: a sixth route to a hull, or a
+     layout it cannot tell from one collider to a body, passes it, and is
+     held by the catalogue gauge alone.
    - *Done: the exemptions list* (decision 10), in `app::colliders`, in
      four parts, every line with its reason:
 
      | List | Lines | What it lets off |
      |---|---|---|
-     | `EXEMPTIONS` | 27 | A kind past the tolerance, to a ceiling in cm. The gauge fails it past the ceiling, and fails a ceiling more than 1 cm over what it now measures |
+     | `EXEMPTIONS` | 27 | A kind past the tolerance, to four ceilings in cm: proud and sunk as it stands, proud and sunk part by part. The gauge fails it past any of them, and fails a ceiling more than 1 cm over what it now measures. With one ceiling a way over both, a whole could get worse under cover of a worse part |
      | `NOT_GAUGED` | 17 | A kind the gauge cannot judge: twelve creatures (contact envelopes by design), two pickups, the rooted shrub, and the two driven bodies the survey does not reach |
-     | `BY_HAND` | 6 | A file whose hand-made collider is meant: the brazier, and the five solids whose hull is what they draw |
-     | `PREDATES` | 25 | A file that made colliders by hand before the fitter. It only shrinks |
+     | `BY_HAND` | 9 | A file whose hand-made collider is meant: the brazier, the five solids whose hull is what they draw, the menhir (the egg its look is worn from), the hull builder the old files share, and the creature shells that re-shape a body as it breaks |
+     | `PREDATES` | 33 | A file that made colliders by hand before the fitter. It only shrinks |
 
    - *Done in part: seeded faults.* Held now, each by a test that fails
      on it: a hull bridging an opening (the gauge; the fitter's L), a look
@@ -1132,6 +1186,26 @@ gate A, and whether the runtime is rebuilt at gate B.
      nothing about the same form elsewhere.
    - **The survey reads dynamic bodies only.** The moving platform and
      the ferry fish, which the player stands on, are not gauged.
+   - **The shared hull builder could fold.** `geometry::convex_hull` took
+     every face a new point saw. Along a cut edge, where points lie a
+     rounding off a plane, the faces a point sees need not hang together;
+     their rim was then two loops and the surface crossed itself. The
+     collision hull made from it had a face wound the wrong way, or the
+     fitter threw it away and the lump got none: 190 of one dome's tiles
+     and their candidate cuts. The builder now takes only the faces that
+     hang together with the one the point is furthest outside, and leaves
+     out a point whose rim is not one loop or whose new faces would face
+     in. Seven points from a real tile hold it (the old builder fails
+     them); every other hull in the game comes out as before.
+   - **An independent review of the fitter** (a fresh agent, given the
+     code and not its author's view of it) found it could panic on a flat
+     hull at a slant, leave a lump without a hull in four ways, stop
+     joining at the first pair that did not fit, exceed its limit on
+     hulls, and loop without bound; that the menhir's numbers were one
+     stone's; that the door missed hulls and layouts made by other
+     routes; that one ceiling a way let a whole hide behind a part; and
+     that three tests could not fail. Each is fixed with a test that
+     fails on the old code, or stated above as a limit.
 2. **Cells, for outcrops, on today's runtime.**
    - The build side for sampled solids: `Sampled`, `Seams`, `Voronoi`,
      `TreeBuilder`, `CutMesh`, and `BreakableDesc` with its defaults. One
@@ -1147,6 +1221,40 @@ gate A, and whether the runtime is rebuilt at gate B.
      the chord arithmetic; and what a whole body of that many colliders
      costs a frame under the player and under a pile at rest, since
      today's runtime has no cover to keep an unbroken solid coarse.
+
+     *Measured first, on today's parts:* what the fitter makes of each
+     part's own look, cut as the part is cut today (`fit_probe
+     levels/test_arena.level.ron --only Outcrop --burst --parts --refit
+     16x24`: up to 16 hulls of 24 corners a part). Centimetres, the worst
+     part of each outcrop alone against its own look:
+
+     | Outcrop | Parts | Today: proud | sunk | Fitted: hulls in all | proud | sunk | Fitting |
+     |---|---|---|---|---|---|---|---|
+     | Dome, scale 3.5 | 11 | 85.8 | 124.9 | 169 | 30.0 | 8.0 | 65 s |
+     | Dome | 12 | 30.5 | 9.9 | 129 | 5.3 | 2.3 | 9 s |
+     | Egg, grey-green | 16 | 30.3 | 113.5 | 121 | 10.1 | 9.8 | 16 s |
+     | Egg | 17 | 27.2 | 117.4 | 130 | 9.8 | 8.9 | 16 s |
+     | Dome, scale 0.6 | 27 | 22.8 | 56.4 | 58 | 22.6 | 3.9 | 7 s |
+     | Thorns | 5 | 30.8 | 30.4 | 41 | 25.3 | 11.8 | 4 s |
+     | Horns | 4 | 82.3 | 149.0 | 53 | 16.5 | 12.9 | 6 s |
+     | Spires | 6 | 52.8 | 52.1 | 75 | 21.3 | 11.7 | 9 s |
+
+     Fitting each part to its own look takes the worst sunk from over a
+     metre to a tenth of one: the colliders made beside the looks were the
+     larger fault. It does not make today's parts fit. A tile of the plain
+     dome comes within 5 cm only as nine to fourteen hulls, ten times the
+     colliders, and the big dome's tiles do not come within 30 cm at
+     sixteen each: a tile is a piece of shell, and no few hulls follow a
+     shell. The limbs stay 16 to 25 cm proud because each is cut out with
+     a ball of the base round its root, which no hull follows either.
+
+     So the cells are what must change, as the chord arithmetic says: a
+     tile of chord c on a wall of radius R bridges it by c²/8R, and one
+     hull fits it when that is within the tolerance. For 3 cm that is a
+     chord under 0.49 m at R = 1 m and under 0.92 m at R = 3.5 m; for 5 cm,
+     0.63 m and 1.18 m. Tiles that size are 25 to 40 on a plain dome and
+     about 100 on the big one, of one hull each, against 129 and 169 hulls
+     above for a worse fit. The table of cells laid by that rule follows.
    - The battery (see Done), every row. Outcrops run on the new build
      side; glass, blocks, timber, shells, trees and terrain's boulders run
      as they are today. What fails is gate B's list.
@@ -1297,8 +1405,8 @@ today's code in phase 2, where its failing cells are gate B's list.
   It should fall as routes are ported and stay flat as objects are added.
   If it grows with each new object the framework has failed, whatever the
   tests say. At the end of phase 1: 27 kinds let off and 17 not gauged
-  (`fit_probe --catalogue` prints the 44), 6 files by hand on purpose and
-  25 that predate the fitter.
+  (`fit_probe --catalogue` prints the 44), 9 files by hand on purpose and
+  33 that predate the fitter.
 - **Fixes after landing.** How many collider or fracture fixes the next
   real object needs once it is in. Only the trial estimates this
   beforehand, so it is tallied as it happens.
@@ -1307,7 +1415,33 @@ today's code in phase 2, where its failing cells are gate B's list.
 
 Whether a break looks right is not a number. At each gate there is one
 contact sheet per kind, before and after each insult, rendered headless and
-accepted or refused by eye, as the block families were.
+accepted or refused by eye, as the block families were. The eye is the
+agent's doing the work and a fresh agent's who has not seen the code; the
+sheets go to the maintainer with the verdicts, to overrule.
+
+A sheet is a pair of frames of the real game from one camera, the second
+ten seconds after a grenade dropped beside the thing:
+
+```bash
+render_perf --snapshot before.png --seconds 0.5 --eye X,Y,Z --look X,Y,Z
+render_perf --snapshot after.png --at X,Z --drop-at 0.5 --seconds 10 --eye X,Y,Z --look X,Y,Z
+```
+
+**The baseline, the arena's outcrops as phase 1 left them:**
+
+| Form | Verdict | What the eye sees |
+|---|---|---|
+| Dome, scale 1 | Good; the bar | Eight or so thick curved shards round a crater, wall thickness showing, fresh stone on the cut faces. Reads as a broken pot |
+| Egg | Refused | A flattened heap of plates lying through one another, thin as card: the plates' colliders are smaller than the plates, so they sink into each other and the ground |
+| Horns with a ring | Refused | The crown comes off with a horn as a disc on its root, like the bell of a trumpet, and leaves the base scooped. The ring goes to dust whole. Cut faces are the skin's colour |
+| Spires | Refused | The scoops where spikes came off read well, as conchoidal breaks. Their rims are saw-toothed, and each spike carries a thin brim of the base's skin. The base, its ground carved, falls over whole |
+| Dome, scale 3.5 | Refused | One slab of wall two metres across stands out of the dome like a hatch ajar, its edges ruled straight. Glass a metre from the blast is whole. Eleven tiles are too few to take a bite from |
+
+Three causes cover the refusals: tiles laid by a rule that does not know
+the outcrop's size (the big dome), colliders made beside the look and not
+from it (the egg), and a limb's region drawn as a ball round its root (the
+horns, the spires). Phase 2 is judged against this table as well as the
+numbers.
 
 ## Where this departs from what was asked or settled
 

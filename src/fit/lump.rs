@@ -257,13 +257,30 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_between_two_posts_parts_them() {
-        let mut triangles = unit_box_at(0.0);
-        triangles.extend(unit_box_at(1.0));
-        // Two boxes side by side share the corners of the face between them.
+    fn a_cut_under_two_posts_parts_them() {
+        // A sill of three boxes in a row, and a post on each end of it:
+        // boxes that touch share the corners of the face between them.
+        let mut triangles: Vec<Triangle> =
+            [0.0, 1.0, 2.0].into_iter().flat_map(unit_box_at).collect();
+        for x in [0.0, 2.0] {
+            triangles.extend(box_triangles(
+                Point3::new(x, 1.0, 0.0),
+                Point3::new(x + 1.0, 2.0, 1.0),
+            ));
+        }
         assert_eq!(Lump::pieces(triangles.clone()).len(), 1);
         let lump = Lump { triangles };
-        let (front, back) = lump.cut(&Plane::through(Vector3::new(0.0, 0.5, 0.0), Vector3::y()));
-        assert_eq!((front.len(), back.len()), (1, 1));
+        let (front, back) = lump.cut(&Plane::through(Vector3::new(0.0, 1.5, 0.0), Vector3::y()));
+        assert_eq!((front.len(), back.len()), (2, 1));
+        // Each is the top of one post: over one end of the sill, not both.
+        for post in &front {
+            let corners = post.corners();
+            let across = corners.iter().map(|corner| corner.x);
+            let (low, high) = (
+                across.clone().fold(f32::MAX, f32::min),
+                across.fold(f32::MIN, f32::max),
+            );
+            assert!((high - low - 1.0).abs() < 1e-6, "{low} to {high}");
+        }
     }
 }

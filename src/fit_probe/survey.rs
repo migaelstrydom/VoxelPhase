@@ -2,6 +2,7 @@
 //! its colliders against what it draws.
 
 use std::path::Path;
+use std::time::Instant;
 
 use nalgebra::{Isometry3, Point3};
 use rustc_hash::FxHashMap;
@@ -12,7 +13,10 @@ use super::lying::{lying, Lying};
 use super::stand::Stand;
 use crate::collision::Triangle;
 use crate::components::{ModelInstance, RigidBodyComponent};
-use crate::fit::{gauge_where, look_triangles, model_triangles, Collided, Drawn, Fit, Shapes};
+use crate::fit::{
+    gauge_where, look_triangles, model_triangles, Collided, Drawn, Fit, Fitter, HullFitter,
+    HullLimits, Shapes, Tolerance,
+};
 use crate::fracture::CompoundFracture;
 use crate::glass::GlassBubbles;
 use crate::level::load_level;
@@ -36,6 +40,9 @@ pub struct Survey<'a> {
     /// Grenades set off in order before anything is gauged, each played
     /// out until what it broke lies still.
     pub blasts: &'a [Point3<f32>],
+    /// Fit each body's look, and each part's, afresh within these limits:
+    /// what the fitter would make of it, beside what it collides as.
+    pub refit: Option<HullLimits>,
 }
 
 /// How near a capsule must be to an object for its standing there to be
@@ -68,6 +75,22 @@ pub struct Measured {
     pub open_edges: usize,
     /// Each capsule of the survey that stood near them.
     pub stands: Vec<Standing>,
+    /// What the fitter would make of what is drawn, if the survey asked.
+    pub refit: Option<Refit>,
+}
+
+/// What the fitter made of a look.
+#[derive(Debug, Clone)]
+pub struct Refit {
+    /// How many hulls it made.
+    pub hulls: usize,
+    /// How many corners they have in all.
+    pub corners: usize,
+    /// How they fit all that is drawn, under the ground too; its worst
+    /// points in the world.
+    pub fit: Fit,
+    /// How long the fitting took, s.
+    pub seconds: f32,
 }
 
 /// One body of a level, gauged.
@@ -311,6 +334,27 @@ impl Solids {
             triangles: self.triangles,
             open_edges: self.drawn.open_edges(),
             stands,
+            refit: spec.refit.map(|limits| self.refit(limits, to_world)),
+        }
+    }
+
+    /// What the fitter makes of all that is drawn, within `limits`.
+    fn refit(&self, limits: HullLimits, to_world: &Isometry3<f32>) -> Refit {
+        let start = Instant::now();
+        let fitted = HullFitter::new(limits).fit(&self.drawn, Tolerance::STANDING);
+        Refit {
+            hulls: fitted.hulls.len(),
+            corners: fitted
+                .hulls
+                .iter()
+                .map(|(_, hull)| hull.vertices.len())
+                .sum(),
+            fit: Fit {
+                worst_proud: to_world * fitted.fit.worst_proud,
+                worst_sunk: to_world * fitted.fit.worst_sunk,
+                ..fitted.fit
+            },
+            seconds: start.elapsed().as_secs_f32(),
         }
     }
 }

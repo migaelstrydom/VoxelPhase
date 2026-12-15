@@ -1,7 +1,6 @@
 //! Points made into a convex hull, and a hull into a collider's.
 
 use nalgebra::{Isometry3, Translation3, Vector3};
-use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use crate::collision::convex_hull::{ConvexHull, HullFace, MAX_HULL_VERTICES};
@@ -12,9 +11,21 @@ use crate::geometry::convex_hull;
 /// may be: well clear of what a collider's hull takes for a face with no
 /// direction, so rounding never makes one.
 const LEAST_FACE_SHARE: f32 = 1.0e-4;
-/// Thinnest a hull may be against its thickest to be a collider: twice
-/// what a collider's hull refuses.
+/// Thinnest a hull may be against its size to be a collider: twice what a
+/// collider's hull refuses.
 const LEAST_THICKNESS: f32 = 0.02;
+/// How far behind each face, as a share of the hull's size, the middle of
+/// its corners must lie: a collider's hull winds each face by which side
+/// of it that middle is on, and rounding must not decide it.
+const BEHIND_EVERY_FACE: f32 = 1.0e-5;
+
+/// How many directions a hull's first corners are the extremes along.
+const SEED_DIRECTIONS: usize = 14;
+/// How nearly as far out as another a corner is, m, to be as far out.
+const OUT_AS_FAR: f32 = 1e-5;
+/// How many corners a hull may try for each it is allowed: one that would
+/// leave a face no collider takes is passed over for the next furthest out.
+const TRIES_A_CORNER: usize = 2;
 
 /// A convex hull as its corners and its faces, each three corners
 /// anticlockwise seen from outside.
@@ -27,10 +38,12 @@ pub(super) struct Corners {
 }
 
 impl Corners {
-    /// The hull of `points`, a corner taken out and the hull found again
-    /// while any face is a sliver: a point a hair outside a nearly flat
-    /// face leaves one, and a collider's hull refuses it. `None` if the
-    /// points enclose no volume.
+    /// The hull of `points`, fit to be a collider's: a corner taken out
+    /// and the hull found again while any face is one a collider's hull
+    /// would refuse or wind the wrong way (a sliver, which a point a hair
+    /// outside a nearly flat face leaves; a face the corners' middle does
+    /// not lie clearly behind). `None` if the points enclose no volume, or
+    /// a sheet too thin to collide, whichever way it lies.
     ///
     /// Its cost grows as the square of the points, so it is for hundreds;
     /// and a point lying on a flat side is kept as a corner, so it is for
@@ -39,27 +52,35 @@ impl Corners {
         let mut points = points.to_vec();
         loop {
             let (at, faces) = convex_hull(&points)?;
-            // Points in a plane to within rounding can leave it a surface
-            // with a fold in it: no hull.
-            if !closed(&faces) {
-                return None;
-            }
             let size = at
                 .iter()
                 .flat_map(|a| at.iter().map(move |b| (a - b).norm()))
                 .fold(0.0, f32::max);
-            let sliver = faces.iter().find(|&&[a, b, c]| {
-                (at[b] - at[a]).cross(&(at[c] - at[a])).norm() <= LEAST_FACE_SHARE * size * size
+            let middle = at.iter().sum::<Vector3<f32>>() / at.len() as f32;
+            let refused = faces.iter().find(|&&[a, b, c]| {
+                let area = (at[b] - at[a]).cross(&(at[c] - at[a]));
+                area.norm() <= LEAST_FACE_SHARE * size * size
+                    || area.normalize().dot(&(middle - at[a])) > -BEHIND_EVERY_FACE * size
             });
-            let Some(&[a, b, c]) = sliver else {
-                let planes = faces
+            let Some(&[a, b, c]) = refused else {
+                let planes: Vec<Plane> = faces
                     .iter()
                     .map(|&[a, b, c]| {
                         let normal = (at[b] - at[a]).cross(&(at[c] - at[a])).normalize();
                         Plane::through(at[a], normal)
                     })
                     .collect();
-                return Some(Self { at, faces, planes });
+                // Its least width across a face: an axis-aligned box round
+                // it would call a thin sheet thick if it lay at a slant.
+                let thickness = planes
+                    .iter()
+                    .map(|plane| {
+                        at.iter()
+                            .map(|corner| -plane.distance(*corner))
+                            .fold(0.0, f32::max)
+                    })
+                    .fold(f32::MAX, f32::min);
+                return (thickness >= LEAST_THICKNESS * size).then_some(Self { at, faces, planes });
             };
             // The corner nearest the line through the other two is the one
             // that barely stands out.
@@ -75,6 +96,60 @@ impl Corners {
             points = at;
             points.swap_remove(barely);
         }
+    }
+
+    /// A hull of no more than `limit` of `corners`, and how far the rest
+    /// stand over its faces: a few far-flung ones, then whichever corner
+    /// stands furthest out, until none stands out by more than `aim` or
+    /// the limit is met. A corner the hull would not keep, because it would
+    /// leave a face no collider takes, is passed over for the next.
+    pub fn round(corners: &[Vector3<f32>], limit: usize, aim: f32) -> Option<(Self, f32)> {
+        let limit = limit.clamp(4, MAX_HULL_VERTICES);
+        // The extremes come with four more, which alone are a hull.
+        let seeds = SEED_DIRECTIONS
+            .checked_add(4)
+            .filter(|&seeds| seeds <= limit)
+            .map_or(0, |_| SEED_DIRECTIONS);
+        let mut hull = Self::of(&extremes(corners, seeds))?;
+        let mut passed_over = vec![false; corners.len()];
+        for _ in 0..TRIES_A_CORNER * limit {
+            if hull.at.len() >= limit {
+                break;
+            }
+            // Of corners as far out as each other, as all on a flat side
+            // over a face are, the one furthest from the hull's middle:
+            // that one is a corner of the side, and the rest lie on it.
+            let middle = hull.middle();
+            let furthest = (0..corners.len())
+                .filter(|&index| !passed_over[index])
+                .map(|index| (hull.outside(corners[index]), index))
+                .max_by(|a, b| {
+                    if (a.0 - b.0).abs() <= OUT_AS_FAR {
+                        let from_middle = |index: usize| (corners[index] - middle).norm();
+                        from_middle(a.1).total_cmp(&from_middle(b.1))
+                    } else {
+                        a.0.total_cmp(&b.0)
+                    }
+                });
+            let Some((out, index)) = furthest.filter(|&(out, _)| out > aim) else {
+                break;
+            };
+            let mut wider = hull.at.clone();
+            wider.push(corners[index]);
+            match Self::of(&wider) {
+                Some(next)
+                    if next.at.len() <= limit && next.outside(corners[index]) < 0.5 * out =>
+                {
+                    hull = next;
+                }
+                _ => passed_over[index] = true,
+            }
+        }
+        let left_out = corners
+            .iter()
+            .map(|&corner| hull.outside(corner))
+            .fold(0.0, f32::max);
+        Some((hull, left_out))
     }
 
     /// Its volume, m³.
@@ -118,7 +193,7 @@ impl Corners {
 
     /// It as a collider's hull, in the frame of its corners' middle, which
     /// is returned with it. `None` if it has more corners than a collider's
-    /// hull may or is too thin to be one.
+    /// hull may, or lies so that the box round it is too thin for one.
     pub fn collider(&self) -> Option<(Isometry3<f32>, ConvexHull)> {
         if self.at.len() > MAX_HULL_VERTICES {
             return None;
@@ -153,20 +228,6 @@ impl Corners {
     }
 }
 
-/// Whether every edge of `faces` is run once each way: a surface with no
-/// hole, fold or seam in it.
-fn closed(faces: &[[usize; 3]]) -> bool {
-    let mut edges: FxHashMap<(usize, usize), u32> = FxHashMap::default();
-    for face in faces {
-        for k in 0..3 {
-            *edges.entry((face[k], face[(k + 1) % 3])).or_default() += 1;
-        }
-    }
-    edges
-        .iter()
-        .all(|(&(from, to), &count)| count == 1 && edges.get(&(to, from)) == Some(&1))
-}
-
 /// `count` directions spread evenly over the sphere.
 fn directions(count: usize) -> impl Iterator<Item = Vector3<f32>> {
     let golden = std::f32::consts::PI * (3.0 - 5.0f32.sqrt());
@@ -179,22 +240,31 @@ fn directions(count: usize) -> impl Iterator<Item = Vector3<f32>> {
 }
 
 /// The points of `points` furthest along each of `count` directions spread
-/// over the sphere, each once: corners of a hull close to theirs.
+/// over the sphere, and four as far flung as a quick search finds, each
+/// once: corners of a hull close to theirs, that enclose a volume if the
+/// points do, however few the directions and however low the points' one
+/// peak.
 pub(super) fn extremes(points: &[Vector3<f32>], count: usize) -> Vec<Vector3<f32>> {
     if points.is_empty() {
         return Vec::new();
     }
+    let furthest_by = |score: &dyn Fn(Vector3<f32>) -> f32| {
+        (0..points.len())
+            .max_by(|&a, &b| score(points[a]).total_cmp(&score(points[b])))
+            .expect("there are points")
+    };
     let mut furthest: Vec<usize> = directions(count)
-        .map(|direction| {
-            (0..points.len())
-                .max_by(|&a, &b| {
-                    points[a]
-                        .dot(&direction)
-                        .total_cmp(&points[b].dot(&direction))
-                })
-                .expect("there are points")
-        })
+        .map(|direction| furthest_by(&|p| p.dot(&direction)))
         .collect();
+    // One end, the point furthest from it, the one furthest from the line
+    // through those, and the one furthest from the plane through all three.
+    let a = furthest_by(&|p| -p.x);
+    let b = furthest_by(&|p| (p - points[a]).norm_squared());
+    let line = points[b] - points[a];
+    let c = furthest_by(&|p| (p - points[a]).cross(&line).norm_squared());
+    let normal = line.cross(&(points[c] - points[a]));
+    let d = furthest_by(&|p| normal.dot(&(p - points[a])).abs());
+    furthest.extend([a, b, c, d]);
     furthest.sort_unstable();
     furthest.dedup();
     furthest.into_iter().map(|index| points[index]).collect()
@@ -248,6 +318,35 @@ mod tests {
         assert!(Corners::of(&flat).is_none());
         let sheet = box_corners(Vector3::new(1.0, 0.001, 1.0));
         assert!(Corners::of(&sheet).and_then(|c| c.collider()).is_none());
+    }
+
+    #[test]
+    fn a_sheet_too_thin_is_no_collider_whichever_way_it_lies() {
+        // Four corners of a sheet that lies at a slant: the box round it is
+        // thick every way, and a collider's hull, given it, winds a face by
+        // rounding and refuses its own edges.
+        let slant = [
+            Vector3::new(3.982_027_8, -0.048_160_076, 1.552_943),
+            Vector3::new(2.241_389_3, 0.417_348_74, -1.195_390_7),
+            Vector3::new(1.569_078_7, 3.012_577_5, -0.330_011_67),
+            Vector3::new(3.309_717_2, 2.547_068_6, 2.418_322),
+        ];
+        assert!(Corners::of(&slant).is_none());
+    }
+
+    #[test]
+    fn the_extremes_of_a_low_pyramid_enclose_it_however_few_the_directions() {
+        let mut points = vec![Vector3::new(0.0, 0.3, 0.0)];
+        for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            points.push(Vector3::new(x, 0.0, z));
+        }
+        // The four far-flung ones alone are three of its base and its
+        // peak: half of it.
+        let four = Corners::of(&extremes(&points, 0)).expect("a pyramid has a volume");
+        assert!((four.volume() - 0.2).abs() < 1e-5, "{}", four.volume());
+        // No direction of fourteen finds so low a peak; the four do.
+        let hull = Corners::of(&extremes(&points, 14)).expect("a pyramid has a volume");
+        assert!((hull.volume() - 0.4).abs() < 1e-5, "{}", hull.volume());
     }
 
     #[test]

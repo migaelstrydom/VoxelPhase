@@ -22,6 +22,10 @@
 //!   without their colliders or their looks.
 //! - `--parts`: under each compound, its parts gauged alone, as the pieces
 //!   they would be once loose; without it, only the worst of them.
+//! - `--refit HxC`: under each row, what the fitter (`fit::HullFitter`)
+//!   makes of that look within H hulls of C corners each: how many hulls,
+//!   how they fit, how long it took. `--refit 16x24` is what a spawnable
+//!   gets by default.
 //! - `--blast x,y,z` (repeatable): a grenade set off there before anything
 //!   is gauged, each played out until what it broke lies still. It shoves
 //!   and breaks objects and leaves the ground as it was. Each piece broken
@@ -58,13 +62,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use nalgebra::Point3;
+use voxel_phase::fit::HullLimits;
 use voxel_phase::fit_probe::{
     allowance, catalogue, floor, let_off, survey, Aftermath, KindFit, Measured, ObjectFit, Stand,
     Survey,
 };
 
 const USAGE: &str =
-    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--blast x,y,z]... [--burst] [--parts]\n       fit_probe --floor\n       fit_probe --catalogue";
+    "usage: fit_probe <level.ron> [--only text] [--spacing m] [--player x,y,z]... [--blast x,y,z]... [--burst] [--parts] [--refit HxC]\n       fit_probe --floor\n       fit_probe --catalogue";
 
 struct Args {
     level: PathBuf,
@@ -74,6 +79,22 @@ struct Args {
     blasts: Vec<Point3<f32>>,
     burst: bool,
     parts: bool,
+    refit: Option<HullLimits>,
+}
+
+/// Limits written as hulls by corners, `16x24`.
+fn limits(text: &str) -> Result<HullLimits, String> {
+    let number = |part: &str| {
+        part.parse::<usize>()
+            .map_err(|error| format!("{text}: {error}"))
+    };
+    match text.split_once('x') {
+        Some((hulls, corners)) => Ok(HullLimits {
+            hulls: number(hulls)?,
+            corners: number(corners)?,
+        }),
+        None => Err(format!("{text}: expected hulls x corners, as 16x24")),
+    }
 }
 
 fn point(text: &str) -> Result<Point3<f32>, String> {
@@ -94,6 +115,7 @@ fn point(text: &str) -> Result<Point3<f32>, String> {
 fn parse(args: &[String]) -> Result<Args, String> {
     let (mut level, mut only, mut spacing, mut parts) = (None, None, 0.01, false);
     let (mut stands, mut blasts, mut burst) = (Vec::new(), Vec::new(), false);
+    let mut refit = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
@@ -106,6 +128,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--player" => stands.push(Stand::player(point(value()?)?)),
             "--blast" => blasts.push(point(value()?)?),
+            "--refit" => refit = Some(limits(value()?)?),
             "--burst" => burst = true,
             "--parts" => parts = true,
             other if other.starts_with("--") => return Err(format!("unknown option {other}")),
@@ -120,6 +143,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         blasts,
         burst,
         parts,
+        refit,
     })
 }
 
@@ -155,6 +179,18 @@ fn row(name: &str, measured: &Measured) -> String {
         measured.triangles,
         measured.open_edges,
     );
+    if let Some(refit) = &measured.refit {
+        row += &format!(
+            "\n    refitted as {} hulls of {} corners in all: proud {:6.1} cm at {}, sunk {:6.1} cm at {}, in {:.2} s",
+            refit.hulls,
+            refit.corners,
+            refit.fit.proud * 100.0,
+            at(refit.fit.worst_proud),
+            refit.fit.sunk * 100.0,
+            at(refit.fit.worst_sunk),
+            refit.seconds,
+        );
+    }
     for stand in &measured.stands {
         row += &format!(
             "\n    player at {}: {:6.1} cm from its colliders, {:6.1} cm from what is drawn",
@@ -227,9 +263,11 @@ fn kind_row(fit: &KindFit) -> String {
     let cm = |m: f32| 100.0 * m;
     let allowed = match allowance(&fit.kind) {
         (Some(exemption), _) => format!(
-            "let off {:.1} / {:.1} cm: {}",
-            cm(exemption.proud),
-            cm(exemption.sunk),
+            "let off {:.1} / {:.1} whole, {:.1} / {:.1} parts: {}",
+            cm(exemption.standing.proud),
+            cm(exemption.standing.sunk),
+            cm(exemption.parts.proud),
+            cm(exemption.parts.sunk),
             exemption.why
         ),
         _ => String::new(),
@@ -291,6 +329,7 @@ fn main() -> ExitCode {
         burst: args.burst,
         stands: &args.stands,
         blasts: &args.blasts,
+        refit: args.refit,
     };
     let mut surveyed = match survey(&args.level, &spec) {
         Ok(surveyed) => surveyed,

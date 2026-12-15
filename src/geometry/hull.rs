@@ -7,12 +7,23 @@
 //!
 //! ```text
 //!   tetrahedron of four far-flung points
-//!     └─► each further point: the faces it sees ──► their horizon
+//!     └─► each further point: the faces it sees, spreading from the one
+//!         it is furthest outside ──► their horizon
 //!           └─► those faces gone, a fan from the point to the horizon in their place
 //! ```
 //!
 //! It works in f64, and a point within a hair of the hull (a billionth of
 //! its size) counts as inside it.
+//!
+//! Points off a flat side (the rim of a cut face) lie a rounding either
+//! side of its plane, and the slivers they make of it have planes that
+//! rounding tilts: such a point can see faces it is not outside of. So a
+//! point takes only the faces that hang together with the one it is
+//! furthest outside, and is left out if their horizon is not one loop or
+//! its fan would face inwards. Either says rounding and not its place made
+//! it see them, and the hull holds it already to within that rounding. The
+//! surface is then closed, and every face of it faces out, whatever the
+//! points.
 
 use nalgebra::Vector3;
 use rustc_hash::FxHashMap;
@@ -74,12 +85,30 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
             continue;
         }
         let p = cloud[point];
-        let seeing: Vec<usize> = (0..faces.len())
-            .filter(|&f| faces[f].alive && faces[f].height(&p) > seen)
-            .collect();
-        if seeing.is_empty() {
+        let sees = |f: usize| faces[f].alive && faces[f].height(&p) > seen;
+        let Some(furthest) = (0..faces.len())
+            .filter(|&f| sees(f))
+            .max_by(|&f, &g| faces[f].height(&p).total_cmp(&faces[g].height(&p)))
+        else {
             continue;
+        };
+        // The faces it sees that hang together with that one, in the order
+        // they were made.
+        let mut seeing = vec![furthest];
+        let mut next = 0;
+        while next < seeing.len() {
+            let [a, b, c] = faces[seeing[next]].corners;
+            next += 1;
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                match edges.get(&(to, from)) {
+                    Some(&beyond) if sees(beyond) && !seeing.contains(&beyond) => {
+                        seeing.push(beyond);
+                    }
+                    _ => {}
+                }
+            }
         }
+        seeing.sort_unstable();
         // The horizon: edges of the faces it sees whose other side it does
         // not.
         let mut horizon = Vec::new();
@@ -91,6 +120,12 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
                     horizon.push((from, to));
                 }
             }
+        }
+        let folds = horizon
+            .iter()
+            .any(|&(from, to)| Face::new(&cloud, [from, to, point]).height(&inside) >= 0.0);
+        if folds || !one_loop(&horizon) {
+            continue;
         }
         for &f in &seeing {
             faces[f].alive = false;
@@ -121,6 +156,29 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
         })
         .collect();
     Some((corners, triangles))
+}
+
+/// Whether `horizon`, directed edges, is one loop that passes through no
+/// point twice.
+fn one_loop(horizon: &[(usize, usize)]) -> bool {
+    let next: FxHashMap<usize, usize> = horizon.iter().copied().collect();
+    let Some(&(start, _)) = horizon.first() else {
+        return false;
+    };
+    if next.len() != horizon.len() {
+        return false;
+    }
+    let mut at = start;
+    for step in 1..=horizon.len() {
+        match next.get(&at) {
+            Some(&to) => at = to,
+            None => return false,
+        }
+        if at == start {
+            return step == horizon.len();
+        }
+    }
+    false
 }
 
 /// Add a face on `corners` to `faces`, wound to face away from `inside`,
@@ -166,6 +224,8 @@ fn tetrahedron(cloud: &[Vector3<f64>], seen: f64) -> Option<[usize; 4]> {
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::TAU;
+
     use super::*;
 
     /// Every edge is shared by two faces, one each way round; every point
@@ -199,6 +259,93 @@ mod tests {
                 assert!(normal.dot(&(p - a)) < 1e-5, "{p:?} is outside a face");
             }
         }
+    }
+
+    /// A drum, 1 m tall, whose rims are regular 32-gons of radius 1 m with
+    /// two more points inside each side, every point a rounding above or
+    /// below its rim's plane.
+    fn drum_with_rims_a_rounding_out_of_flat() -> Vec<Vector3<f32>> {
+        let mut points = Vec::new();
+        for (index, turn) in (0..96).map(|k| (k, k as f32 * TAU / 96.0)) {
+            let out = 3.0e-7 * ((index * 7 % 5) as f32 - 2.0);
+            let radius = 1.0 - 0.02 * (index % 3) as f32;
+            points.push(Vector3::new(
+                radius * turn.cos(),
+                0.5 + out,
+                radius * turn.sin(),
+            ));
+            points.push(Vector3::new(
+                radius * turn.sin(),
+                -0.5 - out,
+                radius * turn.cos(),
+            ));
+        }
+        points
+    }
+
+    /// The volume `faces` enclose, m³, having checked that they are a
+    /// closed surface and that each faces away from `middle`.
+    fn volume_of_a_closed_surface_facing_out(
+        corners: &[Vector3<f32>],
+        faces: &[[usize; 3]],
+        middle: Vector3<f64>,
+    ) -> f64 {
+        let mut edges = FxHashMap::default();
+        for face in faces {
+            for k in 0..3 {
+                *edges.entry((face[k], face[(k + 1) % 3])).or_insert(0) += 1;
+            }
+        }
+        for (&(from, to), &count) in &edges {
+            assert_eq!(count, 1, "edge ({from}, {to}) is used twice one way");
+            assert!(
+                edges.contains_key(&(to, from)),
+                "edge ({from}, {to}) is open"
+            );
+        }
+        faces
+            .iter()
+            .map(|face| {
+                let [a, b, c] = face.map(|i| corners[i].cast::<f64>() - middle);
+                let share = a.dot(&b.cross(&c)) / 6.0;
+                assert!(share > 0.0, "a face faces the middle");
+                share
+            })
+            .sum()
+    }
+
+    /// Seven corners of a tile cut from a dome's shell, three of them all
+    /// but in a line along a cut edge: the sliver they make has a plane
+    /// that rounding tilts, and a later point sees it from where it sees
+    /// nothing else nearby.
+    #[test]
+    fn a_sliver_along_a_cut_edge_leaves_the_hull_closed() {
+        let points = [
+            Vector3::new(-1.1895018, 0.15541476, -0.46153566),
+            Vector3::new(-1.2054415, 0.1660818, -0.4508686),
+            Vector3::new(-1.2045444, 0.16074249, -0.45620793),
+            Vector3::new(-1.2040435, 0.16042244, -0.45652798),
+            Vector3::new(-0.90866435, 0.17474733, -0.44220307),
+            Vector3::new(-0.82315254, 0.22371921, -0.8907949),
+            Vector3::new(-0.6263253, 0.22371921, -0.6939677),
+        ];
+        let (corners, faces) = convex_hull(&points).unwrap();
+        let middle = points.iter().sum::<Vector3<f32>>().cast::<f64>() / points.len() as f64;
+        assert!(volume_of_a_closed_surface_facing_out(&corners, &faces, middle) > 0.0);
+    }
+
+    #[test]
+    fn leaving_out_what_rounding_shows_a_point_leaves_out_no_corner() {
+        let points = drum_with_rims_a_rounding_out_of_flat();
+        let (corners, faces) = convex_hull(&points).unwrap();
+        let volume = volume_of_a_closed_surface_facing_out(&corners, &faces, Vector3::zeros());
+        // A prism on the 32-gon: a fold would lose or double some of it,
+        // and a rim corner left out would lose a thousandth.
+        let prism = 16.0 * (TAU as f64 / 32.0).sin();
+        assert!(
+            (volume - prism).abs() < 1.0e-4 * prism,
+            "{volume} of {prism}"
+        );
     }
 
     #[test]

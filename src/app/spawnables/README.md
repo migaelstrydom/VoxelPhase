@@ -275,11 +275,29 @@ further *sunk* (look outside the collider: what rests on it sinks in).
   suit). `fitted.fit` is how well it came out, measured. `menhir.rs` is
   the example: its look is worn from an egg, and its collider is fitted
   to the worn look, not to the egg.
+
+  What to know before you rely on it:
+  - A part of the look too thin to be a hull (a card, a blade) gets none,
+    and `fitted.hulls` can be empty. `fitted.fit.sunk` then says so: it
+    is that part's whole thickness. Give such a look some body, or the
+    catalogue gauge will find the kind with nothing to stand on.
+  - It follows deep hollows, not thin shells or shallow dishes. A shell
+    must be cut into pieces small enough for one hull each before it is
+    fitted (an outcrop's tiles are), and a piece already that small takes
+    `HullFitter::wrap`: one hull, nothing gauged, in milliseconds.
+  - `fit` gauges as it goes and takes from a tenth of a second to
+    seconds. Fit once for a kind and keep the result; fit at spawn only
+    what differs with every spawn, and say what it costs.
+  - A round thing needs corners: at 24 a ball is sunk about a tenth of
+    its radius. A lone ball or capsule is a primitive, not a fit.
 - **Do not build a hull collider or lay out several colliders by hand.**
-  A test refuses a file that does (`app::colliders`). If the fitter's
-  answer is wrong for your object, say why in `BY_HAND` there; if you
-  find yourself computing a collider from the same numbers as the look,
-  stop: that is the mistake this replaces, and the two drift apart.
+  A test refuses a file that does (`app::colliders`): any route to a
+  hull, more than one ball, box or capsule, or one made in a loop. If the
+  fitter's answer is wrong for your object, say why in `BY_HAND` there;
+  if you find yourself computing a collider from the same numbers as the
+  look, stop: that is the mistake this replaces, and the two drift apart.
+  The test reads your source and can be got round without meaning to;
+  the catalogue gauge below cannot, so do not skip it.
 - **Place one of your kind in `levels/every_kind.catalogue.ron`.** A test
   refuses a kind that is not there. The catalogue gauge then measures it:
 
@@ -290,8 +308,11 @@ further *sunk* (look outside the collider: what rests on it sinks in).
 
   Past the tolerance, fix the look or the limits. Only when the misfit is
   meant, or cannot be helped, add a line to `EXEMPTIONS` in
-  `app::colliders` with the reason and the measured ceiling; that list is
-  counted, and a new object should not lengthen it.
+  `app::colliders` with the reason and the measured ceilings (as it
+  stands, and part by part); that list is counted, and a new object
+  should not lengthen it. The gauge judges the one you placed, where it
+  stands: a kind that differs with its seed or its ground (a menhir, an
+  outcrop) needs a sweep of its own, as `menhir.rs` has.
 
 If a step here does not fit your object, or you see a better way, say so
 in your report instead of working round it.

@@ -191,6 +191,8 @@ fn shaft_points(radius: f32, reach: f32, spacing: f32, out: &mut Vec<SurfacePoin
 mod tests {
     use std::sync::Arc;
 
+    use nalgebra::UnitQuaternion;
+
     use super::*;
     use crate::collision::convex_hull::cube_hull;
 
@@ -214,8 +216,9 @@ mod tests {
         ]
     }
 
-    /// A box as a hull whose faces are triangles, two to a side.
-    fn box_of_triangles(half: Vector3<f32>) -> ConvexHull {
+    /// A box, turned by `turn`, as a hull whose faces are triangles, two
+    /// to a side.
+    fn box_of_triangles(half: Vector3<f32>, turn: &UnitQuaternion<f32>) -> ConvexHull {
         let quads = cube_hull(half);
         let faces = quads
             .faces
@@ -224,17 +227,21 @@ mod tests {
                 let corners = &face.vertex_indices;
                 [[0, 1, 2], [0, 2, 3]].map(|[a, b, c]| HullFace {
                     vertex_indices: [corners[a], corners[b], corners[c]].into_iter().collect(),
-                    normal: face.normal,
+                    normal: turn * face.normal,
                 })
             })
             .collect();
-        ConvexHull::new(quads.vertices.clone(), faces)
+        ConvexHull::new(quads.vertices.iter().map(|v| turn * v).collect(), faces)
     }
 
     #[test]
     fn a_point_on_one_of_two_faces_in_a_plane_is_on_the_hull() {
         let half = Vector3::new(0.3, 0.5, 0.7);
-        let hull = box_of_triangles(half);
+        // Turned off the axes, the two triangles of a side give a point on
+        // it heights that differ by a rounding: square to them, they do
+        // not, and nothing is tested.
+        let turn = UnitQuaternion::from_euler_angles(0.3, 0.7, 1.1);
+        let hull = box_of_triangles(half, &turn);
         assert_eq!(hull.faces.len(), 12);
         // Over every side, points on it, a hair inside and a hair outside.
         for axis in 0..3 {
@@ -245,13 +252,13 @@ mod tests {
                         q[axis] = side * (half[axis] + hair);
                         q[(axis + 1) % 3] = u * half[(axis + 1) % 3];
                         q[(axis + 2) % 3] = v * half[(axis + 2) % 3];
-                        let out = outside_hull(&hull, q);
+                        let out = outside_hull(&hull, turn * q);
                         assert!(out.abs() < 1e-5, "{out} at {q:?}");
                     }
                 }
             }
         }
-        let off = outside_hull(&hull, Vector3::new(0.1, 0.5 + 0.25, -0.4));
+        let off = outside_hull(&hull, turn * Vector3::new(0.1, 0.5 + 0.25, -0.4));
         assert!((off - 0.25).abs() < 1e-6, "{off}");
     }
 
