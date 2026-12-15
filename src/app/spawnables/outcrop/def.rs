@@ -2,18 +2,22 @@
 //! catalogue, welded into the ground, whose limbs a blast breaks off.
 //!
 //! ```text
-//!   form + seed ──▶ Design ──▶ pieces at scale ─┬─▶ Sculpture: a part per piece
-//!                                               └─▶ one body: a part per piece,
-//!                                                   limbs bonded to the base,
-//!   ground under the footprint ──▶ foot ──▶ the base welded there (a tie)
+//!   form + seed ──▶ Design ──▶ pieces at scale ─┬─▶ Sculpture: the stone
+//!                                               │   whole, and each glass
+//!                                               └─▶ Laid: the stone's look
+//!                                                   cut into tiles, one body,
+//!                                                   a part per tile, bonded
+//!   ground under the footprint ──▶ foot ──▶ each tile on the floor welded
+//!                                           there (a tie)
 //! ```
 //!
 //! Like the fountain it is one compound, welded where it stands and passing
-//! through the ground while the weld holds. A blast near a limb (a spike, a
-//! horn, the ring) breaks its bond and throws it off; a brittle limb (a
-//! spike) right beside a blast cleaves into wedges instead, keeping its
-//! sculpted skin. Once the ground under it is blasted away the weld lets go
-//! and it is a loose stone.
+//! through the ground while the welds hold. A blast near a limb (a spike, a
+//! horn, the ring) breaks it off at its neck; near a shell it breaks tiles
+//! out of the wall, and near a solid base the corners that meet the rest
+//! over little stone. A limb's tile or a shell's right beside a blast
+//! cleaves into wedges instead, keeping its sculpted skin. A tile whose
+//! ground is blasted away is let go of.
 
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
@@ -511,11 +515,7 @@ mod tests {
     #[test]
     fn a_blast_beside_a_spike_breaks_it_off_and_the_base_stands() {
         let def = spires();
-        let design = def.pieces();
-        let Hold::Limb(root) = design[2].hold else {
-            panic!("a spire's third piece is a spike");
-        };
-        let spike = root.at;
+        let spike = def.form.design(def.seed()).limbs[1].root.at;
         let out = Vector3::new(spike.x, 0.0, spike.z).normalize();
         let mut world = world();
         let outcrop = def.spawn_on(
@@ -669,6 +669,56 @@ mod tests {
         assert!(drift < 1.0e-2, "the rest moved {drift}");
     }
 
+    fn laid(def: &OutcropDef) -> Laid {
+        let materials = [MaterialId(0), MaterialId(1)];
+        let design = def.form.design(def.seed());
+        let breaks = BreakFace {
+            material: materials[0],
+            colour: def.stone.fresh().to_vec4(),
+            texture_span: 1.0,
+        };
+        Laid::out(
+            &design,
+            design.pieces(def.scale),
+            def.sculpted().looks(&materials),
+            def.scale,
+            &breaks,
+        )
+    }
+
+    /// A limb the cut at its neck did not free, or freed with something
+    /// else, is no part: its stone stays on the base with no hull of its
+    /// own.
+    #[test]
+    fn every_limb_of_every_form_breaks_off_as_parts_of_its_own() {
+        for (name, form) in OutcropForm::catalogue() {
+            for seed in [3, 7, 11, 19, 23, 42] {
+                let def = OutcropDef {
+                    form,
+                    seed: Some(seed),
+                    ..spires()
+                };
+                let limbs = def.form.design(seed).limbs.len();
+                let laid = laid(&def);
+                assert_eq!(laid.roots.len(), limbs, "{name} seed {seed}");
+                let of_limbs = laid
+                    .parts
+                    .iter()
+                    .filter(|part| matches!(part.hold, Hold::Limb))
+                    .count();
+                assert!(of_limbs >= limbs, "{name} seed {seed}: {of_limbs} parts");
+                // Limbs set so close that they part nowhere are given up
+                // to the base; a form keeps most of what it asks for.
+                let asked = match form {
+                    OutcropForm::Spires { spikes, .. } => spikes as usize,
+                    OutcropForm::Horns { horns, ring } => horns as usize + ring as usize,
+                    _ => 0,
+                };
+                assert!(limbs + 1 >= asked, "{name} seed {seed}: {limbs} of {asked}");
+            }
+        }
+    }
+
     #[cfg(feature = "fit_scenarios")]
     mod fit {
         use nalgebra::Isometry3;
@@ -678,21 +728,8 @@ mod tests {
 
         /// How each tile of `def`'s shell fits its own share of the look.
         fn tiles_fitted(def: &OutcropDef) -> Vec<Fit> {
-            let materials = [MaterialId(0), MaterialId(1)];
-            let design = def.form.design(def.seed());
-            let breaks = BreakFace {
-                material: materials[0],
-                colour: def.stone.fresh().to_vec4(),
-                texture_span: 1.0,
-            };
-            let laid = Laid::out(
-                &design,
-                design.pieces(def.scale),
-                def.sculpted().looks(&materials),
-                def.scale,
-                &breaks,
-            );
-            laid.parts
+            laid(def)
+                .parts
                 .iter()
                 .filter(|part| matches!(part.hold, Hold::Base))
                 .map(|part| {

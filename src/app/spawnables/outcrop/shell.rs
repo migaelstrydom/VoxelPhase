@@ -1,27 +1,30 @@
-//! Laying a hollow form in tiles: convex pieces of stone that between them
-//! hold what the form holds and leave its openings open.
+//! Laying an outcrop's stone in tiles: convex pieces that between them
+//! hold what the form holds, and leave its hollows and openings open.
 //!
 //! ```text
 //!   the form's field ──sampled on a grid──▶ points inside the stone
 //!        │
-//!        ▼  split: while a piece's hull stands off its stone further than
-//!   it may, a plane through its middle, along whichever axis leaves the
-//!   two halves' hulls smallest ──▶ a tree of cuts, its leaves the tiles
-//!        │
+//!        ├─ each limb's: ahead of its neck and its own ─┐
+//!        └─ the base's: the rest ───────────────────────┤
+//!                                                       ▼
+//!   split: while a piece's hull stands off the stone further than it may,
+//!   a plane through its middle, across the way it is spread furthest
+//!        │                         ──▶ a tree of cuts, its leaves the tiles
 //!        ├─▶ each tile: the cuts that bound it, the corners of its hull,
 //!        │   and whether it stands on the floor (welded there)
 //!        └─▶ joints: tiles whose stone meets, and where
 //! ```
 //!
-//! A hollow shell's hull is a solid ball, so one collider would fill the
-//! hollow and stop every hole. Split until one hull fits each tile: a tile
-//! across a wall curved to radius R bridges the hollow by its chord
-//! squared over 8R, so how far a hull may stand off its stone, in metres
-//! on the ground, sets how wide a tile may be. A big outcrop is laid in
-//! more tiles than a small one of the same form, and tiles step round its
-//! openings. The look is cut along the same tree ([`Tiling::looks`]), so
-//! neighbouring tiles meet exactly where they were cut, and a tile's
-//! collider is a hull round its share of the look.
+//! One hull round a hollow shell is a solid ball, filling the hollow and
+//! stopping every hole; one round a curved horn spans its curve; one round
+//! a lumpy plinth bridges every fold between its lumps. Split until one
+//! hull fits each tile: a tile across a wall curved to radius R bridges
+//! it by its chord squared over 8R, so how far a hull may stand off its
+//! stone, in metres on the ground, sets how wide a tile may be. A big
+//! outcrop is laid in more tiles than a small one of the same form, and
+//! tiles step round its openings. The look is cut along the same tree
+//! ([`Tiling::looks`]), so neighbouring tiles meet exactly where they were
+//! cut, and a tile's collider is a hull round its share of the look.
 
 use std::f32::consts::PI;
 
@@ -29,6 +32,7 @@ use nalgebra::{Matrix3, SymmetricEigen, Vector3};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
+use super::design::Limb;
 use crate::collision::hull_split::Plane;
 use crate::fracture::{split_look, BreakFace};
 use crate::geometry::convex_hull;
@@ -41,7 +45,16 @@ const SPACING: f32 = 0.05;
 /// How far a tile's hull may stand off its stone, m on the ground, before
 /// the tile is split: what is left for a thing lying in a shard's hollow
 /// to float by, and how far a tile reaches over an opening's rim.
+///
+/// Set by what tiles cost, not by the tolerance: the skin's lumps alone
+/// stand 5 cm under any hull, 8 cm takes half as many tiles again and
+/// 3 cm three to four times as many (the table in
+/// `docs/COLLIDER_FIT.md`, phase 2), and at this a blast's rubble already
+/// reads as thick stone.
 const STRAY: f32 = 0.12;
+/// The least share of how far a point stands off the stone that the form's
+/// field reads, in a fold between masses blended together.
+const READS_SHORT: f32 = 0.4;
 /// Fewest grid points a tile may hold: a piece smaller than this is a
 /// sliver, so a cut that would leave one is not made.
 const LEAST_POINTS: usize = 20;
@@ -60,15 +73,20 @@ const WELD: f32 = 0.5;
 /// How near two tiles' points must be to count as meeting, in grid
 /// spacings.
 const MEETING: f32 = 1.5;
+/// Pairs of grid points that meet across a cut, to each grid point's worth
+/// of the cut's area: a point's own neighbour across it and the four
+/// beside that.
+const PAIRS_A_POINT: f32 = 5.0;
 /// How near the floor a tile's point must be to stand on it, in spacings.
 const ON_FLOOR: f32 = 1.5;
 
-/// One tile of a shell, at scale 1 in the outcrop's frame.
+/// One tile of an outcrop's stone, at scale 1 in the outcrop's frame.
 pub(super) struct Tile {
     /// The cuts that bound it, each facing away from it.
     pub cuts: Vec<Plane>,
     /// The corners of a hull round its stone, as the form has it: what it
-    /// was laid by, and collides as if its look gives no hull.
+    /// was laid by, and collides as if its look gives no hull. None for
+    /// stone too slight for the grid to have found.
     pub corners: Vec<Vector3<f32>>,
     /// Where it stands on the floor, if it does: the middle of its foot.
     pub foot: Option<Vector3<f32>>,
@@ -79,9 +97,11 @@ pub(super) struct Joint {
     pub a: usize,
     pub b: usize,
     pub at: Vector3<f32>,
+    /// About how much stone they meet over, m² at scale 1.
+    pub area: f32,
 }
 
-/// The cuts a shell was laid by.
+/// The cuts stone was laid by.
 enum Node {
     /// A tile, by its index; `None` for a side the cut left no stone on.
     Leaf(Option<usize>),
@@ -93,41 +113,56 @@ enum Node {
     },
 }
 
-/// A shell laid in tiles.
+/// Stone laid in tiles: a base's, or one limb's.
 pub(super) struct Tiling {
     cuts: Node,
     pub tiles: Vec<Tile>,
     pub joints: Vec<Joint>,
 }
 
-impl Tiling {
-    /// `form` laid in tiles for an outcrop of `scale`, as it stands on a
-    /// floor at height `floor`.
-    pub fn of(form: &Clay, floor: f32, scale: f32) -> Self {
+/// An outcrop's stone laid in tiles.
+pub(super) struct Tilings {
+    pub base: Tiling,
+    /// Each limb's, in their order.
+    pub limbs: Vec<Tiling>,
+}
+
+impl Tilings {
+    /// `form`, an outcrop's whole stone, laid in tiles for an outcrop of
+    /// `scale`: each of `limbs` ahead of its neck, and the base as it
+    /// stands on a floor at height `floor`.
+    pub fn of(form: &Clay, floor: f32, scale: f32, limbs: &[&Limb]) -> Self {
         let (mut low, high) = form.bounds();
         low.y = low.y.max(floor - SPACING);
         let laying = Laying {
             form,
             stray: STRAY / scale,
         };
-        let mut groups = Vec::new();
-        let cuts = laying.laid(stone(form, low, high, floor), &mut Vec::new(), &mut groups);
-        let tiles = groups
+        let mut rest = stone(form, low, high, floor);
+        let limbs = limbs
             .iter()
-            .map(|group| Tile {
-                cuts: group.cuts.clone(),
-                corners: corners(&group.samples, &group.cuts),
-                foot: foot_of(&group.samples, floor),
+            .map(|limb| {
+                let (own, others) = std::mem::take(&mut rest)
+                    .into_iter()
+                    .partition(|sample| limb.holds(sample.at));
+                rest = others;
+                // The neck bounds every tile of the limb, facing away
+                // from it.
+                let neck = Plane {
+                    normal: -limb.neck.normal,
+                    offset: -limb.neck.offset,
+                };
+                laying.tiling(own, vec![neck], None)
             })
             .collect();
-        let joints = joints(&groups);
         Self {
-            cuts,
-            tiles,
-            joints,
+            base: laying.tiling(rest, Vec::new(), Some(floor)),
+            limbs,
         }
     }
+}
 
+impl Tiling {
     /// `whole`, a look of the form at `scale` in the outcrop's frame, cut
     /// into a look per tile, in that same frame, each break drawn as
     /// `breaks` draws it.
@@ -208,7 +243,7 @@ fn stone(form: &Clay, low: Vector3<f32>, high: Vector3<f32>, floor: f32) -> Vec<
         .collect()
 }
 
-/// What lays a shell in tiles.
+/// What lays stone in tiles.
 struct Laying<'a> {
     form: &'a Clay,
     /// How far a tile's hull may stand off the stone, in the form's
@@ -217,6 +252,39 @@ struct Laying<'a> {
 }
 
 impl Laying<'_> {
+    /// `samples`, which lie within `bounds` (each facing away from them),
+    /// laid in tiles; those on the floor at `floor`, if there is one,
+    /// standing there. Stone too slight for the grid to have found is one
+    /// tile, with no corners.
+    fn tiling(&self, samples: Vec<Sample>, mut bounds: Vec<Plane>, floor: Option<f32>) -> Tiling {
+        if samples.is_empty() {
+            return Tiling {
+                cuts: Node::Leaf(Some(0)),
+                tiles: vec![Tile {
+                    cuts: bounds,
+                    corners: Vec::new(),
+                    foot: None,
+                }],
+                joints: Vec::new(),
+            };
+        }
+        let mut groups = Vec::new();
+        let cuts = self.laid(samples, &mut bounds, &mut groups);
+        let tiles = groups
+            .iter()
+            .map(|group| Tile {
+                cuts: group.cuts.clone(),
+                corners: corners(&group.samples, &group.cuts),
+                foot: floor.and_then(|floor| foot_of(&group.samples, floor)),
+            })
+            .collect();
+        Tiling {
+            cuts,
+            tiles,
+            joints: joints(&groups),
+        }
+    }
+
     /// `samples`, bounded by `cuts`, laid in tiles, each pushed onto
     /// `groups`: the tree of cuts that did it.
     fn laid(&self, samples: Vec<Sample>, cuts: &mut Vec<Plane>, groups: &mut Vec<Group>) -> Node {
@@ -254,14 +322,28 @@ impl Laying<'_> {
 
     /// Whether the hull of a tile of `samples` stands off the stone
     /// further than it may anywhere on its faces: across the hollow a
-    /// curved wall leaves under its chord, or over an opening.
+    /// curved wall leaves under its chord, over an opening, or over a
+    /// fold between two masses.
+    ///
+    /// The form's field says how far, and reads short in a fold, where
+    /// two masses are blended: a point it puts well off the stone is
+    /// measured against the tile's own points. Those lie a spacing apart
+    /// over its surface, so the nearest may be that far to one side of
+    /// the point's foot on the stone, and is allowed that.
     fn bridges(&self, samples: &[Sample], cuts: &[Plane]) -> bool {
         let Some((corners, faces)) = convex_hull(&corners(samples, cuts)) else {
             return false;
         };
+        // A point off the stone is nearest a point on its surface.
+        let surface: Vec<Vector3<f32>> = samples.iter().filter_map(|sample| sample.faced).collect();
+        let clear = self.stray * self.stray + SPACING * SPACING;
+        let clear_of_its_own =
+            |point: Vector3<f32>| surface.iter().all(|on| (on - point).norm_squared() > clear);
         faces.par_iter().any(|&[a, b, c]| {
-            over_face(corners[a], corners[b], corners[c])
-                .any(|point| self.form.distance(point) > self.stray)
+            over_face(corners[a], corners[b], corners[c]).any(|point| {
+                let read = self.form.distance(point);
+                read > self.stray || (read > READS_SHORT * self.stray && clear_of_its_own(point))
+            })
         })
     }
 }
@@ -500,6 +582,7 @@ fn joints(groups: &[Group]) -> Vec<Joint> {
             a,
             b,
             at: sum / count as f32,
+            area: count as f32 * SPACING * SPACING / PAIRS_A_POINT,
         })
         .collect();
     joints.sort_by_key(|joint| (joint.a, joint.b));
@@ -533,7 +616,7 @@ mod tests {
 
     fn tiling() -> (Tiling, Vector3<f32>) {
         let (clay, hole) = dome();
-        let tiling = Tiling::of(&clay, 0.0, 1.0);
+        let tiling = Tilings::of(&clay, 0.0, 1.0, &[]).base;
         (tiling, hole)
     }
 
@@ -573,9 +656,9 @@ mod tests {
     #[test]
     fn a_big_outcrop_is_laid_in_more_tiles_than_a_small_one_of_the_same_form() {
         let (clay, _) = dome();
-        let small = Tiling::of(&clay, 0.0, 0.6).tiles.len();
+        let small = Tilings::of(&clay, 0.0, 0.6, &[]).base.tiles.len();
         let (plain, _) = tiling();
-        let big = Tiling::of(&clay, 0.0, 3.5).tiles.len();
+        let big = Tilings::of(&clay, 0.0, 3.5, &[]).base.tiles.len();
         assert!(
             small < plain.tiles.len() && 2 * plain.tiles.len() < big,
             "{small}, {} and {big} tiles",

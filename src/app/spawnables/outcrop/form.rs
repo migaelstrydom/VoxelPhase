@@ -21,8 +21,9 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use nalgebra::{UnitQuaternion, Vector3};
 use serde::Deserialize;
 
-use super::design::{cap_points, cone_points, Base, Collider, Design, Limb, Plug, Root, Skin};
+use super::design::{parted, Base, Design, Limb, Plug, Root, Skin};
 use crate::app::spawnables::shared::textures::TextureRng;
+use crate::collision::hull_split::Plane;
 use crate::shape::{Clay, Ellipsoid, Lump, Relief};
 
 /// The paint a form's stone is pressed in: white, coloured by its stone
@@ -64,8 +65,9 @@ const SPIRE: (f32, f32) = (2.6, 0.3);
 /// root flares into it, m.
 const SPIKE_SINK: f32 = 0.35;
 const SPIKE_FLARE: f32 = 0.18;
-/// How much wider than a spike's root the region it breaks off with is.
-const SPIKE_SOCKET: f32 = 1.7;
+/// How far off the mass it stands on a limb breaks, m: clear of the mass's
+/// lumps, and low in the flare of its foot.
+const NECK_LIFT: f32 = 0.1;
 /// How far up a spike's height the swelling of its foot sits.
 const SPIKE_SWELL_AT: f32 = 0.18;
 
@@ -122,10 +124,8 @@ const HORN_RADII: (f32, f32) = (0.3, 0.04);
 const HORN_STEPS: usize = 10;
 /// The ring on the mound's crown: its radius, and its tube's.
 const RING: (f32, f32) = (0.6, 0.12);
-/// Limbs the ring is modelled in, and capsules it collides as: as many, or
-/// the chords of fewer would stand proud of its inner curve.
+/// Limbs the ring is modelled in.
 const RING_STEPS: usize = 16;
-const RING_BLOCKS: usize = RING_STEPS;
 
 /// A form an outcrop can take, with what can be chosen of it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
@@ -318,16 +318,15 @@ fn floored(clay: Clay) -> Clay {
     clay.cut(Lump::half_space(at(0.0, -SUNK, 0.0), Vector3::y()), 0.0)
 }
 
-/// The hull of `masses` above the floor, as the base's one block.
-fn base_of(masses: &[Ellipsoid]) -> Base {
-    let points = masses
-        .iter()
-        .flat_map(|mass| cap_points(mass, -SUNK))
-        .collect();
-    Base::Solid(vec![Collider::Hull {
-        points,
-        brittle: false,
-    }])
+/// Where a limb rooted at `root` on the surface of `mass` breaks off: a
+/// plane lying along the surface there, lifted off it. A mass is convex, so
+/// all of it lies behind the plane, and what stands ahead of it is the limb.
+fn neck_on(mass: &Ellipsoid, root: Vector3<f32>) -> Plane {
+    let radii = mass.radii;
+    let out = (root - mass.centre)
+        .component_div(&radii.component_mul(&radii))
+        .normalize();
+    Plane::through(root + out * NECK_LIFT, out)
 }
 
 /// A few lumps round a mass's flanks, `count` of them, each `size` (a
@@ -424,7 +423,8 @@ fn dome(holes: u32, notches: u32, rng: &mut TextureRng) -> Design {
     }
     Design {
         form: floored(form),
-        base: Base::Shell { floor: -SUNK },
+        base: Base::Shell,
+        floor: -SUNK,
         limbs: Vec::new(),
         plugs,
         skin: SKIN,
@@ -465,7 +465,8 @@ fn egg(openings: u32, rng: &mut TextureRng) -> Design {
     }
     Design {
         form: floored(form),
-        base: Base::Shell { floor: -SUNK },
+        base: Base::Shell,
+        floor: -SUNK,
         limbs: Vec::new(),
         plugs,
         skin: SKIN,
@@ -525,53 +526,37 @@ fn spires(spikes: u32, shape: &SpikeShape, rng: &mut TextureRng) -> Design {
         let root = at(foot.x, top_of(&plinth, foot.x, foot.z), foot.z);
         let tip = root + axis * height;
         let swell = root + axis * height * SPIKE_SWELL_AT;
-        form = form
-            .add(
-                Lump::limb(
-                    tuple(root - axis * SPIKE_SINK),
-                    tuple(swell),
-                    (radius, shape.swell * radius),
-                ),
-                PAINT,
-            )
-            .add(
-                Lump::limb(
-                    tuple(swell),
-                    tuple(tip),
-                    (shape.swell * radius, shape.tip * radius),
-                ),
-                PAINT,
-            );
-        if spike == 0 && shape.bead > 0.0 {
-            form = form.add(
-                Lump::ball(shape.bead * radius, tuple(tip + axis * 0.1)),
-                PAINT,
-            );
-        }
-        limbs.push(Limb {
-            colliders: vec![Collider::Hull {
-                points: cone_points(
-                    root - axis * 0.1,
-                    tip,
-                    (shape.swell * radius, shape.tip * radius),
-                ),
-                brittle: true,
-            }],
-            region: Lump::limb(
-                tuple(root + axis * 0.05),
-                tuple(tip + axis * 0.3),
-                (SPIKE_SOCKET * radius, 0.3),
+        let mut lumps = vec![
+            Lump::limb(
+                tuple(root - axis * SPIKE_SINK),
+                tuple(swell),
+                (radius, shape.swell * radius),
             ),
+            Lump::limb(
+                tuple(swell),
+                tuple(tip),
+                (shape.swell * radius, shape.tip * radius),
+            ),
+        ];
+        if spike == 0 && shape.bead > 0.0 {
+            lumps.push(Lump::ball(shape.bead * radius, tuple(tip + axis * 0.1)));
+        }
+        form = pressed(form, &lumps);
+        limbs.push(Limb {
+            neck: neck_on(&plinth, root),
+            own: pressed(Clay::new(0.0), &lumps),
             root: Root {
                 at: root,
                 reach: height,
             },
         });
     }
+    let form = floored(form);
     Design {
-        form: floored(form),
-        base: base_of(&masses),
-        limbs,
+        limbs: parted(limbs, &form),
+        form,
+        base: Base::Solid,
+        floor: -SUNK,
         plugs: Vec::new(),
         skin: SKIN,
     }
@@ -587,24 +572,26 @@ fn curve(a: Vector3<f32>, b: Vector3<f32>, c: Vector3<f32>, steps: usize) -> Vec
         .collect()
 }
 
+/// `clay` with `lumps` pressed on.
+fn pressed(clay: Clay, lumps: &[Lump]) -> Clay {
+    lumps.iter().fold(clay, |clay, &lump| clay.add(lump, PAINT))
+}
+
 /// A limb of clay along `points`, `radius_at` thick at each share of the
 /// way along, its first step flared into what it is pressed on by `flare`
-/// and the rest joined hard, so it does not bead; and the capsules it
-/// collides as, each over `span` of its steps.
+/// and the rest joined hard, so it does not bead: `clay` with the limb
+/// pressed on, and the limb's own clay.
 fn tube(
     clay: Clay,
     points: &[Vector3<f32>],
     radius_at: impl Fn(f32) -> f32,
-    span: usize,
     flare: f32,
-) -> (Clay, Vec<Collider>) {
+) -> (Clay, Clay) {
     let last = (points.len() - 1) as f32;
-    let mut clay = clay.smoothing(flare);
-    for (index, pair) in points.windows(2).enumerate() {
-        if index == 1 {
-            clay = clay.smoothing(0.0);
-        }
-        clay = clay.add(
+    let lumps: Vec<Lump> = points
+        .windows(2)
+        .enumerate()
+        .map(|(index, pair)| {
             Lump::limb(
                 tuple(pair[0]),
                 tuple(pair[1]),
@@ -612,36 +599,12 @@ fn tube(
                     radius_at(index as f32 / last),
                     radius_at((index + 1) as f32 / last),
                 ),
-            ),
-            PAINT,
-        );
-    }
-    let blocks = (0..points.len() - 1)
-        .step_by(span)
-        .map(|start| {
-            let end = (start + span).min(points.len() - 1);
-            let radius = radius_at((start + end) as f32 / (2.0 * last));
-            Collider::Rod {
-                radius,
-                foot: points[start],
-                top: points[end],
-            }
+            )
         })
         .collect();
-    (clay.smoothing(flare), blocks)
-}
-
-/// A ball holding every point of a limb `radius_at` thick along `points`,
-/// and a margin.
-fn ball_round(points: &[Vector3<f32>], radius_at: impl Fn(f32) -> f32) -> Lump {
-    let middle = points.iter().sum::<Vector3<f32>>() / points.len() as f32;
-    let last = (points.len() - 1) as f32;
-    let radius = points
-        .iter()
-        .enumerate()
-        .map(|(index, p)| (p - middle).norm() + radius_at(index as f32 / last))
-        .fold(0.0, f32::max);
-    Lump::ball(radius + 0.05, tuple(middle))
+    let clay = pressed(clay.smoothing(flare), &lumps[..1]);
+    let clay = pressed(clay.smoothing(0.0), &lumps[1..]);
+    (clay.smoothing(flare), pressed(Clay::new(0.0), &lumps))
 }
 
 fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
@@ -667,11 +630,11 @@ fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
             root + out * 0.6 + Vector3::y() * rise + side * twist,
             HORN_STEPS,
         );
-        let (shaped, colliders) = tube(form, &points, horn_radius, 1, SPIKE_FLARE);
+        let (shaped, own) = tube(form, &points, horn_radius, SPIKE_FLARE);
         form = shaped;
         limbs.push(Limb {
-            colliders,
-            region: ball_round(&points[1..], horn_radius),
+            neck: neck_on(&mound, root),
+            own,
             root: Root {
                 at: root,
                 reach: rise,
@@ -690,30 +653,25 @@ fn horned(horns: u32, ring: bool, rng: &mut TextureRng) -> Design {
             .map(|step| round(step, RING_STEPS))
             .collect();
         // Stood on a little foot that flares it into the crown.
-        let (shaped, _) = tube(form, &points, |_| RING.1, RING_STEPS, 0.0);
+        let (shaped, own) = tube(form, &points, |_| RING.1, 0.0);
         form = shaped
             .smoothing(SPIKE_FLARE)
             .add(Lump::ball(1.3 * RING.1, tuple(at(0.0, top, 0.0))), PAINT);
-        let colliders = (0..RING_BLOCKS)
-            .map(|block| Collider::Rod {
-                radius: RING.1,
-                foot: round(block, RING_BLOCKS),
-                top: round(block + 1, RING_BLOCKS),
-            })
-            .collect();
         limbs.push(Limb {
-            colliders,
-            region: Lump::ball(RING.0 + RING.1 + 0.08, tuple(centre)),
+            neck: Plane::through(at(0.0, top + NECK_LIFT, 0.0), Vector3::y()),
+            own,
             root: Root {
                 at: at(0.0, top, 0.0),
                 reach: 2.0 * RING.0,
             },
         });
     }
+    let form = floored(form);
     Design {
-        form: floored(form),
-        base: base_of(&masses),
-        limbs,
+        limbs: parted(limbs, &form),
+        form,
+        base: Base::Solid,
+        floor: -SUNK,
         plugs: Vec::new(),
         skin: SKIN,
     }

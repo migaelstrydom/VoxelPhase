@@ -6,6 +6,10 @@
 //!                          rim:  the edges the clipping left on the plane
 //!   rim ──cap(normal)────▶ the rim's edges chained into loops, and a face
 //!                          over each solid's, less its hollows
+//!   mesh ──sever(plane)──▶ lump: the pieces ahead of the plane that were
+//!                                chosen, each one that hangs together
+//!                          rest: everything else, in one mesh
+//!                          rim:  the edges round the holes left in `rest`
 //! ```
 //!
 //! A mesh that encloses a solid, sliced and capped, encloses what is left of
@@ -18,7 +22,7 @@
 //! facing into it.
 
 use nalgebra::{Vector2, Vector3};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::mesh::Mesh;
 use super::parts::MeshPrimitive;
@@ -106,6 +110,139 @@ pub fn slice(mesh: &MeshPrimitive, normal: Vector3<f32>, offset: f32) -> Slice {
     Slice {
         kept: kept.mesh,
         rim,
+    }
+}
+
+/// What cutting a lump off a mesh leaves.
+pub struct Severed {
+    /// What was cut off.
+    pub lump: MeshPrimitive,
+    /// Everything else: the mesh behind the plane, and what lay ahead of
+    /// it and was not taken.
+    pub rest: MeshPrimitive,
+    /// The edges the cut left on the plane round the holes in `rest`, in
+    /// no order. The lump's own are these, each turned end for end.
+    pub rim: Vec<RimEdge>,
+}
+
+/// `mesh` with a lump cut off it at the plane `normal · x = offset`. What
+/// lies ahead of the plane falls into pieces, each hanging together there;
+/// `takes` is asked of each, by its corners, whether it is of the lump.
+///
+/// For a limb cut off at its neck, when the plane goes on through other
+/// things that are to stay as they are: those are left in `rest`, uncut
+/// to the eye (their triangles are split along the plane, and meet there
+/// exactly).
+pub fn sever(
+    mesh: &MeshPrimitive,
+    normal: Vector3<f32>,
+    offset: f32,
+    takes: impl Fn(&[Vector3<f32>]) -> bool,
+) -> Severed {
+    let ahead = slice(mesh, -normal, -offset);
+    let behind = slice(mesh, normal, offset);
+    // Vertices at one place are one corner, however many a seam left there.
+    let mut places: FxHashMap<[u32; 3], usize> = FxHashMap::default();
+    let mut corners: Vec<Vector3<f32>> = Vec::new();
+    let place: Vec<usize> = ahead
+        .kept
+        .vertices
+        .iter()
+        .map(|vertex| {
+            *places.entry(place_of(vertex.pos)).or_insert_with(|| {
+                corners.push(vertex.pos);
+                corners.len() - 1
+            })
+        })
+        .collect();
+    let mut hanging = Together::new(corners.len());
+    for triangle in ahead.kept.indices.chunks_exact(3) {
+        hanging.join(place[triangle[0] as usize], place[triangle[1] as usize]);
+        hanging.join(place[triangle[1] as usize], place[triangle[2] as usize]);
+    }
+    let mut pieces: FxHashMap<usize, Vec<Vector3<f32>>> = FxHashMap::default();
+    for (corner, at) in corners.iter().enumerate() {
+        pieces.entry(hanging.piece(corner)).or_default().push(*at);
+    }
+    let taken: FxHashSet<usize> = pieces
+        .iter()
+        .filter(|(_, corners)| takes(corners))
+        .map(|(piece, _)| *piece)
+        .collect();
+    let mut of_lump =
+        |vertex: u32| -> bool { taken.contains(&hanging.piece(place[vertex as usize])) };
+    let lump_triangles: Vec<bool> = ahead
+        .kept
+        .indices
+        .chunks_exact(3)
+        .map(|triangle| of_lump(triangle[0]))
+        .collect();
+    let lump = picked(&ahead.kept, |triangle| lump_triangles[triangle]);
+    let mut rest = behind.kept;
+    rest.append(picked(&ahead.kept, |triangle| !lump_triangles[triangle]).mesh);
+    let rim = ahead
+        .rim
+        .into_iter()
+        .filter(|edge| {
+            places
+                .get(&place_of(edge[0]))
+                .is_some_and(|&corner| taken.contains(&hanging.piece(corner)))
+        })
+        .map(|[start, end]| [end, start])
+        .collect();
+    Severed { lump, rest, rim }
+}
+
+/// A position as a key: two vertices at one place share it.
+fn place_of(pos: Vector3<f32>) -> [u32; 3] {
+    // Adding zero makes the two zeros one.
+    [pos.x, pos.y, pos.z].map(|c| (c + 0.0).to_bits())
+}
+
+/// The triangles of `mesh` that `keep` says to, by their index, as a mesh
+/// of their own.
+fn picked(mesh: &MeshPrimitive, keep: impl Fn(usize) -> bool) -> MeshPrimitive {
+    let mut placed: Vec<Option<u32>> = vec![None; mesh.vertices.len()];
+    let mut out = MeshPrimitive::new(Mesh::new(Vec::new(), Vec::new()), mesh.material);
+    for (index, triangle) in mesh.indices.chunks_exact(3).enumerate() {
+        if !keep(index) {
+            continue;
+        }
+        for &vertex in triangle {
+            let at = *placed[vertex as usize].get_or_insert_with(|| {
+                out.mesh.vertices.push(mesh.vertices[vertex as usize]);
+                out.mesh.vertices.len() as u32 - 1
+            });
+            out.mesh.indices.push(at);
+        }
+    }
+    out
+}
+
+/// Which corners hang together: a forest, each tree one piece.
+struct Together {
+    parent: Vec<usize>,
+}
+
+impl Together {
+    fn new(corners: usize) -> Self {
+        Self {
+            parent: (0..corners).collect(),
+        }
+    }
+
+    /// The piece `corner` is of, named by one of its corners.
+    fn piece(&mut self, mut corner: usize) -> usize {
+        while self.parent[corner] != corner {
+            self.parent[corner] = self.parent[self.parent[corner]];
+            corner = self.parent[corner];
+        }
+        corner
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.piece(a), self.piece(b));
+        self.parent[a] = b;
     }
 }
 
@@ -484,6 +621,70 @@ mod tests {
         ]);
         assert!(near > 0.1 && far > 0.1, "{near} and {far}");
         assert!((near + far - 1.0).abs() < 1.0e-4, "{near} + {far}");
+    }
+
+    /// A slab with two posts standing through its top, as one mesh.
+    fn two_posts() -> MeshPrimitive {
+        let mut mesh = box_mesh(Vector3::zeros(), Vector3::new(2.0, 0.5, 2.0));
+        for x in [-1.0, 1.0] {
+            let post = box_mesh(Vector3::new(x, 1.5, 0.0), Vector3::new(0.3, 1.5, 0.3));
+            mesh.append(post.mesh);
+        }
+        mesh
+    }
+
+    fn middle(corners: &[Vector3<f32>]) -> Vector3<f32> {
+        corners.iter().sum::<Vector3<f32>>() / corners.len() as f32
+    }
+
+    #[test]
+    fn a_lump_is_cut_off_and_what_the_plane_also_crosses_stays() {
+        let mesh = two_posts();
+        let whole = enclosed(&[(&positions(&mesh), &mesh.indices)]);
+        let severed = sever(&mesh, Vector3::y(), 1.0, |corners| middle(corners).x < 0.0);
+
+        // The post at -1, above the cut: 0.6 square and 2 high.
+        let (lid, lid_indices) = cap(
+            &severed
+                .rim
+                .iter()
+                .map(|[start, end]| [*end, *start])
+                .collect::<Vec<_>>(),
+            -Vector3::y(),
+        );
+        let lump = enclosed(&[
+            (&positions(&severed.lump), &severed.lump.indices),
+            (&lid, &lid_indices),
+        ]);
+        assert!((lump - 0.72).abs() < 1.0e-4, "the lump holds {lump}");
+        assert!(severed.lump.vertices.iter().all(|v| v.pos.x < 0.0));
+
+        // The rest, its one hole closed, holds everything else: the other
+        // post is whole, though the plane went through it.
+        let (stump, stump_indices) = cap(&severed.rim, Vector3::y());
+        assert!((lid_area(&stump, &stump_indices) - 0.36).abs() < 1.0e-4);
+        let rest = enclosed(&[
+            (&positions(&severed.rest), &severed.rest.indices),
+            (&stump, &stump_indices),
+        ]);
+        assert!((lump + rest - whole).abs() < 1.0e-3, "{lump} + {rest}");
+        let top = severed
+            .rest
+            .vertices
+            .iter()
+            .map(|v| v.pos.y)
+            .fold(0.0, f32::max);
+        assert_eq!(top, 3.0, "the other post was cut down");
+    }
+
+    #[test]
+    fn a_cut_that_takes_nothing_leaves_the_mesh_as_it_was_and_no_rim() {
+        let mesh = two_posts();
+        let whole = enclosed(&[(&positions(&mesh), &mesh.indices)]);
+        let severed = sever(&mesh, Vector3::y(), 1.0, |_| false);
+        assert!(severed.lump.indices.is_empty() && severed.rim.is_empty());
+        let rest = enclosed(&[(&positions(&severed.rest), &severed.rest.indices)]);
+        assert!((rest - whole).abs() < 1.0e-3, "{rest} of {whole}");
     }
 
     #[test]

@@ -34,7 +34,7 @@ mod piece_split;
 pub mod systems;
 mod torn_side;
 
-pub use carved::{split_look, BreakFace, CarvedBlock, CarvedPieces};
+pub use carved::{sever_look, split_look, BreakFace, CarvedBlock, CarvedPieces};
 pub use components::{CompoundFracture, PieceTraits};
 pub use contact_blow::{contact_blows, ContactBlow};
 pub use cutting::{replace_part, CutPiece, Cuttable, FaceMesher, MadePart};

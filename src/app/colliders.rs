@@ -69,11 +69,12 @@ const fn let_off(
     }
 }
 
-/// An outcrop's shell is laid in tiles with a hull wrapped round each
-/// one's look, as closely as the count of tiles allows; its limbs and
-/// solid bases are still laid by hand over its form, and are what stray
-/// furthest.
-const OUTCROP: &str = "limbs and solid bases laid by hand over its form; a shell's tiles bridge its curve by what their count allows";
+/// An outcrop's stone is laid in tiles with a hull wrapped round each
+/// one's look. A tile bridges its stone's curve and folds by what the
+/// tiling lets it (12 cm), and the odd one at an opening's rim, too small
+/// to split, by more. The glass in an opening at the foot is drawn whole
+/// and collides only above the floor, under the ground.
+const OUTCROP: &str = "a tile's hull bridges its stone by what the tiling lets it, and a rim tile too small to split by more; glass at the foot is drawn below the floor it collides above";
 /// A block drawn with its arrises worn round or bevelled, colliding as the
 /// square block the look is worn from: it stands out at its corners.
 const WORN_BLOCK: &str =
@@ -110,7 +111,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("IceWall", (3.5, 0.0), (3.5, 0.0), WORN_BLOCK),
     let_off("Igloo", (2.5, 0.0), (0.0, 0.0), WORN_BLOCK),
     let_off("Menhir", (6.5, 0.0), (0.0, 0.0), "one hull stands over the dishes worn in its sides, and no cut brings a hull nearer them"),
-    let_off("Outcrop", (14.5, 16.5), (69.5, 130.5), OUTCROP),
+    let_off("Outcrop", (16.5, 8.5), (20.0, 35.5), OUTCROP),
     let_off("Pendulum", (0.0, 115.5), (0.0, 0.0), "its arm is drawn and does not collide"),
     let_off("PlayWheel", (0.0, 4.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Pump", (4.5, 18.5), (0.0, 0.0), MADE_BY_HAND),

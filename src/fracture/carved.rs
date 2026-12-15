@@ -21,7 +21,7 @@ use nalgebra::{Isometry3, Point3, Vector2, Vector3, Vector4};
 
 use super::cutting::FaceMesher;
 use crate::collision::convex_hull::ConvexHull;
-use crate::model::{cap, slice, Look, Mesh, MeshPrimitive};
+use crate::model::{cap, sever, slice, Look, Mesh, MeshPrimitive};
 use crate::physics::ColliderDesc;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -140,6 +140,23 @@ impl BreakFace {
             .collect();
         Mesh::new(vertices, indices)
     }
+
+    /// `kept`, one level of a look a plane facing `normal` has cut, with
+    /// the holes whose edges are `rim` closed: drawn into the primitive
+    /// already in the break's material, or a new one after the rest.
+    fn closed(
+        &self,
+        mut kept: Vec<MeshPrimitive>,
+        rim: &[[Vector3<f32>; 2]],
+        normal: Vector3<f32>,
+    ) -> Vec<MeshPrimitive> {
+        let closing = self.closing(rim, normal, Vector3::zeros());
+        match kept.iter_mut().find(|mesh| mesh.material == self.material) {
+            Some(mesh) => mesh.append(closing),
+            None => kept.push(MeshPrimitive::new(closing, self.material)),
+        }
+        kept
+    }
 }
 
 /// `look` cut in two by the plane `normal · x = offset`, at every level it
@@ -158,7 +175,7 @@ pub fn split_look(
 ) -> (Look, Look) {
     let side = |primitives: &[MeshPrimitive], normal: Vector3<f32>, offset: f32| {
         let mut rim = Vec::new();
-        let mut kept: Vec<MeshPrimitive> = primitives
+        let kept = primitives
             .iter()
             .map(|mesh| {
                 let sliced = slice(mesh, normal, offset);
@@ -166,33 +183,65 @@ pub fn split_look(
                 sliced.kept
             })
             .collect();
-        let closing = breaks.closing(&rim, normal, Vector3::zeros());
-        match kept
-            .iter_mut()
-            .find(|mesh| mesh.material == breaks.material)
-        {
-            Some(mesh) => mesh.append(closing),
-            None => kept.push(MeshPrimitive::new(closing, breaks.material)),
-        }
-        kept
+        breaks.closed(kept, &rim, normal)
     };
-    let level = |primitives: &[MeshPrimitive]| {
+    by_level(look, |primitives| {
         (
             side(primitives, normal, offset),
             side(primitives, -normal, -offset),
         )
-    };
-    let (behind, ahead) = level(look.primitives());
-    let (mut behind_coarser, mut ahead_coarser) = (Vec::new(), Vec::new());
+    })
+}
+
+/// `look` with a lump cut off it at the plane `normal · x = offset`, at
+/// every level it has, the break closed on both as `breaks` draws it: what
+/// is left, and the lump. What lies ahead of the plane falls into pieces
+/// that each hang together there, and `takes` says of each, by its corners,
+/// whether it is of the lump ([`sever`]).
+///
+/// For a limb that breaks off at its neck, cut from a look sculpted whole:
+/// the two meet exactly where they were cut, and whatever else the plane
+/// crosses stays as it was.
+pub fn sever_look(
+    look: &Look,
+    normal: Vector3<f32>,
+    offset: f32,
+    takes: impl Fn(&[Vector3<f32>]) -> bool,
+    breaks: &BreakFace,
+) -> (Look, Look) {
+    by_level(look, |primitives| {
+        let (mut rest, mut lump, mut rim) = (Vec::new(), Vec::new(), Vec::new());
+        for mesh in primitives {
+            let severed = sever(mesh, normal, offset, &takes);
+            rest.push(severed.rest);
+            lump.push(severed.lump);
+            rim.extend(severed.rim);
+        }
+        let turned: Vec<_> = rim.iter().map(|[start, end]| [*end, *start]).collect();
+        (
+            breaks.closed(rest, &rim, normal),
+            breaks.closed(lump, &turned, -normal),
+        )
+    })
+}
+
+/// `look` parted in two at every level it has, as `parted` parts one
+/// level's primitives.
+fn by_level(
+    look: &Look,
+    parted: impl Fn(&[MeshPrimitive]) -> (Vec<MeshPrimitive>, Vec<MeshPrimitive>),
+) -> (Look, Look) {
+    let (one, other) = parted(look.primitives());
+    let (mut one_coarser, mut other_coarser) = (Vec::new(), Vec::new());
     for coarser in 1..=look.coarser_levels() {
         let (primitives, deviation) = look.at_level(coarser);
-        let (b, a) = level(primitives);
-        behind_coarser.push((b, deviation));
-        ahead_coarser.push((a, deviation));
+        let (a, b) = parted(primitives);
+        one_coarser.push((a, deviation));
+        other_coarser.push((b, deviation));
     }
     (
-        Look::from_levels(behind, behind_coarser),
-        Look::from_levels(ahead, ahead_coarser),
+        Look::from_levels(one, one_coarser),
+        Look::from_levels(other, other_coarser),
     )
 }
 

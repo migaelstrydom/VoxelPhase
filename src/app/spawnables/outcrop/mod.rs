@@ -4,9 +4,11 @@
 //!
 //! ```text
 //!   form     OutcropForm: the catalogue, and the design each form makes
-//!   design   Design: the whole form and the pieces it is cut into
-//!   shell    Tiling: a hollow base laid in convex tiles
-//!   laid     Laid: the pieces as the parts of one body, bonded and welded
+//!   design   Design: the whole form, where each limb breaks off it, its glass
+//!   shell    Tilings: the stone of the base and of each limb laid in tiles,
+//!            each small enough for one hull
+//!   laid     Laid: the stone's look cut along the necks and the tiles, as
+//!            the parts of one body, bonded and welded
 //!   stone    OutcropStone: the stone as a level authors it
 //!   def      OutcropDef: the spawnable, one welded compound
 //! ```

@@ -1205,6 +1205,21 @@ gate A, and whether the runtime is rebuilt at gate B.
      loop the mesh winds the other way is a hollow's rim and is now cut
      out of the face it lies in. Solids wound alike, one through another,
      are each faced as before.
+   - **A form's field reads short in a fold.** Where two masses are
+     blended into one another, the distance the clay gives for a point in
+     the fold between them falls short of the truth by up to a quarter of
+     the blend and the depth of the lumps. A tiling that trusted it left
+     hulls bridging the folds between a plinth's stumps by 20 cm at a
+     12 cm dial. A point the field puts well off the stone is now measured
+     against the tile's own surface points, with the grid's error allowed
+     for, or a big outcrop (whose dial in the form's metres is smaller
+     than the grid) is split to slivers.
+   - **Limbs set close run together.** Spikes rooted a hand apart are
+     webbed by the blend that flares their feet, and one plane across a
+     neck frees them as one piece or frees nothing. Each neck is lifted
+     past where there is stone near both limbs; a limb with no free
+     length left stays stone of the base (two spikes in thirty, over six
+     seeds).
    - **An independent review of the fitter** (a fresh agent, given the
      code and not its author's view of it) found it could panic on a flat
      hull at a slant, leave a lump without a hull in four ways, stop
@@ -1289,35 +1304,76 @@ gate A, and whether the runtime is rebuilt at gate B.
      overshoots, since a tile just over the dial becomes two well under
      it; and every opening's rim is bridged too.
 
-     The dial is set to 12 cm. The arena's five shells, each tile against
-     its own look, centimetres:
+     The dial is set to 12 cm.
 
-     | Outcrop | Tiles, was | now | Proud: worst was | median | nine in ten | worst | Sunk: worst was | now |
+     *Built next: limbs and solid bases, the same way* (`outcrop/design.rs`,
+     `outcrop/laid.rs`). An outcrop's stone is sculpted as one look. A limb
+     says only where it breaks off, the plane across its neck, and which
+     clay is its own; the look is cut there (`fracture::sever_look`), and
+     of what lies ahead of the plane the limb takes only the piece that
+     hangs together and is mostly its own, so a plane that also crosses a
+     neighbour leaves the neighbour whole. Base and limbs are then each
+     laid in tiles by the stray rule and wrapped, a solid plinth and a
+     curved horn like a shell's wall. The limb regions, the rods, the cones
+     and the hull over a base's masses are gone from `form.rs`, and with
+     them the cracks the two skins were overlapped to hide. Tiles that
+     meet over more stone hold harder in proportion, so a solid base loses
+     the corners nearest a blast and stands; only a shell's tiles and a
+     limb's cleave.
+
+     The arena's eight, each part against its own look, centimetres:
+
+     | Outcrop | Parts, was | now | Proud: worst was | median | nine in ten | worst | Sunk: worst was | now |
      |---|---|---|---|---|---|---|---|---|
-     | Dome, scale 3.5 | 11 | 108 | 85.8 | 8.9 | 13.6 | 21.5 | 124.9 | 2.2 |
+     | Dome, scale 3.5 | 11 | 112 | 85.8 | 8.4 | 12.7 | 21.5 | 124.9 | 2.2 |
      | Dome | 12 | 31 | 30.5 | 7.3 | 11.5 | 12.3 | 9.9 | 1.8 |
      | Egg, grey-green | 16 | 43 | 30.3 | 7.2 | 11.7 | 12.9 | 113.5 | 1.1 |
      | Egg | 17 | 46 | 27.2 | 7.4 | 10.9 | 12.3 | 117.4 | 1.1 |
      | Dome, scale 0.6 | 27 | 16 | 22.8 | 7.5 | 8.6 | 9.0 | 56.4 | 1.0 |
+     | Spires, scale 1.2 | 6 | 53 | 52.8 | 6.8 | 14.0 | 19.0 | 52.1 | 5.4 |
+     | Thorns, scale 0.7 | 5 | 26 | 30.8 | 2.9 | 10.8 | 13.1 | 30.4 | 2.4 |
+     | Horns, scale 1.1 | 4 | 27 | 82.3 | 3.1 | 12.2 | 13.2 | 149.0 | 6.4 |
 
-     Sunk is within the tolerance on every tile but a few of the big
-     dome's, which is what wrapping the look and not the form buys. Proud
-     is what the dial allows and no better. A frame, from `render_perf`
-     in the quick profile, one run each (so for comparison, not as a
-     budget): nothing standing costs more (2.9 to 3.1 ms a quiet frame,
-     before and after), and a grenade costs less on the two small ones,
-     because smaller tiles cleave cheaper:
+     Sunk is within the tolerance on all but a few parts: the largest
+     solid tiles, which 32 corners do not quite go round (5 to 6 cm, at
+     the foot), and a few of the big dome's. That is what wrapping the
+     look and not the form buys. Proud is what the dial allows and no
+     better, and past it on the odd tile too small to split: at an
+     opening's rim, or in a fold between a plinth's stumps. As they stand,
+     the three with limbs are now further proud than they were (19.0,
+     13.1 and 12.9 cm against 2.2, 10.2 and 5.2) and much less sunk (5.4,
+     2.3 and 6.0 against 20.1, 9.7 and 12.5): the one hull over a
+     plinth's masses stood nowhere off it and left every lump, flare and
+     root standing out of it.
 
-     | Blast | Frame, mean and worst, was | now | Physics, worst frame, was | now |
-     |---|---|---|---|---|
-     | Egg | 10.4 / 93.3 ms | 6.9 / 36.7 ms | 8.8 ms | 12.7 ms |
-     | Dome | 21.0 / 61.1 ms | 5.1 / 24.6 ms | 33.1 ms | 7.3 ms |
-     | Dome, scale 3.5 | 5.5 / 23.9 ms | 6.4 / 33.8 ms | 2.4 ms | 6.1 ms |
+     The catalogue's ceilings for outcrops move with it: 16.5 / 8.5 cm as
+     they stand (from 14.5 / 16.5) and 20.0 / 35.5 cm part by part (from
+     69.5 / 130.5). The first of the four rises, against the list's rule
+     that a ceiling only falls, and is flagged for that: 14.5 was what the
+     shells' tiles happened to measure, and the folds of a solid base
+     measure 16. The 35.5 is glass at a dome's foot, drawn whole below the
+     floor its hull stops at, under the ground; the limbs' 130 hid it.
 
-     Spawning is dearer: 0.2 s for a small shell and about 1 s for the big
-     dome at this dial (3 s at 5 cm), most of it cutting the look along
-     the tree. Still owed here: the release figures, a pile at rest under
-     the player, and limbs and solid bases, which are as they were.
+     A frame, from `render_perf` in the quick profile, one run each (so
+     for comparison, not as a budget). A quiet frame of the arena is 3.0
+     to 3.2 ms against 2.9 to 3.1: the difference is within a run's noise.
+     A grenade, mean / 95th / worst frame of the second after it:
+
+     | Blast | Was | Now |
+     |---|---|---|
+     | Dome | 21.0 / 48.4 / 61.1 ms | 5.4 / 10.7 / 25.3 ms |
+     | Egg | 10.4 / 11.6 / 93.3 ms | 7.2 / 13.3 / 37.2 ms |
+     | Dome, scale 3.5 | 5.5 / 5.5 / 23.9 ms | 6.3 / 6.5 / 26.4 ms |
+     | Spires | 18.2 / 32.1 / 55.9 ms | 7.5 / 10.7 / 13.5 ms |
+     | Horns | 3.6 / 3.8 / 11.4 ms | 4.5 / 5.5 / 11.9 ms |
+
+     Spawning is dearer, and is the cost to watch. Laying one out, with
+     its look already sculpted, takes 0.35 to 0.9 s at scale 1 (the
+     shells least, the spires most) and 1.5 to 4.7 s at scale 3.5, every
+     time one is placed: tiling the stone, cutting the look along the
+     trees and wrapping each tile. Nothing keeps a layout for the next
+     outcrop of the same form, scale and seed. Still owed here: the
+     release figures, a pile at rest under the player, and that cache.
 
      **What this says for gate A.** Fitted cells do not hold the tolerance
      within the collider budget: 3 cm takes 130 hulls on a plain dome and
@@ -1327,7 +1383,7 @@ gate A, and whether the runtime is rebuilt at gate B.
      stone that collides as its drawn triangles fits exactly at any size
      and costs no hulls until it breaks, and the tiles then need only be
      good enough for loose pieces, which 12 cm and a sound sunk already
-     are by eye. Until it is answered the shells stay on 12 cm tiles.
+     are by eye. Until it is answered the outcrops stay on 12 cm tiles.
    - The battery (see Done), every row. Outcrops run on the new build
      side; glass, blocks, timber, shells, trees and terrain's boulders run
      as they are today. What fails is gate B's list.
@@ -1516,18 +1572,25 @@ from it (the egg), and a limb's region drawn as a ball round its root (the
 horns, the spires). Phase 2 is judged against this table as well as the
 numbers.
 
-**After the shells' tiles were laid by the stray rule** (12 cm), the same
-three shells, same cameras, same grenades:
+**After phase 2's tiles** (every outcrop's stone sculpted whole, limbs cut
+off at their necks, base and limbs laid in tiles by the stray rule at
+12 cm), the same five, same cameras, same grenades. Whole, none shows a
+seam: a limb and its base are one skin until they break.
 
 | Form | Verdict | What the eye sees |
 |---|---|---|
-| Dome, scale 1 | Good, still | Two dozen thick curved shards in a ring round the crater, one arc of wall still in one piece. Smaller shards than before and more of them; it still reads as a broken pot |
+| Dome, scale 1 | Good, still | Thirty or so thick curved shards strewn in an arc round the crater, one stretch of wall still standing. Smaller shards than before and more of them; less of a broken pot, more of a broken wall |
 | Egg | Accepted | Thick blocks of stone strewn round the crater, each with a curved outer face and flat fresh breaks. The card-thin plates are gone: they were the faces drawn across the hollow at each cut |
-| Dome, scale 3.5 | Accepted | A breach a couple of metres across low on one flank, blocks of wall tumbled in it, the rest standing with its glass whole. Whole, it shows no seam and nothing inside it |
+| Dome, scale 3.5 | Accepted | A breach a couple of metres across low on one flank, blocks of wall tumbled in it, the rest standing with its glass whole |
+| Spires | Accepted | The near side of the plinth comes away in a heap of angular blocks, the far side stands with its stumps, and the spikes lie about whole or in wedges, each cut clean across its neck with fresh stone on the cut. No brims, no saw-teeth |
+| Horns with a ring | Accepted | The mound stands in its crater with a corner knocked off. One horn lies in front of it, whole, curved and tapering, cut clean at its root; the other is still on. The ring lies in short round lengths |
 
-The blocks in the big dome's breach are ruled straight on every cut face,
-which reads as masonry more than as rock; a cutter that wanders is the
-cure and is not built. The horns and the spires are as they were.
+Every cut face is ruled straight, in the big dome's breach and in the
+plinth's rubble most of all, which reads as masonry more than as rock; a
+cutter that wanders is the cure and is not built. A first try, in which a
+solid base's tiles cleaved as a shell's do, turned the whole plinth to
+crystal wedges in one frame of 300 ms; it was refused on both counts, and
+a solid base's tiles now part only along their cuts.
 
 ## Where this departs from what was asked or settled
 

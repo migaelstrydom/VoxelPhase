@@ -32,5 +32,5 @@ pub use look::{Look, PartLooks};
 pub use mesh::Mesh;
 pub use parts::{MeshPrimitive, Model, ModelPart};
 pub use ripple::{Hinge, Ripple};
-pub use slice::{cap, slice, RimEdge, Slice};
+pub use slice::{cap, sever, slice, RimEdge, Severed, Slice};
 pub use transform::Transform;
