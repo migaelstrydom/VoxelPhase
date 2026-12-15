@@ -4,24 +4,28 @@
 //! ```text
 //!   the form's field ──sampled on a grid──▶ points inside the stone
 //!        │
-//!        ▼  split: while a piece's hull holds much more than its stone
-//!   a plane through its middle, along whichever axis leaves the two halves'
-//!   hulls smallest ──▶ a tree of cuts, its leaves the tiles
+//!        ▼  split: while a piece's hull stands off its stone further than
+//!   it may, a plane through its middle, along whichever axis leaves the
+//!   two halves' hulls smallest ──▶ a tree of cuts, its leaves the tiles
 //!        │
-//!        ├─▶ each tile: the corners of its hull (its collider), and
-//!        │   whether it stands on the floor (welded there)
+//!        ├─▶ each tile: the cuts that bound it, the corners of its hull,
+//!        │   and whether it stands on the floor (welded there)
 //!        └─▶ joints: tiles whose stone meets, and where
 //! ```
 //!
 //! A hollow shell's hull is a solid ball, so one collider would fill the
-//! hollow and stop every hole. Split until each hull fits its stone and
-//! the tiles follow the shell's curve, and step round its openings. The
-//! look is cut along the same tree ([`Tiling::looks`]), so neighbouring
-//! tiles meet exactly where they were cut.
+//! hollow and stop every hole. Split until one hull fits each tile: a tile
+//! across a wall curved to radius R bridges the hollow by its chord
+//! squared over 8R, so how far a hull may stand off its stone, in metres
+//! on the ground, sets how wide a tile may be. A big outcrop is laid in
+//! more tiles than a small one of the same form, and tiles step round its
+//! openings. The look is cut along the same tree ([`Tiling::looks`]), so
+//! neighbouring tiles meet exactly where they were cut, and a tile's
+//! collider is a hull round its share of the look.
 
 use std::f32::consts::PI;
 
-use nalgebra::Vector3;
+use nalgebra::{Matrix3, SymmetricEigen, Vector3};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -34,11 +38,13 @@ use crate::shape::Clay;
 /// Spacing of the grid the stone is sampled on, m at scale 1: fine enough
 /// to find a 0.2 m shell's both faces.
 const SPACING: f32 = 0.05;
-/// How much more than its stone a tile's hull may hold before it is split.
-const FILL: f32 = 1.4;
+/// How far a tile's hull may stand off its stone, m on the ground, before
+/// the tile is split: what is left for a thing lying in a shard's hollow
+/// to float by, and how far a tile reaches over an opening's rim.
+const STRAY: f32 = 0.12;
 /// Fewest grid points a tile may hold: a piece smaller than this is a
 /// sliver, so a cut that would leave one is not made.
-const LEAST_POINTS: usize = 40;
+const LEAST_POINTS: usize = 20;
 /// Deepest the cuts go.
 const DEEPEST: usize = 9;
 /// Directions a piece's hull is judged along while it is being cut: its
@@ -59,7 +65,10 @@ const ON_FLOOR: f32 = 1.5;
 
 /// One tile of a shell, at scale 1 in the outcrop's frame.
 pub(super) struct Tile {
-    /// The corners of its hull: what it collides as.
+    /// The cuts that bound it, each facing away from it.
+    pub cuts: Vec<Plane>,
+    /// The corners of a hull round its stone, as the form has it: what it
+    /// was laid by, and collides as if its look gives no hull.
     pub corners: Vec<Vector3<f32>>,
     /// Where it stands on the floor, if it does: the middle of its foot.
     pub foot: Option<Vector3<f32>>,
@@ -92,18 +101,23 @@ pub(super) struct Tiling {
 }
 
 impl Tiling {
-    /// `form` laid in tiles, as it stands on a floor at height `floor`.
-    pub fn of(form: &Clay, floor: f32) -> Self {
+    /// `form` laid in tiles for an outcrop of `scale`, as it stands on a
+    /// floor at height `floor`.
+    pub fn of(form: &Clay, floor: f32, scale: f32) -> Self {
         let (mut low, high) = form.bounds();
         low.y = low.y.max(floor - SPACING);
-        let points = stone(form, low, high);
+        let laying = Laying {
+            form,
+            stray: STRAY / scale,
+        };
         let mut groups = Vec::new();
-        let cuts = laid(points, 0, &mut groups);
+        let cuts = laying.laid(stone(form, low, high, floor), &mut Vec::new(), &mut groups);
         let tiles = groups
             .iter()
-            .map(|points| Tile {
-                corners: corners(form, points, floor),
-                foot: foot_of(points, floor),
+            .map(|group| Tile {
+                cuts: group.cuts.clone(),
+                corners: corners(&group.samples, &group.cuts),
+                foot: foot_of(&group.samples, floor),
             })
             .collect();
         let joints = joints(&groups);
@@ -141,83 +155,159 @@ fn cut(node: &Node, look: Look, scale: f32, breaks: &BreakFace, looks: &mut [Loo
     }
 }
 
-/// The grid points between `low` and `high` inside the stone of `form`.
-fn stone(form: &Clay, low: Vector3<f32>, high: Vector3<f32>) -> Vec<Vector3<f32>> {
+/// A grid point inside the stone.
+#[derive(Clone, Copy)]
+struct Sample {
+    /// Where it is on the grid.
+    at: Vector3<f32>,
+    /// Where it is moved out onto the form's surface, kept on or above the
+    /// floor, if it lies within a spacing of it: the grid stops short of
+    /// the surface by up to a spacing, and a hull of grid points alone
+    /// would stand that far inside the look.
+    faced: Option<Vector3<f32>>,
+}
+
+impl Sample {
+    /// Where it stands for a hull's sake: on the surface, if it is near.
+    fn out(&self) -> Vector3<f32> {
+        self.faced.unwrap_or(self.at)
+    }
+}
+
+/// The samples of one tile, and the cuts that bound it, each facing away
+/// from it.
+struct Group {
+    samples: Vec<Sample>,
+    cuts: Vec<Plane>,
+}
+
+/// The grid points between `low` and `high` inside the stone of `form`,
+/// which stands on a floor at height `floor`.
+fn stone(form: &Clay, low: Vector3<f32>, high: Vector3<f32>, floor: f32) -> Vec<Sample> {
     let cells = ((high - low) / SPACING).map(|side| side.ceil() as usize + 1);
     (0..cells.x)
         .into_par_iter()
         .flat_map_iter(|i| {
             (0..cells.y).flat_map(move |j| {
                 (0..cells.z).filter_map(move |k| {
-                    let p = low + Vector3::new(i as f32, j as f32, k as f32) * SPACING;
-                    (form.distance(p) < 0.0).then_some(p)
+                    let at = low + Vector3::new(i as f32, j as f32, k as f32) * SPACING;
+                    let depth = form.distance(at);
+                    (depth < 0.0).then(|| Sample {
+                        at,
+                        faced: (depth >= -SPACING)
+                            .then(|| {
+                                let mut moved = surface_near(form, at);
+                                moved.y = moved.y.max(floor);
+                                moved
+                            })
+                            .filter(|moved| *moved != at),
+                    })
                 })
             })
         })
         .collect()
 }
 
-/// `points` laid in tiles, each tile's points pushed onto `groups`: the
-/// tree of cuts that did it.
-fn laid(points: Vec<Vector3<f32>>, depth: usize, groups: &mut Vec<Vec<Vector3<f32>>>) -> Node {
-    if points.is_empty() {
-        return Node::Leaf(None);
-    }
-    let held = hull_volume(&points);
-    let fits = held <= FILL * filled(&points);
-    let split = (!fits && depth < DEEPEST)
-        .then(|| best_cut(&points))
-        .flatten();
-    let Some(plane) = split else {
-        groups.push(points);
-        return Node::Leaf(Some(groups.len() - 1));
-    };
-    let (behind, ahead): (Vec<_>, Vec<_>) =
-        points.into_iter().partition(|p| plane.distance(*p) <= 0.0);
-    Node::Cut {
-        plane,
-        behind: Box::new(laid(behind, depth + 1, groups)),
-        ahead: Box::new(laid(ahead, depth + 1, groups)),
-    }
+/// What lays a shell in tiles.
+struct Laying<'a> {
+    form: &'a Clay,
+    /// How far a tile's hull may stand off the stone, in the form's
+    /// metres.
+    stray: f32,
 }
 
-/// The cut through the middle of `points` that leaves the smallest hulls,
-/// of those that leave no sliver: across one of the axes, or one of the
-/// level diagonals.
-fn best_cut(points: &[Vector3<f32>]) -> Option<Plane> {
-    let middle = points.iter().sum::<Vector3<f32>>() / points.len() as f32;
-    let diagonal = std::f32::consts::FRAC_1_SQRT_2;
-    let normals = [
-        Vector3::x(),
-        Vector3::y(),
-        Vector3::z(),
-        Vector3::new(diagonal, 0.0, diagonal),
-        Vector3::new(diagonal, 0.0, -diagonal),
-    ];
-    normals
-        .iter()
-        .filter_map(|&normal| {
-            let plane = Plane::through(middle, normal);
-            let (behind, ahead): (Vec<_>, Vec<_>) =
-                points.iter().partition(|p| plane.distance(**p) <= 0.0);
-            // A side of too few points, or points in one layer of the
-            // grid, would be a tile with no body to it.
-            let (held_behind, held_ahead) = (hull_volume(&behind), hull_volume(&ahead));
-            let sliver = |side: &[Vector3<f32>], held: f32| {
-                side.len() < LEAST_POINTS || held < LEAST_POINTS as f32 * SPACING.powi(3) / 4.0
-            };
-            if sliver(&behind, held_behind) || sliver(&ahead, held_ahead) {
-                return None;
-            }
-            Some((held_behind + held_ahead, plane))
+impl Laying<'_> {
+    /// `samples`, bounded by `cuts`, laid in tiles, each pushed onto
+    /// `groups`: the tree of cuts that did it.
+    fn laid(&self, samples: Vec<Sample>, cuts: &mut Vec<Plane>, groups: &mut Vec<Group>) -> Node {
+        if samples.is_empty() {
+            return Node::Leaf(None);
+        }
+        let split = (cuts.len() < DEEPEST && self.bridges(&samples, cuts))
+            .then(|| best_cut(&samples))
+            .flatten();
+        let Some(plane) = split else {
+            groups.push(Group {
+                samples,
+                cuts: cuts.clone(),
+            });
+            return Node::Leaf(Some(groups.len() - 1));
+        };
+        let (behind, ahead): (Vec<_>, Vec<_>) = samples
+            .into_iter()
+            .partition(|sample| plane.distance(sample.at) <= 0.0);
+        cuts.push(plane);
+        let behind = Box::new(self.laid(behind, cuts, groups));
+        cuts.pop();
+        cuts.push(Plane {
+            normal: -plane.normal,
+            offset: -plane.offset,
+        });
+        let ahead = Box::new(self.laid(ahead, cuts, groups));
+        cuts.pop();
+        Node::Cut {
+            plane,
+            behind,
+            ahead,
+        }
+    }
+
+    /// Whether the hull of a tile of `samples` stands off the stone
+    /// further than it may anywhere on its faces: across the hollow a
+    /// curved wall leaves under its chord, or over an opening.
+    fn bridges(&self, samples: &[Sample], cuts: &[Plane]) -> bool {
+        let Some((corners, faces)) = convex_hull(&corners(samples, cuts)) else {
+            return false;
+        };
+        faces.par_iter().any(|&[a, b, c]| {
+            over_face(corners[a], corners[b], corners[c])
+                .any(|point| self.form.distance(point) > self.stray)
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, plane)| plane)
+    }
 }
 
-/// The volume the grid points stand for, m³.
-fn filled(points: &[Vector3<f32>]) -> f32 {
-    points.len() as f32 * SPACING.powi(3)
+/// Points over the triangle `a`, `b`, `c`, a grid spacing apart at most.
+fn over_face(
+    a: Vector3<f32>,
+    b: Vector3<f32>,
+    c: Vector3<f32>,
+) -> impl Iterator<Item = Vector3<f32>> {
+    let longest = (b - a).norm().max((c - a).norm()).max((c - b).norm());
+    let steps = (longest / SPACING).ceil().max(1.0) as usize;
+    (0..=steps).flat_map(move |i| {
+        (0..=steps - i).map(move |j| {
+            let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
+            a + (b - a) * u + (c - a) * v
+        })
+    })
+}
+
+/// The cut through the middle of `samples` across the way they are spread
+/// furthest: what bridges is a tile's long chord, and this halves it. If
+/// that would leave a sliver, the cut across the next way; `None` if every
+/// cut would.
+fn best_cut(samples: &[Sample]) -> Option<Plane> {
+    let points: Vec<Vector3<f32>> = samples.iter().map(|sample| sample.at).collect();
+    let middle = points.iter().sum::<Vector3<f32>>() / points.len() as f32;
+    let spread: Matrix3<f32> = points
+        .iter()
+        .map(|point| (point - middle) * (point - middle).transpose())
+        .sum();
+    let ways = SymmetricEigen::new(spread);
+    let mut by_spread = [0, 1, 2];
+    by_spread.sort_by(|&a, &b| ways.eigenvalues[b].total_cmp(&ways.eigenvalues[a]));
+    by_spread.into_iter().find_map(|way| {
+        let plane = Plane::through(middle, ways.eigenvectors.column(way).into_owned());
+        let (behind, ahead): (Vec<_>, Vec<_>) =
+            points.iter().partition(|p| plane.distance(**p) <= 0.0);
+        // A side of too few points, or points in one layer of the grid,
+        // would be a tile with no body to it.
+        let sliver = |side: &[Vector3<f32>]| {
+            side.len() < LEAST_POINTS
+                || hull_volume(side) < LEAST_POINTS as f32 * SPACING.powi(3) / 4.0
+        };
+        (!sliver(&behind) && !sliver(&ahead)).then_some(plane)
+    })
 }
 
 /// `count` directions spread evenly over the sphere.
@@ -251,17 +341,22 @@ fn extremes_along(points: &[Vector3<f32>], count: usize) -> Vec<Vector3<f32>> {
     corners
 }
 
-/// The corners of the collider of a tile of `points`: its extremes, and
-/// corners spread over its faces, each on the surface of `form` where it
-/// is near it.
-fn corners(form: &Clay, points: &[Vector3<f32>], floor: f32) -> Vec<Vector3<f32>> {
-    let moved = onto_surface(form, points, floor);
-    let faces: Vec<Vector3<f32>> = moved
-        .iter()
-        .zip(points)
-        .filter(|(moved, point)| moved != point)
-        .map(|(moved, _)| *moved)
-        .collect();
+/// The corners of a hull round a tile of `samples` bounded by `cuts`: its
+/// extremes, and corners spread over its faces, each on the form's surface
+/// where it is near it. The grid stops short of a cut by up to a spacing
+/// and the stone does not, so the samples nearest each cut stand on it
+/// too.
+fn corners(samples: &[Sample], cuts: &[Plane]) -> Vec<Vector3<f32>> {
+    let on_cuts = samples.iter().flat_map(|sample| {
+        cuts.iter()
+            .filter(|cut| cut.distance(sample.at) > -SPACING)
+            .map(|cut| {
+                let out = sample.out();
+                out - cut.normal * cut.distance(out)
+            })
+    });
+    let moved: Vec<Vector3<f32>> = samples.iter().map(Sample::out).chain(on_cuts).collect();
+    let faces: Vec<Vector3<f32>> = samples.iter().filter_map(|sample| sample.faced).collect();
     let mut corners: Vec<Vector3<f32>> = Vec::new();
     for candidate in extremes_along(&moved, DIRECTIONS)
         .into_iter()
@@ -299,24 +394,6 @@ fn spread(points: &[Vector3<f32>], count: usize) -> Vec<Vector3<f32>> {
         }
     }
     taken
-}
-
-/// `points`, grid points inside the stone of `form`, each within a grid
-/// spacing of its surface moved out onto it, kept on or above the floor:
-/// the grid stops short of the surface by up to a spacing, and a hull of
-/// grid points alone would stand that far inside the look.
-fn onto_surface(form: &Clay, points: &[Vector3<f32>], floor: f32) -> Vec<Vector3<f32>> {
-    points
-        .par_iter()
-        .map(|&point| match form.distance(point) {
-            depth if depth < -SPACING => point,
-            _ => {
-                let mut moved = surface_near(form, point);
-                moved.y = moved.y.max(floor);
-                moved
-            }
-        })
-        .collect()
 }
 
 /// The point on the surface of `form` nearest `point`, found by stepping
@@ -366,14 +443,15 @@ fn hull_volume(points: &[Vector3<f32>]) -> f32 {
         .sum()
 }
 
-/// Where `points` stand on the floor at `floor`, if they do.
-fn foot_of(points: &[Vector3<f32>], floor: f32) -> Option<Vector3<f32>> {
-    let low: Vec<&Vector3<f32>> = points
+/// Where `samples` stand on the floor at `floor`, if they do.
+fn foot_of(samples: &[Sample], floor: f32) -> Option<Vector3<f32>> {
+    let low: Vec<Vector3<f32>> = samples
         .iter()
+        .map(|sample| sample.at)
         .filter(|p| p.y < floor + ON_FLOOR * SPACING)
         .collect();
     (!low.is_empty()).then(|| {
-        let mut foot = low.iter().copied().sum::<Vector3<f32>>() / low.len() as f32;
+        let mut foot = low.iter().sum::<Vector3<f32>>() / low.len() as f32;
         foot.y = floor;
         foot
     })
@@ -383,7 +461,7 @@ fn foot_of(points: &[Vector3<f32>], floor: f32) -> Option<Vector3<f32>> {
 type Cell = (i32, i32, i32);
 
 /// The tiles of `groups` whose points meet, and where.
-fn joints(groups: &[Vec<Vector3<f32>>]) -> Vec<Joint> {
+fn joints(groups: &[Group]) -> Vec<Joint> {
     let cell = MEETING * SPACING;
     let key = |p: &Vector3<f32>| {
         (
@@ -393,16 +471,16 @@ fn joints(groups: &[Vec<Vector3<f32>>]) -> Vec<Joint> {
         )
     };
     let mut grid: FxHashMap<Cell, Vec<(usize, Vector3<f32>)>> = FxHashMap::default();
-    for (tile, points) in groups.iter().enumerate() {
-        for p in points {
-            grid.entry(key(p)).or_default().push((tile, *p));
+    for (tile, group) in groups.iter().enumerate() {
+        for p in group.samples.iter().map(|sample| sample.at) {
+            grid.entry(key(&p)).or_default().push((tile, p));
         }
     }
     // Where each pair meets: the sum of the points along it, and how many.
     let mut meetings: FxHashMap<(usize, usize), (Vector3<f32>, usize)> = FxHashMap::default();
-    for (tile, points) in groups.iter().enumerate() {
-        for p in points {
-            let (x, y, z) = key(p);
+    for (tile, group) in groups.iter().enumerate() {
+        for p in group.samples.iter().map(|sample| sample.at) {
+            let (x, y, z) = key(&p);
             for neighbour in (-1..=1).flat_map(|dx| {
                 (-1..=1).flat_map(move |dy| (-1..=1).map(move |dz| (x + dx, y + dy, z + dz)))
             }) {
@@ -455,8 +533,72 @@ mod tests {
 
     fn tiling() -> (Tiling, Vector3<f32>) {
         let (clay, hole) = dome();
-        let tiling = Tiling::of(&clay, 0.0);
+        let tiling = Tiling::of(&clay, 0.0, 1.0);
         (tiling, hole)
+    }
+
+    /// How far the hull of `tile` stands off the stone of `form` at its
+    /// worst, in the form's metres.
+    fn stands_off(form: &Clay, tile: &Tile) -> f32 {
+        let (corners, faces) = convex_hull(&tile.corners).expect("a tile encloses a volume");
+        faces
+            .iter()
+            .flat_map(|&[a, b, c]| over_face(corners[a], corners[b], corners[c]))
+            .map(|point| form.distance(point))
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn no_tile_s_hull_stands_further_off_its_stone_than_it_may() {
+        let (clay, _) = dome();
+        let (tiling, _) = tiling();
+        for (index, tile) in tiling.tiles.iter().enumerate() {
+            let off = stands_off(&clay, tile);
+            assert!(off <= STRAY, "tile {index} stands {off:.3} m off its stone");
+        }
+        // One hull round the whole shell bridges its hollow by far more:
+        // what the rule is there to stop.
+        let whole = Tile {
+            cuts: Vec::new(),
+            corners: tiling
+                .tiles
+                .iter()
+                .flat_map(|tile| tile.corners.iter().copied())
+                .collect(),
+            foot: None,
+        };
+        assert!(stands_off(&clay, &whole) > 1.0);
+    }
+
+    #[test]
+    fn a_big_outcrop_is_laid_in_more_tiles_than_a_small_one_of_the_same_form() {
+        let (clay, _) = dome();
+        let small = Tiling::of(&clay, 0.0, 0.6).tiles.len();
+        let (plain, _) = tiling();
+        let big = Tiling::of(&clay, 0.0, 3.5).tiles.len();
+        assert!(
+            small < plain.tiles.len() && 2 * plain.tiles.len() < big,
+            "{small}, {} and {big} tiles",
+            plain.tiles.len()
+        );
+    }
+
+    #[test]
+    fn every_tile_lies_behind_the_cuts_that_bound_it() {
+        let (tiling, _) = tiling();
+        for (index, tile) in tiling.tiles.iter().enumerate() {
+            assert!(!tile.cuts.is_empty());
+            for cut in &tile.cuts {
+                let ahead = tile
+                    .corners
+                    .iter()
+                    .map(|corner| cut.distance(*corner))
+                    .fold(f32::MIN, f32::max);
+                // A corner moved onto the surface may step a little past
+                // the cut its grid point lay behind.
+                assert!(ahead < SPACING, "tile {index} is {ahead:.3} m past a cut");
+            }
+        }
     }
 
     /// Whether `point` lies inside the hull of `corners`.

@@ -4,6 +4,7 @@ use nalgebra::Point3;
 
 use super::collided::{Collided, SurfacePoint};
 use super::triangles::Triangles;
+use crate::collision::hull_split::Plane;
 use crate::collision::Triangle;
 
 /// What is drawn of one thing or one piece of it: a closed triangle mesh.
@@ -17,6 +18,34 @@ impl Drawn {
         Self {
             solid: Triangles::new(triangles),
         }
+    }
+
+    /// What is drawn, with every corner nearer than `by` behind one of
+    /// `cuts`, or ahead of it, moved back to `by` behind it: a hull round
+    /// it stands in from each cut by that hairline, so that two cells cut
+    /// apart by a plane never collide flush against each other. Each cut
+    /// faces away from what is drawn.
+    pub fn stood_in(&self, cuts: &[Plane], by: f32) -> Self {
+        let stood_in = |p: Point3<f32>| {
+            cuts.iter().fold(p, |p, cut| {
+                let ahead = cut.distance(p.coords) + by;
+                if ahead > 0.0 {
+                    p - cut.normal * ahead
+                } else {
+                    p
+                }
+            })
+        };
+        Self::new(
+            self.triangles()
+                .iter()
+                .map(|triangle| Triangle {
+                    v0: stood_in(triangle.v0),
+                    v1: stood_in(triangle.v1),
+                    v2: stood_in(triangle.v2),
+                })
+                .collect(),
+        )
     }
 
     /// How far outside the drawn solid `p` is, m; negative inside.
@@ -49,5 +78,53 @@ impl Drawn {
     /// [`Self::outside`], exact only where it is more than `enough`.
     pub(super) fn outside_past(&self, p: Point3<f32>, enough: f32) -> f32 {
         self.solid.outside_past(p, enough)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::Vector3;
+
+    use super::*;
+    use crate::fit::box_triangles;
+
+    #[test]
+    fn what_is_drawn_stands_in_from_its_cuts_and_nowhere_else() {
+        let unit = Drawn::new(box_triangles(
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.0, 1.0, 1.0),
+        ));
+        // Cut where its far side is, and by a plane well clear of it.
+        let cuts = [
+            Plane::through(Vector3::new(1.0, 0.0, 0.0), Vector3::x()),
+            Plane::through(Vector3::new(0.0, 3.0, 0.0), Vector3::y()),
+        ];
+        let stood_in = unit.stood_in(&cuts, 0.01);
+        let corners = |drawn: &Drawn| -> Vec<Point3<f32>> {
+            drawn
+                .triangles()
+                .iter()
+                .flat_map(|triangle| [triangle.v0, triangle.v1, triangle.v2])
+                .collect()
+        };
+        // Kept in any order: each corner where it was, but those on the
+        // cut, which are a hairline behind it.
+        let sorted = |mut corners: Vec<Point3<f32>>| {
+            corners.sort_by(|a, b| {
+                (a.x, a.y, a.z)
+                    .partial_cmp(&(b.x, b.y, b.z))
+                    .expect("corners are finite")
+            });
+            corners
+        };
+        let expected = sorted(
+            corners(&unit)
+                .into_iter()
+                .map(|was| Point3::new(was.x.min(0.99), was.y, was.z))
+                .collect(),
+        );
+        for (expected, is) in expected.into_iter().zip(sorted(corners(&stood_in))) {
+            assert!((expected - is).norm() < 1e-6, "{is}, not {expected}");
+        }
     }
 }

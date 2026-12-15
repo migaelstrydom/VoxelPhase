@@ -5,14 +5,17 @@
 //!                                clipped where the plane crosses them
 //!                          rim:  the edges the clipping left on the plane
 //!   rim ──cap(normal)────▶ the rim's edges chained into loops, and a face
-//!                          over each
+//!                          over each solid's, less its hollows
 //! ```
 //!
 //! A mesh that encloses a solid, sliced and capped, encloses what is left of
 //! the solid: that is how a piece broken off a carved thing keeps its
 //! carving. The mesh need not be convex, and may be several closed surfaces
 //! that run through one another; each gets its own cap, whatever the outline
-//! of its cross-section. A hollow is capped over like the rest.
+//! of its cross-section. A hollow inside it is left open: a shell cut
+//! through shows the thickness of its wall and no more. Which loop is a
+//! hollow's is told by the way the mesh is wound, the surface of a hollow
+//! facing into it.
 
 use nalgebra::{Vector2, Vector3};
 use rustc_hash::FxHashMap;
@@ -184,7 +187,9 @@ impl<'a> Kept<'a> {
 
 /// Faces over the holes whose edges are `rim`, all in a plane facing
 /// `normal`: positions and the triangles between them, wound to face along
-/// `normal`.
+/// `normal`. A loop the mesh winds the other way is the rim of a hollow: it
+/// is cut out of the face of the solid it lies in, or, in none (a mesh
+/// wound inside out), faced like any other.
 pub fn cap(rim: &[RimEdge], normal: Vector3<f32>) -> (Vec<Vector3<f32>>, Vec<u32>) {
     let across = if normal.x.abs() < 0.9 {
         normal.cross(&Vector3::x()).normalize()
@@ -193,26 +198,123 @@ pub fn cap(rim: &[RimEdge], normal: Vector3<f32>) -> (Vec<Vector3<f32>>, Vec<u32
     };
     let along = normal.cross(&across);
 
-    let (mut positions, mut indices) = (Vec::new(), Vec::new());
+    // Every outline's corners in one run, and each outline as the places
+    // of its corners in it.
+    let (mut positions, mut rings): (Vec<Vector3<f32>>, Vec<Vec<usize>>) = (Vec::new(), Vec::new());
     for outline in loops(rim) {
-        let mut flat: Vec<Vector2<f32>> = outline
-            .iter()
-            .map(|p| Vector2::new(p.dot(&across), p.dot(&along)))
-            .collect();
-        let mut order: Vec<u32> = (0..outline.len() as u32).collect();
-        // Anticlockwise seen from the normal's side, whichever way the mesh
-        // was wound.
-        if area(&flat) < 0.0 {
-            flat.reverse();
-            order.reverse();
+        rings.push((positions.len()..positions.len() + outline.len()).collect());
+        positions.extend(outline);
+    }
+    let flat: Vec<Vector2<f32>> = positions
+        .iter()
+        .map(|p| Vector2::new(p.dot(&across), p.dot(&along)))
+        .collect();
+    // Anticlockwise seen from the normal's side has the solid inside it.
+    let (solids, hollows): (Vec<Vec<usize>>, Vec<Vec<usize>>) =
+        rings.into_iter().partition(|ring| area(&flat, ring) >= 0.0);
+
+    // Each hollow goes to the smallest solid outline it lies in.
+    let mut holes: Vec<Vec<Vec<usize>>> = vec![Vec::new(); solids.len()];
+    let mut inside_out = Vec::new();
+    for hollow in hollows {
+        let within = (0..solids.len())
+            .filter(|&solid| holds(&flat, &solids[solid], flat[hollow[0]]))
+            .min_by(|&a, &b| area(&flat, &solids[a]).total_cmp(&area(&flat, &solids[b])));
+        match within {
+            Some(solid) => holes[solid].push(hollow),
+            None => inside_out.push(hollow.into_iter().rev().collect()),
         }
-        let first = positions.len() as u32;
-        positions.extend(&outline);
-        for corners in triangles(&flat) {
-            indices.extend(corners.map(|corner| first + order[corner]));
+    }
+
+    let mut indices = Vec::new();
+    let faces = solids
+        .into_iter()
+        .zip(holes)
+        .map(|(solid, holes)| with_holes(&flat, solid, holes))
+        .chain(inside_out);
+    for ring in faces {
+        for corners in triangles(&flat, ring) {
+            indices.extend(corners.map(|corner| corner as u32));
         }
     }
     (positions, indices)
+}
+
+/// Whether `point` lies inside the outline `ring` of `flat`.
+fn holds(flat: &[Vector2<f32>], ring: &[usize], point: Vector2<f32>) -> bool {
+    let mut inside = false;
+    for k in 0..ring.len() {
+        let (a, b) = (flat[ring[k]], flat[ring[(k + 1) % ring.len()]]);
+        if (a.y > point.y) != (b.y > point.y) {
+            let x = a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x);
+            inside ^= x > point.x;
+        }
+    }
+    inside
+}
+
+/// The anticlockwise outline `ring` and the clockwise `holes` in it as one
+/// outline: each hole joined to it by a slit, there and back, from the
+/// hole's corner furthest along x to a corner of the outline it can see. A
+/// hole that can be joined nowhere is left out, and so faced over.
+fn with_holes(flat: &[Vector2<f32>], ring: Vec<usize>, mut holes: Vec<Vec<usize>>) -> Vec<usize> {
+    let furthest = |hole: &[usize]| {
+        (0..hole.len())
+            .max_by(|&a, &b| flat[hole[a]].x.total_cmp(&flat[hole[b]].x))
+            .expect("an outline has corners")
+    };
+    // The hole reaching furthest along x first: it sees the outline, and
+    // each later one sees the outline or a slit already made.
+    holes.sort_by(|a, b| flat[b[furthest(b)]].x.total_cmp(&flat[a[furthest(a)]].x));
+    holes.into_iter().fold(ring, |ring, hole| {
+        let from = furthest(&hole);
+        let Some(to) = seen_from(flat, &ring, flat[hole[from]]) else {
+            return ring;
+        };
+        let mut joined = Vec::with_capacity(ring.len() + hole.len() + 2);
+        joined.extend(&ring[..=to]);
+        joined.extend(hole[from..].iter().chain(&hole[..=from]));
+        joined.extend(&ring[to..]);
+        joined
+    })
+}
+
+/// Where in the outline `ring` is a corner that `from`, inside it, sees
+/// with nothing between: found by looking straight along x to the nearest
+/// edge, taking that edge's further end, and then, if corners of the
+/// outline lie in the triangle between, the one nearest the line of sight.
+fn seen_from(flat: &[Vector2<f32>], ring: &[usize], from: Vector2<f32>) -> Option<usize> {
+    let count = ring.len();
+    let met = (0..count)
+        .filter_map(|k| {
+            let (a, b) = (flat[ring[k]], flat[ring[(k + 1) % count]]);
+            if (a.y > from.y) == (b.y > from.y) {
+                return None;
+            }
+            let x = a.x + (from.y - a.y) / (b.y - a.y) * (b.x - a.x);
+            let end = if a.x > b.x { k } else { (k + 1) % count };
+            (x >= from.x).then_some((x, end))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let (crossing, end) = (Vector2::new(met.0, from.y), met.1);
+    let corner = flat[ring[end]];
+    let between = |p: Vector2<f32>| {
+        let sides = [
+            (crossing - from).perp(&(p - from)),
+            (corner - crossing).perp(&(p - crossing)),
+            (from - corner).perp(&(p - corner)),
+        ];
+        sides.iter().all(|side| *side >= 0.0) || sides.iter().all(|side| *side <= 0.0)
+    };
+    // How far off the line of sight a corner is, as a slope.
+    let off = |p: Vector2<f32>| (p.y - from.y).abs() / (p.x - from.x).max(f32::EPSILON);
+    let nearest = (0..count)
+        .filter(|&k| flat[ring[k]].x >= from.x && between(flat[ring[k]]))
+        .min_by(|&a, &b| {
+            let (a, b) = (flat[ring[a]], flat[ring[b]]);
+            off(a).total_cmp(&off(b)).then(a.x.total_cmp(&b.x))
+        });
+    Some(nearest.unwrap_or(end))
 }
 
 /// The rim's edges chained end to start into closed outlines, each a run of
@@ -258,20 +360,21 @@ fn loops(rim: &[RimEdge]) -> Vec<Vec<Vector3<f32>>> {
     outlines
 }
 
-/// The area an outline encloses: positive wound anticlockwise.
-fn area(outline: &[Vector2<f32>]) -> f32 {
-    let doubled: f32 = (0..outline.len())
-        .map(|k| outline[k].perp(&outline[(k + 1) % outline.len()]))
+/// The area the outline `ring` of `flat` encloses: positive wound
+/// anticlockwise.
+fn area(flat: &[Vector2<f32>], ring: &[usize]) -> f32 {
+    let doubled: f32 = (0..ring.len())
+        .map(|k| flat[ring[k]].perp(&flat[ring[(k + 1) % ring.len()]]))
         .sum();
     0.5 * doubled
 }
 
-/// An anticlockwise outline cut into triangles, each three of its corners,
-/// by taking off one ear at a time: a corner that turns left with no other
-/// corner inside the triangle it makes with its neighbours.
-fn triangles(outline: &[Vector2<f32>]) -> Vec<[usize; 3]> {
-    let mut ring: Vec<usize> = (0..outline.len()).collect();
-    let mut cut = Vec::with_capacity(outline.len().saturating_sub(2));
+/// The anticlockwise outline `ring` of `outline` cut into triangles, each
+/// three of its corners, by taking off one ear at a time: a corner that
+/// turns left with no other corner inside the triangle it makes with its
+/// neighbours.
+fn triangles(outline: &[Vector2<f32>], mut ring: Vec<usize>) -> Vec<[usize; 3]> {
+    let mut cut = Vec::with_capacity(ring.len().saturating_sub(2));
     while ring.len() > 3 {
         let count = ring.len();
         let corner = |k: usize| {
@@ -436,6 +539,91 @@ mod tests {
             assert!(!in_notch, "a triangle lies in the notch");
         }
         assert!((covered - 0.52).abs() < 1.0e-5, "{covered} m² covered");
+    }
+
+    /// A square outline of half-side `half` about the origin in the plane
+    /// y = 0, as rim edges: anticlockwise seen from +y, or the other way.
+    fn square_rim(half: f32, anticlockwise: bool) -> Vec<RimEdge> {
+        let corners = [(-half, -half), (-half, half), (half, half), (half, -half)]
+            .map(|(x, z): (f32, f32)| Vector3::new(x, 0.0, z));
+        (0..4)
+            .map(|k| {
+                let (from, to) = (corners[k], corners[(k + 1) % 4]);
+                if anticlockwise {
+                    [from, to]
+                } else {
+                    [to, from]
+                }
+            })
+            .collect()
+    }
+
+    /// The area of a lid facing +y, m², having checked that every triangle
+    /// of it does.
+    fn lid_area(lid: &[Vector3<f32>], indices: &[u32]) -> f32 {
+        indices
+            .chunks_exact(3)
+            .map(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| lid[i as usize]);
+                let facing = 0.5 * (b - a).cross(&(c - a)).dot(&Vector3::y());
+                assert!(facing >= -1.0e-7, "a triangle faces away");
+                facing
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_hollow_is_left_open_and_its_wall_faced() {
+        // A shell cut through: its outer face's rim, and its hollow's, which
+        // the mesh winds the other way.
+        let mut rim = square_rim(1.0, true);
+        rim.extend(square_rim(0.6, false));
+        let (lid, indices) = cap(&rim, Vector3::y());
+        let covered = lid_area(&lid, &indices);
+        assert!(
+            (covered - (4.0 - 1.44)).abs() < 1.0e-5,
+            "{covered} m² covered"
+        );
+        for t in indices.chunks_exact(3) {
+            let middle = t.iter().map(|&i| lid[i as usize]).sum::<Vector3<f32>>() / 3.0;
+            assert!(
+                middle.x.abs().max(middle.z.abs()) > 0.6,
+                "a triangle lies over the hollow"
+            );
+        }
+    }
+
+    #[test]
+    fn two_hollows_in_one_solid_and_a_solid_in_a_hollow_are_each_told_apart() {
+        let shifted = |rim: Vec<RimEdge>, x: f32| -> Vec<RimEdge> {
+            rim.into_iter()
+                .map(|edge| edge.map(|end| end + Vector3::x() * x))
+                .collect()
+        };
+        // A slab with two hollows, and a core standing in one of them.
+        let mut rim = square_rim(2.0, true);
+        rim.extend(shifted(square_rim(0.5, false), -1.0));
+        rim.extend(shifted(square_rim(0.5, false), 1.0));
+        rim.extend(shifted(square_rim(0.2, true), 1.0));
+        let (lid, indices) = cap(&rim, Vector3::y());
+        let covered = lid_area(&lid, &indices);
+        assert!(
+            (covered - (16.0 - 2.0 + 0.16)).abs() < 1.0e-4,
+            "{covered} m² covered"
+        );
+    }
+
+    #[test]
+    fn solids_one_inside_another_are_each_faced_and_a_mesh_inside_out_is_faced_too() {
+        // Two closed surfaces wound alike, one through the other: a face
+        // each, as before.
+        let mut rim = square_rim(1.0, true);
+        rim.extend(square_rim(0.5, true));
+        let (lid, indices) = cap(&rim, Vector3::y());
+        assert!((lid_area(&lid, &indices) - 5.0).abs() < 1.0e-5);
+        // One loop wound the other way, in nothing: faced.
+        let (lid, indices) = cap(&square_rim(1.0, false), Vector3::y());
+        assert!((lid_area(&lid, &indices) - 4.0).abs() < 1.0e-5);
     }
 
     #[test]

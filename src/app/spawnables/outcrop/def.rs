@@ -668,4 +668,86 @@ mod tests {
         let drift = kept.iter().copied().fold(0.0, f32::max);
         assert!(drift < 1.0e-2, "the rest moved {drift}");
     }
+
+    #[cfg(feature = "fit_scenarios")]
+    mod fit {
+        use nalgebra::Isometry3;
+
+        use super::*;
+        use crate::fit::{gauge, look_triangles, Drawn, Fit, Shapes, Tolerance};
+
+        /// How each tile of `def`'s shell fits its own share of the look.
+        fn tiles_fitted(def: &OutcropDef) -> Vec<Fit> {
+            let materials = [MaterialId(0), MaterialId(1)];
+            let design = def.form.design(def.seed());
+            let breaks = BreakFace {
+                material: materials[0],
+                colour: def.stone.fresh().to_vec4(),
+                texture_span: 1.0,
+            };
+            let laid = Laid::out(
+                &design,
+                design.pieces(def.scale),
+                def.sculpted().looks(&materials),
+                def.scale,
+                &breaks,
+            );
+            laid.parts
+                .iter()
+                .filter(|part| matches!(part.hold, Hold::Base))
+                .map(|part| {
+                    let mut triangles = Vec::new();
+                    look_triangles(&part.look, &Isometry3::identity(), &mut triangles);
+                    let shape = part.blocks[0].collider.shape.clone();
+                    gauge(
+                        &Drawn::new(triangles),
+                        &Shapes::new([(Isometry3::identity(), shape)]),
+                        Tolerance::LOOSE.spacing(),
+                    )
+                })
+                .collect()
+        }
+
+        /// A tile is a hull wrapped round its own look: no part of the look
+        /// stands out of it past the tolerance, and it bridges the look's
+        /// curve by what the tiling lets a tile stray, but for the few at
+        /// an opening's rim that are as small as a tile gets.
+        #[test]
+        fn a_shell_s_tiles_collide_as_they_are_drawn() {
+            /// How far a tile's hull may bridge its look, m: what the
+            /// tiling aims at, and half as much again for what the grid it
+            /// judges by cannot see.
+            const BRIDGED: f32 = 0.18;
+            /// The share of tiles that may bridge further.
+            const AT_A_RIM: f32 = 0.1;
+            /// How far a tile's look may stand out of its hull, m: the
+            /// tolerance, and what a tile's few corners leave of the
+            /// largest tiles' lumps.
+            const ROUND_TO: f32 = 0.025;
+            let egg = OutcropDef {
+                form: OutcropForm::Egg { openings: 2 },
+                ..dome()
+            };
+            let big = OutcropDef {
+                scale: 3.5,
+                ..dome()
+            };
+            for (name, def) in [("dome", dome()), ("egg", egg), ("big dome", big)] {
+                let fits = tiles_fitted(&def);
+                assert!(fits.len() > 16, "{name}: {} tiles", fits.len());
+                let sunk = fits.iter().map(|fit| fit.sunk).fold(0.0, f32::max);
+                assert!(
+                    sunk <= ROUND_TO,
+                    "{name}: a tile's look stands {sunk} m out of it"
+                );
+                let bridging = fits.iter().filter(|fit| fit.proud > BRIDGED).count();
+                let worst = fits.iter().map(|fit| fit.proud).fold(0.0, f32::max);
+                assert!(
+                    bridging as f32 <= AT_A_RIM * fits.len() as f32,
+                    "{name}: {bridging} of {} tiles bridge more than {BRIDGED} m, the worst {worst} m",
+                    fits.len()
+                );
+            }
+        }
+    }
 }

@@ -1197,6 +1197,14 @@ gate A, and whether the runtime is rebuilt at gate B.
      out a point whose rim is not one loop or whose new faces would face
      in. Seven points from a real tile hold it (the old builder fails
      them); every other hull in the game comes out as before.
+   - **A cut through a hollow was faced right across it.** `model::cap`
+     closed every loop a slice left, so a plane through a shell drew a
+     membrane of fresh stone over the hollow, and each tile carried its
+     slice of that membrane: the "plates thin as card" the eye refused in
+     the egg's rubble, and half a metre of proud on a tile's own gauge. A
+     loop the mesh winds the other way is a hollow's rim and is now cut
+     out of the face it lies in. Solids wound alike, one through another,
+     are each faced as before.
    - **An independent review of the fitter** (a fresh agent, given the
      code and not its author's view of it) found it could panic on a flat
      hull at a slant, leave a lump without a hull in four ways, stop
@@ -1254,7 +1262,72 @@ gate A, and whether the runtime is rebuilt at gate B.
      chord under 0.49 m at R = 1 m and under 0.92 m at R = 3.5 m; for 5 cm,
      0.63 m and 1.18 m. Tiles that size are 25 to 40 on a plain dome and
      about 100 on the big one, of one hull each, against 129 and 169 hulls
-     above for a worse fit. The table of cells laid by that rule follows.
+     above for a worse fit.
+
+     *Built: a shell laid by that rule* (`outcrop/shell.rs`,
+     `outcrop/laid.rs`), on today's runtime and ahead of the generic
+     `src/breakable/`, to have the numbers. A shell is split while a
+     tile's hull stands further than a dial off its stone, in metres on
+     the ground, so a big outcrop gets more tiles than a small one of the
+     same form; each cut goes across the way the tile is spread furthest,
+     which keeps tiles as wide as they are long; and a tile collides as
+     one hull wrapped round its own share of the look
+     (`HullFitter::wrap`, 32 corners), stood in 1.5 mm from its cuts. How
+     many tiles the dial costs:
+
+     | Dial | Dome ×0.6 | Dome | Dome ×3.5 | Egg ×0.6 | Egg | Egg ×3.5 |
+     |---|---|---|---|---|---|---|
+     | 3 cm | 74 | 130 | 411 | 112 | 162 | 495 |
+     | 5 cm | 49 | 74 | 271 | 63 | 112 | 373 |
+     | 8 cm | 30 | 50 | 170 | 40 | 65 | 223 |
+     | 12 cm | 23 | 36 | 113 | 31 | 44 | 157 |
+     | 20 cm | 11 | 23 | 71 | 12 | 31 | 104 |
+
+     These are two to three times the chord arithmetic, for three
+     reasons: the skin's lumps (5 cm deep at scale 1, 0.77 m apart) stand
+     under any hull and use up the dial before the curve does; halving
+     overshoots, since a tile just over the dial becomes two well under
+     it; and every opening's rim is bridged too.
+
+     The dial is set to 12 cm. The arena's five shells, each tile against
+     its own look, centimetres:
+
+     | Outcrop | Tiles, was | now | Proud: worst was | median | nine in ten | worst | Sunk: worst was | now |
+     |---|---|---|---|---|---|---|---|---|
+     | Dome, scale 3.5 | 11 | 108 | 85.8 | 8.9 | 13.6 | 21.5 | 124.9 | 2.2 |
+     | Dome | 12 | 31 | 30.5 | 7.3 | 11.5 | 12.3 | 9.9 | 1.8 |
+     | Egg, grey-green | 16 | 43 | 30.3 | 7.2 | 11.7 | 12.9 | 113.5 | 1.1 |
+     | Egg | 17 | 46 | 27.2 | 7.4 | 10.9 | 12.3 | 117.4 | 1.1 |
+     | Dome, scale 0.6 | 27 | 16 | 22.8 | 7.5 | 8.6 | 9.0 | 56.4 | 1.0 |
+
+     Sunk is within the tolerance on every tile but a few of the big
+     dome's, which is what wrapping the look and not the form buys. Proud
+     is what the dial allows and no better. A frame, from `render_perf`
+     in the quick profile, one run each (so for comparison, not as a
+     budget): nothing standing costs more (2.9 to 3.1 ms a quiet frame,
+     before and after), and a grenade costs less on the two small ones,
+     because smaller tiles cleave cheaper:
+
+     | Blast | Frame, mean and worst, was | now | Physics, worst frame, was | now |
+     |---|---|---|---|---|
+     | Egg | 10.4 / 93.3 ms | 6.9 / 36.7 ms | 8.8 ms | 12.7 ms |
+     | Dome | 21.0 / 61.1 ms | 5.1 / 24.6 ms | 33.1 ms | 7.3 ms |
+     | Dome, scale 3.5 | 5.5 / 23.9 ms | 6.4 / 33.8 ms | 2.4 ms | 6.1 ms |
+
+     Spawning is dearer: 0.2 s for a small shell and about 1 s for the big
+     dome at this dial (3 s at 5 cm), most of it cutting the look along
+     the tree. Still owed here: the release figures, a pile at rest under
+     the player, and limbs and solid bases, which are as they were.
+
+     **What this says for gate A.** Fitted cells do not hold the tolerance
+     within the collider budget: 3 cm takes 130 hulls on a plain dome and
+     over 400 on the big one, against a budget of 16, and even 20 cm takes
+     23 and 71. The lumps alone are past the tolerance under any hull. So
+     the gate is to be asked. The recommendation is to ask it: standing
+     stone that collides as its drawn triangles fits exactly at any size
+     and costs no hulls until it breaks, and the tiles then need only be
+     good enough for loose pieces, which 12 cm and a sound sunk already
+     are by eye. Until it is answered the shells stay on 12 cm tiles.
    - The battery (see Done), every row. Outcrops run on the new build
      side; glass, blocks, timber, shells, trees and terrain's boulders run
      as they are today. What fails is gate B's list.
@@ -1442,6 +1515,19 @@ the outcrop's size (the big dome), colliders made beside the look and not
 from it (the egg), and a limb's region drawn as a ball round its root (the
 horns, the spires). Phase 2 is judged against this table as well as the
 numbers.
+
+**After the shells' tiles were laid by the stray rule** (12 cm), the same
+three shells, same cameras, same grenades:
+
+| Form | Verdict | What the eye sees |
+|---|---|---|
+| Dome, scale 1 | Good, still | Two dozen thick curved shards in a ring round the crater, one arc of wall still in one piece. Smaller shards than before and more of them; it still reads as a broken pot |
+| Egg | Accepted | Thick blocks of stone strewn round the crater, each with a curved outer face and flat fresh breaks. The card-thin plates are gone: they were the faces drawn across the hollow at each cut |
+| Dome, scale 3.5 | Accepted | A breach a couple of metres across low on one flank, blocks of wall tumbled in it, the rest standing with its glass whole. Whole, it shows no seam and nothing inside it |
+
+The blocks in the big dome's breach are ruled straight on every cut face,
+which reads as masonry more than as rock; a cutter that wanders is the
+cure and is not built. The horns and the spires are as they were.
 
 ## Where this departs from what was asked or settled
 

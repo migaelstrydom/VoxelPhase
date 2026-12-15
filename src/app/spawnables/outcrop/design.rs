@@ -20,14 +20,13 @@ use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 
 use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
 use crate::collision::convex_hull::{ConvexHull, MAX_HULL_VERTICES};
+use crate::fit::Wrapped;
 use crate::geometry::convex_hull;
 use crate::model::Transform;
 use crate::physics::ColliderDesc;
 use crate::rendering::colour::Colour;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
 use crate::shape::{Clay, Ellipsoid, Lump, Ovoid, Relief, Scaled};
-
-use super::shell::Tiling;
 
 /// The slots of its sculpture: the stone, and the glass its openings are
 /// stopped with.
@@ -96,6 +95,16 @@ impl Block {
             collider: ColliderDesc::convex_hull(hull.clone()),
             frame: Isometry3::from_parts(Translation3::from(middle), UnitQuaternion::identity()),
             stone: brittle.then_some(hull),
+        }
+    }
+
+    /// A block of stone that is the hull `wrapped` round its look, in the
+    /// outcrop's frame, cleaving as that hull.
+    pub fn wrapped(wrapped: Wrapped) -> Self {
+        Self {
+            collider: ColliderDesc::convex_hull(wrapped.hull.clone()),
+            frame: wrapped.frame,
+            stone: Some(wrapped.hull),
         }
     }
 
@@ -289,11 +298,12 @@ impl Design {
         pieces
     }
 
-    /// Its base laid in tiles, if it is a shell.
-    pub fn tiling(&self) -> Option<Tiling> {
+    /// The height of the floor its base stands on, if the base is a shell
+    /// to be laid in tiles.
+    pub fn shell_floor(&self) -> Option<f32> {
         match self.base {
             Base::Solid(_) => None,
-            Base::Shell { floor } => Some(Tiling::of(&self.form, floor)),
+            Base::Shell { floor } => Some(floor),
         }
     }
 }

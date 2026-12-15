@@ -4,19 +4,23 @@
 //!
 //! ```text
 //!   pieces + their looks ─┬─ a solid base ──▶ one part, welded at the foot
-//!                         ├─ a shell base ──▶ a part per tile, its share of
-//!                         │                   the base's look; tiles bonded
-//!                         │                   where they meet, those on the
-//!                         │                   floor welded there
+//!                         ├─ a shell base ──▶ a part per tile: its share of
+//!                         │                   the base's look, and a hull
+//!                         │                   wrapped round that; tiles
+//!                         │                   bonded where they meet, those
+//!                         │                   on the floor welded there
 //!                         ├─ a limb ────────▶ a part, bonded to the base
 //!                         │                   part nearest its root
 //!                         └─ a glass plug ──▶ a part, bonded to the base
 //!                                             parts round it (it bursts)
 //! ```
 
-use nalgebra::Vector3;
+use nalgebra::{Isometry3, Vector3};
 
 use super::design::{Block, Collider, Design, Hold, Matter, Piece};
+use super::shell::{Tile, Tiling};
+use crate::collision::hull_split::Plane;
+use crate::fit::{look_triangles, Drawn, HullFitter, HullLimits, Tolerance};
 use crate::fracture::BreakFace;
 use crate::glass::Bubble;
 use crate::model::Look;
@@ -37,6 +41,44 @@ const TILE_REACH: f32 = 0.3;
 /// How near a tile must come to a glass plug to hold it, past the plug's
 /// own reach, m at scale 1.
 const HOLDING: f32 = 0.12;
+/// What bounds a tile's collider: one hull, since a tile is laid small
+/// enough for one, of corners enough to follow its curve and its cuts.
+const TILE: HullLimits = HullLimits {
+    hulls: 1,
+    corners: 32,
+};
+/// How far a tile's collider stands in from each cut that bounds it, m: a
+/// tile freed flush against its neighbour is held where it starts by the
+/// sweep that stops it tunnelling.
+const STOOD_IN: f32 = 0.0015;
+
+/// What `tile` collides as on an outcrop of `scale`: a hull wrapped round
+/// `look`, its share of the base's look in the outcrop's frame, stood in
+/// from the cuts that bound it; or, if its look gives no hull, the hull
+/// it was laid by.
+fn tile_block(tile: &Tile, look: &Look, scale: f32) -> Block {
+    let mut triangles = Vec::new();
+    look_triangles(look, &Isometry3::identity(), &mut triangles);
+    let cuts: Vec<Plane> = tile
+        .cuts
+        .iter()
+        .map(|cut| Plane {
+            normal: cut.normal,
+            offset: cut.offset * scale,
+        })
+        .collect();
+    let drawn = Drawn::new(triangles).stood_in(&cuts, STOOD_IN);
+    HullFitter::new(TILE)
+        .wrap(&drawn, Tolerance::LOOSE)
+        .map(Block::wrapped)
+        .unwrap_or_else(|| {
+            Collider::Hull {
+                points: tile.corners.clone(),
+                brittle: true,
+            }
+            .block(scale)
+        })
+}
 
 /// One part of the body.
 pub(super) struct Part {
@@ -87,19 +129,19 @@ impl Laid {
         let mut parts = Vec::new();
         let mut joints = Vec::new();
         for (piece, look) in pieces.into_iter().zip(looks) {
-            let tiling = matches!(piece.hold, Hold::Base)
-                .then(|| design.tiling())
-                .flatten();
+            // A shell base is laid in tiles by the stone it is drawn from.
+            let tiling = match (&piece.hold, &piece.matter, design.shell_floor()) {
+                (Hold::Base, Matter::Stone(stone), Some(floor)) => {
+                    Some(Tiling::of(stone, floor, scale))
+                }
+                _ => None,
+            };
             if let Some(tiling) = tiling {
                 // The base's look is in the outcrop's frame.
                 let first = parts.len();
                 let tile_looks = tiling.looks(&look, scale, breaks);
                 for (tile, look) in tiling.tiles.iter().zip(tile_looks) {
-                    let block = Collider::Hull {
-                        points: tile.corners.clone(),
-                        brittle: true,
-                    }
-                    .block(scale);
+                    let block = tile_block(tile, &look, scale);
                     let look = look.moved(-block.frame.translation.vector);
                     parts.push(Part {
                         blocks: vec![block],
