@@ -488,27 +488,77 @@ fn canonicalize_faces(
             );
         }
 
-        let computed_normal = compute_face_normal(vertices, &face.vertex_indices, span)
-            .unwrap_or_else(|| {
+        let (turned, outward_normal) =
+            wound_outward(vertices, hull_center, &face.vertex_indices, span).unwrap_or_else(|| {
                 panic!("ConvexHull: face {face_idx} is degenerate (collinear vertices)")
             });
-        let face_center = face
-            .vertex_indices
-            .iter()
-            .fold(Vector3::zeros(), |acc, &idx| acc + vertices[idx as usize])
-            / (face.vertex_indices.len() as f32);
-
-        let mut outward_normal = computed_normal;
-        let to_face = face_center - hull_center;
-        if to_face.dot(&outward_normal) < 0.0 {
+        if turned {
             face.vertex_indices.reverse();
-            outward_normal = -outward_normal;
         }
-
         face.normal = outward_normal;
     }
 
     faces
+}
+
+/// How a face is wound outward: whether its corners, given as `indices`,
+/// must be turned end for end, and the normal it then has. Outward is away
+/// from `hull_center`. `None` for a face too small, on a hull `span` long,
+/// to have a direction.
+fn wound_outward(
+    vertices: &[Vector3<f32>],
+    hull_center: Vector3<f32>,
+    indices: &[u16],
+    span: f32,
+) -> Option<(bool, Vector3<f32>)> {
+    let computed = compute_face_normal(vertices, indices, span)?;
+    let face_center = indices
+        .iter()
+        .fold(Vector3::zeros(), |acc, &idx| acc + vertices[idx as usize])
+        / (indices.len() as f32);
+    let turned = (face_center - hull_center).dot(&computed) < 0.0;
+    Some((turned, if turned { -computed } else { computed }))
+}
+
+/// Whether [`ConvexHull::new`] would take `faces` as the closed surface of
+/// a hull, where it would otherwise panic: each face has a direction, and,
+/// wound outward as the builder winds them, every edge is shared by exactly
+/// two faces that run along it opposite ways.
+///
+/// A face's winding as given is not trusted, by the builder or here: a face
+/// lying flat on another, every edge of it still shared by two faces, is
+/// wound outward the same way as the one it lies on, and runs along their
+/// shared edges the same way too. For whatever cuts hulls to check a piece
+/// before it builds it.
+pub(super) fn closes(vertices: &[Vector3<f32>], faces: &[HullFace]) -> bool {
+    let (low, high) = aabb_of(vertices);
+    let span = (high - low).max();
+    let hull_center =
+        vertices.iter().fold(Vector3::zeros(), |acc, v| acc + *v) / (vertices.len() as f32);
+
+    // Each edge by its two corners, the lower first, and whether its face,
+    // wound outward, runs along it from the lower to the higher.
+    let mut edges: Vec<(u16, u16, bool)> = Vec::new();
+    for face in faces {
+        let corners = &face.vertex_indices;
+        if corners.len() < 3 {
+            return false;
+        }
+        let Some((turned, _)) = wound_outward(vertices, hull_center, corners, span) else {
+            return false;
+        };
+        edges.extend((0..corners.len()).map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
+            (a.min(b), a.max(b), (a < b) != turned)
+        }));
+    }
+    edges.sort_unstable();
+    // Sorted, a closed surface lists every edge twice in a row, once each
+    // way.
+    !edges.is_empty()
+        && edges
+            .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
+            .all(|run| run.len() == 2 && run[0].2 != run[1].2)
 }
 
 /// The middle of `face`'s corners, and how far its furthest corner is from

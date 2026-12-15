@@ -28,7 +28,13 @@
 //!
 //! [`ConvexHull::new`] panics on a hull it cannot use, so everything built
 //! here is checked first and a cut that would produce a wafer or too many
-//! vertices is refused instead.
+//! vertices is refused instead. So is one whose faces the builder would not
+//! wind into one closed surface ([`convex_hull::closes`]): closing a sliver
+//! keeps a surface closed unless the faces round it already touched
+//! somewhere else, which pinches it, or unless it draws a face's last
+//! corner onto the plane, which lays that face flat on the cap. Better a
+//! cut that does not happen than a hull with a hole; the caller moves the
+//! plane and tries again.
 
 use nalgebra::Vector3;
 use smallvec::SmallVec;
@@ -337,7 +343,7 @@ impl HalfBuilder {
         if faces.len() < 4 || vertices.len() < 4 || vertices.len() > MAX_HULL_VERTICES {
             return None;
         }
-        if !closed(&faces) {
+        if !convex_hull::closes(&vertices, &faces) {
             return None;
         }
         if !thick_enough(&vertices) || !stout_enough(&vertices) {
@@ -468,30 +474,6 @@ fn area_of(vertices: &[Vector3<f32>], loop_: &[u16]) -> f32 {
         area += a.cross(&b);
     }
     area.magnitude()
-}
-
-/// Whether the faces make a closed surface: every edge shared by exactly two
-/// of them.
-///
-/// The hull builder demands this and asserts it. Closing a sliver keeps a
-/// surface closed unless the faces round it already touched somewhere else,
-/// which pinches the surface; such a piece is refused, and the caller moves
-/// the plane and tries again. Better a cut that does not happen than a hull
-/// with a hole.
-fn closed(faces: &[HullFace]) -> bool {
-    let mut edges: Vec<(u16, u16)> = faces
-        .iter()
-        .flat_map(|face| {
-            let corners = &face.vertex_indices;
-            (0..corners.len()).map(move |k| {
-                let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
-                (a.min(b), a.max(b))
-            })
-        })
-        .collect();
-    edges.sort_unstable();
-    // Sorted, a closed surface lists every edge exactly twice in a row.
-    !edges.is_empty() && edges.chunk_by(|a, b| a == b).all(|run| run.len() == 2)
 }
 
 /// Whether the hull builder's own thinness rule will accept this cloud: the
@@ -825,6 +807,116 @@ mod tests {
             }
         }
         assert!(cuts > 500, "only {cuts} of the planes cut anything");
+    }
+
+    /// A tile of an outcrop's shell, as the fitter wrapped it: every face a
+    /// triangle, several of them lying nearly flat together.
+    fn tile() -> ConvexHull {
+        let corners: [[f32; 3]; 15] = [
+            [-0.18112034, 0.041501135, 0.08033031],
+            [-0.10254389, 0.16643783, 0.004219353],
+            [-0.14411944, 0.13168743, 0.012837052],
+            [-0.057670295, 0.0073554814, 0.19337887],
+            [-0.17782807, 0.026198775, 0.097873926],
+            [0.0055957437, -0.1924867, -0.058193088],
+            [0.062027097, -0.10036227, -0.1548115],
+            [0.23093188, -0.09344593, -0.06533915],
+            [0.11239785, -0.07679629, -0.1584186],
+            [0.044820964, 0.16520754, 0.09926134],
+            [0.11557984, -0.2163986, 0.04009372],
+            [-0.022299469, 0.1472219, 0.007291138],
+            [0.15264827, -0.0067171752, -0.0473153],
+            [-0.0464105, 0.17435756, 0.03195399],
+            [0.007990658, -0.17376113, -0.08316314],
+        ];
+        let faces: [[u16; 3]; 26] = [
+            [0, 1, 2],
+            [3, 1, 4],
+            [1, 0, 4],
+            [4, 0, 5],
+            [2, 1, 6],
+            [7, 6, 8],
+            [6, 1, 8],
+            [7, 9, 10],
+            [9, 3, 10],
+            [3, 4, 10],
+            [4, 5, 10],
+            [6, 7, 10],
+            [8, 1, 11],
+            [9, 7, 12],
+            [11, 9, 12],
+            [7, 8, 12],
+            [8, 11, 12],
+            [3, 9, 13],
+            [1, 3, 13],
+            [9, 11, 13],
+            [11, 1, 13],
+            [0, 2, 14],
+            [2, 6, 14],
+            [5, 0, 14],
+            [6, 10, 14],
+            [10, 5, 14],
+        ];
+        ConvexHull::new(
+            corners
+                .iter()
+                .map(|&[x, y, z]| Vector3::new(x, y, z))
+                .collect(),
+            faces
+                .iter()
+                .map(|corners| HullFace {
+                    vertex_indices: corners.iter().copied().collect(),
+                    normal: Vector3::zeros(),
+                })
+                .collect(),
+        )
+    }
+
+    /// Written after one did, in play: a blast cleaving an outcrop's tile.
+    /// A cut that passes a hair from a corner leaves slivers there, and
+    /// closing one can draw a neighbouring face's last corner onto the
+    /// plane. That face then lies flat on the cap, every edge still shared
+    /// by two faces, and the builder winds it the cap's way, against the
+    /// faces it came with.
+    #[test]
+    fn a_cut_that_leaves_a_face_flat_on_its_cap_is_refused_and_never_built() {
+        let tile = tile();
+        let flat = Plane {
+            normal: Vector3::new(0.8006051, 0.40146983, 0.4448072),
+            offset: -0.0129315825,
+        };
+        assert!(split_hull(&tile, flat).is_none());
+
+        let mut state = 0x9E37_79B9u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let mut cuts = 0;
+        for _ in 0..6000 {
+            let normal = Vector3::new(next(), next(), next());
+            if normal.magnitude() < 1e-3 {
+                continue;
+            }
+            let through = Vector3::new(next(), next(), next()) * 0.3;
+            let Some(halves) = split_hull(&tile, Plane::through(through, normal.normalize()))
+            else {
+                continue;
+            };
+            cuts += 1;
+            // And again, as a block cleaves in three.
+            for half in [&halves.front, &halves.back] {
+                let normal = Vector3::new(next(), next(), next());
+                if normal.magnitude() < 1e-3 {
+                    continue;
+                }
+                let through = half.centroid() + Vector3::new(next(), next(), next()) * 0.2;
+                split_hull(half, Plane::through(through, normal.normalize()));
+            }
+        }
+        assert!(cuts > 1000, "only {cuts} of the planes cut anything");
     }
 
     /// Cutting twice is how a block becomes three pieces, and the second cut

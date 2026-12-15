@@ -1280,6 +1280,21 @@ gate A, and whether the runtime is rebuilt at gate B.
 
      The fixes left the arena's eight as they were gauged: the same parts
      in each, and every number within 0.3 cm.
+   - **A cleave could panic the hull builder, found in play.** A cut that
+     passes a hair from a corner leaves slivers there, and closing one
+     (drawing its shortest edge to a point) can draw a neighbouring face's
+     last corner onto the cutting plane. That face then lies flat on the
+     cap with every edge still shared by two faces, so the cutter's check
+     passed it; the builder, which winds each face away from the hull's
+     middle, wound it the cap's way and against the faces it came with,
+     and asserted. Any hull could do it; a wrapped tile's, all triangles
+     with several lying nearly flat together, did it once in 1,300 cuts
+     (340 of 452,792 thrown at every tile of the catalogue's forms), which
+     in play is a crash every few dozen blasts at an outcrop. The cutter
+     now asks the builder's own question of a piece before building it
+     (`convex_hull::closes`) and refuses the cut, as it refuses a wafer;
+     the same 452,792 cuts panic nowhere and 439,063 of them cut. The
+     failing tile and plane are a test in `hull_split.rs`.
    - **An independent review of the fitter** (a fresh agent, given the
      code and not its author's view of it) found it could panic on a flat
      hull at a slant, leave a lump without a hull in four ways, stop
