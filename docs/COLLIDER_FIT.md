@@ -34,17 +34,23 @@ ground, or the whole rock when its ground is blasted away, becomes hulls.
 It stays in one piece when a few hulls fit it well (a spire) and breaks up
 along its cuts when they do not (a dome's shell). Triangles never move.
 
-**Four rules of thumb stand in for harder problems.**
+**Three rules of thumb stand in for harder problems.**
 
 | Rule | What it stands in for |
 |---|---|
 | **Topple test.** A held rock lets go when its centre of mass is outside its remaining footing, or its footing has shrunk below a fraction of what it was | A stress solve |
 | **Creak before collapse.** About a second of dust and noise before anything big lets go | Cutting and fitting done within one frame |
-| **Loose pieces err inward.** Their hulls sit slightly inside the stone, with grit where they meet the ground | An exact fit for moving pieces |
 | **Tough after the first break.** A piece that has broken off needs a much harder hit to break again | A rule for when a landing breaks a piece; a cap on chain reactions |
 
 **Given up:** riding a big hollow part down as it falls (it breaks up), and
 a true arch (the topple test knows no thrust).
+
+**Not solved:** a loose piece is hulls, so a hollow in it is filled in. A
+player who jumps onto a fallen piece stands true on its outward faces
+(within 2 cm) and floats over its hollows (about 7 cm on a typical tile).
+Fitting loose hulls further inside the stone was considered and dropped:
+small feet sinking into a piece show more than a float does. See Open
+questions.
 
 **Left open:** a triangle surface on a body that moves (options 3a to 3c in
 the note). The surface is built as a collider shape on a body, not as a
@@ -958,15 +964,12 @@ After the graph changes:
 Terrain carved from under a held solid's footing drops those leaves'
 `held`, and the same steps follow.
 
-#### Rules of thumb for loose pieces
+#### A rule of thumb for loose pieces
 
 - **Tough after the first break.** A body made by a break carries
   `profile.toughened`, a factor on `hold` well above 1. A felled spire
   then lands whole and can be walked on, and a falling top does not set
   off a chain of breaks below it.
-- **Err inward.** A loose piece's hulls are fitted with a tighter `proud`
-  than `sunk`, so it settles slightly into the ground instead of floating
-  over it, and its landing leaves grit where they meet.
 
 #### Live cutters
 
@@ -1120,7 +1123,6 @@ the topple test anything left without footing.
 | Footing, not stress, decides what falls | The topple test |
 | A beat before a big release | The creak |
 | A broken-off piece is tough | `profile.toughened` |
-| Loose hulls err inward | `HullFitter`, the loose tolerance |
 
 ## Tolerances and budgets
 
@@ -1130,7 +1132,7 @@ Starting values. Phase 0 replaces them with measurements.
 |---|---|---|
 | Engine floor | 2 cm on triangles, 3.5 cm between flat faces (measured) | The contact margin (T1). No collider can be seen to fit better |
 | Held: `proud`, `sunk` | 3 cm, 3 cm | The bound the triangle surface is reduced to; engine view adds the floor |
-| Loose: `proud`, `sunk` | 2 cm, 4 cm | Errs inward: a piece settles into the ground and does not float. A chip of 0.5 m on the dome chords 7 mm |
+| Loose: `proud`, `sunk` | 3 cm, 2 cm | A chip of 0.5 m on the dome chords 7 mm |
 | Gauge spacing | ½ the smaller tolerance | On surfaces only |
 | `inset` | 3 mm | |
 | Corners per moving hull | ≤ 24 | |
@@ -1689,7 +1691,7 @@ gate A, and whether the runtime is rebuilt at gate B.
       whose footing is carved away, leaves as hulls, whole if its cover
       fits and split to the break budget if not.
    5. The topple test and the creak.
-   6. Tough after the first break; loose hulls erring inward.
+   6. Tough after the first break.
 
    Spike A's measures are run again on the result, and the four scenarios
    of `COLLIDER_FIT_OPTIONS.md` become scenario tests. `level_check --fit`
@@ -1972,6 +1974,13 @@ hangs. What else it saw, none of it built against yet:
 - **The topple test's numbers.** What fraction of its footing a rock may
   lose, and whether whimsical, top-heavy forms pass it as built. A check
   at spawn that nothing is past it as authored is needed.
+- **Feet on a fallen piece.** A loose piece's hollows are filled by its
+  hulls, and the player will jump on it. Three ways to close that, none
+  chosen: more hulls on a big loose piece (a body may carry 16); a piece
+  that has come to rest colliding as its triangle surface until it is
+  woken, since a piece at rest is not moving; or the surface on a moving
+  body (options 3a to 3c). The second needs a piece to stay at rest under
+  the player's weight, and a shift is seen when it changes over.
 - **Pecking.** If damage is ever built up on bonds, it needs a floor, or a
   small thing thrown a hundred times fells a tower.
 - **A held group has no mass in `ImpulseCut`.** It takes no rigid share, so a
