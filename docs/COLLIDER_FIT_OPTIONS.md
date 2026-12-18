@@ -105,3 +105,45 @@ Faceted rock, as the blocks already are. Gives up hollow, organic forms.
    points rest unsteadily.
 
 Option 1 keeps running until then.
+
+## Scenarios a player will try
+
+What each asks of fracture, and whether it works today. Pieces are assumed
+cut ahead of time, in a range of sizes; the scenarios differ in what decides
+that a piece lets go.
+
+### The four to get right
+
+| # | Scenario | What decides the break | Today |
+|---|---|---|---|
+| 1 | Chipping at a large structure with repeated blasts | The blast severs the cells it reaches; damage builds up on those it nearly reached | Partly: the nearest tiles come off, at one fixed size, and nothing builds up |
+| 2 | Two of three legs blasted away; the last snaps and it all comes down | The weight and leverage of what a lone support holds, against its strength | No: weight alone never breaks a bond |
+| 3 | A neck blasted away; the part it held falls | Connection: whatever loses its path to the ground comes off whole | Yes; limbs are cut at their necks |
+| 4 | The ground blasted from under it; it falls | The tie to the ground lets go, it falls as a body, the landing breaks it | Yes in principle; not watched on a big one |
+
+- 1 needs piece sizes in a hierarchy, or a grenade takes a tile or nothing.
+- 2 needs only the cheap form of stress: the runtime already knows the mass
+  and centre of what hangs off each lone support.
+- 4 needs the rock to be a body throughout: option 1 or 3 above.
+
+### More to hold it to
+
+| Scenario | What it asks |
+|---|---|
+| Riding a part down as it is cut loose | An exact surface on a moving body; the player never inside it |
+| Felling a spire across a gap to make a bridge | A big piece that lands whole and walkable |
+| Climbing the rubble, or pushing a chunk to use as a step | Pieces that rest steadily and are big enough to stand on |
+| Dropping it on a creature, or on yourself | Falling pieces that hurt by weight and speed |
+| Ramming it with a rolled boulder, a dropped block, a lured roller | A break from a hit at a point, sized by momentum, with no blast |
+| Throwing a small thing at it a hundred times | A floor under built-up damage, or pecking fells a tower |
+| A grenade inside a hollow | Bursting outward without freeing every cell at once |
+| The top falling onto the bottom; one spire into the next | Chain reactions inside the frame budget |
+| Knocking out one side of an arch | Stress through a loop of parts |
+| Blasting a doorway through a wall | Chipping through the full thickness, leaving a clean hole |
+| Blasting where rock meets ground | A crater and a shatter side by side with no visible mismatch |
+| Leaving one last sliver | No stump or paper-thin shard left standing free |
+| Breaching a basin; dropping pieces into a lake | Water seeing the hole; pieces that sink or float |
+
+Three push hardest on the design: the bridge (when does a landing break a
+piece, and when not), the ride down (the case for a triangle surface on a
+moving body), and the arch (the one that needs a full stress solve).
