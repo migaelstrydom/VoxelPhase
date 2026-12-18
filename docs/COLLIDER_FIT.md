@@ -10,11 +10,47 @@ Status: phases 0 and 1 (the gauge, the fitter, the checks) are built. Of
 phase 2, the outcrops are built on their own code (`app/spawnables/outcrop/`:
 one look cut where it breaks, base and limbs laid in tiles, each tile a hull
 wrapped round its look); the shared build side (`src/breakable/`), the
-battery and the artist trial are not started. Phase 2's measurements trigger
-gate A, and spike A is run (see gate A): stone standing as triangles is
+battery and the artist trial are not started. Phase 2's measurements triggered
+gate A, and spike A is run (see gate A): stone colliding as triangles is
 within 1 cm of what is drawn where tiles are up to 15 cm out, at an equal or
-lower frame cost, so K2 is not met and phase 3 is the maintainer's to start.
-The fracture runtime is a design behind gate B.
+lower frame cost. Gate A is answered (2026-12-18) by the plan below, which
+is phase 3 and is not started. The fracture runtime is a design behind
+gate B.
+
+## The plan, in brief
+
+Settled 2026-12-18. The options weighed, and the scenarios a player will
+try, are in `COLLIDER_FIT_OPTIONS.md`.
+
+**A held rock is a body that collides as its triangles.** An outcrop stays
+what it is today, one ordinary body welded where it stands. While the weld
+holds, it collides as a triangle surface: its look, reduced to within 3 cm.
+Whatever meets it (the player, a box, a loose piece) is convex and meets
+those triangles, as it would terrain's. The engine treats a rigidly held
+body as immovable, so it costs the solver nothing.
+
+**What comes loose collides as hulls.** A part that loses its path to the
+ground, or the whole rock when its ground is blasted away, becomes hulls.
+It stays in one piece when a few hulls fit it well (a spire) and breaks up
+along its cuts when they do not (a dome's shell). Triangles never move.
+
+**Four rules of thumb stand in for harder problems.**
+
+| Rule | What it stands in for |
+|---|---|
+| **Topple test.** A held rock lets go when its centre of mass is outside its remaining footing, or its footing has shrunk below a fraction of what it was | A stress solve |
+| **Creak before collapse.** About a second of dust and noise before anything big lets go | Cutting and fitting done within one frame |
+| **Loose pieces err inward.** Their hulls sit slightly inside the stone, with grit where they meet the ground | An exact fit for moving pieces |
+| **Tough after the first break.** A piece that has broken off needs a much harder hit to break again | A rule for when a landing breaks a piece; a cap on chain reactions |
+
+**Given up:** riding a big hollow part down as it falls (it breaks up), and
+a true arch (the topple test knows no thrust).
+
+**Left open:** a triangle surface on a body that moves (options 3a to 3c in
+the note). The surface is built as a collider shape on a body, not as a
+sibling of terrain, so that motion is one more capability later and nothing
+here is thrown away. "Breaks up when loose" would then remain the rule for
+parts too awkward to move whole.
 
 ---
 
@@ -323,16 +359,17 @@ preserving any current breakage behaviour.
    order is solid, then look, then collider. Where a collider must keep a
    plain shape (a block that stacks), the look's wear is held to the
    tolerance instead, and the gauge checks either.
-2. **What moves collides as hulls. What stands may collide as its drawn
-   triangles.** Fitted cells on a welded body are tried first (phase 2):
-   the big dome's eleven tiles say they never were. If they cannot hold the
-   tolerance within the collider budget, a sculpted solid held rigidly to
-   the world is served to physics as static geometry, the way terrain is.
-   Only pieces that move then get hulls, and a moving piece is small or is
-   a group of small cells, so its chords are short. That removes the
-   conflict in point 3 above instead of budgeting for it. Its corollary: a
-   sculpted solid too big for the hull budget is standing or it is rubble,
-   and never moves whole. Gate A, after phase 2, decides.
+2. **What moves collides as hulls. What is held collides as its drawn
+   triangles.** Fitted cells on a welded body were tried first (phase 2)
+   and cannot hold the tolerance within the collider budget. So a sculpted
+   solid held rigidly to the world carries a triangle surface on its body,
+   which convex things meet as they meet terrain, and the body is treated
+   as immovable while its weld holds. Only what comes loose gets hulls, and
+   a loose piece is small, or nearly convex, or is broken up until it is.
+   That removes the conflict in point 3 above instead of budgeting for it.
+   The rock is a body throughout, so `CLAUDE.md`'s rule stands: nothing
+   breakable is a static body. Triangles on a body that moves are left for
+   later (see The plan, in brief).
 3. **Fracture cells are not colliders.** A cutter decides how a solid comes
    apart. A fitter decides what collides for each cell. Tightening a
    tolerance never changes how a thing breaks.
@@ -363,7 +400,8 @@ preserving any current breakage behaviour.
     reason, and the list is counted.
 
 Decisions 1, 3, 7 (for sampled solids) and 8 to 10 are committed to.
-Decision 2 waits on gate A; 4, 5 and 6 on gate B.
+Decision 2 was settled after gate A (2026-12-18); 4, 5 and 6 wait on
+gate B.
 
 ---
 
@@ -394,10 +432,11 @@ Decision 2 waits on gate A; 4, 5 and 6 on gate B.
  ─────────────────────────────────────────────────────────────────────────────
   BreakableDesign + BreakProfile + Placement
         │
-        ├─ held rigidly to the world ──▶ Standing: its exposed drawn triangles
-        │                                in StandingGeometry (StaticGeometry)
-        └─ free, or tied by a joint ───▶ OnBody: a body, colliders for the
-                                         cover of its cells, ties as now
+        ├─ held rigidly to the world ──▶ Held: a body, immovable while its
+        │                                weld holds, colliding as a triangle
+        │                                surface of its exposed look
+        └─ free, or tied by a joint ───▶ Loose: a body, hulls for the cover
+                                         of its cells, ties as now
 
  FRAME
  ─────────────────────────────────────────────────────────────────────────────
@@ -706,7 +745,7 @@ move from `fracture` into `breakable`.
 
 **Exposed faces.** A group of cells shows its skins and the caps that face a
 cell not in the group. One function computes that set, and both the draw and
-the standing collider read it. While nothing has come off, the group is drawn
+the held collider read it. While nothing has come off, the group is drawn
 as the original, uncut look.
 
 #### `Stuff`, `BreakableDesign`
@@ -725,68 +764,70 @@ BreakableDesign { tree: CutTree, fitted: per node, looks: per leaf per level, st
 Built once per **design key** (the solid's identity, seed and scale) and
 shared by every placement.
 
-### Standing solids (`src/standing/`)
+### Held solids
 
-`StandingGeometry` is a resource that implements `StaticGeometry`. Physics is
-handed terrain and it together, as a composite of **members**: terrain is
-one, each standing solid is one. Casts, CCD, ledge probes, the planner's
-strips and flinders' rays read the members' triangles together, with no new
-code.
+A held solid is an ordinary body, welded where it stands, whose collider is
+a **triangle surface**: a new collider shape beside the sphere, box, capsule
+and hull.
 
-Contacts are made **per member**: a collider gets one manifold against
-terrain and one against each standing solid it touches. A standing solid
-passes through the ground, as a welded outcrop does now
-(`src/app/spawnables/outcrop/def.rs:225`), so its foot is a crease between
-two meshes that share no edges. One patch of both would give a body there
-one manifold of four points (T2), and a box one face of it (T3), where
-today it gets a manifold with the ground and another with the stone.
+```text
+  look (finest) ──▶ reduce to the tolerance ──▶ triangle surface ──┐
+                    (cached with the look)      (closed, neighbours │
+                                                 known)             ▼
+  body, welded ── immovable while the weld holds ── collides as the surface
+       │
+       └─ weld lets go, or a part loses its path to the ground ──▶ Loose
+```
 
-- A standing group registers its **exposed triangles** at the coarsest level
-  of detail whose measured deviation (`Sculpted::deviation`,
-  `src/sculpture/sculpted.rs:384`) is inside the tolerance. Triangle density
-  is this representation's cost knob, as hull count is the other's. Sculpted
-  skin does not merge in the seam filter, so every triangle is a face.
-- Triangles keep their neighbours across cells, stitched at build. When a
-  neighbour cell leaves, the cap takes its place along that edge.
-- A manifold against static geometry names its member, an opaque
-  `StaticMember`, and so does its `Hit`, which today names nothing
-  (`src/physics/hit/event.rs:11`). Physics never interprets it; `standing`
-  maps it to an entity, and the leaf is `CutTree::leaf_at(hit.point)`, as
-  for a body.
+- **The surface is its own reduction of the look.** No drawn level of
+  detail serves: the big dome's finest is 328,000 triangles and its next is
+  11 cm out. Our simplifier, given positions only and an error bound, makes
+  13,900 triangles within 3 cm in 5.3 s (spike A), so it is baked once and
+  cached with the look. Triangle density is this representation's cost
+  knob, as hull count is the other's.
+- **Only convex things meet it.** A sphere, box, capsule or hull against
+  the surface uses the contact code terrain's triangles have. Two surfaces
+  never meet, because a surface never moves.
+- **A rigidly held body is immovable.** While its weld holds with no give,
+  the body takes no part in the solve, as terrain takes none. Spike A's
+  welded tiles gave under the player (301 light hits in ten seconds against
+  2); an immovable body does not.
+- **While held, its triangles are served the way terrain's are.** Casts,
+  CCD, ledge probes, the planner's strips and flinders' rays then read them
+  with no new code, as spike A's did. Contacts are made per body: a collider
+  gets one manifold against terrain and one against each held solid it
+  touches, because a held solid passes through the ground and its foot is a
+  crease between two meshes that share no edges.
+- **A hit names the body**, as any hit on a body does, and the leaf is
+  `CutTree::leaf_at(hit.point)`.
+- **When cells leave**, their triangles go, the caps they expose come in,
+  and bodies resting there are woken.
 
-The engine changes:
+Not yet checked: that the static narrowphase can be handed a body's
+triangles beside terrain's. It is the first thing phase 3 verifies.
 
-- the composite, and contacts per member (the member is part of a static
-  pair's identity wherever manifolds are matched across frames);
-- the member on a static manifold and on `Hit`;
-- `edge_rounding_at` answered by the member a point lies on;
-- bodies resting on a member woken when its triangles change, as a carve
-  must already do for terrain (not traced).
+**What is held.** A sculpted solid welded rigidly to the world: an outcrop
+on its footing. A polytope fits its hull exactly, so a pane in a wall's
+frame keeps its hulls, as does anything free, riding another body, or held
+by a joint that lets it move. A glass plug in a held shell is its own body,
+tied to the world while the cells round it hold: when spike A stood the
+plugs as stone, the player stopped at a glazed doorway they burst through
+on tiles.
 
-**What stands.** A sculpted solid held rigidly to the world: an outcrop on
-its footing. A polytope fits its hull exactly, so a pane in a wall's frame
-stays a body with ties, as does anything free, riding another body, or held
-by a joint that lets it move. A glass plug in a standing shell is such a
-body, tied to the world while the cells round it hold.
+**What comes loose.** An island of cells with no path to the ground, or the
+whole solid when its footing is carved away, becomes hulls. If the cover of
+the island fits the loose tolerance within the collider budget, it leaves
+as one body (a spire, a limb, a solid lump). If not (a hollow shell),
+`Grouper` splits it to the break budget. Pieces are made in the open:
+nothing pushes a body out of a surface, as nothing pushes it out of
+terrain.
 
-**Standing or rubble.** A big hollow solid cannot be covered within the
-collider budget without a hull bridging an opening. When its footing goes,
-`Grouper` splits it to the break budget; it does not fall as one body.
-
-This reverses a rule in `CLAUDE.md`: "Nothing breakable is a static body:
-what must not move is welded where it stands." The rule's purpose, that
-anything can break, is kept: a standing solid breaks by releasing cells into
-bodies. For outcrops nothing else is given up: their weld has no give and no
-limit (`def.rs:280`: compliance 0, `max_impulse` `f32::MAX`) and the body
-ignores static geometry, so it cannot rock or settle today. Other welds are
-in Open questions.
-
-**Why big stone is not simply terrain.** Standing stone now collides exactly
-as terrain does. The remaining difference is the medium that breaks. A
-lattice cannot carry a sculpted surface finer than a voxel (3 cm skin against
-a 12.5 cm finest voxel), and rock resampled onto the lattice reads as
-weathered (`src/rubble/budget.rs:18`). So sculpted stone is cut into cells
-ahead and keeps its skin; terrain is carved. Both feed the same back half.
+**Why big stone is not simply terrain.** A held solid collides as terrain
+does. The remaining difference is the medium that breaks. A lattice cannot
+carry a sculpted surface finer than a voxel (3 cm skin against a 12.5 cm
+finest voxel), and rock resampled onto the lattice reads as weathered
+(`src/rubble/budget.rs:18`). So sculpted stone is cut into cells ahead and
+keeps its skin; terrain is carved. Both feed the same back half.
 
 ### Runtime (`src/fracture/`)
 
@@ -823,9 +864,9 @@ pub trait Lodging {
 }
 ```
 
-- `Standing` registers exposed triangles in `StandingGeometry`, and finds
-  the leaf from the hit's member and `CutTree::leaf_at(hit.point)`.
-- `OnBody` swaps a body's colliders to the cover's hulls, and finds the leaf
+- `Held` gives the body the triangle surface of what is exposed, and finds
+  the leaf from `CutTree::leaf_at(hit.point)`.
+- `Loose` swaps a body's colliders to the cover's hulls, and finds the leaf
   from the collider's node and `CutTree::leaf_at(hit.point)`.
 
 Loads are attributed to leaves before any collider changes, so a blow is
@@ -902,13 +943,30 @@ blows, for tuning. The law and the units are the same.
 
 After the graph changes:
 
-1. An island with no held leaf and no tie is free. It becomes a body.
-2. A **weight check** runs the same cut with each leaf's weight as the load
-   and `profile.hang` (N/m²) as capacity, so an arch left hanging by a
-   sliver of bond falls.
+1. An island with no held leaf and no tie is free. It comes loose (see
+   Held solids).
+2. A **topple test** judges each island that is still held. It lets go when
+   its centre of mass, seen from above, lies outside the footprint of its
+   held leaves, or when its held area has fallen below `profile.footing` of
+   what it was built with. This is a rule of thumb, not statics: an arch
+   gives no thrust, and a mass balanced over one leg stays up. A solve
+   through loops of parts is not built.
+3. A **creak** comes between the verdict and the release for anything
+   above `profile.creak_mass`: about a second of dust and sound, during
+   which the island's hulls are fitted and its looks cut, a few a frame.
 
-Terrain carved from under a standing solid's footing drops those leaves'
-`held`, and the same two steps follow.
+Terrain carved from under a held solid's footing drops those leaves'
+`held`, and the same steps follow.
+
+#### Rules of thumb for loose pieces
+
+- **Tough after the first break.** A body made by a break carries
+  `profile.toughened`, a factor on `hold` well above 1. A felled spire
+  then lands whole and can be walked on, and a falling top does not set
+  off a chain of breaks below it.
+- **Err inward.** A loose piece's hulls are fitted with a tighter `proud`
+  than `sunk`, so it settles slightly into the ground instead of floating
+  over it, and its landing leaves grit where they meet.
 
 #### Live cutters
 
@@ -960,7 +1018,7 @@ chitin are rows of data.
   `Cracker`'s growth behind the cutter trait. Its `Drawn` is its
   marching-cubes mesh. It is fitted, gauged, grouped, graded and budgeted by
   the shared components.
-- **A big fragment is a compound**, lodged `OnBody` with bonds between its
+- **A big fragment is a compound**, lodged `Loose` with bonds between its
   cells, so a boulder can break again where it lands.
 
 ### What each component knows
@@ -975,8 +1033,8 @@ chitin are rows of data.
 | `TreeBuilder` | A cutter, cell limits | Colliders, looks, physics |
 | `Fitter` | A drawn surface, a bound to clip to, a tolerance | What the bound is, how it was cut, bonds, bodies |
 | `Skinner` | A look, a division | Colliders, bodies |
-| `StandingGeometry` | Triangles by member | Cells, bonds, what a member is |
-| Physics | Triangles, hulls, an opaque member | Cells, compounds |
+| Triangle surface | Triangles and their neighbours | Cells, bonds, what is held |
+| Physics | Triangles, hulls | Cells, compounds |
 | `BondGraph` | Leaves, bonds, health | Colliders, looks, where it is lodged |
 | `Lodging` | A cover, where its group is | Why bonds broke |
 | `LoadSource` | One kind of load | The rule that judges it |
@@ -1013,13 +1071,12 @@ what an author writes. Nothing on it attaches a collider.
 ```text
 spawnables, harm, glass, rubble ──▶ fracture ──▶ breakable ──▶ fit ──▶ collision, geometry
                                        │              └──▶ shape, model
-                                       └──▶ standing ──▶ physics (StaticGeometry)
+                                       └──▶ physics (hulls; a triangle surface while held)
 rubble ──▶ terrain          fit_probe (tools) ──▶ fit, physics
 spawnables that never break ──▶ fit (the fitter alone)
 ```
 
-`fit` and `breakable` import none of `fracture`, `standing`, the physics
-world, the ECS or `terrain`. `fracture` reads designs and never builds them.
+`fit` and `breakable` import none of `fracture`, the physics world, the ECS or `terrain`. `fracture` reads designs and never builds them.
 
 ---
 
@@ -1039,11 +1096,12 @@ follow the strike. Either way the runtime structure is the same graph.
 in metres, so a design's leaf count is known at build; the cover lodges the
 coarsest nodes that fit, so colliders multiply only where there is damage;
 `Grouper` merges to the break budget; `Fate` and `WorldBudget` keep small
-and old pieces out of the solver. Standing solids cost the solver nothing.
+and old pieces out of the solver. A held solid costs the solver nothing.
 
 **Chipping.** A hit loads a few leaves. The rule cuts where the bonds cannot
 carry it. The freed island leaves; the cover of what remains is recomputed;
-the support check drops anything left hanging.
+the support check drops anything left without a path to the ground, and
+the topple test anything left without footing.
 
 **Heuristics that help the engine.**
 
@@ -1057,7 +1115,12 @@ the support check drops anything left hanging.
 | Seams and necks break first | Follows from bond area and `weak` |
 | Thin and tiny pieces are not bodies | `Fate` |
 | Few bodies per break, few colliders per body | `Grouper` |
-| Nothing immovable is a body | `Standing` |
+| What is held rigidly takes no part in the solve | `Held` |
+| What comes loose is hulls, whole only if a few fit it | `Grouper` |
+| Footing, not stress, decides what falls | The topple test |
+| A beat before a big release | The creak |
+| A broken-off piece is tough | `profile.toughened` |
+| Loose hulls err inward | `HullFitter`, the loose tolerance |
 
 ## Tolerances and budgets
 
@@ -1066,8 +1129,8 @@ Starting values. Phase 0 replaces them with measurements.
 | Setting | Start | Notes |
 |---|---|---|
 | Engine floor | 2 cm on triangles, 3.5 cm between flat faces (measured) | The contact margin (T1). No collider can be seen to fit better |
-| Standing: `proud`, `sunk` | 2 cm, 2 cm | Shape view picks the level of detail; engine view adds the floor |
-| Loose: `proud`, `sunk` | 3 cm, 2 cm | A chip of 0.5 m on the dome chords 7 mm |
+| Held: `proud`, `sunk` | 3 cm, 3 cm | The bound the triangle surface is reduced to; engine view adds the floor |
+| Loose: `proud`, `sunk` | 2 cm, 4 cm | Errs inward: a piece settles into the ground and does not float. A chip of 0.5 m on the dome chords 7 mm |
 | Gauge spacing | ½ the smaller tolerance | On surfaces only |
 | `inset` | 3 mm | |
 | Corners per moving hull | ≤ 24 | |
@@ -1607,9 +1670,30 @@ gate A, and whether the runtime is rebuilt at gate B.
      through `StaticGeometry` (water, stains, probes, a spawnable's foot).
      `level_check --fit` was not built: the spike's own tool gauges the
      engine's view.
-3. **Standing solids** (only through gate A). `StandingGeometry`, the
-   composite, the member on hits. Outcrops stand as their triangles;
-   `CLAUDE.md`'s rule is rewritten.
+
+   **Gate A, answered (2026-12-18).** Stone held to the ground collides as
+   its triangles; what comes loose collides as hulls. The surface is a
+   collider shape on the outcrop's own body, not a member of static
+   geometry as the spike had it, so that the rock stays a body and a
+   surface that moves can be added later.
+
+3. **Held solids.** In order, each with its tests:
+   1. Check that the static narrowphase can be handed a body's triangles
+      beside terrain's. If it cannot, the shape gets its own path through
+      the same patch routines.
+   2. A body held by a rigid weld is immovable in the solve.
+   3. The triangle surface: the shape, its bake (reduced to the held
+      tolerance, cached with the look), casts and sweeps against it.
+      Outcrops carry it for their stone; glass plugs stay bodies.
+   4. Coming loose: an island without a path to the ground, or a solid
+      whose footing is carved away, leaves as hulls, whole if its cover
+      fits and split to the break budget if not.
+   5. The topple test and the creak.
+   6. Tough after the first break; loose hulls erring inward.
+
+   Spike A's measures are run again on the result, and the four scenarios
+   of `COLLIDER_FIT_OPTIONS.md` become scenario tests. `level_check --fit`
+   gauges the engine's view over a level.
 
    **Gate B: is the runtime worth rebuilding?** The list is the battery's
    failing cells, the baseline's comparisons and what play shows: pieces
@@ -1723,9 +1807,11 @@ today's code in phase 2, where its failing cells are gate B's list.
   `physics_fuzz`.
 - **Routes.** Each replaced route is gone, and its object fits better or
   costs less by the numbers above.
-- **Through gate A:** every shipped level holds the standing tolerance plus
-  the floor, terrain included, by `level_check --fit`. A big dome whose
-  footing is carved away comes down as at most the break budget in bodies.
+- **Phase 3:** every shipped level holds the held tolerance plus the
+  floor, terrain included, by `level_check --fit`. A big dome whose footing
+  is carved away comes down as at most the break budget in bodies. The
+  four scenarios of `COLLIDER_FIT_OPTIONS.md` pass: chipping by repeated
+  blasts, the last leg, the neck, and the ground blasted away.
 - **Through gate B:** the same broken bonds give the same colliders in any
   order. A blow is attributed to the same leaf whatever is lodged. A
   regroup conserves mass, centre of mass and each neighbour's bond area.
@@ -1828,9 +1914,12 @@ hangs. What else it saw, none of it built against yet:
   are judged. The cheapest repair would patch the outcrop's files where
   they stand. That leaves the next author to state a solid four times
   again, so the build side is built first and the outcrops move onto it.
-- **A rule may be reversed.** Rigidly held sculpted solids become static
-  geometry, against `CLAUDE.md`, only through gate A, and fitted cells are
-  tried before it is asked.
+- **No rule is reversed.** A held solid is a body with a new collider
+  shape, so nothing breakable is a static body, as `CLAUDE.md` has it. The
+  spike stood stone beside terrain; the plan does not.
+- **Rules of thumb stand in for physics, by choice.** The topple test is
+  not statics and a hollow part never falls whole. A true arch and a ride
+  down on a falling shell are given up for now.
 - **The second half is not committed to.** Phases 4–6 replace working
   routes, and pass gate B first, a kind at a time.
 - **Part of done is a trial, not a test.** The artist trial costs tokens and
@@ -1872,14 +1961,19 @@ hangs. What else it saw, none of it built against yet:
   of the floor. The one-line trial removes it and unsettles six tests of
   2809, a tall light column and a knocked arch among them. T2–T7 are not
   shown by any measurement so far.
-- **Can the mesh path carry sculpted triangles?** They are denser than
-  terrain's. The level of detail chosen by tolerance may still be too many
-  triangles per patch, and four points per collider (T2) matters more on a
-  fine mesh.
-- **What standing gives up.** A standing thing cannot rock, settle or pass a
-  load on. An outcrop cannot today either (see Standing solids). I have not
-  checked the other welds, nor how a standing solid on terrain that moves
-  should behave; it is probably a body there.
+- **Can a body's triangles be served beside terrain's?** Spike A showed the
+  mesh path carries sculpted triangles at 50 to 180 a square metre, at an
+  equal or lower frame cost. Whether the static narrowphase takes them from
+  a body is not checked.
+- **What being held gives up.** A held solid cannot rock, settle or pass a
+  load on. An outcrop cannot today either: its weld has no give and no
+  limit (`def.rs:280`). I have not checked the other welds, nor how a held
+  solid on terrain that moves should behave; it is probably loose there.
+- **The topple test's numbers.** What fraction of its footing a rock may
+  lose, and whether whimsical, top-heavy forms pass it as built. A check
+  at spawn that nothing is past it as authored is needed.
+- **Pecking.** If damage is ever built up on bonds, it needs a floor, or a
+  small thing thrown a hundred times fells a tower.
 - **A held group has no mass in `ImpulseCut`.** It takes no rigid share, so a
   standing five-tonne stone parts at its foot under the same blast as a post
   with the same foot, though that blast would move it at under half a metre
@@ -1893,8 +1987,9 @@ hangs. What else it saw, none of it built against yet:
 - **`ImpulseCut` is unproven.** Adding magnitudes overstates opposed loads;
   ignoring moments understates a lever. Whether its chunks look right, and
   how two `hold` values tune, is spike B's to show.
-- **The weight check has no moment.** A long cantilever fails by bending
-  first. A lever factor for bonds whose torn side is known may be needed.
+- **Loops of parts.** The topple test cannot fail an arch by its thrust or
+  a cantilever by bending. A solve over a skeleton of big members and their
+  joints would; it is only worth building for structures made of members.
 - **Glass fatigue.** Wear on `health` from sustained load is the natural
   place, but it is a second input to the rule and is not designed here.
 - **Does `Sheet` suffice** for an eggshell, and must its shards be bodies at
@@ -1906,11 +2001,12 @@ hangs. What else it saw, none of it built against yet:
   memory of leaf looks, and the re-merge on a blast frame are unmeasured.
 - **Bevels.** A chamfered hull fits a bevelled block but stacks worse than a
   box. Which blocks keep the box is a per-block decision from its `Fit`.
-- **Rooted trees.** Standing triangles for the wood, or a body as now? The
+- **Rooted trees.** A triangle surface for the wood, or hulls as now? The
   crown's core and `FoliageDrag` assume a body.
-- **A hit's impulse on a static side** (`HitSide::impulse_through`). `Hit`
-  already carries what the pair's solve passed (`carried`) and an infinite
-  mass for a side that cannot move (`src/physics/hit/event.rs`); `HitSide`
-  is built from a body today and needs a static form.
+- **A hit's impulse on an immovable side** (`HitSide::impulse_through`).
+  `Hit` already carries what the pair's solve passed (`carried`) and an
+  infinite mass for a side that cannot move (`src/physics/hit/event.rs`).
+  A held body is a body, so `HitSide` has one to be built from; whether its
+  figures are right while it is immovable is not checked.
 - **Very big stone as lattice.** At scale 3 and above an outcrop's skin is
   about a fine voxel. Carving it might then be the better medium.
