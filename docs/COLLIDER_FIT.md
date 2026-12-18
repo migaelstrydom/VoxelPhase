@@ -45,12 +45,14 @@ along its cuts when they do not (a dome's shell). Triangles never move.
 **Given up:** riding a big hollow part down as it falls (it breaks up), and
 a true arch (the topple test knows no thrust).
 
-**Not solved:** a loose piece is hulls, so a hollow in it is filled in. A
-player who jumps onto a fallen piece stands true on its outward faces
-(within 2 cm) and floats over its hollows (about 7 cm on a typical tile).
-Fitting loose hulls further inside the stone was considered and dropped:
-small feet sinking into a piece show more than a float does. See Open
-questions.
+**The price of a true fit on fallen pieces is their number.** A piece
+leaves whole only if its hulls fit it within the loose tolerance (3 cm), and
+is split further if not, so a player who jumps on a fallen piece is within
+3 cm of what is drawn. A curved shard's inner face and the pits in its skin
+are what a hull fills in, and both shrink as pieces do. Today's tiles are
+not held to this (about 7 cm on a typical one): at 3 cm a plain dome is 130
+hulls against today's 31. Fitting loose hulls further inside the stone was
+considered and dropped: small feet sinking into a piece show.
 
 **Left open:** a triangle surface on a body that moves (options 3a to 3c in
 the note). The surface is built as a collider shape on a body, not as a
@@ -1974,13 +1976,11 @@ hangs. What else it saw, none of it built against yet:
 - **The topple test's numbers.** What fraction of its footing a rock may
   lose, and whether whimsical, top-heavy forms pass it as built. A check
   at spawn that nothing is past it as authored is needed.
-- **Feet on a fallen piece.** A loose piece's hollows are filled by its
-  hulls, and the player will jump on it. Three ways to close that, none
-  chosen: more hulls on a big loose piece (a body may carry 16); a piece
-  that has come to rest colliding as its triangle surface until it is
-  woken, since a piece at rest is not moving; or the surface on a moving
-  body (options 3a to 3c). The second needs a piece to stay at rest under
-  the player's weight, and a shift is seen when it changes over.
+- **How many pieces a true fit makes.** Holding loose pieces to 3 cm means
+  a whole dome coming down is over a hundred hulls. Whether the break
+  budget, merging and flinders absorb that, or the loose tolerance has to
+  give, is to be measured. If it has to give, a piece at rest could collide
+  as its triangle surface until it is woken.
 - **Pecking.** If damage is ever built up on bonds, it needs a floor, or a
   small thing thrown a hundred times fells a tower.
 - **A held group has no mass in `ImpulseCut`.** It takes no rigid share, so a
