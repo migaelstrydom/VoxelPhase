@@ -14,8 +14,23 @@ battery and the artist trial are not started. Phase 2's measurements triggered
 gate A, and spike A is run (see gate A): stone colliding as triangles is
 within 1 cm of what is drawn where tiles are up to 15 cm out, at an equal or
 lower frame cost. Gate A is answered (2026-12-18) by the plan below, which
-is phase 3 and is not started. The fracture runtime is a design behind
+is phase 3 and is not started. Phases 0 to 2 as built are on main
+(`1c3dfb91`). The fracture runtime is a design behind
 gate B.
+
+## A finding since: hulls have one face per plane
+
+Found in play (2026-12-18): freed tiles jittered in place for tens of
+seconds after a blast, which kept the rock and the pile awake at 2 to 10 ms
+of physics a frame. Fitted hulls handed each flat side over as several
+triangles; the hull-against-hull contact picks the face that best faces
+the other hull, and between triangles of one plane that choice fell to
+rounding, frame by frame, so a resting tile lost its support, fell and was
+shoved back out. `ConvexHull::new` now refuses neighbouring faces in one
+plane, and the fitter merges them first (`collision::coplanar_faces`,
+`1c3dfb91`). Six blasts that took 1.1 to 22 s to come to rest take 0.6 to
+8.4 s. A hull in this document is therefore polygon-faced: where older
+sections say a tile's hull has triangle faces, read one face per plane.
 
 ## The plan, in brief
 
@@ -2039,10 +2054,26 @@ hangs. What else it saw, none of it built against yet:
   lose, and whether whimsical, top-heavy forms pass it as built. A check
   at spawn that nothing is past it as authored is needed.
 - **How many pieces a true fit makes.** Holding loose pieces to 3 cm means
-  a whole dome coming down is over a hundred hulls. Whether the break
-  budget, merging and flinders absorb that, or the loose tolerance has to
-  give, is to be measured. If it has to give, a piece at rest could collide
-  as its triangle surface until it is woken.
+  a whole dome coming down is over a hundred hulls. What today's tiles
+  cost, on the arena after the fix below (`fit_probe --blast`, quick
+  profile, one run each):
+
+  | Blast on | Pieces | Still after | Its frame, breaking | Worst physics frame after |
+  |---|---|---|---|---|
+  | Dome, scale 3.5, east | 9 | 2.0 s | 34 ms | 5.7 ms |
+  | Dome, scale 3.5, west | 9 | 1.3 s | 23 ms | 6.5 ms |
+  | Dome, scale 3.5, south | 0 | 0.6 s | 8 ms | 6.6 ms |
+  | Dome | 17 | 3.3 s | 8 ms | 4.1 ms |
+  | Egg | 45 | 8.4 s | 39 ms | 8.6 ms |
+  | Dome, scale 0.6 | 33 | 1.8 s | 23 ms | 6.1 ms |
+
+  A pile now sleeps within seconds, so what is left is the blast's own
+  frame (cutting looks and making bodies, 8 to 39 ms) and a few
+  milliseconds of physics while pieces fly. Forty-five pieces is already
+  8 s and 8.6 ms; a hundred would need neighbouring freed tiles to leave
+  together, the smallest to be flinders, or the making spread over frames.
+  If none of that is enough the loose tolerance has to give, and a piece at
+  rest could then collide as its triangle surface until it is woken.
 - **Pecking.** If damage is ever built up on bonds, it needs a floor, or a
   small thing thrown a hundred times fells a tower.
 - **A held group has no mass in `ImpulseCut`.** It takes no rigid share, so a
