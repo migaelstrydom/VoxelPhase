@@ -8,7 +8,7 @@ use nalgebra::{Point3, Vector3};
 use super::collided::SurfacePoint;
 use super::sampling::triangle_points;
 use crate::collision::convex_hull::HullFace;
-use crate::collision::segment::closest_point_on_segment;
+use crate::collision::triangle_closest::closest_on_triangle;
 use crate::collision::ConvexHull;
 use crate::physics::ColliderShape;
 
@@ -59,51 +59,54 @@ fn shaft_reach(half_height: f32, radius: f32) -> f32 {
     (half_height - radius).abs()
 }
 
-/// How near a face's plane a point counts as looked at by the face, m. A
-/// point on one of two faces in a plane is, by rounding, a hair over
-/// either: were only the wrong one to count, it would be as far out as it
-/// is from that face's edge.
-const IN_THE_PLANE: f32 = 1e-5;
+/// How far behind a face's plane, through its first corner, a point may
+/// stand and still have its distance from the face taken, m: more than a
+/// face strays from flat. A face merged from triangles within 0.25° of one
+/// plane strays by under a centimetre across two metres, so a point on the
+/// hull there can stand a little behind it. Taking a face too many costs
+/// only time.
+const BEHIND_A_FACE: f32 = 0.01;
 
 /// How far outside `hull` the point `q` is: outside, how far from the
-/// nearest face that looks at it.
+/// nearest point of its surface; inside, how deep under the face it is
+/// least deep under.
+///
+/// A face is flat only to within rounding, or to within what
+/// [`merge_coplanar`](crate::collision::coplanar_faces::merge_coplanar) took
+/// for one plane, so outside, the surface is taken as each face's fan of
+/// triangles from its first corner, and the nearest point of it is on a
+/// face `q` stands in front of, or no more than [`BEHIND_A_FACE`] behind.
 fn outside_hull(hull: &ConvexHull, q: Vector3<f32>) -> f32 {
-    let mut highest = f32::MIN;
+    let height =
+        |face: &HullFace| (q - hull.vertices[face.vertex_indices[0] as usize]).dot(&face.normal);
+    let highest = hull.faces.iter().map(height).fold(f32::MIN, f32::max);
+    if highest <= 0.0 {
+        return highest;
+    }
+    // No point of a face lies further than BEHIND_A_FACE from its plane, so
+    // none is nearer `q` than its height less that.
     let mut nearest = f32::INFINITY;
     for face in &hull.faces {
-        let height = (q - hull.vertices[face.vertex_indices[0] as usize]).dot(&face.normal);
-        highest = highest.max(height);
-        if height > -IN_THE_PLANE {
-            nearest = nearest.min(distance_to_face(hull, face, q, height.max(0.0)));
+        let above = height(face);
+        if above <= -BEHIND_A_FACE || above - BEHIND_A_FACE >= nearest {
+            continue;
+        }
+        for corners in fan(hull, face) {
+            let on = closest_on_triangle(Point3::from(q), corners).point(corners);
+            nearest = nearest.min((q - on.coords).norm());
         }
     }
-    if highest <= 0.0 {
-        highest
-    } else {
-        nearest
-    }
+    nearest
 }
 
-/// How far `q`, `height` above `face`'s plane, is from the face: its
-/// height if it is over the face, or else how far from the nearest of the
-/// edges it is beyond.
-fn distance_to_face(hull: &ConvexHull, face: &HullFace, q: Vector3<f32>, height: f32) -> f32 {
-    let corners = &face.vertex_indices;
-    let mut beyond = f32::INFINITY;
-    for (i, &from) in corners.iter().enumerate() {
-        let a = hull.vertices[from as usize];
-        let b = hull.vertices[corners[(i + 1) % corners.len()] as usize];
-        let inward = face.normal.cross(&(b - a));
-        if (q - a).dot(&inward) < 0.0 {
-            let on_edge = closest_point_on_segment(q.into(), a.into(), b.into());
-            beyond = beyond.min((q - on_edge.coords).norm());
-        }
-    }
-    if beyond.is_finite() {
-        beyond
-    } else {
-        height
-    }
+/// A face as the triangles fanned from its first corner.
+fn fan<'a>(
+    hull: &'a ConvexHull,
+    face: &'a HullFace,
+) -> impl Iterator<Item = [Point3<f32>; 3]> + 'a {
+    let corner = |i: usize| Point3::from(hull.vertices[face.vertex_indices[i] as usize]);
+    (1..face.vertex_indices.len().saturating_sub(1))
+        .map(move |i| [corner(0), corner(i), corner(i + 1)])
 }
 
 /// Points over a box's six faces. Not by way of a hull: a pane is thinner
@@ -136,9 +139,7 @@ fn box_points(half_extents: Vector3<f32>, spacing: f32, out: &mut Vec<SurfacePoi
 /// Points over a hull's faces, each face fanned into triangles.
 fn hull_points(hull: &ConvexHull, spacing: f32, out: &mut Vec<SurfacePoint>) {
     for face in &hull.faces {
-        let corner = |i: usize| Point3::from(hull.vertices[face.vertex_indices[i] as usize]);
-        for i in 1..face.vertex_indices.len().saturating_sub(1) {
-            let triangle = [corner(0), corner(i), corner(i + 1)];
+        for triangle in fan(hull, face) {
             triangle_points(triangle, face.normal, spacing, out);
         }
     }
@@ -191,8 +192,7 @@ fn shaft_points(radius: f32, reach: f32, spacing: f32, out: &mut Vec<SurfacePoin
 mod tests {
     use std::sync::Arc;
 
-    use nalgebra::UnitQuaternion;
-
+    use super::super::hull::Corners;
     use super::*;
     use crate::collision::convex_hull::cube_hull;
 
@@ -216,50 +216,50 @@ mod tests {
         ]
     }
 
-    /// A box, turned by `turn`, as a hull whose faces are triangles, two
-    /// to a side.
-    fn box_of_triangles(half: Vector3<f32>, turn: &UnitQuaternion<f32>) -> ConvexHull {
-        let quads = cube_hull(half);
-        let faces = quads
-            .faces
-            .iter()
-            .flat_map(|face| {
-                let corners = &face.vertex_indices;
-                [[0, 1, 2], [0, 2, 3]].map(|[a, b, c]| HullFace {
-                    vertex_indices: [corners[a], corners[b], corners[c]].into_iter().collect(),
-                    normal: turn * face.normal,
-                })
-            })
-            .collect();
-        ConvexHull::new(quads.vertices.iter().map(|v| turn * v).collect(), faces)
-    }
-
+    /// A tile of an outcrop's shell, fitted: several of its sides were
+    /// triangles folded by a tenth of a degree or so, made one face flat
+    /// only to a millimetre. Every point of its true surface is on it, and
+    /// a point a little off it is that far out, to within how far a face
+    /// strays from flat.
     #[test]
-    fn a_point_on_one_of_two_faces_in_a_plane_is_on_the_hull() {
-        let half = Vector3::new(0.3, 0.5, 0.7);
-        // Turned off the axes, the two triangles of a side give a point on
-        // it heights that differ by a rounding: square to them, they do
-        // not, and nothing is tested.
-        let turn = UnitQuaternion::from_euler_angles(0.3, 0.7, 1.1);
-        let hull = box_of_triangles(half, &turn);
-        assert_eq!(hull.faces.len(), 12);
-        // Over every side, points on it, a hair inside and a hair outside.
-        for axis in 0..3 {
-            for side in [-1.0, 1.0] {
-                for (u, v) in [(-0.8, 0.6), (0.7, -0.9), (0.5, 0.5), (-0.3, -0.2)] {
-                    for hair in [-1e-7, 0.0, 1e-7] {
-                        let mut q = Vector3::zeros();
-                        q[axis] = side * (half[axis] + hair);
-                        q[(axis + 1) % 3] = u * half[(axis + 1) % 3];
-                        q[(axis + 2) % 3] = v * half[(axis + 2) % 3];
-                        let out = outside_hull(&hull, turn * q);
-                        assert!(out.abs() < 1e-5, "{out} at {q:?}");
-                    }
+    fn a_point_by_a_face_flat_only_to_a_millimetre_is_as_far_out_as_it_is() {
+        let tile: [[f32; 3]; 15] = [
+            [-0.18112034, 0.041501135, 0.08033031],
+            [-0.10254389, 0.16643783, 0.004219353],
+            [-0.14411944, 0.13168743, 0.012837052],
+            [-0.057670295, 0.0073554814, 0.19337887],
+            [-0.17782807, 0.026198775, 0.097873926],
+            [0.0055957437, -0.1924867, -0.058193088],
+            [0.062027097, -0.10036227, -0.1548115],
+            [0.23093188, -0.09344593, -0.06533915],
+            [0.11239785, -0.07679629, -0.1584186],
+            [0.044820964, 0.16520754, 0.09926134],
+            [0.11557984, -0.2163986, 0.04009372],
+            [-0.022299469, 0.1472219, 0.007291138],
+            [0.15264827, -0.0067171752, -0.0473153],
+            [-0.0464105, 0.17435756, 0.03195399],
+            [0.007990658, -0.17376113, -0.08316314],
+        ];
+        let points: Vec<Vector3<f32>> = tile
+            .iter()
+            .map(|&[x, y, z]| Vector3::new(x, y, z))
+            .collect();
+        let corners = Corners::of(&points).expect("a tile");
+        let (frame, hull) = corners.collider().expect("a tile is a collider");
+        assert!(
+            hull.faces.len() < corners.faces.len(),
+            "some folds are merged away"
+        );
+        for &[a, b, c] in &corners.faces {
+            let [a, b, c] = [a, b, c].map(|k| corners.at[k] - frame.translation.vector);
+            let normal = (b - a).cross(&(c - a)).normalize();
+            for on in [(a + b + c) / 3.0, (a + b) / 2.0, (4.0 * a + b + c) / 6.0] {
+                for off in [0.0, 0.002] {
+                    let out = outside_hull(&hull, on + normal * off);
+                    assert!((out - off).abs() < 0.002, "{out} {off} off at {on:?}");
                 }
             }
         }
-        let off = outside_hull(&hull, turn * Vector3::new(0.1, 0.5 + 0.25, -0.4));
-        assert!((off - 0.25).abs() < 1e-6, "{off}");
     }
 
     #[test]

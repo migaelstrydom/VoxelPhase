@@ -6,6 +6,7 @@ use smallvec::SmallVec;
 use super::framework::PhysicsBenchScenario;
 use super::geometry::*;
 use crate::collision::convex_hull::{cube_hull, dodecahedron_hull, ConvexHull, HullFace};
+use crate::collision::coplanar_faces::merge_coplanar;
 use crate::physics::constraint::ConstraintKind;
 use crate::physics::world::PhysicsConfig;
 use crate::physics::{
@@ -4064,5 +4065,112 @@ impl PhysicsBenchScenario for CcdStressScenario {
 
     fn frame_dt(&self, _frame_idx: u64) -> f32 {
         8.0 / 240.0
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Scenarios: hulls whose sides were handed over as triangles
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// A box as a hull whose every side was given as two triangles, as a hull
+/// fitted to a mesh comes, merged into one face as whatever makes one must.
+fn triangulated_box_hull(half_extents: Vector3<f32>) -> ConvexHull {
+    let vertices: Vec<Vector3<f32>> = (0..8)
+        .map(|corner| {
+            let sign = |bit: usize| if corner & bit == 0 { -1.0 } else { 1.0 };
+            half_extents.component_mul(&Vector3::new(sign(1), sign(2), sign(4)))
+        })
+        .collect();
+    let sides: [[u16; 4]; 6] = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let faces = sides
+        .iter()
+        .flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]])
+        .map(|[a, b, c]: [u16; 3]| {
+            let [a_at, b_at, c_at] = [a, b, c].map(|k| vertices[k as usize]);
+            HullFace {
+                vertex_indices: SmallVec::from_slice(&[a, b, c]),
+                normal: (b_at - a_at).cross(&(c_at - a_at)).normalize(),
+            }
+        })
+        .collect();
+    let faces = merge_coplanar(&vertices, faces);
+    ConvexHull::new(vertices, faces)
+}
+
+/// A stone block lying on a slab of stone, both hulls whose sides were given
+/// as triangles: a freed outcrop tile resting on another. The block sits on
+/// a corner of the slab's top, wholly over one of its two triangles.
+///
+/// Were each side's triangles kept as faces, a contact that takes a face for
+/// the whole side would clip against whichever of the two rounding favours
+/// that frame: wherever it is the other one, the block loses the slab under
+/// it and sinks into it.
+#[derive(Debug, Clone)]
+pub struct BlockOnTriangulatedSlabScenario {
+    geometry: FlatQuadGeometry,
+}
+
+impl BlockOnTriangulatedSlabScenario {
+    /// Half-extents of the slab, m.
+    const SLAB: Vector3<f32> = Vector3::new(1.0, 0.3, 1.0);
+    /// Half-extents of the block, m.
+    const BLOCK: Vector3<f32> = Vector3::new(0.25, 0.2, 0.25);
+    /// Stone's density, kg/m³.
+    const DENSITY: f32 = 2600.0;
+
+    pub fn new() -> Self {
+        Self {
+            geometry: FlatQuadGeometry::new(20.0),
+        }
+    }
+}
+
+impl PhysicsBenchScenario for BlockOnTriangulatedSlabScenario {
+    fn name(&self) -> &'static str {
+        "block_on_triangulated_slab"
+    }
+
+    fn restitution(&self) -> f32 {
+        0.1
+    }
+
+    fn setup(&self, world: &mut PhysicsWorld) -> RigidBodyHandle {
+        let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 50f32.to_radians());
+        let stone = |hull: ConvexHull| {
+            ColliderDesc::convex_hull(Arc::new(hull))
+                .density(Self::DENSITY)
+                .restitution(0.1)
+                .friction(0.7)
+        };
+        let slab = world.create_body(
+            RigidBodyDesc::dynamic()
+                .position(Point3::new(0.0, Self::SLAB.y + 0.005, 0.0))
+                .rotation(turn),
+        );
+        let _ = world.attach_collider(slab, stone(triangulated_box_hull(Self::SLAB)));
+
+        let corner = Vector3::new(
+            Self::SLAB.x - Self::BLOCK.x - 0.1,
+            2.0 * Self::SLAB.y + Self::BLOCK.y + 0.01,
+            -(Self::SLAB.z - Self::BLOCK.z - 0.1),
+        );
+        let block = world.create_body(
+            RigidBodyDesc::dynamic()
+                .position(Point3::from(turn * corner))
+                .rotation(turn),
+        );
+        let _ = world.attach_collider(block, stone(triangulated_box_hull(Self::BLOCK)));
+        block
+    }
+
+    fn geometry(&self) -> &dyn StaticGeometry {
+        &self.geometry
     }
 }

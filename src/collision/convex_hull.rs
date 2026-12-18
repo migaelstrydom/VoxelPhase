@@ -6,6 +6,7 @@ use nalgebra::{Matrix3, Point3, UnitQuaternion, Vector3};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
+use super::coplanar_faces::coplanar_neighbours;
 use super::shape_view::{SupportFace, SupportFaceExtractor};
 use super::support::ConvexSupport;
 
@@ -59,7 +60,8 @@ pub struct HullEdgeAdj {
 pub struct ConvexHull {
     /// Vertices of the hull in local space.
     pub vertices: Vec<Vector3<f32>>,
-    /// Faces of the hull, each with vertex indices and precomputed normal.
+    /// Faces of the hull, one per plane, each with vertex indices and
+    /// precomputed normal.
     pub faces: Vec<HullFace>,
     /// Unique edges with precomputed Gauss map adjacency (adjacent face normals).
     pub edges: Vec<HullEdgeAdj>,
@@ -86,6 +88,8 @@ impl ConvexHull {
     /// - If vertex count exceeds `MAX_HULL_VERTICES` (128).
     /// - If the hull is degenerate (thinnest AABB dimension < 1% of thickest).
     /// - If no faces are provided.
+    /// - If two faces that share an edge lie in one plane: a flat side must
+    ///   be one face ([`merge_coplanar`](super::coplanar_faces::merge_coplanar)).
     pub fn new(vertices: Vec<Vector3<f32>>, faces: Vec<HullFace>) -> Self {
         assert!(
             vertices.len() <= MAX_HULL_VERTICES,
@@ -117,6 +121,15 @@ impl ConvexHull {
             .fold(0.0f32, f32::max);
 
         let edges = build_edge_adjacency(&vertices, &canonical_faces);
+        assert!(
+            !coplanar_neighbours(
+                canonical_faces
+                    .iter()
+                    .map(|face| (face.vertex_indices.as_slice(), face.normal))
+            ),
+            "ConvexHull: two neighbouring faces lie in one plane; merge them first \
+             (collision::coplanar_faces::merge_coplanar)",
+        );
         let face_areas = canonical_faces
             .iter()
             .map(|face| face_area(&vertices, face))
@@ -523,7 +536,8 @@ fn wound_outward(
 /// Whether [`ConvexHull::new`] would take `faces` as the closed surface of
 /// a hull, where it would otherwise panic: each face has a direction, and,
 /// wound outward as the builder winds them, every edge is shared by exactly
-/// two faces that run along it opposite ways.
+/// two faces that run along it opposite ways, and no two faces that share
+/// an edge lie in one plane.
 ///
 /// A face's winding as given is not trusted, by the builder or here: a face
 /// lying flat on another, every edge of it still shared by two faces, is
@@ -539,14 +553,16 @@ pub(super) fn closes(vertices: &[Vector3<f32>], faces: &[HullFace]) -> bool {
     // Each edge by its two corners, the lower first, and whether its face,
     // wound outward, runs along it from the lower to the higher.
     let mut edges: Vec<(u16, u16, bool)> = Vec::new();
+    let mut normals = Vec::with_capacity(faces.len());
     for face in faces {
         let corners = &face.vertex_indices;
         if corners.len() < 3 {
             return false;
         }
-        let Some((turned, _)) = wound_outward(vertices, hull_center, corners, span) else {
+        let Some((turned, normal)) = wound_outward(vertices, hull_center, corners, span) else {
             return false;
         };
+        normals.push(normal);
         edges.extend((0..corners.len()).map(|k| {
             let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
             (a.min(b), a.max(b), (a < b) != turned)
@@ -559,6 +575,12 @@ pub(super) fn closes(vertices: &[Vector3<f32>], faces: &[HullFace]) -> bool {
         && edges
             .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
             .all(|run| run.len() == 2 && run[0].2 != run[1].2)
+        && !coplanar_neighbours(
+            faces
+                .iter()
+                .zip(normals)
+                .map(|(face, normal)| (face.vertex_indices.as_slice(), normal)),
+        )
 }
 
 /// The middle of `face`'s corners, and how far its furthest corner is from
@@ -1064,6 +1086,41 @@ mod tests {
                 "face {face_idx} normal must point outward"
             );
         }
+    }
+
+    /// A cube with its top given as two triangles.
+    fn cube_with_its_top_in_two() -> (Vec<Vector3<f32>>, Vec<HullFace>) {
+        let cube = cube_hull(Vector3::repeat(0.5));
+        let mut faces = Vec::new();
+        for face in &cube.faces {
+            let corners = &face.vertex_indices;
+            if face.normal.y > 0.5 {
+                for [a, b, c] in [[0, 1, 2], [0, 2, 3]] {
+                    faces.push(HullFace {
+                        vertex_indices: [corners[a], corners[b], corners[c]].into_iter().collect(),
+                        normal: face.normal,
+                    });
+                }
+            } else {
+                faces.push(face.clone());
+            }
+        }
+        (cube.vertices.clone(), faces)
+    }
+
+    #[test]
+    #[should_panic(expected = "lie in one plane")]
+    fn refuses_two_faces_in_one_plane() {
+        let (vertices, faces) = cube_with_its_top_in_two();
+        ConvexHull::new(vertices, faces);
+    }
+
+    #[test]
+    fn a_surface_with_two_faces_in_one_plane_does_not_close() {
+        let (vertices, faces) = cube_with_its_top_in_two();
+        assert!(!closes(&vertices, &faces));
+        let cube = cube_hull(Vector3::repeat(0.5));
+        assert!(closes(&cube.vertices, &cube.faces));
     }
 
     #[test]

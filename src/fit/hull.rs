@@ -4,6 +4,7 @@ use nalgebra::{Isometry3, Translation3, Vector3};
 use smallvec::SmallVec;
 
 use crate::collision::convex_hull::{ConvexHull, HullFace, MAX_HULL_VERTICES};
+use crate::collision::coplanar_faces::{coplanar_neighbours, merge_coplanar};
 use crate::collision::hull_split::Plane;
 use crate::geometry::convex_hull;
 
@@ -192,8 +193,10 @@ impl Corners {
     }
 
     /// It as a collider's hull, in the frame of its corners' middle, which
-    /// is returned with it. `None` if it has more corners than a collider's
-    /// hull may, or lies so that the box round it is too thin for one.
+    /// is returned with it, each flat side one face however many of its
+    /// triangles it takes. `None` if it has more corners than a collider's
+    /// hull may, lies so that the box round it is too thin for one, or has a
+    /// flat side whose triangles do not outline one face.
     pub fn collider(&self) -> Option<(Isometry3<f32>, ConvexHull)> {
         if self.at.len() > MAX_HULL_VERTICES {
             return None;
@@ -221,6 +224,14 @@ impl Corners {
                 normal: plane.normal,
             })
             .collect();
+        let faces = merge_coplanar(&local, faces);
+        if coplanar_neighbours(
+            faces
+                .iter()
+                .map(|f| (f.vertex_indices.as_slice(), f.normal)),
+        ) {
+            return None;
+        }
         Some((
             Translation3::from(middle).into(),
             ConvexHull::new(local, faces),
@@ -310,6 +321,7 @@ mod tests {
             .expect("a cube is a collider");
         assert!((frame.translation.vector - along).norm() < 1e-6);
         assert!((hull.compute_volume() - 1.0).abs() < 1e-5);
+        assert_eq!(hull.faces.len(), 6, "a face to each side of the cube");
     }
 
     #[test]

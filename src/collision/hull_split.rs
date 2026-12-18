@@ -809,8 +809,8 @@ mod tests {
         assert!(cuts > 500, "only {cuts} of the planes cut anything");
     }
 
-    /// A tile of an outcrop's shell, as the fitter wrapped it: every face a
-    /// triangle, several of them lying nearly flat together.
+    /// A tile of an outcrop's shell, as the fitter wrapped it: each flat
+    /// side one face.
     fn tile() -> ConvexHull {
         let corners: [[f32; 3]; 15] = [
             [-0.18112034, 0.041501135, 0.08033031],
@@ -829,33 +829,25 @@ mod tests {
             [-0.0464105, 0.17435756, 0.03195399],
             [0.007990658, -0.17376113, -0.08316314],
         ];
-        let faces: [[u16; 3]; 26] = [
-            [0, 1, 2],
-            [3, 1, 4],
-            [1, 0, 4],
-            [4, 0, 5],
-            [2, 1, 6],
-            [7, 6, 8],
-            [6, 1, 8],
-            [7, 9, 10],
-            [9, 3, 10],
-            [3, 4, 10],
-            [4, 5, 10],
-            [6, 7, 10],
-            [8, 1, 11],
-            [9, 7, 12],
-            [11, 9, 12],
-            [7, 8, 12],
-            [8, 11, 12],
-            [3, 9, 13],
-            [1, 3, 13],
-            [9, 11, 13],
-            [11, 1, 13],
-            [0, 2, 14],
-            [2, 6, 14],
-            [5, 0, 14],
-            [6, 10, 14],
-            [10, 5, 14],
+        let faces: [&[u16]; 18] = [
+            &[0, 4, 3, 9, 13, 1, 2],
+            &[4, 0, 5],
+            &[2, 1, 6],
+            &[5, 14, 6, 8, 7, 10],
+            &[6, 1, 8],
+            &[3, 10, 7, 9],
+            &[3, 4, 10],
+            &[4, 5, 10],
+            &[8, 1, 11],
+            &[9, 7, 12],
+            &[11, 9, 12],
+            &[7, 8, 12],
+            &[8, 11, 12],
+            &[9, 11, 13],
+            &[11, 1, 13],
+            &[0, 2, 14],
+            &[2, 6, 14],
+            &[5, 0, 14],
         ];
         ConvexHull::new(
             corners
@@ -877,15 +869,19 @@ mod tests {
     /// closing one can draw a neighbouring face's last corner onto the
     /// plane. That face then lies flat on the cap, every edge still shared
     /// by two faces, and the builder winds it the cap's way, against the
-    /// faces it came with.
+    /// faces it came with. Whatever the cut, a piece is refused or built,
+    /// and never handed to the builder to panic on.
     #[test]
-    fn a_cut_that_leaves_a_face_flat_on_its_cap_is_refused_and_never_built() {
+    fn a_cut_a_hair_from_a_tile_s_corners_is_refused_or_built_never_panicked_on() {
         let tile = tile();
-        let flat = Plane {
-            normal: Vector3::new(0.8006051, 0.40146983, 0.4448072),
-            offset: -0.0129315825,
-        };
-        assert!(split_hull(&tile, flat).is_none());
+        // The cut that did it, when the tile's flat sides were triangles.
+        split_hull(
+            &tile,
+            Plane {
+                normal: Vector3::new(0.8006051, 0.40146983, 0.4448072),
+                offset: -0.0129315825,
+            },
+        );
 
         let mut state = 0x9E37_79B9u32;
         let mut next = move || {

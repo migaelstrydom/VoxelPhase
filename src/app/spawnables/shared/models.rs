@@ -4,6 +4,7 @@ use nalgebra::{UnitQuaternion, Vector3};
 use smallvec::SmallVec;
 
 use crate::collision::convex_hull::{ConvexHull, HullFace};
+use crate::collision::coplanar_faces::merge_coplanar;
 #[cfg(test)]
 use crate::model::Look;
 #[cfg(test)]
@@ -80,7 +81,8 @@ pub struct SolidFace {
 
 /// Build a `ConvexHull` from vertices and face definitions.
 ///
-/// Normals are corrected to point outward using each face's `opposite_vertex`.
+/// Normals are corrected to point outward using each face's `opposite_vertex`,
+/// and neighbouring faces that lie in one plane are made one face.
 pub fn build_convex_hull(vertices: &[Vector3<f32>], faces: &[SolidFace]) -> ConvexHull {
     let hull_faces: Vec<HullFace> = faces
         .iter()
@@ -113,5 +115,5 @@ pub fn build_convex_hull(vertices: &[Vector3<f32>], faces: &[SolidFace]) -> Conv
         })
         .collect();
 
-    ConvexHull::new(vertices.to_vec(), hull_faces)
+    ConvexHull::new(vertices.to_vec(), merge_coplanar(vertices, hull_faces))
 }

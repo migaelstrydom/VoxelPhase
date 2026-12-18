@@ -19,6 +19,7 @@ pub mod contact;
 pub mod contact_reducer;
 pub mod continuous;
 pub mod convex_hull;
+pub mod coplanar_faces;
 pub mod discrete;
 pub mod dispatch;
 pub mod hull_bevel;

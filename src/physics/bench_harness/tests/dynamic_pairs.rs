@@ -57,3 +57,31 @@ fn obb_obb_collision_transfers_momentum() {
         "target box should gain speed from box-box impact"
     );
 }
+
+// ── Dynamic pairs: hull-hull, sides given as triangles ─────────────
+
+#[test]
+fn a_block_on_a_slab_of_triangles_comes_to_rest_on_it() {
+    let scenario = BlockOnTriangulatedSlabScenario::new();
+    let run = run_scenario(
+        &scenario,
+        BenchRunConfig {
+            duration: 4.0,
+            ..BenchRunConfig::default()
+        },
+    );
+    write_exports(&run, "block_on_triangulated_slab");
+
+    let (linear, angular) = run.tail_max_speeds(2.0);
+    let sunk = run
+        .samples
+        .iter()
+        .map(|s| s.max_contact_depth)
+        .fold(0.0, f32::max);
+    assert!(
+        linear < 0.01 && angular < 0.02,
+        "the block should lie still on the slab, but moved at up to \
+         {linear:.3} m/s and {angular:.3} rad/s over the last two seconds"
+    );
+    assert!(sunk < 0.01, "the block sank {sunk:.3} m into the slab");
+}
