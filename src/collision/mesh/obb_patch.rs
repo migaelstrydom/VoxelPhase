@@ -338,9 +338,11 @@ fn obb_vs_boundary_edges(obb: &Obb, patch: &FilteredPatch, contact_margin: f32) 
     }
 
     let obb_edges = obb_edge_segments(obb);
-    let mut best: Option<(ContactPoint, f32)> = None;
+    // The nearest contact, its depth, and where on the edge it is.
+    let mut best: Option<(ContactPoint, f32, Point3<f32>)> = None;
 
-    for boundary_edge in &patch.boundary_edges {
+    // The seams among them: a box nearest one may be the neighbour's to meet.
+    for boundary_edge in patch.boundary_edges.iter().chain(&patch.border.seams) {
         for &(obb_a, obb_b) in &obb_edges {
             let (pa, pb) =
                 segment_segment_closest_points(obb_a, obb_b, boundary_edge.a, boundary_edge.b);
@@ -365,15 +367,16 @@ fn obb_vs_boundary_edges(obb: &Obb, patch: &FilteredPatch, contact_margin: f32) 
                     ContactPoint::new(point, normal, raw_depth, boundary_edge.feature_id)
                         .on(boundary_edge.surface),
                     raw_depth,
+                    pb,
                 ));
             }
         }
     }
 
-    match best {
-        Some((contact, _)) => ContactManifold::single(contact),
-        None => ContactManifold::empty(),
-    }
+    best.filter(|(contact, _, at)| !patch.border.leads_on(*at, &contact.normal))
+        .map_or_else(ContactManifold::empty, |(contact, _, _)| {
+            ContactManifold::single(contact)
+        })
 }
 
 /// Which way a boundary-edge contact pushes the box: from the terrain edge
@@ -460,6 +463,7 @@ mod tests {
                 normal_b: None,
                 surface: SurfaceId::UNSPECIFIED,
             }]),
+            ..FilteredPatch::default()
         }
     }
 
@@ -524,6 +528,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         }
     }
 
@@ -575,6 +580,7 @@ mod tests {
                 normal_b: Some(Vector3::y()),
                 surface: SurfaceId::UNSPECIFIED,
             }]),
+            ..FilteredPatch::default()
         }
     }
 
@@ -631,6 +637,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         for c in &obb_patch_manifold(&slab, &past_edge, 0.02).points {
             assert!(c.normal.y > 0.999, "pushed along {:?}, not up", c.normal);
@@ -653,8 +660,8 @@ mod tests {
                 [None, Some(0), None],
             ),
         ];
-        let patch = MeshPatch {
-            triangles: triangles
+        let patch = MeshPatch::new(
+            triangles
                 .into_iter()
                 .map(|(triangle, neighbors)| PatchTriangle {
                     triangle,
@@ -662,7 +669,7 @@ mod tests {
                     surface: SurfaceId::UNSPECIFIED,
                 })
                 .collect(),
-        };
+        );
         filter_patch(&patch, 0.98)
     }
 
@@ -836,6 +843,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         let obb = unit_obb_at(0.5);
         let m = obb_patch_manifold(&obb, &patch, 0.0);
@@ -896,6 +904,7 @@ mod tests {
                 },
             ]),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         }
     }
 
@@ -978,6 +987,7 @@ mod tests {
                 },
             ]),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         let obb = unit_obb_at(0.5);
         let m = obb_patch_manifold(&obb, &patch, 0.0);

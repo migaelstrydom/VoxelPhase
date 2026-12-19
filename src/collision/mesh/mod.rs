@@ -1,3 +1,4 @@
+pub mod border;
 pub mod capsule_patch;
 pub mod crease_contacts;
 pub mod crease_edges;

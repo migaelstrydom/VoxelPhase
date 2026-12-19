@@ -18,7 +18,8 @@ pub struct PatchTriangle {
     /// the neighboring triangle within this patch, if it exists.
     ///
     /// `None` means the edge is a boundary edge (the neighbor either
-    /// doesn't exist or wasn't included in this patch's query region).
+    /// doesn't exist or wasn't included in this patch's query region). An
+    /// index past the patch's own triangles is one of those bordering it.
     pub neighbors: [Option<u32>; 3],
 
     /// What the triangle is made of, as the geometry that issued it names it.
@@ -55,4 +56,26 @@ impl PatchTriangle {
 pub struct MeshPatch {
     /// The triangles in this patch, with per-triangle adjacency.
     pub triangles: Vec<PatchTriangle>,
+    /// Triangles of another surface that this one runs on into, numbered on
+    /// from `triangles`: they say what lies across a triangle's edge, and are
+    /// never touched. None where the mesh is all one surface.
+    pub bordering: Vec<PatchTriangle>,
+}
+
+impl MeshPatch {
+    /// A patch of a mesh that is all one surface.
+    pub fn new(triangles: Vec<PatchTriangle>) -> Self {
+        Self {
+            triangles,
+            bordering: Vec::new(),
+        }
+    }
+
+    /// The triangle a `neighbors` entry names.
+    pub fn neighbour(&self, index: u32) -> &PatchTriangle {
+        let index = index as usize;
+        self.triangles
+            .get(index)
+            .unwrap_or_else(|| &self.bordering[index - self.triangles.len()])
+    }
 }

@@ -403,6 +403,7 @@ mod tests {
                 surface: SurfaceId::UNSPECIFIED,
             }],
             boundary_edges: smallvec![],
+            ..FilteredPatch::default()
         };
 
         let dispatched = generate_mesh_manifold(&view, &patch, margin);
@@ -441,6 +442,7 @@ mod tests {
                 surface: SurfaceId::UNSPECIFIED,
             }],
             boundary_edges: smallvec![],
+            ..FilteredPatch::default()
         };
 
         let dispatched = generate_mesh_manifold(&view, &patch, margin);
@@ -2158,6 +2160,7 @@ mod tests {
                 },
             ]),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         }
     }
 

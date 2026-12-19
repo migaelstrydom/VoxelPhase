@@ -805,9 +805,7 @@ impl StaticGeometry for TerrainWorld {
 
     fn query_region(&self, aabb: &AABB) -> MeshPatch {
         if !admit_query(aabb) {
-            return MeshPatch {
-                triangles: Vec::new(),
-            };
+            return MeshPatch::new(Vec::new());
         }
 
         // A triangle is identified across the level by its segment plus its
@@ -854,7 +852,7 @@ impl StaticGeometry for TerrainWorld {
             })
             .collect();
 
-        MeshPatch { triangles }
+        MeshPatch::new(triangles)
     }
 
     /// Adjacency-free variant: collects triangles straight from the segments,

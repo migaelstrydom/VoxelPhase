@@ -16,7 +16,8 @@ use nalgebra::{Point3, Vector3};
 use smallvec::SmallVec;
 
 use crate::collision::contact::FeatureId;
-use crate::collision::mesh_patch::MeshPatch;
+use crate::collision::mesh::border::Border;
+use crate::collision::mesh_patch::{MeshPatch, PatchTriangle};
 use crate::collision::triangle::Triangle;
 use crate::collision::SurfaceId;
 
@@ -41,7 +42,7 @@ const MERGE_PLANARITY: f32 = 1.0e-3;
 
 /// A MeshPatch after seam filtering: contact faces (triangles or merged
 /// quads) and boundary/crease edges only.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FilteredPatch {
     /// Contact faces: individual triangles or merged convex quads.
     pub faces: SmallVec<[ContactFace; 4]>,
@@ -49,6 +50,9 @@ pub struct FilteredPatch {
     /// Boundary and crease edges that are valid contact features.
     /// Internal mesh seam edges between coplanar neighbors are excluded.
     pub boundary_edges: SmallVec<[ContactEdge; 8]>,
+
+    /// What the patch runs on into, where that is another surface.
+    pub border: Border,
 }
 
 /// A convex contact face (triangle or quad).
@@ -97,10 +101,7 @@ pub struct ContactEdge {
 /// ContactEdges.
 pub fn filter_patch(patch: &MeshPatch, coplanar_dot_threshold: f32) -> FilteredPatch {
     if patch.triangles.is_empty() {
-        return FilteredPatch {
-            faces: SmallVec::new(),
-            boundary_edges: SmallVec::new(),
-        };
+        return FilteredPatch::default();
     }
 
     let mut merged = vec![false; patch.triangles.len()];
@@ -121,7 +122,8 @@ pub fn filter_patch(patch: &MeshPatch, coplanar_dot_threshold: f32) -> FilteredP
                 continue;
             };
             let j = j as usize;
-            if merged[j] {
+            // A bordering triangle is another surface's to meet.
+            if merged.get(j).copied().unwrap_or(true) {
                 continue;
             }
 
@@ -185,36 +187,85 @@ pub fn filter_patch(patch: &MeshPatch, coplanar_dot_threshold: f32) -> FilteredP
     // Pass 2: emit boundary edges for all triangles (merged or not).
     // The shared coplanar edge between merged pairs is still suppressed
     // by the coplanar check; the outer edges of both triangles are emitted.
+    let mut border = Border::default();
     for pt in &patch.triangles {
-        let normal = pt.triangle.normal();
-        let key = pt.key();
-
-        for edge_idx in 0..3u32 {
-            let neighbor_normal = pt.neighbors[edge_idx as usize]
-                .map(|nbr| patch.triangles[nbr as usize].triangle.normal());
-
-            let is_internal = match neighbor_normal {
-                None => false,
-                Some(nbr_normal) => normal.dot(&nbr_normal) >= coplanar_dot_threshold,
-            };
-
+        for side in sides(pt, patch) {
+            let is_internal = side.is_flat(coplanar_dot_threshold);
+            let is_seam = side
+                .across
+                .is_some_and(|across| across as usize >= patch.triangles.len());
+            if is_seam {
+                border.seams.push(side.edge());
+            }
             if !is_internal {
-                let (a, b) = pt.triangle.edge(edge_idx as usize);
-                boundary_edges.push(ContactEdge {
-                    a,
-                    b,
-                    feature_id: FeatureId::from_mesh_edge(key, edge_idx),
-                    normal_a: normal,
-                    normal_b: neighbor_normal,
-                    surface: pt.surface,
-                });
+                boundary_edges.push(side.edge());
             }
         }
     }
+    border.creases.extend(
+        patch
+            .bordering
+            .iter()
+            .flat_map(|pt| sides(pt, patch))
+            .filter(|side| side.across.is_some() && !side.is_flat(coplanar_dot_threshold))
+            .map(|side| side.edge()),
+    );
 
     FilteredPatch {
         faces,
         boundary_edges,
+        border,
+    }
+}
+
+/// One side of a triangle of a patch, and what lies across it.
+struct Side<'a> {
+    triangle: &'a PatchTriangle,
+    /// Which of its sides.
+    index: u32,
+    /// Its normal.
+    normal: Vector3<f32>,
+    /// The triangle across, as the patch numbers it.
+    across: Option<u32>,
+    /// The normal of the triangle across.
+    normal_across: Option<Vector3<f32>>,
+}
+
+/// The sides of `triangle`, one of `patch`'s or of those bordering it.
+fn sides<'a>(
+    triangle: &'a PatchTriangle,
+    patch: &'a MeshPatch,
+) -> impl Iterator<Item = Side<'a>> + 'a {
+    let normal = triangle.triangle.normal();
+    (0..3u32).map(move |index| {
+        let across = triangle.neighbors[index as usize];
+        Side {
+            triangle,
+            index,
+            normal,
+            across,
+            normal_across: across.map(|across| patch.neighbour(across).triangle.normal()),
+        }
+    })
+}
+
+impl Side<'_> {
+    /// Whether the surface runs on over it all but flat.
+    fn is_flat(&self, coplanar_dot_threshold: f32) -> bool {
+        self.normal_across
+            .is_some_and(|across| self.normal.dot(&across) >= coplanar_dot_threshold)
+    }
+
+    fn edge(&self) -> ContactEdge {
+        let (a, b) = self.triangle.triangle.edge(self.index as usize);
+        ContactEdge {
+            a,
+            b,
+            feature_id: FeatureId::from_mesh_edge(self.triangle.key(), self.index),
+            normal_a: self.normal,
+            normal_b: self.normal_across,
+            surface: self.triangle.surface,
+        }
     }
 }
 
@@ -267,7 +318,6 @@ fn try_merge_coplanar(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collision::mesh_patch::PatchTriangle;
 
     fn flat_quad_patch() -> MeshPatch {
         // Two triangles forming a flat quad on the XZ plane at y=0.
@@ -280,28 +330,26 @@ mod tests {
         //
         // Tri 0: (0,0,0), (1,0,0), (1,0,1) — edge 2 (v2→v0) is shared
         // Tri 1: (0,0,0), (1,0,1), (0,0,1) — edge 0 (v0→v1) is shared
-        MeshPatch {
-            triangles: vec![
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(0.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 1.0),
-                    ),
-                    neighbors: [None, None, Some(1)],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(0.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 1.0),
-                        Point3::new(0.0, 0.0, 1.0),
-                    ),
-                    neighbors: [Some(0), None, None],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-            ],
-        }
+        MeshPatch::new(vec![
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 1.0),
+                ),
+                neighbors: [None, None, Some(1)],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 1.0),
+                    Point3::new(0.0, 0.0, 1.0),
+                ),
+                neighbors: [Some(0), None, None],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+        ])
     }
 
     /// The quad's feature IDs do not change when the query that returned it
@@ -354,28 +402,26 @@ mod tests {
         // Two triangles forming an L-shape (crease at the shared edge).
         // Tri 0: flat on XZ plane (y=0)
         // Tri 1: tilted up at 90° from tri 0
-        MeshPatch {
-            triangles: vec![
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(0.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 0.0),
-                        Point3::new(0.0, 0.0, 1.0),
-                    ),
-                    neighbors: [Some(1), None, None],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(1.0, 0.0, 0.0),
-                        Point3::new(1.0, 1.0, 0.0),
-                        Point3::new(0.0, 0.0, 1.0),
-                    ),
-                    neighbors: [None, None, Some(0)],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-            ],
-        }
+        MeshPatch::new(vec![
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 0.0),
+                    Point3::new(0.0, 0.0, 1.0),
+                ),
+                neighbors: [Some(1), None, None],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(1.0, 0.0, 0.0),
+                    Point3::new(1.0, 1.0, 0.0),
+                    Point3::new(0.0, 0.0, 1.0),
+                ),
+                neighbors: [None, None, Some(0)],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+        ])
     }
 
     #[test]
@@ -468,17 +514,15 @@ mod tests {
 
     #[test]
     fn single_triangle_passes_through() {
-        let patch = MeshPatch {
-            triangles: vec![PatchTriangle {
-                triangle: Triangle::new(
-                    Point3::new(0.0, 0.0, 0.0),
-                    Point3::new(1.0, 0.0, 0.0),
-                    Point3::new(0.0, 0.0, 1.0),
-                ),
-                neighbors: [None, None, None],
-                surface: SurfaceId::UNSPECIFIED,
-            }],
-        };
+        let patch = MeshPatch::new(vec![PatchTriangle {
+            triangle: Triangle::new(
+                Point3::new(0.0, 0.0, 0.0),
+                Point3::new(1.0, 0.0, 0.0),
+                Point3::new(0.0, 0.0, 1.0),
+            ),
+            neighbors: [None, None, None],
+            surface: SurfaceId::UNSPECIFIED,
+        }]);
         let filtered = filter_patch(&patch, 0.98);
 
         assert_eq!(filtered.faces.len(), 1);
@@ -488,7 +532,7 @@ mod tests {
 
     #[test]
     fn empty_patch() {
-        let patch = MeshPatch { triangles: vec![] };
+        let patch = MeshPatch::new(vec![]);
         let filtered = filter_patch(&patch, 0.98);
         assert!(filtered.faces.is_empty());
         assert!(filtered.boundary_edges.is_empty());
@@ -523,46 +567,44 @@ mod tests {
         // t3: v2, v3, v6  (no neighbor to t2 via shared edge here in this layout)
         //
         // Simpler: just 4 triangles where pairs share edges.
-        let patch = MeshPatch {
-            triangles: vec![
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(0.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 1.0),
-                    ),
-                    neighbors: [None, None, Some(1)],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(0.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 1.0),
-                        Point3::new(0.0, 0.0, 1.0),
-                    ),
-                    neighbors: [Some(0), Some(2), None],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(1.0, 0.0, 1.0),
-                        Point3::new(0.0, 0.0, 1.0),
-                        Point3::new(0.0, 0.0, 2.0),
-                    ),
-                    neighbors: [Some(1), None, Some(3)],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(1.0, 0.0, 1.0),
-                        Point3::new(0.0, 0.0, 2.0),
-                        Point3::new(1.0, 0.0, 2.0),
-                    ),
-                    neighbors: [None, None, Some(2)],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-            ],
-        };
+        let patch = MeshPatch::new(vec![
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 1.0),
+                ),
+                neighbors: [None, None, Some(1)],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 1.0),
+                    Point3::new(0.0, 0.0, 1.0),
+                ),
+                neighbors: [Some(0), Some(2), None],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(1.0, 0.0, 1.0),
+                    Point3::new(0.0, 0.0, 1.0),
+                    Point3::new(0.0, 0.0, 2.0),
+                ),
+                neighbors: [Some(1), None, Some(3)],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(1.0, 0.0, 1.0),
+                    Point3::new(0.0, 0.0, 2.0),
+                    Point3::new(1.0, 0.0, 2.0),
+                ),
+                neighbors: [None, None, Some(2)],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+        ]);
         let filtered = filter_patch(&patch, 0.98);
 
         // t0+t1 merge, t2+t3 merge → 2 quad faces.
@@ -585,31 +627,29 @@ mod tests {
         // Create a degenerate case: tri_i and tri_j share an edge but
         // the non-shared vertices are on the same side, making the quad
         // self-intersecting.
-        let patch = MeshPatch {
-            triangles: vec![
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(0.0, 0.0, 0.0),
-                        Point3::new(2.0, 0.0, 0.0),
-                        Point3::new(1.0, 0.0, 1.0),
-                    ),
-                    neighbors: [Some(1), None, None],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        // Shared edge v0→v1 = (0,0,0)→(2,0,0)
-                        // but non-shared vertex at (0.5, 0, 0.3) — between
-                        // shared_a and the other non-shared, making concave.
-                        Point3::new(0.0, 0.0, 0.0),
-                        Point3::new(2.0, 0.0, 0.0),
-                        Point3::new(0.5, 0.0, -0.1),
-                    ),
-                    neighbors: [Some(0), None, None],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-            ],
-        };
+        let patch = MeshPatch::new(vec![
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(2.0, 0.0, 0.0),
+                    Point3::new(1.0, 0.0, 1.0),
+                ),
+                neighbors: [Some(1), None, None],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+            PatchTriangle {
+                triangle: Triangle::new(
+                    // Shared edge v0→v1 = (0,0,0)→(2,0,0)
+                    // but non-shared vertex at (0.5, 0, 0.3) — between
+                    // shared_a and the other non-shared, making concave.
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(2.0, 0.0, 0.0),
+                    Point3::new(0.5, 0.0, -0.1),
+                ),
+                neighbors: [Some(0), None, None],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+        ]);
         let filtered = filter_patch(&patch, 0.98);
 
         // Should NOT merge because the quad would be concave.
@@ -628,28 +668,26 @@ mod tests {
     /// sliver's plane stands 10 cm over the cell's far edge.
     #[test]
     fn a_sliver_does_not_tilt_the_flat_cell_beside_it() {
-        let patch = MeshPatch {
-            triangles: vec![
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(36.0, 4.005, 69.5),
-                        Point3::new(36.5, 4.005, 69.5),
-                        Point3::new(36.0, 4.0, 69.475),
-                    ),
-                    neighbors: [Some(1), None, None],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-                PatchTriangle {
-                    triangle: Triangle::new(
-                        Point3::new(36.5, 4.005, 69.5),
-                        Point3::new(36.0, 4.005, 69.5),
-                        Point3::new(36.0, 4.005, 70.0),
-                    ),
-                    neighbors: [Some(0), None, None],
-                    surface: SurfaceId::UNSPECIFIED,
-                },
-            ],
-        };
+        let patch = MeshPatch::new(vec![
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(36.0, 4.005, 69.5),
+                    Point3::new(36.5, 4.005, 69.5),
+                    Point3::new(36.0, 4.0, 69.475),
+                ),
+                neighbors: [Some(1), None, None],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+            PatchTriangle {
+                triangle: Triangle::new(
+                    Point3::new(36.5, 4.005, 69.5),
+                    Point3::new(36.0, 4.005, 69.5),
+                    Point3::new(36.0, 4.005, 70.0),
+                ),
+                neighbors: [Some(0), None, None],
+                surface: SurfaceId::UNSPECIFIED,
+            },
+        ]);
         let [sliver, cell] =
             [&patch.triangles[0], &patch.triangles[1]].map(|t| t.triangle.normal());
         assert!(
@@ -673,17 +711,15 @@ mod tests {
 
     #[test]
     fn boundary_edges_have_normal_a_from_owning_face() {
-        let patch = MeshPatch {
-            triangles: vec![PatchTriangle {
-                triangle: Triangle::new(
-                    Point3::new(0.0, 0.0, 0.0),
-                    Point3::new(1.0, 0.0, 0.0),
-                    Point3::new(0.0, 0.0, 1.0),
-                ),
-                neighbors: [None, None, None],
-                surface: SurfaceId::UNSPECIFIED,
-            }],
-        };
+        let patch = MeshPatch::new(vec![PatchTriangle {
+            triangle: Triangle::new(
+                Point3::new(0.0, 0.0, 0.0),
+                Point3::new(1.0, 0.0, 0.0),
+                Point3::new(0.0, 0.0, 1.0),
+            ),
+            neighbors: [None, None, None],
+            surface: SurfaceId::UNSPECIFIED,
+        }]);
         let filtered = filter_patch(&patch, 0.98);
 
         assert_eq!(filtered.boundary_edges.len(), 3);

@@ -167,9 +167,7 @@ mod tests {
 
     impl StaticGeometry for Lawn {
         fn query_region(&self, _aabb: &AABB) -> MeshPatch {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
 
         fn surface(&self, id: SurfaceId) -> Option<StaticSurface> {

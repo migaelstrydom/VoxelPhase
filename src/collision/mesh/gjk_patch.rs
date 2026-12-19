@@ -350,6 +350,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         }
     }
 
@@ -376,6 +377,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         }
     }
 
@@ -606,6 +608,7 @@ mod tests {
                 },
             ]),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         let margin = 0.02;
 

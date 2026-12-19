@@ -122,10 +122,12 @@ pub fn straight_run(patch: &FilteredPatch, edge: &ContactEdge) -> [Point3<f32>; 
     [run_on(patch, edge.a, -along), run_on(patch, edge.b, along)]
 }
 
-/// The far end of the crease from `end`, walking on in `direction`.
+/// The far end of the crease from `end`, walking on in `direction`, over the
+/// patch's border if it runs on there.
 fn run_on(patch: &FilteredPatch, mut end: Point3<f32>, direction: Vector3<f32>) -> Point3<f32> {
-    for _ in 0..patch.boundary_edges.len() {
-        let next = patch.boundary_edges.iter().find_map(|edge| {
+    let edges = || patch.boundary_edges.iter().chain(&patch.border.creases);
+    for _ in 0..edges().count() {
+        let next = edges().find_map(|edge| {
             let far = match end {
                 at if at == edge.a => edge.b,
                 at if at == edge.b => edge.a,

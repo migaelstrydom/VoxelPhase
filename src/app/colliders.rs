@@ -259,7 +259,7 @@ mod tests {
 
     /// What a file that makes a hull or a triangle surface by hand says, by
     /// any of the routes there are to one.
-    const HULLS: [&str; 8] = [
+    const HULLS: [&str; 9] = [
         "ColliderDesc::convex_hull(",
         "build_convex_hull(",
         "ConvexHull::new(",
@@ -267,6 +267,7 @@ mod tests {
         "StoneShape::Hull(",
         "ColliderDesc::surface(",
         "TriangleSurface::new(",
+        "TriangleSurface::bordered(",
         "ColliderShape::Surface(",
     ];
     /// What a file says once for each ball, box or capsule it makes: one

@@ -121,7 +121,7 @@ impl CubeShellGeometry {
 
         Self {
             bounds: AABB::new(Point3::new(-h, -h, -h), Point3::new(h, h, h)),
-            patch: MeshPatch { triangles },
+            patch: MeshPatch::new(triangles),
         }
     }
 }
@@ -131,9 +131,7 @@ impl StaticGeometry for CubeShellGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }

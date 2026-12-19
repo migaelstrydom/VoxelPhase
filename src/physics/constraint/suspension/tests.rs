@@ -270,12 +270,10 @@ impl Slope {
             surface: SurfaceId::UNSPECIFIED,
         };
         Self {
-            patch: MeshPatch {
-                triangles: vec![
-                    triangle(Triangle::new(a, c, b)),
-                    triangle(Triangle::new(a, d, c)),
-                ],
-            },
+            patch: MeshPatch::new(vec![
+                triangle(Triangle::new(a, c, b)),
+                triangle(Triangle::new(a, d, c)),
+            ]),
         }
     }
 }

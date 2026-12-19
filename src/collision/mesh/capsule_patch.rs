@@ -113,7 +113,8 @@ pub fn capsule_patch_manifold(
     }
 
     if face_hits.is_empty() {
-        return match best_boundary {
+        let ours = best_boundary.filter(|hit| !patch.border.leads_on(hit.point, &hit.normal));
+        return match ours {
             Some(hit) => {
                 let raw_depth = hit.raw_depth(radius);
                 ContactManifold::single(
@@ -607,6 +608,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         }
     }
 
@@ -733,6 +735,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         let seg_a = Point3::new(-3.0, 0.5, 0.0);
         let seg_b = Point3::new(3.0, 0.5, 0.0);
@@ -757,6 +760,7 @@ mod tests {
                 flat_strip_face(1.0, 3.0, 2),
             ]),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         let seg_a = Point3::new(-2.5, 0.5, 0.0);
         let seg_b = Point3::new(2.5, 0.5, 0.0);
@@ -783,6 +787,7 @@ mod tests {
                 flat_strip_face(1.0, 3.0, 2),
             ]),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         let seg_a = Point3::new(-2.5, 0.47, 0.0);
         let seg_b = Point3::new(2.5, 0.5, 0.0);
@@ -808,6 +813,7 @@ mod tests {
                 flat_strip_face(1.0, 3.0, 1),
             ]),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         let seg_a = Point3::new(-2.5, 0.5, 0.0);
         let seg_b = Point3::new(2.5, 0.5, 0.0);

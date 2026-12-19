@@ -7,11 +7,15 @@
 //!
 //! ```text
 //!   vertices + index triples ── welded by position ──▶ triangles, neighbours
-//!                                                        │
+//!   (its own, and any bordering it)                      │
 //!                                      boxes ──▶ grid of cells
 //!                                                        │
 //!   region (world) + pose ──▶ region in the frame ──▶ overlapping ──▶ MeshPatch
 //! ```
+//!
+//! A surface may be one tile of a larger one. It then carries the triangles
+//! of its neighbours that border it, for reference only: its edges along the
+//! seam have them for neighbours, and nothing else ever meets them.
 
 use nalgebra::{Isometry3, Point3, Vector3};
 use rustc_hash::FxHashMap;
@@ -34,8 +38,11 @@ const CELLS_PER_TRIANGLE: usize = 4;
 /// that finds those overlapping a region.
 #[derive(Debug)]
 pub struct TriangleSurface {
-    /// The triangles, wound outward, in the collider's frame.
+    /// The triangles, wound outward, in the collider's frame: its own, then
+    /// those bordering it.
     triangles: Vec<Triangle>,
+    /// How many of them are its own.
+    own: usize,
     /// For each triangle's edges (v0→v1, v1→v2, v2→v0), the triangle that
     /// runs along the same two corners the other way; `None` for an open
     /// edge, or one not shared by exactly two triangles running it opposite
@@ -43,7 +50,7 @@ pub struct TriangleSurface {
     neighbours: Vec<[Option<u32>; 3]>,
     /// Each triangle's box, in the collider's frame.
     boxes: Vec<AABB>,
-    /// The box round every triangle, in the collider's frame.
+    /// The box round every triangle of its own, in the collider's frame.
     bounds: AABB,
     /// The farthest any corner lies from the collider's origin, m.
     reach: f32,
@@ -61,19 +68,32 @@ impl TriangleSurface {
     /// seams for drawing still knows its neighbours across them. Triangles
     /// with no area are left out.
     pub fn new(vertices: &[Point3<f32>], indices: &[[u32; 3]], surface: SurfaceId) -> Self {
+        Self::bordered(vertices, indices, &[], surface)
+    }
+
+    /// [`Self::new`], as a tile of a larger surface: `bordering` are its
+    /// neighbours' triangles that meet it, which it runs on into.
+    pub fn bordered(
+        vertices: &[Point3<f32>],
+        indices: &[[u32; 3]],
+        bordering: &[[u32; 3]],
+        surface: SurfaceId,
+    ) -> Self {
         let welded = weld(vertices);
-        let kept: Vec<[u32; 3]> = indices
-            .iter()
-            .map(|corners| corners.map(|c| welded[c as usize]))
-            .filter(|&[a, b, c]| {
-                let triangle = Triangle::new(
-                    vertices[a as usize],
-                    vertices[b as usize],
-                    vertices[c as usize],
-                );
-                0.5 * triangle.normal_unnormalized().norm() > LEAST_AREA
-            })
-            .collect();
+        let with_area = |indices: &[[u32; 3]]| -> Vec<[u32; 3]> {
+            indices
+                .iter()
+                .map(|corners| corners.map(|c| welded[c as usize]))
+                .filter(|corners| {
+                    let [a, b, c] = corners.map(|corner| vertices[corner as usize]);
+                    let doubled = Triangle::new(a, b, c).normal_unnormalized().norm();
+                    0.5 * doubled > LEAST_AREA
+                })
+                .collect()
+        };
+        let mut kept = with_area(indices);
+        let own = kept.len();
+        kept.extend(with_area(bordering));
         let triangles: Vec<Triangle> = kept
             .iter()
             .map(|&[a, b, c]| {
@@ -85,20 +105,21 @@ impl TriangleSurface {
             })
             .collect();
         let boxes: Vec<AABB> = triangles.iter().map(Triangle::aabb).collect();
-        let bounds = boxes
+        let bounds = boxes[..own]
             .iter()
             .copied()
             .reduce(|all, b| all.merged(&b))
             .unwrap_or_else(|| AABB::new(Point3::origin(), Point3::origin()));
-        let reach = triangles
+        let reach = triangles[..own]
             .iter()
             .flat_map(|t| [t.v0, t.v1, t.v2])
             .map(|v| v.coords.norm())
             .fold(0.0, f32::max);
         Self {
-            neighbours: neighbours(&kept),
+            neighbours: neighbours(&kept, own),
             grid: CellGrid::new(&boxes, &bounds),
             triangles,
+            own,
             boxes,
             bounds,
             reach,
@@ -108,22 +129,28 @@ impl TriangleSurface {
 
     /// How many triangles it has.
     pub fn len(&self) -> usize {
-        self.triangles.len()
+        self.own
     }
 
     /// Whether it has no triangles.
     pub fn is_empty(&self) -> bool {
-        self.triangles.is_empty()
+        self.own == 0
     }
 
     /// The triangles, in the collider's frame.
     pub fn triangles(&self) -> &[Triangle] {
-        &self.triangles
+        &self.triangles[..self.own]
     }
 
-    /// Each triangle's neighbours across its edges (v0→v1, v1→v2, v2→v0).
+    /// Its neighbours' triangles that meet it, for reference only.
+    pub fn bordering(&self) -> &[Triangle] {
+        &self.triangles[self.own..]
+    }
+
+    /// Each triangle's neighbours across its edges (v0→v1, v1→v2, v2→v0):
+    /// one of its own, or, numbered on from those, of the bordering.
     pub fn neighbours(&self) -> &[[Option<u32>; 3]] {
-        &self.neighbours
+        &self.neighbours[..self.own]
     }
 
     /// The box round every triangle, in the collider's frame.
@@ -144,6 +171,18 @@ impl TriangleSurface {
     /// The triangles whose boxes overlap `region`, a box in the collider's
     /// frame, lowest index first.
     pub fn overlapping(&self, region: &AABB) -> Vec<u32> {
+        let mut found = self.overlapping_or_bordering(region);
+        found.truncate(self.own_among(&found));
+        found
+    }
+
+    /// How many of `found`, lowest index first, are its own triangles.
+    fn own_among(&self, found: &[u32]) -> usize {
+        found.partition_point(|&index| (index as usize) < self.own)
+    }
+
+    /// [`Self::overlapping`], and the bordering triangles likewise.
+    fn overlapping_or_bordering(&self, region: &AABB) -> Vec<u32> {
         if !self.bounds.intersects(region) {
             return Vec::new();
         }
@@ -172,24 +211,26 @@ impl TriangleSurface {
     }
 
     /// [`Self::triangles_near`], each edge naming the triangle across it
-    /// where that one is in the patch too: what contacts read.
+    /// where that one is in the patch too, and the bordering triangles near it
+    /// likewise: what contacts read.
     pub fn patch(&self, region: &AABB, pose: &Isometry3<f32>) -> MeshPatch {
-        let found = self.overlapping(&box_in_frame(region, &pose.inverse()));
+        let found = self.overlapping_or_bordering(&box_in_frame(region, &pose.inverse()));
         let place: FxHashMap<u32, u32> = found
             .iter()
             .enumerate()
             .map(|(at, &index)| (index, at as u32))
             .collect();
-        let triangles = found
-            .iter()
-            .map(|&index| PatchTriangle {
-                triangle: placed(&self.triangles[index as usize], pose),
-                neighbors: self.neighbours[index as usize]
-                    .map(|across| across.and_then(|across| place.get(&across).copied())),
-                surface: self.surface,
-            })
-            .collect();
-        MeshPatch { triangles }
+        let in_patch = |&index: &u32| PatchTriangle {
+            triangle: placed(&self.triangles[index as usize], pose),
+            neighbors: self.neighbours[index as usize]
+                .map(|across| across.and_then(|across| place.get(&across).copied())),
+            surface: self.surface,
+        };
+        let (own, bordering) = found.split_at(self.own_among(&found));
+        MeshPatch {
+            triangles: own.iter().map(in_patch).collect(),
+            bordering: bordering.iter().map(in_patch).collect(),
+        }
     }
 }
 
@@ -226,11 +267,24 @@ fn weld(vertices: &[Point3<f32>]) -> Vec<u32> {
         .collect()
 }
 
+/// For each triangle's edges, the triangle across it. The first `own` are one
+/// surface and the rest border it: an edge of its own is linked within it if
+/// it can be, whatever of the rest runs along the same corners.
+fn neighbours(triangles: &[[u32; 3]], own: usize) -> Vec<[Option<u32>; 3]> {
+    let mut linked = links(triangles);
+    if own < triangles.len() {
+        for (across, within) in linked.iter_mut().zip(links(&triangles[..own])) {
+            *across = std::array::from_fn(|k| within[k].or(across[k]));
+        }
+    }
+    linked
+}
+
 /// For each triangle's edges, the one triangle running along the same two
 /// corners the other way. An edge that more than one triangle runs along in
 /// either direction is not a manifold edge, and has no neighbour on any of
 /// them.
-fn neighbours(triangles: &[[u32; 3]]) -> Vec<[Option<u32>; 3]> {
+fn links(triangles: &[[u32; 3]]) -> Vec<[Option<u32>; 3]> {
     let edge = |corners: &[u32; 3], k: usize| (corners[k], corners[(k + 1) % 3]);
     let mut along: FxHashMap<(u32, u32), Option<u32>> = FxHashMap::default();
     for (index, corners) in triangles.iter().enumerate() {
@@ -555,5 +609,42 @@ mod tests {
         assert!(linked > 0, "neighbours inside the patch are linked");
         let rim = patch.triangles.len() * 3 - linked;
         assert!(rim > 0, "a patch cut from a closed surface has a rim");
+    }
+
+    /// The tops of two squares side by side, the second only bordering the
+    /// first, and higher and farther out than anything of its own.
+    #[test]
+    fn what_borders_a_surface_is_known_across_its_seam_and_found_by_nothing() {
+        let at = |x: f32, y: f32, z: f32| Point3::new(x, y, z);
+        let vertices = [
+            at(0.0, 0.0, 0.0),
+            at(0.0, 0.0, 1.0),
+            at(1.0, 0.0, 1.0),
+            at(1.0, 0.0, 0.0),
+            at(2.0, 1.0, 1.0),
+            at(2.0, 1.0, 0.0),
+        ];
+        let surface = TriangleSurface::bordered(
+            &vertices,
+            &[[0, 1, 2], [0, 2, 3]],
+            &[[3, 2, 4], [3, 4, 5]],
+            SurfaceId::UNSPECIFIED,
+        );
+        assert_eq!((surface.len(), surface.bordering().len()), (2, 2));
+        assert_eq!(surface.neighbours()[1], [Some(0), Some(2), None]);
+        assert_eq!(surface.bounds().max, at(1.0, 0.0, 1.0));
+        assert!((surface.reach() - 2f32.sqrt()).abs() < 1e-6);
+
+        let everywhere = AABB::from_center_half_extents(Point3::origin(), Vector3::repeat(5.0));
+        let stays = Isometry3::identity();
+        assert_eq!(surface.overlapping(&everywhere), [0, 1]);
+        assert_eq!(surface.triangles_near(&everywhere, &stays).count(), 2);
+        let patch = surface.patch(&everywhere, &stays);
+        assert_eq!((patch.triangles.len(), patch.bordering.len()), (2, 2));
+        assert_eq!(
+            patch.neighbour(2).triangle.v0,
+            at(1.0, 0.0, 0.0),
+            "numbered on from its own"
+        );
     }
 }

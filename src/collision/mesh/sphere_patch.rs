@@ -97,7 +97,8 @@ pub fn sphere_patch_manifold(
     // Prefer face-interior and crease contacts. Fall back to the single
     // closest boundary contact only when there are none.
     if face_hits.is_empty() {
-        return match best_boundary {
+        let ours = best_boundary.filter(|hit| !patch.border.leads_on(hit.point, &hit.normal));
+        return match ours {
             Some(hit) => {
                 let raw_depth = hit.raw_depth(radius);
                 ContactManifold::single(
@@ -318,6 +319,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         }
     }
 
@@ -397,6 +399,7 @@ mod tests {
                 1,
             ),
             boundary_edges: SmallVec::new(),
+            ..FilteredPatch::default()
         };
         // Sphere center at (1.2, 0.1, 0.5) — just past the +X edge.
         // Distance to edge at (1.0, 0.0, 0.5) = sqrt(0.04 + 0.01) ≈ 0.224
@@ -424,6 +427,7 @@ mod tests {
                 },
                 1,
             ),
+            ..FilteredPatch::default()
         };
         let m = sphere_patch_manifold(Point3::new(0.5, 0.3, 0.0), 0.5, &patch, 0.0);
 

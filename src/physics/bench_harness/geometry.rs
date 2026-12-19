@@ -14,9 +14,7 @@ pub struct EmptyGeometry;
 
 impl StaticGeometry for EmptyGeometry {
     fn query_region(&self, _aabb: &AABB) -> MeshPatch {
-        MeshPatch {
-            triangles: Vec::new(),
-        }
+        MeshPatch::new(Vec::new())
     }
 }
 
@@ -49,9 +47,7 @@ impl FlatQuadGeometry {
                 Point3::new(-half_size, -0.01, -half_size),
                 Point3::new(half_size, 0.01, half_size),
             ),
-            patch: MeshPatch {
-                triangles: vec![tri_a, tri_b],
-            },
+            patch: MeshPatch::new(vec![tri_a, tri_b]),
         }
     }
 }
@@ -61,9 +57,7 @@ impl StaticGeometry for FlatQuadGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }
@@ -120,7 +114,7 @@ impl FlatGridGeometry {
                 Point3::new(-extent, -0.01, -extent),
                 Point3::new(extent, 0.01, extent),
             ),
-            patch: MeshPatch { triangles },
+            patch: MeshPatch::new(triangles),
         }
     }
 }
@@ -130,9 +124,7 @@ impl StaticGeometry for FlatGridGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }
@@ -187,9 +179,7 @@ impl RampGeometry {
                 Point3::new(-w, -0.01, -run),
                 Point3::new(w, rise + 0.01, run),
             ),
-            patch: MeshPatch {
-                triangles: vec![flat_a, flat_b, ramp_a, ramp_b],
-            },
+            patch: MeshPatch::new(vec![flat_a, flat_b, ramp_a, ramp_b]),
         }
     }
 }
@@ -199,9 +189,7 @@ impl StaticGeometry for RampGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }
@@ -268,9 +256,7 @@ impl StepGeometry {
 
         Self {
             bounds: AABB::new(Point3::new(-s, -0.01, -s), Point3::new(s, h + 0.01, s)),
-            patch: MeshPatch {
-                triangles: vec![lower_a, lower_b, wall_a, wall_b, upper_a, upper_b],
-            },
+            patch: MeshPatch::new(vec![lower_a, lower_b, wall_a, wall_b, upper_a, upper_b]),
         }
     }
 }
@@ -280,9 +266,7 @@ impl StaticGeometry for StepGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }
@@ -339,9 +323,7 @@ impl BowlGeometry {
 
         Self {
             bounds: AABB::new(Point3::new(-s, -depth - 0.01, -s), Point3::new(s, 0.01, s)),
-            patch: MeshPatch {
-                triangles: vec![front, right, back, left],
-            },
+            patch: MeshPatch::new(vec![front, right, back, left]),
         }
     }
 }
@@ -351,9 +333,7 @@ impl StaticGeometry for BowlGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }
@@ -415,9 +395,7 @@ impl WallAndFloorGeometry {
 
         Self {
             bounds: AABB::new(Point3::new(-s, -0.01, -s), Point3::new(s, h + 0.01, s)),
-            patch: MeshPatch {
-                triangles: vec![floor_a, floor_b, wall_a, wall_b],
-            },
+            patch: MeshPatch::new(vec![floor_a, floor_b, wall_a, wall_b]),
         }
     }
 }
@@ -427,9 +405,7 @@ impl StaticGeometry for WallAndFloorGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }
@@ -484,7 +460,7 @@ impl SolidsGeometry {
 
         Self {
             bounds: AABB::new(Point3::new(-s, -0.01, -s), Point3::new(s, top + 0.01, s)),
-            patch: MeshPatch { triangles },
+            patch: MeshPatch::new(triangles),
         }
     }
 }
@@ -513,9 +489,7 @@ impl StaticGeometry for SolidsGeometry {
         if self.bounds.intersects(aabb) {
             self.patch.clone()
         } else {
-            MeshPatch {
-                triangles: Vec::new(),
-            }
+            MeshPatch::new(Vec::new())
         }
     }
 }

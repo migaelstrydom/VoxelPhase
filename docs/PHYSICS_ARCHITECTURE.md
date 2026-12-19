@@ -188,6 +188,10 @@ MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ 
 - `crease_edges` / `crease_contacts`: convex ridges that no face contact reaches (a post's
   edge, a hilltop fold) push the shape out along whichever of its face normals clears the
   whole run of the crease.
+- `border`: a surface that is one tile of a larger one knows its neighbours' triangles at
+  the seam (`TriangleSurface::bordered`). They make its seams flat or creased as they are in
+  the whole, and what is past a seam is left to the neighbour; nothing ever touches them.
+  Terrain's patches have none.
 - `static_surface.rs`: friction and restitution come from `StaticSurface::meet`. Ground
   that yields (grass, sand) imposes its own grip; two rigid surfaces combine as two
   colliders do.
