@@ -35,7 +35,7 @@ use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Death, Harm, HarmConfig};
 use crate::physics::{
-    BulkShape, ColliderDesc, ColliderShape, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
+    BulkShape, ColliderDesc, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
 };
 use crate::sculpture::{Part, Sculpture, Slot};
 use crate::sensing::{ContactCandidates, SensorSet};
@@ -169,11 +169,9 @@ fn stilts_and_head(rig: &StiltRigConfig, clearance: f32) -> BulkShape {
     let shoulder = hip + rig.haunch_height;
     let crown = shoulder + rig.neck_length;
     let at = |height: f32, across: f32| Vector3::new(across, height - clearance, 0.0);
-    let capsule = |length: f32, radius: f32| {
-        ColliderShape::Convex(ConvexShape::Capsule {
-            half_height: 0.5 * length + radius,
-            radius,
-        })
+    let capsule = |length: f32, radius: f32| ConvexShape::Capsule {
+        half_height: 0.5 * length + radius,
+        radius,
     };
     let stilt = capsule(hip, rig.leg_radius);
     BulkShape::displacing(vec![
@@ -188,9 +186,9 @@ fn stilts_and_head(rig: &StiltRigConfig, clearance: f32) -> BulkShape {
             at(shoulder + 0.5 * rig.neck_length, 0.0),
         ),
         Volume::at(
-            ColliderShape::Convex(ConvexShape::Sphere {
+            ConvexShape::Sphere {
                 radius: rig.head_radius,
-            }),
+            },
             at(crown, 0.0),
         ),
     ])

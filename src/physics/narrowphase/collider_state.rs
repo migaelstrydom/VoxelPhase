@@ -3,7 +3,8 @@
 use crate::collision::shape_view::ShapeView;
 use crate::collision::AABB;
 use crate::physics::body::RigidBody;
-use crate::physics::collider::{Collider, ColliderMaterial, ColliderShape};
+use crate::physics::collider::{Collider, ColliderMaterial};
+use crate::physics::collider_shape::ColliderShape;
 use crate::physics::collision_filter::CollisionFilter;
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
 use generational_arena::Arena;

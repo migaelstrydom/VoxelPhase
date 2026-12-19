@@ -13,8 +13,9 @@ use super::bulk::{self, EnvelopePart};
 use super::ccd::{
     pair_separation, CcdContext, CcdStrategy, ContactPairKey, NarrowphaseOwnership, SweepClampCcd,
 };
-use super::collider::{Collider, ColliderDesc, ColliderShape};
+use super::collider::{Collider, ColliderDesc};
 use super::collider_bounds::ColliderBounds;
+use super::collider_shape::ColliderShape;
 use super::collision_filter::{CollisionFilter, Layers};
 use super::constraint::suspension::{
     cast_suspension, Suspension, SuspensionDesc, SuspensionReadout,

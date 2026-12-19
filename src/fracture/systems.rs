@@ -382,12 +382,12 @@ fn kick(
 }
 
 /// The volume of a piece's colliders together, m³: the size the debris
-/// budget ranks it by.
+/// budget ranks it by. A triangle surface counts as its solid.
 fn piece_volume(physics: &PhysicsResource, colliders: &[ColliderHandle]) -> f32 {
     colliders
         .iter()
         .filter_map(|c| physics.world.collider(*c))
-        .map(|c| c.shape().compute_mass(1.0))
+        .map(|c| c.shape().solid().volume())
         .sum()
 }
 
@@ -399,6 +399,8 @@ mod tests {
     use specs::{Builder, Join, RunNow, World, WorldExt};
 
     use super::*;
+    use crate::collision::convex_hull::cube_hull;
+    use crate::collision::{SurfaceId, TriangleSurface};
     use crate::components::ModelInstance;
     use crate::debug::DebugLines;
     use crate::flinders::Flinder;
@@ -1123,5 +1125,28 @@ mod tests {
             pair
         };
         let _ = pair_body;
+    }
+
+    /// A struck collider may be a triangle surface, which has no volume of
+    /// its own: the debris budget ranks its piece by the solid beside it.
+    #[test]
+    fn a_piece_colliding_as_a_triangle_surface_is_as_big_as_its_solid() {
+        let triangle = [
+            Point3::origin(),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.0, 0.0, 1.0),
+        ];
+        let skin = TriangleSurface::new(&triangle, &[[0, 1, 2]], SurfaceId::UNSPECIFIED);
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let body = world.create_body(RigidBodyDesc::static_body());
+        let surface = world
+            .attach_collider(
+                body,
+                ColliderDesc::surface(Arc::new(skin), Arc::new(cube_hull(HALF)), 900.0),
+            )
+            .expect("collider attaches to a live body");
+        let physics = PhysicsResource::new(world, Box::new(SequentialStepper::new(FRAME_DT, 4)));
+        let volume = piece_volume(&physics, &[surface]);
+        assert!((volume - 1.0).abs() < 1e-5, "{volume}");
     }
 }

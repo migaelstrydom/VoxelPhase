@@ -6,7 +6,7 @@ use nalgebra::Vector3;
 use crate::collision::continuous::{gjk_raycast, swept_sphere_triangle, SweptContact};
 use crate::collision::ConvexShape;
 use crate::collision::Triangle;
-use crate::physics::collider::ColliderShape;
+use crate::physics::collider_shape::ColliderShape;
 
 use super::candidate::CcdCandidate;
 

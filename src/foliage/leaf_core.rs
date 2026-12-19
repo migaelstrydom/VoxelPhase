@@ -25,7 +25,7 @@ use super::shape::{FoliageShape, Lobe};
 use crate::collision::ConvexShape;
 use crate::collision_layers;
 use crate::physics::{
-    BulkShape, ColliderDesc, ColliderShape, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Volume,
+    BulkShape, ColliderDesc, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Volume,
 };
 
 /// How a clump's core is built.
@@ -265,16 +265,16 @@ impl CorePiece {
         self.half_height <= self.radius
     }
 
-    fn shape(&self) -> ColliderShape {
+    fn shape(&self) -> ConvexShape {
         if self.is_sphere() {
-            ColliderShape::Convex(ConvexShape::Sphere {
+            ConvexShape::Sphere {
                 radius: self.radius,
-            })
+            }
         } else {
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Capsule {
                 half_height: self.half_height,
                 radius: self.radius,
-            })
+            }
         }
     }
 

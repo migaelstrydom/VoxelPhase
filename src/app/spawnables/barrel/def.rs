@@ -28,7 +28,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::physics::{BulkShape, ColliderDesc, ColliderShape, RigidBodyDesc, Volume};
+use crate::physics::{BulkShape, ColliderDesc, RigidBodyDesc, Volume};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::{Part, Sculpted, Sculpture, Slot};
@@ -96,10 +96,10 @@ fn outer_volume() -> Volume {
 }
 
 /// A barrel profile as a hull shape, one flat face per stave.
-fn hull_shape(profile: &BarrelProfile) -> ColliderShape {
-    ColliderShape::Convex(ConvexShape::Hull {
+fn hull_shape(profile: &BarrelProfile) -> ConvexShape {
+    ConvexShape::Hull {
         hull: Arc::new(profile.hull(STAVES, HULL_RINGS)),
-    })
+    }
 }
 
 impl Spawnable for BarrelDef {
@@ -227,7 +227,7 @@ mod tests {
     }
 
     fn displaced_volume() -> f32 {
-        outer_volume().shape.compute_mass(1.0)
+        outer_volume().shape.volume()
     }
 
     #[test]

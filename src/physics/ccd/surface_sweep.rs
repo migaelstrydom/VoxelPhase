@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use crate::physics::collider::ColliderShape;
+use crate::physics::collider_shape::ColliderShape;
 use crate::physics::handle::RigidBodyHandle;
 
 use super::candidate::{narrowphase_owns, CcdCandidate};
@@ -35,6 +35,7 @@ pub(super) fn sweep_against_surfaces(
             let ColliderShape::Surface(surface) = collider.shape() else {
                 continue;
             };
+            let surface = surface.triangles();
             let pose = collider.world_transform(body.position(), body.rotation());
             for (index, candidate) in candidates.iter().enumerate() {
                 if !candidate.filter.meets(collider.filter())

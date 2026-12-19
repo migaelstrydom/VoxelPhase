@@ -176,7 +176,9 @@ mod tests {
             collider_handle: crate::physics::handle::ColliderHandle(handle),
             center,
             rotation: nalgebra::UnitQuaternion::identity(),
-            shape: crate::physics::collider::ColliderShape::Convex(ConvexShape::Sphere { radius }),
+            shape: crate::physics::collider_shape::ColliderShape::Convex(ConvexShape::Sphere {
+                radius,
+            }),
             velocity,
             material: crate::physics::collider::ColliderMaterial::default(),
             filter: crate::physics::CollisionFilter::DEFAULT,

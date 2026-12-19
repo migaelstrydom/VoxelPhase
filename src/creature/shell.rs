@@ -105,14 +105,14 @@ struct Shard {
     /// y.
     frame: Isometry3<f32>,
     /// What it collides as, in that frame.
-    shape: ColliderShape,
+    shape: ConvexShape,
     /// Its triangles, in that frame.
     look: Look,
 }
 
 impl Shard {
     fn volume(&self) -> f32 {
-        self.shape.compute_mass(1.0)
+        self.shape.volume()
     }
 }
 
@@ -219,7 +219,7 @@ impl<'a> System<'a> for ShellSystem {
                 );
                 let size = shard.volume();
                 let desc = ColliderDesc {
-                    shape: shard.shape,
+                    shape: shard.shape.into(),
                     ..ColliderDesc::sphere(1.0)
                 };
                 let Some(collider) = physics.world.attach_collider(piece, desc.density(density))
@@ -431,22 +431,18 @@ fn framed(
 /// The half of a ball of `radius` on the side of its middle `out` points
 /// to: a dome on the seam, standing out along y, about its own centre of
 /// mass. Its frame, its collider, and what takes the part's frame into it.
-fn half(out: Vector3<f32>, radius: f32) -> (Isometry3<f32>, ColliderShape, Isometry3<f32>) {
+fn half(out: Vector3<f32>, radius: f32) -> (Isometry3<f32>, ConvexShape, Isometry3<f32>) {
     let dome = dome(radius - GAP, GAP);
     let centre = dome.centroid();
     let hull = Arc::new(dome.translated(-centre));
     let (frame, into) = framed(out * centre.y, out, Vector3::y());
-    (
-        frame,
-        ColliderShape::Convex(ConvexShape::Hull { hull }),
-        into,
-    )
+    (frame, ConvexShape::Hull { hull }, into)
 }
 
 /// A shard of `pieces`, boxed across its face and out of the shell from
 /// its middle, the box about the middle of what it boxes. Its frame, its
 /// collider, and what takes the part's frame into it.
-fn boxed(pieces: &[MeshPrimitive]) -> (Isometry3<f32>, ColliderShape, Isometry3<f32>) {
+fn boxed(pieces: &[MeshPrimitive]) -> (Isometry3<f32>, ConvexShape, Isometry3<f32>) {
     let points: Vec<Vector3<f32>> = pieces
         .iter()
         .flat_map(|p| p.vertices.iter().map(|v| v.pos))
@@ -476,7 +472,7 @@ fn boxed(pieces: &[MeshPrimitive]) -> (Isometry3<f32>, ColliderShape, Isometry3<
     let shift = Translation3::from(centre);
     (
         frame * shift,
-        ColliderShape::Convex(ConvexShape::Box { half_extents }),
+        ConvexShape::Box { half_extents },
         shift.inverse() * into,
     )
 }
@@ -557,13 +553,13 @@ fn thin(physics: &mut PhysicsWorld, body: RigidBodyHandle, radius: f32) {
     let Some(old) = physics.detach_collider(body, handle) else {
         return;
     };
-    let shape = ColliderShape::Convex(ConvexShape::Capsule {
+    let shape = ConvexShape::Capsule {
         half_height: half_height - (was - radius),
         radius,
-    });
-    let volume = shape.compute_mass(1.0);
+    };
+    let volume = shape.volume();
     let thinned = ColliderDesc {
-        shape,
+        shape: shape.into(),
         offset: *old.offset(),
         density: old.mass() / volume.max(1e-6),
         material: *old.material(),
@@ -598,12 +594,12 @@ fn lower(physics: &mut PhysicsWorld, body: RigidBodyHandle, half_height: f32) {
     let Some(old) = physics.detach_collider(body, handle) else {
         return;
     };
-    let shape = ColliderShape::Convex(ConvexShape::Box {
+    let shape = ConvexShape::Box {
         half_extents: Vector3::new(was.x, half_height, was.z),
-    });
-    let volume = shape.compute_mass(1.0);
+    };
+    let volume = shape.volume();
     let lowered = ColliderDesc {
-        shape,
+        shape: shape.into(),
         offset: *old.offset(),
         density: old.mass() / volume.max(1e-6),
         material: *old.material(),
@@ -708,7 +704,7 @@ mod tests {
             let out = shard.frame.rotation * Vector3::y();
             let middle = shard.frame.translation.vector.normalize();
             assert!(out.dot(&middle) > 0.95, "{out:?} against {middle:?}");
-            let ColliderShape::Convex(ConvexShape::Box { half_extents }) = shard.shape else {
+            let ConvexShape::Box { half_extents } = shard.shape else {
                 panic!("a shard is boxed");
             };
             assert!(
@@ -740,7 +736,7 @@ mod tests {
         for (half, side) in halves.iter().zip([1.0, -1.0]) {
             let out = half.frame.rotation * Vector3::y();
             assert!((out - Vector3::x() * side).norm() < 1e-5, "{out:?}");
-            let ColliderShape::Convex(ConvexShape::Hull { hull }) = &half.shape else {
+            let ConvexShape::Hull { hull } = &half.shape else {
                 panic!("a half is a dome");
             };
             assert!(hull.centroid().norm() < 1e-4, "about its centre of mass");

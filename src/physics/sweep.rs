@@ -30,7 +30,7 @@ use nalgebra::{Point3, Vector3};
 use crate::collision::shape_view::ShapeView;
 use crate::collision::{SurfaceId, AABB};
 
-use super::collider::ColliderShape;
+use super::collider_shape::ColliderShape;
 use super::collision_filter::{CollisionFilter, Layers};
 use super::handle::{ColliderHandle, RigidBodyHandle};
 use super::shape_cast::{
@@ -348,7 +348,7 @@ mod tests {
     use crate::physics::bench_harness::triangle_twin::{
         blob_and_twin, paths_round_the_blob, placed,
     };
-    use crate::physics::collider::ColliderShape;
+    use crate::physics::collider_shape::ColliderShape;
     use crate::physics::{ColliderDesc, PhysicsConfig, RigidBodyDesc};
 
     fn world() -> PhysicsWorld {

@@ -29,7 +29,7 @@ use crate::collision::mesh::seam_filter::{filter_patch, COPLANAR_DOT};
 use crate::collision::obb::Obb;
 use crate::collision::ConvexShape;
 use crate::collision::MeshPatch;
-use crate::physics::collider::ColliderShape;
+use crate::physics::collider_shape::ColliderShape;
 use crate::physics::contact_event::{ContactEvent, ContactSource};
 use crate::physics::handle::RigidBodyHandle;
 use crate::physics::pipeline::pair::{SolverContact, SolverManifold};

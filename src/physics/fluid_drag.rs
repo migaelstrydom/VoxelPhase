@@ -22,7 +22,6 @@ use nalgebra::{Point3, Vector3};
 use smallvec::SmallVec;
 
 use super::bulk::EnvelopePart;
-use super::collider::ColliderShape;
 use super::force_provider::MediumDrag;
 use super::silhouette::Silhouette;
 
@@ -54,28 +53,23 @@ pub struct ShapeDrag {
 
 impl ShapeDrag {
     /// What `shape` presents.
-    pub fn of(shape: &ColliderShape) -> Self {
+    pub fn of(shape: &ConvexShape) -> Self {
         // A convex body's projected area, averaged over every direction, is a
         // quarter of its surface (Cauchy).
         let (coefficient, surface) = match shape {
-            ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
-                (SPHERE, 4.0 * PI * radius * radius)
-            }
-            ColliderShape::Convex(ConvexShape::Box { half_extents: h }) => {
+            ConvexShape::Sphere { radius } => (SPHERE, 4.0 * PI * radius * radius),
+            ConvexShape::Box { half_extents: h } => {
                 (BOX, 8.0 * (h.x * h.y + h.y * h.z + h.x * h.z))
             }
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Capsule {
                 half_height,
                 radius,
-            }) => {
+            } => {
                 let r = *radius;
                 let cylinder = (2.0 * (half_height - r)).max(0.0);
                 (CAPSULE, 2.0 * PI * r * cylinder + 4.0 * PI * r * r)
             }
-            ColliderShape::Convex(ConvexShape::Hull { hull }) => (BOX, hull.surface_area()),
-            ColliderShape::Surface(_) => unreachable!(
-                "a triangle surface is never an envelope: its collider's bulk declares the hull"
-            ),
+            ConvexShape::Hull { hull } => (BOX, hull.surface_area()),
         };
         Self {
             coefficient,
@@ -217,31 +211,26 @@ fn furthest(part: &EnvelopePart) -> f32 {
     let offset = part.offset;
     let from_origin = |p: Point3<f32>| (offset * p).coords.norm();
     match part.shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
-            from_origin(Point3::origin()) + radius
-        }
-        ColliderShape::Convex(ConvexShape::Box { half_extents: h }) => (0..8)
+        ConvexShape::Sphere { radius } => from_origin(Point3::origin()) + radius,
+        ConvexShape::Box { half_extents: h } => (0..8)
             .map(|corner| {
                 let sign = |bit: u32| if corner & (1 << bit) == 0 { -1.0 } else { 1.0 };
                 from_origin(Point3::new(sign(0) * h.x, sign(1) * h.y, sign(2) * h.z))
             })
             .fold(0.0, f32::max),
-        ColliderShape::Convex(ConvexShape::Capsule {
+        ConvexShape::Capsule {
             half_height,
             radius,
-        }) => {
+        } => {
             let end = (half_height - radius).max(0.0);
             from_origin(Point3::new(0.0, end, 0.0)).max(from_origin(Point3::new(0.0, -end, 0.0)))
                 + radius
         }
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => hull
+        ConvexShape::Hull { hull } => hull
             .vertices
             .iter()
             .map(|v| from_origin(Point3::from(*v)))
             .fold(0.0, f32::max),
-        ColliderShape::Surface(_) => unreachable!(
-            "a triangle surface is never an envelope: its collider's bulk declares the hull"
-        ),
     }
 }
 
@@ -253,7 +242,7 @@ mod tests {
 
     /// A box of `half_extents` cut into `cuts` pieces along each axis, as
     /// shapes and their placements.
-    fn cut_box(half_extents: Vector3<f32>, cuts: usize) -> (ColliderShape, Vec<Isometry3<f32>>) {
+    fn cut_box(half_extents: Vector3<f32>, cuts: usize) -> (ConvexShape, Vec<Isometry3<f32>>) {
         let piece = half_extents / cuts as f32;
         let at = |k: usize, half: f32| -half * cuts as f32 + half * (2 * k + 1) as f32;
         let offsets = (0..cuts.pow(3))
@@ -266,15 +255,15 @@ mod tests {
             })
             .collect();
         (
-            ColliderShape::Convex(ConvexShape::Box {
+            ConvexShape::Box {
                 half_extents: piece,
-            }),
+            },
             offsets,
         )
     }
 
     fn parts<'a>(
-        shape: &'a ColliderShape,
+        shape: &'a ConvexShape,
         offsets: &'a [Isometry3<f32>],
     ) -> impl Iterator<Item = EnvelopePart<'a>> + Clone {
         offsets.iter().map(move |o| part(shape, o, None))
@@ -331,7 +320,7 @@ mod tests {
     /// A sphere's silhouette is its great circle, from every side.
     #[test]
     fn a_sphere_drags_by_its_great_circle() {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.3 });
+        let sphere = ConvexShape::Sphere { radius: 0.3 };
         let area = DragArea::of([part(&sphere, &Isometry3::identity(), None)]).mean_linear();
         let exact = SPHERE * PI * 0.09;
         assert!(
@@ -344,7 +333,7 @@ mod tests {
     /// both, and turn against a fluid at their ends.
     #[test]
     fn a_dumbbell_drags_by_its_balls_and_turns_at_its_ends() {
-        let ball = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
+        let ball = ConvexShape::Sphere { radius: 0.1 };
         let one = DragArea::of([part(&ball, &Isometry3::identity(), None)]);
         let ends = [
             Isometry3::translation(-1.0, 0.0, 0.0),
@@ -364,7 +353,7 @@ mod tests {
     /// silhouette, and turns as before: spin drag has its own coefficient.
     #[test]
     fn a_declared_coefficient_replaces_the_shapes() {
-        let ball = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.3 });
+        let ball = ConvexShape::Sphere { radius: 0.3 };
         let at = Isometry3::identity();
         let own = DragArea::of([part(&ball, &at, None)]);
         let porous = DragArea::of([part(&ball, &at, Some(1.0))]);
@@ -376,10 +365,10 @@ mod tests {
     /// it, the disc and the cylinder's side; and at rest, its mean.
     #[test]
     fn a_capsule_moving_end_on_meets_less_drag_than_side_on() {
-        let shape = ColliderShape::Convex(ConvexShape::Capsule {
+        let shape = ConvexShape::Capsule {
             half_height: 0.5,
             radius: 0.17,
-        });
+        };
         let at = Isometry3::identity();
         let area = DragArea::of([part(&shape, &at, None)]);
         let along =
@@ -424,7 +413,7 @@ mod tests {
     }
 
     fn part<'a>(
-        shape: &'a ColliderShape,
+        shape: &'a ConvexShape,
         offset: &Isometry3<f32>,
         drag_coefficient: Option<f32>,
     ) -> EnvelopePart<'a> {

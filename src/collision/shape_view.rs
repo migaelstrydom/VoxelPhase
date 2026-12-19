@@ -69,7 +69,7 @@ impl ShapeView<'_> {
                 AABB::new(aabb_min - margin_vec, aabb_max + margin_vec)
             }
             ColliderShape::Surface(surface) => {
-                let bounds = surface.bounds();
+                let bounds = surface.triangles().bounds();
                 let obb = Obb::new(
                     self.center + self.rotation * bounds.center().coords,
                     self.rotation,

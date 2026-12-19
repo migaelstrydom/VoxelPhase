@@ -969,9 +969,7 @@ mod tests {
         let mass = volume * density;
 
         let hull_inertia = hull.compute_inertia(mass);
-        let box_inertia =
-            crate::physics::ColliderShape::Convex(ConvexShape::Box { half_extents: he })
-                .compute_inertia(mass);
+        let box_inertia = ConvexShape::Box { half_extents: he }.compute_inertia(mass);
 
         for i in 0..3 {
             for j in 0..3 {

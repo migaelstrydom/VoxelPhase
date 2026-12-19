@@ -12,7 +12,8 @@ use crate::collision::dispatch;
 use crate::collision::sat::SatCache;
 use crate::collision::ConvexShape;
 use crate::physics::body::RigidBody;
-use crate::physics::collider::{Collider, ColliderMaterial, ColliderShape};
+use crate::physics::collider::{Collider, ColliderMaterial};
+use crate::physics::collider_shape::ColliderShape;
 use crate::physics::handle::ColliderHandle;
 use crate::physics::pipeline::pair::{PairHeader, PairManifold};
 
@@ -440,12 +441,12 @@ fn surface_pair_manifold(
     travel: Option<Vector3<f32>>,
     contact_margin: f32,
 ) -> ContactManifold {
-    let ColliderShape::Surface(triangles) = &surface.shape else {
+    let ColliderShape::Surface(skin) = &surface.shape else {
         unreachable!("the surface side of a surface pair is a triangle surface");
     };
     let pose = surface.view().pose();
     convex_vs_triangles(&convex.view(), travel, contact_margin, |query| {
-        triangles.patch(query, &pose)
+        skin.triangles().patch(query, &pose)
     })
 }
 

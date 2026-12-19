@@ -24,7 +24,7 @@ use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
 use crate::fire::components::Flammable;
-use crate::physics::{BulkShape, ColliderDesc, ColliderShape, Volume};
+use crate::physics::{BulkShape, ColliderDesc, Volume};
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{MaterialId, SurfaceFinish};
@@ -101,9 +101,9 @@ fn walls(half: f32) -> BulkShape {
         let mut at = Vector3::zeros();
         at[axis] = sign * (half - thick * 0.5);
         Volume::at(
-            ColliderShape::Convex(ConvexShape::Box {
+            ConvexShape::Box {
                 half_extents: extents,
-            }),
+            },
             at,
         )
     };

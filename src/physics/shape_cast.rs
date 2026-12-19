@@ -16,8 +16,8 @@ use crate::collision::segment::closest_point_on_segment;
 use crate::collision::shape_view::ShapeView;
 use crate::collision::{ConvexShape, Triangle, AABB};
 
-use super::collider::ColliderShape;
 use super::collider_bounds::BOUNDS_MARGIN;
+use super::collider_shape::ColliderShape;
 
 /// How much further than the first touch, in metres, another touch still
 /// counts as the same one: a sphere arriving on an edge meets both faces
@@ -106,7 +106,9 @@ pub(super) fn cast_against_collider(
     let end = start + travel;
     match (view.shape, obstacle.shape) {
         (_, ColliderShape::Surface(surface)) => {
-            let triangles = surface.triangles_near(&swept_bounds(view, travel), &obstacle.pose());
+            let triangles = surface
+                .triangles()
+                .triangles_near(&swept_bounds(view, travel), &obstacle.pose());
             first_of(
                 travel,
                 triangles.filter_map(|triangle| cast_against_triangle(view, &triangle, travel)),

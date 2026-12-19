@@ -33,7 +33,6 @@ use nalgebra::{Isometry3, Point3, Vector2, Vector3};
 use smallvec::SmallVec;
 
 use super::bulk::EnvelopePart;
-use super::collider::ColliderShape;
 
 /// Directions the share a body's parts show is averaged over: enough that it
 /// comes within a percent of its value over hundreds, for cut cubes and
@@ -294,7 +293,7 @@ fn climb(outline: &[Vector2<f32>], below: &mut usize, height: f32, step: usize) 
 /// The points of `shape`'s outline at `offset`, projected onto the plane
 /// spanned by `across` and `up`.
 fn outline(
-    shape: &ColliderShape,
+    shape: &ConvexShape,
     offset: &Isometry3<f32>,
     across: &Vector3<f32>,
     up: &Vector3<f32>,
@@ -312,18 +311,16 @@ fn outline(
         }));
     };
     match shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
-            circle(offset * Point3::origin(), *radius)
-        }
-        ColliderShape::Convex(ConvexShape::Capsule {
+        ConvexShape::Sphere { radius } => circle(offset * Point3::origin(), *radius),
+        ConvexShape::Capsule {
             half_height,
             radius,
-        }) => {
+        } => {
             let half = (half_height - radius).max(0.0);
             circle(offset * Point3::new(0.0, half, 0.0), *radius);
             circle(offset * Point3::new(0.0, -half, 0.0), *radius);
         }
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+        ConvexShape::Box { half_extents } => {
             for corner in 0..8 {
                 let sign = |bit: usize| if corner & bit == 0 { -1.0 } else { 1.0 };
                 let local = Point3::new(
@@ -334,16 +331,13 @@ fn outline(
                 out.push(project(offset * local));
             }
         }
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
+        ConvexShape::Hull { hull } => {
             out.extend(
                 hull.vertices
                     .iter()
                     .map(|v| project(offset * Point3::from(*v))),
             );
         }
-        ColliderShape::Surface(_) => unreachable!(
-            "a triangle surface is never an envelope: its collider's bulk declares the hull"
-        ),
     }
 }
 
@@ -402,12 +396,12 @@ fn covered_width(spans: &mut [(f32, f32)]) -> f32 {
 mod tests {
     use super::*;
 
-    fn part<'a>(shape: &'a ColliderShape, offset: &Isometry3<f32>) -> EnvelopePart<'a> {
+    fn part<'a>(shape: &'a ConvexShape, offset: &Isometry3<f32>) -> EnvelopePart<'a> {
         porous(shape, offset, 1.0)
     }
 
     fn porous<'a>(
-        shape: &'a ColliderShape,
+        shape: &'a ConvexShape,
         offset: &Isometry3<f32>,
         solidity: f32,
     ) -> EnvelopePart<'a> {
@@ -419,10 +413,10 @@ mod tests {
         }
     }
 
-    fn block(half: f32) -> ColliderShape {
-        ColliderShape::Convex(ConvexShape::Box {
+    fn block(half: f32) -> ConvexShape {
+        ConvexShape::Box {
             half_extents: Vector3::repeat(half),
-        })
+        }
     }
 
     /// Four squares tiling a square show the square they tile, and two
@@ -465,7 +459,7 @@ mod tests {
     /// other.
     #[test]
     fn a_part_behind_another_adds_nothing() {
-        let ball = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
+        let ball = ConvexShape::Sphere { radius: 0.1 };
         let offsets = [
             Isometry3::translation(-1.0, 0.0, 0.0),
             Isometry3::translation(1.0, 0.0, 0.0),

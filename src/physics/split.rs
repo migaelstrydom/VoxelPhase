@@ -630,10 +630,7 @@ mod tests {
         let mut world = still_world();
         let body = world.create_body(RigidBodyDesc::dynamic());
         world.attach_collider(body, ColliderDesc::sphere(0.3));
-        let bulk = BulkShape::solid(
-            Volume::centred(ColliderShape::Convex(ConvexShape::Sphere { radius: 0.6 })),
-            50.0,
-        );
+        let bulk = BulkShape::solid(Volume::centred(ConvexShape::Sphere { radius: 0.6 }), 50.0);
         let declared_mass = bulk.mass().unwrap();
         let moves = world
             .attach_collider(
@@ -653,7 +650,7 @@ mod tests {
         assert_eq!(envelope.len(), 1);
         assert!(matches!(
             envelope[0].shape,
-            ColliderShape::Convex(ConvexShape::Sphere { radius }) if *radius == 0.6
+            ConvexShape::Sphere { radius } if *radius == 0.6
         ));
     }
 

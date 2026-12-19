@@ -14,8 +14,8 @@ use crate::components::{
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Harm, FLESH_GIVE};
 use crate::physics::{
-    BulkShape, ColliderDesc, ColliderShape, ConstraintHandle, ConstraintKind, FrictionModel,
-    PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Volume,
+    BulkShape, ColliderDesc, ConstraintHandle, ConstraintKind, FrictionModel, PhysicsWorld,
+    RigidBodyDesc, RigidBodyHandle, Volume,
 };
 use crate::player::Player;
 use crate::sensing::{ContactCandidates, SensorSet};
@@ -48,10 +48,10 @@ const FIGURE_DENSITY: f32 = 700.0;
 /// what the water floats.
 fn figure(half_height: f32) -> BulkShape {
     BulkShape::solid(
-        Volume::centred(ColliderShape::Convex(ConvexShape::Capsule {
+        Volume::centred(ConvexShape::Capsule {
             half_height,
             radius: FIGURE_RADIUS,
-        })),
+        }),
         FIGURE_DENSITY,
     )
 }
@@ -205,10 +205,10 @@ mod tests {
     /// floor, off its feet.
     fn float_depth(config: &LocomotionConfig) -> f32 {
         let half_height = config.collider_half_height;
-        let shape = ColliderShape::Convex(ConvexShape::Capsule {
+        let shape = ConvexShape::Capsule {
             half_height,
             radius: FIGURE_RADIUS,
-        });
+        };
         let weight = figure(half_height).mass().unwrap() * GRAVITY;
         let lift = |depth: f32| {
             compute_buoyancy(

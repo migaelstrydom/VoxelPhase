@@ -26,7 +26,7 @@ use nalgebra::{Isometry3, Point3, UnitQuaternion, UnitVector3, Vector3};
 use crate::collision::ConvexHull;
 use crate::collision::ConvexShape;
 
-use super::collider::ColliderShape;
+use super::collider_shape::ColliderShape;
 use super::handle::RigidBodyHandle;
 use super::world::PhysicsWorld;
 

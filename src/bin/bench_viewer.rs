@@ -577,7 +577,7 @@ fn draw_bodies(world: &PhysicsWorld, overlays: &mut DebugOverlays) {
                     );
                 }
                 ColliderShape::Surface(surface) => {
-                    for t in surface.triangles() {
+                    for t in surface.triangles().triangles() {
                         let corners = [t.v0, t.v1, t.v2].map(|v| world_tf * v);
                         for k in 0..3 {
                             overlays.add_line(

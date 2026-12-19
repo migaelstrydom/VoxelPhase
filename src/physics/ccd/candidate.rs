@@ -11,7 +11,8 @@ use smallvec::SmallVec;
 
 use crate::collision::shape_view::ShapeView;
 use crate::collision::AABB;
-use crate::physics::collider::{ColliderMaterial, ColliderShape};
+use crate::physics::collider::ColliderMaterial;
+use crate::physics::collider_shape::ColliderShape;
 use crate::physics::collision_filter::CollisionFilter;
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
 

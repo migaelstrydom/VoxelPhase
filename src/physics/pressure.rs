@@ -20,7 +20,6 @@ use nalgebra::{Isometry3, Point3, Vector3};
 use smallvec::SmallVec;
 
 use super::bulk::EnvelopePart;
-use super::collider::ColliderShape;
 use super::impulses::Loading;
 
 /// Where across its bounds a part is sampled, in units of its half extent:
@@ -67,7 +66,7 @@ pub fn centre_of_pressure<'a>(
 /// ball at its centre, since a blast's pressure on it all points through
 /// its centre; a capsule along its axis; a box or hull at the Gauss points
 /// of its bounds.
-fn pressure_samples(shape: &ColliderShape) -> SmallVec<[Vector3<f32>; 8]> {
+fn pressure_samples(shape: &ConvexShape) -> SmallVec<[Vector3<f32>; 8]> {
     let corners = |centre: Vector3<f32>, half: Vector3<f32>| {
         let half = half * GAUSS_POINT;
         (0..8)
@@ -78,22 +77,13 @@ fn pressure_samples(shape: &ColliderShape) -> SmallVec<[Vector3<f32>; 8]> {
             .collect()
     };
     match shape {
-        ColliderShape::Convex(ConvexShape::Sphere { .. }) => {
-            SmallVec::from_slice(&[Vector3::zeros()])
-        }
-        ColliderShape::Convex(ConvexShape::Capsule { half_height, .. }) => {
+        ConvexShape::Sphere { .. } => SmallVec::from_slice(&[Vector3::zeros()]),
+        ConvexShape::Capsule { half_height, .. } => {
             let along = Vector3::y() * (*half_height * GAUSS_POINT);
             SmallVec::from_slice(&[along, -along])
         }
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
-            corners(Vector3::zeros(), *half_extents)
-        }
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
-            corners(hull.box_center, hull.box_half_extents)
-        }
-        ColliderShape::Surface(_) => unreachable!(
-            "a triangle surface is never an envelope: its collider's bulk declares the hull"
-        ),
+        ConvexShape::Box { half_extents } => corners(Vector3::zeros(), *half_extents),
+        ConvexShape::Hull { hull } => corners(hull.box_center, hull.box_half_extents),
     }
 }
 

@@ -162,8 +162,7 @@ mod tests {
     use super::*;
     use crate::collision::ConvexShape;
     use crate::physics::{
-        BulkShape, ColliderDesc, ColliderShape, PhysicsWorld, RigidBodyDesc, RigidBodyHandle,
-        Volume,
+        BulkShape, ColliderDesc, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Volume,
     };
 
     /// A blast 3 m along -x from the origin, reaching 6 m.
@@ -288,10 +287,8 @@ mod tests {
         world.attach_collider(
             bush,
             ColliderDesc::sphere(0.3).bulk(
-                BulkShape::displacing(vec![Volume::centred(ColliderShape::Convex(
-                    ConvexShape::Sphere { radius: 0.5 },
-                ))])
-                .porous(0.3),
+                BulkShape::displacing(vec![Volume::centred(ConvexShape::Sphere { radius: 0.5 })])
+                    .porous(0.3),
             ),
         );
         let porous = world.impulse_on(bush, &blast()).unwrap().x;

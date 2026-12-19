@@ -13,7 +13,7 @@
 //!   RigidBody ── colliders ──────────────────▶ contacts, CCD, raycasts, fracture
 //!                  │
 //!                  Collider ── bulk: Option<BulkShape>, in its own frame
-//!                                │  None: the collider, as it is
+//!                                │  None: its shape's solid
 //!                                ▼
 //!   body's mass_parts(): each collider's, composed with its offset ──▶ mass,
 //!                                                     centre of mass, inertia
@@ -29,24 +29,23 @@
 use generational_arena::Arena;
 use nalgebra::{Isometry3, Matrix3, Point3, UnitQuaternion, Vector3};
 
-use super::collider::{Collider, ColliderShape};
+use crate::collision::ConvexShape;
+
+use super::collider::Collider;
 use super::fluid_drag::ShapeDrag;
 use super::handle::ColliderHandle;
 
-/// A shape placed in a collider's frame.
+/// A solid placed in a collider's frame.
 #[derive(Debug, Clone)]
 pub struct Volume {
-    pub shape: ColliderShape,
+    pub shape: ConvexShape,
     /// Placement in the collider's frame, measured from its origin.
     pub offset: Isometry3<f32>,
 }
 
 impl Volume {
     /// `shape` centred on the collider's origin.
-    ///
-    /// Panics for a triangle surface, which has no volume.
-    pub fn centred(shape: ColliderShape) -> Self {
-        refuse_surface(&shape);
+    pub fn centred(shape: ConvexShape) -> Self {
         Self {
             shape,
             offset: Isometry3::identity(),
@@ -54,24 +53,12 @@ impl Volume {
     }
 
     /// `shape` with its centre at `translation` in the collider's frame.
-    ///
-    /// Panics for a triangle surface, which has no volume.
-    pub fn at(shape: ColliderShape, translation: Vector3<f32>) -> Self {
-        refuse_surface(&shape);
+    pub fn at(shape: ConvexShape, translation: Vector3<f32>) -> Self {
         Self {
             shape,
             offset: Isometry3::translation(translation.x, translation.y, translation.z),
         }
     }
-}
-
-/// A volume is a solid; a triangle surface encloses nothing to weigh or
-/// displace.
-fn refuse_surface(shape: &ColliderShape) {
-    assert!(
-        !shape.is_surface(),
-        "a triangle surface is not a volume: give its collider the hull wrapped round it"
-    );
 }
 
 /// A volume that carries mass.
@@ -204,11 +191,6 @@ impl BulkShape {
             .map(|parts| parts.iter().map(|p| p.mass).sum())
     }
 
-    /// Whether it declares the envelope, rather than leaving it to the shape.
-    pub fn declares_envelope(&self) -> bool {
-        self.envelope.is_some()
-    }
-
     /// The declared parts' inertia about this bulk's origin, in its frame;
     /// `None` where the shape weighs the collider.
     pub(crate) fn inertia(&self) -> Option<Matrix3<f32>> {
@@ -236,7 +218,7 @@ impl BulkShape {
 /// whether that collider declared it or is it.
 #[derive(Clone, Copy)]
 pub struct EnvelopePart<'a> {
-    pub shape: &'a ColliderShape,
+    pub shape: &'a ConvexShape,
     /// Placement in the body frame.
     pub offset: Isometry3<f32>,
     /// The drag coefficient its collider's bulk declares, if it does. See
@@ -359,7 +341,7 @@ impl<'a> Iterator for Envelope<'a> {
                 .expect("a declared part has a bulk")
                 .envelope_part(volume, collider.offset()),
             ColliderPart::Own(collider) => EnvelopePart {
-                shape: collider.shape(),
+                shape: collider.shape().solid(),
                 offset: *collider.offset(),
                 drag_coefficient: collider.bulk().and_then(|b| b.drag_coefficient),
                 solidity: collider.bulk().map_or(1.0, BulkShape::solidity),
@@ -426,21 +408,20 @@ mod tests {
     use std::f32::consts::{FRAC_PI_2, PI};
 
     use super::*;
-    use crate::collision::ConvexShape;
     use crate::physics::{
         ColliderDesc, PhysicsImpulse, PhysicsWorld, RigidBodyDesc, RigidBodyHandle,
     };
     use crate::water::buoyancy::{lift, StillWater};
 
-    fn capsule(half_height: f32, radius: f32) -> ColliderShape {
-        ColliderShape::Convex(ConvexShape::Capsule {
+    fn capsule(half_height: f32, radius: f32) -> ConvexShape {
+        ConvexShape::Capsule {
             half_height,
             radius,
-        })
+        }
     }
 
-    fn ball(radius: f32) -> ColliderShape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius })
+    fn ball(radius: f32) -> ConvexShape {
+        ConvexShape::Sphere { radius }
     }
 
     /// A blast from 3 m along +Z of the origin, travelling down -Z there.
@@ -469,9 +450,7 @@ mod tests {
         assert!((world.body(body).unwrap().mass() - expected).abs() < 1e-4);
         let parts: Vec<_> = world.envelope(body).collect();
         assert_eq!(parts.len(), 1);
-        assert!(
-            matches!(parts[0].shape, ColliderShape::Convex(ConvexShape::Capsule { radius, .. }) if *radius == 0.25)
-        );
+        assert!(matches!(parts[0].shape, ConvexShape::Capsule { radius, .. } if *radius == 0.25));
     }
 
     #[test]
@@ -486,15 +465,13 @@ mod tests {
         let expected = capsule(0.5, 0.15).compute_mass(900.0);
         assert!((world.body(body).unwrap().mass() - expected).abs() < 1e-4);
         let parts: Vec<_> = world.envelope(body).collect();
-        assert!(
-            matches!(parts[0].shape, ColliderShape::Convex(ConvexShape::Capsule { radius, .. }) if *radius == 0.15)
-        );
+        assert!(matches!(parts[0].shape, ConvexShape::Capsule { radius, .. } if *radius == 0.15));
         let handle = world.body(body).unwrap().colliders()[0];
         let collider = world.collider(handle).unwrap();
         assert!((collider.mass() - expected).abs() < 1e-4);
         assert!(matches!(
-            collider.shape(),
-            ColliderShape::Convex(ConvexShape::Capsule { radius, .. }) if *radius == 0.25
+            collider.shape().solid(),
+            ConvexShape::Capsule { radius, .. } if *radius == 0.25
         ));
     }
 
@@ -535,10 +512,7 @@ mod tests {
         assert!((world.body(body).unwrap().mass() - expected).abs() < 1e-3);
         let parts: Vec<_> = world.envelope(body).collect();
         assert_eq!(parts.len(), 1);
-        assert!(matches!(
-            parts[0].shape,
-            ColliderShape::Convex(ConvexShape::Sphere { .. })
-        ));
+        assert!(matches!(parts[0].shape, ConvexShape::Sphere { .. }));
         assert!((parts[0].offset.translation.vector.y - 0.6).abs() < 1e-6);
     }
 
@@ -703,9 +677,9 @@ mod tests {
             ColliderDesc::box_shape(half)
                 .offset_translation(Vector3::x() * x)
                 .bulk(
-                    BulkShape::displacing(vec![Volume::centred(ColliderShape::Convex(
-                        ConvexShape::Box { half_extents: half },
-                    ))])
+                    BulkShape::displacing(vec![Volume::centred(ConvexShape::Box {
+                        half_extents: half,
+                    })])
                     .porous(solidity),
                 )
         };

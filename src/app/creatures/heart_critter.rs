@@ -27,7 +27,7 @@ use crate::core::error::EngineResult;
 use crate::creature::{Brain, Collectable, Perception};
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::physics::{
-    BulkShape, ColliderDesc, ColliderShape, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
+    BulkShape, ColliderDesc, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
 };
 use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
@@ -82,9 +82,9 @@ fn fluff(rig: &CritterRigConfig, clearance: f32) -> BulkShape {
     // The capsule's lower end is at the foot centres, `clearance` below its
     // centre.
     let heart_rise = rig.standing_height() + rig.torso_rise() - clearance;
-    let heart = ColliderShape::Convex(ConvexShape::Box {
+    let heart = ConvexShape::Box {
         half_extents: Vector3::new(rig.torso_width, rig.torso_height, rig.torso_depth) * 0.5,
-    });
+    };
     BulkShape::displacing(vec![Volume::at(heart, Vector3::y() * heart_rise)])
 }
 

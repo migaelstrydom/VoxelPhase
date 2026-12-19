@@ -15,7 +15,7 @@ use crate::collision::ConvexShape;
 use crate::collision::AABB;
 use crate::sensing::ProbeHit;
 
-use super::collider::ColliderShape;
+use super::collider_shape::ColliderShape;
 
 /// Where the ray from `origin` along `direction`, `length` of them long, first
 /// meets `target`.
@@ -52,7 +52,7 @@ pub(super) fn ray_vs_shape(
         ColliderShape::Surface(surface) => {
             let end = origin + direction * length;
             let path = AABB::new(origin.inf(&end), origin.sup(&end));
-            let triangles = surface.triangles_near(&path, &target.pose());
+            let triangles = surface.triangles().triangles_near(&path, &target.pose());
             first_ray_hit(origin, direction, triangles, length)
                 .map(|hit| ProbeHit::along_ray(hit, length))
         }

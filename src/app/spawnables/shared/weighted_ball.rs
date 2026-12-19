@@ -23,7 +23,7 @@ use crate::components::{
 };
 use crate::model::Model;
 use crate::physics::{
-    BulkShape, ColliderDesc, ColliderShape, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Volume,
+    BulkShape, ColliderDesc, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Volume,
 };
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::systems::PhysicsResource;
@@ -49,7 +49,7 @@ pub struct WeightedBall {
 impl WeightedBall {
     /// Its bulk: solid at the surface's density but for the hollow.
     fn bulk(&self) -> BulkShape {
-        let ball = |radius: f32| ColliderShape::Convex(ConvexShape::Sphere { radius });
+        let ball = |radius: f32| ConvexShape::Sphere { radius };
         BulkShape::hollow(
             Volume::centred(ball(self.radius)),
             Volume::at(
@@ -139,10 +139,10 @@ mod tests {
     #[test]
     fn it_is_light_enough_to_float_mostly_out_of_the_water() {
         let mass = BALL.bulk().mass().expect("the ball declares its mass");
-        let volume = ColliderShape::Convex(ConvexShape::Sphere {
+        let volume = ConvexShape::Sphere {
             radius: BALL.radius,
-        })
-        .compute_mass(1.0);
+        }
+        .volume();
         let density = mass / volume;
         assert!((250.0..500.0).contains(&density), "{density} kg/m³ overall");
     }

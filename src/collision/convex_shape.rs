@@ -24,16 +24,12 @@ pub enum ConvexShape {
 }
 
 impl ConvexShape {
-    /// Compute the mass from shape and density.
-    pub fn compute_mass(&self, density: f32) -> f32 {
+    /// How much space it fills, m³.
+    pub fn volume(&self) -> f32 {
         match self {
-            ConvexShape::Sphere { radius } => {
-                let volume = (4.0 / 3.0) * std::f32::consts::PI * radius.powi(3);
-                volume * density
-            }
+            ConvexShape::Sphere { radius } => (4.0 / 3.0) * std::f32::consts::PI * radius.powi(3),
             ConvexShape::Box { half_extents } => {
-                let volume = 8.0 * half_extents.x * half_extents.y * half_extents.z;
-                volume * density
+                8.0 * half_extents.x * half_extents.y * half_extents.z
             }
             ConvexShape::Capsule {
                 half_height,
@@ -42,11 +38,15 @@ impl ConvexShape {
                 let r = *radius;
                 let cyl_h = 2.0 * (half_height - r);
                 let pi = std::f32::consts::PI;
-                let volume = pi * r * r * (cyl_h + (4.0 / 3.0) * r);
-                volume * density
+                pi * r * r * (cyl_h + (4.0 / 3.0) * r)
             }
-            ConvexShape::Hull { hull } => hull.compute_volume() * density,
+            ConvexShape::Hull { hull } => hull.compute_volume(),
         }
+    }
+
+    /// Compute the mass from shape and density.
+    pub fn compute_mass(&self, density: f32) -> f32 {
+        self.volume() * density
     }
 
     /// Compute the local inertia tensor given mass.

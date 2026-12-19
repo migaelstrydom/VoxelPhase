@@ -16,8 +16,8 @@ use smallvec::SmallVec;
 
 use crate::collision::ConvexShape;
 use crate::physics::{
-    ColliderShape, EnvelopePart, ForceContext, ForceOutput, MediumDrag, PhysicsWorld,
-    RigidBodyHandle, SubstepForceProvider,
+    EnvelopePart, ForceContext, ForceOutput, MediumDrag, PhysicsWorld, RigidBodyHandle,
+    SubstepForceProvider,
 };
 
 use super::falling::Strike;
@@ -299,35 +299,32 @@ pub const FLUID_DENSITY: f32 = 1000.0;
 pub fn compute_buoyancy(
     collider_center: Point3<f32>,
     body_rotation: UnitQuaternion<f32>,
-    shape: &ColliderShape,
+    shape: &ConvexShape,
     fluid_density: f32,
     gravity: Vector3<f32>,
     gravity_magnitude: f32,
     water: &dyn WaterSurface,
 ) -> Option<BuoyancyForces> {
     let (submerged_volume, submerged_fraction, buoyancy_center) = match shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
+        ConvexShape::Sphere { radius } => {
             compute_sphere_submersion(collider_center, *radius, water)?
         }
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+        ConvexShape::Box { half_extents } => {
             compute_box_submersion(collider_center, body_rotation, *half_extents, water)?
         }
-        ColliderShape::Convex(ConvexShape::Capsule {
+        ConvexShape::Capsule {
             half_height,
             radius,
-        }) => compute_capsule_submersion(
+        } => compute_capsule_submersion(
             collider_center,
             body_rotation,
             *half_height,
             *radius,
             water,
         )?,
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
+        ConvexShape::Hull { hull } => {
             compute_hull_submersion(collider_center, body_rotation, hull, water)?
         }
-        ColliderShape::Surface(_) => unreachable!(
-            "a triangle surface is never an envelope: its collider's bulk declares the hull"
-        ),
     };
 
     if submerged_volume <= 0.0 {
@@ -793,41 +790,34 @@ fn compute_capsule_submersion(
 fn submerged_volume_for_pose(
     center: Point3<f32>,
     rotation: UnitQuaternion<f32>,
-    shape: &ColliderShape,
+    shape: &ConvexShape,
     water: &dyn WaterSurface,
 ) -> f32 {
     match shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
-            compute_sphere_submersion(center, *radius, water)
-                .map(|(v, _, _)| v)
-                .unwrap_or(0.0)
-        }
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+        ConvexShape::Sphere { radius } => compute_sphere_submersion(center, *radius, water)
+            .map(|(v, _, _)| v)
+            .unwrap_or(0.0),
+        ConvexShape::Box { half_extents } => {
             compute_box_submersion(center, rotation, *half_extents, water)
                 .map(|(v, _, _)| v)
                 .unwrap_or(0.0)
         }
-        ColliderShape::Convex(ConvexShape::Capsule {
+        ConvexShape::Capsule {
             half_height,
             radius,
-        }) => compute_capsule_submersion(center, rotation, *half_height, *radius, water)
+        } => compute_capsule_submersion(center, rotation, *half_height, *radius, water)
             .map(|(v, _, _)| v)
             .unwrap_or(0.0),
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
-            compute_hull_submersion(center, rotation, hull, water)
-                .map(|(v, _, _)| v)
-                .unwrap_or(0.0)
-        }
-        ColliderShape::Surface(_) => unreachable!(
-            "a triangle surface is never an envelope: its collider's bulk declares the hull"
-        ),
+        ConvexShape::Hull { hull } => compute_hull_submersion(center, rotation, hull, water)
+            .map(|(v, _, _)| v)
+            .unwrap_or(0.0),
     }
 }
 
 fn estimate_waterplane_area(
     center: Point3<f32>,
     rotation: UnitQuaternion<f32>,
-    shape: &ColliderShape,
+    shape: &ConvexShape,
     water: &dyn WaterSurface,
     epsilon: f32,
 ) -> f32 {
@@ -851,10 +841,10 @@ mod tests {
     #[test]
     fn a_box_shaped_hull_drags_like_the_box() {
         let half_extents = Vector3::new(0.5, 0.2, 0.3);
-        let as_box = ColliderShape::Convex(ConvexShape::Box { half_extents });
-        let as_hull = ColliderShape::Convex(ConvexShape::Hull {
+        let as_box = ConvexShape::Box { half_extents };
+        let as_hull = ConvexShape::Hull {
             hull: std::sync::Arc::new(crate::collision::convex_hull::cube_hull(half_extents)),
-        });
+        };
         let box_area = ShapeDrag::of(&as_box).mean_area;
         let hull_area = ShapeDrag::of(&as_hull).mean_area;
         assert!(
@@ -1021,7 +1011,7 @@ mod tests {
         let forces = compute_buoyancy(
             center,
             UnitQuaternion::identity(),
-            &ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 }),
+            &ConvexShape::Sphere { radius: 1.0 },
             1000.0,
             Vector3::new(0.0, -9.81, 0.0),
             9.81,
@@ -1044,7 +1034,7 @@ mod tests {
         let forces = compute_buoyancy(
             center,
             UnitQuaternion::identity(),
-            &ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 }),
+            &ConvexShape::Sphere { radius: 1.0 },
             1000.0,
             Vector3::new(0.0, -9.81, 0.0),
             9.81,
