@@ -14,7 +14,7 @@ battery and the artist trial are not started. Phase 2's measurements triggered
 gate A, and spike A is run (see gate A): stone colliding as triangles is
 within 1 cm of what is drawn where tiles are up to 15 cm out, at an equal or
 lower frame cost. Gate A is answered (2026-12-18) by the plan below, which
-is phase 3 and is not started. Phases 0 to 2 as built are on main
+is phase 3; its steps 1 to 4 are built. Phases 0 to 2 as built are on main
 (`1c3dfb91`). The fracture runtime is a design behind
 gate B.
 
@@ -844,7 +844,10 @@ the ledge sensor, suspension casts and a creature's rush all cast through
 `PhysicsWorld::cast_sphere`, which already sweeps bodies
 (`src/physics/sweep.rs`); flinders, aiming, grabbing and foot probes go
 through `raycast_bodies`. A surface branch in those two covers every
-reader. Continuous collision has its own sweep (`ccd/dynamic_sweep.rs`).
+reader. Continuous collision sweeps surfaces by the routine terrain's
+triangles go to (`ccd/surface_sweep.rs`, over `ccd/triangle_sweep.rs`).
+Only a static body's surface stops anything; that rule is
+`ColliderShape::stops_others`, and contacts, casts and rays all ask it.
 
 **One surface per tile, and seams known.** A tile's surface is its own
 skin, reduced with its borders kept, so neighbouring tiles' surfaces meet
@@ -1807,6 +1810,20 @@ gate A, and whether the runtime is rebuilt at gate B.
         the player are not measured until the queries are built.
    4. **Queries:** the surface in `cast_sphere`'s sweep and in
       `raycast_bodies`, and in continuous collision's sweep.
+      - *Built (2026-12-19).* A cast, a ray and a fast body meet a static
+        body's surface where they meet the same triangles as terrain, and
+        name the body. Before, of 24 balls of 5 cm thrown at a surface, 6
+        went through at 10 m/s and 21 at 40 and 80; now none does.
+      - A query costs what it costs on terrain, within 5%: on a dome of
+        14,040 triangles, µs each, a 5 cm ball cast 0.5, 2 and 10 m takes
+        4.8, 21 and 254, and a ray 1.8, 8.9 and 123. Casts in a world with
+        no surface in it measured 2 to 4% slower than before the step
+        (10 m: 5.65 to 5.88 µs); a physics frame did not.
+      - Open, on terrain and surfaces alike: continuous collision sweeps
+        what is fast for its bounding radius, not its thickness, so at
+        10 m/s a thin plate or rod can still pass through.
+      - For step 5: its impacts name the body and no collider, so not the
+        tile.
    5. **A surface per tile,** with seams known and caps, and its triangle
       count against the single reduction's. Tiles sized by the loose
       tolerance; glass bubbles as bodies.

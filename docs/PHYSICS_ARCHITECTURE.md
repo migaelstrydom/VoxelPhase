@@ -313,7 +313,10 @@ A safety net for motion the frame's contacts cannot catch. `CcdStrategy` is plug
 default is `SweepClampCcd` (`ccd/sweep_clamp.rs`):
 
 ```text
-collect_candidates ──▶ static_sweep / dynamic_sweep ──▶ clamp to earliest impact ──▶ solve contact
+                   ┌▶ static_sweep  (terrain) ──────────┐
+                   │                                    ├▶ triangle_sweep ─┐
+collect_candidates ┼▶ surface_sweep (bodies' surfaces) ─┘                  ├▶ clamp to earliest ──▶ solve contact
+                   └▶ dynamic_sweep (convex colliders) ────────────────────┘
 ```
 
 - **Gate**: a collider is swept if it outruns contact generation across one substep
@@ -325,8 +328,9 @@ collect_candidates ──▶ static_sweep / dynamic_sweep ──▶ clamp to ear
   body sliding along a surface is not frozen and a floor graze cannot mask a wall behind it.
   A graze is motion into the surface that a whole frame of would not carry past the
   contact margin: the narrowphase will not see the surface sooner.
-- Static sweeps reuse a per-frame patch cache. Dynamic sweeps use the shared
-  `SweepAndPrune` over swept bounds and `collision/continuous/` (analytic or GJK raycast).
+- Terrain's triangles and a static body's triangle surface are two sources for one search
+  (`triangle_sweep.rs`). Static sweeps reuse a per-frame patch cache. Dynamic sweeps use the
+  shared `SweepAndPrune` over swept bounds and `collision/continuous/` (analytic or GJK raycast).
 - A freed piece exactly flush with a static neighbour is clamped at t=0. Spawn pieces with a
   hairline gap.
 
