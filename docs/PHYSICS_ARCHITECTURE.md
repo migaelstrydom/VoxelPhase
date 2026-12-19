@@ -321,13 +321,19 @@ collect_candidates ┼▶ surface_sweep (bodies' surfaces) ─┘               
 
 - **Gate**: a collider is swept if it outruns contact generation across one substep
   (`ccd_threshold` × radius) **or** across the whole frame (`ccd_frame_coverage` × radius).
+  A body already clamped this frame is swept to the frame's end, however slow.
 - **Ownership is per pair**: a pair with frame-start narrowphase contacts belongs to the
   solver until it drifts away from the separation its manifold was made at
   (`ownership.rs`). A grenade skimming the floor is still swept against the wall ahead.
 - **Grazes at t≈0 are rejected** inside the per-triangle search (`is_tunnelling_hit`), so a
   body sliding along a surface is not frozen and a floor graze cannot mask a wall behind it.
   A graze is motion into the surface that a whole frame of would not carry past the
-  contact margin: the narrowphase will not see the surface sooner.
+  contact margin: the narrowphase will not see the surface sooner. A triangle is judged by
+  its face before its hit is by its normal: the edge of a flat sheet's next triangle can
+  report a normal leaning back against the slide.
+- **The bounding sphere is a fallback** for a shape whose own sweep misses, because that sweep
+  does not turn it. It counts only on faces the body arrives at (30° or steeper); along
+  the ground it would stop a slide at every rise ahead.
 - Terrain's triangles and a static body's triangle surface are two sources for one search
   (`triangle_sweep.rs`). Static sweeps reuse a per-frame patch cache. Dynamic sweeps use the
   shared `SweepAndPrune` over swept bounds and `collision/continuous/` (analytic or GJK raycast).
