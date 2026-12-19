@@ -343,6 +343,7 @@ fn obb_slab_entry(start: Vector3<f32>, dir: Vector3<f32>, half: Vector3<f32>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collision::ray_triangle::ray_triangle;
     use crate::collision::Triangle;
     use crate::physics::bench_harness::triangle_twin::{
         blob_and_twin, paths_round_the_blob, placed,
@@ -359,12 +360,15 @@ mod tests {
     fn a_ray_meets_a_surface_at_its_nearest_triangle_from_either_side() {
         let mut world = PhysicsWorld::new(PhysicsConfig::default());
         let (_, _, twin) = blob_and_twin(&mut world, RigidBodyDesc::static_body());
-        let everything = world_of(&twin);
+        let everything = every_triangle(&twin);
         let (mut outside, mut inside, mut missed) = (0, 0, 0);
         for (origin, travel) in paths_round_the_blob(2000) {
             let (direction, length) = (travel.normalize(), travel.norm());
             let hit = world.raycast(origin, direction, length);
-            let expected = first_ray_hit(origin, direction, everything.clone(), length);
+            let expected = everything
+                .iter()
+                .filter_map(|triangle| ray_triangle(origin, direction, triangle, length))
+                .min_by(|a, b| a.t.total_cmp(&b.t));
             let (Some(hit), Some(expected)) = (&hit, &expected) else {
                 assert_eq!(hit.is_some(), expected.is_some(), "from {origin:?}");
                 missed += 1;
@@ -386,7 +390,7 @@ mod tests {
     }
 
     /// Every triangle of `geometry`.
-    fn world_of(geometry: &dyn StaticGeometry) -> Vec<Triangle> {
+    fn every_triangle(geometry: &dyn StaticGeometry) -> Vec<Triangle> {
         let reach = Vector3::repeat(1.0e3);
         geometry.query_region_triangles(&AABB::new(
             Point3::origin() - reach,

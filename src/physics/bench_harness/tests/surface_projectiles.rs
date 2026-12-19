@@ -181,58 +181,75 @@ fn first_struck((scene, body): &mut (Scene, RigidBodyHandle)) -> usize {
         .expect("it strikes the sheet")
 }
 
-/// A ball skimming fast over a sheet of many triangles is neither stopped nor
-/// thrown up by the edges between them.
+/// A ball skimming fast over a sheet of 48 × 48 cells goes as it goes over a
+/// sheet of one: the edges between triangles neither stop it, throw it up nor
+/// hold it back where a step began.
 #[test]
 fn a_ball_skims_over_seams_unchecked() {
-    let mut scene = Scene::new(&Mesh::sheet(6.0, 48), placed(), Served::Body, None, |_| {});
-    let body = scene.world.create_body(
-        RigidBodyDesc::dynamic()
-            .position(placed() * Point3::new(-5.0, 0.05, -0.3))
-            .linear_velocity(placed() * Vector3::new(20.0, 0.0, 1.0)),
-    );
-    scene
-        .world
-        .attach_collider(body, ColliderDesc::sphere(0.05).friction(0.0));
-    scene.world.wake_body(body);
-    for _ in 0..(0.45 / FRAME_DT) as usize {
-        scene.step();
-        let b = scene.world.body(body).expect("the ball");
-        let velocity = placed().inverse() * b.linear_velocity();
-        let at = placed().inverse() * b.position();
-        assert!(velocity.x > 18.0, "slowed to {velocity:?} at {at:?}");
-        assert!(velocity.y < 0.1, "thrown up at {velocity:?} at {at:?}");
-        assert!(at.y > 0.02, "sank to {at:?}");
+    let start = Point3::new(-5.0, 0.05, -0.3);
+    let skim = |cells| {
+        let sheet = Mesh::sheet(6.0, cells);
+        let mut scene = Scene::new(&sheet, placed(), Served::Body, None, |_| {});
+        let body = scene.world.create_body(
+            RigidBodyDesc::dynamic()
+                .position(placed() * start)
+                .linear_velocity(placed() * Vector3::new(20.0, -0.5, 1.0)),
+        );
+        let ball = ColliderDesc::sphere(0.05).friction(0.0).restitution(0.0);
+        scene.world.attach_collider(body, ball);
+        scene.world.wake_body(body);
+        (0..27)
+            .map(|_| {
+                scene.step();
+                placed().inverse() * scene.world.body(body).expect("the ball").position()
+            })
+            .collect::<Vec<_>>()
+    };
+    let (seamed, whole) = (skim(48), skim(1));
+    for (frame, (seamed, whole)) in seamed.iter().zip(&whole).enumerate() {
+        assert!(
+            (seamed - whole).norm() < 0.01,
+            "frame {frame}: at {seamed:?} over seams, {whole:?} over none"
+        );
+        assert!(seamed.y > 0.02, "frame {frame}: sank to {seamed:?}");
     }
+    let gone = seamed[26].x - start.x;
+    assert!(gone > 8.0, "it went only {gone} m");
 }
 
-/// A rod turned on its body flies, and strikes, as one turned with its body.
+/// A rod turned on its body flies, and strikes, as one turned with its body,
+/// wherever on its path a frame ends.
 #[test]
 fn a_collider_turned_on_its_body_is_swept_as_it_is_turned() {
     let upright = UnitQuaternion::identity();
     let turn = UnitQuaternion::from_euler_angles(0.0, 0.0, 1.2);
     let rod = || ColliderDesc::capsule(0.5, 0.05).restitution(0.0);
     for served in [Served::Body, Served::Terrain] {
-        let heights =
-            [(turn, rod()), (upright, rod().offset_rotation(turn))].map(|(rotation, collider)| {
-                let mut scene = Scene::new(&Mesh::sheet(3.0, 12), placed(), served, None, |_| {});
-                let body = scene.world.create_body(
-                    RigidBodyDesc::dynamic()
-                        .position(placed() * Point3::new(0.1, 2.0, 0.07))
-                        .rotation(rotation)
-                        .linear_velocity(Vector3::new(0.0, -80.0, 0.0)),
-                );
-                scene.world.attach_collider(body, collider);
-                scene.world.wake_body(body);
-                let mut thrown = (scene, body);
-                first_struck(&mut thrown);
-                thrown.0.world.body(body).expect("the rod").position().y
-            });
-        assert!(
-            (heights[0] - heights[1]).abs() < 0.01,
-            "{served:?}: struck at {} m turned with its body, {} m turned on it",
-            heights[0],
-            heights[1]
-        );
+        for k in 0..12 {
+            let heights = [(turn, rod()), (upright, rod().offset_rotation(turn))].map(
+                |(rotation, collider)| {
+                    let start = placed() * Point3::new(0.1, 2.0 + 0.11 * k as f32, 0.07);
+                    let mut scene =
+                        Scene::new(&Mesh::sheet(3.0, 12), placed(), served, None, |_| {});
+                    let body = scene.world.create_body(
+                        RigidBodyDesc::dynamic()
+                            .position(start)
+                            .rotation(rotation)
+                            .linear_velocity(Vector3::new(0.0, -120.0, 0.0)),
+                    );
+                    scene.world.attach_collider(body, collider);
+                    scene.world.wake_body(body);
+                    let mut thrown = (scene, body);
+                    first_struck(&mut thrown);
+                    thrown.0.world.body(body).expect("the rod").position().y
+                },
+            );
+            assert!(
+                (heights[0] - heights[1]).abs() < 0.01,
+                "{served:?} {k}: struck at {} m turned with its body, {} m turned on it",
+                heights[0],
+                heights[1]
+            );
+        }
     }
 }
