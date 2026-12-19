@@ -154,12 +154,25 @@ impl TriangleSurface {
 
     /// The triangles near `region`, a box in the world, for a collider placed
     /// at `pose`: those whose boxes overlap the region as the collider's frame
-    /// sees it, carried into the world, each edge naming the triangle across
-    /// it where that one is in the patch too.
+    /// sees it, carried into the world, lowest index first. What a cast or a
+    /// ray reads, which meets triangles one at a time.
     ///
     /// The region turned into the collider's frame is the box round the
     /// turned box, so a turned collider may give a few triangles the world
-    /// region misses; the mesh routines take any patch.
+    /// region misses.
+    pub fn triangles_near(
+        &self,
+        region: &AABB,
+        pose: &Isometry3<f32>,
+    ) -> impl Iterator<Item = Triangle> + '_ {
+        let pose = *pose;
+        self.overlapping(&box_in_frame(region, &pose.inverse()))
+            .into_iter()
+            .map(move |index| placed(&self.triangles[index as usize], &pose))
+    }
+
+    /// [`Self::triangles_near`], each edge naming the triangle across it
+    /// where that one is in the patch too: what contacts read.
     pub fn patch(&self, region: &AABB, pose: &Isometry3<f32>) -> MeshPatch {
         let found = self.overlapping(&box_in_frame(region, &pose.inverse()));
         let place: FxHashMap<u32, u32> = found
@@ -169,18 +182,21 @@ impl TriangleSurface {
             .collect();
         let triangles = found
             .iter()
-            .map(|&index| {
-                let local = &self.triangles[index as usize];
-                PatchTriangle {
-                    triangle: Triangle::new(pose * local.v0, pose * local.v1, pose * local.v2),
-                    neighbors: self.neighbours[index as usize]
-                        .map(|across| across.and_then(|across| place.get(&across).copied())),
-                    surface: self.surface,
-                }
+            .map(|&index| PatchTriangle {
+                triangle: placed(&self.triangles[index as usize], pose),
+                neighbors: self.neighbours[index as usize]
+                    .map(|across| across.and_then(|across| place.get(&across).copied())),
+                surface: self.surface,
             })
             .collect();
         MeshPatch { triangles }
     }
+}
+
+/// `triangle`, in a collider's frame, where the collider placed at `pose` has
+/// it in the world.
+fn placed(triangle: &Triangle, pose: &Isometry3<f32>) -> Triangle {
+    Triangle::new(pose * triangle.v0, pose * triangle.v1, pose * triangle.v2)
 }
 
 /// The box round `region` carried by `frame`.

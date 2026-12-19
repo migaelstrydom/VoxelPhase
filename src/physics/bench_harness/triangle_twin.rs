@@ -1,10 +1,17 @@
 //! Triangles to be met two ways: as a body's triangle surface, and as the
 //! static geometry that stands for reference.
 
-use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
+use std::sync::Arc;
 
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+
+use crate::collision::convex_hull::cube_hull;
 use crate::collision::{MeshPatch, SurfaceId, TriangleSurface, AABB};
-use crate::physics::StaticGeometry;
+use crate::physics::{
+    ColliderDesc, ColliderHandle, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, StaticGeometry,
+};
 
 /// Vertices and outward-wound index triples.
 pub struct Mesh {
@@ -139,4 +146,48 @@ impl StaticGeometry for AsTerrain {
     fn query_region(&self, aabb: &AABB) -> MeshPatch {
         self.surface.patch(aabb, &self.pose)
     }
+}
+
+/// The bumpy blob as the triangle surface of a body in `world`, `desc` placed
+/// where [`placed`] says, and the same triangles as static geometry.
+pub fn blob_and_twin(
+    world: &mut PhysicsWorld,
+    desc: RigidBodyDesc,
+) -> (RigidBodyHandle, ColliderHandle, AsTerrain) {
+    let (blob, pose) = (bumpy_blob(), placed());
+    let body = world.create_body(
+        desc.position(Point3::from(pose.translation.vector))
+            .rotation(pose.rotation),
+    );
+    let hull = cube_hull(Vector3::new(4.0, 1.0, 4.0));
+    let collider = world
+        .attach_collider(
+            body,
+            ColliderDesc::surface(Arc::new(blob.surface()), Arc::new(hull), 2500.0),
+        )
+        .expect("the body exists");
+    let twin = AsTerrain {
+        surface: blob.surface(),
+        pose,
+    };
+    (body, collider, twin)
+}
+
+/// `count` straight paths round the placed blob, as starts and travels: from
+/// well outside it, from just off it, and from inside.
+pub fn paths_round_the_blob(count: usize) -> Vec<(Point3<f32>, Vector3<f32>)> {
+    let mut rng = StdRng::seed_from_u64(11);
+    let mut within = |x: f32, y: f32| {
+        Point3::new(
+            rng.gen_range(-x..x),
+            rng.gen_range(-y..y),
+            rng.gen_range(-x..x),
+        )
+    };
+    (0..count)
+        .map(|_| {
+            let (from, to) = (within(5.0, 2.0), within(5.0, 2.0));
+            (placed() * from, placed() * (to - from))
+        })
+        .collect()
 }

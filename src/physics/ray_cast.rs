@@ -1,13 +1,17 @@
 //! Where a ray first meets a collider's shape.
 //!
 //! Each convex shape is solved outright, in its own frame. A ray that starts
-//! inside one does not meet it: there is no surface ahead of it to report.
+//! inside one does not meet it: there is no surface ahead of it to report. A
+//! triangle surface is met as terrain is, at its nearest triangle from either
+//! side.
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
 use crate::collision::convex_hull::ConvexHull;
 use crate::collision::obb::Obb;
+use crate::collision::ray_triangle::first_ray_hit;
 use crate::collision::shape_view::ShapeView;
+use crate::collision::AABB;
 use crate::sensing::ProbeHit;
 
 use super::collider::ColliderShape;
@@ -44,9 +48,13 @@ pub(super) fn ray_vs_shape(
         ColliderShape::ConvexHull { hull } => {
             ray_vs_convex_hull(origin, direction, length, center, rotation, hull)
         }
-        // A triangle surface stops no ray yet: rays pass through it, as
-        // bodies do.
-        ColliderShape::Surface { .. } => None,
+        ColliderShape::Surface { surface } => {
+            let end = origin + direction * length;
+            let path = AABB::new(origin.inf(&end), origin.sup(&end));
+            let triangles = surface.triangles_near(&path, &target.pose());
+            first_ray_hit(origin, direction, triangles, length)
+                .map(|hit| ProbeHit::along_ray(hit, length))
+        }
     }
 }
 
@@ -329,5 +337,93 @@ fn obb_slab_entry(start: Vector3<f32>, dir: Vector3<f32>, half: Vector3<f32>) ->
         })
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collision::Triangle;
+    use crate::physics::bench_harness::triangle_twin::{
+        blob_and_twin, paths_round_the_blob, placed,
+    };
+    use crate::physics::{
+        CollisionFilter, Layers, PhysicsConfig, PhysicsWorld, RigidBodyDesc, RigidBodyHandle,
+        StaticGeometry,
+    };
+    use crate::sensing::ProbeTarget;
+
+    /// A ray meets a static body's surface where it first meets one of its
+    /// triangles, from outside or from inside, as a ray meets terrain.
+    #[test]
+    fn a_ray_meets_a_surface_at_its_nearest_triangle_from_either_side() {
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let (_, _, twin) = blob_and_twin(&mut world, RigidBodyDesc::static_body());
+        let everything = world_of(&twin);
+        let (mut outside, mut inside, mut missed) = (0, 0, 0);
+        for (origin, travel) in paths_round_the_blob(2000) {
+            let (direction, length) = (travel.normalize(), travel.norm());
+            let hit = world.raycast(origin, direction, length);
+            let expected = first_ray_hit(origin, direction, everything.clone(), length);
+            let (Some(hit), Some(expected)) = (&hit, &expected) else {
+                assert_eq!(hit.is_some(), expected.is_some(), "from {origin:?}");
+                missed += 1;
+                continue;
+            };
+            assert!((hit.t - expected.t / length).abs() < 1e-6);
+            assert!((hit.point - expected.point).norm() < 1e-5);
+            assert!((hit.normal - expected.normal).norm() < 1e-5);
+            if hit.normal.dot(&direction) < 0.0 {
+                outside += 1;
+            } else {
+                inside += 1;
+            }
+        }
+        assert!(
+            outside > 200 && inside > 100 && missed > 200,
+            "{outside} from outside, {inside} from inside, {missed} missed"
+        );
+    }
+
+    /// Every triangle of `geometry`.
+    fn world_of(geometry: &dyn StaticGeometry) -> Vec<Triangle> {
+        let reach = Vector3::repeat(1.0e3);
+        geometry.query_region_triangles(&AABB::new(
+            Point3::origin() - reach,
+            Point3::origin() + reach,
+        ))
+    }
+
+    #[test]
+    fn a_ray_passes_through_a_surface_it_does_not_look_for() {
+        let (origin, down) = (placed() * Point3::new(1.0, 4.0, 1.0), -Vector3::y());
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let (body, ..) = blob_and_twin(
+            &mut world,
+            RigidBodyDesc::static_body().filter(CollisionFilter {
+                membership: Layers::layer(5),
+                meets: Layers::ALL,
+            }),
+        );
+        let meets = |exclude: &[RigidBodyHandle], layer| {
+            let seeing = CollisionFilter::seeing(Layers::layer(layer));
+            world
+                .raycast_as(origin, down, 8.0, exclude, seeing)
+                .is_some()
+        };
+        assert!(meets(&[], 5));
+        assert!(!meets(&[body], 5), "excluded");
+        assert!(!meets(&[], 6), "on another layer");
+        assert!(
+            world.probe_bodies(origin, down, 8.0, &[]).is_none(),
+            "a probe for bodies that move skips static ones"
+        );
+
+        let mut moving = PhysicsWorld::new(PhysicsConfig::default());
+        blob_and_twin(&mut moving, RigidBodyDesc::dynamic());
+        assert!(
+            moving.raycast(origin, down, 8.0).is_none(),
+            "a surface on a dynamic body stops no ray"
+        );
     }
 }

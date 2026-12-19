@@ -3,7 +3,7 @@
 //! Also defines `SupportFace` and `SupportFaceExtractor` for manifold clipping
 //! (used by GJK/EPA manifold generation).
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use smallvec::SmallVec;
 
 use super::capsule::Capsule;
@@ -27,6 +27,11 @@ pub struct ShapeView<'a> {
 }
 
 impl ShapeView<'_> {
+    /// Where the shape's own frame stands in the world.
+    pub fn pose(&self) -> Isometry3<f32> {
+        Isometry3::from_parts(self.center.coords.into(), self.rotation)
+    }
+
     /// Compute the world-space AABB of this shape, expanded by margin.
     pub fn query_aabb(&self, margin: f32) -> AABB {
         match self.shape {

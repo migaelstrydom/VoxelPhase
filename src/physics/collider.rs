@@ -147,6 +147,15 @@ impl ColliderShape {
         }
     }
 
+    /// Whether a collider of this shape stops what comes to it, be it a body,
+    /// a cast or a ray, on a body that is static or not. A convex shape always
+    /// does. A triangle surface does only on a static body, its triangles
+    /// taken where they stand with no motion of their own; on any other body
+    /// it is passed through.
+    pub fn stops_others(&self, body_is_static: bool) -> bool {
+        body_is_static || !self.is_surface()
+    }
+
     /// Whether this is a triangle surface, which no convex routine takes.
     pub fn is_surface(&self) -> bool {
         matches!(self, ColliderShape::Surface { .. })

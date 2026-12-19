@@ -36,7 +36,8 @@ pub struct SphereCast<'a> {
     /// Whether a sphere that starts inside a box or a hull body touches it
     /// there, rather than passing out through its far side unseen: true for
     /// a cast asking what stands at a point, false for one that only wants
-    /// what lies below the start.
+    /// what lies below the start. A triangle surface, like terrain, has no
+    /// inside: a sphere that starts behind it passes out unseen either way.
     pub solid_bodies: bool,
     /// What the sphere can touch.
     pub obstacles: CastObstacles<'a>,

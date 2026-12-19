@@ -4,7 +4,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use generational_arena::Arena;
-use nalgebra::{Isometry3, Translation3, Vector3};
+use nalgebra::Vector3;
 
 use crate::collision::contact::ContactManifold;
 use crate::collision::discrete::gjk::GjkCache;
@@ -369,10 +369,8 @@ pub(super) struct SurfacePair {
 impl SurfacePair {
     /// The pair `(i, j)`, at `pair` in the broadphase's pairs, if it is a
     /// surface and a convex collider that meet. Triangles do not meet
-    /// triangles. A surface meets a convex collider only on a static body,
-    /// whose triangles are taken where they stand with no motion of their own
-    /// to predict; on any other body it makes no contacts, and what meets it
-    /// passes through.
+    /// triangles, and a surface that stops nothing ([`ColliderShape::stops_others`])
+    /// makes no contacts.
     fn met(
         si: &ColliderState,
         sj: &ColliderState,
@@ -383,17 +381,20 @@ impl SurfacePair {
         if si.body_handle == sj.body_handle || !si.filter.meets(&sj.filter) {
             return None;
         }
-        let (surface_state, convex_state, surface, convex) =
-            match (si.shape.is_surface(), sj.shape.is_surface()) {
-                (true, false) => (si, sj, i, j),
-                (false, true) => (sj, si, j, i),
-                _ => return None,
-            };
-        (surface_state.is_static && !convex_state.shape.is_surface()).then_some(Self {
-            pair,
-            surface,
-            convex,
-        })
+        let (surface_state, surface, convex) = match (si.shape.is_surface(), sj.shape.is_surface())
+        {
+            (true, false) => (si, i, j),
+            (false, true) => (sj, j, i),
+            _ => return None,
+        };
+        surface_state
+            .shape
+            .stops_others(surface_state.is_static)
+            .then_some(Self {
+                pair,
+                surface,
+                convex,
+            })
     }
 }
 
@@ -410,7 +411,7 @@ fn surface_pair_manifold(
     let ColliderShape::Surface { surface: triangles } = &surface.shape else {
         unreachable!("the surface side of a surface pair is a triangle surface");
     };
-    let pose = Isometry3::from_parts(Translation3::from(surface.center.coords), surface.rotation);
+    let pose = surface.view().pose();
     convex_vs_triangles(&convex.view(), travel, contact_margin, |query| {
         triangles.patch(query, &pose)
     })

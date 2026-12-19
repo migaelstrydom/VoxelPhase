@@ -95,24 +95,24 @@ pub(super) fn cast_against_triangle(
 /// of a box or a hull (their edges and corners with them), for the reason it
 /// is against a triangle: GJK's normal for a sphere arriving on a body's edge
 /// leans off the true one, by over ten degrees on a box's top edge, and can
-/// point into the body.
+/// point into the body. Against a triangle surface every shape is cast as it
+/// is against terrain, triangle by triangle.
 pub(super) fn cast_against_collider(
     view: &ShapeView,
     obstacle: &ShapeView,
     travel: Vector3<f32>,
 ) -> Option<FaceHit> {
-    // A triangle surface stops no cast yet: casts pass through it, as bodies
-    // do.
-    if obstacle.shape.is_surface() {
-        return None;
-    }
-    let ColliderShape::Sphere { radius } = view.shape else {
-        return gjk_raycast(view, obstacle, travel, Vector3::zeros()).map(FaceHit::on_face);
-    };
     let start = view.center;
     let end = start + travel;
-    match obstacle.shape {
-        ColliderShape::Sphere { radius: other } => {
+    match (view.shape, obstacle.shape) {
+        (_, ColliderShape::Surface { surface }) => {
+            let triangles = surface.triangles_near(&swept_bounds(view, travel), &obstacle.pose());
+            first_of(
+                travel,
+                triangles.filter_map(|triangle| cast_against_triangle(view, &triangle, travel)),
+            )
+        }
+        (ColliderShape::Sphere { radius }, ColliderShape::Sphere { radius: other }) => {
             // Touching it already and moving away, the sphere passes out
             // unseen, as it does from a box's or a hull's faces.
             let apart = start - obstacle.center;
@@ -136,7 +136,7 @@ pub(super) fn cast_against_collider(
                 point: obstacle.center + normal * *other,
             }))
         }
-        ColliderShape::Box { half_extents } => {
+        (ColliderShape::Sphere { radius }, ColliderShape::Box { half_extents }) => {
             let axes = [Vector3::x(), Vector3::y(), Vector3::z()].map(|a| obstacle.rotation * a);
             let faces = (0..3).flat_map(|i| {
                 let (u, v) = (axes[(i + 1) % 3], axes[(i + 2) % 3]);
@@ -159,16 +159,19 @@ pub(super) fn cast_against_collider(
             });
             sphere_against_faces(start, travel, *radius, faces)
         }
-        ColliderShape::ConvexHull { hull } => {
+        (ColliderShape::Sphere { radius }, ColliderShape::ConvexHull { hull }) => {
             if misses_grown_hull(start, travel, *radius, obstacle, hull) {
                 return None;
             }
             sphere_against_hull(start, travel, *radius, obstacle, hull)
         }
-        ColliderShape::Capsule {
-            half_height,
-            radius: other,
-        } => {
+        (
+            ColliderShape::Sphere { radius },
+            ColliderShape::Capsule {
+                half_height,
+                radius: other,
+            },
+        ) => {
             // Solved outright, as against a sphere: GJK's march ends in an
             // EPA expansion, which converges slowly on a round shape, and a
             // tree is limbs and crowns of capsules.
@@ -190,7 +193,7 @@ pub(super) fn cast_against_collider(
                 point: axis_point + normal * *other,
             }))
         }
-        ColliderShape::Surface { .. } => unreachable!("a triangle surface is passed through above"),
+        _ => gjk_raycast(view, obstacle, travel, Vector3::zeros()).map(FaceHit::on_face),
     }
 }
 
@@ -216,8 +219,9 @@ pub(super) fn sphere_inside(view: &ShapeView, obstacle: &ShapeView) -> Option<Fa
                 ((on_face - local).dot(&face.normal), face.normal)
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))?,
-        // Nothing starts inside a ball or a capsule here; a triangle surface
-        // stops no cast yet, so nothing starts inside one either.
+        // Nothing starts inside a ball or a capsule here. Triangles have no
+        // inside: a sphere behind a surface's passes out through them, as it
+        // does through terrain's.
         ColliderShape::Sphere { .. }
         | ColliderShape::Capsule { .. }
         | ColliderShape::Surface { .. } => return None,
@@ -366,8 +370,7 @@ fn sphere_against_faces(
     faces: impl Iterator<Item = (Vector3<f32>, SmallVec<[Point3<f32>; 4]>)>,
 ) -> Option<FaceHit> {
     let end = start + travel;
-    let mut first = FirstTouch::new(travel);
-    faces
+    let touches = faces
         .filter(|(normal, _)| normal.dot(&travel) < 0.0)
         .flat_map(|(normal, corners)| {
             (1..corners.len() - 1)
@@ -382,10 +385,16 @@ fn sphere_against_faces(
         .filter_map(|(normal, triangle)| {
             swept_sphere_triangle(start, end, radius, &triangle)
                 .map(|hit| FaceHit::by_sphere(hit, normal))
-        })
-        .for_each(|hit| {
-            first.offer(hit);
         });
+    first_of(travel, touches)
+}
+
+/// The first of `touches` made along `travel`, and the face it was made on.
+fn first_of(travel: Vector3<f32>, touches: impl Iterator<Item = FaceHit>) -> Option<FaceHit> {
+    let mut first = FirstTouch::new(travel);
+    for touch in touches {
+        first.offer(touch);
+    }
     first.into_hit()
 }
 

@@ -7,7 +7,6 @@
 use rayon::prelude::*;
 
 use generational_arena::Arena;
-use nalgebra::Point3;
 
 use crate::collision::contact::ContactManifold;
 use crate::physics::body::RigidBody;
@@ -154,7 +153,7 @@ fn static_coefficients(
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::Vector3;
+    use nalgebra::{Point3, Vector3};
 
     use super::*;
     use crate::collision::contact::{ContactPoint, FeatureId};

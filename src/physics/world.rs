@@ -2008,7 +2008,8 @@ impl PhysicsWorld {
             let Some(collider) = self.colliders.get(ch.0) else {
                 continue;
             };
-            if !filter.meets(collider.filter()) {
+            if !filter.meets(collider.filter()) || !collider.shape().stops_others(body.is_static())
+            {
                 continue;
             }
             let view = collider.view(body.position(), body.rotation());

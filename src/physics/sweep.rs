@@ -5,7 +5,8 @@
 //!   movers' colliders ─┐
 //!   or one cast shape ─┴─translate along `travel`──▶ first contact
 //!                              │                      ▲
-//!                              ├── other bodies ──────┤ (GJK raycast per pair)
+//!                              ├── other bodies ──────┤ (per pair; a triangle
+//!                              │                      │  surface as terrain is)
 //!                              └── static geometry ───┘ (front faces only)
 //! ```
 //!
@@ -164,7 +165,8 @@ impl<'a> BodySweep<'a> {
     }
 
     /// A sphere starting inside a box or a hull touches it where it starts:
-    /// for a cast asking what is there, not where a mover would stop.
+    /// for a cast asking what is there, not where a mover would stop. A
+    /// triangle surface has no inside and is met as terrain is.
     pub fn solid_bodies(mut self) -> Self {
         self.solid_bodies = true;
         self
@@ -278,10 +280,10 @@ impl<'a> BodySweep<'a> {
                 let Some(collider) = self.world.collider(*collider_handle) else {
                     continue;
                 };
-                let transform = collider.world_transform(body.position(), body.rotation());
+                let placed = collider.view(body.position(), body.rotation());
                 shapes.push(MoverShape {
-                    center: Point3::from(transform.translation.vector),
-                    rotation: transform.rotation,
+                    center: placed.center,
+                    rotation: placed.rotation,
                     shape: collider.shape().clone(),
                     filter: *collider.filter(),
                 });
@@ -291,8 +293,9 @@ impl<'a> BodySweep<'a> {
     }
 
     /// Every collider of every body not in `exclude` whose bounds meet
-    /// `bounds` that meet the sweep's filter and `mover`'s, in arena order. A
-    /// collider gone from the world is no obstacle.
+    /// `bounds`, that meets the sweep's filter and `mover`'s and stops what
+    /// comes to it, in arena order. A collider gone from the world is no
+    /// obstacle.
     fn body_obstacles(
         &self,
         exclude: &[RigidBodyHandle],
@@ -306,6 +309,11 @@ impl<'a> BodySweep<'a> {
             !exclude.contains(body)
                 && world.collider(*collider).is_some_and(|c| {
                     self.filter.meets(c.filter()) && mover.is_none_or(|m| m.meets(c.filter()))
+                })
+                && world.collider(*collider).is_some_and(|c| {
+                    world
+                        .body(*body)
+                        .is_some_and(|b| c.shape().stops_others(b.is_static()))
                 })
                 && (!self.scenery_only || world.body(*body).is_some_and(|b| b.is_static()))
                 && (self.fastest == f32::INFINITY
@@ -331,8 +339,17 @@ impl<'a> BodySweep<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use nalgebra::UnitQuaternion;
+
     use super::*;
+    use crate::collision::convex_hull::dodecahedron_hull;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
+    use crate::physics::bench_harness::triangle_twin::{
+        blob_and_twin, paths_round_the_blob, placed,
+    };
+    use crate::physics::collider::ColliderShape;
     use crate::physics::{ColliderDesc, PhysicsConfig, RigidBodyDesc};
 
     fn world() -> PhysicsWorld {
@@ -594,5 +611,117 @@ mod tests {
                 hit.distance
             );
         }
+    }
+
+    /// The shapes cast at the blob.
+    fn cast_shapes() -> [ColliderShape; 4] {
+        [
+            ColliderShape::Sphere { radius: 0.2 },
+            ColliderShape::Box {
+                half_extents: Vector3::new(0.3, 0.1, 0.2),
+            },
+            ColliderShape::Capsule {
+                half_height: 0.4,
+                radius: 0.15,
+            },
+            ColliderShape::ConvexHull {
+                hull: Arc::new(dodecahedron_hull(0.25)),
+            },
+        ]
+    }
+
+    /// Every shape cast at a static body's surface along paths from outside
+    /// it, touching it and inside it touches it where it touches the same
+    /// triangles as terrain, and the hit names the body and its collider.
+    #[test]
+    fn a_surface_stops_a_cast_where_the_same_triangles_as_terrain_do() {
+        let mut world = world();
+        let (body, collider, twin) = blob_and_twin(&mut world, RigidBodyDesc::static_body());
+        let empty = PhysicsWorld::new(PhysicsConfig::default());
+        for shape in cast_shapes() {
+            let (mut met, mut touching, mut missed) = (0, 0, 0);
+            for (k, (start, travel)) in paths_round_the_blob(600).into_iter().enumerate() {
+                let view = ShapeView {
+                    center: start,
+                    rotation: UnitQuaternion::from_euler_angles(k as f32, 0.7 * k as f32, 0.0),
+                    shape: &shape,
+                };
+                let on_body = BodySweep::new(&world).cast_shape(&view, travel, &[]);
+                let on_terrain =
+                    BodySweep::new(&empty)
+                        .against_static(&twin)
+                        .cast_shape(&view, travel, &[]);
+                let (Some(on_body), Some(on_terrain)) = (on_body, on_terrain) else {
+                    assert_eq!(on_body.is_some(), on_terrain.is_some(), "{shape:?} {k}");
+                    missed += 1;
+                    continue;
+                };
+                assert_eq!(on_body.obstacle, SweepObstacle::Body(body));
+                assert_eq!(on_body.surface, SweptSurface::Collider(collider));
+                assert!((on_body.fraction - on_terrain.fraction).abs() < 1e-6);
+                assert!((on_body.point - on_terrain.point).norm() < 1e-5);
+                assert!((on_body.normal - on_terrain.normal).norm() < 1e-5);
+                assert!((on_body.face_normal - on_terrain.face_normal).norm() < 1e-5);
+                met += 1;
+                touching += (on_body.fraction == 0.0) as usize;
+            }
+            assert!(
+                met > 200 && touching > 10 && missed > 50,
+                "{shape:?}: {met} met, {touching} touching at the start, {missed} missed"
+            );
+        }
+    }
+
+    /// A surface met from behind stops no cast, though the cast asks for
+    /// bodies to be solid: triangles have no inside.
+    #[test]
+    fn a_surface_met_from_behind_is_passed_through() {
+        let mut world = world();
+        blob_and_twin(&mut world, RigidBodyDesc::static_body());
+        for shape in cast_shapes() {
+            let view = ShapeView {
+                center: placed() * Point3::new(1.5, 0.0, 0.0),
+                rotation: UnitQuaternion::identity(),
+                shape: &shape,
+            };
+            let sweep = BodySweep::new(&world).solid_bodies();
+            assert!(sweep.cast_shape(&view, -down(5.0), &[]).is_none());
+            assert!(sweep.cast_shape(&view, down(5.0), &[]).is_none());
+        }
+    }
+
+    /// What a cast is told to pass through, it passes through, surface or
+    /// not; a surface on a body that can move stops nothing.
+    #[test]
+    fn a_cast_passes_through_a_surface_it_does_not_look_for() {
+        let sphere = ColliderShape::Sphere { radius: 0.2 };
+        let view = ShapeView {
+            center: placed() * Point3::new(1.0, 4.0, 1.0),
+            rotation: UnitQuaternion::identity(),
+            shape: &sphere,
+        };
+        let mut world = world();
+        let (body, ..) = blob_and_twin(
+            &mut world,
+            RigidBodyDesc::static_body().filter(CollisionFilter {
+                membership: Layers::layer(5),
+                meets: Layers::ALL,
+            }),
+        );
+        let meets = |sweep: BodySweep, exclude: &[RigidBodyHandle]| {
+            sweep.cast_shape(&view, down(8.0), exclude).is_some()
+        };
+        let sweep = || BodySweep::new(&world);
+        assert!(meets(sweep(), &[]));
+        assert!(meets(sweep().scenery_only(), &[]), "static is scenery");
+        assert!(meets(sweep().slower_than(0.0), &[]), "static is not flying");
+        assert!(!meets(sweep(), &[body]), "excluded");
+        let seeing = |n| sweep().as_collider(CollisionFilter::seeing(Layers::layer(n)));
+        assert!(meets(seeing(5), &[]));
+        assert!(!meets(seeing(6), &[]), "on another layer");
+
+        let mut moving = PhysicsWorld::new(PhysicsConfig::default());
+        blob_and_twin(&mut moving, RigidBodyDesc::dynamic());
+        assert!(!meets(BodySweep::new(&moving), &[]), "on a dynamic body");
     }
 }
