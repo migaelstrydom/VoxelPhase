@@ -14,7 +14,7 @@
 //!   kept_group(): the tied group, else the heaviest
 //! ```
 
-use nalgebra::{Isometry3, Point3};
+use nalgebra::{Isometry3, Point3, Vector3};
 use smallvec::SmallVec;
 
 use crate::physics::{ColliderHandle, ConstraintHandle};
@@ -278,6 +278,14 @@ impl PartGraph {
         }
     }
 
+    /// Keep every bond where it is when the body's origin has gone by `moved`,
+    /// in the body's own frame.
+    pub fn follow_origin(&mut self, moved: Vector3<f32>) {
+        for bond in &mut self.bonds {
+            bond.anchor -= moved;
+        }
+    }
+
     /// Replace `part` with `pieces`, a part each. Every bond and tie of the
     /// old part goes to the inheriting new part nearest its anchor
     /// (`tie_anchor` says where a tie's constraint holds the body), or goes
@@ -528,5 +536,23 @@ mod tests {
         // and the one knocked out inherits nothing, however near.
         assert_eq!(graph.groups().len(), 3);
         assert!(graph.bonds().iter().all(|bond| !bond.holds(ids[2])));
+    }
+
+    /// What is measured from a body's origin stays where it is when the
+    /// origin goes to the body's new centre.
+    #[test]
+    fn its_bonds_stay_put_when_the_origin_moves() {
+        let mut graph = PartGraph::default();
+        let (a, b) = (graph.add_part([collider(0)]), graph.add_part([collider(1)]));
+        graph.bond(Bond {
+            a,
+            b,
+            anchor: Point3::new(1.0, 2.0, 3.0),
+            reach: 1.0,
+            threshold: 1.0,
+            toughness: None,
+        });
+        graph.follow_origin(Vector3::new(0.5, 0.0, -1.0));
+        assert_eq!(graph.bonds()[0].anchor, Point3::new(0.5, 2.0, 4.0));
     }
 }

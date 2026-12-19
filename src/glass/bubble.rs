@@ -146,10 +146,11 @@ impl<'a> System<'a> for BubbleBurstSystem {
             let kept = world
                 .body(body.0)
                 .map_or_else(Vec::new, |b| b.colliders().to_vec());
+            let moved = world.recenter_on_colliders(body.0);
             if let Some(fracture) = fracture {
                 fracture.retain(&kept);
+                fracture.graph.follow_origin(moved);
             }
-            world.recenter_on_colliders(body.0);
             world.wake_body(body.0);
             looks.mark_changed();
         }
@@ -221,5 +222,74 @@ fn fling_shards(
             .with(Renderable)
             .with(Flinder::new(flight, Some(glitter_emitter(LANDING_GLITTER))).off(body))
             .build();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use specs::{RunNow, World, WorldExt};
+
+    use super::*;
+    use crate::app::breakage;
+    use crate::explosion::Explosion;
+    use crate::fracture::{Bond, PartGraph};
+    use crate::physics::{ColliderDesc, RigidBodyDesc};
+
+    /// A loose body's origin goes to its new centre of mass when a bubble of
+    /// it bursts, and what bonds the rest is still where it was.
+    #[test]
+    fn the_bonds_of_a_loose_piece_stay_put_when_its_bubble_bursts() {
+        let mut world = World::new();
+        breakage::register(&mut world);
+        let mut physics = PhysicsResource::default();
+        let body = physics.world.create_body(RigidBodyDesc::dynamic());
+        let mut attach = |x: f32| {
+            let ball = ColliderDesc::sphere(0.4)
+                .density(1000.0)
+                .offset_translation(Vector3::x() * x);
+            physics.world.attach_collider(body, ball).unwrap()
+        };
+        let (glass, near, far) = (attach(0.0), attach(1.0), attach(2.0));
+        let mut graph = PartGraph::default();
+        let parts = [glass, near, far].map(|collider| graph.add_part([collider]));
+        let joint = Vector3::x() * 1.5;
+        graph.bond(Bond {
+            a: parts[1],
+            b: parts[2],
+            anchor: Point3::from(joint),
+            reach: 0.4,
+            threshold: f32::MAX,
+            toughness: None,
+        });
+        let entity = world
+            .create_entity()
+            .with(RigidBodyComponent(body))
+            .with(PartLooks::default())
+            .with(CompoundFracture::new(graph))
+            .with(GlassBubbles {
+                bubbles: vec![Bubble { collider: glass }],
+                strength: 1.0,
+                toughness: 1.0,
+            })
+            .build();
+        let start = physics.world.body(body).unwrap().position();
+        world.insert(physics);
+        {
+            let mut queue = world.write_resource::<PhysicsImpulseQueue>();
+            queue.push(Explosion::new(Point3::new(-1.0, 0.0, 0.0)).physics_impulse());
+            queue.drain().for_each(drop);
+        }
+
+        BubbleBurstSystem.run_now(&world);
+
+        let physics = world.read_resource::<PhysicsResource>();
+        let rigid = physics.world.body(body).unwrap();
+        assert!(!rigid.colliders().contains(&glass), "the bubble held");
+        let moved = rigid.position() - start;
+        assert!(moved.x > 0.3, "its origin stayed at {moved:?}");
+        let fractures = world.read_storage::<CompoundFracture>();
+        let bond = fractures.get(entity).unwrap().graph.bonds()[0];
+        let off = (bond.anchor.coords + moved - joint).norm();
+        assert!(off < 1.0e-4, "the bond moved {off} m");
     }
 }
