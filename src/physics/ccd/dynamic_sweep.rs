@@ -13,7 +13,7 @@
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use rustc_hash::FxHashMap;
 
-use crate::collision::continuous::gjk_raycast;
+use crate::collision::continuous::{gjk_raycast, SweptContact};
 use crate::collision::shape_view::ShapeView;
 use crate::collision::AABB;
 use crate::physics::broadphase::SweepAndPrune;
@@ -24,9 +24,9 @@ use crate::physics::pipeline::pair::PairHeader;
 
 use super::candidate::CcdCandidate;
 use super::ownership::{pair_separation, ContactPairKey};
-use super::static_sweep::is_tunnelling_hit;
 use super::strategy::CcdContext;
-use super::swept_impact::SweptImpact;
+use super::swept_impact::{Struck, SweptImpact};
+use super::triangle_sweep::is_tunnelling_hit;
 
 /// One collider's motion across the substep, as a sweep can see it.
 ///
@@ -259,30 +259,23 @@ fn sweep_pair(
         return None;
     }
 
-    let rotation = candidate.rotation_at(hit.t);
-    // `gjk_raycast` reports its normal pointing from B toward A — here, from
+    // `gjk_raycast` reports its normal pointing from B toward A: here, from
     // the target toward the swept side. The solver wants A→B, so the target
     // takes the A slot. There is no appeal to `shape_type_rank`: that exists to
     // match the canonical shape ordering the *discrete* dispatch imposes on its
     // normals, and this normal did not come from the dispatch.
     let (restitution, friction) = ColliderMaterial::combine(&target.material, &swept.material);
-
-    Some(SweptImpact {
-        header: PairHeader {
-            body_a: Some(target.body),
-            body_b: swept.body,
-            collider_a: None,
-            // Left empty deliberately: it is what keeps this transient contact
-            // out of the manifold cache. See `cold_solver_contact`.
-            collider_b: None,
-            restitution,
-            friction,
-            give: target.material.give + swept.material.give,
-        },
-        toi: hit.t,
-        point: hit.point,
-        normal: hit.normal,
-        clamped: swept.body,
-        clamped_rotation: rotation,
-    })
+    let header = PairHeader {
+        body_a: Some(target.body),
+        body_b: swept.body,
+        collider_a: None,
+        // Left empty deliberately: it is what keeps this transient contact
+        // out of the manifold cache. See `cold_solver_contact`.
+        collider_b: None,
+        restitution,
+        friction,
+        give: target.material.give + swept.material.give,
+    };
+    let hit = SweptContact::new(hit.t, hit.point, hit.normal);
+    Some(SweptImpact::new(candidate, hit, header, Struck::Convex))
 }

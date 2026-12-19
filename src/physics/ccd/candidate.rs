@@ -5,9 +5,11 @@
 //! which motion is fast enough to outrun contact generation, and which pairs
 //! the solver already owns — kept separate from the geometry of sweeping.
 
-use nalgebra::{Point3, UnitQuaternion};
+use nalgebra::{Point3, UnitQuaternion, Vector3};
 use smallvec::SmallVec;
 
+use crate::collision::shape_view::ShapeView;
+use crate::collision::AABB;
 use crate::physics::collider::{ColliderMaterial, ColliderShape};
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
 
@@ -50,6 +52,29 @@ impl CcdCandidate {
     /// Where this collider's centre sits at time `t` through the substep.
     pub fn center_at(&self, t: f32) -> Point3<f32> {
         self.pre_center + (self.post_center - self.pre_center) * t
+    }
+
+    /// How far the collider moves over the substep.
+    pub fn displacement(&self) -> Vector3<f32> {
+        self.post_center - self.pre_center
+    }
+
+    /// The box round the collider's bounding sphere over its whole path.
+    pub fn swept_region(&self) -> AABB {
+        let reach = Vector3::repeat(self.radius);
+        AABB::new(
+            self.pre_center.inf(&self.post_center) - reach,
+            self.pre_center.sup(&self.post_center) + reach,
+        )
+    }
+
+    /// The collider's shape where the substep starts.
+    pub fn pre_view(&self) -> ShapeView<'_> {
+        ShapeView {
+            center: self.pre_center,
+            rotation: self.pre_rot,
+            shape: &self.shape,
+        }
     }
 
     /// The body's orientation at time `t` through the substep.

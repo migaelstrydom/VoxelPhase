@@ -33,9 +33,10 @@ use crate::physics::static_geometry::StaticGeometry;
 use super::candidate::{collect_candidates_into, CcdCandidate};
 use super::dynamic_sweep::DynamicSweep;
 use super::patch_cache::SweptPatchCache;
-use super::static_sweep::{sweep_against_static, sweep_sphere_against_static};
+use super::static_sweep::sweep_against_static;
 use super::strategy::{CcdContext, CcdStrategy};
-use super::swept_impact::{cold_solver_contact, SweptImpact};
+use super::swept_impact::{cold_solver_contact, Struck, SweptImpact};
+use super::triangle_sweep::sweep_bounding_sphere;
 
 pub struct SweepClampCcd {
     /// Static-geometry queries reused across the substeps of a frame.
@@ -164,8 +165,8 @@ impl SweepClampCcd {
         // face's. Push the surplus back out along the normal so the box lands
         // on its own face instead of hovering. Body sweeps use the real shape
         // throughout, so there is no surplus to undo.
-        if let (ColliderShape::Box { half_extents }, None) =
-            (&candidate.shape, impact.header.body_a)
+        if let (ColliderShape::Box { half_extents }, Struck::StaticGeometry) =
+            (&candidate.shape, &impact.struck)
         {
             let obb = Obb::new(
                 candidate.center_at(impact.toi),
@@ -196,20 +197,18 @@ impl SweepClampCcd {
         static_geometry: &dyn StaticGeometry,
         contact_margin: f32,
     ) -> SmallVec<[SolverContact; 4]> {
-        match (&candidate.shape, impact.header.body_a) {
+        match (&candidate.shape, &impact.struck) {
             // Terrain only: the refinement below asks the static geometry for a
             // patch, which a body impact has no equivalent of.
-            (ColliderShape::Box { half_extents }, None) => self.box_impact_contacts(
-                candidate,
-                impact,
-                *half_extents,
-                clamped_pos,
-                static_geometry,
-                contact_margin,
-            ),
-            (ColliderShape::Surface { .. }, _) => {
-                unreachable!("a triangle surface is never a CCD candidate")
-            }
+            (ColliderShape::Box { half_extents }, Struck::StaticGeometry) => self
+                .box_impact_contacts(
+                    candidate,
+                    impact,
+                    *half_extents,
+                    clamped_pos,
+                    static_geometry,
+                    contact_margin,
+                ),
             _ => smallvec![single_point_contact(impact)],
         }
     }
@@ -247,9 +246,8 @@ impl SweepClampCcd {
         // discrete manifold finds nothing. Fall back to the swept point so the
         // impact is still resolved rather than silently dropped.
         if contacts.is_empty() {
-            if let Some(hit) =
-                sweep_sphere_against_static(candidate, static_geometry, &mut self.patch_cache)
-            {
+            let triangles = self.patch_cache.triangles(candidate, static_geometry);
+            if let Some(hit) = sweep_bounding_sphere(candidate, triangles) {
                 contacts.push(cold_solver_contact(
                     hit.point,
                     hit.normal,
@@ -339,6 +337,7 @@ mod tests {
                 normal: Vector3::y(),
                 clamped: body(candidate),
                 clamped_rotation: UnitQuaternion::identity(),
+                struck: Struck::StaticGeometry,
             },
         )
     }

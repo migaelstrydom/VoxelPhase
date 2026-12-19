@@ -18,6 +18,8 @@ use crate::collision::{Triangle, AABB};
 use crate::physics::handle::ColliderHandle;
 use crate::physics::static_geometry::StaticGeometry;
 
+use super::candidate::CcdCandidate;
+
 #[derive(Default)]
 pub struct SweptPatchCache {
     entries: FxHashMap<ColliderHandle, CachedRegion>,
@@ -48,24 +50,24 @@ impl SweptPatchCache {
         self.lookahead_substeps = substeps.max(1) as f32;
     }
 
-    /// Triangles covering `query` for `collider`, fetching only on a miss.
+    /// Triangles covering `candidate`'s swept region, fetching only on a miss.
     ///
-    /// `displacement` is this substep's travel; it directs the extra reach a
-    /// fetched region is given so later substeps of the same frame hit.
-    pub fn triangles(
+    /// Its travel this substep directs the extra reach a fetched region is
+    /// given so later substeps of the same frame hit.
+    pub(super) fn triangles(
         &mut self,
-        collider: ColliderHandle,
-        query: &AABB,
-        displacement: &Vector3<f32>,
+        candidate: &CcdCandidate,
         static_geometry: &dyn StaticGeometry,
     ) -> &[Triangle] {
+        let collider = candidate.collider_handle;
+        let query = &candidate.swept_region();
         let hit = self
             .entries
             .get(&collider)
             .is_some_and(|entry| contains(&entry.bounds, query));
 
         if !hit {
-            let bounds = extended(query, &(displacement * self.lookahead_substeps));
+            let bounds = extended(query, &(candidate.displacement() * self.lookahead_substeps));
             let triangles = static_geometry.query_region_triangles(&bounds);
             self.entries
                 .insert(collider, CachedRegion { bounds, triangles });

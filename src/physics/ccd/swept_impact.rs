@@ -3,9 +3,20 @@
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
 use crate::collision::contact::FeatureId;
+use crate::collision::continuous::SweptContact;
 use crate::physics::drive::plan::TractionRow;
 use crate::physics::handle::RigidBodyHandle;
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
+
+use super::candidate::CcdCandidate;
+
+/// What an impact was made on, for the contacts that resolve it.
+pub(super) enum Struck {
+    /// A convex collider of another body.
+    Convex,
+    /// The static geometry's triangles.
+    StaticGeometry,
+}
 
 /// An impact found by sweeping, ready to be turned into solver contacts.
 ///
@@ -27,6 +38,27 @@ pub(super) struct SweptImpact {
     /// keeps its integrated position, and the solver takes over from there.
     pub clamped: RigidBodyHandle,
     pub clamped_rotation: UnitQuaternion<f32>,
+    pub struck: Struck,
+}
+
+impl SweptImpact {
+    /// `candidate`'s impact at `hit`, the pair described by `header`.
+    pub fn new(
+        candidate: &CcdCandidate,
+        hit: SweptContact,
+        header: PairHeader,
+        struck: Struck,
+    ) -> Self {
+        Self {
+            header,
+            toi: hit.t,
+            point: hit.point,
+            normal: hit.normal,
+            clamped: candidate.body_handle,
+            clamped_rotation: candidate.rotation_at(hit.t),
+            struck,
+        }
+    }
 }
 
 /// Build a cold (no warm-start) `SolverContact` for transient CCD contacts.

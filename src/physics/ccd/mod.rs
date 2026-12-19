@@ -6,6 +6,7 @@ mod static_sweep;
 mod strategy;
 mod sweep_clamp;
 mod swept_impact;
+mod triangle_sweep;
 
 pub use ownership::{pair_separation, ContactPairKey, NarrowphaseOwnership};
 pub use patch_cache::SweptPatchCache;
