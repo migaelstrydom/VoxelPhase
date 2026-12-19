@@ -61,6 +61,25 @@ pub fn ray_triangle(
     Some(RayHit { t, point, normal })
 }
 
+/// Where a ray first meets any of `triangles`, from in front or behind, the
+/// first of equals.
+pub fn first_ray_hit(
+    origin: Point3<f32>,
+    direction: Vector3<f32>,
+    triangles: impl IntoIterator<Item = Triangle>,
+    max_t: f32,
+) -> Option<RayHit> {
+    let mut earliest: Option<RayHit> = None;
+    for triangle in triangles {
+        if let Some(hit) = ray_triangle(origin, direction, &triangle, max_t) {
+            if earliest.as_ref().is_none_or(|e| hit.t < e.t) {
+                earliest = Some(hit);
+            }
+        }
+    }
+    earliest
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

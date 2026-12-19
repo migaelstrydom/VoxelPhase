@@ -10,7 +10,6 @@ use generational_arena::Arena;
 use nalgebra::Point3;
 
 use crate::collision::contact::ContactManifold;
-use crate::collision::shape_view::ShapeView;
 use crate::physics::body::RigidBody;
 use crate::physics::collider::{Collider, ColliderMaterial};
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
@@ -92,12 +91,7 @@ fn collider_vs_static(
     if collider.shape().is_surface() {
         return None;
     }
-    let world_tf = collider.world_transform(body.position(), body.rotation());
-    let view = ShapeView {
-        center: Point3::from(world_tf.translation.vector),
-        rotation: world_tf.rotation,
-        shape: collider.shape(),
-    };
+    let view = collider.view(body.position(), body.rotation());
     let linear_velocity = body.linear_velocity();
     let travel = config
         .admits_speculative(

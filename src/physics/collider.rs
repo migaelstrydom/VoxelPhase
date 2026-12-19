@@ -7,7 +7,7 @@ use nalgebra::{Isometry3, Matrix3, Point3, UnitQuaternion, Vector3};
 use super::bulk::{BulkShape, Volume};
 use super::collision_filter::CollisionFilter;
 use super::math::{box_inertia_tensor, capsule_inertia_tensor, sphere_inertia_tensor};
-use crate::collision::{ConvexHull, TriangleSurface};
+use crate::collision::{ConvexHull, ShapeView, TriangleSurface};
 
 /// How far a hard material (stone, glass, metal, wood) yields under a blow
 /// before it stops it, m: the default [`ColliderMaterial::give`].
@@ -499,6 +499,21 @@ impl Collider {
                 .translation
                 .vector,
         )
+    }
+
+    /// The collider's shape where it stands in the world, its body placed at
+    /// `body_position` and `body_rotation`.
+    pub fn view(
+        &self,
+        body_position: Point3<f32>,
+        body_rotation: UnitQuaternion<f32>,
+    ) -> ShapeView<'_> {
+        let placed = self.world_transform(body_position, body_rotation);
+        ShapeView {
+            center: Point3::from(placed.translation.vector),
+            rotation: placed.rotation,
+            shape: &self.shape,
+        }
     }
 }
 

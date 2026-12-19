@@ -771,12 +771,7 @@ impl<'a> BodySweep<'a> {
         let world = self.world;
         let body = world.body(body)?;
         let collider = world.collider(collider)?;
-        let transform = collider.world_transform(body.position(), body.rotation());
-        Some(ShapeView {
-            center: Point3::from(transform.translation.vector),
-            rotation: transform.rotation,
-            shape: collider.shape(),
-        })
+        Some(collider.view(body.position(), body.rotation()))
     }
 }
 

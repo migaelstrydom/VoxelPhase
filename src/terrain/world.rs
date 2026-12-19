@@ -41,7 +41,7 @@ use super::render_cache::{next_revision, ChunkRenderData};
 use super::segment::Segment;
 use super::surface;
 use super::voxel::VoxelMaterial;
-use crate::collision::ray_triangle::{ray_triangle, RayHit};
+use crate::collision::ray_triangle::{first_ray_hit, RayHit};
 use crate::collision::{MeshPatch, PatchTriangle, SurfaceId, Triangle, AABB};
 use crate::core::error::EngineResult;
 use crate::physics::{StaticGeometry, StaticSurface};
@@ -935,20 +935,8 @@ impl ProbeTarget for TerrainWorld {
         // A ray needs the triangles alone: the patch's adjacency is for contacts.
         let triangles = self.query_region_triangles(&sweep_aabb);
 
-        let mut earliest: Option<RayHit> = None;
-        for triangle in &triangles {
-            if let Some(hit) = ray_triangle(origin, direction, triangle, length) {
-                if earliest.as_ref().is_none_or(|e: &RayHit| hit.t < e.t) {
-                    earliest = Some(hit);
-                }
-            }
-        }
-
-        earliest.map(|h| ProbeHit {
-            t: h.t / length,
-            point: h.point,
-            normal: h.normal,
-        })
+        first_ray_hit(origin, direction, triangles, length)
+            .map(|hit| ProbeHit::along_ray(hit, length))
     }
 }
 

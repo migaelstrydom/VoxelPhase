@@ -6,6 +6,8 @@
 use nalgebra::{Point3, Vector3};
 use specs::{Component, VecStorage};
 
+use crate::collision::RayHit;
+
 /// A ray probe in world coordinates.
 ///
 /// The sensing system executes probes without knowing their purpose.
@@ -72,6 +74,18 @@ pub struct ProbeHit {
     pub point: Point3<f32>,
     /// Surface normal at the contact point, pointing away from the surface.
     pub normal: Vector3<f32>,
+}
+
+impl ProbeHit {
+    /// A ray's hit on a triangle, for a probe `length` of the ray's direction
+    /// long.
+    pub fn along_ray(hit: RayHit, length: f32) -> Self {
+        Self {
+            t: hit.t / length,
+            point: hit.point,
+            normal: hit.normal,
+        }
+    }
 }
 
 /// Any collidable surface that can be queried by ray probes.

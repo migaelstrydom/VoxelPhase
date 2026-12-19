@@ -61,6 +61,7 @@ mod narrowphase;
 mod pipeline;
 mod pressure;
 pub mod profile;
+mod ray_cast;
 mod rest_pose;
 mod silhouette;
 mod sleep;

@@ -15,9 +15,7 @@
 //! that switches to the index finds the same things in the same order.
 
 use generational_arena::Arena;
-use nalgebra::Point3;
 
-use crate::collision::shape_view::ShapeView;
 use crate::collision::AABB;
 
 use super::body::RigidBody;
@@ -71,12 +69,7 @@ impl ColliderBounds {
                 let Some(collider) = colliders.get(collider_handle.0) else {
                     continue;
                 };
-                let transform = collider.world_transform(body.position(), body.rotation());
-                let view = ShapeView {
-                    center: Point3::from(transform.translation.vector),
-                    rotation: transform.rotation,
-                    shape: collider.shape(),
-                };
+                let view = collider.view(body.position(), body.rotation());
                 self.entries.push((RigidBodyHandle(index), collider_handle));
                 self.bounds.push(view.query_aabb(BOUNDS_MARGIN));
             }
