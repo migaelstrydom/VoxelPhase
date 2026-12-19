@@ -29,6 +29,11 @@ impl Tolerance {
         proud: 0.03,
         sunk: 0.02,
     };
+    /// For a held solid colliding as its triangles: 3 cm either way.
+    pub const HELD: Self = Self {
+        proud: 0.03,
+        sunk: 0.03,
+    };
 
     /// How far apart the gauge samples a surface to judge it: half the
     /// smaller way.

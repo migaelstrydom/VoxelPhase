@@ -8,6 +8,7 @@
 //!     Part: shapes in slots · tints · splits     .model(ids, origin) ──▶ Model with its levels
 //!     contact shade                              .looks(ids) ──▶ a Look per part, with its levels
 //!                                                .rest_mesh(part, slot) ──▶ for a deformer
+//!                                                .collision_surface(part, tolerance) ──▶ triangles to collide as (kept)
 //! ```
 //!
 //! How to build a spawnable's look with one: `src/app/spawnables/README.md`.
@@ -17,6 +18,7 @@ mod describe;
 pub mod pattern;
 mod sculpted;
 mod simplify;
+mod surfaces;
 mod tally;
 mod tint;
 

@@ -11,6 +11,7 @@
 //!            the finest
 //! ```
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use nalgebra::{Matrix4, Point3, Vector3};
@@ -18,8 +19,11 @@ use rayon::prelude::*;
 
 use super::describe::{Part, Placed, Sculpture, Slot};
 use super::simplify::simplified_together;
+use super::surfaces::CollisionSurfaces;
 use super::tally;
 use super::tint::ContactShade;
+use crate::collision::Triangle;
+use crate::fit::{ReducedSurface, Tolerance};
 use crate::model::{Detail, Look, Mesh, MeshPrimitive, Model, ModelPart, Transform};
 use crate::rendering::material::MaterialId;
 use crate::shape::measure::MeasuredAgainst;
@@ -40,6 +44,9 @@ const MOST_LEVELS: usize = 6;
 pub struct Sculpted {
     /// Finest first.
     levels: Vec<Level>,
+    /// Its parts' surfaces for colliding as triangles, as they are asked
+    /// for.
+    surfaces: CollisionSurfaces,
 }
 
 /// The sculpture made at one level of detail.
@@ -180,7 +187,10 @@ impl Sculpture {
             deviation = deviation.max(self.measured(&meshes, &finest_whole));
             levels.push(self.level(meshes, deviation));
         }
-        Sculpted { levels }
+        Sculpted {
+            levels,
+            surfaces: CollisionSurfaces::default(),
+        }
     }
 
     /// A level of `meshes`, one part's each, straying by `deviation`.
@@ -448,6 +458,26 @@ impl Sculpted {
             .collect()
     }
 
+    /// `part`'s finest surface, every slot of it, reduced to collide as its
+    /// triangles within `tolerance` (`fit::SurfaceReducer`), in the part's
+    /// frame, as [`looks`](Self::looks) are. Reduced the first time it is
+    /// asked for, and kept.
+    pub fn collision_surface(&self, part: usize, tolerance: Tolerance) -> Arc<ReducedSurface> {
+        self.surfaces.get(part, tolerance, || {
+            self.levels[0].parts[part]
+                .meshes
+                .iter()
+                .flat_map(|(_, mesh)| {
+                    mesh.indices.chunks_exact(3).map(|corners| {
+                        let [a, b, c] =
+                            [0, 1, 2].map(|i| Point3::from(mesh.vertices[corners[i] as usize].pos));
+                        Triangle::new(a, b, c)
+                    })
+                })
+                .collect()
+        })
+    }
+
     /// The finest mesh of `part`'s `slot`, in the part's frame: the rest
     /// shape a jaw, a bulge, a ripple or a drape deforms.
     ///
@@ -482,6 +512,8 @@ mod tests {
     use rustc_hash::FxHashMap;
 
     use super::*;
+    use crate::collision::SurfaceId;
+    use crate::fit::{gauge, Drawn, Triangles};
     use crate::rendering::colour::Colour;
     use crate::sculpture::{ContactShade, Part};
     use crate::shape::{Ellipsoid, Ovoid, Sweep};
@@ -540,6 +572,51 @@ mod tests {
         let materials: Vec<MaterialId> = part.primitives.iter().map(|p| p.material).collect();
         assert_eq!(materials, ids.to_vec());
         assert_eq!(part.local_transform.translation, -origin);
+    }
+
+    #[test]
+    fn a_collision_surface_is_closed_within_its_tolerance_far_coarser_and_kept() {
+        let sculpted = horned().sculpt();
+        let tolerance = Tolerance::HELD;
+        let reduced = sculpted.collision_surface(0, tolerance);
+
+        let surface = reduced.surface(SurfaceId::UNSPECIFIED);
+        let open = surface
+            .neighbours()
+            .iter()
+            .flatten()
+            .filter(|n| n.is_none())
+            .count();
+        assert_eq!(open, 0, "every edge has a neighbour");
+
+        let finest: Vec<Triangle> = sculpted
+            .meshes_at(0)
+            .flat_map(|(_, _, mesh)| {
+                mesh.indices.chunks_exact(3).map(|c| {
+                    let [a, b, d] =
+                        [0, 1, 2].map(|i| Point3::from(mesh.vertices[c[i] as usize].pos));
+                    Triangle::new(a, b, d)
+                })
+            })
+            .collect();
+        let fit = gauge(
+            &Drawn::new(finest.clone()),
+            &Triangles::new(reduced.triangles().collect()),
+            0.5 * tolerance.spacing(),
+        );
+        assert!(
+            tolerance.holds(&fit),
+            "it strays within the tolerance: {fit:?}"
+        );
+        assert!(
+            reduced.len() * 4 < finest.len(),
+            "{} triangles of {}",
+            reduced.len(),
+            finest.len()
+        );
+
+        let again = sculpted.collision_surface(0, tolerance);
+        assert!(Arc::ptr_eq(&reduced, &again), "it is made once");
     }
 
     #[test]

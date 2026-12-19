@@ -16,6 +16,12 @@
 //! ```text
 //!   Drawn ──▶ Fitter (HullFitter, within HullLimits) ──▶ Fitted { hulls, Fit }
 //! ```
+//!
+//! And the reducer, which makes a surface that collides as its triangles:
+//!
+//! ```text
+//!   drawn triangles ──▶ SurfaceReducer (within a Tolerance) ──▶ ReducedSurface { triangles, Fit }
+//! ```
 
 mod collided;
 mod drawn;
@@ -28,6 +34,7 @@ mod lump;
 mod sampling;
 mod shape_surface;
 mod shapes;
+mod surface_reducer;
 mod triangles;
 
 pub use collided::{Collided, SurfacePoint};
@@ -37,6 +44,7 @@ pub use gauge::{gauge, gauge_where, proud, Fit};
 pub use hull_fitter::{HullFitter, HullLimits, Wrapped};
 pub use looks::{look_triangles, model_triangles};
 pub use shapes::Shapes;
+pub use surface_reducer::{ReducedSurface, SurfaceReducer};
 #[cfg(test)]
 pub(crate) use triangles::tests::box_triangles;
 pub use triangles::Triangles;
