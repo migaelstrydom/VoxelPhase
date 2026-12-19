@@ -57,3 +57,103 @@ pub(super) fn sweep_against_surfaces(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use generational_arena::Arena;
+    use nalgebra::{Point3, Vector3};
+    use rustc_hash::{FxHashMap, FxHashSet};
+
+    use super::*;
+    use crate::collision::convex_hull::cube_hull;
+    use crate::collision::{SurfaceId, TriangleSurface};
+    use crate::physics::body::{RigidBody, RigidBodyDesc};
+    use crate::physics::ccd::candidate::collect_candidates_into;
+    use crate::physics::ccd::ownership::{ContactPairKey, NarrowphaseOwnership};
+    use crate::physics::collider::{Collider, ColliderDesc};
+    use crate::physics::collision_filter::CollisionFilter;
+    use crate::physics::handle::ColliderHandle;
+    use crate::physics::hit::{HitConfig, HitRecorder};
+    use crate::physics::impact::ImpactLedger;
+
+    const DT: f32 = 1.0 / 240.0;
+
+    fn add(
+        bodies: &mut Arena<RigidBody>,
+        colliders: &mut Arena<Collider>,
+        body: RigidBodyDesc,
+        collider: ColliderDesc,
+    ) -> (RigidBodyHandle, ColliderHandle) {
+        let collider = Collider::new(collider, CollisionFilter::default());
+        let collider = ColliderHandle(colliders.insert(collider));
+        let mut body = RigidBody::new(body);
+        body.add_collider(collider);
+        (RigidBodyHandle(bodies.insert(body)), collider)
+    }
+
+    /// Impacts found by a ball that falls through a surface in one substep,
+    /// the narrowphase having made their pair's contacts when the ball was
+    /// `drifted` above where it ends.
+    fn impacts_once_drifted(drifted: f32) -> usize {
+        let (mut bodies, mut colliders) = (Arena::new(), Arena::new());
+        let corners = [
+            Point3::new(-2.0, 0.0, -2.0),
+            Point3::new(0.0, 0.0, 2.0),
+            Point3::new(2.0, 0.0, -2.0),
+        ];
+        let sheet = TriangleSurface::new(&corners, &[[0, 1, 2]], SurfaceId::UNSPECIFIED);
+        let hull = cube_hull(Vector3::new(2.0, 0.1, 2.0));
+        let (_, surface) = add(
+            &mut bodies,
+            &mut colliders,
+            RigidBodyDesc::static_body(),
+            ColliderDesc::surface(Arc::new(sheet), Arc::new(hull), 2500.0),
+        );
+        let (start, end) = (Point3::new(0.0, 0.3, 0.0), Point3::new(0.0, -0.1, 0.0));
+        let (ball, ball_collider) = add(
+            &mut bodies,
+            &mut colliders,
+            RigidBodyDesc::dynamic()
+                .position(end)
+                .linear_velocity((end - start) / DT),
+            ColliderDesc::sphere(0.1),
+        );
+        let rotation = bodies[ball.0].rotation();
+
+        let mut ownership = NarrowphaseOwnership::new();
+        ownership.insert(
+            ContactPairKey::new(surface, ball_collider),
+            end.coords + Vector3::new(0.0, drifted, 0.0),
+        );
+        let ctx = CcdContext {
+            bodies: &mut bodies,
+            colliders: &colliders,
+            constraints: &Arena::new(),
+            contact_events: &mut Vec::new(),
+            impacts: &mut ImpactLedger::default(),
+            hits: &mut HitRecorder::default(),
+            hit_config: HitConfig::default(),
+            narrowphase_ownership: &ownership,
+            sleeping: None,
+            pre_states: &FxHashMap::from_iter([(ball.0, (start, rotation))]),
+            contact_margin: 0.02,
+            restitution_velocity_threshold: 0.5,
+            ccd_threshold: 0.5,
+            ccd_frame_coverage: 1.5,
+            substeps_per_frame: 4,
+        };
+        let (mut candidates, mut found) = (Vec::new(), Vec::new());
+        collect_candidates_into(&ctx, DT, &FxHashSet::default(), &mut candidates);
+        assert_eq!(candidates.len(), 1, "the ball is fast enough to sweep");
+        sweep_against_surfaces(&ctx, &candidates, &mut found);
+        found.len()
+    }
+
+    /// A pair is the solver's until it has drifted half the ball's radius from
+    /// where its contacts were made, and is swept from then on.
+    #[test]
+    fn a_pair_the_narrowphase_owns_is_swept_once_it_has_drifted() {
+        assert_eq!(impacts_once_drifted(0.04), 0);
+        assert_eq!(impacts_once_drifted(0.06), 1);
+    }
+}
