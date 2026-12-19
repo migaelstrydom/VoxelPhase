@@ -15,7 +15,6 @@ use super::ccd::{
 };
 use super::collider::{Collider, ColliderDesc};
 use super::collider_bounds::ColliderBounds;
-use super::collider_shape::ColliderShape;
 use super::collision_filter::{CollisionFilter, Layers};
 use super::constraint::suspension::{
     cast_suspension, Suspension, SuspensionDesc, SuspensionReadout,
@@ -48,7 +47,7 @@ use super::pipeline::normal_smoothing::NormalSmoothingConfig;
 use super::pipeline::pair::SolverManifold;
 use super::pressure;
 use super::profile::{FrameProfile, PhysicsStage};
-use super::ray_cast::ray_vs_shape;
+use super::ray_cast::ray_vs_collider;
 use super::silhouette;
 use super::sleep::{SleepManager, SleepManagerConfig};
 use super::solver::{ConstraintSolver, ManifoldConditioner, ManifoldConditions, PgsNgsSolver};
@@ -665,9 +664,9 @@ impl PhysicsWorld {
         static_geometry: &dyn StaticGeometry,
         cast: &SphereCast<'_>,
     ) -> Option<SphereCastHit> {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere {
+        let sphere = ConvexShape::Sphere {
             radius: cast.radius,
-        });
+        };
         let view = ShapeView {
             center: cast.origin,
             rotation: UnitQuaternion::identity(),
@@ -2015,7 +2014,7 @@ impl PhysicsWorld {
                 continue;
             }
             let view = collider.view(body.position(), body.rotation());
-            let hit = ray_vs_shape(origin, direction, length, &view);
+            let hit = ray_vs_collider(origin, direction, length, &view);
             if let Some(hit) = hit {
                 if earliest.as_ref().map_or(true, |(_, e)| hit.t < e.t) {
                     earliest = Some((handle, hit));

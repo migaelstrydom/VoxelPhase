@@ -12,7 +12,6 @@ use super::contact_event::{ContactEvent, ContactSource};
 use super::handle::RigidBodyHandle;
 use super::pipeline::pair::{PairHeader, PairManifold, SolverManifold};
 use super::static_geometry::StaticGeometry;
-use crate::collision::shape_view::ShapeView;
 use crate::collision::ConvexShape;
 use crate::debug::{DebugLines, DebugLog, DebugOverlays};
 use crate::rendering::Colour;
@@ -352,12 +351,7 @@ impl PhysicsDebugger {
                     continue;
                 };
 
-                let world_tf = collider.world_transform(body.position(), body.rotation());
-                let view = ShapeView {
-                    center: Point3::from(world_tf.translation.vector),
-                    rotation: world_tf.rotation,
-                    shape: collider.shape(),
-                };
+                let view = collider.view(body.position(), body.rotation());
                 let query_aabb = view.query_aabb(contact_margin);
                 let patch = static_geometry.query_region(&query_aabb);
 
@@ -408,8 +402,9 @@ impl PhysicsDebugger {
                     }) => {
                         overlays.add_capsule(center, rotation, *half_height, *radius, colour);
                     }
-                    super::ColliderShape::Convex(ConvexShape::Box { .. })
-                    | super::ColliderShape::Convex(ConvexShape::Hull { .. })
+                    super::ColliderShape::Convex(
+                        ConvexShape::Box { .. } | ConvexShape::Hull { .. },
+                    )
                     | super::ColliderShape::Surface(_) => {}
                 }
             }

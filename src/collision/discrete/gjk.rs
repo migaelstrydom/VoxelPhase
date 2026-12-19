@@ -465,7 +465,6 @@ mod tests {
     use crate::collision::shape_view::ShapeView;
     use crate::collision::support::SupportSphere;
     use crate::collision::ConvexShape;
-    use crate::physics::ColliderShape;
     use nalgebra::UnitQuaternion;
 
     fn approx_eq(a: f32, b: f32, tol: f32) -> bool {
@@ -536,9 +535,9 @@ mod tests {
         let view = ShapeView {
             center: Point3::new(0.0, 3.0, 0.0),
             rotation: UnitQuaternion::identity(),
-            shape: &ColliderShape::Convex(ConvexShape::Hull {
+            shape: &ConvexShape::Hull {
                 hull: std::sync::Arc::new(prism),
-            }),
+            },
         };
 
         // Walk the sphere in, so a single unlucky position cannot pass by luck.

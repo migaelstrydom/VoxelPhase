@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 
 use crate::collision::continuous::{gjk_raycast, SweptContact};
 use crate::collision::shape_view::ShapeView;
-use crate::collision::AABB;
+use crate::collision::{ConvexShape, AABB};
 use crate::physics::broadphase::SweepAndPrune;
 use crate::physics::collider::ColliderMaterial;
 use crate::physics::collider_shape::ColliderShape;
@@ -35,7 +35,7 @@ use super::triangle_sweep::is_tunnelling_hit;
 struct SweepEntry {
     body: RigidBodyHandle,
     collider: ColliderHandle,
-    shape: ColliderShape,
+    shape: ConvexShape,
     material: ColliderMaterial,
     filter: CollisionFilter,
     pre_center: Point3<f32>,
@@ -180,15 +180,16 @@ impl DynamicSweep {
                 let Some(collider) = ctx.colliders.get(collider_handle.0) else {
                     continue;
                 };
-                // A triangle surface is swept against by `surface_sweep`.
-                if collider.shape().is_surface() {
-                    continue;
-                }
+                let shape = match collider.shape() {
+                    ColliderShape::Convex(shape) => shape,
+                    // Swept against by `surface_sweep`.
+                    ColliderShape::Surface(_) => continue,
+                };
                 let pre = collider.world_transform(pre_pos, pre_rot);
                 self.entries.push(SweepEntry {
                     body: handle,
                     collider: *collider_handle,
-                    shape: collider.shape().clone(),
+                    shape: shape.clone(),
                     material: *collider.material(),
                     filter: *collider.filter(),
                     pre_center: Point3::from(pre.translation.vector),

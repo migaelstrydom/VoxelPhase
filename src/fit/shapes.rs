@@ -5,7 +5,6 @@ use nalgebra::{Isometry3, Point3};
 use super::collided::{Collided, SurfacePoint};
 use super::shape_surface;
 use crate::collision::{ConvexShape, ShapeView, AABB};
-use crate::physics::ColliderShape;
 
 /// How deep inside another shape a point of a shape's surface must lie to
 /// be no part of the surface they make together, m.
@@ -30,11 +29,10 @@ impl Shapes {
         let placed = placed
             .into_iter()
             .map(|(at, shape)| {
-                let touched = ColliderShape::from(shape.clone());
                 let view = ShapeView {
                     center: at.translation.vector.into(),
                     rotation: at.rotation,
-                    shape: &touched,
+                    shape: &shape,
                 };
                 let bounds = view.query_aabb(0.0);
                 Placed { shape, at, bounds }

@@ -43,6 +43,7 @@ pub mod ccd;
 mod collider;
 mod collider_bounds;
 mod collider_shape;
+mod collider_view;
 mod collision_filter;
 pub mod constraint;
 mod contact_event;
@@ -82,6 +83,7 @@ pub use bulk::{BulkShape, Envelope, EnvelopePart, MassPartRef, MassParts, Volume
 pub use ccd::{CcdStrategy, SweepClampCcd};
 pub use collider::{Collider, ColliderDesc, ColliderMaterial, FrictionModel, HARD_GIVE};
 pub use collider_shape::{ColliderShape, SolidSurface, CORNER_ROUNDING};
+pub use collider_view::ColliderView;
 pub use collision_filter::{CollisionFilter, Layers};
 pub use constraint::spring::Spring;
 pub use constraint::spring_slider::SpringSlider;

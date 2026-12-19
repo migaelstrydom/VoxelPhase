@@ -124,13 +124,12 @@ mod tests {
     use super::*;
     use crate::collision::convex_hull::cube_hull;
     use crate::collision::ConvexShape;
-    use crate::physics::ColliderShape;
 
     /// A capsule lying flat on top of a hull block, sunk `depth` into it.
     fn lying_on_a_block(depth: f32) -> ContactManifold {
-        let hull = ColliderShape::Convex(ConvexShape::Hull {
+        let hull = ConvexShape::Hull {
             hull: Arc::new(cube_hull(Vector3::new(1.0, 0.5, 1.0))),
-        });
+        };
         let hull_view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -141,10 +140,10 @@ mod tests {
         let rotation =
             UnitQuaternion::from_axis_angle(&Vector3::z_axis(), std::f32::consts::FRAC_PI_2);
         let center = Point3::new(0.1, 0.5 + radius - depth, 0.0);
-        let shape = ColliderShape::Convex(ConvexShape::Capsule {
+        let shape = ConvexShape::Capsule {
             half_height,
             radius,
-        });
+        };
         let capsule_view = ShapeView {
             center,
             rotation,

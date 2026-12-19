@@ -17,7 +17,7 @@ use crate::collision::shape_view::ShapeView;
 use crate::collision::{ConvexShape, Triangle, AABB};
 
 use super::collider_bounds::BOUNDS_MARGIN;
-use super::collider_shape::ColliderShape;
+use super::collider_view::ColliderView;
 
 /// How much further than the first touch, in metres, another touch still
 /// counts as the same one: a sphere arriving on an edge meets both faces
@@ -80,7 +80,7 @@ pub(super) fn cast_against_triangle(
         return None;
     }
     match view.shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
+        ConvexShape::Sphere { radius } => {
             swept_sphere_triangle(view.center, view.center + travel, *radius, triangle)
                 .map(|touch| FaceHit::by_sphere(touch, triangle.normal()))
         }
@@ -89,15 +89,33 @@ pub(super) fn cast_against_triangle(
 }
 
 /// Where `view`, translated by `travel`, first touches the collider
+/// `obstacle`: a convex one whole, a triangle surface as terrain is, triangle
+/// by triangle.
+pub(super) fn cast_against_collider(
+    view: &ShapeView,
+    obstacle: &ColliderView,
+    travel: Vector3<f32>,
+) -> Option<FaceHit> {
+    match obstacle {
+        ColliderView::Convex(obstacle) => cast_against_shape(view, obstacle, travel),
+        ColliderView::Surface(surface) => first_of(
+            travel,
+            surface
+                .triangles_near(&swept_bounds(view, travel))
+                .filter_map(|triangle| cast_against_triangle(view, &triangle, travel)),
+        ),
+    }
+}
+
+/// Where `view`, translated by `travel`, first touches the convex shape
 /// `obstacle`.
 ///
 /// A sphere is cast in closed form against a sphere, and against the faces
 /// of a box or a hull (their edges and corners with them), for the reason it
 /// is against a triangle: GJK's normal for a sphere arriving on a body's edge
 /// leans off the true one, by over ten degrees on a box's top edge, and can
-/// point into the body. Against a triangle surface every shape is cast as it
-/// is against terrain, triangle by triangle.
-pub(super) fn cast_against_collider(
+/// point into the body.
+fn cast_against_shape(
     view: &ShapeView,
     obstacle: &ShapeView,
     travel: Vector3<f32>,
@@ -105,19 +123,7 @@ pub(super) fn cast_against_collider(
     let start = view.center;
     let end = start + travel;
     match (view.shape, obstacle.shape) {
-        (_, ColliderShape::Surface(surface)) => {
-            let triangles = surface
-                .triangles()
-                .triangles_near(&swept_bounds(view, travel), &obstacle.pose());
-            first_of(
-                travel,
-                triangles.filter_map(|triangle| cast_against_triangle(view, &triangle, travel)),
-            )
-        }
-        (
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
-            ColliderShape::Convex(ConvexShape::Sphere { radius: other }),
-        ) => {
+        (ConvexShape::Sphere { radius }, ConvexShape::Sphere { radius: other }) => {
             // Touching it already and moving away, the sphere passes out
             // unseen, as it does from a box's or a hull's faces.
             let apart = start - obstacle.center;
@@ -141,10 +147,7 @@ pub(super) fn cast_against_collider(
                 point: obstacle.center + normal * *other,
             }))
         }
-        (
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
-            ColliderShape::Convex(ConvexShape::Box { half_extents }),
-        ) => {
+        (ConvexShape::Sphere { radius }, ConvexShape::Box { half_extents }) => {
             let axes = [Vector3::x(), Vector3::y(), Vector3::z()].map(|a| obstacle.rotation * a);
             let faces = (0..3).flat_map(|i| {
                 let (u, v) = (axes[(i + 1) % 3], axes[(i + 2) % 3]);
@@ -167,21 +170,18 @@ pub(super) fn cast_against_collider(
             });
             sphere_against_faces(start, travel, *radius, faces)
         }
-        (
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
-            ColliderShape::Convex(ConvexShape::Hull { hull }),
-        ) => {
+        (ConvexShape::Sphere { radius }, ConvexShape::Hull { hull }) => {
             if misses_grown_hull(start, travel, *radius, obstacle, hull) {
                 return None;
             }
             sphere_against_hull(start, travel, *radius, obstacle, hull)
         }
         (
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Sphere { radius },
+            ConvexShape::Capsule {
                 half_height,
                 radius: other,
-            }),
+            },
         ) => {
             // Solved outright, as against a sphere: GJK's march ends in an
             // EPA expansion, which converges slowly on a round shape, and a
@@ -210,19 +210,25 @@ pub(super) fn cast_against_collider(
 
 /// A touch at the start, for a sphere whose centre is inside a box or a hull:
 /// on the face nearest the centre.
-pub(super) fn sphere_inside(view: &ShapeView, obstacle: &ShapeView) -> Option<FaceHit> {
-    let ColliderShape::Convex(ConvexShape::Sphere { .. }) = view.shape else {
+pub(super) fn sphere_inside(view: &ShapeView, obstacle: &ColliderView) -> Option<FaceHit> {
+    let ConvexShape::Sphere { .. } = view.shape else {
         return None;
+    };
+    let obstacle = match obstacle {
+        ColliderView::Convex(obstacle) => obstacle,
+        // Triangles have no inside: a sphere behind a surface's passes out
+        // through them, as it does through terrain's.
+        ColliderView::Surface(_) => return None,
     };
     let local = obstacle.rotation.inverse() * (view.center - obstacle.center);
     let (depth, local_normal) = match obstacle.shape {
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => (0..3)
+        ConvexShape::Box { half_extents } => (0..3)
             .map(|i| {
                 let sign = if local[i] >= 0.0 { 1.0 } else { -1.0 };
                 (half_extents[i] - local[i].abs(), Vector3::ith(i, sign))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))?,
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => hull
+        ConvexShape::Hull { hull } => hull
             .faces
             .iter()
             .map(|face| {
@@ -230,12 +236,8 @@ pub(super) fn sphere_inside(view: &ShapeView, obstacle: &ShapeView) -> Option<Fa
                 ((on_face - local).dot(&face.normal), face.normal)
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))?,
-        // Nothing starts inside a ball or a capsule here. Triangles have no
-        // inside: a sphere behind a surface's passes out through them, as it
-        // does through terrain's.
-        ColliderShape::Convex(ConvexShape::Sphere { .. })
-        | ColliderShape::Convex(ConvexShape::Capsule { .. })
-        | ColliderShape::Surface(_) => return None,
+        // Nothing starts inside a ball or a capsule here.
+        ConvexShape::Sphere { .. } | ConvexShape::Capsule { .. } => return None,
     };
     if depth <= 0.0 {
         return None;
@@ -490,9 +492,9 @@ mod tests {
         let obstacle = ShapeView {
             center: Point3::new(0.2, 1.0, -0.1),
             rotation,
-            shape: &ColliderShape::Convex(ConvexShape::Hull {
+            shape: &ConvexShape::Hull {
                 hull: std::sync::Arc::new(hull.clone()),
-            }),
+            },
         };
         let mut seed = 12345u32;
         let mut random = move || {
@@ -522,13 +524,13 @@ mod tests {
             } else if touch.is_some() {
                 touched += 1;
             }
-            let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius });
+            let sphere = ConvexShape::Sphere { radius };
             let caster = ShapeView {
                 center: start,
                 rotation: nalgebra::UnitQuaternion::identity(),
                 shape: &sphere,
             };
-            let met = cast_against_collider(&caster, &obstacle, travel);
+            let met = cast_against_shape(&caster, &obstacle, travel);
             match (&touch, &met) {
                 (None, None) => {}
                 (Some(all), Some(met)) => {
@@ -582,18 +584,18 @@ mod tests {
                 rng.gen_range(0.05..0.4),
                 rng.gen_range(0.5..2.0),
             );
-            let capsule = ColliderShape::Convex(ConvexShape::Capsule {
+            let capsule = ConvexShape::Capsule {
                 half_height: capsule_radius + length,
                 radius: capsule_radius,
-            });
+            };
             let obstacle = ShapeView {
                 center: Point3::origin(),
                 rotation: nalgebra::UnitQuaternion::new(turn),
                 shape: &capsule,
             };
-            let sphere = ColliderShape::Convex(ConvexShape::Sphere {
+            let sphere = ConvexShape::Sphere {
                 radius: sphere_radius,
-            });
+            };
             let view = ShapeView {
                 center: start,
                 rotation: nalgebra::UnitQuaternion::identity(),
@@ -603,7 +605,7 @@ mod tests {
             if let GjkResult::Intersecting { .. } = gjk_query(&view, &obstacle) {
                 continue;
             }
-            let solved = cast_against_collider(&view, &obstacle, travel);
+            let solved = cast_against_shape(&view, &obstacle, travel);
             let marched = gjk_raycast(&view, &obstacle, travel, Vector3::zeros());
             let half_axis = obstacle.rotation * Vector3::y() * length;
             let (low, high) = (Point3::origin() - half_axis, Point3::origin() + half_axis);

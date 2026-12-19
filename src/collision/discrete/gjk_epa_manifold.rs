@@ -438,7 +438,6 @@ mod tests {
     use crate::collision::ConvexShape;
     use std::sync::Arc;
 
-    use crate::physics::ColliderShape;
     use nalgebra::UnitQuaternion;
 
     fn approx_eq(a: f32, b: f32, tol: f32) -> bool {
@@ -453,10 +452,10 @@ mod tests {
     fn sphere_obb_cross_validation() {
         let margin = 0.02;
 
-        let sphere_shape = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        let sphere_shape = ConvexShape::Sphere { radius: 0.5 };
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
         let view_s = ShapeView {
             center: Point3::new(1.3, 0.0, 0.0),
             rotation: UnitQuaternion::identity(),
@@ -525,8 +524,8 @@ mod tests {
     fn sphere_sphere_single_contact() {
         let margin = 0.0;
 
-        let shape_a = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
-        let shape_b = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
+        let shape_a = ConvexShape::Sphere { radius: 1.0 };
+        let shape_b = ConvexShape::Sphere { radius: 1.0 };
         let view_a = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -550,8 +549,8 @@ mod tests {
 
     #[test]
     fn coincident_spheres_produce_finite_normal() {
-        let shape_a = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
-        let shape_b = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
+        let shape_a = ConvexShape::Sphere { radius: 1.0 };
+        let shape_b = ConvexShape::Sphere { radius: 1.0 };
         let view_a = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -588,12 +587,12 @@ mod tests {
     fn cached_query_matches_uncached_result() {
         let margin = 0.02;
 
-        let shape_a = ColliderShape::Convex(ConvexShape::Box {
+        let shape_a = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
-        let shape_b = ColliderShape::Convex(ConvexShape::Box {
+        };
+        let shape_b = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
         let view_a = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -621,10 +620,10 @@ mod tests {
     fn cached_query_populates_and_reuses_direction() {
         let margin = 0.02;
 
-        let sphere_shape = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        let sphere_shape = ConvexShape::Sphere { radius: 0.5 };
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
         let view_s = ShapeView {
             center: Point3::new(1.3, 0.0, 0.0),
             rotation: UnitQuaternion::identity(),
@@ -670,11 +669,11 @@ mod tests {
         let he = Vector3::new(1.0, 1.0, 1.0);
         let hull = Arc::new(cube_hull(he));
 
-        let shape_hull = ColliderShape::Convex(ConvexShape::Hull { hull });
-        let shape_cap = ColliderShape::Convex(ConvexShape::Capsule {
+        let shape_hull = ConvexShape::Hull { hull };
+        let shape_cap = ConvexShape::Capsule {
             half_height: 1.0,
             radius: 0.3,
-        });
+        };
 
         let rot = UnitQuaternion::identity();
         let view_hull = ShapeView {
@@ -717,11 +716,11 @@ mod tests {
         let he = Vector3::new(1.0, 1.0, 1.0);
         let hull = Arc::new(cube_hull(he));
 
-        let shape_hull = ColliderShape::Convex(ConvexShape::Hull { hull });
-        let shape_cap = ColliderShape::Convex(ConvexShape::Capsule {
+        let shape_hull = ConvexShape::Hull { hull };
+        let shape_cap = ConvexShape::Capsule {
             half_height: 0.8,
             radius: 0.3,
-        });
+        };
 
         let rot = UnitQuaternion::identity();
         let t = 1.45_f32;

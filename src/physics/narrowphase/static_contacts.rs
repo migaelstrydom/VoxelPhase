@@ -11,6 +11,7 @@ use generational_arena::Arena;
 use crate::collision::contact::ContactManifold;
 use crate::physics::body::RigidBody;
 use crate::physics::collider::{Collider, ColliderMaterial};
+use crate::physics::collider_view::ColliderView;
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
 use crate::physics::pipeline::pair::{PairHeader, PairManifold};
 use crate::physics::static_geometry::StaticGeometry;
@@ -85,18 +86,18 @@ fn collider_vs_static(
     config: &NarrowphaseConfig,
     horizon: ContactHorizon,
 ) -> Option<PairManifold> {
-    // Triangles do not meet triangles: a surface makes no contacts with
-    // terrain.
-    if collider.shape().is_surface() {
-        return None;
-    }
-    let view = collider.view(body.position(), body.rotation());
+    let view = match collider.view(body.position(), body.rotation()) {
+        ColliderView::Convex(view) => view,
+        // Triangles do not meet triangles: a surface makes no contacts with
+        // terrain.
+        ColliderView::Surface(_) => return None,
+    };
     let linear_velocity = body.linear_velocity();
     let travel = config
         .admits_speculative(
             linear_velocity.magnitude(),
             horizon,
-            collider.shape().bounding_radius(),
+            view.shape.bounding_radius(),
         )
         .then(|| linear_velocity * horizon.frame_dt());
     let manifold = convex_vs_triangles(&view, travel, config.contact_margin, |query| {

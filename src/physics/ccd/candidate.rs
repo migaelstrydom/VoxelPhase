@@ -10,7 +10,7 @@ use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
 use crate::collision::shape_view::ShapeView;
-use crate::collision::AABB;
+use crate::collision::{ConvexShape, AABB};
 use crate::physics::collider::ColliderMaterial;
 use crate::physics::collider_shape::ColliderShape;
 use crate::physics::collision_filter::CollisionFilter;
@@ -33,7 +33,7 @@ pub(super) struct CcdCandidate {
     /// and the once-per-frame narrowphase will not see the surface before
     /// then.
     pub min_approach: f32,
-    pub shape: ColliderShape,
+    pub shape: ConvexShape,
     pub material: ColliderMaterial,
     /// Which other colliders it meets.
     pub filter: CollisionFilter,
@@ -160,12 +160,13 @@ pub(super) fn collect_candidates_into(
                     let Some(collider) = ctx.colliders.get(collider_handle.0) else {
                         continue;
                     };
-                    // A triangle surface on a body that can move meets
-                    // nothing, so it has nothing to tunnel through.
-                    if collider.shape().is_surface() {
-                        continue;
-                    }
-                    let radius = collider.shape().bounding_radius();
+                    let shape = match collider.shape() {
+                        ColliderShape::Convex(shape) => shape,
+                        // A triangle surface on a body that can move meets
+                        // nothing, so it has nothing to tunnel through.
+                        ColliderShape::Surface(_) => continue,
+                    };
+                    let radius = shape.bounding_radius();
                     let ccd_travel = radius * ctx.ccd_threshold;
                     // Two independent ways to outrun contact generation: a single
                     // substep long enough to skip past geometry, or a whole frame
@@ -206,7 +207,7 @@ pub(super) fn collect_candidates_into(
                         collider_handle: *collider_handle,
                         radius,
                         min_approach: ctx.contact_margin / ctx.substeps_per_frame.max(1) as f32,
-                        shape: collider.shape().clone(),
+                        shape: shape.clone(),
                         material: *collider.material(),
                         filter: *collider.filter(),
                         pre_body_pos: pre_pos,

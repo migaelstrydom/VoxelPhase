@@ -16,10 +16,16 @@ use nalgebra::Vector3;
 use crate::collision::contact::ContactManifold;
 use crate::collision::contact_reducer::{same_surface, ContactReducer};
 use crate::collision::continuous::gjk_raycast;
+use crate::collision::ShapeView;
 
-use super::collider_state::ColliderState;
+/// A convex shape and the velocity it holds over the frame.
+#[derive(Clone, Copy)]
+pub(super) struct MovingShape<'a> {
+    pub view: ShapeView<'a>,
+    pub velocity: Vector3<f32>,
+}
 
-/// Fraction of `frame_dt` at which two colliders, each holding its velocity and
+/// Fraction of `frame_dt` at which two shapes, each holding its velocity and
 /// orientation, first touch — `None` if they do not meet within it.
 ///
 /// Translation only, as in the CCD body sweep: over the band's short horizon a
@@ -27,25 +33,25 @@ use super::collider_state::ColliderState;
 ///
 /// Pairs whose bounding spheres cannot meet are answered without the search —
 /// most of a blast's pairs, which are flying apart.
-pub(super) fn time_of_impact(a: &ColliderState, b: &ColliderState, frame_dt: f32) -> Option<f32> {
+pub(super) fn time_of_impact(a: &MovingShape, b: &MovingShape, frame_dt: f32) -> Option<f32> {
     let relative = (a.velocity - b.velocity) * frame_dt;
     if !bounding_spheres_meet(a, b, relative) {
         return None;
     }
-    gjk_raycast(&a.view(), &b.view(), relative, Vector3::zeros()).map(|hit| hit.t)
+    gjk_raycast(&a.view, &b.view, relative, Vector3::zeros()).map(|hit| hit.t)
 }
 
-/// Whether the colliders' bounding spheres touch at any point while `a` moves
+/// Whether the shapes' bounding spheres touch at any point while `a` moves
 /// by `relative` against `b`.
 ///
 /// A necessary condition for the shapes themselves to touch, so a `false` is
 /// safe to act on whatever the shapes are: each bounding sphere encloses its
-/// shape about the collider's centre, and the shapes, like the spheres, only
+/// shape about its centre, and the shapes, like the spheres, only
 /// translate. Pairs whose spheres already overlap always pass; the test only
 /// rules out pairs that are clear of each other and stay clear.
-fn bounding_spheres_meet(a: &ColliderState, b: &ColliderState, relative: Vector3<f32>) -> bool {
-    let reach = a.shape.bounding_radius() + b.shape.bounding_radius();
-    let offset = a.center - b.center;
+fn bounding_spheres_meet(a: &MovingShape, b: &MovingShape, relative: Vector3<f32>) -> bool {
+    let reach = a.view.shape.bounding_radius() + b.view.shape.bounding_radius();
+    let offset = a.view.center - b.view.center;
     let travel_sq = relative.magnitude_squared();
     let t = if travel_sq > 1e-12 {
         (-offset.dot(&relative) / travel_sq).clamp(0.0, 1.0)
@@ -169,37 +175,25 @@ mod tests {
         assert!(cp.point.coords.magnitude() < 1e-6, "point {:?}", cp.point);
     }
 
-    fn sphere_state(center: Point3<f32>, velocity: Vector3<f32>, radius: f32) -> ColliderState {
-        let handle = generational_arena::Index::from_raw_parts(0, 0);
-        ColliderState {
-            body_handle: crate::physics::handle::RigidBodyHandle(handle),
-            collider_handle: crate::physics::handle::ColliderHandle(handle),
-            center,
-            rotation: nalgebra::UnitQuaternion::identity(),
-            shape: crate::physics::collider_shape::ColliderShape::Convex(ConvexShape::Sphere {
-                radius,
-            }),
+    static BALL: ConvexShape = ConvexShape::Sphere { radius: 0.2 };
+
+    /// A 0.2 m ball at `center`.
+    fn ball(center: Point3<f32>, velocity: Vector3<f32>) -> MovingShape<'static> {
+        MovingShape {
+            view: ShapeView {
+                center,
+                rotation: nalgebra::UnitQuaternion::identity(),
+                shape: &BALL,
+            },
             velocity,
-            material: crate::physics::collider::ColliderMaterial::default(),
-            filter: crate::physics::CollisionFilter::DEFAULT,
-            is_sleeping: false,
-            is_static: false,
         }
     }
 
     /// Two balls flying apart never meet, and are answered without a search.
     #[test]
     fn a_receding_pair_has_no_time_of_impact() {
-        let a = sphere_state(
-            Point3::new(-0.5, 0.0, 0.0),
-            Vector3::new(-12.0, 0.0, 0.0),
-            0.2,
-        );
-        let b = sphere_state(
-            Point3::new(0.5, 0.0, 0.0),
-            Vector3::new(12.0, 0.0, 0.0),
-            0.2,
-        );
+        let a = ball(Point3::new(-0.5, 0.0, 0.0), Vector3::new(-12.0, 0.0, 0.0));
+        let b = ball(Point3::new(0.5, 0.0, 0.0), Vector3::new(12.0, 0.0, 0.0));
         assert!(!bounding_spheres_meet(
             &a,
             &b,
@@ -212,14 +206,10 @@ mod tests {
     /// though it is further apart at both ends of the frame than at the start.
     #[test]
     fn a_pair_passing_close_mid_frame_is_kept() {
-        let a = sphere_state(
-            Point3::new(-0.3, 0.35, 0.0),
-            Vector3::new(36.0, 0.0, 0.0),
-            0.2,
-        );
-        let b = sphere_state(Point3::origin(), Vector3::zeros(), 0.2);
+        let a = ball(Point3::new(-0.3, 0.35, 0.0), Vector3::new(36.0, 0.0, 0.0));
+        let b = ball(Point3::origin(), Vector3::zeros());
         let relative = a.velocity / 60.0;
-        assert!((a.center + relative - b.center).magnitude() > 0.4);
+        assert!((a.view.center + relative - b.view.center).magnitude() > 0.4);
         assert!(bounding_spheres_meet(&a, &b, relative));
         assert!(time_of_impact(&a, &b, 1.0 / 60.0).is_some());
     }
@@ -227,16 +217,8 @@ mod tests {
     /// Two balls closing head on meet where their surfaces touch.
     #[test]
     fn a_closing_pair_meets_where_the_surfaces_touch() {
-        let a = sphere_state(
-            Point3::new(-0.5, 0.0, 0.0),
-            Vector3::new(12.0, 0.0, 0.0),
-            0.2,
-        );
-        let b = sphere_state(
-            Point3::new(0.5, 0.0, 0.0),
-            Vector3::new(-12.0, 0.0, 0.0),
-            0.2,
-        );
+        let a = ball(Point3::new(-0.5, 0.0, 0.0), Vector3::new(12.0, 0.0, 0.0));
+        let b = ball(Point3::new(0.5, 0.0, 0.0), Vector3::new(-12.0, 0.0, 0.0));
         // A 0.6 m gap, closed at 24 m/s over a 1/30 s frame of 0.8 m.
         let t = time_of_impact(&a, &b, 1.0 / 30.0).expect("the pair meets");
         assert!((t - 0.75).abs() < 1e-3, "t = {t}");

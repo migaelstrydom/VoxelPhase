@@ -10,17 +10,17 @@ use crate::collision::contact::ContactManifold;
 use crate::collision::discrete::gjk::GjkCache;
 use crate::collision::dispatch;
 use crate::collision::sat::SatCache;
-use crate::collision::ConvexShape;
+use crate::collision::{ConvexShape, ShapeView, SurfaceView};
 use crate::physics::body::RigidBody;
 use crate::physics::collider::{Collider, ColliderMaterial};
-use crate::physics::collider_shape::ColliderShape;
+use crate::physics::collider_view::ColliderView;
 use crate::physics::handle::ColliderHandle;
 use crate::physics::pipeline::pair::{PairHeader, PairManifold};
 
 use super::collider_state::{collect_collider_states_into, ColliderState};
 use super::config::{ContactHorizon, NarrowphaseConfig};
 use super::scope::ContactScope;
-use super::speculative::{rewind_to_now, time_of_impact};
+use super::speculative::{rewind_to_now, time_of_impact, MovingShape};
 use super::triangle_contacts::convex_vs_triangles;
 use super::work_buffer::NarrowphaseWorkBuffer;
 
@@ -164,22 +164,20 @@ pub fn generate_dynamic_contacts(
     buf.broadphase
         .pairs_into(&buf.bounds, |i| states[i].is_mobile(), &mut buf.pairs);
 
-    buf.surface_pairs
-        .extend(buf.pairs.iter().enumerate().filter_map(|(pair, &(i, j))| {
-            SurfacePair::met(&buf.states[i], &buf.states[j], pair, i, j)
-        }));
     let speculative = &buf.speculative;
-    buf.surface_pairs
-        .par_iter()
-        .map(|p| {
-            let (surface, convex) = (&states[p.surface], &states[p.convex]);
-            let travel = speculative[p.convex].then(|| convex.velocity * frame_dt);
-            surface_pair_manifold(surface, convex, travel, contact_margin)
-        })
-        .collect_into_vec(&mut buf.surface_manifolds);
-    let mut surface_results = buf
-        .surface_pairs
+    let travel = |i: usize| speculative[i].then(|| states[i].velocity * frame_dt);
+    let surface_pairs: Vec<SurfacePair> = buf
+        .pairs
         .iter()
+        .enumerate()
+        .filter_map(|(index, &(i, j))| SurfacePair::met(index, (i, j), states, travel))
+        .collect();
+    surface_pairs
+        .par_iter()
+        .map(|pair| pair.manifold(contact_margin))
+        .collect_into_vec(&mut buf.surface_manifolds);
+    let mut surface_results = surface_pairs
+        .into_iter()
         .zip(buf.surface_manifolds.drain(..))
         .peekable();
 
@@ -191,50 +189,31 @@ pub fn generate_dynamic_contacts(
         if si.body_handle == sj.body_handle || !si.filter.meets(&sj.filter) {
             continue;
         }
-        if si.shape.is_surface() || sj.shape.is_surface() {
-            if let Some((p, manifold)) = surface_results.next_if(|(p, _)| p.pair == pair_idx) {
-                push_if_nonempty(
-                    &mut buf.manifolds,
-                    make_pair_header(&states[p.surface], &states[p.convex]),
-                    manifold,
-                );
+        let (view_a, view_b) = match (si.view(), sj.view()) {
+            (ColliderView::Convex(a), ColliderView::Convex(b)) => (a, b),
+            (ColliderView::Surface(_), _) | (_, ColliderView::Surface(_)) => {
+                if let Some((p, manifold)) = surface_results.next_if(|(p, _)| p.index == pair_idx) {
+                    push_if_nonempty(&mut buf.manifolds, p.header, manifold);
+                }
+                continue;
             }
-            continue;
-        }
-
-        let view_a = si.view();
-        let view_b = sj.view();
+        };
 
         // SAT cache: look up for Box-Box, ConvexHull-ConvexHull, and Box-ConvexHull pairs.
-        let mut sat_cache_opt = match (&si.shape, &sj.shape) {
-            (
-                ColliderShape::Convex(ConvexShape::Box { .. }),
-                ColliderShape::Convex(ConvexShape::Box { .. }),
-            )
-            | (
-                ColliderShape::Convex(ConvexShape::Hull { .. }),
-                ColliderShape::Convex(ConvexShape::Hull { .. }),
-            )
-            | (
-                ColliderShape::Convex(ConvexShape::Box { .. }),
-                ColliderShape::Convex(ConvexShape::Hull { .. }),
-            )
-            | (
-                ColliderShape::Convex(ConvexShape::Hull { .. }),
-                ColliderShape::Convex(ConvexShape::Box { .. }),
-            ) => {
+        let mut sat_cache_opt = match (view_a.shape, view_b.shape) {
+            (ConvexShape::Box { .. }, ConvexShape::Box { .. })
+            | (ConvexShape::Hull { .. }, ConvexShape::Hull { .. })
+            | (ConvexShape::Box { .. }, ConvexShape::Hull { .. })
+            | (ConvexShape::Hull { .. }, ConvexShape::Box { .. }) => {
                 buf.active_sat_pairs
                     .insert((si.collider_handle, sj.collider_handle));
                 let key = SatPairKey::new(si.collider_handle, sj.collider_handle);
                 Some(sat_cache_map.caches.entry(key).or_default())
             }
-            (ColliderShape::Surface(_), _) | (_, ColliderShape::Surface(_)) => {
-                unreachable!("a triangle surface's pairs are met through its triangles above")
-            }
             _ => None,
         };
 
-        let mut gjk_cache_opt = if requires_gjk_fallback(&si.shape, &sj.shape) {
+        let mut gjk_cache_opt = if requires_gjk_fallback(view_a.shape, view_b.shape) {
             buf.active_gjk_pairs
                 .insert((si.collider_handle, sj.collider_handle));
             let key = GjkPairKey::new(si.collider_handle, sj.collider_handle);
@@ -253,32 +232,37 @@ pub fn generate_dynamic_contacts(
 
         // The solver takes normals from body A toward body B; the dispatch's
         // run from the higher-ranked shape.
-        let (first, second) = if dispatch::shape_rank(&si.shape) >= dispatch::shape_rank(&sj.shape)
-        {
-            (si, sj)
-        } else {
-            (sj, si)
-        };
+        let (first, second) =
+            if dispatch::shape_rank(view_a.shape) >= dispatch::shape_rank(view_b.shape) {
+                ((si, &view_a), (sj, &view_b))
+            } else {
+                ((sj, &view_b), (si, &view_a))
+            };
 
         let predict = manifold.is_empty()
             && (buf.speculative[i] || buf.speculative[j])
             && config.admits_speculative_pair((si.velocity - sj.velocity).magnitude(), horizon);
         let manifold = if predict {
-            predict_pair_manifold(first, second, contact_margin, frame_dt)
+            predict_pair_manifold(
+                &first.0.moving(*first.1),
+                &second.0.moving(*second.1),
+                contact_margin,
+                frame_dt,
+            )
         } else {
             debug_assert!(
-                normals_point_from_a_to_b(first, second, &manifold),
+                normals_point_from_a_to_b(first.0, second.0, &manifold),
                 "Contact normal appears to point from B toward A for {:?} vs {:?}. \
                  This usually means the body_a/body_b ordering in PairHeader \
                  doesn't match the manifold's normal convention.",
-                first.shape,
-                second.shape,
+                first.0.shape,
+                second.0.shape,
             );
             manifold
         };
         push_if_nonempty(
             &mut buf.manifolds,
-            make_pair_header(first, second),
+            make_pair_header(first.0, second.0),
             manifold,
         );
     }
@@ -294,41 +278,18 @@ pub fn prune_pair_caches(
     gjk_cache_map.prune(&buf.active_gjk_pairs);
 }
 
-fn requires_gjk_fallback(a: &ColliderShape, b: &ColliderShape) -> bool {
-    assert!(
-        !a.is_surface() && !b.is_surface(),
-        "a triangle surface has no GJK pair: its contacts come from its triangles"
-    );
+fn requires_gjk_fallback(a: &ConvexShape, b: &ConvexShape) -> bool {
     !matches!(
         (a, b),
-        (
-            ColliderShape::Convex(ConvexShape::Sphere { .. }),
-            ColliderShape::Convex(ConvexShape::Sphere { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Sphere { .. }),
-            ColliderShape::Convex(ConvexShape::Box { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Box { .. }),
-            ColliderShape::Convex(ConvexShape::Sphere { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Box { .. }),
-            ColliderShape::Convex(ConvexShape::Box { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Sphere { .. }),
-            ColliderShape::Convex(ConvexShape::Capsule { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Capsule { .. }),
-            ColliderShape::Convex(ConvexShape::Sphere { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Box { .. }),
-            ColliderShape::Convex(ConvexShape::Capsule { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Capsule { .. }),
-            ColliderShape::Convex(ConvexShape::Box { .. })
-        ) | (
-            ColliderShape::Convex(ConvexShape::Capsule { .. }),
-            ColliderShape::Convex(ConvexShape::Capsule { .. })
-        )
+        (ConvexShape::Sphere { .. }, ConvexShape::Sphere { .. })
+            | (ConvexShape::Sphere { .. }, ConvexShape::Box { .. })
+            | (ConvexShape::Box { .. }, ConvexShape::Sphere { .. })
+            | (ConvexShape::Box { .. }, ConvexShape::Box { .. })
+            | (ConvexShape::Sphere { .. }, ConvexShape::Capsule { .. })
+            | (ConvexShape::Capsule { .. }, ConvexShape::Sphere { .. })
+            | (ConvexShape::Box { .. }, ConvexShape::Capsule { .. })
+            | (ConvexShape::Capsule { .. }, ConvexShape::Box { .. })
+            | (ConvexShape::Capsule { .. }, ConvexShape::Capsule { .. })
     )
 }
 
@@ -388,66 +349,63 @@ fn push_if_nonempty(out: &mut Vec<PairManifold>, header: PairHeader, manifold: C
     }
 }
 
-/// A pair of a triangle surface and a convex collider that meet: indices
-/// into the work buffer's pairs and collider states.
-pub(super) struct SurfacePair {
+/// A triangle surface and a convex collider that meet, placed, ready to make
+/// their contacts apart from every other pair.
+struct SurfacePair<'a> {
     /// The pair's index in the broadphase's pairs.
-    pair: usize,
-    /// The collider state carrying the triangle surface.
-    surface: usize,
-    /// The collider state of the convex collider meeting it.
-    convex: usize,
+    index: usize,
+    /// The surface's body as body A.
+    header: PairHeader,
+    surface: SurfaceView<'a>,
+    convex: ShapeView<'a>,
+    /// The convex collider's displacement over the frame, when it is in the
+    /// speculative band.
+    travel: Option<Vector3<f32>>,
 }
 
-impl SurfacePair {
-    /// The pair `(i, j)`, at `pair` in the broadphase's pairs, if it is a
-    /// surface and a convex collider that meet. Triangles do not meet
-    /// triangles, and a surface that stops nothing ([`ColliderShape::stops_others`])
-    /// makes no contacts.
+impl<'a> SurfacePair<'a> {
+    /// The pair `(i, j)` of `states`, at `index` in the broadphase's pairs, if
+    /// it is a surface and a convex collider that meet. `travel` is the
+    /// displacement over the frame of a state in the speculative band.
     fn met(
-        si: &ColliderState,
-        sj: &ColliderState,
-        pair: usize,
-        i: usize,
-        j: usize,
+        index: usize,
+        (i, j): (usize, usize),
+        states: &'a [ColliderState],
+        travel: impl Fn(usize) -> Option<Vector3<f32>>,
     ) -> Option<Self> {
+        let (si, sj) = (&states[i], &states[j]);
         if si.body_handle == sj.body_handle || !si.filter.meets(&sj.filter) {
             return None;
         }
-        let (surface_state, surface, convex) = match (si.shape.is_surface(), sj.shape.is_surface())
-        {
-            (true, false) => (si, i, j),
-            (false, true) => (sj, j, i),
-            _ => return None,
+        let (on, surface, by, convex) = match (si.view(), sj.view()) {
+            (ColliderView::Surface(surface), ColliderView::Convex(convex)) => {
+                (i, surface, j, convex)
+            }
+            (ColliderView::Convex(convex), ColliderView::Surface(surface)) => {
+                (j, surface, i, convex)
+            }
+            // Met whole, by the pair dispatch.
+            (ColliderView::Convex(_), ColliderView::Convex(_)) => return None,
+            // Triangles do not meet triangles.
+            (ColliderView::Surface(_), ColliderView::Surface(_)) => return None,
         };
-        surface_state
-            .shape
-            .stops_others(surface_state.is_static)
-            .then_some(Self {
-                pair,
-                surface,
-                convex,
-            })
+        let struck = &states[on];
+        struck.shape.stops_others(struck.is_static).then(|| Self {
+            index,
+            header: make_pair_header(struck, &states[by]),
+            surface,
+            convex,
+            travel: travel(by),
+        })
     }
-}
 
-/// The manifold of `convex` against the triangle surface `surface`, a
-/// collider of a static body: the surface's triangles round it, met as
-/// terrain's are, with normals from the surface toward `convex`. `travel` is
-/// `convex`'s displacement over the frame when it is in the speculative band.
-fn surface_pair_manifold(
-    surface: &ColliderState,
-    convex: &ColliderState,
-    travel: Option<Vector3<f32>>,
-    contact_margin: f32,
-) -> ContactManifold {
-    let ColliderShape::Surface(skin) = &surface.shape else {
-        unreachable!("the surface side of a surface pair is a triangle surface");
-    };
-    let pose = surface.view().pose();
-    convex_vs_triangles(&convex.view(), travel, contact_margin, |query| {
-        skin.triangles().patch(query, &pose)
-    })
+    /// The surface's triangles round the convex collider, met as terrain's
+    /// are, with normals from the surface toward the collider.
+    fn manifold(&self, contact_margin: f32) -> ContactManifold {
+        convex_vs_triangles(&self.convex, self.travel, contact_margin, |query| {
+            self.surface.patch(query)
+        })
+    }
 }
 
 /// Speculative contacts for a pair that is apart now but meets within
@@ -459,8 +417,8 @@ fn surface_pair_manifold(
 /// many points, and the same normal convention, as the contact the pair will
 /// have once it arrives.
 fn predict_pair_manifold(
-    first: &ColliderState,
-    second: &ColliderState,
+    first: &MovingShape,
+    second: &MovingShape,
     contact_margin: f32,
     frame_dt: f32,
 ) -> ContactManifold {
@@ -470,8 +428,8 @@ fn predict_pair_manifold(
     let travel_first = first.velocity * (frame_dt * t);
     let travel_second = second.velocity * (frame_dt * t);
     let mut manifold = dispatch::generate_manifold(
-        &first.view_moved(travel_first),
-        &second.view_moved(travel_second),
+        &first.view.moved(travel_first),
+        &second.view.moved(travel_second),
         contact_margin,
         None,
         None,
@@ -484,21 +442,20 @@ fn predict_pair_manifold(
 mod tests {
     use super::*;
     use crate::collision::dispatch;
-    use crate::collision::shape_view::ShapeView;
     use nalgebra::{Point3, UnitQuaternion, Vector3};
 
     /// Verify that shape_type_rank produces the expected hierarchy:
     /// Box > Capsule > Sphere, matching the dispatch normal convention.
     #[test]
     fn shape_type_rank_hierarchy() {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
-        let capsule = ColliderShape::Convex(ConvexShape::Capsule {
+        let sphere = ConvexShape::Sphere { radius: 1.0 };
+        let capsule = ConvexShape::Capsule {
             half_height: 1.0,
             radius: 0.5,
-        });
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        };
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
 
         assert!(dispatch::shape_rank(&box_shape) > dispatch::shape_rank(&capsule));
         assert!(dispatch::shape_rank(&capsule) > dispatch::shape_rank(&sphere));
@@ -515,13 +472,13 @@ mod tests {
     #[test]
     fn capsule_box_pair_normal_points_a_to_b() {
         // Capsule at origin, box to the right — overlapping.
-        let capsule_shape = ColliderShape::Convex(ConvexShape::Capsule {
+        let capsule_shape = ConvexShape::Capsule {
             half_height: 1.0,
             radius: 0.5,
-        });
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        };
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(0.5, 0.5, 0.5),
-        });
+        };
         let rot = UnitQuaternion::identity();
 
         let capsule_center = Point3::new(0.0, 0.0, 0.0);
@@ -570,10 +527,10 @@ mod tests {
     /// Same test for sphere-box pair.
     #[test]
     fn sphere_box_pair_normal_points_a_to_b() {
-        let sphere_shape = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        let sphere_shape = ConvexShape::Sphere { radius: 0.5 };
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(0.5, 0.5, 0.5),
-        });
+        };
         let rot = UnitQuaternion::identity();
 
         let sphere_center = Point3::new(0.0, 0.0, 0.0);

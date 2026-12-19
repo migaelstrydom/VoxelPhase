@@ -22,7 +22,6 @@ use crate::collision::segment::segment_segment_closest_points;
 use crate::collision::shape_view::ShapeView;
 use crate::collision::support::ConvexSupport;
 use crate::collision::ConvexShape;
-use crate::physics::ColliderShape;
 
 /// Maximum contacts to retain after reduction.
 const MAX_CONTACTS: usize = 4;
@@ -56,11 +55,11 @@ pub fn hull_hull_manifold(
     gjk_cache: Option<&mut GjkCache>,
 ) -> ContactManifold {
     let hull_a = match a.shape {
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => hull,
+        ConvexShape::Hull { hull } => hull,
         _ => return ContactManifold::empty(),
     };
     let hull_b = match b.shape {
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => hull,
+        ConvexShape::Hull { hull } => hull,
         _ => return ContactManifold::empty(),
     };
 
@@ -567,8 +566,8 @@ mod tests {
 
         // Hull-hull.
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
         let view_a = ShapeView {
             center: Point3::origin(),
             rotation: rot,
@@ -611,8 +610,8 @@ mod tests {
         let margin = 0.02;
         let rot = UnitQuaternion::identity();
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         // Well-separated pair.
         let view_a = ShapeView {
@@ -642,8 +641,8 @@ mod tests {
         let margin = 0.02;
         let rot = UnitQuaternion::identity();
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         let view_a = ShapeView {
             center: Point3::origin(),
@@ -673,8 +672,8 @@ mod tests {
         let he = Vector3::new(1.0, 1.0, 1.0);
         let margin = 0.02;
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         let rot_a = UnitQuaternion::identity();
         let rot_b = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.3);
@@ -710,8 +709,8 @@ mod tests {
         let he = Vector3::new(1.0, 1.0, 1.0);
         let margin = 0.02;
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         // 45-degree rotation about Y — corner-to-face contact.
         let rot_a = UnitQuaternion::identity();
@@ -745,8 +744,8 @@ mod tests {
         let margin = 0.02;
         let rot = UnitQuaternion::identity();
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         // 50% overlap along X.
         let view_a = ShapeView {
@@ -815,8 +814,8 @@ mod tests {
         let hull = Arc::new(ConvexHull::new(vertices, faces));
         let margin = 0.02;
 
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         // Place them with slight overlap.
         let view_a = ShapeView {
@@ -846,8 +845,8 @@ mod tests {
         let he = Vector3::new(1.0, 1.0, 1.0);
         let rot = UnitQuaternion::identity();
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         // Just barely separated (gap = 0.01, less than 2*margin so GJK sees it
         // as margin contact, but far enough that if we set margin=0 for this test
@@ -877,12 +876,12 @@ mod tests {
         let margin = 0.02;
         let rot = UnitQuaternion::identity();
         let hull_data = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull {
+        let shape_a = ConvexShape::Hull {
             hull: hull_data.clone(),
-        });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull {
+        };
+        let shape_b = ConvexShape::Hull {
             hull: hull_data.clone(),
-        });
+        };
 
         let center_a = Point3::origin();
         let center_b = Point3::new(1.5, 0.0, 0.0);
@@ -995,12 +994,12 @@ mod tests {
 
         let hull_a = Arc::new(ConvexHull::new(vertices.clone(), faces.clone()));
         let hull_b = Arc::new(ConvexHull::new(vertices, faces));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull {
+        let shape_a = ConvexShape::Hull {
             hull: hull_a.clone(),
-        });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull {
+        };
+        let shape_b = ConvexShape::Hull {
             hull: hull_b.clone(),
-        });
+        };
 
         let center_a = Point3::new(8.104135, -0.003458, -6.265929);
         let rot_a = UnitQuaternion::from_quaternion(Quaternion::new(
@@ -1044,8 +1043,8 @@ mod tests {
         let margin = 0.05;
         let rot = UnitQuaternion::identity();
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
 
         // Separated by 0.06 (less than 2 * margin = 0.10).
         // SAT runs with margin-inflated overlap, producing contacts with
@@ -1125,12 +1124,12 @@ mod tests {
 
         let hull_a = Arc::new(ConvexHull::new(vertices.clone(), faces.clone()));
         let hull_b = Arc::new(ConvexHull::new(vertices, faces));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull {
+        let shape_a = ConvexShape::Hull {
             hull: hull_a.clone(),
-        });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull {
+        };
+        let shape_b = ConvexShape::Hull {
             hull: hull_b.clone(),
-        });
+        };
 
         let center_a = Point3::new(3.627117, -0.582569, -5.363908);
         let rot_a = UnitQuaternion::from_quaternion(Quaternion::new(
@@ -1263,8 +1262,8 @@ mod tests {
         // Two tetrahedra positioned so that face-only SAT says overlap but
         // edge-edge finds a separating axis.
         let hull = Arc::new(tetrahedron_hull());
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
         let margin = 0.02;
 
         // 45° Y rotation, positioned so edges nearly touch.
@@ -1301,8 +1300,8 @@ mod tests {
         // overestimates depth by ~2-3x; edge-edge should produce the
         // correct (shallower) depth.
         let hull = Arc::new(tetrahedron_hull());
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
         let margin = 0.02;
 
         let view_a = ShapeView {
@@ -1340,8 +1339,8 @@ mod tests {
     fn edge_edge_wedge_contact() {
         // Two wedges (voussoir-like) with rotation producing edge-edge contact.
         let hull = Arc::new(wedge_hull());
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
         let margin = 0.02;
 
         let view_a = ShapeView {
@@ -1376,8 +1375,8 @@ mod tests {
         // Two wedges at a distance where face-only SAT may report overlap
         // but edge-edge correctly separates them.
         let hull = Arc::new(wedge_hull());
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
         let margin = 0.0; // zero margin to isolate geometry
 
         let view_a = ShapeView {
@@ -1507,8 +1506,8 @@ mod tests {
         // work correctly with edge-edge enabled.
         let he = Vector3::new(1.0, 1.0, 1.0);
         let hull = Arc::new(cube_hull(he));
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape_a = ConvexShape::Hull { hull: hull.clone() };
+        let shape_b = ConvexShape::Hull { hull: hull.clone() };
         let margin = 0.02;
 
         // Rotated 45° about Y — corner-to-edge contact, classic edge-edge case.
@@ -1645,12 +1644,12 @@ mod tests {
             0.970569, 0.004452, -0.240733, 0.004823,
         ));
 
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull {
+        let shape_a = ConvexShape::Hull {
             hull: hull_a.clone(),
-        });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull {
+        };
+        let shape_b = ConvexShape::Hull {
             hull: hull_b.clone(),
-        });
+        };
         let view_a = ShapeView {
             center: center_a,
             rotation: rot_a,
@@ -1771,12 +1770,12 @@ mod tests {
             0.747738, -0.252886, -0.074468, -0.609419,
         ));
 
-        let shape_a = ColliderShape::Convex(ConvexShape::Hull {
+        let shape_a = ConvexShape::Hull {
             hull: hull_a.clone(),
-        });
-        let shape_b = ColliderShape::Convex(ConvexShape::Hull {
+        };
+        let shape_b = ConvexShape::Hull {
             hull: hull_b.clone(),
-        });
+        };
         let view_a = ShapeView {
             center: center_a,
             rotation: rot_a,

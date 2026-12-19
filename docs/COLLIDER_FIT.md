@@ -821,13 +821,16 @@ the body is held.
 
 **The triangle surface is a contact shape and nothing else.** It is a new
 collider shape, allowed only on a held body. Mass, inertia, bulk, buoyancy,
-drag and a blast's area all come from the tile's hull, kept beside it. An
+drag and a blast's area all come from the tile's hull, which the surface
+carries (`physics::SolidSurface`). An
 audit (2026-12-18, `docs/collider_fit/PHASE3_AUDIT.md`) found 55
 places that depend on a collider's shape: 23 are never reached for a held
 body, 17 need a new branch, 15 need a decision. About a dozen have a
 catch-all arm that would mishandle a surface in silence (the hull-pair
-manifold falls to GJK, `cleave::hull_of` severs a struck tile whole); each
-gets an arm that refuses it.
+manifold falls to GJK, `cleave::hull_of` severs a struck tile whole). The
+types keep a surface out of them: a collider's shape is a `ConvexShape` or a
+surface, the convex routines take only the first, and a reader of contacts
+matches on a `ColliderView`.
 
 **It reaches the engine as a body pair.** A convex collider against a held
 body is an ordinary pair of two bodies. Its contacts are made by gathering
@@ -1309,7 +1312,7 @@ gate A, and whether the runtime is rebuilt at gate B.
    - *Done: the refusal* (`app::colliders`). A file under `app/` or
      `creature/` fails a test unless it is listed, if it makes a hull by
      any of the five routes there are to one (`ColliderDesc::convex_hull`,
-     `build_convex_hull`, `ConvexHull::new`, a `ColliderShape::ConvexHull`
+     `build_convex_hull`, `ConvexHull::new`, a `ConvexShape::Hull`
      or a `StoneShape::Hull` written out), makes more than one ball, box
      or capsule, or makes one in a loop its body is not made in. One
      primitive that is its own look is free, and so is whatever comes
@@ -1829,14 +1832,15 @@ gate A, and whether the runtime is rebuilt at gate B.
       tolerance; glass bubbles as bodies.
    6. **The hand-over:** a collider's shape swapped in place, hulls clipped
       to their cells, the weld's release, an island leaving whole or
-      split; what the swap means to cleaving, a piece's volume and a glass
-      hole's radius.
+      split; what the swap means to cleaving (`cleave` leaves a struck
+      surface as it is), a piece's volume (its solid's) and a glass hole's
+      radius.
       Three gaps it closes, none reached while no anchored spawnable is
       static: a piece split off that keeps a tie is made dynamic, where its
       surface makes no contacts; `TerrainAnchorSystem` drops the shift
       `set_body_type` returns, which bond anchors need; the debug overlay
       leaves held rocks out.
-   7. **The fit gauge** reads a surface.
+   7. **The fit gauge** reads a surface; it reads the surface's solid.
    8. **The topple test and the creak.**
    9. **Tough against knocks after the first break.**
 

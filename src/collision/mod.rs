@@ -3,7 +3,7 @@
 //! This module provides:
 //! - Core collision types: `ContactPoint`, `ContactManifold`, `FeatureId`
 //! - The convex shapes, `ConvexShape`: their volume, inertia, shadow and bounds
-//! - Shape view for collision dispatch: `ShapeView`
+//! - Placed shapes: `ShapeView` (convex, what dispatch takes) and `SurfaceView` (triangles)
 //! - `ConvexSupport` trait for GJK/EPA/CCD
 //! - Segment geometry utilities
 //! - Contact reduction (area-maximizing)
@@ -38,6 +38,7 @@ mod solid_inertia;
 pub mod sphere_triangle;
 pub mod support;
 mod surface;
+pub mod surface_view;
 pub mod triangle;
 pub mod triangle_closest;
 pub mod triangle_surface;
@@ -50,5 +51,6 @@ pub use mesh_patch::{MeshPatch, PatchTriangle};
 pub use ray_triangle::RayHit;
 pub use shape_view::ShapeView;
 pub use surface::SurfaceId;
+pub use surface_view::SurfaceView;
 pub use triangle::Triangle;
 pub use triangle_surface::TriangleSurface;

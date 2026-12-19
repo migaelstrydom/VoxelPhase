@@ -243,10 +243,10 @@ mod tests {
         ])
         .expect("a quad");
         let (hull, _) = frame.prism(&cell);
-        let shard = ColliderShape::Convex(ConvexShape::Hull { hull: hull.into() });
-        let crate_shape = ColliderShape::Convex(ConvexShape::Box {
+        let shard = ConvexShape::Hull { hull: hull.into() };
+        let crate_shape = ConvexShape::Box {
             half_extents: Vector3::repeat(0.15),
-        });
+        };
         let shard_view = ShapeView {
             center: Point3::new(0.0, 1.0, 0.0),
             rotation: UnitQuaternion::identity(),

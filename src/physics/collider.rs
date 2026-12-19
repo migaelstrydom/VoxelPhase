@@ -6,8 +6,9 @@ use nalgebra::{Isometry3, Matrix3, Point3, UnitQuaternion, Vector3};
 
 use super::bulk::BulkShape;
 use super::collider_shape::{ColliderShape, SolidSurface};
+use super::collider_view::ColliderView;
 use super::collision_filter::CollisionFilter;
-use crate::collision::{ConvexHull, ConvexShape, ShapeView, TriangleSurface};
+use crate::collision::{ConvexHull, ConvexShape, TriangleSurface};
 
 /// How far a hard material (stone, glass, metal, wood) yields under a blow
 /// before it stops it, m: the default [`ColliderMaterial::give`].
@@ -327,19 +328,17 @@ impl Collider {
         )
     }
 
-    /// The collider's shape where it stands in the world, its body placed at
-    /// `body_position` and `body_rotation`.
+    /// What the collider touches with, where it stands in the world, its body
+    /// placed at `body_position` and `body_rotation`.
     pub fn view(
         &self,
         body_position: Point3<f32>,
         body_rotation: UnitQuaternion<f32>,
-    ) -> ShapeView<'_> {
-        let placed = self.world_transform(body_position, body_rotation);
-        ShapeView {
-            center: Point3::from(placed.translation.vector),
-            rotation: placed.rotation,
-            shape: &self.shape,
-        }
+    ) -> ColliderView<'_> {
+        ColliderView::new(
+            &self.shape,
+            self.world_transform(body_position, body_rotation),
+        )
     }
 }
 
@@ -401,7 +400,7 @@ mod tests {
         };
         let mass = hull.compute_mass(2000.0);
         let collider = world.collider(handle).unwrap();
-        assert!(collider.shape().is_surface());
+        assert!(matches!(collider.shape(), ColliderShape::Surface(_)));
         assert!((collider.mass() - mass).abs() < 1e-3 * mass);
         let inertia = hull.compute_inertia(mass);
         assert!((collider.local_inertia() - inertia).norm() < 1e-3 * inertia.norm());

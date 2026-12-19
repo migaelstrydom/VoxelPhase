@@ -1,16 +1,17 @@
 //! World-space collider snapshots feeding broadphase and pair dispatch.
 
-use crate::collision::shape_view::ShapeView;
-use crate::collision::AABB;
+use crate::collision::{ShapeView, AABB};
 use crate::physics::body::RigidBody;
 use crate::physics::collider::{Collider, ColliderMaterial};
 use crate::physics::collider_shape::ColliderShape;
+use crate::physics::collider_view::ColliderView;
 use crate::physics::collision_filter::CollisionFilter;
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
 use generational_arena::Arena;
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 
 use super::scope::{ContactRole, ContactScope};
+use super::speculative::MovingShape;
 
 /// Shape-agnostic snapshot of a collider's world-space state for pair dispatch.
 pub(super) struct ColliderState {
@@ -43,7 +44,7 @@ impl ColliderState {
 
     /// World-space AABB of this collider, expanded by `margin`.
     ///
-    /// Delegates to [`ShapeView::query_aabb`], which bounds boxes, capsules and
+    /// Delegates to [`ColliderView::query_aabb`], which bounds boxes, capsules and
     /// hulls by their actual oriented extents rather than by `bounding_radius`. The
     /// distinction matters for elongated shapes: a 2.0 x 0.12 x 0.12 slab has a
     /// bounding radius of ~1.0, so a radius-derived box is some two orders of
@@ -64,21 +65,21 @@ impl ColliderState {
         here.merged(&there)
     }
 
-    /// Borrow this state as a dispatch-facing shape view.
-    pub fn view(&self) -> ShapeView<'_> {
-        ShapeView {
-            center: self.center,
-            rotation: self.rotation,
-            shape: &self.shape,
+    /// `view`, this collider's, with the velocity it holds over the frame.
+    pub fn moving<'a>(&self, view: ShapeView<'a>) -> MovingShape<'a> {
+        MovingShape {
+            view,
+            velocity: self.velocity,
         }
     }
 
-    /// This state's shape view after translating by `travel`, orientation held.
-    pub fn view_moved(&self, travel: Vector3<f32>) -> ShapeView<'_> {
-        ShapeView {
-            center: self.center + travel,
-            ..self.view()
-        }
+    /// What this collider touches with, where it stands.
+    #[inline]
+    pub fn view(&self) -> ColliderView<'_> {
+        ColliderView::new(
+            &self.shape,
+            Isometry3::from_parts(self.center.coords.into(), self.rotation),
+        )
     }
 }
 

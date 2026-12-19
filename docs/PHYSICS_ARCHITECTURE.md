@@ -21,7 +21,8 @@ connects them.
   writing velocities each frame. See "Drive" below.
 - **Media see a body's bulk, not its colliders.** Water, buoyancy, drag, splash and blasts
   read `RigidBody::envelope()`, and mass properties read `mass_parts()`. Both sum the
-  body's colliders, each standing for itself unless it declares a `BulkShape` (`bulk.rs`,
+  body's colliders, each standing for itself (a triangle surface by its solid) unless it
+  declares a `BulkShape` (`bulk.rs`,
   `ColliderDesc::bulk`) in its own frame, which then goes wherever the collider goes. A
   blast strikes each solidity among the envelope's parts times the union of those parts'
   silhouettes, summed and capped at the whole union (`silhouette::struck_area`).
@@ -76,8 +77,13 @@ connects them.
   `PhysicsWorld::recenter_on_colliders` is called. Free rotation integrates the gyroscopic
   term implicitly (a few Newton steps), because the explicit form gained energy without
   bound on asymmetric bodies.
-- `Collider` (`collider.rs`): `Sphere`, `Box`, `Capsule`, `ConvexHull`, with a
-  `ColliderMaterial` (friction, restitution, density). Colliders attach to and detach from
+- `Collider` (`collider.rs`): a `ColliderShape` with a `ColliderMaterial` (friction,
+  restitution, density). The shape (`collider_shape.rs`) is a `ConvexShape` (sphere, box,
+  capsule or hull; `collision/convex_shape.rs`) or a `SolidSurface`: triangles, which are
+  touched, and the convex solid that stands for them, which is weighed. Whoever asks what a
+  collider touches gets a `ColliderView` (`collider_view.rs`) and matches on the kind,
+  because collision dispatch takes only the convex one (`ShapeView`); whoever wants the
+  solid asks `ColliderShape::solid()`. Colliders attach to and detach from
   bodies at runtime. `detach_collider` swap-removes, so collider order changes after a split.
 - Collision filtering (`collision_filter.rs`): each body has a `CollisionFilter`
   (`RigidBodyDesc::filter`), the `Layers` it belongs to and the layers it meets, which its

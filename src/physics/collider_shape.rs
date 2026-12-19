@@ -62,8 +62,8 @@ impl From<ConvexShape> for ColliderShape {
 impl ColliderShape {
     /// The convex solid the collider is to all but contacts: what weighs it
     /// and what fluids and blasts see, where its bulk does not say otherwise.
-    /// A surface's encloses the hollows of its triangles, so nothing that
-    /// asks what is touched, or cuts what is struck, may read it.
+    /// A surface's encloses the hollows of its triangles, so whoever reads it
+    /// for what is touched or cut has to say why it will do.
     pub fn solid(&self) -> &ConvexShape {
         match self {
             ColliderShape::Convex(shape) => shape,
@@ -112,11 +112,6 @@ impl ColliderShape {
             ColliderShape::Convex(_) => true,
             ColliderShape::Surface(_) => body_is_static,
         }
-    }
-
-    /// Whether this is a triangle surface, which no convex routine takes.
-    pub fn is_surface(&self) -> bool {
-        matches!(self, ColliderShape::Surface(_))
     }
 }
 

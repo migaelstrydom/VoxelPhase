@@ -35,12 +35,7 @@ pub(super) fn convex_vs_triangles(
 ) -> ContactManifold {
     let mut manifold = meet_triangles(view, &patches, contact_margin);
     if let Some(travel) = travel {
-        let predicted_view = ShapeView {
-            center: view.center + travel,
-            rotation: view.rotation,
-            shape: view.shape,
-        };
-        let mut predicted = meet_triangles(&predicted_view, &patches, contact_margin);
+        let mut predicted = meet_triangles(&view.moved(travel), &patches, contact_margin);
         rewind_to_now(&mut predicted, None, travel);
         merge_uncovered(&mut manifold, &predicted);
     }

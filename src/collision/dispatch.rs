@@ -1,7 +1,7 @@
 //! Centralized shape-pair dispatch for collision detection.
 //!
 //! Routes shape pairs to specialized collision functions (analytic/SAT fast-paths)
-//! based on `ColliderShape` variants. Unknown pairs fall through to GJK/EPA.
+//! based on `ConvexShape` variants. Unknown pairs fall through to GJK/EPA.
 
 use super::capsule::Capsule;
 use super::contact::ContactManifold;
@@ -26,7 +26,6 @@ use super::obb::Obb;
 use super::sat::SatCache;
 use super::shape_view::ShapeView;
 use crate::collision::ConvexShape;
-use crate::physics::ColliderShape;
 
 /// Generate a contact manifold between two convex shapes.
 ///
@@ -41,31 +40,21 @@ pub fn generate_manifold(
     gjk_cache: Option<&mut GjkCache>,
 ) -> ContactManifold {
     match (a.shape, b.shape) {
-        (
-            ColliderShape::Convex(ConvexShape::Sphere { radius: ra }),
-            ColliderShape::Convex(ConvexShape::Sphere { radius: rb }),
-        ) => sphere_sphere_manifold(a.center, *ra, b.center, *rb, margin),
+        (ConvexShape::Sphere { radius: ra }, ConvexShape::Sphere { radius: rb }) => {
+            sphere_sphere_manifold(a.center, *ra, b.center, *rb, margin)
+        }
 
-        (
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
-            ColliderShape::Convex(ConvexShape::Box { half_extents }),
-        ) => {
+        (ConvexShape::Sphere { radius }, ConvexShape::Box { half_extents }) => {
             let obb = Obb::new(b.center, b.rotation, *half_extents);
             sphere_obb_manifold(&obb, a.center, *radius, margin)
         }
 
-        (
-            ColliderShape::Convex(ConvexShape::Box { half_extents }),
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
-        ) => {
+        (ConvexShape::Box { half_extents }, ConvexShape::Sphere { radius }) => {
             let obb = Obb::new(a.center, a.rotation, *half_extents);
             sphere_obb_manifold(&obb, b.center, *radius, margin)
         }
 
-        (
-            ColliderShape::Convex(ConvexShape::Box { half_extents: he_a }),
-            ColliderShape::Convex(ConvexShape::Box { half_extents: he_b }),
-        ) => {
+        (ConvexShape::Box { half_extents: he_a }, ConvexShape::Box { half_extents: he_b }) => {
             let obb_a = Obb::new(a.center, a.rotation, *he_a);
             let obb_b = Obb::new(b.center, b.rotation, *he_b);
             match sat_cache {
@@ -75,33 +64,33 @@ pub fn generate_manifold(
         }
 
         (
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Sphere { radius },
+            ConvexShape::Capsule {
                 half_height,
                 radius: cap_r,
-            }),
+            },
         ) => {
             let capsule = Capsule::new(b.center, b.rotation, *half_height, *cap_r);
             sphere_capsule_manifold(&capsule, a.center, *radius, margin)
         }
 
         (
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Capsule {
                 half_height,
                 radius: cap_r,
-            }),
-            ColliderShape::Convex(ConvexShape::Sphere { radius }),
+            },
+            ConvexShape::Sphere { radius },
         ) => {
             let capsule = Capsule::new(a.center, a.rotation, *half_height, *cap_r);
             sphere_capsule_manifold(&capsule, b.center, *radius, margin)
         }
 
         (
-            ColliderShape::Convex(ConvexShape::Box { half_extents }),
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Box { half_extents },
+            ConvexShape::Capsule {
                 half_height,
                 radius: cap_r,
-            }),
+            },
         ) => {
             let obb = Obb::new(a.center, a.rotation, *half_extents);
             let capsule = Capsule::new(b.center, b.rotation, *half_height, *cap_r);
@@ -109,11 +98,11 @@ pub fn generate_manifold(
         }
 
         (
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Capsule {
                 half_height,
                 radius: cap_r,
-            }),
-            ColliderShape::Convex(ConvexShape::Box { half_extents }),
+            },
+            ConvexShape::Box { half_extents },
         ) => {
             let obb = Obb::new(b.center, b.rotation, *half_extents);
             let capsule = Capsule::new(a.center, a.rotation, *half_height, *cap_r);
@@ -121,30 +110,24 @@ pub fn generate_manifold(
         }
 
         (
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Capsule {
                 half_height: hh_a,
                 radius: r_a,
-            }),
-            ColliderShape::Convex(ConvexShape::Capsule {
+            },
+            ConvexShape::Capsule {
                 half_height: hh_b,
                 radius: r_b,
-            }),
+            },
         ) => {
             let cap_a = Capsule::new(a.center, a.rotation, *hh_a, *r_a);
             let cap_b = Capsule::new(b.center, b.rotation, *hh_b, *r_b);
             capsule_capsule_manifold(&cap_a, &cap_b, margin)
         }
 
-        (
-            ColliderShape::Convex(ConvexShape::Box { half_extents }),
-            ColliderShape::Convex(ConvexShape::Hull { .. }),
-        )
-        | (
-            ColliderShape::Convex(ConvexShape::Hull { .. }),
-            ColliderShape::Convex(ConvexShape::Box { half_extents }),
-        ) => {
+        (ConvexShape::Box { half_extents }, ConvexShape::Hull { .. })
+        | (ConvexShape::Hull { .. }, ConvexShape::Box { half_extents }) => {
             let (hull_view, obb_half_extents, obb_center, obb_rotation) =
-                if matches!(a.shape, ColliderShape::Convex(ConvexShape::Hull { .. })) {
+                if matches!(a.shape, ConvexShape::Hull { .. }) {
                     (a, half_extents, b.center, b.rotation)
                 } else {
                     (b, half_extents, a.center, a.rotation)
@@ -157,10 +140,7 @@ pub fn generate_manifold(
             hull_obb_manifold(hull_view, &obb, margin, cache, gjk_cache)
         }
 
-        (
-            ColliderShape::Convex(ConvexShape::Hull { .. }),
-            ColliderShape::Convex(ConvexShape::Hull { .. }),
-        ) => {
+        (ConvexShape::Hull { .. }, ConvexShape::Hull { .. }) => {
             let cache = match sat_cache {
                 Some(c) => c,
                 None => &mut SatCache::default(),
@@ -172,30 +152,24 @@ pub fn generate_manifold(
         // pair came: the normal runs from hull to capsule, as the fallback's
         // ranking below would have it.
         (
-            ColliderShape::Convex(ConvexShape::Hull { .. }),
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Hull { .. },
+            ConvexShape::Capsule {
                 half_height,
                 radius,
-            }),
+            },
         ) => {
             let capsule = Capsule::new(b.center, b.rotation, *half_height, *radius);
             hull_capsule_manifold(a, b, &capsule, margin, gjk_cache)
         }
         (
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Capsule {
                 half_height,
                 radius,
-            }),
-            ColliderShape::Convex(ConvexShape::Hull { .. }),
+            },
+            ConvexShape::Hull { .. },
         ) => {
             let capsule = Capsule::new(a.center, a.rotation, *half_height, *radius);
             hull_capsule_manifold(b, a, &capsule, margin, gjk_cache)
-        }
-
-        // A triangle surface is not convex: its pairs make their contacts from
-        // its triangles, through `generate_mesh_manifold`, and never come here.
-        (ColliderShape::Surface(_), _) | (_, ColliderShape::Surface(_)) => {
-            unreachable!("a triangle surface has no convex manifold: meet its triangles")
         }
 
         // GJK/EPA fallback for any shape pair without a specialized fast-path,
@@ -215,13 +189,12 @@ pub fn generate_manifold(
 /// points from the higher-ranked shape toward the lower, whichever way round
 /// the pair was passed (between equal ranks, from `a` toward `b`). A caller
 /// pairing the manifold with bodies makes the higher-ranked one body A.
-pub fn shape_rank(shape: &ColliderShape) -> u8 {
+pub fn shape_rank(shape: &ConvexShape) -> u8 {
     match shape {
-        ColliderShape::Surface(_) => 4,
-        ColliderShape::Convex(ConvexShape::Hull { .. }) => 3,
-        ColliderShape::Convex(ConvexShape::Box { .. }) => 2,
-        ColliderShape::Convex(ConvexShape::Capsule { .. }) => 1,
-        ColliderShape::Convex(ConvexShape::Sphere { .. }) => 0,
+        ConvexShape::Hull { .. } => 3,
+        ConvexShape::Box { .. } => 2,
+        ConvexShape::Capsule { .. } => 1,
+        ConvexShape::Sphere { .. } => 0,
     }
 }
 
@@ -235,27 +208,23 @@ pub fn generate_mesh_manifold(
     margin: f32,
 ) -> ContactManifold {
     match shape.shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
+        ConvexShape::Sphere { radius } => {
             sphere_patch_manifold(shape.center, *radius, patch, margin)
         }
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+        ConvexShape::Box { half_extents } => {
             let obb = Obb::new(shape.center, shape.rotation, *half_extents);
             obb_patch_manifold(&obb, patch, margin)
         }
-        ColliderShape::Convex(ConvexShape::Capsule {
+        ConvexShape::Capsule {
             half_height,
             radius,
-        }) => {
+        } => {
             let capsule = Capsule::new(shape.center, shape.rotation, *half_height, *radius);
             let (seg_a, seg_b) = capsule.segment_endpoints();
             capsule_patch_manifold(seg_a, seg_b, *radius, patch, margin)
         }
-        // A triangle surface is the patch's side of a pair, never the shape's.
-        ColliderShape::Surface(_) => {
-            unreachable!("a triangle surface cannot meet a patch: it is not convex")
-        }
         // GJK/EPA fallback for the convex shapes without a specialized mesh path.
-        ColliderShape::Convex(ConvexShape::Hull { .. }) => gjk_patch_manifold(shape, patch, margin),
+        ConvexShape::Hull { .. } => gjk_patch_manifold(shape, patch, margin),
     }
 }
 
@@ -293,7 +262,7 @@ mod tests {
     fn view_from(
         center: Point3<f32>,
         rotation: UnitQuaternion<f32>,
-        shape: &ColliderShape,
+        shape: &ConvexShape,
     ) -> ShapeView<'_> {
         ShapeView {
             center,
@@ -304,8 +273,8 @@ mod tests {
 
     #[test]
     fn dispatch_sphere_sphere() {
-        let sa = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
-        let sb = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
+        let sa = ConvexShape::Sphere { radius: 1.0 };
+        let sb = ConvexShape::Sphere { radius: 1.0 };
         let va = view_from(Point3::new(0.0, 0.0, 0.0), UnitQuaternion::identity(), &sa);
         let vb = view_from(Point3::new(1.5, 0.0, 0.0), UnitQuaternion::identity(), &sb);
         let margin = 0.02;
@@ -323,10 +292,10 @@ mod tests {
 
     #[test]
     fn dispatch_sphere_obb() {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        let sphere = ConvexShape::Sphere { radius: 0.5 };
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
         let vs = view_from(
             Point3::new(1.3, 0.0, 0.0),
             UnitQuaternion::identity(),
@@ -352,12 +321,12 @@ mod tests {
 
     #[test]
     fn dispatch_obb_obb_with_sat_cache() {
-        let ba = ColliderShape::Convex(ConvexShape::Box {
+        let ba = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
-        let bb = ColliderShape::Convex(ConvexShape::Box {
+        };
+        let bb = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
         let rot = UnitQuaternion::identity();
         let va = view_from(Point3::origin(), rot, &ba);
         let vb = view_from(Point3::new(1.5, 0.0, 0.0), rot, &bb);
@@ -380,10 +349,10 @@ mod tests {
 
     #[test]
     fn dispatch_symmetric_sphere_box() {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        let sphere = ConvexShape::Sphere { radius: 0.5 };
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
         let rot = UnitQuaternion::identity();
         let margin = 0.02;
 
@@ -413,7 +382,7 @@ mod tests {
         use crate::collision::mesh::seam_filter::{ContactFace, FilteredPatch};
         use smallvec::smallvec;
 
-        let shape = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
+        let shape = ConvexShape::Sphere { radius: 0.5 };
         let view = view_from(
             Point3::new(0.0, 0.5, 0.0),
             UnitQuaternion::identity(),
@@ -451,9 +420,9 @@ mod tests {
         use crate::collision::mesh::seam_filter::{ContactFace, FilteredPatch};
         use smallvec::smallvec;
 
-        let shape = ColliderShape::Convex(ConvexShape::Box {
+        let shape = ConvexShape::Box {
             half_extents: Vector3::new(0.5, 0.5, 0.5),
-        });
+        };
         let rot = UnitQuaternion::identity();
         let center = Point3::new(0.0, 0.4, 0.0);
         let view = view_from(center, rot, &shape);
@@ -488,7 +457,7 @@ mod tests {
 
     /// Configuration for a sweep comparison test.
     struct SweepConfig {
-        probe_shape: ColliderShape,
+        probe_shape: ConvexShape,
         half_extents: Vector3<f32>,
         /// Rotation applied to the hull/OBB shape A.
         shape_a_rotation: UnitQuaternion<f32>,
@@ -510,12 +479,12 @@ mod tests {
         use std::sync::Arc;
 
         let hull_data = Arc::new(cube_hull(cfg.half_extents));
-        let hull_shape = ColliderShape::Convex(ConvexShape::Hull {
+        let hull_shape = ConvexShape::Hull {
             hull: hull_data.clone(),
-        });
-        let obb_shape = ColliderShape::Convex(ConvexShape::Box {
+        };
+        let obb_shape = ConvexShape::Box {
             half_extents: cfg.half_extents,
-        });
+        };
         let origin = Point3::origin();
         let margin = 0.02;
         let dt = (cfg.end_t - cfg.start_t) / cfg.steps as f32;
@@ -594,7 +563,7 @@ mod tests {
     #[test]
     fn sweep_hull_vs_obb_sphere() {
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.5 },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -608,9 +577,9 @@ mod tests {
     #[test]
     fn sweep_hull_vs_obb_box() {
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Box {
+            probe_shape: ConvexShape::Box {
                 half_extents: Vector3::new(0.5, 0.5, 0.5),
-            }),
+            },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -624,10 +593,10 @@ mod tests {
     #[test]
     fn sweep_hull_vs_obb_capsule() {
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Capsule {
+            probe_shape: ConvexShape::Capsule {
                 half_height: 0.8,
                 radius: 0.3,
-            }),
+            },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -644,7 +613,7 @@ mod tests {
     fn sweep_hull_vs_obb_sphere_rotated() {
         let rot = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.7);
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.5 },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: rot,
             probe_rotation: UnitQuaternion::identity(),
@@ -659,9 +628,9 @@ mod tests {
     fn sweep_hull_vs_obb_box_rotated() {
         let rot = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.7);
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Box {
+            probe_shape: ConvexShape::Box {
                 half_extents: Vector3::new(0.5, 0.5, 0.5),
-            }),
+            },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: rot,
             probe_rotation: UnitQuaternion::identity(),
@@ -676,10 +645,10 @@ mod tests {
     fn sweep_hull_vs_obb_capsule_rotated() {
         let rot = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.7);
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Capsule {
+            probe_shape: ConvexShape::Capsule {
                 half_height: 0.8,
                 radius: 0.3,
-            }),
+            },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: rot,
             probe_rotation: UnitQuaternion::identity(),
@@ -696,7 +665,7 @@ mod tests {
     fn sweep_hull_vs_obb_sphere_diagonal() {
         let dir = Vector3::new(1.0, 1.0, 0.0).normalize();
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.5 },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -711,9 +680,9 @@ mod tests {
     fn sweep_hull_vs_obb_box_diagonal() {
         let dir = Vector3::new(1.0, 1.0, 0.0).normalize();
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Box {
+            probe_shape: ConvexShape::Box {
                 half_extents: Vector3::new(0.5, 0.5, 0.5),
-            }),
+            },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -728,10 +697,10 @@ mod tests {
     fn sweep_hull_vs_obb_capsule_diagonal() {
         let dir = Vector3::new(1.0, 1.0, 0.0).normalize();
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Capsule {
+            probe_shape: ConvexShape::Capsule {
                 half_height: 0.8,
                 radius: 0.3,
-            }),
+            },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -751,7 +720,7 @@ mod tests {
         // pick a valid but different face normal. Kept as a regression target.
         let dir = Vector3::new(1.0, 1.0, 1.0).normalize();
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.5 },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -768,9 +737,9 @@ mod tests {
         // This tests the edge-contact transition zone.
         let he = Vector3::new(1.0, 1.0, 1.0);
         let hull_data = std::sync::Arc::new(crate::collision::convex_hull::cube_hull(he));
-        let hull_shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull_data });
-        let obb_shape = ColliderShape::Convex(ConvexShape::Box { half_extents: he });
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.4 });
+        let hull_shape = ConvexShape::Hull { hull: hull_data };
+        let obb_shape = ConvexShape::Box { half_extents: he };
+        let sphere = ConvexShape::Sphere { radius: 0.4 };
         let rot = UnitQuaternion::identity();
         let margin = 0.02;
 
@@ -820,7 +789,7 @@ mod tests {
         // face normals are equally valid. Kept as a regression target.
         let rot = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), std::f32::consts::FRAC_PI_4);
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.5 },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: rot,
             probe_rotation: UnitQuaternion::identity(),
@@ -839,7 +808,7 @@ mod tests {
         let rot = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.6)
             * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 0.4);
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.5 },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: rot,
             probe_rotation: UnitQuaternion::identity(),
@@ -855,7 +824,7 @@ mod tests {
         // Non-cubic half-extents so the hull isn't a regular cube.
         let rot = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.5);
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.3 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.3 },
             half_extents: Vector3::new(0.5, 1.5, 0.8),
             shape_a_rotation: rot,
             probe_rotation: UnitQuaternion::identity(),
@@ -871,7 +840,7 @@ mod tests {
         // Tiny sphere near the corner — maximizes edge/vertex proximity effects.
         let dir = Vector3::new(1.0, 0.9, 0.1).normalize();
         sweep_compare(&SweepConfig {
-            probe_shape: ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 }),
+            probe_shape: ConvexShape::Sphere { radius: 0.1 },
             half_extents: Vector3::new(1.0, 1.0, 1.0),
             shape_a_rotation: UnitQuaternion::identity(),
             probe_rotation: UnitQuaternion::identity(),
@@ -907,9 +876,9 @@ mod tests {
 
         let he = Vector3::new(1.0, 1.0, 1.0);
         let sphere_radius = 0.5;
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere {
+        let sphere = ConvexShape::Sphere {
             radius: sphere_radius,
-        });
+        };
         let margin = 0.02;
 
         let weird_cases = [
@@ -932,8 +901,8 @@ mod tests {
 
         for (shape_rot, dir) in weird_cases {
             let hull_data = Arc::new(cube_hull(he));
-            let hull_shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull_data });
-            let obb_shape = ColliderShape::Convex(ConvexShape::Box { half_extents: he });
+            let hull_shape = ConvexShape::Hull { hull: hull_data };
+            let obb_shape = ConvexShape::Box { half_extents: he };
 
             for i in 0..=40 {
                 // Stay in the clearly separated zone.
@@ -969,12 +938,12 @@ mod tests {
 
     #[test]
     fn dispatch_obb_obb_uses_sat_not_gjk() {
-        let ba = ColliderShape::Convex(ConvexShape::Box {
+        let ba = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
-        let bb = ColliderShape::Convex(ConvexShape::Box {
+        };
+        let bb = ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        });
+        };
         let rot = UnitQuaternion::identity();
         let va = view_from(Point3::origin(), rot, &ba);
         let vb = view_from(Point3::new(1.5, 0.0, 0.0), rot, &bb);
@@ -1062,11 +1031,11 @@ mod tests {
     fn box_tetrahedron_no_spurious_contact() {
         use std::sync::Arc;
 
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(10.0, 0.15, 10.0),
-        });
+        };
         let hull_data = Arc::new(tetrahedron_hull(1.5));
-        let hull_shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull_data });
+        let hull_shape = ConvexShape::Hull { hull: hull_data };
         let margin = 0.02;
 
         let box_view = view_from(
@@ -1122,11 +1091,11 @@ mod tests {
     fn box_tetrahedron_no_spurious_contact_thick_box() {
         use std::sync::Arc;
 
-        let box_shape = ColliderShape::Convex(ConvexShape::Box {
+        let box_shape = ConvexShape::Box {
             half_extents: Vector3::new(10.0, 0.5, 10.0),
-        });
+        };
         let hull_data = Arc::new(tetrahedron_hull(1.5));
-        let hull_shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull_data });
+        let hull_shape = ConvexShape::Hull { hull: hull_data };
         let margin = 0.02;
 
         let box_view = view_from(
@@ -1214,10 +1183,10 @@ mod tests {
         ];
 
         let hull_data = Arc::new(ConvexHull::new(hull_vertices, hull_faces));
-        let hull_shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull_data });
-        let sphere_shape = ColliderShape::Convex(ConvexShape::Sphere {
+        let hull_shape = ConvexShape::Hull { hull: hull_data };
+        let sphere_shape = ConvexShape::Sphere {
             radius: sphere_radius,
-        });
+        };
         let margin = 0.02;
 
         let hull_view = view_from(hull_center, hull_rotation, &hull_shape);
@@ -1241,9 +1210,9 @@ mod tests {
     fn hull_view_from(
         vertices: Vec<Vector3<f32>>,
         faces: Vec<HullFace>,
-    ) -> (std::sync::Arc<ConvexHull>, ColliderShape) {
+    ) -> (std::sync::Arc<ConvexHull>, ConvexShape) {
         let hull = std::sync::Arc::new(ConvexHull::new(vertices, faces));
-        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
+        let shape = ConvexShape::Hull { hull: hull.clone() };
         (hull, shape)
     }
 
@@ -2216,9 +2185,9 @@ mod tests {
                 })
                 .collect()
         };
-        let shape = ColliderShape::Convex(ConvexShape::Hull {
+        let shape = ConvexShape::Hull {
             hull: std::sync::Arc::new(hull),
-        });
+        };
         let patch = pop_replay_patch_minimal();
         let center = Point3::new(10.586787, -1.690402, -4.410592);
         let rot = UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(

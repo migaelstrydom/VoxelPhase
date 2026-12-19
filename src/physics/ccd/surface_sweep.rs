@@ -32,10 +32,11 @@ pub(super) fn sweep_against_surfaces(
             let Some(collider) = ctx.colliders.get(handle.0) else {
                 continue;
             };
-            let ColliderShape::Surface(surface) = collider.shape() else {
-                continue;
+            let surface = match collider.shape() {
+                ColliderShape::Surface(surface) => surface.triangles(),
+                // Swept against by `dynamic_sweep`.
+                ColliderShape::Convex(_) => continue,
             };
-            let surface = surface.triangles();
             let pose = collider.world_transform(body.position(), body.rotation());
             for (index, candidate) in candidates.iter().enumerate() {
                 if !candidate.filter.meets(collider.filter())

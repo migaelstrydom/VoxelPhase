@@ -28,9 +28,9 @@
 use nalgebra::{Point3, Vector3};
 
 use crate::collision::shape_view::ShapeView;
-use crate::collision::{SurfaceId, AABB};
+use crate::collision::{ConvexShape, SurfaceId, AABB};
 
-use super::collider_shape::ColliderShape;
+use super::collider_view::ColliderView;
 use super::collision_filter::{CollisionFilter, Layers};
 use super::handle::{ColliderHandle, RigidBodyHandle};
 use super::shape_cast::{
@@ -80,11 +80,12 @@ pub struct SweepHit {
     pub surface: SweptSurface,
 }
 
-/// One mover collider, as the sweep sees it at its starting pose.
+/// One mover collider, as the sweep sees it at its starting pose: a triangle
+/// surface by its solid.
 struct MoverShape {
     center: Point3<f32>,
     rotation: nalgebra::UnitQuaternion<f32>,
-    shape: ColliderShape,
+    shape: ConvexShape,
     filter: CollisionFilter,
 }
 
@@ -217,10 +218,6 @@ impl<'a> BodySweep<'a> {
         exclude: &[RigidBodyHandle],
         mover: Option<&CollisionFilter>,
     ) -> Option<SweepHit> {
-        assert!(
-            !view.shape.is_surface(),
-            "a triangle surface is never cast: it is not convex"
-        );
         let length = travel.magnitude();
         let mut first = FirstTouch::new(travel);
         let mut earliest: Option<(SweepObstacle, SweptSurface)> = None;
@@ -280,11 +277,14 @@ impl<'a> BodySweep<'a> {
                 let Some(collider) = self.world.collider(*collider_handle) else {
                     continue;
                 };
-                let placed = collider.view(body.position(), body.rotation());
+                let placed = collider.world_transform(body.position(), body.rotation());
+                // Triangles cannot be cast. The solid of a surface holds them
+                // all, so cast in their place it stops no later than they
+                // would.
                 shapes.push(MoverShape {
-                    center: placed.center,
+                    center: Point3::from(placed.translation.vector),
                     rotation: placed.rotation,
-                    shape: collider.shape().clone(),
+                    shape: collider.shape().solid().clone(),
                     filter: *collider.filter(),
                 });
             }
@@ -319,12 +319,12 @@ impl<'a> BodySweep<'a> {
     }
 
     /// Where `collider` of `body` stands now; `None` if it is gone, or stops
-    /// nothing ([`ColliderShape::stops_others`]).
+    /// nothing ([`ColliderShape::stops_others`](super::ColliderShape::stops_others)).
     fn obstacle_view(
         &self,
         body: RigidBodyHandle,
         collider: ColliderHandle,
-    ) -> Option<ShapeView<'a>> {
+    ) -> Option<ColliderView<'a>> {
         let world = self.world;
         let body = world.body(body)?;
         let collider = world.collider(collider)?;
@@ -348,7 +348,6 @@ mod tests {
     use crate::physics::bench_harness::triangle_twin::{
         blob_and_twin, paths_round_the_blob, placed,
     };
-    use crate::physics::collider_shape::ColliderShape;
     use crate::physics::{ColliderDesc, PhysicsConfig, RigidBodyDesc};
 
     fn world() -> PhysicsWorld {
@@ -433,6 +432,39 @@ mod tests {
         );
     }
 
+    /// A body that collides as a triangle surface travels as the surface's
+    /// solid: it lands where a body that is the solid does.
+    #[test]
+    fn a_surface_is_swept_as_its_solid() {
+        let ground = FlatQuadGeometry::new(20.0);
+        let at = Point3::new(0.0, 8.0, 0.0);
+        let drop = |world: &PhysicsWorld, body| {
+            BodySweep::new(world)
+                .against_static(&ground)
+                .cast(&[body], down(10.0))
+                .expect("the ground is below")
+                .distance
+        };
+
+        let mut as_surface = world();
+        let (skinned, collider, _) = blob_and_twin(&mut as_surface, RigidBodyDesc::static_body());
+        as_surface.body_mut(skinned).unwrap().set_position(at);
+        let solid = as_surface.collider(collider).unwrap().shape().solid();
+
+        let mut as_solid = world();
+        let body = as_solid.create_body(
+            RigidBodyDesc::static_body()
+                .position(at)
+                .rotation(placed().rotation),
+        );
+        let ConvexShape::Hull { hull } = solid else {
+            panic!("the blob's solid is a hull");
+        };
+        as_solid.attach_collider(body, ColliderDesc::convex_hull(hull.clone()));
+
+        assert_eq!(drop(&as_surface, skinned), drop(&as_solid, body));
+    }
+
     #[test]
     fn nothing_below_is_a_miss() {
         let mut world = world();
@@ -480,7 +512,7 @@ mod tests {
             let rotation = nalgebra::UnitQuaternion::from_euler_angles(0.0, turn, 0.0);
             let base = world.create_body(RigidBodyDesc::dynamic().rotation(rotation));
             world.attach_collider(base, ColliderDesc::box_shape(Vector3::new(0.5, 0.5, 0.5)));
-            let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius });
+            let sphere = ConvexShape::Sphere { radius };
             let outward = rotation * Vector3::x();
             let view = ShapeView {
                 center: Point3::from(outward * 0.55) + Vector3::y() * 2.0,
@@ -510,7 +542,7 @@ mod tests {
     /// faster, sees one moving slower, and sees a static one whatever.
     #[test]
     fn slower_than_passes_through_what_flies() {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
+        let sphere = ConvexShape::Sphere { radius: 0.1 };
         let view = ShapeView {
             center: Point3::new(0.0, 3.0, 0.0),
             rotation: nalgebra::UnitQuaternion::identity(),
@@ -535,7 +567,7 @@ mod tests {
     /// A body the sweep is told it sees is met however fast it moves.
     #[test]
     fn seeing_meets_a_fast_body() {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
+        let sphere = ConvexShape::Sphere { radius: 0.1 };
         let view = ShapeView {
             center: Point3::new(0.0, 3.0, 0.0),
             rotation: nalgebra::UnitQuaternion::identity(),
@@ -567,7 +599,7 @@ mod tests {
         let mut world = world();
         let ball = world.create_body(RigidBodyDesc::dynamic().position(Point3::new(0.0, 3.0, 0.0)));
         world.attach_collider(ball, ColliderDesc::sphere(0.5));
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.25 });
+        let sphere = ConvexShape::Sphere { radius: 0.25 };
         let view = ShapeView {
             center: Point3::new(0.3, 2.5, 0.0),
             rotation: nalgebra::UnitQuaternion::identity(),
@@ -592,7 +624,7 @@ mod tests {
     fn a_sphere_cast_onto_a_box_face_has_the_face_normal() {
         let mut world = world();
         let base = cube(&mut world, Point3::new(0.0, 0.0, 0.0), 0.5);
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
+        let sphere = ConvexShape::Sphere { radius: 0.1 };
         for x in [0.0, 0.2, -0.3] {
             let view = ShapeView {
                 center: Point3::new(x, 2.0, x),
@@ -613,19 +645,19 @@ mod tests {
     }
 
     /// The shapes cast at the blob.
-    fn cast_shapes() -> [ColliderShape; 4] {
+    fn cast_shapes() -> [ConvexShape; 4] {
         [
-            ColliderShape::Convex(ConvexShape::Sphere { radius: 0.2 }),
-            ColliderShape::Convex(ConvexShape::Box {
+            ConvexShape::Sphere { radius: 0.2 },
+            ConvexShape::Box {
                 half_extents: Vector3::new(0.3, 0.1, 0.2),
-            }),
-            ColliderShape::Convex(ConvexShape::Capsule {
+            },
+            ConvexShape::Capsule {
                 half_height: 0.4,
                 radius: 0.15,
-            }),
-            ColliderShape::Convex(ConvexShape::Hull {
+            },
+            ConvexShape::Hull {
                 hull: Arc::new(dodecahedron_hull(0.25)),
-            }),
+            },
         ]
     }
 
@@ -693,7 +725,7 @@ mod tests {
     /// not; a surface on a body that can move stops nothing.
     #[test]
     fn a_cast_passes_through_a_surface_it_does_not_look_for() {
-        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.2 });
+        let sphere = ConvexShape::Sphere { radius: 0.2 };
         let view = ShapeView {
             center: placed() * Point3::new(1.0, 4.0, 1.0),
             rotation: UnitQuaternion::identity(),
