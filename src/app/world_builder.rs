@@ -36,6 +36,7 @@ use crate::fracture::{CompoundFracture, Debris, DebrisBudget, PieceSplits};
 use crate::glass::BrittleSheet;
 use crate::glass::GlassBubbles;
 use crate::harm::Harm;
+use crate::held::HeldTiles;
 use crate::input::{GameplayActions, InputState};
 use crate::light_shaft::LightShaft;
 use crate::lighting::{ActiveLights, PointLight};
@@ -154,6 +155,7 @@ impl WorldBuilder {
         world.register::<BrittleSheet>();
         world.register::<BrittleSolid>();
         world.register::<GlassBubbles>();
+        world.register::<HeldTiles>();
         world.register::<TerrainAnchored>();
         world.register::<PointLight>();
         world.register::<MaterialModulation>();

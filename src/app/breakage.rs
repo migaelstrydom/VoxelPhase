@@ -9,7 +9,8 @@
 //!                                           SolidShareSystem  │
 //!                                           AnchorShareSystem ├▶ PartDrawSystem
 //!                                           PlantShareSystem  │
-//!                                           PlumbingShareSystem ┘
+//!                                           PlumbingShareSystem │
+//!                                           HeldTilesSystem ────┘
 //! ```
 
 use crate::burst::Burstable;
@@ -26,6 +27,7 @@ use crate::fracture::{CompoundFracture, Debris, DebrisBudget, FractureSystem, Pi
 use crate::glass::{
     BrittleSheet, BubbleBurstSystem, GlassBubbles, GlassCrackSystem, SheetShareSystem,
 };
+use crate::held::{HeldTiles, HeldTilesSystem};
 use crate::model::PartLooks;
 use crate::particles::ParticleEmitter;
 use crate::physics::PhysicsImpulseQueue;
@@ -52,6 +54,7 @@ pub fn register(world: &mut World) {
     world.register::<ParticleEmitter>();
     world.register::<Burstable>();
     world.register::<TerrainAnchored>();
+    world.register::<HeldTiles>();
     world.register::<PlantPiece>();
     world.register::<Foliage>();
     world.register::<Plumbing>();
@@ -75,6 +78,7 @@ pub fn run(world: &mut World) {
     AnchorShareSystem.run_now(world);
     PlantShareSystem.run_now(world);
     PlumbingShareSystem.run_now(world);
+    HeldTilesSystem.run_now(world);
     PartDrawSystem.run_now(world);
     world.maintain();
 }

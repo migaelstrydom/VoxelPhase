@@ -29,6 +29,7 @@ use crate::force_field::ForceFieldSystem;
 use crate::fracture::{DebrisCullSystem, FractureSystem};
 use crate::glass::{BubbleBurstSystem, GlassCrackSystem, SheetShareSystem};
 use crate::harm::HarmSystem;
+use crate::held::HeldTilesSystem;
 use crate::input::InputActionSystem;
 use crate::light_shaft::LightShaftSystem;
 use crate::lighting::LightCollectionSystem;
@@ -343,6 +344,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             &["rubble_spawn"],
         )
         .with(TerrainAnchorSystem, "terrain_anchor", &["terrain_update"])
+        // What stands held closes behind the tiles that have left it, by a
+        // break or by their ground going, before the next step meets it.
+        .with(
+            HeldTilesSystem,
+            "held_tiles",
+            &["fracture", "terrain_anchor"],
+        )
         // The meadow regrows over the terrain as remeshed this frame.
         .with(MeadowSystem, "meadow", &["terrain_update"])
         // Pumps stand where their bodies are before the water steps.

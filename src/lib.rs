@@ -26,6 +26,7 @@ pub mod fracture;
 pub mod geometry;
 pub mod glass;
 pub mod harm;
+pub mod held;
 pub mod hud;
 pub mod input;
 pub mod level;
