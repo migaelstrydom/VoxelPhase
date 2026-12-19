@@ -37,7 +37,9 @@ pub struct SolidSurface {
 }
 
 impl SolidSurface {
-    /// `triangles` as the skin of `solid`, which should be wrapped round them.
+    /// `triangles` as the skin of `solid`, which should be fitted round them:
+    /// a fitted solid holds them to within its fitter's tolerance and no
+    /// better, so a triangle may stand outside it by that much.
     pub fn new(triangles: Arc<TriangleSurface>, solid: ConvexShape) -> Self {
         Self { triangles, solid }
     }

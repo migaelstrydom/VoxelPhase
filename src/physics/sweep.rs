@@ -278,9 +278,9 @@ impl<'a> BodySweep<'a> {
                     continue;
                 };
                 let placed = collider.world_transform(body.position(), body.rotation());
-                // Triangles cannot be cast. The solid of a surface holds them
-                // all, so cast in their place it stops no later than they
-                // would.
+                // Triangles cannot be cast, so a surface's solid is, in their
+                // place. It holds them only to within the tolerance it was
+                // fitted to, and may stop that much later than they would.
                 shapes.push(MoverShape {
                     center: Point3::from(placed.translation.vector),
                     rotation: placed.rotation,

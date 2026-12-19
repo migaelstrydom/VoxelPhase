@@ -1840,7 +1840,9 @@ gate A, and whether the runtime is rebuilt at gate B.
       surface makes no contacts; `TerrainAnchorSystem` drops the shift
       `set_body_type` returns, which bond anchors need; the debug overlay
       leaves held rocks out.
-   7. **The fit gauge** reads a surface; it reads the surface's solid.
+   7. **The fit gauge reads a surface's triangles.** Today it reads the
+      convex solid beside them, which is not what a body touches: `proud` is
+      then no better than the truth, `sunk` may be.
    8. **The topple test and the creak.**
    9. **Tough against knocks after the first break.**
 

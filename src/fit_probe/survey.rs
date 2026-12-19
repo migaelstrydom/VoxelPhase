@@ -220,8 +220,9 @@ fn labels(trial: &RestTrial) -> FxHashMap<Entity, String> {
 }
 
 /// A collider, its frame on its body and its solid: the gauge measures convex
-/// shapes, and a triangle surface by the solid beside it, which stands proud
-/// of its hollows and so never flatters it.
+/// shapes, and a triangle surface by the solid beside it. That stands proud
+/// of the triangles' hollows, so `proud` never flatters the surface; `sunk`
+/// may, the solid covering what the triangles leave outside.
 type Placed = (ColliderHandle, Isometry3<f32>, ConvexShape);
 
 fn placed_colliders(physics: &PhysicsWorld, colliders: &[ColliderHandle]) -> Vec<Placed> {
