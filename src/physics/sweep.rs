@@ -232,7 +232,7 @@ impl<'a> BodySweep<'a> {
 
         let bounds = swept_bounds(view, travel);
         for (obstacle, collider) in self.body_obstacles(exclude, &bounds, mover) {
-            let Some(obstacle_view) = self.collider_view(obstacle, collider) else {
+            let Some(obstacle_view) = self.obstacle_view(obstacle, collider) else {
                 continue;
             };
             let inside = if self.solid_bodies {
@@ -293,9 +293,8 @@ impl<'a> BodySweep<'a> {
     }
 
     /// Every collider of every body not in `exclude` whose bounds meet
-    /// `bounds`, that meets the sweep's filter and `mover`'s and stops what
-    /// comes to it, in arena order. A collider gone from the world is no
-    /// obstacle.
+    /// `bounds` that meet the sweep's filter and `mover`'s, in arena order. A
+    /// collider gone from the world is no obstacle.
     fn body_obstacles(
         &self,
         exclude: &[RigidBodyHandle],
@@ -310,11 +309,6 @@ impl<'a> BodySweep<'a> {
                 && world.collider(*collider).is_some_and(|c| {
                     self.filter.meets(c.filter()) && mover.is_none_or(|m| m.meets(c.filter()))
                 })
-                && world.collider(*collider).is_some_and(|c| {
-                    world
-                        .body(*body)
-                        .is_some_and(|b| c.shape().stops_others(b.is_static()))
-                })
                 && (!self.scenery_only || world.body(*body).is_some_and(|b| b.is_static()))
                 && (self.fastest == f32::INFINITY
                     || world.body(*body).is_some_and(|b| !b.is_dynamic())
@@ -324,8 +318,9 @@ impl<'a> BodySweep<'a> {
         near
     }
 
-    /// Where `collider` of `body` stands now.
-    fn collider_view(
+    /// Where `collider` of `body` stands now; `None` if it is gone, or stops
+    /// nothing ([`ColliderShape::stops_others`]).
+    fn obstacle_view(
         &self,
         body: RigidBodyHandle,
         collider: ColliderHandle,
@@ -333,7 +328,10 @@ impl<'a> BodySweep<'a> {
         let world = self.world;
         let body = world.body(body)?;
         let collider = world.collider(collider)?;
-        Some(collider.view(body.position(), body.rotation()))
+        collider
+            .shape()
+            .stops_others(body.is_static())
+            .then(|| collider.view(body.position(), body.rotation()))
     }
 }
 
