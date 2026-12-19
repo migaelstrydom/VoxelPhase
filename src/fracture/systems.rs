@@ -9,6 +9,7 @@ use super::blast_motion::BlastMotion;
 use super::components::CompoundFracture;
 use super::contact_blow::contact_blows;
 use super::debris::{glitter_emitter, Debris, DebrisBudget};
+use super::let_go::let_go;
 use super::load::{may_break, BondLoads};
 use super::parts::PartId;
 use super::piece_split::{PieceSplit, PieceSplits};
@@ -45,6 +46,9 @@ use crate::systems::PhysicsResource;
 /// group goes whole through `PhysicsWorld::split_off`, taking its ties, its
 /// share of the compound and of the looks, its kick part by part, and a
 /// [`PieceSplit`] for the owners to add their own share.
+///
+/// Of a static compound, what keeps a tie stays static, be it the group that
+/// stays or a piece, and what keeps none is dynamic ([`let_go`]).
 pub struct FractureSystem;
 
 impl<'a> System<'a> for FractureSystem {
@@ -99,7 +103,7 @@ impl<'a> System<'a> for FractureSystem {
             let Some(fracture) = fractures.get_mut(entity) else {
                 continue;
             };
-            let pieces = split(&mut physics, fracture, body, blasts);
+            let pieces = split(&mut physics, fracture, body, looks.get_mut(entity), blasts);
             if pieces.is_empty() {
                 continue;
             }
@@ -271,6 +275,7 @@ fn split(
     physics: &mut PhysicsResource,
     fracture: &mut CompoundFracture,
     body: RigidBodyHandle,
+    looks: Option<&mut PartLooks>,
     blasts: &[PhysicsImpulse],
 ) -> Vec<Piece> {
     fracture.split_pending = false;
@@ -337,6 +342,12 @@ fn split(
             colliders,
             body: made.body,
         });
+    }
+
+    let is_untied = fracture.graph.ties_of(&groups[kept]).is_empty();
+    let is_static = physics.world.body(body).is_some_and(|b| b.is_static());
+    if is_static && is_untied {
+        let_go(&mut physics.world, body, Some(fracture), looks);
     }
 
     // What severed a part that stayed pushes it, and its own share of the
@@ -407,7 +418,8 @@ mod tests {
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
     use crate::physics::{
-        ColliderDesc, ConstraintKind, PhysicsConfig, PhysicsImpulse, PhysicsWorld, RigidBodyDesc,
+        BodyType, ColliderDesc, ConstraintKind, PhysicsConfig, PhysicsImpulse, PhysicsWorld,
+        RigidBodyDesc,
     };
     use crate::rendering::colour::Colour;
     use crate::rendering::material::MaterialId;
@@ -1120,6 +1132,150 @@ mod tests {
             pair
         };
         let _ = pair_body;
+    }
+
+    /// [`row_world`] on a static body, welded to the world by the parts `tied`
+    /// numbers, with the bond after part `cut` gone.
+    fn held_row(
+        count: usize,
+        origin: Point3<f32>,
+        tied: &[usize],
+        cut: usize,
+    ) -> (World, specs::Entity, RigidBodyHandle) {
+        let (world, entity, body) = row_world(count, origin);
+        {
+            let mut physics = world.write_resource::<PhysicsResource>();
+            physics.world.set_body_type(body, BodyType::Static);
+            let mut fractures = world.write_storage::<CompoundFracture>();
+            let fracture = fractures.get_mut(entity).unwrap();
+            let parts: Vec<PartId> = fracture.graph.parts().iter().map(|p| p.id).collect();
+            for &part in tied {
+                let local = Vector3::new(part as f32 - (count as f32 - 1.0) * 0.5, 0.0, 0.0);
+                let weld = physics.world.create_constraint(ConstraintKind::world_fixed(
+                    body,
+                    origin + local,
+                    local,
+                    &nalgebra::UnitQuaternion::identity(),
+                    0.0,
+                    f32::INFINITY,
+                ));
+                fracture.graph.tie(weld, parts[part]);
+            }
+            let (a, b) = (parts[cut], parts[cut + 1]);
+            fracture
+                .graph
+                .break_bonds(|bond| bond.holds(a) && bond.holds(b));
+            fracture.split_pending = true;
+        }
+        (world, entity, body)
+    }
+
+    /// Where `entity`'s bonds are in the world, along x.
+    fn bonds_at(world: &World, entity: specs::Entity) -> Vec<f32> {
+        let physics = world.read_resource::<PhysicsResource>();
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(entity)
+            .unwrap()
+            .0;
+        let at = physics.world.body(body).unwrap().position();
+        let fractures = world.read_storage::<CompoundFracture>();
+        let bonds = fractures.get(entity).unwrap().graph.bonds();
+        bonds.iter().map(|bond| at.x + bond.anchor.x).collect()
+    }
+
+    fn assert_near(found: &[f32], expected: &[f32]) {
+        assert_eq!(found.len(), expected.len(), "{found:?}");
+        for (a, b) in found.iter().zip(expected) {
+            assert!((a - b).abs() < 1e-4, "{found:?}, not {expected:?}");
+        }
+    }
+
+    #[test]
+    fn of_a_static_compound_what_keeps_a_tie_stays_static_and_what_keeps_none_moves() {
+        let origin = Point3::new(10.0, 5.0, 0.0);
+        for (tied, piece_is_static) in [(&[0, 4][..], true), (&[0][..], false)] {
+            let (mut world, entity, body) = held_row(5, origin, tied, 2);
+            split_and_draw(&mut world);
+
+            let found = pieces(&world);
+            assert_eq!(found.len(), 2);
+            let (piece, piece_body, count) = *found.iter().find(|p| p.0 != entity).unwrap();
+            assert_eq!(count, 2);
+            let physics = world.read_resource::<PhysicsResource>();
+            let kept = physics.world.body(body).unwrap();
+            assert!(kept.is_static(), "the tied end stays held");
+            assert_eq!(kept.position(), origin);
+            let piece_body = physics.world.body(piece_body).unwrap();
+            assert_eq!(piece_body.is_static(), piece_is_static);
+            assert_eq!(piece_body.linear_velocity(), Vector3::zeros());
+            drop(physics);
+            assert_near(&bonds_at(&world, entity), &[8.5, 9.5]);
+            assert_near(&bonds_at(&world, piece), &[11.5]);
+        }
+    }
+
+    /// Nothing ties either half: the one that keeps the body is let go as the
+    /// other is, about a new origin its bonds and its looks follow.
+    #[test]
+    fn a_static_compound_with_no_tie_left_is_let_go_and_what_it_keeps_follows() {
+        let origin = Point3::new(10.0, 5.0, 0.0);
+        let (mut world, entity, body) = held_row(5, origin, &[], 2);
+        split_and_draw(&mut world);
+        let at = {
+            let physics = world.read_resource::<PhysicsResource>();
+            let kept = physics.world.body(body).unwrap();
+            assert!(kept.is_dynamic());
+            kept.position()
+        };
+        assert!((at - Point3::new(9.0, 5.0, 0.0)).norm() < 1e-4, "{at}");
+        assert_near(&bonds_at(&world, entity), &[8.5, 9.5]);
+        assert_near(&[drawn_from(&world, entity)], &[7.5]);
+    }
+
+    /// Where the model of `entity` begins in the world, along x, its body being
+    /// where it is.
+    fn drawn_from(world: &World, entity: specs::Entity) -> f32 {
+        let models = world.read_storage::<ModelInstance>();
+        let model = &models.get(entity).expect("it is drawn").model;
+        let corners = model
+            .parts()
+            .iter()
+            .flat_map(|part| &part.primitives)
+            .flat_map(|mesh| mesh.vertices.iter().map(|v| v.pos.x));
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(entity)
+            .unwrap()
+            .0;
+        let physics = world.read_resource::<PhysicsResource>();
+        let at = physics.world.body(body).unwrap().position().x;
+        at + corners.fold(f32::INFINITY, f32::min)
+    }
+
+    /// The static body had lost an end before, so its origin was off its
+    /// centre of mass.
+    #[test]
+    fn a_compound_let_go_whole_keeps_its_bonds_and_looks_where_they_were() {
+        let origin = Point3::new(10.0, 5.0, 0.0);
+        let (mut world, entity, body) = held_row(5, origin, &[0], 2);
+        split_and_draw(&mut world);
+        {
+            let mut physics = world.write_resource::<PhysicsResource>();
+            let mut fractures = world.write_storage::<CompoundFracture>();
+            let mut looks = world.write_storage::<PartLooks>();
+            let_go(
+                &mut physics.world,
+                body,
+                fractures.get_mut(entity),
+                looks.get_mut(entity),
+            );
+            let moved = physics.world.body(body).unwrap().position();
+            assert!((moved.x - 9.0).abs() < 1e-4, "re-centred, to {moved}");
+        }
+        PartDrawSystem.run_now(&world);
+        assert_near(&bonds_at(&world, entity), &[8.5, 9.5]);
+        assert_near(&[drawn_from(&world, entity)], &[7.5]);
     }
 
     /// A struck collider may be a triangle surface, which has no volume of

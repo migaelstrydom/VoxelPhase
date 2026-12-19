@@ -283,8 +283,8 @@ do today.
 - **Its body,** from `split_off` with the compound's `PieceTraits`: damping,
   gravity scale and filter. The engine fills in pose and motion. A piece
   that takes ties keeps the old body's `ignores_static` (a tied tree trunk
-  stays bedded in the ground it is welded into); one that takes none starts
-  with it off.
+  stays bedded in the ground it is welded into) and stays static if that
+  was; one that takes none is dynamic and starts with `ignores_static` off.
 - **Its ties,** if its parts held any, with their constraints rebound.
 - **Its kick:** each of its parts' blast impulse (that part's loading times
   the area its own colliders' envelope shows, `PhysicsWorld::impulse_on`
@@ -464,6 +464,7 @@ Declarations to move:
 ```rust
 /// What a body split off another is, beyond where it is and how it moves.
 pub struct BodyTraits {
+    pub body_type: BodyType,
     pub linear_damping: f32,
     pub angular_damping: f32,
     pub gravity_scale: f32,
@@ -471,9 +472,9 @@ pub struct BodyTraits {
     pub ignores_static: bool,
 }
 
-/// Moves `colliders` off `body` onto a new body with `traits`, unchanged and
-/// keeping their handles, placed and moving as they were, and rebinds
-/// `constraints` with them. Both bodies re-centre on what they hold.
+/// Moves `colliders` off `body` onto a new body with `traits`, keeping their
+/// handles, placed and moving as they were, and rebinds `constraints` with
+/// them. Each body that is dynamic re-centres on what it holds.
 pub fn split_off(
     &mut self,
     body: RigidBodyHandle,
@@ -496,7 +497,11 @@ pub struct Split {
 - **Arguments.** `None`, with nothing changed, if `colliders` is empty, is
   every collider of `body`, or names a collider not on `body`; a constraint
   listed that does not reference `body`, or of a kind `rebind` does not
-  support, is refused the same way.
+  support, is refused the same way, as is a static piece of a body that is
+  not static, or a kinematic one.
+- **Static bodies.** A static body's piece is static or dynamic, as `traits`
+  says; a dynamic one's triangle surfaces become their solids
+  (`docs/COLLIDER_FIT.md`, "Held solids").
 - **Contact caches.** The moved colliders' cached manifolds are purged, as
   `detach_collider` does: warm-starting a new pair of bodies from contacts
   the old one made is wrong.

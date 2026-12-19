@@ -5,16 +5,16 @@ use nalgebra::{Isometry3, Point3};
 use specs::{Entities, Join, Read, ReadStorage, System, Write, WriteStorage};
 
 use crate::components::{ModelInstance, RigidBodyComponent, TerrainAnchored};
-use crate::fracture::{CompoundFracture, PieceSplits};
-use crate::physics::{BodyType, ConstraintHandle, PhysicsWorld, RigidBodyHandle};
+use crate::fracture::{let_go, CompoundFracture, PieceSplits};
+use crate::model::PartLooks;
+use crate::physics::{ConstraintHandle, PhysicsWorld, RigidBodyHandle};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
 /// Checks terrain solidity under each anchored body, after an update that
 /// changed the terrain around it, and releases the body when its ground is
 /// gone: its constraints are removed, a compound forgets the ties they
-/// were, it meets static geometry again, and a body held static is made
-/// dynamic.
+/// were, and the body is [let go](let_go).
 pub struct TerrainAnchorSystem;
 
 impl<'a> System<'a> for TerrainAnchorSystem {
@@ -24,13 +24,23 @@ impl<'a> System<'a> for TerrainAnchorSystem {
         ReadStorage<'a, RigidBodyComponent>,
         WriteStorage<'a, ModelInstance>,
         WriteStorage<'a, CompoundFracture>,
+        WriteStorage<'a, PartLooks>,
         Write<'a, PhysicsResource>,
         Option<Read<'a, TerrainWorld>>,
     );
 
     fn run(
         &mut self,
-        (entities, mut anchored, bodies, mut models, mut fractures, mut physics, terrain_opt): Self::SystemData,
+        (
+            entities,
+            mut anchored,
+            bodies,
+            mut models,
+            mut fractures,
+            mut looks,
+            mut physics,
+            terrain_opt,
+        ): Self::SystemData,
     ) {
         let Some(terrain) = terrain_opt else {
             return;
@@ -61,8 +71,7 @@ impl<'a> System<'a> for TerrainAnchorSystem {
                         fracture.untie(constraint);
                     }
                 }
-                physics.world.set_ignores_static(body.0, false);
-                physics.world.set_body_type(body.0, BodyType::Dynamic);
+                let_go(&mut physics.world, body.0, fracture, looks.get_mut(entity));
 
                 if let Some(released_model) = anchor.released_model.take() {
                     if let Some(model_instance) = models.get_mut(entity) {
@@ -82,8 +91,8 @@ impl<'a> System<'a> for TerrainAnchorSystem {
 
 /// Gives a piece split off an anchored compound its share of the anchoring:
 /// the constraints that moved with it, and the anchor points nearer those
-/// than any that stayed. The piece's body already keeps the compound's
-/// `ignores_static`, since it took ties.
+/// than any that stayed. The piece's body is already held as the compound's
+/// was, since it took ties.
 pub struct AnchorShareSystem;
 
 impl<'a> System<'a> for AnchorShareSystem {
@@ -326,6 +335,67 @@ mod tests {
             fractures.get(menhir).unwrap().graph.ties().is_empty(),
             "the compound still names the removed weld as a tie"
         );
+    }
+
+    /// Held static, with stone added off its centre: let go, it moves, and
+    /// what its parts are bonded by is where it was.
+    #[test]
+    fn a_static_compound_let_go_moves_and_its_bonds_stay_where_they_were() {
+        use crate::fracture::{Bond, PartGraph};
+        use crate::physics::{BodyType, ColliderDesc};
+        use nalgebra::Vector3;
+
+        let (mut world, menhir) = menhir_world();
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(menhir)
+            .unwrap()
+            .0;
+        let bond_at = |world: &World| {
+            let physics = world.read_resource::<PhysicsResource>();
+            let rigid = physics.world.body(body).unwrap();
+            let pose = Isometry3::from_parts(rigid.position().coords.into(), rigid.rotation());
+            let fractures = world.read_storage::<CompoundFracture>();
+            pose * fractures.get(menhir).unwrap().graph.bonds()[0].anchor
+        };
+        {
+            let mut physics = world.write_resource::<PhysicsResource>();
+            physics.world.set_body_type(body, BodyType::Static);
+            let foot = physics.world.body(body).unwrap().colliders()[0];
+            let arm = ColliderDesc::box_shape(Vector3::repeat(1.0))
+                .offset_translation(Vector3::new(3.0, 0.0, 0.0));
+            let arm = physics.world.attach_collider(body, arm).unwrap();
+            let mut graph = PartGraph::default();
+            let (a, b) = (graph.add_part([foot]), graph.add_part([arm]));
+            graph.bond(Bond {
+                a,
+                b,
+                anchor: Point3::new(1.5, 0.0, 0.0),
+                reach: 1.0,
+                threshold: 10.0,
+                toughness: None,
+            });
+            world
+                .write_storage::<CompoundFracture>()
+                .insert(menhir, CompoundFracture::new(graph))
+                .unwrap();
+        }
+        let (held_at, before) = {
+            let physics = world.read_resource::<PhysicsResource>();
+            let held_at = physics.world.body(body).unwrap().position();
+            (held_at, bond_at(&world))
+        };
+
+        blast(&mut world, Point3::new(MENHIR.0, 0.0, MENHIR.1));
+        TerrainAnchorSystem.run_now(&world);
+
+        {
+            let physics = world.read_resource::<PhysicsResource>();
+            let rigid = physics.world.body(body).unwrap();
+            assert!(rigid.is_dynamic());
+            assert!((rigid.position() - held_at).norm() > 0.05, "re-centred");
+        }
+        assert!((bond_at(&world) - before).norm() < 1e-4);
     }
 
     /// A welded compound split in two: the piece takes the weld that moved

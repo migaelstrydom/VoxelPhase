@@ -849,8 +849,10 @@ the ledge sensor, suspension casts and a creature's rush all cast through
 through `raycast_bodies`. A surface branch in those two covers every
 reader. Continuous collision sweeps surfaces by the routine terrain's
 triangles go to (`ccd/surface_sweep.rs`, over `ccd/triangle_sweep.rs`).
-Only a static body's surface stops anything; that rule is
-`ColliderShape::stops_others`, and contacts, casts and rays all ask it.
+Only a static body holds a surface, and the engine keeps that rule, so no
+reader asks: `attach_collider` panics on a surface for any other body, and
+whatever may move from now on has its surfaces become their solids (see
+*The hand-over*).
 
 **One surface per tile, and seams known.** A tile's surface is its own
 skin. The whole look is reduced once and the reduced surface then divided
@@ -903,7 +905,24 @@ of their own.
 **The hand-over.** A tile's collider changes from surface to hull in the
 step that frees it, before the solve. Parts, looks, cleaving, glass and
 blows are all keyed by a collider's handle, so the shape is swapped in
-place, through a new call that keeps the handle.
+place. The engine does it, through `PhysicsWorld`:
+
+| Call | What becomes of the surfaces |
+|---|---|
+| `set_body_type(body, Dynamic)` | All become their solids |
+| `split_off`, a dynamic piece | The piece's become their solids |
+| `split_off`, a static piece (`BodyTraits::body_type`), of a static body only | Kept |
+| `loosen_collider(body, collider)` | That one becomes its solid, the body staying static: a struck tile, before it is cleaved |
+| `set_collider_surface(body, collider, triangles)` | That one has new triangles: a tile gains its wall. Refused once it is loosened |
+
+Each keeps the handle, the place and the mass, drops the collider's cached
+contacts and wakes the bodies at it.
+
+A compound follows (`src/fracture/`): of a static one, the group that stays
+and each piece are static while they keep a tie, and dynamic otherwise.
+Whatever lets a static body go does it through `fracture::let_go`, since it
+is then re-centred: the bonds' anchors follow its new origin, and its looks
+are drawn again about it.
 
 - A hull is clipped to its cell, so it does not reach across a seam into a
   neighbour that stays held, whose cap lies on the same plane a hairline
@@ -912,7 +931,7 @@ place, through a new call that keeps the handle.
 - A body resting on a tile that becomes a hull may overlap the hull by up
   to the loose tolerance. Two bodies push apart in the ordinary way; it is
   woken and settles.
-- When the weld goes (`TerrainAnchorSystem`, which today also lets the
+- When the weld goes (`TerrainAnchorSystem`, which also lets the
   body meet static geometry again), every tile changes over in that step,
   and the body's mass and centre are what its hulls already gave it.
 - An island that leaves is wrapped in one hull if that fits the loose
@@ -1899,11 +1918,12 @@ gate A, and whether the runtime is rebuilt at gate B.
       split; what the swap means to cleaving (`cleave` leaves a struck
       surface as it is), a piece's volume (its solid's) and a glass hole's
       radius.
-      Three gaps it closes, none reached while no anchored spawnable is
-      static: a piece split off that keeps a tie is made dynamic, where its
-      surface makes no contacts; `TerrainAnchorSystem` drops the shift
-      `set_body_type` returns, which bond anchors need; the debug overlay
-      leaves held rocks out.
+      *The engine's part is built* (2026-12-19): the calls under *The
+      hand-over* above, and the compound's and the anchor's use of them. No
+      spawnable is static yet, so nothing in the game reaches them. Still
+      open: the component that owns a rock's tiling, outcrops made static,
+      glass, cleaving, islands, and the debug overlay, which leaves held
+      rocks out.
    7. **The fit gauge reads a surface's triangles.** Today it reads the
       convex solid beside them, which is not what a body touches: `proud` is
       then no better than the truth, `sunk` may be.
