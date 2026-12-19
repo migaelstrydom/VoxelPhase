@@ -4,12 +4,17 @@
 use nalgebra::{Point3, Vector3};
 use rustc_hash::FxHashMap;
 
-use super::cells::edges;
+use super::cells::{edges, open_edges};
 use crate::model::cap;
 
 /// How much better shaped two triangles must be with their shared edge
 /// turned for it to be turned, as a factor.
 const BETTER: f32 = 1.001;
+
+/// The hole a cut left could not be closed: the triangles laid over it do not
+/// run along every edge of its rim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unclosed;
 
 /// Triangles over the hole whose directed edges are `rim`, all but in a plane
 /// facing `normal`, wound to face along it. They run along every edge of the
@@ -18,7 +23,7 @@ pub(super) fn close(
     rim: &[(u32, u32)],
     corners: &[Point3<f32>],
     normal: Vector3<f32>,
-) -> Vec<[u32; 3]> {
+) -> Result<Vec<[u32; 3]>, Unclosed> {
     let at = |corner: u32| corners[corner as usize].coords;
     let place = |p: Vector3<f32>| [p.x, p.y, p.z].map(f32::to_bits);
     let named: FxHashMap<[u32; 3], u32> = rim
@@ -35,7 +40,15 @@ pub(super) fn close(
         })
         .collect();
     well_shaped(&mut wall, corners, normal);
-    wall
+    let sorted = |mut edges: Vec<(u32, u32)>| {
+        edges.sort_unstable();
+        edges
+    };
+    if sorted(open_edges(&wall)) == sorted(rim.to_vec()) {
+        Ok(wall)
+    } else {
+        Err(Unclosed)
+    }
 }
 
 /// Turns the edges shared by two triangles of `wall` wherever that leaves
@@ -90,7 +103,6 @@ fn well_shaped(wall: &mut [[u32; 3]], corners: &[Point3<f32>], normal: Vector3<f
 
 #[cfg(test)]
 mod tests {
-    use super::super::cells::open_edges;
     use super::*;
 
     /// A square with a run of corners along each side, as a cut through a
@@ -107,18 +119,24 @@ mod tests {
             .collect();
         let count = corners.len() as u32;
         let rim: Vec<(u32, u32)> = (0..count).map(|k| (k, (k + 1) % count)).collect();
-        let wall = close(&rim, &corners, Vector3::z());
+        let wall = close(&rim, &corners, Vector3::z()).expect("a square is closed");
         let doubled = |[a, b, c]: [u32; 3]| {
             let [a, b, c] = [a, b, c].map(|corner| corners[corner as usize]);
             (b - a).cross(&(c - a)).z
         };
-        let mut open = open_edges(&wall);
-        open.sort_unstable();
-        assert_eq!(open, rim, "its edge is the rim");
         for &triangle in &wall {
             assert!(doubled(triangle) > 1e-3, "{triangle:?}");
         }
         let area: f32 = wall.iter().map(|&triangle| doubled(triangle)).sum();
         assert!((area - 2.0).abs() < 1e-5);
+    }
+
+    /// A rim with one edge missing is no hole that can be closed.
+    #[test]
+    fn a_hole_whose_rim_does_not_meet_itself_is_told_of() {
+        let corners =
+            [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| Point3::new(x, y, 0.0));
+        let rim = [(0, 1), (1, 2), (2, 3)];
+        assert_eq!(close(&rim, &corners, Vector3::z()), Err(Unclosed));
     }
 }

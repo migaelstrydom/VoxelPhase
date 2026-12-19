@@ -5,10 +5,13 @@ use std::sync::LazyLock;
 
 use nalgebra::{Isometry3, Point3, Vector3, Vector4};
 
-use super::{Division, TileId};
+use super::{Division, TileId, ON_CUT};
 use crate::collision::hull_split::Plane;
+use crate::collision::sphere_triangle::closest_point_on_triangle;
 use crate::collision::{SurfaceId, Triangle, TriangleSurface};
-use crate::fit::{gauge, look_triangles, Drawn, Tolerance, Triangles};
+use crate::fit::{
+    box_triangles, gauge, look_triangles, Drawn, SurfaceReducer, Tolerance, Triangles,
+};
 use crate::fracture::{split_look, BreakFace};
 use crate::model::Look;
 use crate::rendering::material::MaterialId;
@@ -55,18 +58,14 @@ fn eighths() -> (Division, Vec<(TileId, Look)>) {
         texture_span: 1.0,
     };
     let reduced = DOME.collision_surface(0, Tolerance::HELD);
-    assert_eq!(
-        unknown_edges(&reduced.surface(SurfaceId::UNSPECIFIED)),
-        0,
-        "closed before it is cut"
-    );
-    let mut division = Division::of(&reduced);
+    let mut division = Division::of(&reduced).expect("closed before it is cut");
     let mut tiles = vec![(Division::WHOLE, DOME.looks(&[STONE]).remove(0))];
     for cut in cuts() {
         for (tile, look) in std::mem::take(&mut tiles) {
             let (behind, ahead) = split_look(&look, cut.normal, cut.offset, &breaks);
             let off = division
                 .cut_off(tile, &cut, |_| true)
+                .expect("every cut is closed")
                 .expect("every cut crosses every tile");
             tiles.extend([(tile, behind), (off, ahead)]);
         }
@@ -219,11 +218,12 @@ fn a_tile_whose_neighbour_leaves_gains_the_wall_between_them_and_drops_what_it_k
 #[test]
 fn a_piece_not_taken_stays_with_the_tile() {
     let reduced = DOME.collision_surface(0, Tolerance::HELD);
-    let mut division = Division::of(&reduced);
+    let mut division = Division::of(&reduced).expect("a closed dome");
     let level = Plane::through(Vector3::new(0.0, 0.5, 0.0), Vector3::y());
     let is_horn = |corners: &[Vector3<f32>]| corners.iter().all(|at| at.x > 0.45);
     let horn = division
         .cut_off(Division::WHOLE, &level, is_horn)
+        .expect("the horn's neck is closed")
         .expect("the horn stands over the cut");
     let top = |tile: TileId| {
         let alone = surface(&division, tile, |_| true);
@@ -233,5 +233,81 @@ fn a_piece_not_taken_stays_with_the_tile() {
     assert!(top(horn) > 0.7, "the horn came off");
     assert!(top(Division::WHOLE) > 0.55, "the dome kept its crown");
     let nothing = division.cut_off(Division::WHOLE, &level, |_| false);
-    assert!(nothing.is_none());
+    assert_eq!(nothing, Ok(None));
+}
+
+/// Cut so often that many triangles are slivers: each faces as the face of
+/// the whole, or the cut, that it was cut from, whatever its corners say.
+#[test]
+fn every_triangle_faces_as_what_it_was_cut_from() {
+    let reduced = DOME.collision_surface(0, Tolerance::HELD);
+    let whole: Vec<Triangle> = reduced.triangles().collect();
+    let mut division = Division::of(&reduced).expect("a closed dome");
+    let mut tiles = vec![Division::WHOLE];
+    let slices: Vec<Plane> = cuts()
+        .into_iter()
+        .flat_map(|cut| {
+            (-4..=4).map(move |k| Plane {
+                offset: cut.offset + 0.13 * k as f32,
+                ..cut
+            })
+        })
+        .collect();
+    for cut in &slices {
+        for tile in tiles.clone() {
+            tiles.extend(division.cut_off(tile, cut, |_| true).expect("closed"));
+        }
+    }
+    let lies_on = |point: Point3<f32>, normal: Vector3<f32>| {
+        let on_face = whole.iter().any(|face| {
+            normal.dot(&face.normal()) > 0.9999
+                && (closest_point_on_triangle(point, face) - point).norm() < 1e-5
+        });
+        // A wall reaches as far past its cut as a corner may be taken onto it.
+        on_face
+            || slices.iter().any(|cut| {
+                normal.dot(&cut.normal).abs() > 0.9999
+                    && cut.distance(point.coords).abs() < 1.01 * ON_CUT
+            })
+    };
+    let mut slivers = 0;
+    for &tile in &tiles {
+        for triangle in surface(&division, tile, |_| true).triangles() {
+            let middle = (triangle.v0.coords + triangle.v1.coords + triangle.v2.coords) / 3.0;
+            assert!(lies_on(middle.into(), triangle.normal()), "{triangle:?}");
+            let by_corners = Triangle::new(triangle.v0, triangle.v1, triangle.v2).normal();
+            slivers += (by_corners.dot(&triangle.normal()) < 0.9) as usize;
+        }
+    }
+    assert!(slivers > 10, "{slivers} whose corners say otherwise");
+}
+
+/// A cube with a 1 mm hole in its top has no inside to cut through.
+#[test]
+fn a_surface_with_a_hole_in_it_is_not_divided() {
+    let cube = box_triangles(Point3::origin(), Point3::new(1.0, 1.0, 1.0));
+    let is_top = |t: &Triangle| t.normal().y > 0.9;
+    let holed: Vec<Triangle> = cube
+        .iter()
+        .flat_map(|t| if is_top(t) { ring(t, 1e-3) } else { vec![*t] })
+        .collect();
+    let reducer = SurfaceReducer::new(Tolerance::HELD);
+    assert!(Division::of(&reducer.reduce(&cube)).is_some());
+    assert!(Division::of(&reducer.reduce(&holed)).is_none());
+}
+
+/// `t` with a triangular hole `share` of its size in its middle.
+fn ring(t: &Triangle, share: f32) -> Vec<Triangle> {
+    let outer = [t.v0, t.v1, t.v2];
+    let middle = Point3::from((t.v0.coords + t.v1.coords + t.v2.coords) / 3.0);
+    let inner = outer.map(|corner| middle + (corner - middle) * share);
+    (0..3)
+        .flat_map(|k| {
+            let next = (k + 1) % 3;
+            [
+                Triangle::new(outer[k], outer[next], inner[next]),
+                Triangle::new(outer[k], inner[next], inner[k]),
+            ]
+        })
+        .collect()
 }

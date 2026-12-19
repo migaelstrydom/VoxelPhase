@@ -867,6 +867,23 @@ towards the gap, on the plane they were cut along; bodies resting there
 are woken. A contact's identity across frames hashes its triangle's corners in the world, which
 holds because a held body does not move.
 
+Cutting leaves slivers, up to half a metre long and thinner than 20 µm.
+Each triangle of a tile therefore carries the normal of the face or the cut
+it came from (`collision::Facet`), and is met along that and not along what
+its own corners say. Only a closed surface is divided: `Division::of`
+refuses one with a hole in it, and a cut that cannot be walled over is
+refused too (`fit::Unclosed`), leaving the tile in one. Such a solid keeps
+its hulls.
+
+*Known limit: a landing flat across a seam.* Each tile has its own contacts,
+solved and bounced as pairs of their own, so a small box landing flat across
+a seam can be sent spinning where the whole surface would stop it dead.
+Measured (2026-12-19, 200 landings a case, a 10 cm and a 30 cm box at 2, 5
+and 8 m/s on a flat bar in tiles): 14 to 44 spun, at most 13 rad/s, against
+none on the whole, and 16 to 173 on today's hulls, at most 84 rad/s. It is
+the stone's bounce: without it, 0 to 2 spun, at most 1.5 rad/s. Accepted for
+now.
+
 **Held is the static body type.** The engine has a body type that cannot
 move, and 53 places ask whether a body can. For a held rock 42 of them
 want the static answer and none the dynamic one, so a held rock is created
@@ -1863,8 +1880,9 @@ gate A, and whether the runtime is rebuilt at gate B.
         Small tiles cost more than their hulls under boulders, by 0.04 ms;
         that heap's first 2 s of falling cost 4% more, as on the whole.
       - *Seams.* Over a flat sheet and down a valley, at 1.5 and 8 m/s, a
-        box and a ball go over tiles as over the whole, to 0.1 mm and
-        0.04°. On the domes a tumbling box does not: it parts from its path
+        box and a ball sent along go over tiles as over the whole, to
+        0.1 mm and 0.04°; landing flat on a seam is another matter (see
+        "Held solids"). On the domes a tumbling box does not: it parts from its path
         on the whole by more than one started 0.1 mm away does, riding
         0.8 cm higher on average. Of 6,972 poses it took, 5 had a contact
         the whole would not give. The rest is that each tile keeps four

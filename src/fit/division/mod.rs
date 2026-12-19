@@ -28,5 +28,6 @@ mod scenes;
 #[cfg(test)]
 mod tests;
 
-pub use cells::TileId;
+pub use cells::{TileId, ON_CUT};
+pub use close::Unclosed;
 pub use divided::Division;

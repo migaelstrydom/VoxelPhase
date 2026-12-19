@@ -76,7 +76,7 @@ pub(super) fn cast_against_triangle(
     triangle: &Triangle,
     travel: Vector3<f32>,
 ) -> Option<FaceHit> {
-    if triangle.normal_unnormalized().dot(&travel) >= 0.0 {
+    if !triangle.faces(&travel) {
         return None;
     }
     match view.shape {

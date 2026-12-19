@@ -23,8 +23,7 @@ use rustc_hash::FxHashMap;
 use super::mesh_patch::{MeshPatch, PatchTriangle};
 use super::{SurfaceId, Triangle, AABB};
 
-/// The least area a triangle keeps, m²: a smaller one has no direction to
-/// push anything in.
+/// The least area a triangle keeps, m²: a smaller one is nothing to touch.
 const LEAST_AREA: f32 = 1e-10;
 
 /// A cell's side as a multiple of the mean triangle box's longest side.
@@ -33,6 +32,29 @@ const CELL_PER_TRIANGLE: f32 = 2.0;
 /// The most cells the grid holds per triangle: a surface spread thin over a
 /// large box takes larger cells rather than a sea of empty ones.
 const CELLS_PER_TRIANGLE: usize = 4;
+
+/// A triangle of a surface to be made: its corners among the surface's
+/// vertices, and the way the solid it is the skin of faces there.
+#[derive(Debug, Clone, Copy)]
+pub struct Facet {
+    /// Its corners, wound outward.
+    pub corners: [u32; 3],
+    /// Its unit outward normal. A sliver cut from a larger face keeps that
+    /// face's: its own corners are too near a line to say.
+    pub normal: Vector3<f32>,
+}
+
+impl Facet {
+    /// The triangle `corners` names among `vertices`, facing as they say.
+    pub fn by_corners(vertices: &[Point3<f32>], corners: [u32; 3]) -> Self {
+        let [a, b, c] = corners.map(|corner| vertices[corner as usize]);
+        let normal = Triangle::new(a, b, c).normal_unnormalized();
+        Self {
+            corners,
+            normal: normal.try_normalize(0.0).unwrap_or_else(Vector3::y),
+        }
+    }
+}
 
 /// Triangles in a collider's frame, with their edge neighbours and a grid
 /// that finds those overlapping a region.
@@ -68,42 +90,38 @@ impl TriangleSurface {
     /// seams for drawing still knows its neighbours across them. Triangles
     /// with no area are left out.
     pub fn new(vertices: &[Point3<f32>], indices: &[[u32; 3]], surface: SurfaceId) -> Self {
-        Self::bordered(vertices, indices, &[], surface)
+        let facets: Vec<Facet> = indices
+            .iter()
+            .map(|&corners| Facet::by_corners(vertices, corners))
+            .collect();
+        Self::bordered(vertices, &facets, &[], surface)
     }
 
-    /// [`Self::new`], as a tile of a larger surface: `bordering` are its
-    /// neighbours' triangles that meet it, which it runs on into.
+    /// [`Self::new`] of `facets`, each facing the way it says, as a tile of a
+    /// larger surface: `bordering` are its neighbours' triangles that meet
+    /// it, which it runs on into.
     pub fn bordered(
         vertices: &[Point3<f32>],
-        indices: &[[u32; 3]],
-        bordering: &[[u32; 3]],
+        facets: &[Facet],
+        bordering: &[Facet],
         surface: SurfaceId,
     ) -> Self {
         let welded = weld(vertices);
-        let with_area = |indices: &[[u32; 3]]| -> Vec<[u32; 3]> {
-            indices
+        let with_area = |facets: &[Facet]| -> Vec<([u32; 3], Triangle)> {
+            facets
                 .iter()
-                .map(|corners| corners.map(|c| welded[c as usize]))
-                .filter(|corners| {
+                .map(|facet| {
+                    let corners = facet.corners.map(|corner| welded[corner as usize]);
                     let [a, b, c] = corners.map(|corner| vertices[corner as usize]);
-                    let doubled = Triangle::new(a, b, c).normal_unnormalized().norm();
-                    0.5 * doubled > LEAST_AREA
+                    (corners, Triangle::new(a, b, c).facing(facet.normal))
                 })
+                .filter(|(_, triangle)| 0.5 * triangle.normal_unnormalized().norm() > LEAST_AREA)
                 .collect()
         };
-        let mut kept = with_area(indices);
+        let mut kept = with_area(facets);
         let own = kept.len();
         kept.extend(with_area(bordering));
-        let triangles: Vec<Triangle> = kept
-            .iter()
-            .map(|&[a, b, c]| {
-                Triangle::new(
-                    vertices[a as usize],
-                    vertices[b as usize],
-                    vertices[c as usize],
-                )
-            })
-            .collect();
+        let (kept, triangles): (Vec<[u32; 3]>, Vec<Triangle>) = kept.into_iter().unzip();
         let boxes: Vec<AABB> = triangles.iter().map(Triangle::aabb).collect();
         let bounds = boxes[..own]
             .iter()
@@ -238,6 +256,7 @@ impl TriangleSurface {
 /// it in the world.
 fn placed(triangle: &Triangle, pose: &Isometry3<f32>) -> Triangle {
     Triangle::new(pose * triangle.v0, pose * triangle.v1, pose * triangle.v2)
+        .facing(pose * triangle.normal())
 }
 
 /// The box round `region` carried by `frame`.
@@ -626,8 +645,8 @@ mod tests {
         ];
         let surface = TriangleSurface::bordered(
             &vertices,
-            &[[0, 1, 2], [0, 2, 3]],
-            &[[3, 2, 4], [3, 4, 5]],
+            &[[0, 1, 2], [0, 2, 3]].map(|corners| Facet::by_corners(&vertices, corners)),
+            &[[3, 2, 4], [3, 4, 5]].map(|corners| Facet::by_corners(&vertices, corners)),
             SurfaceId::UNSPECIFIED,
         );
         assert_eq!((surface.len(), surface.bordering().len()), (2, 2));

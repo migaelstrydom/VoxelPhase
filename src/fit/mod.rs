@@ -47,7 +47,7 @@ mod surface_reducer;
 mod triangles;
 
 pub use collided::{Collided, SurfacePoint};
-pub use division::{Division, TileId};
+pub use division::{Division, TileId, Unclosed, ON_CUT};
 pub use drawn::Drawn;
 pub use fitter::{Fitted, Fitter, Tolerance};
 pub use gauge::{gauge, gauge_where, gauge_within, proud, Fit};

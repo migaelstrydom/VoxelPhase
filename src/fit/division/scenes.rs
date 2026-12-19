@@ -1,5 +1,5 @@
 //! Bodies on a held solid whose tiles each collide as their own surface:
-//! over its seams as over the whole, and on the wall a tile that left bares.
+//! sent along over its seams as over the whole, and on the wall a tile that left bares.
 
 use std::sync::Arc;
 
@@ -45,7 +45,7 @@ fn bar(valley: f32) -> ReducedSurface {
 
 /// `solid` cut across at each metre of its length, every cut askew.
 fn sliced(solid: &ReducedSurface) -> (Division, Vec<TileId>) {
-    let mut division = Division::of(solid);
+    let mut division = Division::of(solid).expect("a bar is closed");
     let mut tiles = vec![Division::WHOLE];
     for x in -3..=3 {
         let cut = Plane::through(
@@ -56,6 +56,7 @@ fn sliced(solid: &ReducedSurface) -> (Division, Vec<TileId>) {
         tiles.push(
             division
                 .cut_off(rest, &cut, |_| true)
+                .expect("the cut is closed")
                 .expect("the bar runs on past the cut"),
         );
     }
@@ -185,10 +186,11 @@ fn a_seam_neither_lifts_nor_tips_nor_slows_what_crosses_it() {
 #[test]
 fn a_ball_rests_on_the_wall_a_tile_that_left_bares() {
     let solid = bar(0.0);
-    let mut division = Division::of(&solid);
+    let mut division = Division::of(&solid).expect("a bar is closed");
     let level = Plane::through(Vector3::new(0.0, -0.2, 0.0), Vector3::y());
     let upper = division
         .cut_off(Division::WHOLE, &level, |_| true)
+        .expect("the cut is closed")
         .expect("there is stone above");
     for (gone, rests) in [(true, true), (false, false)] {
         let lower = division.surface(
@@ -244,5 +246,43 @@ fn what_borders_a_tile_holds_nothing_up_and_stops_nothing() {
         }
         let y = held.world.body(ball).expect("the ball").position().y;
         assert_eq!(y > 0.0, met, "a ball from {from} is at {y}");
+    }
+}
+
+/// A wall with a strip 8 µm wide up the middle of it, as a cut a hair from a
+/// corner leaves, in two courses that meet behind what is pushed against it: what is pushed against the strip is stopped by a wall, and
+/// not lifted as by a floor.
+#[test]
+fn what_is_pushed_against_a_sliver_is_neither_lifted_nor_thrown() {
+    let strips = [-1.0, 0.0, 8e-6, 1.0];
+    let corners: Vec<Point3<f32>> = strips
+        .iter()
+        .flat_map(|&z| [-0.5, -0.05, 0.5].map(|y| Point3::new(0.0, y, z)))
+        .collect();
+    let faces: Vec<[u32; 3]> = (0..3)
+        .flat_map(|strip| [3 * strip, 3 * strip + 1])
+        .flat_map(|low| {
+            let [high, next_low, next_high] = [1, 3, 4].map(|on| low + on);
+            [[low, high, next_high], [low, next_high, next_low]]
+        })
+        .collect();
+    let wall = || TriangleSurface::new(&corners, &faces, SurfaceId::UNSPECIFIED);
+    assert_eq!(wall().len(), 12);
+    let shapes = [
+        ("ball", ColliderDesc::sphere(0.1)),
+        ("box", ColliderDesc::box_shape(Vector3::repeat(0.1))),
+    ];
+    for (name, shape) in shapes {
+        let mut held = Held::new(vec![wall()]);
+        let start = Point3::new(0.102, 0.0, 0.0);
+        let body = held.body(shape, start, Vector3::new(-1.5, 0.0, 0.0));
+        for _ in 0..10 {
+            held.step();
+            let body = held.world.body(body).expect("it is there");
+            let (at, speed) = (body.position(), body.linear_velocity().norm());
+            assert!(at.y < start.y + 1e-3, "{name} lifted to {at}");
+            assert!(at.x > 0.09, "{name} went through, to {at}");
+            assert!(speed < 2.0, "{name} thrown at {speed} m/s");
+        }
     }
 }

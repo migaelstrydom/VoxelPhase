@@ -53,4 +53,4 @@ pub use shape_view::ShapeView;
 pub use surface::SurfaceId;
 pub use surface_view::SurfaceView;
 pub use triangle::Triangle;
-pub use triangle_surface::TriangleSurface;
+pub use triangle_surface::{Facet, TriangleSurface};

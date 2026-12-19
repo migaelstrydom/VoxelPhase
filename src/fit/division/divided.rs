@@ -4,9 +4,9 @@ use nalgebra::{Point3, Vector3};
 use rustc_hash::FxHashSet;
 
 use super::cells::{open_edges, Cells, Face, TileId};
-use super::close::close;
+use super::close::{close, Unclosed};
 use crate::collision::hull_split::Plane;
-use crate::collision::{SurfaceId, TriangleSurface};
+use crate::collision::{Facet, SurfaceId, TriangleSurface};
 use crate::fit::corners::compacted;
 use crate::fit::ReducedSurface;
 use crate::geometry::Together;
@@ -23,20 +23,31 @@ impl Division {
     /// The tile a surface is before it is cut.
     pub const WHOLE: TileId = TileId(0);
 
-    /// `whole` as one tile.
-    pub fn of(whole: &ReducedSurface) -> Self {
-        let faces = whole.indices().iter().map(|&corners| Face {
-            corners,
-            behind: Self::WHOLE,
-            ahead: None,
-        });
-        Self {
-            cells: Cells {
-                corners: whole.vertices().to_vec(),
-                faces: faces.collect(),
-            },
-            tiles: 1,
+    /// `whole` as one tile, or `None` if it has a hole in it, however small:
+    /// a surface that is not closed has no inside to divide, and the edge of
+    /// the hole could not be told from a cut's.
+    pub fn of(whole: &ReducedSurface) -> Option<Self> {
+        if !open_edges(whole.indices()).is_empty() {
+            return None;
         }
+        let corners = whole.vertices().to_vec();
+        let faces = whole
+            .indices()
+            .iter()
+            .map(|&of| {
+                let Facet { corners, normal } = Facet::by_corners(&corners, of);
+                Face {
+                    corners,
+                    normal,
+                    behind: Self::WHOLE,
+                    ahead: None,
+                }
+            })
+            .collect();
+        Some(Self {
+            cells: Cells { corners, faces },
+            tiles: 1,
+        })
     }
 
     /// How many tiles it is in, those with nothing to them included.
@@ -54,15 +65,20 @@ impl Division {
 
     /// Cuts `tile` along `plane`. What lies ahead falls into pieces that each
     /// hang together there, and `takes` says of each, by its corners, whether
-    /// it is cut off: those that are become the tile returned, `None` if none
-    /// is, and `tile` keeps the rest. As `fracture::sever_look` cuts a look;
-    /// taking all of them, as `fracture::split_look` does.
+    /// it is cut off: those that are become the tile returned, and `tile`
+    /// keeps the rest. As `fracture::sever_look` cuts a look; taking all of
+    /// them, as `fracture::split_look` does.
+    ///
+    /// `None` if none is taken, and [`Unclosed`] if no wall could be laid over
+    /// the cut. Either way there is no new tile and every tile has the
+    /// surface it had, but in more triangles: those the plane crosses stay
+    /// split along it.
     pub fn cut_off(
         &mut self,
         tile: TileId,
         plane: &Plane,
         takes: impl Fn(&[Vector3<f32>]) -> bool,
-    ) -> Option<TileId> {
+    ) -> Result<Option<TileId>, Unclosed> {
         let ahead = self.cells.split_along(tile, plane);
         let pieces = self.pieces_ahead(tile, plane, &ahead);
         let off = TileId(self.tiles);
@@ -83,26 +99,30 @@ impl Division {
             }
         }
         if taken.is_empty() {
-            return None;
+            return Ok(None);
         }
+        // The tile was closed, so what is taken is open only along the cut,
+        // and its edge there runs round the hole in the rest the way the wall
+        // over that hole does.
+        let skin: Vec<[u32; 3]> = taken
+            .iter()
+            .filter_map(|&face| self.cells.faces[face].out_of(tile))
+            .collect();
+        let wall = close(&open_edges(&skin), &self.cells.corners, plane.normal)?;
         self.tiles += 1;
-        let mut skin = Vec::with_capacity(taken.len());
         for face in taken {
             let face = &mut self.cells.faces[face];
             *face = face.handed_over(tile, off);
-            skin.extend(face.out_of(off));
         }
-        // An edge left open in what was cut off runs round the hole in the
-        // rest the way the wall over that hole does.
-        let wall = close(&open_edges(&skin), &self.cells.corners, plane.normal);
         self.cells
             .faces
             .extend(wall.into_iter().map(|corners| Face {
                 corners,
+                normal: plane.normal,
                 behind: tile,
                 ahead: Some(off),
             }));
-        Some(off)
+        Ok(Some(off))
     }
 
     /// `tile`'s faces ahead of `plane`, by index, in the pieces that hang
@@ -139,8 +159,10 @@ impl Division {
         pieces.into_iter().map(|(_, faces)| faces).collect()
     }
 
-    /// The tiles that meet `tile`, lowest first: those whose surfaces are
-    /// made anew when it leaves.
+    /// The tiles that meet `tile` along a face, an edge or a
+    /// corner, lowest first, wherever they are now: a division knows how its
+    /// tiles lie and not which have left. When `tile` leaves, those of them
+    /// still there have their surfaces made anew.
     pub fn neighbours(&self, tile: TileId) -> Vec<TileId> {
         let corners: FxHashSet<u32> = self
             .cells
@@ -189,7 +211,7 @@ impl Division {
                     (true, true) | (false, false) => None,
                 },
             }?;
-            Some((of, face.out_of(of)?))
+            Some((of, face.facet_of(of)?))
         };
         let (own, others): (Vec<_>, Vec<_>) = self
             .cells
@@ -197,21 +219,27 @@ impl Division {
             .iter()
             .filter_map(open)
             .partition(|(of, _)| *of == tile);
-        let own: Vec<[u32; 3]> = own.into_iter().map(|(_, corners)| corners).collect();
-        let border: FxHashSet<u32> = open_edges(&own)
+        let corners: Vec<[u32; 3]> = own.iter().map(|(_, facet)| facet.corners).collect();
+        let border: FxHashSet<u32> = open_edges(&corners)
             .into_iter()
             .flat_map(|(from, to)| [from, to])
             .collect();
         let bordering = others
             .into_iter()
-            .map(|(_, corners)| corners)
-            .filter(|corners| corners.iter().any(|corner| border.contains(corner)));
+            .filter(|(_, facet)| facet.corners.iter().any(|corner| border.contains(corner)));
         let count = own.len();
-        let all: Vec<[u32; 3]> = own.into_iter().chain(bordering).collect();
-        let (mut vertices, indices) = compacted(&self.cells.corners, &all);
+        let all = own.into_iter().chain(bordering);
+        let (corners, normals): (Vec<_>, Vec<_>) =
+            all.map(|(_, facet)| (facet.corners, facet.normal)).unzip();
+        let (mut vertices, corners) = compacted(&self.cells.corners, &corners);
         for vertex in &mut vertices {
             *vertex -= origin.coords;
         }
-        TriangleSurface::bordered(&vertices, &indices[..count], &indices[count..], surface)
+        let facets: Vec<Facet> = corners
+            .into_iter()
+            .zip(normals)
+            .map(|(corners, normal)| Facet { corners, normal })
+            .collect();
+        TriangleSurface::bordered(&vertices, &facets[..count], &facets[count..], surface)
     }
 }

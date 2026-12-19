@@ -55,7 +55,7 @@ mod tests {
     use crate::collision::mesh::seam_filter::{filter_patch, FilteredPatch, COPLANAR_DOT};
     use crate::collision::mesh::sphere_patch::sphere_patch_manifold;
     use crate::collision::obb::Obb;
-    use crate::collision::{SurfaceId, TriangleSurface, AABB};
+    use crate::collision::{Facet, SurfaceId, TriangleSurface, AABB};
 
     use super::*;
 
@@ -65,7 +65,7 @@ mod tests {
     /// x = 0 and its neighbour's triangles known beyond, or a brink there.
     fn strip(runs_on: bool) -> FilteredPatch {
         let at = |x: f32, z: f32| Point3::new(x, 0.0, z);
-        let corners = [
+        let corners_at = [
             at(-1.0, -0.5),
             at(-1.0, 0.5),
             at(0.0, 0.5),
@@ -73,15 +73,12 @@ mod tests {
             at(1.0, 0.5),
             at(1.0, -0.5),
         ];
-        let beyond: &[[u32; 3]] = if runs_on {
-            &[[3, 2, 4], [3, 4, 5]]
-        } else {
-            &[]
-        };
+        let facets = |of: [[u32; 3]; 2]| of.map(|corners| Facet::by_corners(&corners_at, corners));
+        let beyond = facets([[3, 2, 4], [3, 4, 5]]);
         let tile = TriangleSurface::bordered(
-            &corners,
-            &[[0, 1, 2], [0, 2, 3]],
-            beyond,
+            &corners_at,
+            &facets([[0, 1, 2], [0, 2, 3]]),
+            if runs_on { &beyond } else { &[] },
             SurfaceId::UNSPECIFIED,
         );
         let round = AABB::from_center_half_extents(Point3::origin(), Vector3::repeat(2.0));
@@ -140,6 +137,7 @@ mod tests {
         let slopes = |k: u32| {
             let [a, b, c, d, e, f] = [0, 1, 2, 3, 4, 5].map(|i| 3 * k + i);
             [[a, b, e], [a, e, d], [b, c, f], [b, f, e]]
+                .map(|slope| Facet::by_corners(&corners, slope))
         };
         let round = AABB::from_center_half_extents(Point3::origin(), Vector3::repeat(2.0));
         for (beyond, end) in [(&slopes(1)[..], 1.0), (&[][..], 0.0)] {

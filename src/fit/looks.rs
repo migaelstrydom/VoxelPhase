@@ -35,6 +35,6 @@ fn mesh_triangles(
 ) {
     out.extend(mesh.indices.chunks_exact(3).map(|corners| {
         let [v0, v1, v2] = [0, 1, 2].map(|i| place(mesh.vertices[corners[i] as usize].pos));
-        Triangle { v0, v1, v2 }
+        Triangle::new(v0, v1, v2)
     }));
 }

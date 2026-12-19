@@ -9,12 +9,13 @@ use nalgebra::{Point3, Vector3};
 use rustc_hash::FxHashMap;
 
 use crate::collision::hull_split::Plane;
+use crate::collision::Facet;
 
 /// How near a cut a corner is taken to lie on it, m. Cut as near as that, a
 /// triangle would leave a sliver; the tiles meet at the corner instead, off
-/// the plane by no more. Less than the hairline a tile's loose hull is stood
-/// in from its cuts, so that the hull still clears its neighbours' faces.
-const ON_CUT: f32 = 1e-3;
+/// the plane by no more. So a wall reaches this far past its cut, and whatever
+/// is to clear it stands further in from the cut than this.
+pub const ON_CUT: f32 = 1e-3;
 
 /// One tile of a division.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -25,6 +26,10 @@ pub struct TileId(pub(super) usize);
 pub(super) struct Face {
     /// Its corners, wound to face out of the tile behind it.
     pub corners: [u32; 3],
+    /// Its unit normal, out of the tile behind it: that of the face of the
+    /// whole it was cut from, or of the cut it is a wall on. Its corners say
+    /// so only to within [`ON_CUT`], which for a sliver is not at all.
+    pub normal: Vector3<f32>,
     /// The tile behind it.
     pub behind: TileId,
     /// The tile it faces into, for a wall.
@@ -34,10 +39,21 @@ pub(super) struct Face {
 impl Face {
     /// Its corners wound to face out of `tile`, if it bounds it.
     pub fn out_of(&self, tile: TileId) -> Option<[u32; 3]> {
+        self.facet_of(tile).map(|facet| facet.corners)
+    }
+
+    /// Itself as a facet of `tile`, facing out of it, if it bounds it.
+    pub fn facet_of(&self, tile: TileId) -> Option<Facet> {
         if self.behind == tile {
-            Some(self.corners)
+            Some(Facet {
+                corners: self.corners,
+                normal: self.normal,
+            })
         } else if self.ahead == Some(tile) {
-            Some(turned(self.corners))
+            Some(Facet {
+                corners: turned(self.corners),
+                normal: -self.normal,
+            })
         } else {
             None
         }

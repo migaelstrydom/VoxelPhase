@@ -39,10 +39,12 @@ impl Drawn {
         Self::new(
             self.triangles()
                 .iter()
-                .map(|triangle| Triangle {
-                    v0: stood_in(triangle.v0),
-                    v1: stood_in(triangle.v1),
-                    v2: stood_in(triangle.v2),
+                .map(|triangle| {
+                    Triangle::new(
+                        stood_in(triangle.v0),
+                        stood_in(triangle.v1),
+                        stood_in(triangle.v2),
+                    )
                 })
                 .collect(),
         )

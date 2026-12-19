@@ -19,7 +19,7 @@ use nalgebra::{Isometry3, Vector3};
 use super::design::{Base, Block, Design, Hold, Limb, Matter, Piece};
 use super::shell::{Tile, Tiling, Tilings};
 use crate::collision::hull_split::Plane;
-use crate::fit::{look_triangles, Drawn, HullFitter, HullLimits, Tolerance};
+use crate::fit::{look_triangles, Drawn, HullFitter, HullLimits, Tolerance, ON_CUT};
 use crate::fracture::{sever_look, BreakFace};
 use crate::glass::Bubble;
 use crate::model::Look;
@@ -62,8 +62,10 @@ const TILE: HullLimits = HullLimits {
 const LEAST_CORNERS: usize = 4;
 /// How far a tile's collider stands in from each cut that bounds it, m: a
 /// tile freed flush against its neighbour is held where it starts by the
-/// sweep that stops it tunnelling.
+/// sweep that stops it tunnelling. It also clears the wall a neighbour that
+/// stays gains on the cut, which nothing would push it out of.
 const STOOD_IN: f32 = 0.0015;
+const _: () = assert!(STOOD_IN > ON_CUT);
 
 /// What `tile` collides as on an outcrop of `scale`: a hull wrapped round
 /// `look`, its share of the stone's look in the outcrop's frame, stood in

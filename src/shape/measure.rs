@@ -111,7 +111,7 @@ impl TriangleBins {
             .map(|t| {
                 let [v0, v1, v2] =
                     [0, 1, 2].map(|i| Point3::from(mesh.vertices[t[i] as usize].pos));
-                Triangle { v0, v1, v2 }
+                Triangle::new(v0, v1, v2)
             })
             .collect();
         let edges: f32 = triangles
