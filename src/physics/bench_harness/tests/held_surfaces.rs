@@ -249,6 +249,31 @@ fn what_rests_beside_a_tile_that_leaves_wakes_and_stays_where_it_is() {
     );
 }
 
+/// Nothing wakes a static body, so it is the collider's leaving that wakes
+/// what it held up: cut away, as a struck tile is, or split off, when it
+/// already touched as its solid.
+#[test]
+fn what_rests_on_a_tile_that_leaves_wakes_and_falls() {
+    let (mut row, cargo) = Row::carrying(0.0);
+    let rests_at = row.at(cargo);
+    row.world.detach_collider(row.body, row.tiles[1]);
+    assert!(!row.world.is_sleeping(cargo), "it hangs where the tile was");
+    row.step(30);
+    assert!(rests_at.y - row.at(cargo).y > 0.5);
+
+    let (mut row, cargo) = Row::carrying(0.0);
+    row.world.loosen_collider(row.body, row.tiles[1]);
+    row.step(120);
+    assert!(row.world.is_sleeping(cargo), "it has settled on the solid");
+    let rests_at = row.at(cargo);
+    row.world
+        .split_off(row.body, &[row.tiles[1]], &[], traits(BodyType::Dynamic))
+        .expect("the tile comes away");
+    assert!(!row.world.is_sleeping(cargo), "it hangs where the tile was");
+    row.step(30);
+    assert!(rests_at.y - row.at(cargo).y > 0.5);
+}
+
 /// Taken from between two tiles that stay, with the triangles of their walls
 /// a hairline away on either side.
 #[test]

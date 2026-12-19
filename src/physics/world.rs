@@ -1149,10 +1149,12 @@ impl PhysicsWorld {
         body_handle: RigidBodyHandle,
         collider_handle: ColliderHandle,
     ) -> Option<Collider> {
-        let body = self.bodies.get_mut(body_handle.0)?;
-        if !body.remove_collider(collider_handle) {
+        if !self.has_collider(body_handle, collider_handle) {
             return None;
         }
+        self.wake_bodies_held_up_by(body_handle, &[collider_handle]);
+        let body = self.bodies.get_mut(body_handle.0)?;
+        body.remove_collider(collider_handle);
         self.pose_epoch += 1;
 
         self.manifold_cache.remove_collider(collider_handle);
@@ -1258,6 +1260,25 @@ impl PhysicsWorld {
         self.wake_bodies_at(&changed);
     }
 
+    /// Wakes what may rest on `colliders` of `body`, which are about to leave
+    /// where they are, if it is static: nothing wakes a static body, whose
+    /// contacts would wake what rests on one that moves.
+    fn wake_bodies_held_up_by(&mut self, body: RigidBodyHandle, colliders: &[ColliderHandle]) {
+        let Some(body) = self.bodies.get(body.0).filter(|body| body.is_static()) else {
+            return;
+        };
+        let bounds: Vec<AABB> = colliders
+            .iter()
+            .filter_map(|handle| self.colliders.get(handle.0))
+            .map(|collider| {
+                collider
+                    .view(body.position(), body.rotation())
+                    .query_aabb(BOUNDS_MARGIN)
+            })
+            .collect();
+        self.wake_bodies_at(&bounds);
+    }
+
     /// Wakes every dynamic body with a collider whose bounds meet one of
     /// `regions`: one asleep, which keeps no contacts to find it by, and one
     /// about to be.
@@ -1306,6 +1327,7 @@ impl PhysicsWorld {
             return None;
         }
         if traits.body_type != BodyType::Static {
+            self.wake_bodies_held_up_by(body, colliders);
             self.loosen(body, colliders);
         }
         let source = self.bodies.get(body.0)?;
