@@ -544,7 +544,7 @@ fn thin(physics: &mut PhysicsWorld, body: RigidBodyHandle, radius: f32) {
                 half_height,
                 radius: was,
             }) if was > radius => Some((handle, half_height, was)),
-            _ => None,
+            ColliderShape::Convex(_) | ColliderShape::Surface(_) => None,
         }
     });
     let Some((handle, half_height, was)) = capsule else {
@@ -585,7 +585,7 @@ fn lower(physics: &mut PhysicsWorld, body: RigidBodyHandle, half_height: f32) {
             {
                 Some((handle, half_extents))
             }
-            _ => None,
+            ColliderShape::Convex(_) | ColliderShape::Surface(_) => None,
         }
     });
     let Some((handle, was)) = slab else {

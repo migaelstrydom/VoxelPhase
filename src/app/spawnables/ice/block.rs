@@ -425,9 +425,9 @@ fn was_cut(normal: Vector3<f32>) -> bool {
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     let half = Vector3::new(0.3, 0.3, 0.3);
     let spread = texture_spread(half);
-    let shape = crate::physics::ColliderShape::Convex(ConvexShape::Hull {
+    let shape = ConvexShape::Hull {
         hull: Arc::new(crate::collision::convex_hull::cube_hull(half)),
-    });
+    };
     let wedges = ice_cleaving()
         .cleave(&shape, Vector3::new(0.1, 0.05, 0.0), 7)
         .expect("a block cleaves");
@@ -664,9 +664,9 @@ mod tests {
     #[test]
     fn a_cut_face_is_never_mistaken_for_one_of_the_blocks_own() {
         let half = Vector3::new(0.3, 0.15, 0.2);
-        let shape = crate::physics::ColliderShape::Convex(ConvexShape::Hull {
+        let shape = ConvexShape::Hull {
             hull: std::sync::Arc::new(crate::collision::convex_hull::cube_hull(half)),
-        });
+        };
         let rule = ice_cleaving();
         let mut cut_faces = 0;
         let mut block_faces = 0;
@@ -722,9 +722,9 @@ mod tests {
     #[test]
     fn a_fracture_surface_is_barely_chamfered() {
         let half = Vector3::new(0.3, 0.15, 0.2);
-        let shape = crate::physics::ColliderShape::Convex(ConvexShape::Hull {
+        let shape = ConvexShape::Hull {
             hull: std::sync::Arc::new(crate::collision::convex_hull::cube_hull(half)),
-        });
+        };
         let pieces = ice_cleaving()
             .cleave(&shape, Vector3::new(0.1, 0.05, 0.0), 7)
             .expect("a cleaved block");

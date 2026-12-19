@@ -4,7 +4,7 @@ use nalgebra::{Isometry3, Point3};
 
 use super::collided::{Collided, SurfacePoint};
 use super::shape_surface;
-use crate::collision::{ShapeView, AABB};
+use crate::collision::{ConvexShape, ShapeView, AABB};
 use crate::physics::ColliderShape;
 
 /// How deep inside another shape a point of a shape's surface must lie to
@@ -17,7 +17,7 @@ pub struct Shapes {
 }
 
 struct Placed {
-    shape: ColliderShape,
+    shape: ConvexShape,
     /// The shape's frame, in the frame the gauge works in.
     at: Isometry3<f32>,
     /// A box round it, in that frame.
@@ -26,14 +26,15 @@ struct Placed {
 
 impl Shapes {
     /// Each shape with its frame in the frame the gauge works in.
-    pub fn new(placed: impl IntoIterator<Item = (Isometry3<f32>, ColliderShape)>) -> Self {
+    pub fn new(placed: impl IntoIterator<Item = (Isometry3<f32>, ConvexShape)>) -> Self {
         let placed = placed
             .into_iter()
             .map(|(at, shape)| {
+                let touched = ColliderShape::from(shape.clone());
                 let view = ShapeView {
                     center: at.translation.vector.into(),
                     rotation: at.rotation,
-                    shape: &shape,
+                    shape: &touched,
                 };
                 let bounds = view.query_aabb(0.0);
                 Placed { shape, at, bounds }
@@ -85,7 +86,6 @@ impl Collided for Shapes {
 
 #[cfg(test)]
 mod tests {
-    use crate::collision::ConvexShape;
     use nalgebra::{UnitQuaternion, Vector3};
 
     use super::*;
@@ -96,9 +96,9 @@ mod tests {
             UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.5 * std::f32::consts::PI);
         let shapes = Shapes::new([(
             Isometry3::from_parts(Vector3::new(1.0, 0.0, 0.0).into(), quarter_turn),
-            ColliderShape::Convex(ConvexShape::Box {
+            ConvexShape::Box {
                 half_extents: Vector3::new(0.5, 0.1, 0.1),
-            }),
+            },
         )]);
         // Its long side stands along Y now.
         let above = shapes.outside(Point3::new(1.0, 0.75, 0.0));
@@ -112,7 +112,7 @@ mod tests {
         let ball = |x: f32| {
             (
                 Isometry3::translation(x, 0.0, 0.0),
-                ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
+                ConvexShape::Sphere { radius: 0.5 },
             )
         };
         let (one, two) = (

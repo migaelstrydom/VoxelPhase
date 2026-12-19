@@ -11,7 +11,7 @@ use specs::{Entity, Join, WorldExt};
 use super::blast::{set_off_each, Aftermath};
 use super::lying::{lying, Lying};
 use super::stand::Stand;
-use crate::collision::Triangle;
+use crate::collision::{ConvexShape, Triangle};
 use crate::components::{ModelInstance, RigidBodyComponent};
 use crate::fit::{
     gauge_where, look_triangles, model_triangles, Collided, Drawn, Fit, Fitter, HullFitter,
@@ -22,7 +22,7 @@ use crate::glass::GlassBubbles;
 use crate::level::load_level;
 use crate::level_check::{build_terrain, RestTrial};
 use crate::model::PartLooks;
-use crate::physics::{ColliderHandle, ColliderShape, PhysicsWorld, RigidBodyHandle};
+use crate::physics::{ColliderHandle, PhysicsWorld, RigidBodyHandle};
 use crate::terrain::TerrainWorld;
 
 /// What to gauge of a level.
@@ -219,15 +219,17 @@ fn labels(trial: &RestTrial) -> FxHashMap<Entity, String> {
         .collect()
 }
 
-/// A collider, its frame on its body and its shape.
-type Placed = (ColliderHandle, Isometry3<f32>, ColliderShape);
+/// A collider, its frame on its body and its solid: the gauge measures convex
+/// shapes, and a triangle surface by the solid beside it, which stands proud
+/// of its hollows and so never flatters it.
+type Placed = (ColliderHandle, Isometry3<f32>, ConvexShape);
 
 fn placed_colliders(physics: &PhysicsWorld, colliders: &[ColliderHandle]) -> Vec<Placed> {
     colliders
         .iter()
         .filter_map(|&handle| {
             let collider = physics.collider(handle)?;
-            Some((handle, *collider.offset(), collider.shape().clone()))
+            Some((handle, *collider.offset(), collider.shape().solid().clone()))
         })
         .collect()
 }

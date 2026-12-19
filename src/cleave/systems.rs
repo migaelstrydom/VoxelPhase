@@ -13,7 +13,9 @@ use crate::fracture::{
     contact_blows, replace_part, Bond, CompoundFracture, ContactBlow, PieceSplits,
 };
 use crate::model::PartLooks;
-use crate::physics::{ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, RigidBodyHandle};
+use crate::physics::{
+    ColliderHandle, ColliderShape, PhysicsImpulse, PhysicsImpulseQueue, RigidBodyHandle,
+};
 use crate::systems::PhysicsResource;
 
 /// Fastest a freed wedge leaves, in m/s, over the motion it shares with the
@@ -209,7 +211,8 @@ fn gather_hits(
 }
 
 /// Replace the struck block with the wedges it cleaves into, or knock it out
-/// whole if it is too small or already as broken as this object goes.
+/// whole if it is too small or already as broken as this object goes. A
+/// block that collides as a triangle surface is left as it is.
 ///
 /// The wedges are bonded to each other; each of the block's own bonds goes
 /// to the wedge nearest it.
@@ -236,6 +239,13 @@ fn cleave(
     let Some(collider) = world.collider(hit.child) else {
         return;
     };
+    let block = match collider.shape() {
+        ColliderShape::Convex(block) => block,
+        // Wedges of the solid beside a surface would not be wedges of the
+        // skin drawn and touched, and severing the part takes a whole tile
+        // out of what holds it: a struck surface stays as it is.
+        ColliderShape::Surface(_) => return,
+    };
     let depth = solid.depths.of(hit.child);
     let offset = *collider.offset();
 
@@ -253,7 +263,7 @@ fn cleave(
 
     let pieces = solid
         .may_cleave(hit.child)
-        .then(|| solid.cleaving.cleave(collider.shape(), in_block, salt))
+        .then(|| solid.cleaving.cleave(block, in_block, salt))
         .flatten();
     let Some(pieces) = pieces else {
         // A wedge, not a block. It comes out whole.
@@ -345,7 +355,8 @@ mod tests {
     use crate::app::breakage;
     use crate::app::spawnables::shared::models::texture_seam;
     use crate::app::spawnables::{ice_cleaving, ice_texture_spread, ice_uvs, IceBlock};
-    use crate::collision::ConvexShape;
+    use crate::collision::convex_hull::cube_hull;
+    use crate::collision::{ConvexShape, SurfaceId, TriangleSurface};
     use crate::debug::DebugLines;
     use crate::fracture::PartGraph;
     use crate::fracture::{FractureSystem, PieceSplits};
@@ -661,7 +672,7 @@ mod tests {
             assert!(
                 matches!(
                     collider.shape(),
-                    crate::physics::ColliderShape::Convex(ConvexShape::Hull { .. })
+                    ColliderShape::Convex(ConvexShape::Hull { .. })
                 ),
                 "a cleaved piece should be a hull, not a box"
             );
@@ -680,6 +691,51 @@ mod tests {
             frame(&mut world, &mut stepper, &geometry);
         }
         assert_eq!(child_count(&world, block), 1);
+    }
+
+    /// A block colliding as a triangle surface is neither cut into wedges of
+    /// the solid beside it nor knocked out whole, however hard it is struck.
+    #[test]
+    fn a_struck_triangle_surface_is_left_as_it_is() {
+        let (world, entity, body) = ice_block(20.0);
+        let mut physics = world.write_resource::<PhysicsResource>();
+        let triangle = [
+            Point3::origin(),
+            Point3::from(Vector3::x()),
+            Point3::from(Vector3::z()),
+        ];
+        let skin = TriangleSurface::new(&triangle, &[[0, 1, 2]], SurfaceId::UNSPECIFIED);
+        let surface = physics
+            .world
+            .attach_collider(
+                body,
+                ColliderDesc::surface(Arc::new(skin), Arc::new(cube_hull(HALF)), 900.0),
+            )
+            .expect("the block's body stands");
+        let mut fractures = world.write_storage::<CompoundFracture>();
+        let fracture = fractures.get_mut(entity).unwrap();
+        fracture.graph.add_part([surface]);
+        let parts = fracture.graph.parts().len();
+
+        cleave(
+            &mut physics,
+            world
+                .write_storage::<BrittleSolid>()
+                .get_mut(entity)
+                .unwrap(),
+            fracture,
+            world.write_storage::<PartLooks>().get_mut(entity).unwrap(),
+            body,
+            &Hit {
+                child: surface,
+                point: Point3::new(0.0, BLOCK_HEIGHT, 0.0),
+                blow: ContactBlow::default(),
+            },
+        );
+
+        assert!(physics.world.collider(surface).is_some());
+        assert_eq!(fracture.graph.parts().len(), parts);
+        assert!(!fracture.split_pending, "the tile was severed");
     }
 
     /// Cleaving must not move the object: the wedges fill the volume the

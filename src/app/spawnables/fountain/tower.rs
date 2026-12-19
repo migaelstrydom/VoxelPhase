@@ -540,7 +540,7 @@ impl FountainDef {
             let wedges = block.stone.as_ref().and_then(|_| {
                 let hit = block.frame.inverse() * from;
                 self.cleaving()
-                    .cleave(&block.collider.shape, hit.coords, index as u32)
+                    .cleave(block.collider.shape.solid(), hit.coords, index as u32)
             });
             let looks: Vec<(Look, Vector3<f32>)> = match wedges {
                 Some(wedges) => wedges
@@ -913,7 +913,7 @@ mod tests {
             let wedges = def
                 .cleaving()
                 .cleave(
-                    &block.collider.shape,
+                    block.collider.shape.solid(),
                     Vector3::new(2.0, 0.3, 0.5),
                     index as u32,
                 )

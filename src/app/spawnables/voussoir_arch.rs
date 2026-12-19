@@ -400,7 +400,6 @@ mod tests {
     fn every_stone_whole_or_cracked_is_drawn_right_side_out() {
         use crate::app::spawnables::stone::{finest_mesh, inside_out};
         use crate::app::spawnables::stone_cleaving;
-        use crate::physics::ColliderShape;
         use crate::shape::PieceHull;
 
         let arch = VoussoirArchDef {
@@ -422,9 +421,9 @@ mod tests {
                 "voussoir {i} is folded whole"
             );
 
-            let shape = ColliderShape::Convex(ConvexShape::Hull {
+            let shape = ConvexShape::Hull {
                 hull: Arc::new(hull.clone()),
-            });
+            };
             for salt in 0..12u32 {
                 let hit = Vector3::new(
                     ((salt * 7) % 5) as f32 * 0.1 - 0.2,

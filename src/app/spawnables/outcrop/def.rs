@@ -885,7 +885,7 @@ mod tests {
                 .map(|part| {
                     let mut triangles = Vec::new();
                     look_triangles(&part.look, &Isometry3::identity(), &mut triangles);
-                    let shape = part.blocks[0].collider.shape.clone();
+                    let shape = part.blocks[0].collider.shape.solid().clone();
                     gauge(
                         &Drawn::new(triangles),
                         &Shapes::new([(Isometry3::identity(), shape)]),

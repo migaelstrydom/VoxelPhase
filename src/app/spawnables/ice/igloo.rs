@@ -829,9 +829,9 @@ mod tests {
         let rule = ice_cleaving();
         let mut refused = Vec::new();
         for (index, block) in igloo().blocks().iter().enumerate() {
-            let shape = crate::physics::ColliderShape::Convex(ConvexShape::Box {
+            let shape = ConvexShape::Box {
                 half_extents: block.half_extents,
-            });
+            };
             // Struck on a face, on an edge, and dead centre.
             for (salt, hit) in [
                 block

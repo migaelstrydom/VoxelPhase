@@ -159,7 +159,8 @@ fn surface_of(geometry: &dyn StaticGeometry) -> TriangleTree {
     TriangleTree::new(geometry.query_region_triangles(&everywhere))
 }
 
-/// `body`'s colliders, placed in the world.
+/// `body`'s colliders, placed in the world, each by its solid: the floor
+/// stands nothing on a triangle surface.
 fn placed(world: &PhysicsWorld, body: RigidBodyHandle) -> Shapes {
     let Some(placed) = world.body(body) else {
         return Shapes::new([]);
@@ -167,7 +168,10 @@ fn placed(world: &PhysicsWorld, body: RigidBodyHandle) -> Shapes {
     let to_world = Isometry3::from_parts(placed.position().coords.into(), placed.rotation());
     Shapes::new(placed.colliders().iter().filter_map(|&handle| {
         let collider = world.collider(handle)?;
-        Some((to_world * collider.offset(), collider.shape().clone()))
+        Some((
+            to_world * collider.offset(),
+            collider.shape().solid().clone(),
+        ))
     }))
 }
 

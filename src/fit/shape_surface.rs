@@ -11,54 +11,43 @@ use crate::collision::convex_hull::HullFace;
 use crate::collision::triangle_closest::closest_on_triangle;
 use crate::collision::ConvexHull;
 use crate::collision::ConvexShape;
-use crate::physics::ColliderShape;
 
 /// How far outside `shape` the point `q` of its frame is, m; negative
 /// inside. Exact outside; inside, the depth under the nearest face.
-pub(super) fn outside(shape: &ColliderShape, q: Point3<f32>) -> f32 {
+pub(super) fn outside(shape: &ConvexShape, q: Point3<f32>) -> f32 {
     match shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => q.coords.norm() - radius,
-        ColliderShape::Convex(ConvexShape::Capsule {
+        ConvexShape::Sphere { radius } => q.coords.norm() - radius,
+        ConvexShape::Capsule {
             half_height,
             radius,
-        }) => {
+        } => {
             let reach = shaft_reach(*half_height, *radius);
             let on_axis = Point3::new(0.0, q.y.clamp(-reach, reach), 0.0);
             (q - on_axis).norm() - radius
         }
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+        ConvexShape::Box { half_extents } => {
             let past = q.coords.abs() - half_extents;
             past.sup(&Vector3::zeros()).norm() + past.max().min(0.0)
         }
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => outside_hull(hull, q.coords),
-        ColliderShape::Surface(_) => {
-            unreachable!("the fit gauge reads convex shapes: no triangle surface is gauged")
-        }
+        ConvexShape::Hull { hull } => outside_hull(hull, q.coords),
     }
 }
 
 /// Appends points over `shape`'s surface, in its frame, no more than about
 /// `spacing` apart, its corners and its ends among them.
-pub(super) fn surface(shape: &ColliderShape, spacing: f32, out: &mut Vec<SurfacePoint>) {
+pub(super) fn surface(shape: &ConvexShape, spacing: f32, out: &mut Vec<SurfacePoint>) {
     match shape {
-        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
-            ball_points(*radius, 0.0, spacing, out)
-        }
-        ColliderShape::Convex(ConvexShape::Capsule {
+        ConvexShape::Sphere { radius } => ball_points(*radius, 0.0, spacing, out),
+        ConvexShape::Capsule {
             half_height,
             radius,
-        }) => {
+        } => {
             let reach = shaft_reach(*half_height, *radius);
             ball_points(*radius, reach, spacing, out);
             shaft_points(*radius, reach, spacing, out);
         }
-        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
-            box_points(*half_extents, spacing, out)
-        }
-        ColliderShape::Convex(ConvexShape::Hull { hull }) => hull_points(hull, spacing, out),
-        ColliderShape::Surface(_) => {
-            unreachable!("the fit gauge reads convex shapes: no triangle surface is gauged")
-        }
+        ConvexShape::Box { half_extents } => box_points(*half_extents, spacing, out),
+        ConvexShape::Hull { hull } => hull_points(hull, spacing, out),
     }
 }
 
@@ -207,23 +196,23 @@ mod tests {
     use super::*;
     use crate::collision::convex_hull::cube_hull;
 
-    fn every_shape() -> Vec<ColliderShape> {
+    fn every_shape() -> Vec<ConvexShape> {
         vec![
-            ColliderShape::Convex(ConvexShape::Sphere { radius: 0.4 }),
-            ColliderShape::Convex(ConvexShape::Capsule {
+            ConvexShape::Sphere { radius: 0.4 },
+            ConvexShape::Capsule {
                 half_height: 0.9,
                 radius: 0.3,
-            }),
-            ColliderShape::Convex(ConvexShape::Box {
+            },
+            ConvexShape::Box {
                 half_extents: Vector3::new(0.3, 0.5, 0.7),
-            }),
+            },
             // A pane, thinner than a hull may be.
-            ColliderShape::Convex(ConvexShape::Box {
+            ConvexShape::Box {
                 half_extents: Vector3::new(1.2, 0.8, 0.0075),
-            }),
-            ColliderShape::Convex(ConvexShape::Hull {
+            },
+            ConvexShape::Hull {
                 hull: Arc::new(cube_hull(Vector3::new(0.3, 0.5, 0.7))),
-            }),
+            },
         ]
     }
 
@@ -291,10 +280,10 @@ mod tests {
     #[test]
     fn a_hull_measures_as_the_box_it_is() {
         let half_extents = Vector3::new(0.3, 0.5, 0.7);
-        let as_box = ColliderShape::Convex(ConvexShape::Box { half_extents });
-        let as_hull = ColliderShape::Convex(ConvexShape::Hull {
+        let as_box = ConvexShape::Box { half_extents };
+        let as_hull = ConvexShape::Hull {
             hull: Arc::new(cube_hull(half_extents)),
-        });
+        };
         for i in 0..500 {
             let turn = i as f32 * 2.4;
             let q = Point3::new(turn.cos(), (turn * 0.37).sin(), (turn * 0.61).cos())

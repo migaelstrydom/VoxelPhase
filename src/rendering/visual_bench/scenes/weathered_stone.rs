@@ -37,7 +37,6 @@ use crate::debug::DebugLines;
 use crate::model::Mesh;
 use crate::physics::bench_harness::geometry::FlatQuadGeometry;
 use crate::physics::stepping::{SequentialStepper, Stepper};
-use crate::physics::ColliderShape;
 use crate::physics::{PhysicsConfig, PhysicsWorld};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
@@ -171,9 +170,9 @@ impl Stone {
     fn cracked(&self, hull: &ConvexHull, at: Vector3<f32>, opened: f32) -> Vec<SceneMesh> {
         let anchor = SITE + at;
         let whole = hull.translated(anchor);
-        let shape = ColliderShape::Convex(ConvexShape::Hull {
+        let shape = ConvexShape::Hull {
             hull: std::sync::Arc::new(hull.clone()),
-        });
+        };
         let pieces = stone_cleaving(1000.0)
             .cleave(&shape, Vector3::new(0.1, 0.2, 0.0), CLEAVE_SALT)
             .unwrap_or_default();

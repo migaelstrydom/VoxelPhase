@@ -262,7 +262,8 @@ mod tests {
             .filter(|&k| {
                 let (round, up) = (k as f32 * 0.7, k as f32 * 0.37);
                 let from = Vector3::new(round.cos() * up.cos(), up.sin(), round.sin() * up.cos());
-                rule.cleave(&block.collider.shape, from * 1.5, k).is_some()
+                rule.cleave(block.collider.shape.solid(), from * 1.5, k)
+                    .is_some()
             })
             .count();
         assert_eq!(cleaved, 200, "sides it cleaved from");

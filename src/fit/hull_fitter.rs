@@ -21,7 +21,6 @@ use super::shapes::Shapes;
 use crate::collision::hull_split::Plane;
 use crate::collision::ConvexHull;
 use crate::collision::ConvexShape;
-use crate::physics::ColliderShape;
 
 /// How many directions the corners a cut is judged by are the extremes
 /// along: enough that a hull of them has nearly its lump's volume.
@@ -140,12 +139,11 @@ impl Fitter for HullFitter {
             .into_iter()
             .map(|piece| (piece.frame, piece.collider))
             .collect();
-        let shapes = Shapes::new(hulls.iter().map(|(frame, hull)| {
-            (
-                *frame,
-                ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() }),
-            )
-        }));
+        let shapes = Shapes::new(
+            hulls
+                .iter()
+                .map(|(frame, hull)| (*frame, ConvexShape::Hull { hull: hull.clone() })),
+        );
         Fitted {
             fit: gauge(drawn, &shapes, tolerance.spacing()),
             hulls,
@@ -200,9 +198,9 @@ impl Fitting<'_> {
         let collider = Arc::new(collider);
         let shape = Shapes::new([(
             frame,
-            ColliderShape::Convex(ConvexShape::Hull {
+            ConvexShape::Hull {
                 hull: collider.clone(),
-            }),
+            },
         )]);
         let (proud, worst) = proud(self.drawn, &shape, self.spacing());
         let facing = hull.facing(worst.coords);

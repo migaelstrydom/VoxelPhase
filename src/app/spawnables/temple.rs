@@ -298,7 +298,7 @@ impl TempleDef {
                 .cracking(marble_breaks(marble))
                 .expect("each sample is a piece that cracks");
             let halves = rule
-                .cleave(&piece.collider.shape, from, salt as u32)
+                .cleave(piece.collider.shape.solid(), from, salt as u32)
                 .unwrap_or_default();
             MarbleSample {
                 whole: piece.look.clone(),

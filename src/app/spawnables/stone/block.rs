@@ -299,7 +299,7 @@ mod tests {
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
-    use crate::physics::{ColliderShape, PhysicsConfig, PhysicsWorld};
+    use crate::physics::{PhysicsConfig, PhysicsWorld};
     use crate::rendering::substance;
     use crate::time::Time;
     use specs::Join;
@@ -397,9 +397,9 @@ mod tests {
     #[test]
     fn a_block_cracks_in_two() {
         let rule = stone_cleaving(700.0);
-        let shape = ColliderShape::Convex(ConvexShape::Box {
+        let shape = ConvexShape::Box {
             half_extents: Vector3::new(0.25, 0.6, 0.3),
-        });
+        };
         let pieces = rule
             .cleave(&shape, Vector3::new(0.0, 0.5, 0.0), 3)
             .expect("a block this size cracks");

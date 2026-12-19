@@ -118,9 +118,10 @@ impl SheetFrame {
                 });
                 ConvexPolygon::new(top).map(|polygon| (polygon, height))
             }
-            ColliderShape::Convex(ConvexShape::Sphere { .. })
-            | ColliderShape::Convex(ConvexShape::Capsule { .. }) => None,
-            ColliderShape::Surface(_) => unreachable!("glass is never a triangle surface"),
+            ColliderShape::Convex(ConvexShape::Sphere { .. } | ConvexShape::Capsule { .. }) => None,
+            // A pane's faces are flat, so its hull is its exact shape and it
+            // never needs a surface; one among glass is something else.
+            ColliderShape::Surface(_) => None,
         }
     }
 
