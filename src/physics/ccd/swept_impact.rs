@@ -1,12 +1,17 @@
 //! What a sweep found, expressed in the same terms as a discrete contact.
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use std::sync::Arc;
+
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 
 use crate::collision::contact::FeatureId;
 use crate::collision::continuous::SweptContact;
+use crate::collision::{MeshPatch, TriangleSurface, AABB};
+use crate::physics::collider::ColliderMaterial;
 use crate::physics::drive::plan::TractionRow;
 use crate::physics::handle::RigidBodyHandle;
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
+use crate::physics::static_geometry::StaticGeometry;
 
 use super::candidate::CcdCandidate;
 
@@ -16,6 +21,23 @@ pub(super) enum Struck {
     Convex,
     /// The static geometry's triangles.
     StaticGeometry,
+    /// The triangle surface of a static body's collider, placed at `pose`.
+    Surface {
+        surface: Arc<TriangleSurface>,
+        pose: Isometry3<f32>,
+    },
+}
+
+impl Struck {
+    /// The triangles struck that lie near `region`, `static_geometry` being
+    /// the world's; `None` where what was struck is not triangles.
+    pub fn patch(&self, region: &AABB, static_geometry: &dyn StaticGeometry) -> Option<MeshPatch> {
+        match self {
+            Struck::Convex => None,
+            Struck::StaticGeometry => Some(static_geometry.query_region(region)),
+            Struck::Surface { surface, pose } => Some(surface.patch(region, pose)),
+        }
+    }
 }
 
 /// An impact found by sweeping, ready to be turned into solver contacts.
@@ -58,6 +80,28 @@ impl SweptImpact {
             clamped_rotation: candidate.rotation_at(hit.t),
             struck,
         }
+    }
+}
+
+/// The header of `candidate`'s impact on a collider of `target` made of
+/// `material`, the target in the A slot: a sweep reports its normal from the
+/// target toward the candidate, and the solver wants A→B.
+pub(super) fn body_pair_header(
+    target: RigidBodyHandle,
+    material: &ColliderMaterial,
+    candidate: &CcdCandidate,
+) -> PairHeader {
+    let (restitution, friction) = ColliderMaterial::combine(material, &candidate.material);
+    PairHeader {
+        body_a: Some(target),
+        body_b: candidate.body_handle,
+        collider_a: None,
+        // Left empty deliberately: it is what keeps this transient contact
+        // out of the manifold cache. See `cold_solver_contact`.
+        collider_b: None,
+        restitution,
+        friction,
+        give: material.give + candidate.material.give,
     }
 }
 

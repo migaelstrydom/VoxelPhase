@@ -11,9 +11,10 @@ use smallvec::SmallVec;
 use crate::collision::shape_view::ShapeView;
 use crate::collision::AABB;
 use crate::physics::collider::{ColliderMaterial, ColliderShape};
+use crate::physics::collision_filter::CollisionFilter;
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
 
-use super::ownership::ContactPairKey;
+use super::ownership::{pair_separation, ContactPairKey};
 use super::strategy::CcdContext;
 
 /// One collider's motion across a substep, and what it takes to sweep it.
@@ -32,6 +33,8 @@ pub(super) struct CcdCandidate {
     pub min_approach: f32,
     pub shape: ColliderShape,
     pub material: ColliderMaterial,
+    /// Which other colliders it meets.
+    pub filter: CollisionFilter,
     pub pre_body_pos: Point3<f32>,
     pub post_body_pos: Point3<f32>,
     /// The body's orientation where the substep starts.
@@ -96,6 +99,21 @@ impl CcdCandidate {
     }
 }
 
+/// Whether the solver already holds the contact of `candidate` with
+/// `collider` of `body`.
+pub(super) fn narrowphase_owns(
+    ctx: &CcdContext<'_>,
+    candidate: &CcdCandidate,
+    body: RigidBodyHandle,
+    collider: ColliderHandle,
+) -> bool {
+    let key = ContactPairKey::new(candidate.collider_handle, collider);
+    pair_separation(ctx.bodies, Some(body), candidate.body_handle).is_some_and(|separation| {
+        ctx.narrowphase_ownership
+            .owns(key, separation, candidate.radius * ctx.ccd_threshold)
+    })
+}
+
 /// Collect every collider whose motion this substep warrants a sweep.
 ///
 /// Skips static and sleeping bodies, which have no motion to sweep, and any
@@ -130,8 +148,8 @@ pub(super) fn collect_candidates_into(ctx: &CcdContext<'_>, dt: f32, out: &mut V
                     let Some(collider) = ctx.colliders.get(collider_handle.0) else {
                         continue;
                     };
-                    // A triangle surface meets nothing yet, so it has nothing
-                    // to tunnel through.
+                    // A triangle surface on a body that can move meets
+                    // nothing, so it has nothing to tunnel through.
                     if collider.shape().is_surface() {
                         continue;
                     }
@@ -177,6 +195,7 @@ pub(super) fn collect_candidates_into(ctx: &CcdContext<'_>, dt: f32, out: &mut V
                         min_approach: ctx.contact_margin / ctx.substeps_per_frame.max(1) as f32,
                         shape: collider.shape().clone(),
                         material: *collider.material(),
+                        filter: *collider.filter(),
                         pre_body_pos: pre_pos,
                         post_body_pos: post_pos,
                         pre_rot,

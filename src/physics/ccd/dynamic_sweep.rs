@@ -1,4 +1,4 @@
-//! Sweeping fast colliders against other bodies.
+//! Sweeping fast colliders against other bodies' convex colliders.
 //!
 //! The static sweep has no partner to move: terrain is a triangle soup and the
 //! candidate's own displacement is the relative motion. Here both sides move,
@@ -20,17 +20,15 @@ use crate::physics::broadphase::SweepAndPrune;
 use crate::physics::collider::{ColliderMaterial, ColliderShape};
 use crate::physics::collision_filter::CollisionFilter;
 use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
-use crate::physics::pipeline::pair::PairHeader;
 
-use super::candidate::CcdCandidate;
-use super::ownership::{pair_separation, ContactPairKey};
+use super::candidate::{narrowphase_owns, CcdCandidate};
 use super::strategy::CcdContext;
-use super::swept_impact::{Struck, SweptImpact};
+use super::swept_impact::{body_pair_header, Struck, SweptImpact};
 use super::triangle_sweep::is_tunnelling_hit;
 
 /// One collider's motion across the substep, as a sweep can see it.
 ///
-/// Every collider in the world becomes an entry, whether or not it is fast
+/// Every convex collider becomes an entry, whether or not it is fast
 /// enough to need sweeping — a stationary wall is a perfectly good thing to
 /// tunnel through. `candidate` marks the ones that are being swept.
 struct SweepEntry {
@@ -153,7 +151,7 @@ impl DynamicSweep {
             };
             let candidate = &candidates[candidate_idx];
 
-            if self.narrowphase_owns(ctx, swept, target, candidate.radius) {
+            if narrowphase_owns(ctx, candidate, target.body, target.collider) {
                 continue;
             }
 
@@ -163,23 +161,7 @@ impl DynamicSweep {
         }
     }
 
-    /// Whether the solver already holds this pair's contact.
-    fn narrowphase_owns(
-        &self,
-        ctx: &CcdContext<'_>,
-        swept: &SweepEntry,
-        target: &SweepEntry,
-        radius: f32,
-    ) -> bool {
-        let key = ContactPairKey::new(swept.collider, target.collider);
-        let Some(separation) = pair_separation(ctx.bodies, Some(target.body), swept.body) else {
-            return false;
-        };
-        ctx.narrowphase_ownership
-            .owns(key, separation, radius * ctx.ccd_threshold)
-    }
-
-    /// Snapshot every collider in the world, marking the swept ones.
+    /// Snapshot every convex collider in the world, marking the swept ones.
     fn collect_entries(&mut self, ctx: &CcdContext<'_>) {
         for (idx, body) in ctx.bodies.iter() {
             let handle = RigidBodyHandle(idx);
@@ -197,6 +179,10 @@ impl DynamicSweep {
                 let Some(collider) = ctx.colliders.get(collider_handle.0) else {
                     continue;
                 };
+                // A triangle surface is swept against by `surface_sweep`.
+                if collider.shape().is_surface() {
+                    continue;
+                }
                 let pre = collider.world_transform(pre_pos, pre_rot);
                 self.entries.push(SweepEntry {
                     body: handle,
@@ -242,11 +228,6 @@ fn sweep_pair(
     swept: &SweepEntry,
     target: &SweepEntry,
 ) -> Option<SweptImpact> {
-    // A triangle surface stops nothing yet: what sweeps into it passes
-    // through.
-    if swept.shape.is_surface() || target.shape.is_surface() {
-        return None;
-    }
     let relative = swept.displacement() - target.displacement();
     let hit = gjk_raycast(
         &swept.view_at(swept.pre_center),
@@ -254,28 +235,15 @@ fn sweep_pair(
         relative,
         Vector3::zeros(),
     )?;
-
     if !is_tunnelling_hit(&relative, &hit.normal, candidate.min_approach) {
         return None;
     }
-
     // `gjk_raycast` reports its normal pointing from B toward A: here, from
     // the target toward the swept side. The solver wants A→B, so the target
     // takes the A slot. There is no appeal to `shape_type_rank`: that exists to
     // match the canonical shape ordering the *discrete* dispatch imposes on its
     // normals, and this normal did not come from the dispatch.
-    let (restitution, friction) = ColliderMaterial::combine(&target.material, &swept.material);
-    let header = PairHeader {
-        body_a: Some(target.body),
-        body_b: swept.body,
-        collider_a: None,
-        // Left empty deliberately: it is what keeps this transient contact
-        // out of the manifold cache. See `cold_solver_contact`.
-        collider_b: None,
-        restitution,
-        friction,
-        give: target.material.give + swept.material.give,
-    };
     let hit = SweptContact::new(hit.t, hit.point, hit.normal);
+    let header = body_pair_header(target.body, &target.material, candidate);
     Some(SweptImpact::new(candidate, hit, header, Struck::Convex))
 }

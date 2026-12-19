@@ -4,6 +4,7 @@ mod ownership;
 mod patch_cache;
 mod static_sweep;
 mod strategy;
+mod surface_sweep;
 mod sweep_clamp;
 mod swept_impact;
 mod triangle_sweep;

@@ -11,8 +11,12 @@
 //! outruns its frame-start manifold; see `NarrowphaseOwnership`.
 //!
 //! ```text
-//!   collect_candidates ──▶ sweep_against_static ──▶ clamp ──▶ contacts ──▶ solve
-//!      (policy)               (geometry)          (this file)
+//!   collect_candidates ─┬▶ static_sweep ──▶ terrain's triangles ─┐
+//!      (policy)         ├▶ surface_sweep ─▶ static bodies'       ├▶ earliest ──▶ clamp ──▶ solve
+//!                       │                   triangle surfaces    │  per body
+//!                       └▶ dynamic_sweep ─▶ convex colliders ────┘
+//!
+//!   the first two share `triangle_sweep`, which knows only triangles
 //! ```
 
 use rustc_hash::FxHashSet;
@@ -34,7 +38,8 @@ use super::dynamic_sweep::DynamicSweep;
 use super::patch_cache::SweptPatchCache;
 use super::static_sweep::sweep_against_static;
 use super::strategy::{CcdContext, CcdStrategy};
-use super::swept_impact::{cold_solver_contact, Struck, SweptImpact};
+use super::surface_sweep::sweep_against_surfaces;
+use super::swept_impact::{cold_solver_contact, SweptImpact};
 
 pub struct SweepClampCcd {
     /// Static-geometry queries reused across the substeps of a frame.
@@ -91,6 +96,7 @@ impl CcdStrategy for SweepClampCcd {
                 self.impacts.push((index, impact));
             }
         }
+        sweep_against_surfaces(ctx, &candidates, &mut self.impacts);
         self.dynamic
             .impacts_into(ctx, &candidates, &mut self.impacts);
         retain_earliest_per_body(&mut self.impacts);
@@ -168,20 +174,17 @@ impl SweepClampCcd {
         static_geometry: &dyn StaticGeometry,
         contact_margin: f32,
     ) -> SmallVec<[SolverContact; 4]> {
-        let refined = match (&candidate.shape, &impact.struck) {
-            (ColliderShape::Box { half_extents }, Struck::StaticGeometry) => {
-                let view = candidate.view_at(impact.toi);
-                let patch = static_geometry.query_region(&view.query_aabb(contact_margin));
-                let obb = Obb::new(view.center, view.rotation, *half_extents);
-                box_contacts(&obb, &patch, contact_margin)
-            }
-            _ => SmallVec::new(),
+        let ColliderShape::Box { half_extents } = &candidate.shape else {
+            return smallvec![single_point_contact(impact)];
         };
-        if refined.is_empty() {
-            smallvec![single_point_contact(impact)]
-        } else {
-            refined
-        }
+        let view = candidate.view_at(impact.toi);
+        let obb = Obb::new(view.center, view.rotation, *half_extents);
+        impact
+            .struck
+            .patch(&view.query_aabb(contact_margin), static_geometry)
+            .map(|patch| box_contacts(&obb, &patch, contact_margin))
+            .filter(|contacts| !contacts.is_empty())
+            .unwrap_or_else(|| smallvec![single_point_contact(impact)])
     }
 }
 
@@ -246,6 +249,7 @@ mod tests {
     use crate::physics::handle::RigidBodyHandle;
     use crate::physics::pipeline::pair::PairHeader;
 
+    use super::super::swept_impact::Struck;
     use super::*;
 
     fn body(idx: usize) -> RigidBodyHandle {

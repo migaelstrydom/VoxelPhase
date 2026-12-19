@@ -9,14 +9,12 @@ use super::surface_scene::{Scene, Served, FRAME_DT};
 use crate::collision::convex_hull::cube_hull;
 use crate::physics::{ColliderDesc, Hit, RigidBodyDesc, RigidBodyHandle};
 
-/// How deep a body may be pressed into the sheet for a moment by its own
-/// tumble, m: its middle passes the sheet, and it is put back.
-const PRESSED_IN: f32 = 0.1;
-
 /// How a thrown body met the sheet.
 struct Flight {
     /// The lowest its middle went, m above the sheet.
     lowest: f32,
+    /// Where its middle was at the end, m above the sheet.
+    last: f32,
     /// Every hit it made, in order.
     hits: Vec<Hit>,
 }
@@ -50,38 +48,46 @@ fn fly(served: Served, collider: &ColliderDesc, speed: f32, k: usize) -> Flight 
     let (mut scene, body) = throw(served, collider, speed, k);
     let mut flight = Flight {
         lowest: f32::MAX,
+        last: f32::MAX,
         hits: Vec::new(),
     };
     for _ in 0..(0.5 / FRAME_DT) as usize {
         scene.step();
         let at = placed().inverse() * scene.world.body(body).expect("the body").position();
+        flight.last = at.y;
         flight.lowest = flight.lowest.min(at.y);
         flight.hits.extend(scene.world.hits_on(body));
     }
     flight
 }
 
-/// A plate 2 cm thick, as a box and as a hull.
+/// Half a plate's sides, m.
+const PLATE: Vector3<f32> = Vector3::new(0.15, 0.01, 0.1);
+
+/// The plate, 2 cm thick, as a box and as a hull.
 fn thin_plates() -> [(&'static str, ColliderDesc); 2] {
-    let half = Vector3::new(0.15, 0.01, 0.1);
     [
-        ("box", ColliderDesc::box_shape(half)),
+        ("box", ColliderDesc::box_shape(PLATE)),
         (
             "shard",
-            ColliderDesc::convex_hull(Arc::new(cube_hull(half))),
+            ColliderDesc::convex_hull(Arc::new(cube_hull(PLATE))),
         ),
     ]
 }
 
 /// Asserts that no plate of the family goes through the sheet at any speed.
+/// One that tumbles on one end may carry its middle past the sheet for a
+/// moment, never further than the plate reaches, and comes back out.
 fn thin_plates_are_stopped(served: Served) {
     for (name, collider) in thin_plates() {
         for speed in [20.0, 40.0, 80.0] {
             for k in 0..24 {
-                let lowest = fly(served, &collider, speed, k).lowest;
+                let flight = fly(served, &collider, speed, k);
                 assert!(
-                    lowest > -PRESSED_IN,
-                    "{name} {k} at {speed} m/s went {lowest} m through"
+                    flight.lowest > -PLATE.norm() && flight.last > 0.0,
+                    "{name} {k} at {speed} m/s went to {} m and ended at {} m",
+                    flight.lowest,
+                    flight.last
                 );
             }
         }
@@ -91,4 +97,142 @@ fn thin_plates_are_stopped(served: Served) {
 #[test]
 fn a_thin_plate_does_not_go_through_terrain() {
     thin_plates_are_stopped(Served::Terrain);
+}
+
+#[test]
+fn a_thin_plate_does_not_go_through_a_surface() {
+    thin_plates_are_stopped(Served::Body);
+}
+
+/// A 5 cm ball thrown at a surface at any speed is turned back, and strikes
+/// it once: one hit, on the surface's body, as fast as it came.
+#[test]
+fn a_fast_ball_strikes_a_surface_once_and_does_not_go_through() {
+    let ball = ColliderDesc::sphere(0.05);
+    for speed in [10.0, 20.0, 40.0, 80.0] {
+        for k in 0..24 {
+            let flight = fly(Served::Body, &ball, speed, k);
+            assert!(
+                flight.lowest > 0.0,
+                "ball {k} at {speed} m/s went to {} m",
+                flight.lowest
+            );
+            let [hit] = flight.hits[..] else {
+                panic!("ball {k} at {speed} m/s: hits {:?}", flight.hits);
+            };
+            assert!(
+                hit.body_a.is_some(),
+                "the hit names the surface's body: {hit:?}"
+            );
+            // It fell from its start to the sheet besides.
+            let fall = 1.0 + 0.037 * k as f32;
+            let arrival = (speed * speed + 2.0 * 9.81 * fall).sqrt();
+            assert!(
+                (hit.approach - arrival).abs() < 0.03 * arrival,
+                "ball {k} at {speed} m/s closed at {}, not {arrival}",
+                hit.approach
+            );
+        }
+    }
+}
+
+/// Where a thrown body goes is the same whether the triangles are a body's
+/// surface or terrain, whatever its shape.
+#[test]
+fn a_thrown_body_flies_off_a_surface_as_off_the_same_triangles_as_terrain() {
+    let mut shapes = vec![
+        ("ball", ColliderDesc::sphere(0.05)),
+        ("rod", ColliderDesc::capsule(0.15, 0.04)),
+    ];
+    shapes.extend(thin_plates());
+    for (name, collider) in shapes {
+        // Terrain with no material of its own leaves a collider its own; a
+        // body's is combined with it. These combine to the same.
+        let collider = collider.friction(0.6);
+        for speed in [20.0, 40.0, 80.0] {
+            for k in 0..6 {
+                let mut scenes = [Served::Body, Served::Terrain]
+                    .map(|served| throw(served, &collider, speed, k));
+                let frames = first_struck(&mut scenes[0]);
+                assert_eq!(frames, first_struck(&mut scenes[1]), "{name} {k} {speed}");
+                let [on_body, on_terrain] = scenes.map(|(scene, body)| {
+                    let body = scene.world.body(body).expect("the body");
+                    (body.position(), body.linear_velocity())
+                });
+                let apart = (on_body.0 - on_terrain.0).norm();
+                let faster = (on_body.1 - on_terrain.1).norm();
+                assert!(
+                    apart < 0.005 && faster < 0.02 * speed,
+                    "{name} {k} at {speed} m/s: {on_body:?} off the surface, \
+                     {on_terrain:?} off terrain"
+                );
+            }
+        }
+    }
+}
+
+/// Steps until the thrown body first strikes something; how many frames.
+fn first_struck((scene, body): &mut (Scene, RigidBodyHandle)) -> usize {
+    (1..60)
+        .find(|_| {
+            scene.step();
+            scene.world.hits_on(*body).next().is_some()
+        })
+        .expect("it strikes the sheet")
+}
+
+/// A ball skimming fast over a sheet of many triangles is neither stopped nor
+/// thrown up by the edges between them.
+#[test]
+fn a_ball_skims_over_seams_unchecked() {
+    let mut scene = Scene::new(&Mesh::sheet(6.0, 48), placed(), Served::Body, None, |_| {});
+    let body = scene.world.create_body(
+        RigidBodyDesc::dynamic()
+            .position(placed() * Point3::new(-5.0, 0.05, -0.3))
+            .linear_velocity(placed() * Vector3::new(20.0, 0.0, 1.0)),
+    );
+    scene
+        .world
+        .attach_collider(body, ColliderDesc::sphere(0.05).friction(0.0));
+    scene.world.wake_body(body);
+    for _ in 0..(0.45 / FRAME_DT) as usize {
+        scene.step();
+        let b = scene.world.body(body).expect("the ball");
+        let velocity = placed().inverse() * b.linear_velocity();
+        let at = placed().inverse() * b.position();
+        assert!(velocity.x > 18.0, "slowed to {velocity:?} at {at:?}");
+        assert!(velocity.y < 0.1, "thrown up at {velocity:?} at {at:?}");
+        assert!(at.y > 0.02, "sank to {at:?}");
+    }
+}
+
+/// A rod turned on its body flies, and strikes, as one turned with its body.
+#[test]
+fn a_collider_turned_on_its_body_is_swept_as_it_is_turned() {
+    let upright = UnitQuaternion::identity();
+    let turn = UnitQuaternion::from_euler_angles(0.0, 0.0, 1.2);
+    let rod = || ColliderDesc::capsule(0.5, 0.05).restitution(0.0);
+    for served in [Served::Body, Served::Terrain] {
+        let heights =
+            [(turn, rod()), (upright, rod().offset_rotation(turn))].map(|(rotation, collider)| {
+                let mut scene = Scene::new(&Mesh::sheet(3.0, 12), placed(), served, None, |_| {});
+                let body = scene.world.create_body(
+                    RigidBodyDesc::dynamic()
+                        .position(placed() * Point3::new(0.1, 2.0, 0.07))
+                        .rotation(rotation)
+                        .linear_velocity(Vector3::new(0.0, -80.0, 0.0)),
+                );
+                scene.world.attach_collider(body, collider);
+                scene.world.wake_body(body);
+                let mut thrown = (scene, body);
+                first_struck(&mut thrown);
+                thrown.0.world.body(body).expect("the rod").position().y
+            });
+        assert!(
+            (heights[0] - heights[1]).abs() < 0.01,
+            "{served:?}: struck at {} m turned with its body, {} m turned on it",
+            heights[0],
+            heights[1]
+        );
+    }
 }
