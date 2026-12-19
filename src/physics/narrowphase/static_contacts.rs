@@ -10,8 +10,6 @@ use generational_arena::Arena;
 use nalgebra::Point3;
 
 use crate::collision::contact::ContactManifold;
-use crate::collision::dispatch;
-use crate::collision::mesh::seam_filter::{filter_patch, COPLANAR_DOT};
 use crate::collision::shape_view::ShapeView;
 use crate::physics::body::RigidBody;
 use crate::physics::collider::{Collider, ColliderMaterial};
@@ -21,7 +19,7 @@ use crate::physics::static_geometry::StaticGeometry;
 
 use super::config::{ContactHorizon, NarrowphaseConfig};
 use super::scope::{ContactRole, ContactScope};
-use super::speculative::{merge_uncovered, rewind_to_now};
+use super::triangle_contacts::convex_vs_triangles;
 use super::work_buffer::NarrowphaseWorkBuffer;
 
 /// Generate contacts between static geometry and every collider of a body
@@ -89,35 +87,28 @@ fn collider_vs_static(
     config: &NarrowphaseConfig,
     horizon: ContactHorizon,
 ) -> Option<PairManifold> {
-    // A triangle surface makes no contacts yet, terrain's included.
+    // Triangles do not meet triangles: a surface makes no contacts with
+    // terrain.
     if collider.shape().is_surface() {
         return None;
     }
-    let contact_margin = config.contact_margin;
     let world_tf = collider.world_transform(body.position(), body.rotation());
-    let center = Point3::from(world_tf.translation.vector);
-    let rotation = world_tf.rotation;
-    let linear_velocity = body.linear_velocity();
-    let speed = linear_velocity.magnitude();
-
     let view = ShapeView {
-        center,
-        rotation,
+        center: Point3::from(world_tf.translation.vector),
+        rotation: world_tf.rotation,
         shape: collider.shape(),
     };
-    let mut manifold = shape_vs_static(&view, static_geometry, contact_margin);
-
-    if config.admits_speculative(speed, horizon, collider.shape().bounding_radius()) {
-        let travel = linear_velocity * horizon.frame_dt();
-        let predicted_view = ShapeView {
-            center: center + travel,
-            rotation,
-            shape: collider.shape(),
-        };
-        let mut predicted = shape_vs_static(&predicted_view, static_geometry, contact_margin);
-        rewind_to_now(&mut predicted, None, travel);
-        merge_uncovered(&mut manifold, &predicted);
-    }
+    let linear_velocity = body.linear_velocity();
+    let travel = config
+        .admits_speculative(
+            linear_velocity.magnitude(),
+            horizon,
+            collider.shape().bounding_radius(),
+        )
+        .then(|| linear_velocity * horizon.frame_dt());
+    let manifold = convex_vs_triangles(&view, travel, config.contact_margin, |query| {
+        static_geometry.query_region(query)
+    });
 
     if manifold.is_empty() {
         return None;
@@ -165,18 +156,6 @@ fn static_coefficients(
         });
     let count = manifold.points.len() as f32;
     (restitution / count, friction / count, give / count)
-}
-
-/// Generate contacts between a convex shape and static geometry via the mesh pipeline.
-fn shape_vs_static(
-    view: &ShapeView,
-    static_geometry: &dyn StaticGeometry,
-    contact_margin: f32,
-) -> ContactManifold {
-    let query = view.query_aabb(contact_margin);
-    let patch = static_geometry.query_region(&query);
-    let filtered = filter_patch(&patch, COPLANAR_DOT);
-    dispatch::generate_mesh_manifold(view, &filtered, contact_margin)
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ mod dynamic_contacts;
 mod scope;
 mod speculative;
 mod static_contacts;
+mod triangle_contacts;
 mod work_buffer;
 
 pub use config::{ContactHorizon, NarrowphaseConfig, SpeculativeConfig};

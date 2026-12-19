@@ -512,8 +512,7 @@ mod tests {
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{
-        Hit, PhysicsConfig, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, SequentialStepper,
-        Stepper,
+        Hit, PhysicsConfig, PhysicsWorld, RigidBodyDesc, SequentialStepper, Stepper,
     };
 
     /// A box's six faces as twelve triangles, wound outward.
@@ -608,27 +607,20 @@ mod tests {
         });
     }
 
-    /// A surface makes no contacts yet: balls dropped through a held one,
-    /// slowly and fast enough for CCD, land on the ground below it, a loose
-    /// one falls through the ground, and nothing on the way refuses it.
+    /// A surface on a static body holds up a ball dropped on it, and the
+    /// blow is a hit on that body; a surface on a body that can move makes
+    /// no contacts, so a loose one falls through the ground, struck by
+    /// nothing; and nothing on the way refuses either.
     #[test]
-    fn a_surface_in_a_stepped_world_makes_no_contacts() {
+    fn a_surface_in_a_stepped_world_makes_contacts_only_where_it_cannot_move() {
         let mut world = PhysicsWorld::new(PhysicsConfig::default());
         let held =
             world.create_body(RigidBodyDesc::static_body().position(Point3::new(0.0, 3.0, 0.0)));
         world.attach_collider(held, surface_collider(Vector3::new(2.0, 0.5, 2.0), 2500.0));
-        let ball = |world: &mut PhysicsWorld, x: f32, speed: f32| -> RigidBodyHandle {
-            let body = world.create_body(
-                RigidBodyDesc::dynamic()
-                    .position(Point3::new(x, 5.0, 0.0))
-                    .linear_velocity(Vector3::new(0.0, -speed, 0.0)),
-            );
-            world.attach_collider(body, ColliderDesc::sphere(0.1).restitution(0.0));
-            world.wake_body(body);
-            body
-        };
-        let slow = ball(&mut world, -1.0, 0.0);
-        let fast = ball(&mut world, 1.0, 60.0);
+        let ball =
+            world.create_body(RigidBodyDesc::dynamic().position(Point3::new(-1.0, 5.0, 0.0)));
+        world.attach_collider(ball, ColliderDesc::sphere(0.1).restitution(0.0));
+        world.wake_body(ball);
         let loose =
             world.create_body(RigidBodyDesc::dynamic().position(Point3::new(10.0, 1.0, 0.0)));
         world.attach_collider(loose, surface_collider(Vector3::repeat(0.4), 2500.0));
@@ -636,6 +628,8 @@ mod tests {
 
         let ground = FlatQuadGeometry::new(20.0);
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
+        let names = |hit: &Hit, body| hit.body_a == Some(body) || hit.body_b == body;
+        let mut held_struck = false;
         for _ in 0..90 {
             stepper.step(
                 &mut world,
@@ -645,19 +639,15 @@ mod tests {
                 &[],
                 &mut DebugLines::default(),
             );
-            let names = |hit: &Hit, body| hit.body_a == Some(body) || hit.body_b == body;
-            assert!(!world
-                .hits()
-                .iter()
-                .any(|h| names(h, held) || names(h, loose)));
+            held_struck |= world.hits().iter().any(|h| names(h, held));
+            assert!(!world.hits().iter().any(|h| names(h, loose)));
         }
-        for ball in [slow, fast] {
-            let y = world.body(ball).unwrap().position().y;
-            assert!(
-                (0.0..1.0).contains(&y),
-                "{ball:?} passed through to the ground, at {y}"
-            );
-        }
+        assert!(held_struck, "the ball's landing is a hit on the held body");
+        let y = world.body(ball).unwrap().position().y;
+        assert!(
+            (y - 3.6).abs() < 0.02,
+            "the ball rests on the held surface's top, 3.5 m up: at {y}"
+        );
         let y = world.body(loose).unwrap().position().y;
         assert!(
             y < -1.0,

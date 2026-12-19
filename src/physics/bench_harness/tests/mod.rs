@@ -15,6 +15,7 @@ mod spring_slider;
 mod stability;
 mod static_bodies;
 mod substep_budget;
+mod surface_pairs;
 mod traction_drive;
 mod wall_slide;
 mod wobble;

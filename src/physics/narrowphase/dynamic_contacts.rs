@@ -3,6 +3,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use generational_arena::Arena;
+use nalgebra::{Isometry3, Translation3, Vector3};
 
 use crate::collision::contact::ContactManifold;
 use crate::collision::discrete::gjk::GjkCache;
@@ -17,6 +18,7 @@ use super::collider_state::{collect_collider_states_into, ColliderState};
 use super::config::{ContactHorizon, NarrowphaseConfig};
 use super::scope::ContactScope;
 use super::speculative::{rewind_to_now, time_of_impact};
+use super::triangle_contacts::convex_vs_triangles;
 use super::work_buffer::NarrowphaseWorkBuffer;
 
 /// Pair key for SAT axis caching. Collider handles are stored in canonical order.
@@ -101,6 +103,9 @@ impl GjkCacheMap {
 /// move are skipped. Static level *geometry* is a separate concern, handled by
 /// [`generate_static_contacts`](super::generate_static_contacts).
 ///
+/// A convex collider meeting a triangle surface on a static body meets its
+/// triangles, as terrain's are met; the surface's body is body A.
+///
 /// Uses sort-and-sweep broadphase on the axis of greatest positional spread
 /// to prune pairs before narrowphase dispatch. Manifolds are appended to `buf`,
 /// after any the static pass has already contributed, and can be read via
@@ -161,9 +166,25 @@ pub fn generate_dynamic_contacts(
         if si.body_handle == sj.body_handle || !si.filter.meets(&sj.filter) {
             continue;
         }
-        // A triangle surface makes no contacts yet: what meets it passes
-        // through.
         if si.shape.is_surface() || sj.shape.is_surface() {
+            let (surface, convex, convex_index) = if si.shape.is_surface() {
+                (si, sj, j)
+            } else {
+                (sj, si, i)
+            };
+            // Triangles do not meet triangles. A surface meets a convex
+            // collider only on a static body, whose triangles are taken where
+            // they stand with no motion of their own to predict; on any other
+            // body it makes no contacts, and what meets it passes through.
+            if convex.shape.is_surface() || !surface.is_static {
+                continue;
+            }
+            let travel = buf.speculative[convex_index].then(|| convex.velocity * frame_dt);
+            push_if_nonempty(
+                &mut buf.manifolds,
+                make_pair_header(surface, convex),
+                surface_pair_manifold(surface, convex, travel, contact_margin),
+            );
             continue;
         }
 
@@ -182,7 +203,7 @@ pub fn generate_dynamic_contacts(
                 Some(sat_cache_map.caches.entry(key).or_default())
             }
             (ColliderShape::Surface { .. }, _) | (_, ColliderShape::Surface { .. }) => {
-                unreachable!("a triangle surface's pairs are passed over above")
+                unreachable!("a triangle surface's pairs are met through its triangles above")
             }
             _ => None,
         };
@@ -320,6 +341,25 @@ fn push_if_nonempty(out: &mut Vec<PairManifold>, header: PairHeader, manifold: C
     if !manifold.is_empty() {
         out.push(PairManifold { header, manifold });
     }
+}
+
+/// The manifold of `convex` against the triangle surface `surface`, a
+/// collider of a static body: the surface's triangles round it, met as
+/// terrain's are, with normals from the surface toward `convex`. `travel` is
+/// `convex`'s displacement over the frame when it is in the speculative band.
+fn surface_pair_manifold(
+    surface: &ColliderState,
+    convex: &ColliderState,
+    travel: Option<Vector3<f32>>,
+    contact_margin: f32,
+) -> ContactManifold {
+    let ColliderShape::Surface { surface: triangles } = &surface.shape else {
+        unreachable!("the surface side of a surface pair is a triangle surface");
+    };
+    let pose = Isometry3::from_parts(Translation3::from(surface.center.coords), surface.rotation);
+    convex_vs_triangles(&convex.view(), travel, contact_margin, |query| {
+        triangles.patch(query, &pose)
+    })
 }
 
 /// Speculative contacts for a pair that is apart now but meets within
