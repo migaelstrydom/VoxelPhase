@@ -42,8 +42,9 @@ what it is today, one ordinary body welded where it stands, made of tiles.
 While the weld holds, each tile collides as a triangle surface: its share
 of the look, reduced to within 3 cm. Whatever meets it (the player, a box,
 a loose piece) is convex and meets those triangles through the routines
-terrain's triangles use. The engine treats a rigidly held body as
-immovable.
+terrain's triangles use. While held, the body is the engine's static type:
+it cannot move, and takes no part in the solve. When its weld goes it is
+made dynamic again and falls.
 
 **What comes loose collides as hulls.** A tile keeps the hull wrapped
 round its look, as it has today, and collides as that hull once it is
@@ -398,9 +399,10 @@ preserving any current breakage behaviour.
    as immovable while its weld holds. Only what comes loose gets hulls, and
    a loose piece is small, or nearly convex, or is broken up until it is.
    That removes the conflict in point 3 above instead of budgeting for it.
-   The rock is a body throughout, so `CLAUDE.md`'s rule stands: nothing
-   breakable is a static body. Triangles on a body that moves are left for
-   later (see The plan, in brief).
+   The rock is a body throughout: static in type while it is held,
+   dynamic the moment its weld goes. `CLAUDE.md`'s rule is reworded to what
+   it was for: nothing is static that cannot break or fall. Triangles on a
+   body that moves are left for later (see The plan, in brief).
 3. **Fracture cells are not colliders.** A cutter decides how a solid comes
    apart. A fitter decides what collides for each cell. Tightening a
    tolerance never changes how a thing breaks, with one stated exception:
@@ -819,10 +821,13 @@ the body is held.
 
 **The triangle surface is a contact shape and nothing else.** It is a new
 collider shape, allowed only on a held body. Mass, inertia, bulk, buoyancy,
-drag and a blast's area all come from the tile's hull, kept beside it. The
-engine assumes a collider shape is convex in about fifty files; the first
-step of phase 3 lists every such place and gives each an answer, most of
-them "not reached for a held body".
+drag and a blast's area all come from the tile's hull, kept beside it. An
+audit (2026-12-18, `docs/collider_fit/PHASE3_AUDIT.md`) found 55
+places that depend on a collider's shape: 23 are never reached for a held
+body, 17 need a new branch, 15 need a decision. About a dozen have a
+catch-all arm that would mishandle a surface in silence (the hull-pair
+manifold falls to GJK, `cleave::hull_of` severs a struck tile whole); each
+gets an arm that refuses it.
 
 **It reaches the engine as a body pair.** A convex collider against a held
 body is an ordinary pair of two bodies. Its contacts are made by gathering
@@ -834,35 +839,49 @@ the owner of the triangle. This is a new branch in the body narrowphase,
 not terrain's path: terrain's contacts carry no body
 (`src/physics/narrowphase/static_contacts.rs`).
 
-**Readers have to be taught, one by one.** Nothing sees a body's triangles
-until it is extended. The list, each a step with its own test:
+**Readers come through two queries.** Camera clearance, traversal strips,
+the ledge sensor, suspension casts and a creature's rush all cast through
+`PhysicsWorld::cast_sphere`, which already sweeps bodies
+(`src/physics/sweep.rs`); flinders, aiming, grabbing and foot probes go
+through `raycast_bodies`. A surface branch in those two covers every
+reader. Continuous collision has its own sweep (`ccd/dynamic_sweep.rs`).
 
-| Reader | Where |
-|---|---|
-| Sweeps and continuous collision | `src/physics/sweep.rs`, `src/physics/ccd/` |
-| Sphere and ray casts, suspension casts | `PhysicsWorld`'s queries |
-| Flinders' rays | `src/flinders/` |
-| Traversal strips, ledge probes, camera clearance | They take terrain as `&dyn StaticGeometry` (`src/traversal/strip_scenery.rs`, `src/camera/clearance.rs`): they are handed a view of terrain and the held surfaces together, which they only read triangles from |
+**One surface per tile, and seams known.** A tile's surface is its own
+skin, reduced with its borders kept, so neighbouring tiles' surfaces meet
+edge to edge. A pair of a convex collider and one tile's surface fits the
+narrowphase as it is: its sweep-and-prune, its manifold key and a hit's
+collider all work per collider. What a tile alone lacks is its neighbours
+across a seam, which the seam filter and the crease contacts need, or
+every seam reads as an open edge. So a tile's surface also carries the
+triangles of its neighbours that border it, for reference only: they give
+its edges their neighbours and make no contacts of their own. When a tile
+leaves, its triangles go and each tile that bordered it gains its cap
+towards the gap, on the plane they were cut along; bodies resting there
+are woken. What reducing tile by tile costs in triangles over spike A's
+single reduction (13,900 on the big dome) is not measured. A contact's
+identity across frames hashes its triangle's corners in the world, which
+holds because a held body does not move.
 
-**One surface per tile, stitched.** A tile's surface is its own skin,
-reduced with its borders kept, so neighbouring tiles' surfaces meet edge to
-edge. The body keeps one index over all its tiles' triangles, with each
-triangle's neighbours known across tiles, because the seam filter and the
-crease contacts rely on neighbours. When a tile leaves, its triangles go
-and each tile that bordered it gains its cap towards the gap, on the plane
-they were cut along; bodies resting there are woken. What reducing tile by
-tile costs in triangles over spike A's single reduction (13,900 on the big
-dome) is not measured.
+**Held is the static body type.** The engine has a body type that cannot
+move, and 53 places ask whether a body can. For a held rock 42 of them
+want the static answer and none the dynamic one, so a held rock is created
+static and made dynamic when its weld goes, through a new call that
+changes a body's type. The other 11 are decisions, taken in the step that
+builds this: a world weld on a body that cannot move divides by zero, so
+welds are inactive while held; recentring; what a split piece inherits;
+waking at the hand-over. Spike A's welded tiles gave under the player (301
+light hits in ten seconds against 2); a static body does not.
 
-**A rigidly held body is immovable.** The engine has a static body type
-with the wanted behaviour, but a held rock is not one: it must fall when
-its weld goes. So the body carries a held state, and the sixteen places
-that ask whether a body is static are each revisited to ask whether it is
-immovable. Spike A's welded tiles gave under the player (301 light hits in
-ten seconds against 2); an immovable body does not.
+Three things change for outcrops, which are dynamic and welded today: the
+camera no longer passes through them, traversal reads them as firm footing
+and not loose, and a blast no longer shoves the whole rock. All three are
+wanted. Glass bubbles, colliders on the rock's body today, become bodies
+of their own.
 
 **The hand-over.** A tile's collider changes from surface to hull in the
-step that frees it, before the solve.
+step that frees it, before the solve. Parts, looks, cleaving, glass and
+blows are all keyed by a collider's handle, so the shape is swapped in
+place, through a new call that keeps the handle.
 
 - A hull is clipped to its cell, so it does not reach across a seam into a
   neighbour that stays held, whose cap lies on the same plane a hairline
@@ -1749,24 +1768,32 @@ gate A, and whether the runtime is rebuilt at gate B.
    surface that moves can be added later.
 
 3. **Held solids,** on today's runtime. In order, each with its tests:
-   1. **The surface reaches the engine.** List every place that assumes a
-      collider shape is convex and every place that asks whether a body is
-      static, with an answer for each. Then the triangle surface as a
-      contact shape on a held, immovable body, met as a body pair through
-      the patch routines; one surface for the whole stone at this step.
-      Spike A's fit and cost rows are measured again on it.
+   1. **The shape.** The new variant, its triangle index, bounds and rank;
+      an arm that refuses it wherever it must not be reached; its hull
+      required beside it for mass and envelope.
+   2. **Held is static.** The call that changes a body's type, welds
+      inactive while held, the terrain anchor's release, outcrops created
+      static, and the eleven decisions.
+   3. **The pair.** A convex collider against a surface in the body
+      narrowphase, through the patch routines; one surface for the whole
+      stone at this step. Spike A's fit and cost rows are measured again.
       - *K4.* If a frame costs more than today's tiles in the rows spike A
         won, the work stops here and the route is reconsidered (a held
         surface served beside terrain, as the spike had it, is the
-        fallback).
-   2. **The readers,** from the list in Held solids, one at a time.
-   3. **A surface per tile,** stitched, with caps, and its triangle count
-      against the single reduction's. Tiles sized by the loose tolerance.
-   4. **The hand-over:** a tile's collider from surface to hull in the step
-      that frees it, hulls clipped to their cells, the weld's release, an
-      island leaving whole or split. Glass plugs stay bodies.
-   5. **The topple test and the creak.**
-   6. **Tough against knocks after the first break.**
+        fallback). The body pair loop is serial where terrain's contacts
+        run in parallel, which is the likeliest cause.
+   4. **Queries:** the surface in `cast_sphere`'s sweep and in
+      `raycast_bodies`, and in continuous collision's sweep.
+   5. **A surface per tile,** with seams known and caps, and its triangle
+      count against the single reduction's. Tiles sized by the loose
+      tolerance; glass bubbles as bodies.
+   6. **The hand-over:** a collider's shape swapped in place, hulls clipped
+      to their cells, the weld's release, an island leaving whole or
+      split; what the swap means to cleaving, a piece's volume and a glass
+      hole's radius.
+   7. **The fit gauge** reads a surface.
+   8. **The topple test and the creak.**
+   9. **Tough against knocks after the first break.**
 
    The four scenarios of `COLLIDER_FIT_OPTIONS.md` become scenario tests,
    and `level_check --fit` gauges the engine's view over a level.
@@ -1990,9 +2017,11 @@ hangs. What else it saw, none of it built against yet:
   are judged. The cheapest repair would patch the outcrop's files where
   they stand. That leaves the next author to state a solid four times
   again, so the build side is built first and the outcrops move onto it.
-- **No rule is reversed.** A held solid is a body with a new collider
-  shape, so nothing breakable is a static body, as `CLAUDE.md` has it. The
-  spike stood stone beside terrain; the plan does not.
+- **A rule is reworded, not reversed.** `CLAUDE.md` had "nothing breakable
+  is a static body". A held solid is now static in type while its weld
+  holds, and still breaks when hit and falls when its ground goes, so the
+  rule reads "nothing is static that cannot break or fall". The spike
+  stood stone beside terrain; the plan does not.
 - **Rules of thumb stand in for physics, by choice.** The topple test is
   not statics and a hollow part never falls whole. A true arch and a ride
   down on a falling shell are given up for now.
@@ -2043,9 +2072,9 @@ hangs. What else it saw, none of it built against yet:
   collider, a crease at the foot where the surface passes through the
   ground, and a surface per tile are all unmeasured. Phase 3's first step
   measures the first two (K4).
-- **How much of the engine a non-convex shape touches.** A review counted
-  about fifty files that match on collider shape. Most should never be
-  reached for a held body; the list is step 1's first product.
+- **The eleven decisions of a body that is static while held**, and the
+  fifteen of a shape that is not convex, are listed by the audit and taken
+  in the steps that build them. None is thought to threaten the plan.
 - **What being held gives up.** A held solid cannot rock, settle or pass a
   load on. An outcrop cannot today either: its weld has no give and no
   limit (`def.rs:280`). I have not checked the other welds, nor how a held
