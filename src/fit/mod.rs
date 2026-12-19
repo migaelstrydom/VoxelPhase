@@ -22,8 +22,17 @@
 //! ```text
 //!   drawn triangles ──▶ SurfaceReducer (within a Tolerance) ──▶ ReducedSurface { triangles, Fit }
 //! ```
+//!
+//! And the division, which cuts such a surface into the tiles a solid comes
+//! apart in:
+//!
+//! ```text
+//!   ReducedSurface ──▶ Division ──cut_off (tile, plane)…──▶ surface (tile, which have left)
+//! ```
 
 mod collided;
+mod corners;
+mod division;
 mod drawn;
 mod fitter;
 mod gauge;
@@ -38,6 +47,7 @@ mod surface_reducer;
 mod triangles;
 
 pub use collided::{Collided, SurfacePoint};
+pub use division::{Division, TileId};
 pub use drawn::Drawn;
 pub use fitter::{Fitted, Fitter, Tolerance};
 pub use gauge::{gauge, gauge_where, gauge_within, proud, Fit};

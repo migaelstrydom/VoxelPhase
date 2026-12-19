@@ -853,8 +853,9 @@ Only a static body's surface stops anything; that rule is
 `ColliderShape::stops_others`, and contacts, casts and rays all ask it.
 
 **One surface per tile, and seams known.** A tile's surface is its own
-skin, reduced with its borders kept, so neighbouring tiles' surfaces meet
-edge to edge. A pair of a convex collider and one tile's surface fits the
+skin. The whole look is reduced once and the reduced surface then divided
+along the planes the look is cut by (`fit::Division`), so neighbouring
+tiles' surfaces meet at the very same corners. A pair of a convex collider and one tile's surface fits the
 narrowphase as it is: its sweep-and-prune, its manifold key and a hit's
 collider all work per collider. What a tile alone lacks is its neighbours
 across a seam, which the seam filter and the crease contacts need, or
@@ -863,9 +864,7 @@ triangles of its neighbours that border it, for reference only: they give
 its edges their neighbours and make no contacts of their own. When a tile
 leaves, its triangles go and each tile that bordered it gains its cap
 towards the gap, on the plane they were cut along; bodies resting there
-are woken. What reducing tile by tile costs in triangles over spike A's
-single reduction (13,900 on the big dome) is not measured. A contact's
-identity across frames hashes its triangle's corners in the world, which
+are woken. A contact's identity across frames hashes its triangle's corners in the world, which
 holds because a held body does not move.
 
 **Held is the static body type.** The engine has a body type that cannot
@@ -1830,6 +1829,53 @@ gate A, and whether the runtime is rebuilt at gate B.
    5. **A surface per tile,** with seams known and caps, and its triangle
       count against the single reduction's. Tiles sized by the loose
       tolerance; glass bubbles as bodies.
+      - *Surfaces, seams and caps built (2026-12-19);* outcrops still
+        collide as hulls until step 6, and glass is still on the rock's
+        body. `Division::cut_off` cuts as `fracture::sever_look` and
+        `split_look` cut a look, so a cut look's tiles and its surfaces'
+        are the same. `Division::surface` is a tile's surface given which
+        others have left, and `neighbours` those to ask for again when one
+        does (0.1 to 0.3 ms each).
+      - Why reduced whole, then cut: reduced tile by tile, every border
+        edge would have to be kept as it is drawn, 95,516 of them on the
+        big dome.
+
+        | | whole | tiles | their own | bordering | fit, cm proud/sunk |
+        |---|---|---|---|---|---|
+        | big dome | 13,892 | 112 | 24,306 | 17,473 | 2.16 / 2.12 |
+        | small dome | 1,620 | 16 | 2,832 | 2,029 | 1.04 / 1.28 |
+        | spires | 5,196 | 42 | 9,428 | 5,167 | 1.22 / 2.65 |
+
+      - *Cost, against K4's rows.* ms a physics frame until at rest, median
+        of six runs, the three arms taking turns at going first:
+
+        | | hulls | whole | tiles | tiles/hulls |
+        |---|---|---|---|---|
+        | 256 boxes on the big dome | 1.93 | 0.62 | 0.86 | 0.45 |
+        | 256 boulders, the same | 1.20 | 0.74 | 0.85 | 0.71 |
+        | 256 balls, the same | 1.23 | 0.83 | 0.92 | 0.74 |
+        | 90 boxes on the spires | 0.48 | 0.40 | 0.42 | 0.87 |
+        | 90 boulders, the same | 0.54 | 0.46 | 0.55 | 1.01 |
+        | 36 boxes on the small dome | 0.60 | 0.30 | 0.30 | 0.50 |
+        | 36 boulders, the same | 0.34 | 0.31 | 0.38 | 1.12 |
+        | heap lying at the small dome | 2.07 | 2.11 | 2.12 | 1.02 |
+
+        Small tiles cost more than their hulls under boulders, by 0.04 ms;
+        that heap's first 2 s of falling cost 4% more, as on the whole.
+      - *Seams.* Over a flat sheet and down a valley, at 1.5 and 8 m/s, a
+        box and a ball go over tiles as over the whole, to 0.1 mm and
+        0.04°. On the domes a tumbling box does not: it parts from its path
+        on the whole by more than one started 0.1 mm away does, riding
+        0.8 cm higher on average. Of 6,972 poses it took, 5 had a contact
+        the whole would not give. The rest is that each tile keeps four
+        points where the whole keeps four in all; given eight, the whole
+        does the same.
+      - For step 6: a face of a thin wall is ruled out by the face it
+        stands back to back with (`solid_side`) only when both are one
+        tile's.
+      - *Time.* The big dome reduces in 2.2 s, from 10.8, and divides in
+        0.1. It is not prepared ahead yet: `sculpt_looks` is where, beside
+        the look, on the threads that sculpt a level's looks.
    6. **The hand-over:** a collider's shape swapped in place, hulls clipped
       to their cells, the weld's release, an island leaving whole or
       split; what the swap means to cleaving (`cleave` leaves a struck

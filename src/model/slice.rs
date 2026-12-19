@@ -26,6 +26,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::mesh::Mesh;
 use super::parts::MeshPrimitive;
+use crate::geometry::Together;
 use crate::rendering::vertex::Vertex;
 
 /// Distance from the plane within which a vertex counts as on it, m.
@@ -217,34 +218,6 @@ fn picked(mesh: &MeshPrimitive, keep: impl Fn(usize) -> bool) -> MeshPrimitive {
         }
     }
     out
-}
-
-/// Which corners hang together: a forest, each tree one piece.
-struct Together {
-    /// Each corner's parent in its tree; a root is its own.
-    parent: Vec<usize>,
-}
-
-impl Together {
-    fn new(corners: usize) -> Self {
-        Self {
-            parent: (0..corners).collect(),
-        }
-    }
-
-    /// The piece `corner` is of, named by one of its corners.
-    fn piece(&mut self, mut corner: usize) -> usize {
-        while self.parent[corner] != corner {
-            self.parent[corner] = self.parent[self.parent[corner]];
-            corner = self.parent[corner];
-        }
-        corner
-    }
-
-    fn join(&mut self, a: usize, b: usize) {
-        let (a, b) = (self.piece(a), self.piece(b));
-        self.parent[a] = b;
-    }
 }
 
 /// The kept side of a mesh as it is gathered: its vertices, each of the

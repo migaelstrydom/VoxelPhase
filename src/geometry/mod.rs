@@ -1,7 +1,8 @@
 //! Common geometry generation utilities.
 //!
 //! This module provides reusable mesh generation functions for
-//! procedural model creation, and the convex hull of a cloud of points.
+//! procedural model creation, the convex hull of a cloud of points, and which
+//! corners of a mesh hang together.
 
 mod capsule;
 mod cube;
@@ -14,6 +15,7 @@ mod hull;
 mod icosphere;
 mod platonic;
 mod sphere;
+mod together;
 mod tube;
 
 pub use capsule::generate_capsule;
@@ -31,4 +33,5 @@ pub use hull::convex_hull;
 pub use icosphere::{generate_geodesic, generate_icosphere, Icosphere};
 pub use platonic::{PlatonicSolid, Polyhedron};
 pub use sphere::{generate_sphere_indices, generate_sphere_vertices};
+pub use together::Together;
 pub use tube::{append_tube, coil_path, generate_tube};

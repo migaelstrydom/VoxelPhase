@@ -19,6 +19,7 @@ use mesh_simplify::{simplify_to_errors, Mesh, Options};
 use nalgebra::Point3;
 use rustc_hash::FxHashMap;
 
+use super::corners::compacted;
 use super::drawn::Drawn;
 use super::fitter::Tolerance;
 use super::gauge::{gauge_within, Fit};
@@ -93,7 +94,7 @@ impl SurfaceReducer {
                 self.tolerance,
             );
             if let Some(fit) = fit {
-                return ReducedSurface::compacted(&vertices, &kept, fit);
+                return ReducedSurface::new(&vertices, &kept, fit);
             }
         }
         let whole = Fit {
@@ -102,32 +103,29 @@ impl SurfaceReducer {
             worst_proud: Point3::origin(),
             worst_sunk: Point3::origin(),
         };
-        ReducedSurface::compacted(&vertices, &indices, whole)
+        ReducedSurface::new(&vertices, &indices, whole)
     }
 }
 
 impl ReducedSurface {
-    /// The triangles `indices` names among `vertices`, keeping only the
-    /// corners they use.
-    fn compacted(vertices: &[Point3<f32>], indices: &[[u32; 3]], fit: Fit) -> Self {
-        let mut renumbered: FxHashMap<u32, u32> = FxHashMap::default();
-        let mut kept = Vec::new();
-        let indices = indices
-            .iter()
-            .map(|corners| {
-                corners.map(|c| {
-                    *renumbered.entry(c).or_insert_with(|| {
-                        kept.push(vertices[c as usize]);
-                        kept.len() as u32 - 1
-                    })
-                })
-            })
-            .collect();
+    /// The triangles `indices` names among `vertices`, which stray by `fit`.
+    fn new(vertices: &[Point3<f32>], indices: &[[u32; 3]], fit: Fit) -> Self {
+        let (vertices, indices) = compacted(vertices, indices);
         Self {
-            vertices: kept,
+            vertices,
             indices,
             fit,
         }
+    }
+
+    /// The corners its triangles use, each once.
+    pub(super) fn vertices(&self) -> &[Point3<f32>] {
+        &self.vertices
+    }
+
+    /// Its triangles, as corners.
+    pub(super) fn indices(&self) -> &[[u32; 3]] {
+        &self.indices
     }
 
     /// How many triangles it has.
