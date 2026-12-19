@@ -2,14 +2,17 @@
 
 use std::sync::Arc;
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 
 use super::super::triangle_twin::{placed, Mesh};
 use super::surface_scene::{Scene, Served, FRAME_DT};
 use crate::collision::convex_hull::cube_hull;
-use crate::physics::{ColliderDesc, Hit, RigidBodyDesc, RigidBodyHandle};
+use crate::physics::{ColliderDesc, Hit, PhysicsConfig, RigidBodyDesc, RigidBodyHandle};
 
-/// How a thrown body met the sheet.
+/// Half the side of the sheet bodies are thrown at, m.
+const SHEET: f32 = 3.0;
+
+/// How a thrown body met the sheet, while it was over it.
 struct Flight {
     /// The lowest its middle went, m above the sheet.
     lowest: f32,
@@ -28,7 +31,7 @@ fn throw(
     k: usize,
 ) -> (Scene, RigidBodyHandle) {
     let pose = placed();
-    let mut scene = Scene::new(&Mesh::sheet(3.0, 12), pose, served, None, |_| {});
+    let mut scene = Scene::new(&Mesh::sheet(SHEET, 12), pose, served, None, |_| {});
     let body = scene.world.create_body(
         RigidBodyDesc::dynamic()
             .position(pose * Point3::new(0.1, 1.0 + 0.037 * k as f32, 0.07))
@@ -54,6 +57,9 @@ fn fly(served: Served, collider: &ColliderDesc, speed: f32, k: usize) -> Flight 
     for _ in 0..(0.5 / FRAME_DT) as usize {
         scene.step();
         let at = placed().inverse() * scene.world.body(body).expect("the body").position();
+        if at.x.abs().max(at.z.abs()) > SHEET - 0.2 {
+            break;
+        }
         flight.last = at.y;
         flight.lowest = flight.lowest.min(at.y);
         flight.hits.extend(scene.world.hits_on(body));
@@ -249,6 +255,105 @@ fn a_collider_turned_on_its_body_is_swept_as_it_is_turned() {
                 "{served:?} {k}: struck at {} m turned with its body, {} m turned on it",
                 heights[0],
                 heights[1]
+            );
+        }
+    }
+}
+
+/// How far a body slides along `sheet` in 0.4 s, and how high its middle gets
+/// above the sheet's plane, let go `height` above it 9.5 m from the middle.
+fn slide(
+    sheet: &Mesh,
+    pose: Isometry3<f32>,
+    served: Served,
+    (collider, height): (&ColliderDesc, f32),
+    speed: f32,
+    configure: impl FnOnce(&mut PhysicsConfig),
+) -> (f32, f32) {
+    let mut scene = Scene::new(sheet, pose, served, None, configure);
+    let start = Point3::new(-9.5, height, -0.63);
+    let body = scene.world.create_body(
+        RigidBodyDesc::dynamic()
+            .position(pose * start)
+            .rotation(pose.rotation)
+            .linear_velocity(pose * Vector3::new(speed, 0.0, 0.0)),
+    );
+    let collider = collider.clone().friction(0.0).restitution(0.0);
+    scene.world.attach_collider(body, collider);
+    scene.world.wake_body(body);
+    let mut at = start;
+    let mut highest = height;
+    for _ in 0..24 {
+        scene.step();
+        at = pose.inverse() * scene.world.body(body).expect("the body").position();
+        highest = highest.max(at.y);
+    }
+    (at.x - start.x, highest)
+}
+
+/// Bodies 20 cm across, and how high the middle of each rests.
+fn sliders() -> [(&'static str, ColliderDesc, f32); 3] {
+    let half = Vector3::repeat(0.1);
+    [
+        ("cube", ColliderDesc::box_shape(half), 0.1),
+        (
+            "hull",
+            ColliderDesc::convex_hull(Arc::new(cube_hull(half))),
+            0.1,
+        ),
+        ("capsule", ColliderDesc::capsule(0.2, 0.1), 0.2),
+    ]
+}
+
+/// A fast body slides over a flat sheet's triangles as far as its speed takes
+/// it, less what the air and its own weight along the slope take, and stays
+/// down, however the sheet is turned and tilted.
+#[test]
+fn a_fast_body_slides_along_triangles_unchecked() {
+    let sheet = Mesh::sheet(9.9, 40);
+    let tilted = |roll, pitch| {
+        let turn = UnitQuaternion::from_euler_angles(roll, 0.7, pitch);
+        Isometry3::from_parts(placed().translation, turn)
+    };
+    for pose in [placed(), tilted(0.0, 0.35), tilted(0.35, 0.0)] {
+        for served in [Served::Terrain, Served::Body] {
+            for (name, collider, rests) in &sliders() {
+                for speed in [20.0, 30.0, 40.0] {
+                    let (gone, highest) =
+                        slide(&sheet, pose, served, (collider, *rests), speed, |_| {});
+                    assert!(
+                        gone > 0.93 * speed * 0.4 && highest < rests + 0.02,
+                        "{name} at {speed} m/s, {served:?}, {:?}: {gone} m along, {highest} m up",
+                        pose.rotation.euler_angles()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Over ground that rolls, each face tilted a little from the next, a fast
+/// body goes as it goes with nothing swept: it is never off the ground's
+/// contacts for long enough to need it, and the rise ahead does not throw it.
+#[test]
+fn a_fast_body_slides_over_rolling_ground() {
+    let mut rolling = Mesh::sheet(9.9, 40);
+    for v in &mut rolling.vertices {
+        v.y = 0.2 * (0.6 * (v.x + 9.5)).sin() * (0.5 * v.z).cos();
+    }
+    let unswept = |config: &mut PhysicsConfig| {
+        config.ccd_threshold = f32::MAX;
+        config.ccd_frame_coverage = f32::MAX;
+    };
+    for served in [Served::Terrain, Served::Body] {
+        for (name, collider, rests) in &sliders() {
+            let from = (collider, rests + 0.02);
+            let (gone, highest) = slide(&rolling, placed(), served, from, 20.0, |_| {});
+            let (free, peak) = slide(&rolling, placed(), served, from, 20.0, unswept);
+            assert!(
+                gone > 0.95 * free && highest < peak + 0.1,
+                "{name}, {served:?}: {gone} m along and {highest} m up, \
+                 {free} m and {peak} m unswept"
             );
         }
     }
