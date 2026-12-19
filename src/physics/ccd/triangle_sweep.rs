@@ -38,10 +38,7 @@ fn sweep_shape(candidate: &CcdCandidate, triangles: &[Triangle]) -> Option<Swept
 }
 
 /// Where the candidate's bounding sphere first drives into a triangle.
-pub(super) fn sweep_bounding_sphere(
-    candidate: &CcdCandidate,
-    triangles: &[Triangle],
-) -> Option<SweptContact> {
+fn sweep_bounding_sphere(candidate: &CcdCandidate, triangles: &[Triangle]) -> Option<SweptContact> {
     let (start, end) = (candidate.pre_center, candidate.post_center);
     earliest_impact(candidate, triangles, |triangle| {
         swept_sphere_triangle(start, end, candidate.radius, triangle)

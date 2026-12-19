@@ -41,6 +41,7 @@ struct SweepEntry {
     filter: CollisionFilter,
     pre_center: Point3<f32>,
     post_center: Point3<f32>,
+    /// The collider's orientation where the substep starts.
     pre_rot: UnitQuaternion<f32>,
     /// Index into the candidate list, when this collider is one of them.
     candidate: Option<usize>,
@@ -196,17 +197,16 @@ impl DynamicSweep {
                 let Some(collider) = ctx.colliders.get(collider_handle.0) else {
                     continue;
                 };
-                let center_at =
-                    |pos, rot| Point3::from(collider.world_transform(pos, rot).translation.vector);
+                let pre = collider.world_transform(pre_pos, pre_rot);
                 self.entries.push(SweepEntry {
                     body: handle,
                     collider: *collider_handle,
                     shape: collider.shape().clone(),
                     material: *collider.material(),
                     filter: *collider.filter(),
-                    pre_center: center_at(pre_pos, pre_rot),
-                    post_center: center_at(post_pos, post_rot),
-                    pre_rot,
+                    pre_center: Point3::from(pre.translation.vector),
+                    post_center: collider.world_center(post_pos, post_rot),
+                    pre_rot: pre.rotation,
                     candidate: self.candidate_index.get(collider_handle).copied(),
                 });
             }

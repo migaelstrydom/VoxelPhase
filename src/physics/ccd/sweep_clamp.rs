@@ -15,7 +15,6 @@
 //!      (policy)               (geometry)          (this file)
 //! ```
 
-use nalgebra::{Point3, Vector3};
 use rustc_hash::FxHashSet;
 use smallvec::{smallvec, SmallVec};
 
@@ -23,7 +22,7 @@ use crate::collision::contact::FeatureId;
 use crate::collision::mesh::obb_patch::obb_patch_manifold;
 use crate::collision::mesh::seam_filter::{filter_patch, COPLANAR_DOT};
 use crate::collision::obb::Obb;
-use crate::collision::AABB;
+use crate::collision::MeshPatch;
 use crate::physics::collider::ColliderShape;
 use crate::physics::contact_event::{ContactEvent, ContactSource};
 use crate::physics::pipeline::pair::{SolverContact, SolverManifold};
@@ -36,7 +35,6 @@ use super::patch_cache::SweptPatchCache;
 use super::static_sweep::sweep_against_static;
 use super::strategy::{CcdContext, CcdStrategy};
 use super::swept_impact::{cold_solver_contact, Struck, SweptImpact};
-use super::triangle_sweep::sweep_bounding_sphere;
 
 pub struct SweepClampCcd {
     /// Static-geometry queries reused across the substeps of a frame.
@@ -103,14 +101,9 @@ impl CcdStrategy for SweepClampCcd {
         for (index, impact) in impacts.drain(..) {
             let candidate = &candidates[index];
 
-            let clamped_pos = self.clamp_to_impact(ctx, candidate, &impact);
-            let contacts = self.impact_contacts(
-                candidate,
-                &impact,
-                clamped_pos,
-                static_geometry,
-                ctx.contact_margin,
-            );
+            self.clamp_to_impact(ctx, candidate, &impact);
+            let contacts =
+                self.impact_contacts(candidate, &impact, static_geometry, ctx.contact_margin);
 
             let mut manifold = SolverManifold {
                 header: impact.header,
@@ -149,118 +142,58 @@ impl CcdStrategy for SweepClampCcd {
 
 impl SweepClampCcd {
     /// Rewind the impacted body to where it was at the time of impact.
-    ///
-    /// Returns the position it was placed at, which the contact-building pass
-    /// needs to pose the shape.
     fn clamp_to_impact(
         &self,
         ctx: &mut CcdContext<'_>,
         candidate: &CcdCandidate,
         impact: &SweptImpact,
-    ) -> Point3<f32> {
-        let mut position = candidate.body_position_at(impact.toi);
-
-        // The terrain sweep falls back to the bounding sphere, which for a box
-        // stops the candidate a sphere's radius from the surface rather than a
-        // face's. Push the surplus back out along the normal so the box lands
-        // on its own face instead of hovering. Body sweeps use the real shape
-        // throughout, so there is no surplus to undo.
-        if let (ColliderShape::Box { half_extents }, Struck::StaticGeometry) =
-            (&candidate.shape, &impact.struck)
-        {
-            let obb = Obb::new(
-                candidate.center_at(impact.toi),
-                impact.clamped_rotation,
-                *half_extents,
-            );
-            let support = obb.project_half_extent(&impact.normal);
-            position -= impact.normal * (candidate.radius - support).max(0.0);
-        }
-
+    ) {
         if let Some(body) = ctx.bodies.get_mut(impact.clamped.0) {
-            body.set_position(position);
+            body.set_position(candidate.body_position_at(impact.toi));
             body.set_rotation(impact.clamped_rotation);
         }
-        position
     }
 
     /// Turn an impact into the contacts the solver will resolve.
     ///
     /// A single swept point is enough to stop a sphere, but a box clamped
-    /// against terrain needs a full manifold or it pivots about the one point
-    /// it was given.
+    /// against triangles needs a full manifold or it pivots about the one
+    /// point it was given. The clamp can leave it just clear of them, where
+    /// the manifold is empty: the swept point then stands in, so the impact
+    /// is still resolved rather than silently dropped.
     fn impact_contacts(
-        &mut self,
+        &self,
         candidate: &CcdCandidate,
         impact: &SweptImpact,
-        clamped_pos: Point3<f32>,
         static_geometry: &dyn StaticGeometry,
         contact_margin: f32,
     ) -> SmallVec<[SolverContact; 4]> {
-        match (&candidate.shape, &impact.struck) {
-            // Terrain only: the refinement below asks the static geometry for a
-            // patch, which a body impact has no equivalent of.
-            (ColliderShape::Box { half_extents }, Struck::StaticGeometry) => self
-                .box_impact_contacts(
-                    candidate,
-                    impact,
-                    *half_extents,
-                    clamped_pos,
-                    static_geometry,
-                    contact_margin,
-                ),
-            _ => smallvec![single_point_contact(impact)],
-        }
-    }
-
-    /// Generate precise box-terrain contacts at a CCD hit position.
-    ///
-    /// The bounding-sphere sweep found the approximate hit; now build an OBB
-    /// where the box was clamped and run the mesh-aware manifold pipeline for
-    /// accurate normals across every face in contact.
-    fn box_impact_contacts(
-        &mut self,
-        candidate: &CcdCandidate,
-        impact: &SweptImpact,
-        half_extents: Vector3<f32>,
-        clamped_pos: Point3<f32>,
-        static_geometry: &dyn StaticGeometry,
-        contact_margin: f32,
-    ) -> SmallVec<[SolverContact; 4]> {
-        let obb = Obb::new(clamped_pos, impact.clamped_rotation, half_extents);
-        let (aabb_min, aabb_max) = obb.enclosing_aabb();
-        let margin = Vector3::repeat(contact_margin);
-        let patch = static_geometry.query_region(&AABB::new(aabb_min - margin, aabb_max + margin));
-        let filtered = filter_patch(&patch, COPLANAR_DOT);
-        let manifold = obb_patch_manifold(&obb, &filtered, contact_margin);
-
-        let mut contacts: SmallVec<[SolverContact; 4]> = manifold
-            .points
-            .into_iter()
-            .map(|cp| {
-                cold_solver_contact(cp.point, cp.normal, cp.raw_normal, 0.0, 0.0, cp.feature_id)
-            })
-            .collect();
-
-        // The clamp can leave the box just clear of the surface, where the
-        // discrete manifold finds nothing. Fall back to the swept point so the
-        // impact is still resolved rather than silently dropped.
-        if contacts.is_empty() {
-            let triangles = self.patch_cache.triangles(candidate, static_geometry);
-            if let Some(hit) = sweep_bounding_sphere(candidate, triangles) {
-                contacts.push(cold_solver_contact(
-                    hit.point,
-                    hit.normal,
-                    hit.normal,
-                    0.0,
-                    0.0,
-                    FeatureId::SINGLE,
-                ));
+        let refined = match (&candidate.shape, &impact.struck) {
+            (ColliderShape::Box { half_extents }, Struck::StaticGeometry) => {
+                let view = candidate.view_at(impact.toi);
+                let patch = static_geometry.query_region(&view.query_aabb(contact_margin));
+                let obb = Obb::new(view.center, view.rotation, *half_extents);
+                box_contacts(&obb, &patch, contact_margin)
             }
+            _ => SmallVec::new(),
+        };
+        if refined.is_empty() {
+            smallvec![single_point_contact(impact)]
+        } else {
+            refined
         }
-
-        contacts
     }
+}
+
+/// The contacts of a box clamped where it met the triangles of `patch`, by
+/// the mesh pipeline: accurate normals across every face it touches.
+fn box_contacts(obb: &Obb, patch: &MeshPatch, contact_margin: f32) -> SmallVec<[SolverContact; 4]> {
+    let filtered = filter_patch(patch, COPLANAR_DOT);
+    obb_patch_manifold(obb, &filtered, contact_margin)
+        .points
+        .into_iter()
+        .map(|cp| cold_solver_contact(cp.point, cp.normal, cp.raw_normal, 0.0, 0.0, cp.feature_id))
+        .collect()
 }
 
 /// The swept hit itself, as a solver contact.
@@ -308,7 +241,7 @@ fn retain_earliest_per_body(impacts: &mut Vec<(usize, SweptImpact)>) {
 #[cfg(test)]
 mod tests {
     use crate::physics::collider::HARD_GIVE;
-    use nalgebra::UnitQuaternion;
+    use nalgebra::{Point3, UnitQuaternion, Vector3};
 
     use crate::physics::handle::RigidBodyHandle;
     use crate::physics::pipeline::pair::PairHeader;

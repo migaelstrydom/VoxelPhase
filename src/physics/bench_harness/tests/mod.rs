@@ -17,6 +17,7 @@ mod stability;
 mod static_bodies;
 mod substep_budget;
 mod surface_pairs;
+mod surface_projectiles;
 mod surface_scene;
 mod traction_drive;
 mod wall_slide;

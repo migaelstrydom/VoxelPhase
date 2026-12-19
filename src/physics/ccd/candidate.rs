@@ -34,8 +34,12 @@ pub(super) struct CcdCandidate {
     pub material: ColliderMaterial,
     pub pre_body_pos: Point3<f32>,
     pub post_body_pos: Point3<f32>,
+    /// The body's orientation where the substep starts.
     pub pre_rot: UnitQuaternion<f32>,
+    /// The body's orientation where the substep ends.
     pub post_rot: UnitQuaternion<f32>,
+    /// How the collider is turned on its body.
+    pub local_rot: UnitQuaternion<f32>,
     pub pre_center: Point3<f32>,
     pub post_center: Point3<f32>,
     /// Whether the body passes through static geometry, so is swept against
@@ -72,7 +76,16 @@ impl CcdCandidate {
     pub fn pre_view(&self) -> ShapeView<'_> {
         ShapeView {
             center: self.pre_center,
-            rotation: self.pre_rot,
+            rotation: self.pre_rot * self.local_rot,
+            shape: &self.shape,
+        }
+    }
+
+    /// The collider's shape at time `t` through the substep.
+    pub fn view_at(&self, t: f32) -> ShapeView<'_> {
+        ShapeView {
+            center: self.center_at(t),
+            rotation: self.rotation_at(t) * self.local_rot,
             shape: &self.shape,
         }
     }
@@ -168,6 +181,7 @@ pub(super) fn collect_candidates_into(ctx: &CcdContext<'_>, dt: f32, out: &mut V
                         post_body_pos: post_pos,
                         pre_rot,
                         post_rot,
+                        local_rot: collider.offset().rotation,
                         pre_center,
                         post_center,
                         ignores_static: body.ignores_static(),
