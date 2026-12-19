@@ -17,7 +17,10 @@ use crate::physics::drive::medium;
 use crate::physics::handle::RigidBodyHandle;
 
 /// Expand all active constraints into solver-ready rows, except those whose
-/// bodies are all in `sleeping`.
+/// bodies are all in `sleeping`, and those that hold no dynamic body: such a
+/// constraint has nothing to move, and a rigid one between immovable ends
+/// would divide by zero (a weld to the world on a static body). It stays
+/// active, and makes rows again once a body it holds is dynamic.
 ///
 /// Clears `rows` and refills it from the constraint arena. Warm-start
 /// impulses are copied from each constraint's cached values.
@@ -44,6 +47,9 @@ pub fn expand_constraints(
                 .iter()
                 .all(|body| sleeping.contains(body))
         }) {
+            continue;
+        }
+        if !holds_a_dynamic_body(constraint, bodies) {
             continue;
         }
 
@@ -294,6 +300,15 @@ pub fn expand_constraints(
             }
         }
     }
+}
+
+/// Whether `constraint` holds a body the solve can move.
+fn holds_a_dynamic_body(constraint: &Constraint, bodies: &Arena<RigidBody>) -> bool {
+    constraint
+        .kind
+        .referenced_bodies()
+        .iter()
+        .any(|handle| bodies.get(handle.0).is_some_and(RigidBody::is_dynamic))
 }
 
 /// Write solved impulses back from constraint rows to persistent constraints.

@@ -2,6 +2,7 @@
 
 mod assertions;
 mod bedded;
+mod body_type;
 mod buried;
 mod ccd;
 mod constraint;

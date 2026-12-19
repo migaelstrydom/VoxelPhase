@@ -640,6 +640,21 @@ impl RigidBody {
         self.drag_area = None;
     }
 
+    /// Make this body `body_type`, keeping its mass and inertia: its inverse
+    /// mass and inertia follow from them as for a body created that type. A
+    /// body that cannot move keeps no velocity and no force.
+    pub(crate) fn set_body_type(&mut self, body_type: BodyType) {
+        self.body_type = body_type;
+        self.set_mass_properties(self.mass, self.local_inertia);
+        if body_type != BodyType::Dynamic {
+            self.linear_velocity = Vector3::zeros();
+            self.angular_velocity = Vector3::zeros();
+            self.force = Vector3::zeros();
+            self.torque = Vector3::zeros();
+            self.drag = MediumDrag::NONE;
+        }
+    }
+
     /// Update mass properties from attached colliders.
     /// Called by PhysicsWorld when colliders are added/removed.
     pub(crate) fn set_mass_properties(&mut self, mass: f32, local_inertia: Matrix3<f32>) {

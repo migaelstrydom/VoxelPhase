@@ -6,14 +6,15 @@ use specs::{Entities, Join, Read, ReadStorage, System, Write, WriteStorage};
 
 use crate::components::{ModelInstance, RigidBodyComponent, TerrainAnchored};
 use crate::fracture::{CompoundFracture, PieceSplits};
-use crate::physics::{ConstraintHandle, PhysicsWorld, RigidBodyHandle};
+use crate::physics::{BodyType, ConstraintHandle, PhysicsWorld, RigidBodyHandle};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
 /// Checks terrain solidity under each anchored body, after an update that
 /// changed the terrain around it, and releases the body when its ground is
 /// gone: its constraints are removed, a compound forgets the ties they
-/// were, and it meets static geometry again.
+/// were, it meets static geometry again, and a body held static is made
+/// dynamic.
 pub struct TerrainAnchorSystem;
 
 impl<'a> System<'a> for TerrainAnchorSystem {
@@ -61,6 +62,7 @@ impl<'a> System<'a> for TerrainAnchorSystem {
                     }
                 }
                 physics.world.set_ignores_static(body.0, false);
+                physics.world.set_body_type(body.0, BodyType::Dynamic);
 
                 if let Some(released_model) = anchor.released_model.take() {
                     if let Some(model_instance) = models.get_mut(entity) {

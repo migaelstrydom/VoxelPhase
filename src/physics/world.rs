@@ -977,6 +977,61 @@ impl PhysicsWorld {
         true
     }
 
+    /// Make `handle` dynamic or static, keeping its colliders, mass and
+    /// constraints.
+    ///
+    /// Made static, it stops where it is and loses its drive. A constraint
+    /// that holds it and no body that can move expands to no rows while it
+    /// is static ([`expand_constraints`]), so a weld to the world stays,
+    /// holding nothing, and holds again once the body is dynamic; it still
+    /// counts the body held by the world ([`is_held_by_world`]).
+    ///
+    /// Made dynamic, it is re-centred on its colliders (a static body is
+    /// not, so pieces split off it leave its origin off its centre of mass)
+    /// and woken; the sleeping bodies resting on it wake through its
+    /// contacts in the next step.
+    ///
+    /// Returns how far its origin moved, in its own frame, as
+    /// [`recenter_on_colliders`] does: zero unless made dynamic off its
+    /// centre. `None`, with nothing changed, for no body, or for a change to
+    /// or from kinematic.
+    ///
+    /// [`expand_constraints`]: crate::physics::constraint::expand::expand_constraints
+    /// [`is_held_by_world`]: Self::is_held_by_world
+    /// [`recenter_on_colliders`]: Self::recenter_on_colliders
+    pub fn set_body_type(
+        &mut self,
+        handle: RigidBodyHandle,
+        body_type: BodyType,
+    ) -> Option<Vector3<f32>> {
+        let body = self.bodies.get(handle.0)?;
+        if body_type == BodyType::Kinematic || body.is_kinematic() {
+            return None;
+        }
+        let was_static = body.is_static();
+        match body_type {
+            BodyType::Static if !was_static => {
+                self.clear_body_drive(handle);
+                self.bodies
+                    .get_mut(handle.0)?
+                    .set_body_type(BodyType::Static);
+                self.sleep_manager.wake_body(handle);
+                self.pose_epoch += 1;
+                Some(Vector3::zeros())
+            }
+            BodyType::Dynamic if was_static => {
+                self.bodies
+                    .get_mut(handle.0)?
+                    .set_body_type(BodyType::Dynamic);
+                self.pose_epoch += 1;
+                let moved = self.recenter_on_colliders(handle);
+                self.sleep_manager.wake_body(handle);
+                Some(moved)
+            }
+            _ => Some(Vector3::zeros()),
+        }
+    }
+
     /// Create or update the motor rows behind a medium-anchored drive.
     ///
     /// Updating in place rather than recreating keeps the constraint's
