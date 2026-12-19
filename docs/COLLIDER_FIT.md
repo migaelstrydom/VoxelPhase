@@ -1780,8 +1780,31 @@ gate A, and whether the runtime is rebuilt at gate B.
       - *K4.* If a frame costs more than today's tiles in the rows spike A
         won, the work stops here and the route is reconsidered (a held
         surface served beside terrain, as the spike had it, is the
-        fallback). The body pair loop is serial where terrain's contacts
-        run in parallel, which is the likeliest cause.
+        fallback).
+      - *K4, answered (2026-12-19): not triggered.* A static body with one
+        surface for the whole stone, 3 cm, against today's welded tiles, on
+        spike A's level, glass off in both. A physics frame, ms, median of
+        six runs, quick profile, other programs open on the machine:
+
+        | | tiles | surface | ratio |
+        |---|---|---|---|
+        | 256 boxes settling on the big dome | 2.62 | 0.89 | 0.34 |
+        | 256 boulders, the same | 1.67 | 1.00 | 0.60 |
+        | 256 balls, the same | 1.25 | 0.96 | 0.77 |
+        | 90 boxes on the spires | 0.48 | 0.39 | 0.82 |
+        | 36 boxes on the small dome | 0.58 | 0.31 | 0.52 |
+        | heap lying at the spires | 2.12 | 2.09 | 0.98 |
+        | heap lying at the small dome | 2.05 | 2.08 | 1.02 |
+
+        The last row is inside the runs' spread. While that heap falls, its
+        first 2 s cost 5% more than on tiles, which is outside it. Boxes
+        come to rest sooner on the surface, so part of their gain is fewer
+        awake; per awake body the big dome's is 0.46. On the big dome a
+        surface on a body costs 1.3 to 2 times what the spike's stone
+        inside terrain did. Every body that came to rest touching the
+        surface was within 3 cm of the drawn stone (2.6 at worst) and none
+        ended inside; on tiles, up to 11.7 cm. Shards, casts, planning and
+        the player are not measured until the queries are built.
    4. **Queries:** the surface in `cast_sphere`'s sweep and in
       `raycast_bodies`, and in continuous collision's sweep.
    5. **A surface per tile,** with seams known and caps, and its triangle
@@ -1791,6 +1814,11 @@ gate A, and whether the runtime is rebuilt at gate B.
       to their cells, the weld's release, an island leaving whole or
       split; what the swap means to cleaving, a piece's volume and a glass
       hole's radius.
+      Three gaps it closes, none reached while no anchored spawnable is
+      static: a piece split off that keeps a tie is made dynamic, where its
+      surface makes no contacts; `TerrainAnchorSystem` drops the shift
+      `set_body_type` returns, which bond anchors need; the debug overlay
+      leaves held rocks out.
    7. **The fit gauge** reads a surface.
    8. **The topple test and the creak.**
    9. **Tough against knocks after the first break.**
@@ -2068,10 +2096,9 @@ hangs. What else it saw, none of it built against yet:
   shown by any measurement so far.
 - **What a surface on a body costs.** Spike A showed the mesh path carries
   sculpted triangles at 50 to 180 a square metre, at an equal or lower
-  frame cost, for stone inside terrain with no body. A body pair per
-  collider, a crease at the foot where the surface passes through the
-  ground, and a surface per tile are all unmeasured. Phase 3's first step
-  measures the first two (K4).
+  frame cost, for stone inside terrain with no body. One surface for a
+  whole stone on a static body also costs no more than its tiles, but for
+  a small heap falling at its foot (K4). A surface per tile is unmeasured.
 - **The eleven decisions of a body that is static while held**, and the
   fifteen of a shape that is not convex, are listed by the audit and taken
   in the steps that build them. None is thought to threaten the plan.
