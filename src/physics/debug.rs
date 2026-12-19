@@ -1,8 +1,7 @@
 //! Physics debug visualization and logging.
 
 use generational_arena::Arena;
-use nalgebra::Point3;
-use nalgebra::Vector3;
+use nalgebra::{Isometry3, Point3, Vector3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::body::RigidBody;
@@ -12,7 +11,8 @@ use super::contact_event::{ContactEvent, ContactSource};
 use super::handle::RigidBodyHandle;
 use super::pipeline::pair::{PairHeader, PairManifold, SolverManifold};
 use super::static_geometry::StaticGeometry;
-use crate::collision::ConvexShape;
+use crate::collision::convex_hull::cube_hull;
+use crate::collision::{ConvexHull, ConvexShape};
 use crate::debug::{DebugLines, DebugLog, DebugOverlays};
 use crate::rendering::Colour;
 
@@ -365,7 +365,8 @@ impl PhysicsDebugger {
         }
     }
 
-    /// Draw collider shapes as transparent overlays.
+    /// Draw what every collider touches as, of static bodies too, as
+    /// transparent overlays: a triangle surface as its own triangles.
     pub fn add_collider_shape_overlays(
         &self,
         bodies: &Arena<RigidBody>,
@@ -379,10 +380,6 @@ impl PhysicsDebugger {
         let colour = COLLIDER_COLOUR;
 
         for (_, body) in bodies.iter() {
-            if body.is_static() {
-                continue;
-            }
-
             for collider_handle in body.colliders() {
                 let Some(collider) = colliders.get(collider_handle.0) else {
                     continue;
@@ -402,10 +399,18 @@ impl PhysicsDebugger {
                     }) => {
                         overlays.add_capsule(center, rotation, *half_height, *radius, colour);
                     }
-                    super::ColliderShape::Convex(
-                        ConvexShape::Box { .. } | ConvexShape::Hull { .. },
-                    )
-                    | super::ColliderShape::Surface(_) => {}
+                    super::ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+                        add_hull_overlay(&cube_hull(*half_extents), &world_tf, colour, overlays);
+                    }
+                    super::ColliderShape::Convex(ConvexShape::Hull { hull }) => {
+                        add_hull_overlay(hull, &world_tf, colour, overlays);
+                    }
+                    super::ColliderShape::Surface(surface) => {
+                        for triangle in surface.triangles().triangles() {
+                            let corners = [triangle.v0, triangle.v1, triangle.v2];
+                            overlays.add_triangle(corners.map(|at| world_tf * at), colour);
+                        }
+                    }
                 }
             }
         }
@@ -422,6 +427,25 @@ impl PhysicsDebugger {
         }
         for readout in suspensions {
             add_suspension_overlay(&readout, overlays);
+        }
+    }
+}
+
+/// Draw the faces of `hull`, placed by `pose`.
+fn add_hull_overlay(
+    hull: &ConvexHull,
+    pose: &Isometry3<f32>,
+    colour: Colour,
+    overlays: &mut DebugOverlays,
+) {
+    let corner = |index: u16| pose * Point3::from(hull.vertices[index as usize]);
+    for face in &hull.faces {
+        let Some((&first, rest)) = face.vertex_indices.split_first() else {
+            continue;
+        };
+        for pair in rest.windows(2) {
+            let corners = [corner(first), corner(pair[0]), corner(pair[1])];
+            overlays.add_triangle(corners, colour);
         }
     }
 }
@@ -971,10 +995,15 @@ mod tests {
     use crate::physics::collider::HARD_GIVE;
     use nalgebra::{Point3, Vector3};
 
+    use std::sync::Arc;
+
     use super::*;
     use crate::collision::contact::{ContactManifold, ContactPoint, FeatureId};
+    use crate::collision::{SurfaceId, TriangleSurface};
+    use crate::debug::DebugShape;
     use crate::physics::handle::RigidBodyHandle;
     use crate::physics::pipeline::pair::PairHeader;
+    use crate::physics::{ColliderDesc, PhysicsConfig, PhysicsWorld, RigidBodyDesc};
 
     /// A margin-only contact, short of touching, counts as a negative raw
     /// depth: the count reads the contact's raw depth, not its solver depth,
@@ -996,5 +1025,38 @@ mod tests {
         };
         let stats = compute_raw_stats(&Arena::new(), &[manifold]);
         assert_eq!(stats.neg_raw, 1);
+    }
+
+    /// What stands still is drawn as what moves is, and a surface as the
+    /// triangles it is touched as, where its body stands.
+    #[test]
+    fn a_static_body_s_surface_is_drawn_as_its_triangles() {
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let body =
+            world.create_body(RigidBodyDesc::static_body().position(Point3::new(3.0, 0.0, 0.0)));
+        let corners = [
+            Point3::origin(),
+            Point3::from(Vector3::z()),
+            Point3::from(Vector3::x()),
+        ];
+        let skin = TriangleSurface::new(&corners, &[[0, 1, 2]], SurfaceId::UNSPECIFIED);
+        let hull = Arc::new(cube_hull(Vector3::repeat(1.0)));
+        world.attach_collider(body, ColliderDesc::surface(Arc::new(skin), hull, 1.0));
+        let debugger = PhysicsDebugger::new(PhysicsDebugConfig {
+            draw_collider_shapes: true,
+            ..PhysicsDebugConfig::default()
+        });
+        let mut overlays = DebugOverlays::default();
+        debugger.add_collider_shape_overlays(
+            world.bodies(),
+            world.colliders_arena(),
+            &mut overlays,
+        );
+        let [DebugShape::Triangle { vertices, .. }] = overlays.shapes() else {
+            panic!("drawn as {:?}", overlays.shapes().len());
+        };
+        for corner in corners {
+            assert!(vertices.contains(&(corner + Vector3::x() * 3.0)));
+        }
     }
 }
