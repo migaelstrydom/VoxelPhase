@@ -290,6 +290,21 @@ further *sunk* (look outside the collider: what rests on it sinks in).
     what differs with every spawn, and say what it costs.
   - A round thing needs corners: at 24 a ball is sunk about a tenth of
     its radius. A lone ball or capsule is a primitive, not a fit.
+- **A sculpted solid that is laid in tiles and stands welded to the
+  ground** collides as its skin while it stands (`src/held/`;
+  `outcrop/laid.rs` is the example). To take it up:
+  1. In `sculpt_looks`, reduce the look (`Sculpted::collision_surface` with
+     `Tolerance::HELD`), make a `fit::Division` of it and cut that by the
+     very cuts the look is cut by, in their order: say them once to both
+     (`outcrop/cutting.rs`). Keep the result; spawning must not do it again.
+  2. Spawn a `static_body` and give it each tile's `held::Skin` as a
+     collider, round the hull the tile collides as once loose. Stand that
+     hull in from its cuts by more than `fit::ON_CUT`.
+  3. Put `held::HeldTiles` on the entity beside its `CompoundFracture` and
+     `TerrainAnchored`. The rest follows: pieces let go are dynamic and
+     hulls, and the tiles beside them gain their walls.
+  4. A surface that cannot be divided gives `None`: keep the hulls, say so
+     in the log, and hold with a test that your kinds do not come to it.
 - **Do not build a hull collider or lay out several colliders by hand.**
   A test refuses a file that does (`app::colliders`): any route to a
   hull, more than one ball, box or capsule, or one made in a loop. If the

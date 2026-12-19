@@ -14,7 +14,8 @@ battery and the artist trial are not started. Phase 2's measurements triggered
 gate A, and spike A is run (see gate A): stone colliding as triangles is
 within 1 cm of what is drawn where tiles are up to 15 cm out, at an equal or
 lower frame cost. Gate A is answered (2026-12-18) by the plan below, which
-is phase 3; its steps 1 to 4 are built. Phases 0 to 2 as built are on main
+is phase 3; its steps 1 to 6 are built but for islands wrapped in one hull:
+an outcrop stands as a static body and collides as its skin. Phases 0 to 2 as built are on main
 (`1c3dfb91`). The fracture runtime is a design behind
 gate B.
 
@@ -896,11 +897,26 @@ welds are inactive while held; recentring; what a split piece inherits;
 waking at the hand-over. Spike A's welded tiles gave under the player (301
 light hits in ten seconds against 2); a static body does not.
 
-Three things change for outcrops, which are dynamic and welded today: the
-camera no longer passes through them, traversal reads them as firm footing
-and not loose, and a blast no longer shoves the whole rock. All three are
-wanted. Glass bubbles, colliders on the rock's body today, become bodies
-of their own.
+Three things differ for outcrops from the welded dynamic bodies they were:
+the camera no longer passes through them, traversal reads them as firm
+footing and not loose, and a blast no longer shoves the whole rock. All
+three are wanted.
+
+**Who knows the tiling.** `held::HeldTiles`, on the solid's entity and on
+each piece of it still held: the shared `Division` and which collider is
+which tile. Whether a tile has left is read from the world, where it
+collides as a surface for as long as it is held, so a tile on another held
+piece counts as there. `HeldTilesSystem` runs after the fracture and the
+terrain anchor's release and before the next step, and gives the tiles
+beside one that has left their walls. It knows nothing of outcrops.
+
+**One set of cuts.** An outcrop says where its stone is cut (each limb at
+its neck, then each tiling) once, to a `Cutter`: one cuts the look, the
+other the division (`outcrop/cutting.rs`). `sculpt_looks` lays a rock out
+whole, look, hulls and division, and keeps it, so spawning only places it.
+A rock whose surface cannot be divided as its look was keeps its hulls
+standing too, and says so in the log; a test holds that no form of the
+catalogue does.
 
 **The hand-over.** A tile's collider changes from surface to hull in the
 step that frees it, before the solve. Parts, looks, cleaving, glass and
@@ -942,10 +958,29 @@ are drawn again about it.
 **What is held.** A sculpted solid welded rigidly to the world: an outcrop
 on its footing. A polytope fits its hull exactly, so a pane in a wall's
 frame keeps its hulls, as does anything free, riding another body, or held
-by a joint that lets it move. A glass plug in a held shell is its own body,
-tied to the world while the tiles round it hold: when spike A stood the
-plugs as stone, the player stopped at a glazed doorway they burst through
-on tiles.
+by a joint that lets it move.
+
+**Glass in a held shell** is a convex collider on the shell's static body,
+a part of it bonded to the tiles round it, as it was on the dynamic one. It
+needs no body of its own. The player stopped at a glazed doorway in spike A
+because the plugs stood as the level's geometry, whose contacts name no
+body: no hit landed on a bubble, and a bubble bursts by its hits. On a
+static body the hits name the plug, and over 17 plugs a walking player, a
+running one and a thrown box burst 11, 16 and 7, against 10, 15 and 7 on the
+welded hulls (2026-12-19). A plug never touches the stone it is set in,
+being of the same body. When every tile holding it leaves, it goes as a
+piece of its own, or with those it is still bonded to, and bursts there by
+the same blows. Glass at the foot, freed with the ground under it whole, is
+pushed up out of it by as much as it stood in, a metre for the big dome's
+arches.
+
+**A struck tile** is cleaved as its hull (`cleave`), which lies behind the
+cuts that bound it, so no wedge starts inside the wall a neighbour gains. A
+base tile is stood in from a limb's neck too, but only where it was cut: the
+neck's plane runs on over the rest of the base. Where the base rises past
+the neck round a limb's foot, its one hull still takes in up to 3 cm of the
+foot (5 of 43 joints in the catalogue); that matters only once the base tile
+is loose as well, since held it collides as its skin.
 
 **Why big stone is not simply terrain.** A held solid collides as terrain
 does. The remaining difference is the medium that breaks. A lattice cannot
@@ -1782,11 +1817,10 @@ gate A, and whether the runtime is rebuilt at gate B.
    - **The colliding surface is its own reduction of the look**, made by
      the simplifier to the tolerance and measured, baked once and kept
      with the look. It is not a drawn level, and not the finest.
-   - **Glass stays a body.** The spike first stood the plugs as stone,
+   - **Glass must be hit.** The spike first stood the plugs as stone,
      and the player stopped at a glazed doorway they burst through on
-     tiles; a hull's misfit on a bubble (12 cm) also read as the tiles'
-     until the glass was taken out of both arms. Only what never bursts
-     stands.
+     tiles (why, and what was built: "Held solids"); a hull's misfit on a bubble (12 cm) also read as the tiles'
+     until the glass was taken out of both arms.
    - **Nothing pushes a body out of standing stone**, as nothing pushes
      one out of the ground: of 200 boulders let fall half over the big
      dome's wall, some begun inside it, 12 ended in the stone (20 on the
@@ -1864,10 +1898,8 @@ gate A, and whether the runtime is rebuilt at gate B.
         tile.
    5. **A surface per tile,** with seams known and caps, and its triangle
       count against the single reduction's. Tiles sized by the loose
-      tolerance; glass bubbles as bodies.
-      - *Surfaces, seams and caps built (2026-12-19);* outcrops still
-        collide as hulls until step 6, and glass is still on the rock's
-        body. `Division::cut_off` cuts as `fracture::sever_look` and
+      tolerance.
+      - *Surfaces, seams and caps built (2026-12-19).* `Division::cut_off` cuts as `fracture::sever_look` and
         `split_look` cut a look, so a cut look's tiles and its surfaces'
         are the same. `Division::surface` is a tile's surface given which
         others have left, and `neighbours` those to ask for again when one
@@ -1911,19 +1943,36 @@ gate A, and whether the runtime is rebuilt at gate B.
         stands back to back with (`solid_side`) only when both are one
         tile's.
       - *Time.* The big dome reduces in 2.2 s, from 10.8, and divides in
-        0.1. It is not prepared ahead yet: `sculpt_looks` is where, beside
-        the look, on the threads that sculpt a level's looks.
+        0.1. `sculpt_looks` does both, on the threads that sculpt a level's
+        looks.
    6. **The hand-over:** a collider's shape swapped in place, hulls clipped
       to their cells, the weld's release, an island leaving whole or
       split; what the swap means to cleaving (`cleave` leaves a struck
       surface as it is), a piece's volume (its solid's) and a glass hole's
       radius.
       *The engine's part is built* (2026-12-19): the calls under *The
-      hand-over* above, and the compound's and the anchor's use of them. No
-      spawnable is static yet, so nothing in the game reaches them. Still
-      open: the component that owns a rock's tiling, outcrops made static,
-      glass, cleaving, islands, and the debug overlay, which leaves held
-      rocks out.
+      hand-over* above, and the compound's and the anchor's use of them.
+      *Outcrops stand on them* (2026-12-19): the owner of the tiling, the
+      glass and the cleaving are under "Held solids" above, and the debug
+      overlay draws what stands. Open: an island that leaves keeps its
+      tiles' hulls, however many.
+
+      Against the welded hulls it replaced, in the `quick` profile:
+
+      | | welded hulls | static skins |
+      |---|---|---|
+      | a ball of 10 cm radius cast at the spires (1.2), off what is drawn, 95th and worst, cm | 7.2, 14.8 | 0.5, 0.7 |
+      | the same at the thorns (1.0) | 4.6, 7.9 | 0.4, 0.7 |
+      | the same at the big dome, its glass in both | 9.6, 12.1 | 9.6, 12.1 |
+      | the same at the big dome's stone, its glass taken out | | 0.4, 1.0 |
+      | a blast that frees 7 tiles of the big dome, its frame and the next, ms | 7.5, 23.8 | 14.1, 1.7 |
+      | one that cleaves more, freeing 6 and 7 | 23.1, 26.9 | 27.9, 1.9 |
+      | laying out the big dome ahead, then spawning it, ms | 1,850, 1,260 | 5,600, 9 |
+      | loading the test arena and drawing it once, s, middle of three | 14.3 | 12.8 |
+
+      Blasts near, on and under 11 rocks freed the same tiles but for a few
+      at the domes, and 300 and 1,500 kg balls broke off what they had to
+      within a piece or two a side.
    7. **The fit gauge reads a surface's triangles.** Today it reads the
       convex solid beside them, which is not what a body touches: `proud` is
       then no better than the truth, `sunk` may be.
