@@ -34,8 +34,15 @@ pub(super) fn sweep_against_static(
         ColliderShape::Sphere { .. } => {
             sweep_sphere_against_static(candidate, static_geometry, patch_cache)
         }
-        _ => sweep_shape_against_static(candidate, static_geometry, patch_cache)
-            .or_else(|| sweep_sphere_against_static(candidate, static_geometry, patch_cache)),
+        ColliderShape::Surface { .. } => {
+            unreachable!("a triangle surface is never a CCD candidate")
+        }
+        ColliderShape::Box { .. }
+        | ColliderShape::Capsule { .. }
+        | ColliderShape::ConvexHull { .. } => {
+            sweep_shape_against_static(candidate, static_geometry, patch_cache)
+                .or_else(|| sweep_sphere_against_static(candidate, static_geometry, patch_cache))
+        }
     }?;
 
     let rotation = candidate.rotation_at(hit.t);

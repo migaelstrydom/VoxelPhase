@@ -338,6 +338,9 @@ fn outline(
                     .map(|v| project(offset * Point3::from(*v))),
             );
         }
+        ColliderShape::Surface { .. } => unreachable!(
+            "a triangle surface is never an envelope: its collider's bulk declares the hull"
+        ),
     }
 }
 

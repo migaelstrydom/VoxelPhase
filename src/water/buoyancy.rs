@@ -324,6 +324,9 @@ pub fn compute_buoyancy(
         ColliderShape::ConvexHull { hull } => {
             compute_hull_submersion(collider_center, body_rotation, hull, water)?
         }
+        ColliderShape::Surface { .. } => unreachable!(
+            "a triangle surface is never an envelope: its collider's bulk declares the hull"
+        ),
     };
 
     if submerged_volume <= 0.0 {
@@ -812,6 +815,9 @@ fn submerged_volume_for_pose(
                 .map(|(v, _, _)| v)
                 .unwrap_or(0.0)
         }
+        ColliderShape::Surface { .. } => unreachable!(
+            "a triangle surface is never an envelope: its collider's bulk declares the hull"
+        ),
     }
 }
 

@@ -207,6 +207,9 @@ impl SweepClampCcd {
                 static_geometry,
                 contact_margin,
             ),
+            (ColliderShape::Surface { .. }, _) => {
+                unreachable!("a triangle surface is never a CCD candidate")
+            }
             _ => smallvec![single_point_contact(impact)],
         }
     }

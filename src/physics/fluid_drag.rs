@@ -70,6 +70,9 @@ impl ShapeDrag {
                 (CAPSULE, 2.0 * PI * r * cylinder + 4.0 * PI * r * r)
             }
             ColliderShape::ConvexHull { hull } => (BOX, hull.surface_area()),
+            ColliderShape::Surface { .. } => unreachable!(
+                "a triangle surface is never an envelope: its collider's bulk declares the hull"
+            ),
         };
         Self {
             coefficient,
@@ -231,6 +234,9 @@ fn furthest(part: &EnvelopePart) -> f32 {
             .iter()
             .map(|v| from_origin(Point3::from(*v)))
             .fold(0.0, f32::max),
+        ColliderShape::Surface { .. } => unreachable!(
+            "a triangle surface is never an envelope: its collider's bulk declares the hull"
+        ),
     }
 }
 

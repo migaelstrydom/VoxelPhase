@@ -161,6 +161,11 @@ pub fn generate_dynamic_contacts(
         if si.body_handle == sj.body_handle || !si.filter.meets(&sj.filter) {
             continue;
         }
+        // A triangle surface makes no contacts yet: what meets it passes
+        // through.
+        if si.shape.is_surface() || sj.shape.is_surface() {
+            continue;
+        }
 
         let view_a = si.view();
         let view_b = sj.view();
@@ -175,6 +180,9 @@ pub fn generate_dynamic_contacts(
                     .insert((si.collider_handle, sj.collider_handle));
                 let key = SatPairKey::new(si.collider_handle, sj.collider_handle);
                 Some(sat_cache_map.caches.entry(key).or_default())
+            }
+            (ColliderShape::Surface { .. }, _) | (_, ColliderShape::Surface { .. }) => {
+                unreachable!("a triangle surface's pairs are passed over above")
             }
             _ => None,
         };
@@ -240,6 +248,10 @@ pub fn prune_pair_caches(
 }
 
 fn requires_gjk_fallback(a: &ColliderShape, b: &ColliderShape) -> bool {
+    assert!(
+        !a.is_surface() && !b.is_surface(),
+        "a triangle surface has no GJK pair: its contacts come from its triangles"
+    );
     !matches!(
         (a, b),
         (ColliderShape::Sphere { .. }, ColliderShape::Sphere { .. })

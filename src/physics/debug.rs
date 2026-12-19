@@ -407,7 +407,9 @@ impl PhysicsDebugger {
                     } => {
                         overlays.add_capsule(center, rotation, *half_height, *radius, colour);
                     }
-                    _ => {}
+                    super::ColliderShape::Box { .. }
+                    | super::ColliderShape::ConvexHull { .. }
+                    | super::ColliderShape::Surface { .. } => {}
                 }
             }
         }

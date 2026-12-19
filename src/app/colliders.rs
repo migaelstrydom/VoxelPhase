@@ -257,14 +257,17 @@ mod tests {
     use super::*;
     use crate::level::LevelObject;
 
-    /// What a file that makes a hull by hand says, by any of the routes
-    /// there are to one.
-    const HULLS: [&str; 5] = [
+    /// What a file that makes a hull or a triangle surface by hand says, by
+    /// any of the routes there are to one.
+    const HULLS: [&str; 8] = [
         "ColliderDesc::convex_hull(",
         "build_convex_hull(",
         "ConvexHull::new(",
         "ColliderShape::ConvexHull {",
         "StoneShape::Hull(",
+        "ColliderDesc::surface(",
+        "TriangleSurface::new(",
+        "ColliderShape::Surface {",
     ];
     /// What a file says once for each ball, box or capsule it makes: one
     /// that is its own look is free, and more than one is a layout.
@@ -358,6 +361,9 @@ mod tests {
             "StoneShape::Hull(Arc::new(build_convex_hull(&corners, &faces)))"
         ));
         assert!(by_hand("let shape = ColliderShape::ConvexHull { hull };"));
+        assert!(by_hand(
+            "ColliderDesc::surface(Arc::new(TriangleSurface::new(&v, &t, id)), hull, d)"
+        ));
         assert!(by_hand(
             "ColliderDesc::box_shape(top); ColliderDesc::box_shape(leg);"
         ));

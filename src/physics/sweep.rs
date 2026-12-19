@@ -171,6 +171,11 @@ fn cast_against_collider(
     obstacle: &ShapeView,
     travel: Vector3<f32>,
 ) -> Option<FaceHit> {
+    // A triangle surface stops no cast yet: casts pass through it, as bodies
+    // do.
+    if obstacle.shape.is_surface() {
+        return None;
+    }
     let ColliderShape::Sphere { radius } = view.shape else {
         return gjk_raycast(view, obstacle, travel, Vector3::zeros()).map(FaceHit::on_face);
     };
@@ -255,6 +260,7 @@ fn cast_against_collider(
                 point: axis_point + normal * *other,
             }))
         }
+        ColliderShape::Surface { .. } => unreachable!("a triangle surface is passed through above"),
     }
 }
 
@@ -280,7 +286,11 @@ fn sphere_inside(view: &ShapeView, obstacle: &ShapeView) -> Option<FaceHit> {
                 ((on_face - local).dot(&face.normal), face.normal)
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))?,
-        _ => return None,
+        // Nothing starts inside a ball or a capsule here; a triangle surface
+        // stops no cast yet, so nothing starts inside one either.
+        ColliderShape::Sphere { .. }
+        | ColliderShape::Capsule { .. }
+        | ColliderShape::Surface { .. } => return None,
     };
     if depth <= 0.0 {
         return None;
@@ -641,6 +651,10 @@ impl<'a> BodySweep<'a> {
         exclude: &[RigidBodyHandle],
         mover: Option<&CollisionFilter>,
     ) -> Option<SweepHit> {
+        assert!(
+            !view.shape.is_surface(),
+            "a triangle surface is never cast: it is not convex"
+        );
         let length = travel.magnitude();
         let mut first = FirstTouch::new(travel);
         let mut earliest: Option<(SweepObstacle, SweptSurface)> = None;

@@ -459,6 +459,9 @@ fn samples(shape: &ColliderShape) -> SmallVec<[Vector3<f32>; 27]> {
         ),
         ColliderShape::Box { half_extents } => (Vector3::zeros(), *half_extents),
         ColliderShape::ConvexHull { hull } => (hull.box_center, hull.box_half_extents),
+        ColliderShape::Surface { .. } => unreachable!(
+            "a triangle surface is never an envelope: its collider's bulk declares the hull"
+        ),
     };
     let mut points = SmallVec::new();
     for i in -1..=1 {
@@ -492,6 +495,9 @@ fn within(shape: &ColliderShape, point: Vector3<f32>) -> bool {
             (point - axis).magnitude() <= *radius
         }
         ColliderShape::Box { .. } | ColliderShape::ConvexHull { .. } => true,
+        ColliderShape::Surface { .. } => unreachable!(
+            "a triangle surface is never an envelope: its collider's bulk declares the hull"
+        ),
     }
 }
 

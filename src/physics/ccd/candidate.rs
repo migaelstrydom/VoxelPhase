@@ -92,6 +92,11 @@ pub(super) fn collect_candidates_into(ctx: &CcdContext<'_>, dt: f32, out: &mut V
                     let Some(collider) = ctx.colliders.get(collider_handle.0) else {
                         continue;
                     };
+                    // A triangle surface meets nothing yet, so it has nothing
+                    // to tunnel through.
+                    if collider.shape().is_surface() {
+                        continue;
+                    }
                     let radius = collider.shape().bounding_radius();
                     let ccd_travel = radius * ctx.ccd_threshold;
                     // Two independent ways to outrun contact generation: a single

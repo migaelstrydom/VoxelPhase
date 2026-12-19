@@ -117,7 +117,8 @@ impl SheetFrame {
                 });
                 ConvexPolygon::new(top).map(|polygon| (polygon, height))
             }
-            _ => None,
+            ColliderShape::Sphere { .. } | ColliderShape::Capsule { .. } => None,
+            ColliderShape::Surface { .. } => unreachable!("glass is never a triangle surface"),
         }
     }
 

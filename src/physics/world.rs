@@ -1984,6 +1984,9 @@ impl PhysicsWorld {
                 ColliderShape::ConvexHull { hull } => {
                     ray_vs_convex_hull(origin, direction, length, &world_xform, hull)
                 }
+                // A triangle surface stops no ray yet: rays pass through it,
+                // as bodies do.
+                ColliderShape::Surface { .. } => None,
             };
             if let Some(hit) = hit {
                 if earliest.as_ref().map_or(true, |(_, e)| hit.t < e.t) {

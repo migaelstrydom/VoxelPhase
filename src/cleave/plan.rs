@@ -187,13 +187,17 @@ impl CleaveRule {
 }
 
 /// The hull of a child's shape: boxes are the common case and become their
-/// own eight corners, hulls are already what is wanted, and nothing else can
-/// be cleaved.
+/// own eight corners, hulls are already what is wanted, and a ball or a
+/// capsule cannot be cleaved. A triangle surface is refused: cleaving it
+/// would be cleaving the hull beside it, which this does not read.
 fn hull_of(shape: &ColliderShape) -> Option<ConvexHull> {
     match shape {
         ColliderShape::Box { half_extents } => Some(cube_hull(*half_extents)),
         ColliderShape::ConvexHull { hull } => Some((**hull).clone()),
-        _ => None,
+        ColliderShape::Sphere { .. } | ColliderShape::Capsule { .. } => None,
+        ColliderShape::Surface { .. } => {
+            unreachable!("a triangle surface is not cleaved: its hull beside it would be")
+        }
     }
 }
 

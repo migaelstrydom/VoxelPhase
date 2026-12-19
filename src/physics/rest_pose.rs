@@ -56,7 +56,11 @@ pub fn resting_turn(
     let faces = match collider.shape() {
         ColliderShape::ConvexHull { hull } => hull_faces(hull),
         ColliderShape::Box { half_extents } => box_faces(half_extents),
-        ColliderShape::Sphere { .. } | ColliderShape::Capsule { .. } => return None,
+        // A ball and a capsule have no face to lie on, and a triangle surface
+        // lies where it is held.
+        ColliderShape::Sphere { .. }
+        | ColliderShape::Capsule { .. }
+        | ColliderShape::Surface { .. } => return None,
     };
     let placement = collider.world_transform(rigid.position(), rigid.rotation());
 

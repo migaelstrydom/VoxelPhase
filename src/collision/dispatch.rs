@@ -172,6 +172,12 @@ pub fn generate_manifold(
             hull_capsule_manifold(b, a, &capsule, margin, gjk_cache)
         }
 
+        // A triangle surface is not convex: its pairs make their contacts from
+        // its triangles, through `generate_mesh_manifold`, and never come here.
+        (ColliderShape::Surface { .. }, _) | (_, ColliderShape::Surface { .. }) => {
+            unreachable!("a triangle surface has no convex manifold: meet its triangles")
+        }
+
         // GJK/EPA fallback for any shape pair without a specialized fast-path,
         // given the higher-ranked shape first like the arms above.
         _ => {
@@ -191,6 +197,7 @@ pub fn generate_manifold(
 /// pairing the manifold with bodies makes the higher-ranked one body A.
 pub fn shape_rank(shape: &ColliderShape) -> u8 {
     match shape {
+        ColliderShape::Surface { .. } => 4,
         ColliderShape::ConvexHull { .. } => 3,
         ColliderShape::Box { .. } => 2,
         ColliderShape::Capsule { .. } => 1,
@@ -223,8 +230,12 @@ pub fn generate_mesh_manifold(
             let (seg_a, seg_b) = capsule.segment_endpoints();
             capsule_patch_manifold(seg_a, seg_b, *radius, patch, margin)
         }
-        // GJK/EPA fallback for any shape without a specialized mesh path.
-        _ => gjk_patch_manifold(shape, patch, margin),
+        // A triangle surface is the patch's side of a pair, never the shape's.
+        ColliderShape::Surface { .. } => {
+            unreachable!("a triangle surface cannot meet a patch: it is not convex")
+        }
+        // GJK/EPA fallback for the convex shapes without a specialized mesh path.
+        ColliderShape::ConvexHull { .. } => gjk_patch_manifold(shape, patch, margin),
     }
 }
 

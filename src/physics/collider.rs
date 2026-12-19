@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use nalgebra::{Isometry3, Matrix3, Point3, UnitQuaternion, Vector3};
 
-use super::bulk::BulkShape;
+use super::bulk::{BulkShape, Volume};
 use super::collision_filter::CollisionFilter;
 use super::math::{box_inertia_tensor, capsule_inertia_tensor, sphere_inertia_tensor};
-use crate::collision::ConvexHull;
+use crate::collision::{ConvexHull, TriangleSurface};
 
 /// How far a hard material (stone, glass, metal, wood) yields under a blow
 /// before it stops it, m: the default [`ColliderMaterial::give`].
@@ -31,6 +31,11 @@ pub enum ColliderShape {
     /// A convex hull defined by pre-computed vertices and faces.
     /// `Arc` because hull data is potentially large and shared across cloned colliders.
     ConvexHull { hull: Arc<ConvexHull> },
+    /// Triangles in the collider's frame: a contact shape and nothing else.
+    /// It has no volume, so its collider's bulk declares its mass and its
+    /// envelope (the hull wrapped round it; see [`ColliderDesc::surface`]),
+    /// and nothing convex (support, mass, area) is asked of it.
+    Surface { surface: Arc<TriangleSurface> },
 }
 
 impl ColliderShape {
@@ -40,7 +45,9 @@ impl ColliderShape {
     pub fn default_bluntness(&self) -> f32 {
         match self {
             ColliderShape::Sphere { radius } | ColliderShape::Capsule { radius, .. } => *radius,
-            ColliderShape::Box { .. } | ColliderShape::ConvexHull { .. } => CORNER_ROUNDING,
+            ColliderShape::Box { .. }
+            | ColliderShape::ConvexHull { .. }
+            | ColliderShape::Surface { .. } => CORNER_ROUNDING,
         }
     }
 
@@ -66,6 +73,9 @@ impl ColliderShape {
                 volume * density
             }
             ColliderShape::ConvexHull { hull } => hull.compute_volume() * density,
+            ColliderShape::Surface { .. } => {
+                unreachable!("a triangle surface has no volume: its bulk declares its mass")
+            }
         }
     }
 
@@ -79,6 +89,9 @@ impl ColliderShape {
                 radius,
             } => capsule_inertia_tensor(mass, *half_height, *radius),
             ColliderShape::ConvexHull { hull } => hull.compute_inertia(mass),
+            ColliderShape::Surface { .. } => {
+                unreachable!("a triangle surface has no volume: its bulk declares its inertia")
+            }
         }
     }
 
@@ -104,6 +117,9 @@ impl ColliderShape {
                 std::f32::consts::PI * radius * radius + 2.0 * radius * cylinder * across_axis
             }
             ColliderShape::ConvexHull { hull } => hull.projected_area(direction),
+            ColliderShape::Surface { .. } => {
+                unreachable!("a triangle surface is never an envelope: its bulk declares one")
+            }
         }
     }
 
@@ -114,6 +130,7 @@ impl ColliderShape {
             ColliderShape::Box { half_extents } => half_extents.norm(),
             ColliderShape::Capsule { half_height, .. } => *half_height,
             ColliderShape::ConvexHull { hull } => hull.bounding_radius,
+            ColliderShape::Surface { surface } => surface.reach(),
         }
     }
 
@@ -126,7 +143,13 @@ impl ColliderShape {
             }
             ColliderShape::Capsule { radius, .. } => *radius,
             ColliderShape::ConvexHull { hull } => hull.bounding_radius,
+            ColliderShape::Surface { surface } => surface.reach(),
         }
+    }
+
+    /// Whether this is a triangle surface, which no convex routine takes.
+    pub fn is_surface(&self) -> bool {
+        matches!(self, ColliderShape::Surface { .. })
     }
 }
 
@@ -261,6 +284,22 @@ impl ColliderDesc {
         }
     }
 
+    /// A collider that meets the world as `surface` and is, to everything
+    /// else, `hull` at `density`: the hull weighs it, and is what fluids and
+    /// blasts see of it. Both are in the collider's frame. Its density is
+    /// the hull's and is not set again by [`Self::density`].
+    pub fn surface(surface: Arc<TriangleSurface>, hull: Arc<ConvexHull>, density: f32) -> Self {
+        let hull = Volume::centred(ColliderShape::ConvexHull { hull });
+        Self {
+            shape: ColliderShape::Surface { surface },
+            offset: Isometry3::identity(),
+            density,
+            material: ColliderMaterial::default(),
+            bulk: Some(BulkShape::solid(hull, density)),
+            bluntness: None,
+        }
+    }
+
     pub fn density(mut self, density: f32) -> Self {
         self.density = density;
         self
@@ -347,7 +386,21 @@ pub struct Collider {
 
 impl Collider {
     /// A collider of `desc`, for a body filtered by `filter`.
+    ///
+    /// Panics for a triangle surface whose bulk does not declare both its
+    /// mass and its envelope: a surface has neither of its own.
     pub(crate) fn new(desc: ColliderDesc, filter: CollisionFilter) -> Self {
+        if desc.shape.is_surface() {
+            let hull_beside = desc
+                .bulk
+                .as_ref()
+                .is_some_and(|b| b.mass().is_some() && b.declares_envelope());
+            assert!(
+                hull_beside,
+                "a triangle-surface collider needs a bulk declaring its mass and envelope \
+                 (ColliderDesc::surface gives it its hull)"
+            );
+        }
         let declared = desc
             .bulk
             .as_ref()
@@ -455,6 +508,162 @@ mod tests {
 
     use super::*;
     use crate::collision::convex_hull::cube_hull;
+    use crate::collision::SurfaceId;
+    use crate::debug::DebugLines;
+    use crate::physics::bench_harness::geometry::FlatQuadGeometry;
+    use crate::physics::{
+        Hit, PhysicsConfig, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, SequentialStepper,
+        Stepper,
+    };
+
+    /// A box's six faces as twelve triangles, wound outward.
+    fn box_surface(half: Vector3<f32>) -> Arc<TriangleSurface> {
+        let corner = |i: u32| {
+            let sign = |bit: u32| if i & bit == 0 { -1.0 } else { 1.0 };
+            Point3::new(sign(1) * half.x, sign(2) * half.y, sign(4) * half.z)
+        };
+        let vertices: Vec<Point3<f32>> = (0..8).map(corner).collect();
+        let faces = [
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+        ];
+        let indices: Vec<[u32; 3]> = faces
+            .iter()
+            .flat_map(|[a, b, c, d]| [[*a, *b, *c], [*a, *c, *d]])
+            .collect();
+        Arc::new(TriangleSurface::new(
+            &vertices,
+            &indices,
+            SurfaceId::UNSPECIFIED,
+        ))
+    }
+
+    /// A collider meeting the world as a box's surface, weighed as the box's
+    /// hull at `density`.
+    fn surface_collider(half: Vector3<f32>, density: f32) -> ColliderDesc {
+        ColliderDesc::surface(box_surface(half), Arc::new(cube_hull(half)), density)
+    }
+
+    #[test]
+    fn a_surface_collider_weighs_and_turns_as_its_hull() {
+        let half = Vector3::new(1.0, 0.5, 0.25);
+        let mut world = PhysicsWorld::default();
+        let body = world.create_body(RigidBodyDesc::dynamic());
+        let handle = world
+            .attach_collider(body, surface_collider(half, 2000.0))
+            .unwrap();
+
+        let hull = ColliderShape::ConvexHull {
+            hull: Arc::new(cube_hull(half)),
+        };
+        let mass = hull.compute_mass(2000.0);
+        let collider = world.collider(handle).unwrap();
+        assert!(collider.shape().is_surface());
+        assert!((collider.mass() - mass).abs() < 1e-3 * mass);
+        let inertia = hull.compute_inertia(mass);
+        assert!((collider.local_inertia() - inertia).norm() < 1e-3 * inertia.norm());
+        assert!((world.body(body).unwrap().mass() - mass).abs() < 1e-3 * mass);
+        let envelope: Vec<_> = world.envelope(body).collect();
+        assert_eq!(envelope.len(), 1);
+        assert!(matches!(
+            envelope[0].shape,
+            ColliderShape::ConvexHull { .. }
+        ));
+        assert!((collider.shape().bounding_radius() - half.norm()).abs() < 1e-6);
+    }
+
+    #[test]
+    #[should_panic(expected = "needs a bulk declaring its mass and envelope")]
+    fn a_surface_collider_without_its_hull_is_refused() {
+        let half = Vector3::repeat(0.5);
+        let mut desc = surface_collider(half, 1000.0);
+        desc.bulk = None;
+        let mut world = PhysicsWorld::default();
+        let body = world.create_body(RigidBodyDesc::dynamic());
+        world.attach_collider(body, desc);
+    }
+
+    #[test]
+    #[should_panic(expected = "needs a bulk declaring its mass and envelope")]
+    fn a_surface_collider_whose_bulk_leaves_its_mass_to_it_is_refused() {
+        let half = Vector3::repeat(0.5);
+        let hull = Volume::centred(ColliderShape::ConvexHull {
+            hull: Arc::new(cube_hull(half)),
+        });
+        let desc = surface_collider(half, 1000.0).bulk(BulkShape::displacing(vec![hull]));
+        let mut world = PhysicsWorld::default();
+        let body = world.create_body(RigidBodyDesc::dynamic());
+        world.attach_collider(body, desc);
+    }
+
+    #[test]
+    #[should_panic(expected = "a triangle surface is not a volume")]
+    fn a_surface_is_not_a_volume() {
+        Volume::centred(ColliderShape::Surface {
+            surface: box_surface(Vector3::repeat(0.5)),
+        });
+    }
+
+    /// A surface makes no contacts yet: balls dropped through a held one,
+    /// slowly and fast enough for CCD, land on the ground below it, a loose
+    /// one falls through the ground, and nothing on the way refuses it.
+    #[test]
+    fn a_surface_in_a_stepped_world_makes_no_contacts() {
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let held =
+            world.create_body(RigidBodyDesc::static_body().position(Point3::new(0.0, 3.0, 0.0)));
+        world.attach_collider(held, surface_collider(Vector3::new(2.0, 0.5, 2.0), 2500.0));
+        let ball = |world: &mut PhysicsWorld, x: f32, speed: f32| -> RigidBodyHandle {
+            let body = world.create_body(
+                RigidBodyDesc::dynamic()
+                    .position(Point3::new(x, 5.0, 0.0))
+                    .linear_velocity(Vector3::new(0.0, -speed, 0.0)),
+            );
+            world.attach_collider(body, ColliderDesc::sphere(0.1).restitution(0.0));
+            world.wake_body(body);
+            body
+        };
+        let slow = ball(&mut world, -1.0, 0.0);
+        let fast = ball(&mut world, 1.0, 60.0);
+        let loose =
+            world.create_body(RigidBodyDesc::dynamic().position(Point3::new(10.0, 1.0, 0.0)));
+        world.attach_collider(loose, surface_collider(Vector3::repeat(0.4), 2500.0));
+        world.wake_body(loose);
+
+        let ground = FlatQuadGeometry::new(20.0);
+        let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
+        for _ in 0..90 {
+            stepper.step(
+                &mut world,
+                1.0 / 60.0,
+                &ground,
+                &[],
+                &[],
+                &mut DebugLines::default(),
+            );
+            let names = |hit: &Hit, body| hit.body_a == Some(body) || hit.body_b == body;
+            assert!(!world
+                .hits()
+                .iter()
+                .any(|h| names(h, held) || names(h, loose)));
+        }
+        for ball in [slow, fast] {
+            let y = world.body(ball).unwrap().position().y;
+            assert!(
+                (0.0..1.0).contains(&y),
+                "{ball:?} passed through to the ground, at {y}"
+            );
+        }
+        let y = world.body(loose).unwrap().position().y;
+        assert!(
+            y < -1.0,
+            "the loose surface fell through the ground, at {y}"
+        );
+    }
 
     #[test]
     fn a_box_presents_one_face_head_on_and_more_obliquely() {

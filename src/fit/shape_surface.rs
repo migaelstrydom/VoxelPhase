@@ -30,6 +30,9 @@ pub(super) fn outside(shape: &ColliderShape, q: Point3<f32>) -> f32 {
             past.sup(&Vector3::zeros()).norm() + past.max().min(0.0)
         }
         ColliderShape::ConvexHull { hull } => outside_hull(hull, q.coords),
+        ColliderShape::Surface { .. } => {
+            unreachable!("the fit gauge reads convex shapes: no triangle surface is gauged")
+        }
     }
 }
 
@@ -48,6 +51,9 @@ pub(super) fn surface(shape: &ColliderShape, spacing: f32, out: &mut Vec<Surface
         }
         ColliderShape::Box { half_extents } => box_points(*half_extents, spacing, out),
         ColliderShape::ConvexHull { hull } => hull_points(hull, spacing, out),
+        ColliderShape::Surface { .. } => {
+            unreachable!("the fit gauge reads convex shapes: no triangle surface is gauged")
+        }
     }
 }
 

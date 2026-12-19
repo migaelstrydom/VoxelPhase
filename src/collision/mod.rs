@@ -10,6 +10,7 @@
 //! - Sphere-triangle intersection tests and the closest point of a triangle
 //! - Ray-triangle intersection (Möller–Trumbore)
 //! - Triangles in a tree of boxes, for nearest-distance and ray-crossing queries
+//! - A triangle surface in a collider's frame, with neighbours and a region index
 //! - Continuous collision detection (CCD)
 //! - Mesh patch types for terrain queries
 
@@ -36,6 +37,7 @@ pub mod support;
 mod surface;
 pub mod triangle;
 pub mod triangle_closest;
+pub mod triangle_surface;
 pub mod triangle_tree;
 
 pub use aabb::AABB;
@@ -45,3 +47,4 @@ pub use ray_triangle::RayHit;
 pub use shape_view::ShapeView;
 pub use surface::SurfaceId;
 pub use triangle::Triangle;
+pub use triangle_surface::TriangleSurface;

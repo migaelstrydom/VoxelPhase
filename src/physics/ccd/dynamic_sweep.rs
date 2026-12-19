@@ -242,6 +242,11 @@ fn sweep_pair(
     swept: &SweepEntry,
     target: &SweepEntry,
 ) -> Option<SweptImpact> {
+    // A triangle surface stops nothing yet: what sweeps into it passes
+    // through.
+    if swept.shape.is_surface() || target.shape.is_surface() {
+        return None;
+    }
     let relative = swept.displacement() - target.displacement();
     let hit = gjk_raycast(
         &swept.view_at(swept.pre_center),

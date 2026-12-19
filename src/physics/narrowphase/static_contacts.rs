@@ -89,6 +89,10 @@ fn collider_vs_static(
     config: &NarrowphaseConfig,
     horizon: ContactHorizon,
 ) -> Option<PairManifold> {
+    // A triangle surface makes no contacts yet, terrain's included.
+    if collider.shape().is_surface() {
+        return None;
+    }
     let contact_margin = config.contact_margin;
     let world_tf = collider.world_transform(body.position(), body.rotation());
     let center = Point3::from(world_tf.translation.vector);

@@ -1,4 +1,4 @@
-//! ShapeView: world-space snapshot of a convex shape for collision dispatch.
+//! ShapeView: world-space snapshot of a collider's shape for collision dispatch.
 //!
 //! Also defines `SupportFace` and `SupportFaceExtractor` for manifold clipping
 //! (used by GJK/EPA manifold generation).
@@ -62,6 +62,17 @@ impl ShapeView<'_> {
                 let margin_vec = Vector3::new(margin, margin, margin);
                 AABB::new(aabb_min - margin_vec, aabb_max + margin_vec)
             }
+            ColliderShape::Surface { surface } => {
+                let bounds = surface.bounds();
+                let obb = Obb::new(
+                    self.center + self.rotation * bounds.center().coords,
+                    self.rotation,
+                    bounds.half_extents(),
+                );
+                let (aabb_min, aabb_max) = obb.enclosing_aabb();
+                let margin_vec = Vector3::new(margin, margin, margin);
+                AABB::new(aabb_min - margin_vec, aabb_max + margin_vec)
+            }
         }
     }
 }
@@ -87,6 +98,9 @@ impl ConvexSupport for ShapeView<'_> {
                 rotation: self.rotation,
             }
             .support(direction),
+            ColliderShape::Surface { .. } => {
+                unreachable!("a triangle surface is not convex: it has no support point")
+            }
         }
     }
 
@@ -156,6 +170,9 @@ impl SupportFaceExtractor for ShapeView<'_> {
                 rotation: self.rotation,
             }
             .support_face(direction),
+            ColliderShape::Surface { .. } => {
+                unreachable!("a triangle surface is not convex: it has no support face")
+            }
         }
     }
 }

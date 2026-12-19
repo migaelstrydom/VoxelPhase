@@ -101,6 +101,9 @@ impl MeshContactShape for ShapeView<'_> {
                 })
                 .collect(),
             ColliderShape::Sphere { .. } | ColliderShape::Capsule { .. } => SmallVec::new(),
+            ColliderShape::Surface { .. } => {
+                unreachable!("a triangle surface is the patch's side of a pair, never the shape's")
+            }
         }
     }
 }

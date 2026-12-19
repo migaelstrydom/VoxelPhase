@@ -84,6 +84,9 @@ fn pressure_samples(shape: &ColliderShape) -> SmallVec<[Vector3<f32>; 8]> {
         }
         ColliderShape::Box { half_extents } => corners(Vector3::zeros(), *half_extents),
         ColliderShape::ConvexHull { hull } => corners(hull.box_center, hull.box_half_extents),
+        ColliderShape::Surface { .. } => unreachable!(
+            "a triangle surface is never an envelope: its collider's bulk declares the hull"
+        ),
     }
 }
 

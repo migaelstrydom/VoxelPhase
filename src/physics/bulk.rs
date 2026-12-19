@@ -43,7 +43,10 @@ pub struct Volume {
 
 impl Volume {
     /// `shape` centred on the collider's origin.
+    ///
+    /// Panics for a triangle surface, which has no volume.
     pub fn centred(shape: ColliderShape) -> Self {
+        refuse_surface(&shape);
         Self {
             shape,
             offset: Isometry3::identity(),
@@ -51,12 +54,24 @@ impl Volume {
     }
 
     /// `shape` with its centre at `translation` in the collider's frame.
+    ///
+    /// Panics for a triangle surface, which has no volume.
     pub fn at(shape: ColliderShape, translation: Vector3<f32>) -> Self {
+        refuse_surface(&shape);
         Self {
             shape,
             offset: Isometry3::translation(translation.x, translation.y, translation.z),
         }
     }
+}
+
+/// A volume is a solid; a triangle surface encloses nothing to weigh or
+/// displace.
+fn refuse_surface(shape: &ColliderShape) {
+    assert!(
+        !shape.is_surface(),
+        "a triangle surface is not a volume: give its collider the hull wrapped round it"
+    );
 }
 
 /// A volume that carries mass.
@@ -187,6 +202,11 @@ impl BulkShape {
         self.mass
             .as_ref()
             .map(|parts| parts.iter().map(|p| p.mass).sum())
+    }
+
+    /// Whether it declares the envelope, rather than leaving it to the shape.
+    pub fn declares_envelope(&self) -> bool {
+        self.envelope.is_some()
     }
 
     /// The declared parts' inertia about this bulk's origin, in its frame;
