@@ -186,11 +186,12 @@ impl Collapser {
     }
 
     /// Collapses the cheapest edges until `target` triangles are left, or
-    /// the next would cost more than `limit`; returns the triangles left,
-    /// as the original vertices at their corners.
-    pub fn run(mut self, target: usize, limit: f64) -> (Vec<u32>, f64) {
+    /// the next would cost more than `limit`. A later run with a higher limit
+    /// carries on from there, and leaves what it would have left from the
+    /// start.
+    pub fn run(&mut self, target: usize, limit: f64) {
         while self.triangles > target {
-            let Some(candidate) = self.heap.pop() else {
+            let Some(&candidate) = self.heap.peek() else {
                 break;
             };
             let (a, b) = (candidate.from as usize, candidate.onto as usize);
@@ -199,11 +200,13 @@ impl Collapser {
                 || self.versions[a] != candidate.from_version
                 || self.versions[b] != candidate.onto_version
             {
+                self.heap.pop();
                 continue;
             }
             if candidate.cost > limit {
                 break;
             }
+            self.heap.pop();
             let Some(mapping) = self.wedge_mapping(a, b) else {
                 continue;
             };
@@ -213,15 +216,17 @@ impl Collapser {
             self.worst = self.worst.max(candidate.cost);
             self.collapse(a, b, &mapping);
         }
-        let indices = self
-            .topology
+    }
+
+    /// The triangles left, as the original vertices at their corners.
+    pub fn indices(&self) -> Vec<u32> {
+        self.topology
             .triangles
             .iter()
             .zip(&self.triangle_alive)
             .filter(|(_, &alive)| alive)
             .flat_map(|(wedges, _)| wedges.map(|w| self.topology.wedge_vertex[w as usize]))
-            .collect();
-        (indices, self.worst)
+            .collect()
     }
 
     pub fn extent(&self) -> f64 {

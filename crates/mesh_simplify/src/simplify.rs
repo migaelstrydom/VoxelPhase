@@ -91,6 +91,22 @@ pub struct Simplified {
 /// to stop or no collapse is left that keeps its topology, seams and
 /// borders and turns no triangle over.
 pub fn simplify(mesh: &Mesh, options: &Options) -> Simplified {
+    let [simplified] = simplify_to_errors(mesh, options, [options.max_error]);
+    simplified
+}
+
+/// `mesh` reduced as [`simplify`] would reduce it to each of `max_errors`,
+/// which rise, in place of `options`' own: in one pass, the collapses made
+/// for one error being the first of those made for the next.
+pub fn simplify_to_errors<const N: usize>(
+    mesh: &Mesh,
+    options: &Options,
+    max_errors: [f32; N],
+) -> [Simplified; N] {
+    assert!(
+        max_errors.is_sorted(),
+        "errors that rise, not {max_errors:?}"
+    );
     let count = options.attribute_weights.len();
     assert!(
         options.normals.is_none_or(|at| at + 3 <= count),
@@ -102,19 +118,21 @@ pub fn simplify(mesh: &Mesh, options: &Options) -> Simplified {
         "one attribute per weight per vertex"
     );
     let topology = Topology::new(mesh, count, options.lock_border);
-    let collapser = Collapser::new(
+    let mut collapser = Collapser::new(
         topology,
         mesh.attributes,
         &options.attribute_weights,
         options.normals,
     );
     let extent = collapser.extent();
-    let limit = (options.max_error as f64 / extent).powi(2);
-    let (indices, worst) = collapser.run(options.target_triangles, limit);
-    Simplified {
-        indices,
-        error: (worst.sqrt() * extent) as f32,
-    }
+    max_errors.map(|max_error| {
+        let limit = (max_error as f64 / extent).powi(2);
+        collapser.run(options.target_triangles, limit);
+        Simplified {
+            indices: collapser.indices(),
+            error: (collapser.worst.sqrt() * extent) as f32,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -140,6 +158,23 @@ mod tests {
         );
         assert_eq!(left.indices.len() / 3, 2);
         assert!(simplified.error < 1e-5, "error {}", simplified.error);
+    }
+
+    #[test]
+    fn reduced_to_several_errors_at_once_it_is_as_reduced_to_each_alone() {
+        let bumpy = grid(
+            40,
+            |x, y| 0.05 * (9.0 * x).sin() * (7.0 * y).cos(),
+            |_, _| 0.0,
+        );
+        let options = Options::to_triangles(0).attribute_weights(vec![0.0]);
+        let errors = [0.0005, 0.002, 0.008];
+        let at_once = simplify_to_errors(&bumpy.view(), &options, errors);
+        for (error, reduced) in errors.into_iter().zip(&at_once) {
+            let alone = simplify(&bumpy.view(), &options.clone().max_error(error));
+            assert_eq!(*reduced, alone, "to {error}");
+        }
+        assert!(at_once[2].indices.len() < at_once[0].indices.len());
     }
 
     #[test]

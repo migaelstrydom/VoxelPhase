@@ -15,6 +15,15 @@ pub trait Collided: Sync {
     /// How far outside it `p` is, m; negative inside.
     fn outside(&self, p: Point3<f32>) -> f32;
 
+    /// [`outside`](Self::outside), exact only where it is more than
+    /// `enough`, for a reader that minds nothing nearer: anything nearer may
+    /// come back as any distance no more than `enough`, if that is found
+    /// sooner.
+    fn outside_past(&self, p: Point3<f32>, enough: f32) -> f32 {
+        let _ = enough;
+        self.outside(p)
+    }
+
     /// Points on its surface, no more than `spacing` apart, with outward
     /// normals.
     fn surface(&self, spacing: f32) -> Vec<SurfacePoint>;

@@ -7,6 +7,7 @@ use rayon::prelude::*;
 
 use super::collided::{Collided, SurfacePoint};
 use super::drawn::Drawn;
+use super::fitter::Tolerance;
 
 /// How far what collides strays from what is drawn, each way.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,10 +41,8 @@ pub fn gauge_where(
     counts: impl Fn(Point3<f32>) -> bool + Sync,
 ) -> Fit {
     check_spacing(spacing);
-    let (proud, worst_proud) = farthest(&collided.surface(spacing), &counts, |p, enough| {
-        drawn.outside_past(p, enough)
-    });
-    let (sunk, worst_sunk) = farthest(&drawn.surface(spacing), &counts, |p, _| collided.outside(p));
+    let (proud, worst_proud) = proud_where(drawn, collided, spacing, &counts, f32::INFINITY);
+    let (sunk, worst_sunk) = sunk_where(drawn, collided, spacing, &counts, f32::INFINITY);
     Fit {
         proud,
         sunk,
@@ -52,15 +51,59 @@ pub fn gauge_where(
     }
 }
 
+/// [`gauge`], if `collided` strays from `drawn` no further than `tolerance`;
+/// `None` if it does, found without measuring how far.
+pub fn gauge_within(
+    drawn: &Drawn,
+    collided: &dyn Collided,
+    spacing: f32,
+    tolerance: Tolerance,
+) -> Option<Fit> {
+    check_spacing(spacing);
+    let all = |_| true;
+    let (proud, worst_proud) = proud_where(drawn, collided, spacing, all, tolerance.proud);
+    if proud > tolerance.proud {
+        return None;
+    }
+    let (sunk, worst_sunk) = sunk_where(drawn, collided, spacing, all, tolerance.sunk);
+    (sunk <= tolerance.sunk).then_some(Fit {
+        proud,
+        sunk,
+        worst_proud,
+        worst_sunk,
+    })
+}
+
 /// The proud half of [`gauge`] alone: how far `collided` stands outside
 /// what is `drawn` at its worst, and where.
 pub fn proud(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> (f32, Point3<f32>) {
     check_spacing(spacing);
-    farthest(
-        &collided.surface(spacing),
-        |_| true,
-        |p, enough| drawn.outside_past(p, enough),
-    )
+    proud_where(drawn, collided, spacing, |_| true, f32::INFINITY)
+}
+
+/// How far `collided` stands outside what is `drawn` over the points
+/// `counts` keeps, and where: its worst, or anything past `limit`.
+fn proud_where(
+    drawn: &Drawn,
+    collided: &dyn Collided,
+    spacing: f32,
+    counts: impl Fn(Point3<f32>) -> bool + Sync,
+    limit: f32,
+) -> (f32, Point3<f32>) {
+    let outside = |p, enough| drawn.outside_past(p, enough);
+    farthest(&collided.surface(spacing), counts, outside, limit)
+}
+
+/// How far what is `drawn` stands outside `collided`, likewise.
+fn sunk_where(
+    drawn: &Drawn,
+    collided: &dyn Collided,
+    spacing: f32,
+    counts: impl Fn(Point3<f32>) -> bool + Sync,
+    limit: f32,
+) -> (f32, Point3<f32>) {
+    let outside = |p, enough| collided.outside_past(p, enough);
+    farthest(&drawn.surface(spacing), counts, outside, limit)
 }
 
 /// Panics unless `spacing` is above zero: sampled every nothing, a surface
@@ -74,11 +117,12 @@ fn check_spacing(spacing: f32) {
 
 /// The farthest outside any of `points` that `counts` is and where, by
 /// `outside`, which is told the farthest found so far: it need be exact
-/// only past that.
+/// only past that. Once one is past `limit` no more are asked after.
 fn farthest(
     points: &[SurfacePoint],
     counts: impl Fn(Point3<f32>) -> bool + Sync,
     outside: impl Fn(Point3<f32>, f32) -> f32 + Sync,
+    limit: f32,
 ) -> (f32, Point3<f32>) {
     // A distance's bits order as the distance does, as none kept is negative.
     let found = AtomicU32::new(0.0f32.to_bits());
@@ -86,6 +130,9 @@ fn farthest(
         .par_iter()
         .map(|point| {
             let enough = f32::from_bits(found.load(Ordering::Relaxed));
+            if enough > limit {
+                return (0.0, Point3::origin());
+            }
             let distance = outside(point.at, enough);
             // Only a point that would be the farthest is asked whether it
             // counts: few are.
@@ -140,6 +187,25 @@ mod tests {
     #[should_panic(expected = "above zero apart")]
     fn a_spacing_of_zero_is_refused() {
         gauge(&unit_box_drawn(), &box_collider([0.5; 3], [0.5; 3]), 0.0);
+    }
+
+    #[test]
+    fn within_a_tolerance_it_is_gauged_as_ever_and_past_it_not_at_all() {
+        let drawn = unit_box_drawn();
+        // 4 cm proud all round, and 5 cm sunk all round.
+        for half in [0.54, 0.45] {
+            let collider = box_collider([0.5; 3], [half; 3]);
+            let fit = gauge(&drawn, &collider, SPACING);
+            let tolerance = |by: f32| Tolerance {
+                proud: fit.proud + by,
+                sunk: fit.sunk + by,
+            };
+            let within = gauge_within(&drawn, &collider, SPACING, tolerance(0.0))
+                .expect("it strays no further than it does");
+            assert_eq!((within.proud, within.sunk), (fit.proud, fit.sunk));
+            let past = gauge_within(&drawn, &collider, SPACING, tolerance(-0.001));
+            assert!(past.is_none(), "{past:?}");
+        }
     }
 
     #[test]

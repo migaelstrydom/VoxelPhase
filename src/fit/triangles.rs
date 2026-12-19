@@ -58,18 +58,6 @@ impl Triangles {
         self.tree.closest(p)
     }
 
-    /// [`Collided::outside`], exact only where it is more than `enough`:
-    /// anything nearer comes back as some distance no more than `enough`,
-    /// found sooner.
-    pub(super) fn outside_past(&self, p: Point3<f32>, enough: f32) -> f32 {
-        let distance = self.tree.distance(p, enough);
-        if distance > enough && self.holds(p) {
-            -distance
-        } else {
-            distance
-        }
-    }
-
     /// Whether `p` is inside it.
     fn holds(&self, p: Point3<f32>) -> bool {
         let inside = SIGHT_LINES
@@ -83,6 +71,15 @@ impl Triangles {
 impl Collided for Triangles {
     fn outside(&self, p: Point3<f32>) -> f32 {
         self.outside_past(p, 0.0)
+    }
+
+    fn outside_past(&self, p: Point3<f32>, enough: f32) -> f32 {
+        let distance = self.tree.distance(p, enough);
+        if distance > enough && self.holds(p) {
+            -distance
+        } else {
+            distance
+        }
     }
 
     fn surface(&self, spacing: f32) -> Vec<SurfacePoint> {

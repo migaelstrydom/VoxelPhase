@@ -29,4 +29,4 @@ mod topology;
 #[cfg(test)]
 mod test_meshes;
 
-pub use simplify::{simplify, Mesh, Options, Simplified};
+pub use simplify::{simplify, simplify_to_errors, Mesh, Options, Simplified};

@@ -3,28 +3,30 @@
 //! tolerance then measured by the gauge both ways against what is drawn.
 //!
 //! ```text
-//!   drawn triangles ── corners welded ──▶ simplify to a bound
-//!         ▲                                        │
-//!         │                       gauge both ways ◀┘
-//!         └─ over the tolerance: halve the bound, again
+//!   drawn triangles ── corners welded ──▶ simplify, to each of a run of
+//!                                         bounds, each half the last
+//!                                                │ coarsest first
+//!                                                ▼
+//!                            the first the gauge measures within the
+//!                            tolerance both ways
 //! ```
 //!
 //! The simplifier's error is an estimate, not a bound (`mesh_simplify`),
-//! so it is only where the search starts: what is kept is what the gauge
-//! measured within the tolerance.
+//! so it only says what to try: what is kept is what the gauge measured
+//! within the tolerance.
 
-use mesh_simplify::{simplify, Mesh, Options};
+use mesh_simplify::{simplify_to_errors, Mesh, Options};
 use nalgebra::Point3;
 use rustc_hash::FxHashMap;
 
 use super::drawn::Drawn;
 use super::fitter::Tolerance;
-use super::gauge::{gauge, Fit};
+use super::gauge::{gauge_within, Fit};
 use super::triangles::Triangles;
 use crate::collision::{SurfaceId, Triangle, TriangleSurface};
 
-/// How many times the simplifier's bound is halved before what is drawn is
-/// kept whole.
+/// How many bounds the simplifier is tried at, each half the last, before
+/// what is drawn is kept whole.
 const TRIES: usize = 6;
 
 /// Corners this near one another are one, m. A shape laid round an axis ends
@@ -66,30 +68,33 @@ impl SurfaceReducer {
         let flat: Vec<u32> = indices.iter().flatten().copied().collect();
         let measured = Drawn::new(drawn.to_vec());
 
-        let mut bound = self.tolerance.proud.min(self.tolerance.sunk);
-        for _ in 0..TRIES {
-            let simplified = simplify(
-                &Mesh {
-                    positions: &positions,
-                    attributes: &[],
-                    indices: &flat,
-                },
-                &Options::to_triangles(0).max_error(bound),
-            );
+        let coarsest = self.tolerance.proud.min(self.tolerance.sunk);
+        let rising: [f32; TRIES] =
+            std::array::from_fn(|k| coarsest * 0.5f32.powi((TRIES - 1 - k) as i32));
+        let reductions = simplify_to_errors(
+            &Mesh {
+                positions: &positions,
+                attributes: &[],
+                indices: &flat,
+            },
+            &Options::to_triangles(0),
+            rising,
+        );
+        for simplified in reductions.iter().rev() {
             let kept: Vec<[u32; 3]> = simplified
                 .indices
                 .chunks_exact(3)
                 .map(|c| [c[0], c[1], c[2]])
                 .collect();
-            let fit = gauge(
+            let fit = gauge_within(
                 &measured,
                 &Triangles::new(triangles_of(&vertices, &kept).collect()),
                 self.tolerance.spacing(),
+                self.tolerance,
             );
-            if self.tolerance.holds(&fit) {
+            if let Some(fit) = fit {
                 return ReducedSurface::compacted(&vertices, &kept, fit);
             }
-            bound *= 0.5;
         }
         let whole = Fit {
             proud: 0.0,

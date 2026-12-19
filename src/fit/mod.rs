@@ -40,7 +40,7 @@ mod triangles;
 pub use collided::{Collided, SurfacePoint};
 pub use drawn::Drawn;
 pub use fitter::{Fitted, Fitter, Tolerance};
-pub use gauge::{gauge, gauge_where, proud, Fit};
+pub use gauge::{gauge, gauge_where, gauge_within, proud, Fit};
 pub use hull_fitter::{HullFitter, HullLimits, Wrapped};
 pub use looks::{look_triangles, model_triangles};
 pub use shapes::Shapes;
