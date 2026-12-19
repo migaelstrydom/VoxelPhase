@@ -2,12 +2,14 @@
 
 use rustc_hash::FxHashSet;
 
+use crate::collision::contact::ContactManifold;
 use crate::collision::AABB;
 use crate::physics::broadphase::SweepAndPrune;
 use crate::physics::handle::ColliderHandle;
 use crate::physics::pipeline::pair::PairManifold;
 
 use super::collider_state::ColliderState;
+use super::dynamic_contacts::SurfacePair;
 
 /// Reusable work buffer for the narrowphase pipeline.
 ///
@@ -30,6 +32,11 @@ pub struct NarrowphaseWorkBuffer {
     /// Pair culling over `bounds`, holding its own sort scratch.
     pub(super) broadphase: SweepAndPrune,
     pub(super) pairs: Vec<(usize, usize)>,
+    /// The pairs in `pairs` of a triangle surface and a convex collider that
+    /// meet, in `pairs`' order.
+    pub(super) surface_pairs: Vec<SurfacePair>,
+    /// Per pair in `surface_pairs`, its manifold, generated in parallel.
+    pub(super) surface_manifolds: Vec<ContactManifold>,
     pub(super) active_sat_pairs: FxHashSet<(ColliderHandle, ColliderHandle)>,
     pub(super) active_gjk_pairs: FxHashSet<(ColliderHandle, ColliderHandle)>,
 }
@@ -43,6 +50,8 @@ impl NarrowphaseWorkBuffer {
             speculative: Vec::new(),
             broadphase: SweepAndPrune::new(),
             pairs: Vec::new(),
+            surface_pairs: Vec::new(),
+            surface_manifolds: Vec::new(),
             active_sat_pairs: FxHashSet::default(),
             active_gjk_pairs: FxHashSet::default(),
         }
@@ -62,6 +71,8 @@ impl NarrowphaseWorkBuffer {
         self.bounds.clear();
         self.speculative.clear();
         self.pairs.clear();
+        self.surface_pairs.clear();
+        self.surface_manifolds.clear();
         self.active_sat_pairs.clear();
         self.active_gjk_pairs.clear();
     }

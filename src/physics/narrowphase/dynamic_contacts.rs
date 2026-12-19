@@ -1,5 +1,6 @@
 //! Unified narrowphase contact generation for all body-vs-body collider pairs.
 
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use generational_arena::Arena;
@@ -104,7 +105,10 @@ impl GjkCacheMap {
 /// [`generate_static_contacts`](super::generate_static_contacts).
 ///
 /// A convex collider meeting a triangle surface on a static body meets its
-/// triangles, as terrain's are met; the surface's body is body A.
+/// triangles, as terrain's are met; the surface's body is body A. These pairs
+/// share no cache, so their manifolds are generated in parallel before the
+/// other pairs and taken in the pairs' order, the order the buffer would have
+/// had were every pair met in turn.
 ///
 /// Uses sort-and-sweep broadphase on the axis of greatest positional spread
 /// to prune pairs before narrowphase dispatch. Manifolds are appended to `buf`,
@@ -158,6 +162,25 @@ pub fn generate_dynamic_contacts(
     buf.broadphase
         .pairs_into(&buf.bounds, |i| states[i].is_mobile(), &mut buf.pairs);
 
+    buf.surface_pairs
+        .extend(buf.pairs.iter().enumerate().filter_map(|(pair, &(i, j))| {
+            SurfacePair::met(&buf.states[i], &buf.states[j], pair, i, j)
+        }));
+    let speculative = &buf.speculative;
+    buf.surface_pairs
+        .par_iter()
+        .map(|p| {
+            let (surface, convex) = (&states[p.surface], &states[p.convex]);
+            let travel = speculative[p.convex].then(|| convex.velocity * frame_dt);
+            surface_pair_manifold(surface, convex, travel, contact_margin)
+        })
+        .collect_into_vec(&mut buf.surface_manifolds);
+    let mut surface_results = buf
+        .surface_pairs
+        .iter()
+        .zip(buf.surface_manifolds.drain(..))
+        .peekable();
+
     for pair_idx in 0..buf.pairs.len() {
         let (i, j) = buf.pairs[pair_idx];
         let si = &buf.states[i];
@@ -167,24 +190,13 @@ pub fn generate_dynamic_contacts(
             continue;
         }
         if si.shape.is_surface() || sj.shape.is_surface() {
-            let (surface, convex, convex_index) = if si.shape.is_surface() {
-                (si, sj, j)
-            } else {
-                (sj, si, i)
-            };
-            // Triangles do not meet triangles. A surface meets a convex
-            // collider only on a static body, whose triangles are taken where
-            // they stand with no motion of their own to predict; on any other
-            // body it makes no contacts, and what meets it passes through.
-            if convex.shape.is_surface() || !surface.is_static {
-                continue;
+            if let Some((p, manifold)) = surface_results.next_if(|(p, _)| p.pair == pair_idx) {
+                push_if_nonempty(
+                    &mut buf.manifolds,
+                    make_pair_header(&states[p.surface], &states[p.convex]),
+                    manifold,
+                );
             }
-            let travel = buf.speculative[convex_index].then(|| convex.velocity * frame_dt);
-            push_if_nonempty(
-                &mut buf.manifolds,
-                make_pair_header(surface, convex),
-                surface_pair_manifold(surface, convex, travel, contact_margin),
-            );
             continue;
         }
 
@@ -340,6 +352,48 @@ fn make_pair_header(a: &ColliderState, b: &ColliderState) -> PairHeader {
 fn push_if_nonempty(out: &mut Vec<PairManifold>, header: PairHeader, manifold: ContactManifold) {
     if !manifold.is_empty() {
         out.push(PairManifold { header, manifold });
+    }
+}
+
+/// A pair of a triangle surface and a convex collider that meet: indices
+/// into the work buffer's pairs and collider states.
+pub(super) struct SurfacePair {
+    /// The pair's index in the broadphase's pairs.
+    pair: usize,
+    /// The collider state carrying the triangle surface.
+    surface: usize,
+    /// The collider state of the convex collider meeting it.
+    convex: usize,
+}
+
+impl SurfacePair {
+    /// The pair `(i, j)`, at `pair` in the broadphase's pairs, if it is a
+    /// surface and a convex collider that meet. Triangles do not meet
+    /// triangles. A surface meets a convex collider only on a static body,
+    /// whose triangles are taken where they stand with no motion of their own
+    /// to predict; on any other body it makes no contacts, and what meets it
+    /// passes through.
+    fn met(
+        si: &ColliderState,
+        sj: &ColliderState,
+        pair: usize,
+        i: usize,
+        j: usize,
+    ) -> Option<Self> {
+        if si.body_handle == sj.body_handle || !si.filter.meets(&sj.filter) {
+            return None;
+        }
+        let (surface_state, convex_state, surface, convex) =
+            match (si.shape.is_surface(), sj.shape.is_surface()) {
+                (true, false) => (si, sj, i, j),
+                (false, true) => (sj, si, j, i),
+                _ => return None,
+            };
+        (surface_state.is_static && !convex_state.shape.is_surface()).then_some(Self {
+            pair,
+            surface,
+            convex,
+        })
     }
 }
 
