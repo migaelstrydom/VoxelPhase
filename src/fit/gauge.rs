@@ -25,7 +25,8 @@ pub struct Fit {
     pub worst_sunk: Point3<f32>,
 }
 
-/// How well `collided` fits `drawn`, both surfaces sampled every `spacing`.
+/// How well `collided` fits `drawn`, both surfaces sampled every `spacing`,
+/// which must be above zero.
 pub fn gauge(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> Fit {
     gauge_where(drawn, collided, spacing, |_| true)
 }
@@ -38,6 +39,7 @@ pub fn gauge_where(
     spacing: f32,
     counts: impl Fn(Point3<f32>) -> bool + Sync,
 ) -> Fit {
+    check_spacing(spacing);
     let (proud, worst_proud) = farthest(&collided.surface(spacing), &counts, |p, enough| {
         drawn.outside_past(p, enough)
     });
@@ -53,11 +55,21 @@ pub fn gauge_where(
 /// The proud half of [`gauge`] alone: how far `collided` stands outside
 /// what is `drawn` at its worst, and where.
 pub fn proud(drawn: &Drawn, collided: &dyn Collided, spacing: f32) -> (f32, Point3<f32>) {
+    check_spacing(spacing);
     farthest(
         &collided.surface(spacing),
         |_| true,
         |p, enough| drawn.outside_past(p, enough),
     )
+}
+
+/// Panics unless `spacing` is above zero: sampled every nothing, a surface
+/// is points without end, and they fill the memory.
+fn check_spacing(spacing: f32) {
+    assert!(
+        spacing > 0.0 && spacing.is_finite(),
+        "a surface is gauged at points a distance above zero apart, not {spacing} m"
+    );
 }
 
 /// The farthest outside any of `points` that `counts` is and where, by
@@ -122,6 +134,12 @@ mod tests {
             SPACING,
         );
         assert!(fit.proud < 1e-5 && fit.sunk < 1e-5, "{fit:?}");
+    }
+
+    #[test]
+    #[should_panic(expected = "above zero apart")]
+    fn a_spacing_of_zero_is_refused() {
+        gauge(&unit_box_drawn(), &box_collider([0.5; 3], [0.5; 3]), 0.0);
     }
 
     #[test]
