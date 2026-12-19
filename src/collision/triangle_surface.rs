@@ -45,7 +45,9 @@ pub struct Facet {
 }
 
 impl Facet {
-    /// The triangle `corners` names among `vertices`, facing as they say.
+    /// The triangle `corners` names among `vertices`, facing as they say: to
+    /// be trusted only of one wider than they are placed to, as any is of a
+    /// mesh whose near corners are welded.
     pub fn by_corners(vertices: &[Point3<f32>], corners: [u32; 3]) -> Self {
         let [a, b, c] = corners.map(|corner| vertices[corner as usize]);
         let normal = Triangle::new(a, b, c).normal_unnormalized();
@@ -280,7 +282,8 @@ fn weld(vertices: &[Point3<f32>]) -> Vec<u32> {
         .enumerate()
         .map(|(index, v)| {
             *first
-                .entry([v.x.to_bits(), v.y.to_bits(), v.z.to_bits()])
+                // Zero has two signs and is one place.
+                .entry([v.x, v.y, v.z].map(|c| (c + 0.0).to_bits()))
                 .or_insert(index as u32)
         })
         .collect()

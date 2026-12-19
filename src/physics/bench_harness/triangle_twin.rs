@@ -39,13 +39,11 @@ impl Mesh {
         let mut vertices = Vec::new();
         for i in 0..=rings {
             let theta = from + (to - from) * i as f32 / rings as f32;
+            // At a pole every corner is the same one.
+            let round = if theta.sin() < 1e-6 { 0.0 } else { theta.sin() };
             for j in 0..=segments {
                 let phi = std::f32::consts::TAU * j as f32 / segments as f32;
-                let direction = Vector3::new(
-                    theta.sin() * phi.cos(),
-                    theta.cos(),
-                    theta.sin() * phi.sin(),
-                );
+                let direction = Vector3::new(round * phi.cos(), theta.cos(), round * phi.sin());
                 vertices.push(Point3::from(direction * radius_at(direction)));
             }
         }
