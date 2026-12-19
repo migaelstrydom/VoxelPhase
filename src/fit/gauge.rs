@@ -107,6 +107,7 @@ mod tests {
     use nalgebra::{Isometry3, Vector3};
 
     use super::*;
+    use crate::collision::ConvexShape;
     use crate::fit::triangles::tests::box_triangles;
     use crate::fit::{Shapes, Triangles};
     use crate::physics::ColliderShape;
@@ -120,9 +121,9 @@ mod tests {
     fn box_collider(centre: [f32; 3], half_extents: [f32; 3]) -> Shapes {
         Shapes::new([(
             Isometry3::translation(centre[0], centre[1], centre[2]),
-            ColliderShape::Box {
+            ColliderShape::Convex(ConvexShape::Box {
                 half_extents: Vector3::from(half_extents),
-            },
+            }),
         )])
     }
 
@@ -194,7 +195,7 @@ mod tests {
     fn a_ball_in_the_box_drawn_leaves_its_corners_sunk() {
         let ball = Shapes::new([(
             Isometry3::translation(0.5, 0.5, 0.5),
-            ColliderShape::Sphere { radius: 0.5 },
+            ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
         )]);
         let fit = gauge(&unit_box_drawn(), &ball, SPACING);
         assert!(fit.proud < 1e-5, "{fit:?}");
@@ -211,10 +212,10 @@ mod tests {
         ));
         let rod = Shapes::new([(
             Isometry3::translation(0.0, 1.5, 0.0),
-            ColliderShape::Capsule {
+            ColliderShape::Convex(ConvexShape::Capsule {
                 half_height: 1.5,
                 radius: 0.25 * 2.0f32.sqrt(),
-            },
+            }),
         )]);
         let fit = gauge(&post, &rod, SPACING);
         let bulge = 0.25 * 2.0f32.sqrt() - 0.25;

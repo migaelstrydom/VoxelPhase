@@ -22,6 +22,7 @@ use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use smallvec::SmallVec;
 
 use super::shape::{FoliageShape, Lobe};
+use crate::collision::ConvexShape;
 use crate::collision_layers;
 use crate::physics::{
     BulkShape, ColliderDesc, ColliderShape, PhysicsWorld, RigidBodyDesc, RigidBodyHandle, Volume,
@@ -266,14 +267,14 @@ impl CorePiece {
 
     fn shape(&self) -> ColliderShape {
         if self.is_sphere() {
-            ColliderShape::Sphere {
+            ColliderShape::Convex(ConvexShape::Sphere {
                 radius: self.radius,
-            }
+            })
         } else {
-            ColliderShape::Capsule {
+            ColliderShape::Convex(ConvexShape::Capsule {
                 half_height: self.half_height,
                 radius: self.radius,
-            }
+            })
         }
     }
 

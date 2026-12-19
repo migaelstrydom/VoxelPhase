@@ -123,6 +123,7 @@ mod tests {
 
     use super::*;
     use crate::collision::contact::{ContactPoint, FeatureId};
+    use crate::collision::ConvexShape;
 
     /// A sphere falling onto a floor, predicted 0.3 m ahead where it sinks
     /// 0.1 m in: it is 0.2 m clear now.
@@ -175,7 +176,7 @@ mod tests {
             collider_handle: crate::physics::handle::ColliderHandle(handle),
             center,
             rotation: nalgebra::UnitQuaternion::identity(),
-            shape: crate::physics::collider::ColliderShape::Sphere { radius },
+            shape: crate::physics::collider::ColliderShape::Convex(ConvexShape::Sphere { radius }),
             velocity,
             material: crate::physics::collider::ColliderMaterial::default(),
             filter: crate::physics::CollisionFilter::DEFAULT,

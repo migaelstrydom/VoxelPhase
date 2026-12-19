@@ -26,6 +26,7 @@ use crate::app::spawnables::{
     ice_block_mesh, ice_cleaving, ice_texture_spread, ice_uvs, ice_wedge_mesh,
 };
 use crate::cleave::{CleavePiece, CleaveRule};
+use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
 use crate::physics::ColliderShape;
 use crate::rendering::colour::Colour;
@@ -108,7 +109,7 @@ impl VisualScene for IceFracture {
 
 /// The slab cleaved by the game's own rule, each wedge drawn at `uvs`.
 fn wedges(texture: &TextureHandle, uvs: SurfaceUvs) -> Vec<SceneMesh> {
-    let shape = ColliderShape::Box { half_extents: SLAB };
+    let shape = ColliderShape::Convex(ConvexShape::Box { half_extents: SLAB });
     let hit = Vector3::new(0.0, SLAB.y, 0.0);
     let rule = CleaveRule {
         pieces: WEDGES,

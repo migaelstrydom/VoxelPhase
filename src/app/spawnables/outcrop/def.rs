@@ -398,6 +398,7 @@ mod tests {
     use crate::app::spawnables::outcrop::design::{Hold, Limb};
     use crate::app::spawnables::outcrop::form::SpireStyle;
     use crate::app::spawnables::outcrop::laid::Part as Tile;
+    use crate::collision::ConvexShape;
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
     use crate::flinders::Flinder;
@@ -704,7 +705,7 @@ mod tests {
     /// point close by. Negative inside.
     fn outside(part: &Tile, at: Vector3<f32>) -> f32 {
         let block = &part.blocks[0];
-        let ColliderShape::ConvexHull { hull } = &block.collider.shape else {
+        let ColliderShape::Convex(ConvexShape::Hull { hull }) = &block.collider.shape else {
             panic!("a tile is a hull");
         };
         let local = block.frame.inverse() * Point3::from(at);
@@ -720,7 +721,7 @@ mod tests {
     /// The corners of `part`'s hull, in the outcrop's frame.
     fn corners(part: &Tile) -> Vec<Vector3<f32>> {
         let block = &part.blocks[0];
-        let ColliderShape::ConvexHull { hull } = &block.collider.shape else {
+        let ColliderShape::Convex(ConvexShape::Hull { hull }) = &block.collider.shape else {
             panic!("a tile is a hull");
         };
         hull.vertices

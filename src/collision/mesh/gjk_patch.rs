@@ -24,6 +24,7 @@ use crate::collision::mesh::solid_side::pushing_faces;
 use crate::collision::obb::Obb;
 use crate::collision::shape_view::{ShapeView, SupportFace, SupportFaceExtractor};
 use crate::collision::support::ConvexSupport;
+use crate::collision::ConvexShape;
 use crate::physics::ColliderShape;
 
 /// Maximum contacts in the final manifold.
@@ -88,10 +89,10 @@ impl MeshContactShape for ShapeView<'_> {
 
     fn face_planes(&self) -> SmallVec<[SolidPlane; 8]> {
         match self.shape {
-            ColliderShape::Box { half_extents } => {
+            ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
                 SolidPlane::of_obb(&Obb::new(self.center, self.rotation, *half_extents))
             }
-            ColliderShape::ConvexHull { hull } => hull
+            ColliderShape::Convex(ConvexShape::Hull { hull }) => hull
                 .faces
                 .iter()
                 .map(|face| {
@@ -100,8 +101,9 @@ impl MeshContactShape for ShapeView<'_> {
                     SolidPlane::through(self.center + self.rotation * vertex, normal)
                 })
                 .collect(),
-            ColliderShape::Sphere { .. } | ColliderShape::Capsule { .. } => SmallVec::new(),
-            ColliderShape::Surface { .. } => {
+            ColliderShape::Convex(ConvexShape::Sphere { .. })
+            | ColliderShape::Convex(ConvexShape::Capsule { .. }) => SmallVec::new(),
+            ColliderShape::Surface(_) => {
                 unreachable!("a triangle surface is the patch's side of a pair, never the shape's")
             }
         }
@@ -394,7 +396,7 @@ mod tests {
         let center = Point3::new(0.0, 0.4, 0.0);
         let rot = UnitQuaternion::identity();
 
-        let shape = ColliderShape::Box { half_extents: he };
+        let shape = ColliderShape::Convex(ConvexShape::Box { half_extents: he });
         let view = ShapeView {
             center,
             rotation: rot,
@@ -461,7 +463,7 @@ mod tests {
         let margin = 0.02;
 
         let center = Point3::new(0.0, 0.4, 0.0);
-        let shape = ColliderShape::Sphere { radius: 0.5 };
+        let shape = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
         let view = ShapeView {
             center,
             rotation: UnitQuaternion::identity(),
@@ -500,10 +502,10 @@ mod tests {
 
         let center = Point3::new(0.0, 1.0, 0.0);
         let rot = UnitQuaternion::identity();
-        let shape = ColliderShape::Capsule {
+        let shape = ColliderShape::Convex(ConvexShape::Capsule {
             half_height: 1.0,
             radius: 0.5,
-        };
+        });
         let view = ShapeView {
             center,
             rotation: rot,
@@ -561,7 +563,7 @@ mod tests {
 
         let he = Vector3::new(0.5, 0.5, 0.5);
         let rot = UnitQuaternion::identity();
-        let shape = ColliderShape::Box { half_extents: he };
+        let shape = ColliderShape::Convex(ConvexShape::Box { half_extents: he });
         let view = ShapeView {
             center,
             rotation: rot,
@@ -619,7 +621,7 @@ mod tests {
         // straddling the step edge at x=0.
         let center = Point3::new(0.0, 0.5, 0.0);
         let rot = UnitQuaternion::identity();
-        let shape = ColliderShape::Box { half_extents: he };
+        let shape = ColliderShape::Convex(ConvexShape::Box { half_extents: he });
         let view = ShapeView {
             center,
             rotation: rot,
@@ -993,7 +995,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(tetrahedron_hull(1.0));
-        let shape = ColliderShape::ConvexHull { hull };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
         let view = ShapeView {
             center: Point3::new(0.0, 0.15, 0.0),
             rotation: UnitQuaternion::identity(),
@@ -1027,7 +1029,7 @@ mod tests {
         // Resting position: bottom of tetrahedron exactly at y=0.
         // y_base ≈ -0.204, so center at 0.204.
         let hull = Arc::new(tetrahedron_hull(1.0));
-        let shape = ColliderShape::ConvexHull { hull };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
         let view = ShapeView {
             center: Point3::new(0.0, 0.204, 0.0),
             rotation: UnitQuaternion::identity(),
@@ -1060,7 +1062,7 @@ mod tests {
 
         // Rotate tetrahedron 45° around X — changes which vertex/edge is lowest.
         let hull = Arc::new(tetrahedron_hull(1.0));
-        let shape = ColliderShape::ConvexHull { hull };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
         let rot = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 0.785);
         let view = ShapeView {
             center: Point3::new(0.0, 0.3, 0.0),
@@ -1093,7 +1095,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(tetrahedron_hull(1.0));
-        let shape = ColliderShape::ConvexHull { hull };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
         let rotation = UnitQuaternion::identity();
 
         // Resting center for this tetra is ~0.204 (bottom touches y=0).
@@ -1134,13 +1136,13 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(tetrahedron_hull(1.0));
-        let shape = ColliderShape::ConvexHull { hull };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
         let rotation = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 0.785);
 
         // Find the rotated hull's local minimum Y so we can sweep around resting height.
         let lowest_local_y = {
             let hull_ref = match &shape {
-                ColliderShape::ConvexHull { hull } => hull,
+                ColliderShape::Convex(ConvexShape::Hull { hull }) => hull,
                 _ => unreachable!(),
             };
             hull_ref
@@ -1216,7 +1218,7 @@ mod tests {
             let center_y = -lowest_y;
 
             let hull = Arc::new(hull_raw.clone());
-            let shape = ColliderShape::ConvexHull { hull };
+            let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
             let view = ShapeView {
                 center: Point3::new(0.0, center_y, 0.0),
                 rotation: rot,
@@ -1281,7 +1283,7 @@ mod tests {
             let center_y = -lowest_y;
 
             let hull = Arc::new(hull_raw.clone());
-            let shape = ColliderShape::ConvexHull { hull };
+            let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
             let view = ShapeView {
                 center: Point3::new(0.0, center_y, 0.0),
                 rotation: rot,
@@ -1343,7 +1345,7 @@ mod tests {
             let center_y = -lowest_y + 0.01;
 
             let hull = Arc::new(hull_raw.clone());
-            let shape = ColliderShape::ConvexHull { hull };
+            let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
             let view = ShapeView {
                 center: Point3::new(0.0, center_y, 0.0),
                 rotation: rot,
@@ -1387,9 +1389,9 @@ mod tests {
     #[test]
     fn shape_above_patch_no_contact() {
         let patch = large_flat_patch();
-        let shape = ColliderShape::Box {
+        let shape = ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::new(0.5, 0.5, 0.5),
-        };
+        });
         let view = ShapeView {
             center: Point3::new(0.0, 5.0, 0.0),
             rotation: UnitQuaternion::identity(),
@@ -1410,7 +1412,7 @@ mod tests {
         let he = Vector3::new(0.5, 0.5, 0.5);
         let center = Point3::new(0.0, 0.5, 0.0);
         let rot = UnitQuaternion::identity();
-        let shape = ColliderShape::Box { half_extents: he };
+        let shape = ColliderShape::Convex(ConvexShape::Box { half_extents: he });
         let view = ShapeView {
             center,
             rotation: rot,

@@ -30,6 +30,7 @@ use winit::event_loop::{ControlFlow, EventLoop, EventLoopWindowTarget};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::WindowBuilder;
 
+use voxel_phase::collision::ConvexShape;
 use voxel_phase::collision::AABB;
 use voxel_phase::core::error::EngineResult;
 use voxel_phase::core::vulkan_context::VulkanContext;
@@ -550,16 +551,16 @@ fn draw_bodies(world: &PhysicsWorld, overlays: &mut DebugOverlays) {
             let rot = world_tf.rotation;
 
             match collider.shape() {
-                ColliderShape::Sphere { radius } => {
+                ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
                     overlays.add_sphere(center, *radius, Colour::new(0.2, 0.7, 1.0, 1.0));
                 }
-                ColliderShape::Box { half_extents } => {
+                ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
                     draw_box_wireframe(overlays, center, rot, *half_extents);
                 }
-                ColliderShape::Capsule {
+                ColliderShape::Convex(ConvexShape::Capsule {
                     half_height,
                     radius,
-                } => {
+                }) => {
                     overlays.add_sphere(center, *radius, Colour::new(0.2, 1.0, 0.5, 1.0));
                     let up = rot * Vector3::new(0.0, *half_height - *radius, 0.0);
                     overlays.add_line(
@@ -568,14 +569,14 @@ fn draw_bodies(world: &PhysicsWorld, overlays: &mut DebugOverlays) {
                         Colour::new(0.2, 1.0, 0.5, 1.0),
                     );
                 }
-                ColliderShape::ConvexHull { hull } => {
+                ColliderShape::Convex(ConvexShape::Hull { hull }) => {
                     overlays.add_sphere(
                         center,
                         hull.bounding_radius,
                         Colour::new(0.8, 0.5, 1.0, 1.0),
                     );
                 }
-                ColliderShape::Surface { surface } => {
+                ColliderShape::Surface(surface) => {
                     for t in surface.triangles() {
                         let corners = [t.v0, t.v1, t.v2].map(|v| world_tf * v);
                         for k in 0..3 {

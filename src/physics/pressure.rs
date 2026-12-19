@@ -15,6 +15,7 @@
 //! end of a plank spins it, and one at a standing body's feet sweeps them.
 //! A part shielded by another still draws the point to itself.
 
+use crate::collision::ConvexShape;
 use nalgebra::{Isometry3, Point3, Vector3};
 use smallvec::SmallVec;
 
@@ -77,14 +78,20 @@ fn pressure_samples(shape: &ColliderShape) -> SmallVec<[Vector3<f32>; 8]> {
             .collect()
     };
     match shape {
-        ColliderShape::Sphere { .. } => SmallVec::from_slice(&[Vector3::zeros()]),
-        ColliderShape::Capsule { half_height, .. } => {
+        ColliderShape::Convex(ConvexShape::Sphere { .. }) => {
+            SmallVec::from_slice(&[Vector3::zeros()])
+        }
+        ColliderShape::Convex(ConvexShape::Capsule { half_height, .. }) => {
             let along = Vector3::y() * (*half_height * GAUSS_POINT);
             SmallVec::from_slice(&[along, -along])
         }
-        ColliderShape::Box { half_extents } => corners(Vector3::zeros(), *half_extents),
-        ColliderShape::ConvexHull { hull } => corners(hull.box_center, hull.box_half_extents),
-        ColliderShape::Surface { .. } => unreachable!(
+        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+            corners(Vector3::zeros(), *half_extents)
+        }
+        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
+            corners(hull.box_center, hull.box_half_extents)
+        }
+        ColliderShape::Surface(_) => unreachable!(
             "a triangle surface is never an envelope: its collider's bulk declares the hull"
         ),
     }

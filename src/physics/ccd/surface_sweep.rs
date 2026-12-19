@@ -32,7 +32,7 @@ pub(super) fn sweep_against_surfaces(
             let Some(collider) = ctx.colliders.get(handle.0) else {
                 continue;
             };
-            let ColliderShape::Surface { surface } = collider.shape() else {
+            let ColliderShape::Surface(surface) = collider.shape() else {
                 continue;
             };
             let pose = collider.world_transform(body.position(), body.rotation());

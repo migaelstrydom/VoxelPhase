@@ -28,6 +28,7 @@ use specs::{
 };
 
 use crate::collision::convex_hull::{ConvexHull, HullFace};
+use crate::collision::ConvexShape;
 use crate::components::{
     ModelInstance, Orientation, PoseFrame, PosedModel, Position, Renderable, RigidBodyComponent,
     Velocity,
@@ -435,7 +436,11 @@ fn half(out: Vector3<f32>, radius: f32) -> (Isometry3<f32>, ColliderShape, Isome
     let centre = dome.centroid();
     let hull = Arc::new(dome.translated(-centre));
     let (frame, into) = framed(out * centre.y, out, Vector3::y());
-    (frame, ColliderShape::ConvexHull { hull }, into)
+    (
+        frame,
+        ColliderShape::Convex(ConvexShape::Hull { hull }),
+        into,
+    )
 }
 
 /// A shard of `pieces`, boxed across its face and out of the shell from
@@ -471,7 +476,7 @@ fn boxed(pieces: &[MeshPrimitive]) -> (Isometry3<f32>, ColliderShape, Isometry3<
     let shift = Translation3::from(centre);
     (
         frame * shift,
-        ColliderShape::Box { half_extents },
+        ColliderShape::Convex(ConvexShape::Box { half_extents }),
         shift.inverse() * into,
     )
 }
@@ -539,10 +544,10 @@ fn thin(physics: &mut PhysicsWorld, body: RigidBodyHandle, radius: f32) {
     let capsule = rigid.colliders().iter().copied().find_map(|handle| {
         let collider = physics.collider(handle)?;
         match *collider.shape() {
-            ColliderShape::Capsule {
+            ColliderShape::Convex(ConvexShape::Capsule {
                 half_height,
                 radius: was,
-            } if was > radius => Some((handle, half_height, was)),
+            }) if was > radius => Some((handle, half_height, was)),
             _ => None,
         }
     });
@@ -552,10 +557,10 @@ fn thin(physics: &mut PhysicsWorld, body: RigidBodyHandle, radius: f32) {
     let Some(old) = physics.detach_collider(body, handle) else {
         return;
     };
-    let shape = ColliderShape::Capsule {
+    let shape = ColliderShape::Convex(ConvexShape::Capsule {
         half_height: half_height - (was - radius),
         radius,
-    };
+    });
     let volume = shape.compute_mass(1.0);
     let thinned = ColliderDesc {
         shape,
@@ -579,7 +584,9 @@ fn lower(physics: &mut PhysicsWorld, body: RigidBodyHandle, half_height: f32) {
     let slab = rigid.colliders().iter().copied().find_map(|handle| {
         let collider = physics.collider(handle)?;
         match *collider.shape() {
-            ColliderShape::Box { half_extents } if half_extents.y > half_height => {
+            ColliderShape::Convex(ConvexShape::Box { half_extents })
+                if half_extents.y > half_height =>
+            {
                 Some((handle, half_extents))
             }
             _ => None,
@@ -591,9 +598,9 @@ fn lower(physics: &mut PhysicsWorld, body: RigidBodyHandle, half_height: f32) {
     let Some(old) = physics.detach_collider(body, handle) else {
         return;
     };
-    let shape = ColliderShape::Box {
+    let shape = ColliderShape::Convex(ConvexShape::Box {
         half_extents: Vector3::new(was.x, half_height, was.z),
-    };
+    });
     let volume = shape.compute_mass(1.0);
     let lowered = ColliderDesc {
         shape,
@@ -701,7 +708,7 @@ mod tests {
             let out = shard.frame.rotation * Vector3::y();
             let middle = shard.frame.translation.vector.normalize();
             assert!(out.dot(&middle) > 0.95, "{out:?} against {middle:?}");
-            let ColliderShape::Box { half_extents } = shard.shape else {
+            let ColliderShape::Convex(ConvexShape::Box { half_extents }) = shard.shape else {
                 panic!("a shard is boxed");
             };
             assert!(
@@ -733,7 +740,7 @@ mod tests {
         for (half, side) in halves.iter().zip([1.0, -1.0]) {
             let out = half.frame.rotation * Vector3::y();
             assert!((out - Vector3::x() * side).norm() < 1e-5, "{out:?}");
-            let ColliderShape::ConvexHull { hull } = &half.shape else {
+            let ColliderShape::Convex(ConvexShape::Hull { hull }) = &half.shape else {
                 panic!("a half is a dome");
             };
             assert!(hull.centroid().norm() < 1e-4, "about its centre of mass");
@@ -786,7 +793,7 @@ mod tests {
             .map(|&c| physics.world.collider(c).unwrap().shape().clone())
             .collect();
         assert!(
-            matches!(shape[..], [ColliderShape::Capsule { half_height, radius }]
+            matches!(shape[..], [ColliderShape::Convex(ConvexShape::Capsule { half_height, radius })]
                 if (half_height - 0.8).abs() < 1e-5 && radius == 0.1),
             "{shape:?}"
         );
@@ -822,7 +829,7 @@ mod tests {
             .map(|&c| physics.world.collider(c).unwrap().shape().clone())
             .collect();
         assert!(
-            matches!(shape[..], [ColliderShape::Box { half_extents }]
+            matches!(shape[..], [ColliderShape::Convex(ConvexShape::Box { half_extents })]
                 if (half_extents - Vector3::new(0.75, 0.02, 0.6)).norm() < 1e-6),
             "{shape:?}"
         );

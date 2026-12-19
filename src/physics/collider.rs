@@ -6,8 +6,7 @@ use nalgebra::{Isometry3, Matrix3, Point3, UnitQuaternion, Vector3};
 
 use super::bulk::{BulkShape, Volume};
 use super::collision_filter::CollisionFilter;
-use super::math::{box_inertia_tensor, capsule_inertia_tensor, sphere_inertia_tensor};
-use crate::collision::{ConvexHull, ShapeView, TriangleSurface};
+use crate::collision::{ConvexHull, ConvexShape, ShapeView, TriangleSurface};
 
 /// How far a hard material (stone, glass, metal, wood) yields under a blow
 /// before it stops it, m: the default [`ColliderMaterial::give`].
@@ -21,59 +20,41 @@ pub const CORNER_ROUNDING: f32 = 0.01;
 /// Shape of a collider.
 #[derive(Debug, Clone)]
 pub enum ColliderShape {
-    /// A sphere centered at the collider's local origin.
-    Sphere { radius: f32 },
-    /// An oriented box (rectangular prism) centered at the collider's local origin.
-    Box { half_extents: Vector3<f32> },
-    /// A capsule (cylinder + hemisphere caps) along the local Y axis.
-    /// `half_height` includes the caps; total height = `2 * half_height`.
-    Capsule { half_height: f32, radius: f32 },
-    /// A convex hull defined by pre-computed vertices and faces.
-    /// `Arc` because hull data is potentially large and shared across cloned colliders.
-    ConvexHull { hull: Arc<ConvexHull> },
+    /// A convex solid.
+    Convex(ConvexShape),
     /// Triangles in the collider's frame: a contact shape and nothing else.
     /// It has no volume, so its collider's bulk declares its mass and its
     /// envelope (the hull wrapped round it; see [`ColliderDesc::surface`]),
     /// and nothing convex (support, mass, area) is asked of it.
-    Surface { surface: Arc<TriangleSurface> },
+    Surface(Arc<TriangleSurface>),
+}
+
+impl From<ConvexShape> for ColliderShape {
+    fn from(shape: ConvexShape) -> Self {
+        ColliderShape::Convex(shape)
+    }
 }
 
 impl ColliderShape {
     /// Radius of the shape's sharpest feature, m, if its collider does not
     /// declare one: a ball and a capsule meet things with their own curve, a
-    /// box and a hull with a corner rounded by [`CORNER_ROUNDING`].
+    /// box, a hull and triangles with a corner rounded by
+    /// [`CORNER_ROUNDING`].
     pub fn default_bluntness(&self) -> f32 {
         match self {
-            ColliderShape::Sphere { radius } | ColliderShape::Capsule { radius, .. } => *radius,
-            ColliderShape::Box { .. }
-            | ColliderShape::ConvexHull { .. }
-            | ColliderShape::Surface { .. } => CORNER_ROUNDING,
+            ColliderShape::Convex(
+                ConvexShape::Sphere { radius } | ConvexShape::Capsule { radius, .. },
+            ) => *radius,
+            ColliderShape::Convex(ConvexShape::Box { .. } | ConvexShape::Hull { .. })
+            | ColliderShape::Surface(_) => CORNER_ROUNDING,
         }
     }
 
     /// Compute the mass from shape and density.
     pub fn compute_mass(&self, density: f32) -> f32 {
         match self {
-            ColliderShape::Sphere { radius } => {
-                let volume = (4.0 / 3.0) * std::f32::consts::PI * radius.powi(3);
-                volume * density
-            }
-            ColliderShape::Box { half_extents } => {
-                let volume = 8.0 * half_extents.x * half_extents.y * half_extents.z;
-                volume * density
-            }
-            ColliderShape::Capsule {
-                half_height,
-                radius,
-            } => {
-                let r = *radius;
-                let cyl_h = 2.0 * (half_height - r);
-                let pi = std::f32::consts::PI;
-                let volume = pi * r * r * (cyl_h + (4.0 / 3.0) * r);
-                volume * density
-            }
-            ColliderShape::ConvexHull { hull } => hull.compute_volume() * density,
-            ColliderShape::Surface { .. } => {
+            ColliderShape::Convex(shape) => shape.compute_mass(density),
+            ColliderShape::Surface(_) => {
                 unreachable!("a triangle surface has no volume: its bulk declares its mass")
             }
         }
@@ -82,14 +63,8 @@ impl ColliderShape {
     /// Compute the local inertia tensor given mass.
     pub fn compute_inertia(&self, mass: f32) -> Matrix3<f32> {
         match self {
-            ColliderShape::Sphere { radius } => sphere_inertia_tensor(mass, *radius),
-            ColliderShape::Box { half_extents } => box_inertia_tensor(mass, *half_extents),
-            ColliderShape::Capsule {
-                half_height,
-                radius,
-            } => capsule_inertia_tensor(mass, *half_height, *radius),
-            ColliderShape::ConvexHull { hull } => hull.compute_inertia(mass),
-            ColliderShape::Surface { .. } => {
+            ColliderShape::Convex(shape) => shape.compute_inertia(mass),
+            ColliderShape::Surface(_) => {
                 unreachable!("a triangle surface has no volume: its bulk declares its inertia")
             }
         }
@@ -100,24 +75,8 @@ impl ColliderShape {
     /// along it.
     pub fn projected_area(&self, direction: Vector3<f32>) -> f32 {
         match self {
-            ColliderShape::Sphere { radius } => std::f32::consts::PI * radius * radius,
-            ColliderShape::Box { half_extents: h } => {
-                4.0 * (h.y * h.z * direction.x.abs()
-                    + h.x * h.z * direction.y.abs()
-                    + h.x * h.y * direction.z.abs())
-            }
-            ColliderShape::Capsule {
-                half_height,
-                radius,
-            } => {
-                // The caps' disc, and the cylinder's rectangle foreshortened
-                // by how far the flow is off its axis.
-                let cylinder = 2.0 * (half_height - radius).max(0.0);
-                let across_axis = direction.cross(&Vector3::y()).norm();
-                std::f32::consts::PI * radius * radius + 2.0 * radius * cylinder * across_axis
-            }
-            ColliderShape::ConvexHull { hull } => hull.projected_area(direction),
-            ColliderShape::Surface { .. } => {
+            ColliderShape::Convex(shape) => shape.projected_area(direction),
+            ColliderShape::Surface(_) => {
                 unreachable!("a triangle surface is never an envelope: its bulk declares one")
             }
         }
@@ -126,24 +85,16 @@ impl ColliderShape {
     /// Get the bounding radius of the shape.
     pub fn bounding_radius(&self) -> f32 {
         match self {
-            ColliderShape::Sphere { radius } => *radius,
-            ColliderShape::Box { half_extents } => half_extents.norm(),
-            ColliderShape::Capsule { half_height, .. } => *half_height,
-            ColliderShape::ConvexHull { hull } => hull.bounding_radius,
-            ColliderShape::Surface { surface } => surface.reach(),
+            ColliderShape::Convex(shape) => shape.bounding_radius(),
+            ColliderShape::Surface(surface) => surface.reach(),
         }
     }
 
     /// Get the XZ footprint radius of the shape on a horizontal surface.
     pub fn footprint_radius(&self) -> f32 {
         match self {
-            ColliderShape::Sphere { radius } => *radius,
-            ColliderShape::Box { half_extents } => {
-                (half_extents.x * half_extents.x + half_extents.z * half_extents.z).sqrt()
-            }
-            ColliderShape::Capsule { radius, .. } => *radius,
-            ColliderShape::ConvexHull { hull } => hull.bounding_radius,
-            ColliderShape::Surface { surface } => surface.reach(),
+            ColliderShape::Convex(shape) => shape.footprint_radius(),
+            ColliderShape::Surface(surface) => surface.reach(),
         }
     }
 
@@ -158,7 +109,7 @@ impl ColliderShape {
 
     /// Whether this is a triangle surface, which no convex routine takes.
     pub fn is_surface(&self) -> bool {
-        matches!(self, ColliderShape::Surface { .. })
+        matches!(self, ColliderShape::Surface(_))
     }
 }
 
@@ -248,7 +199,7 @@ pub struct ColliderDesc {
 impl ColliderDesc {
     pub fn sphere(radius: f32) -> Self {
         Self {
-            shape: ColliderShape::Sphere { radius },
+            shape: ColliderShape::Convex(ConvexShape::Sphere { radius }),
             offset: Isometry3::identity(),
             density: 1000.0,
             material: ColliderMaterial::default(),
@@ -259,7 +210,7 @@ impl ColliderDesc {
 
     pub fn box_shape(half_extents: Vector3<f32>) -> Self {
         Self {
-            shape: ColliderShape::Box { half_extents },
+            shape: ColliderShape::Convex(ConvexShape::Box { half_extents }),
             offset: Isometry3::identity(),
             density: 1000.0,
             material: ColliderMaterial::default(),
@@ -270,7 +221,7 @@ impl ColliderDesc {
 
     pub fn convex_hull(hull: Arc<ConvexHull>) -> Self {
         Self {
-            shape: ColliderShape::ConvexHull { hull },
+            shape: ColliderShape::Convex(ConvexShape::Hull { hull }),
             offset: Isometry3::identity(),
             density: 1000.0,
             material: ColliderMaterial::default(),
@@ -281,10 +232,10 @@ impl ColliderDesc {
 
     pub fn capsule(half_height: f32, radius: f32) -> Self {
         Self {
-            shape: ColliderShape::Capsule {
+            shape: ColliderShape::Convex(ConvexShape::Capsule {
                 half_height,
                 radius,
-            },
+            }),
             offset: Isometry3::identity(),
             density: 1000.0,
             material: ColliderMaterial::default(),
@@ -298,9 +249,9 @@ impl ColliderDesc {
     /// blasts see of it. Both are in the collider's frame. Its density is
     /// the hull's and is not set again by [`Self::density`].
     pub fn surface(surface: Arc<TriangleSurface>, hull: Arc<ConvexHull>, density: f32) -> Self {
-        let hull = Volume::centred(ColliderShape::ConvexHull { hull });
+        let hull = Volume::centred(ColliderShape::Convex(ConvexShape::Hull { hull }));
         Self {
-            shape: ColliderShape::Surface { surface },
+            shape: ColliderShape::Surface(surface),
             offset: Isometry3::identity(),
             density,
             material: ColliderMaterial::default(),
@@ -528,8 +479,6 @@ impl Collider {
 
 #[cfg(test)]
 mod tests {
-    use std::f32::consts::PI;
-
     use super::*;
     use crate::collision::convex_hull::cube_hull;
     use crate::collision::SurfaceId;
@@ -580,9 +529,9 @@ mod tests {
             .attach_collider(body, surface_collider(half, 2000.0))
             .unwrap();
 
-        let hull = ColliderShape::ConvexHull {
+        let hull = ColliderShape::Convex(ConvexShape::Hull {
             hull: Arc::new(cube_hull(half)),
-        };
+        });
         let mass = hull.compute_mass(2000.0);
         let collider = world.collider(handle).unwrap();
         assert!(collider.shape().is_surface());
@@ -594,7 +543,7 @@ mod tests {
         assert_eq!(envelope.len(), 1);
         assert!(matches!(
             envelope[0].shape,
-            ColliderShape::ConvexHull { .. }
+            ColliderShape::Convex(ConvexShape::Hull { .. })
         ));
         assert!((collider.shape().bounding_radius() - half.norm()).abs() < 1e-6);
     }
@@ -614,9 +563,9 @@ mod tests {
     #[should_panic(expected = "needs a bulk declaring its mass and envelope")]
     fn a_surface_collider_whose_bulk_leaves_its_mass_to_it_is_refused() {
         let half = Vector3::repeat(0.5);
-        let hull = Volume::centred(ColliderShape::ConvexHull {
+        let hull = Volume::centred(ColliderShape::Convex(ConvexShape::Hull {
             hull: Arc::new(cube_hull(half)),
-        });
+        }));
         let desc = surface_collider(half, 1000.0).bulk(BulkShape::displacing(vec![hull]));
         let mut world = PhysicsWorld::default();
         let body = world.create_body(RigidBodyDesc::dynamic());
@@ -626,9 +575,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "a triangle surface is not a volume")]
     fn a_surface_is_not_a_volume() {
-        Volume::centred(ColliderShape::Surface {
-            surface: box_surface(Vector3::repeat(0.5)),
-        });
+        Volume::centred(ColliderShape::Surface(box_surface(Vector3::repeat(0.5))));
     }
 
     /// A surface on a static body holds up a ball dropped on it, and the
@@ -677,47 +624,5 @@ mod tests {
             y < -1.0,
             "the loose surface fell through the ground, at {y}"
         );
-    }
-
-    #[test]
-    fn a_box_presents_one_face_head_on_and_more_obliquely() {
-        let shape = ColliderShape::Box {
-            half_extents: Vector3::new(1.0, 0.5, 0.25),
-        };
-        assert!((shape.projected_area(Vector3::x()) - 0.5).abs() < 1e-6);
-        assert!((shape.projected_area(Vector3::z()) - 2.0).abs() < 1e-6);
-        let diagonal = Vector3::new(1.0, 0.0, 1.0).normalize();
-        assert!((shape.projected_area(diagonal) - 2.5 / 2f32.sqrt()).abs() < 1e-5);
-    }
-
-    #[test]
-    fn a_hull_presents_the_same_area_as_the_box_it_is() {
-        let half = Vector3::new(1.0, 0.5, 0.25);
-        let hull = ColliderShape::ConvexHull {
-            hull: Arc::new(cube_hull(half)),
-        };
-        let solid = ColliderShape::Box { half_extents: half };
-        for direction in [
-            Vector3::x(),
-            Vector3::y(),
-            Vector3::new(1.0, 2.0, -3.0).normalize(),
-        ] {
-            let (a, b) = (
-                hull.projected_area(direction),
-                solid.projected_area(direction),
-            );
-            assert!((a - b).abs() < 1e-5, "{direction:?}: hull {a}, box {b}");
-        }
-    }
-
-    #[test]
-    fn a_capsule_end_on_presents_its_disc_and_side_on_its_outline() {
-        let shape = ColliderShape::Capsule {
-            half_height: 0.5,
-            radius: 0.2,
-        };
-        assert!((shape.projected_area(Vector3::y()) - PI * 0.04).abs() < 1e-6);
-        let side = PI * 0.04 + 0.4 * 0.6;
-        assert!((shape.projected_area(Vector3::x()) - side).abs() < 1e-6);
     }
 }

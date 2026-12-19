@@ -25,6 +25,7 @@ use crate::character::locomotion::DownConfig;
 use crate::character::{
     AttitudeControl, CharacterIntent, CharacterState, Grounding, LocomotionConfig,
 };
+use crate::collision::ConvexShape;
 use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, ProceduralMesh, Renderable, RigidBodyComponent,
     Rotation, Velocity,
@@ -168,9 +169,11 @@ fn stilts_and_head(rig: &StiltRigConfig, clearance: f32) -> BulkShape {
     let shoulder = hip + rig.haunch_height;
     let crown = shoulder + rig.neck_length;
     let at = |height: f32, across: f32| Vector3::new(across, height - clearance, 0.0);
-    let capsule = |length: f32, radius: f32| ColliderShape::Capsule {
-        half_height: 0.5 * length + radius,
-        radius,
+    let capsule = |length: f32, radius: f32| {
+        ColliderShape::Convex(ConvexShape::Capsule {
+            half_height: 0.5 * length + radius,
+            radius,
+        })
     };
     let stilt = capsule(hip, rig.leg_radius);
     BulkShape::displacing(vec![
@@ -185,9 +188,9 @@ fn stilts_and_head(rig: &StiltRigConfig, clearance: f32) -> BulkShape {
             at(shoulder + 0.5 * rig.neck_length, 0.0),
         ),
         Volume::at(
-            ColliderShape::Sphere {
+            ColliderShape::Convex(ConvexShape::Sphere {
                 radius: rig.head_radius,
-            },
+            }),
             at(crown, 0.0),
         ),
     ])

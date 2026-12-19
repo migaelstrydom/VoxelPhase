@@ -4,6 +4,7 @@
 use nalgebra::Vector3;
 
 use crate::collision::continuous::{gjk_raycast, swept_sphere_triangle, SweptContact};
+use crate::collision::ConvexShape;
 use crate::collision::Triangle;
 use crate::physics::collider::ColliderShape;
 
@@ -29,7 +30,7 @@ pub(super) fn sweep_against_triangles(
     triangles: &[Triangle],
 ) -> Option<SweptContact> {
     let by_shape = match candidate.shape {
-        ColliderShape::Sphere { .. } => None,
+        ColliderShape::Convex(ConvexShape::Sphere { .. }) => None,
         _ => sweep_shape(candidate, triangles),
     };
     by_shape.or_else(|| sweep_bounding_sphere(candidate, triangles))

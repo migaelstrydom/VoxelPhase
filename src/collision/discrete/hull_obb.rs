@@ -21,6 +21,7 @@ use crate::collision::sat::{
 use crate::collision::segment::segment_segment_closest_points;
 use crate::collision::shape_view::ShapeView;
 use crate::collision::support::ConvexSupport;
+use crate::collision::ConvexShape;
 
 /// Maximum contacts to retain after reduction.
 const MAX_CONTACTS: usize = 4;
@@ -53,7 +54,7 @@ pub fn hull_obb_manifold(
     gjk_cache: Option<&mut GjkCache>,
 ) -> ContactManifold {
     let hull = match hull_view.shape {
-        crate::physics::ColliderShape::ConvexHull { hull } => hull,
+        crate::physics::ColliderShape::Convex(ConvexShape::Hull { hull }) => hull,
         _ => return ContactManifold::empty(),
     };
 
@@ -654,7 +655,7 @@ mod tests {
             obb_obb_manifold_cached(&obb_a, &obb_b, margin, &mut SatCache::default());
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: rot,
@@ -698,7 +699,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let rot = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.3);
         let view = ShapeView {
             center: Point3::origin(),
@@ -722,7 +723,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -740,7 +741,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -763,7 +764,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -785,7 +786,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -809,7 +810,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(hull_he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -838,7 +839,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -859,7 +860,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
@@ -884,7 +885,7 @@ mod tests {
         let margin = 0.02;
 
         let hull = Arc::new(cube_hull(he));
-        let shape = ColliderShape::ConvexHull { hull: hull.clone() };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull: hull.clone() });
 
         for angle_idx in 0..12 {
             let angle = angle_idx as f32 * std::f32::consts::FRAC_PI_6;
@@ -937,7 +938,7 @@ mod tests {
     fn a_hull_edge_across_any_of_four_parallel_box_edges_meets_it_edge_to_edge() {
         let he = 0.5;
         let hull = Arc::new(cube_hull(Vector3::new(he, he, he)));
-        let shape = ColliderShape::ConvexHull { hull };
+        let shape = ColliderShape::Convex(ConvexShape::Hull { hull });
         let obb = Obb::new(
             Point3::origin(),
             UnitQuaternion::identity(),

@@ -56,6 +56,7 @@ use super::split::{BodyTraits, Split};
 use super::static_geometry::StaticGeometry;
 use super::sweep::{BodySweep, SweepObstacle};
 use crate::collision::shape_view::ShapeView;
+use crate::collision::ConvexShape;
 use crate::collision::AABB;
 use crate::debug::DebugLines;
 use crate::physics::ShockPropagationConditioner;
@@ -663,9 +664,9 @@ impl PhysicsWorld {
         static_geometry: &dyn StaticGeometry,
         cast: &SphereCast<'_>,
     ) -> Option<SphereCastHit> {
-        let sphere = ColliderShape::Sphere {
+        let sphere = ColliderShape::Convex(ConvexShape::Sphere {
             radius: cast.radius,
-        };
+        });
         let view = ShapeView {
             center: cast.origin,
             rotation: UnitQuaternion::identity(),

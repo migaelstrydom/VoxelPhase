@@ -74,6 +74,7 @@ mod tests {
     use nalgebra::{Point3, Vector3};
 
     use super::*;
+    use crate::collision::ConvexShape;
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::EmptyGeometry;
     use crate::physics::fluid_drag::ANGULAR_COEFFICIENT;
@@ -187,8 +188,10 @@ mod tests {
         let density = mass / (4.0 / 3.0 * std::f32::consts::PI * radius.powi(3));
         let ball = || ColliderDesc::sphere(radius).density(density);
         let porous = ball().bulk(
-            BulkShape::displacing(vec![Volume::centred(ColliderShape::Sphere { radius })])
-                .dragging_as(1.0),
+            BulkShape::displacing(vec![Volume::centred(ColliderShape::Convex(
+                ConvexShape::Sphere { radius },
+            ))])
+            .dragging_as(1.0),
         );
         let mut world = PhysicsWorld::new(PhysicsConfig::default());
         let speed = fall(&mut world, porous, 4.0);

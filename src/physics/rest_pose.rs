@@ -24,6 +24,7 @@
 use nalgebra::{Isometry3, Point3, UnitQuaternion, UnitVector3, Vector3};
 
 use crate::collision::ConvexHull;
+use crate::collision::ConvexShape;
 
 use super::collider::ColliderShape;
 use super::handle::RigidBodyHandle;
@@ -54,13 +55,13 @@ pub fn resting_turn(
     };
     let collider = world.collider(*collider)?;
     let faces = match collider.shape() {
-        ColliderShape::ConvexHull { hull } => hull_faces(hull),
-        ColliderShape::Box { half_extents } => box_faces(half_extents),
+        ColliderShape::Convex(ConvexShape::Hull { hull }) => hull_faces(hull),
+        ColliderShape::Convex(ConvexShape::Box { half_extents }) => box_faces(half_extents),
         // A ball and a capsule have no face to lie on, and a triangle surface
         // lies where it is held.
-        ColliderShape::Sphere { .. }
-        | ColliderShape::Capsule { .. }
-        | ColliderShape::Surface { .. } => return None,
+        ColliderShape::Convex(ConvexShape::Sphere { .. })
+        | ColliderShape::Convex(ConvexShape::Capsule { .. })
+        | ColliderShape::Surface(_) => return None,
     };
     let placement = collider.world_transform(rigid.position(), rigid.rotation());
 

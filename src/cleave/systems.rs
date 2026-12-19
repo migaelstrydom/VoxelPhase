@@ -345,6 +345,7 @@ mod tests {
     use crate::app::breakage;
     use crate::app::spawnables::shared::models::texture_seam;
     use crate::app::spawnables::{ice_cleaving, ice_texture_spread, ice_uvs, IceBlock};
+    use crate::collision::ConvexShape;
     use crate::debug::DebugLines;
     use crate::fracture::PartGraph;
     use crate::fracture::{FractureSystem, PieceSplits};
@@ -660,7 +661,7 @@ mod tests {
             assert!(
                 matches!(
                     collider.shape(),
-                    crate::physics::ColliderShape::ConvexHull { .. }
+                    crate::physics::ColliderShape::Convex(ConvexShape::Hull { .. })
                 ),
                 "a cleaved piece should be a hull, not a box"
             );

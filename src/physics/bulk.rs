@@ -426,20 +426,21 @@ mod tests {
     use std::f32::consts::{FRAC_PI_2, PI};
 
     use super::*;
+    use crate::collision::ConvexShape;
     use crate::physics::{
         ColliderDesc, PhysicsImpulse, PhysicsWorld, RigidBodyDesc, RigidBodyHandle,
     };
     use crate::water::buoyancy::{lift, StillWater};
 
     fn capsule(half_height: f32, radius: f32) -> ColliderShape {
-        ColliderShape::Capsule {
+        ColliderShape::Convex(ConvexShape::Capsule {
             half_height,
             radius,
-        }
+        })
     }
 
     fn ball(radius: f32) -> ColliderShape {
-        ColliderShape::Sphere { radius }
+        ColliderShape::Convex(ConvexShape::Sphere { radius })
     }
 
     /// A blast from 3 m along +Z of the origin, travelling down -Z there.
@@ -468,7 +469,9 @@ mod tests {
         assert!((world.body(body).unwrap().mass() - expected).abs() < 1e-4);
         let parts: Vec<_> = world.envelope(body).collect();
         assert_eq!(parts.len(), 1);
-        assert!(matches!(parts[0].shape, ColliderShape::Capsule { radius, .. } if *radius == 0.25));
+        assert!(
+            matches!(parts[0].shape, ColliderShape::Convex(ConvexShape::Capsule { radius, .. }) if *radius == 0.25)
+        );
     }
 
     #[test]
@@ -483,13 +486,15 @@ mod tests {
         let expected = capsule(0.5, 0.15).compute_mass(900.0);
         assert!((world.body(body).unwrap().mass() - expected).abs() < 1e-4);
         let parts: Vec<_> = world.envelope(body).collect();
-        assert!(matches!(parts[0].shape, ColliderShape::Capsule { radius, .. } if *radius == 0.15));
+        assert!(
+            matches!(parts[0].shape, ColliderShape::Convex(ConvexShape::Capsule { radius, .. }) if *radius == 0.15)
+        );
         let handle = world.body(body).unwrap().colliders()[0];
         let collider = world.collider(handle).unwrap();
         assert!((collider.mass() - expected).abs() < 1e-4);
         assert!(matches!(
             collider.shape(),
-            ColliderShape::Capsule { radius, .. } if *radius == 0.25
+            ColliderShape::Convex(ConvexShape::Capsule { radius, .. }) if *radius == 0.25
         ));
     }
 
@@ -530,7 +535,10 @@ mod tests {
         assert!((world.body(body).unwrap().mass() - expected).abs() < 1e-3);
         let parts: Vec<_> = world.envelope(body).collect();
         assert_eq!(parts.len(), 1);
-        assert!(matches!(parts[0].shape, ColliderShape::Sphere { .. }));
+        assert!(matches!(
+            parts[0].shape,
+            ColliderShape::Convex(ConvexShape::Sphere { .. })
+        ));
         assert!((parts[0].offset.translation.vector.y - 0.6).abs() < 1e-6);
     }
 
@@ -695,9 +703,9 @@ mod tests {
             ColliderDesc::box_shape(half)
                 .offset_translation(Vector3::x() * x)
                 .bulk(
-                    BulkShape::displacing(vec![Volume::centred(ColliderShape::Box {
-                        half_extents: half,
-                    })])
+                    BulkShape::displacing(vec![Volume::centred(ColliderShape::Convex(
+                        ConvexShape::Box { half_extents: half },
+                    ))])
                     .porous(solidity),
                 )
         };

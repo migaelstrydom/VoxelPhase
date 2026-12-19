@@ -27,6 +27,7 @@ use nalgebra::{Unit, UnitQuaternion, Vector3};
 
 use crate::collision::convex_hull::{cube_hull, ConvexHull};
 use crate::collision::hull_split::{split_hull, Plane};
+use crate::collision::ConvexShape;
 use crate::physics::ColliderShape;
 
 /// How many placements of a cut to try before giving a block up as unbreakable.
@@ -192,10 +193,11 @@ impl CleaveRule {
 /// would be cleaving the hull beside it, which this does not read.
 fn hull_of(shape: &ColliderShape) -> Option<ConvexHull> {
     match shape {
-        ColliderShape::Box { half_extents } => Some(cube_hull(*half_extents)),
-        ColliderShape::ConvexHull { hull } => Some((**hull).clone()),
-        ColliderShape::Sphere { .. } | ColliderShape::Capsule { .. } => None,
-        ColliderShape::Surface { .. } => {
+        ColliderShape::Convex(ConvexShape::Box { half_extents }) => Some(cube_hull(*half_extents)),
+        ColliderShape::Convex(ConvexShape::Hull { hull }) => Some((**hull).clone()),
+        ColliderShape::Convex(ConvexShape::Sphere { .. })
+        | ColliderShape::Convex(ConvexShape::Capsule { .. }) => None,
+        ColliderShape::Surface(_) => {
             unreachable!("a triangle surface is not cleaved: its hull beside it would be")
         }
     }
@@ -264,9 +266,9 @@ mod tests {
     use super::*;
 
     fn block() -> ColliderShape {
-        ColliderShape::Box {
+        ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::new(0.3, 0.15, 0.2),
-        }
+        })
     }
 
     fn volume(shape: &ColliderShape) -> f32 {
@@ -373,7 +375,7 @@ mod tests {
         let rule = CleaveRule::default();
         let (mut tried, mut broke) = (0, 0);
         for half in shapes {
-            let shape = ColliderShape::Box { half_extents: half };
+            let shape = ColliderShape::Convex(ConvexShape::Box { half_extents: half });
             for salt in 0..200u32 {
                 // Anywhere on or just outside the block, corners included.
                 let hit = half.component_mul(&Vector3::new(
@@ -402,9 +404,9 @@ mod tests {
 
     #[test]
     fn a_block_too_small_to_be_worth_breaking_says_so() {
-        let crumb = ColliderShape::Box {
+        let crumb = ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::repeat(0.05),
-        };
+        });
         assert!(CleaveRule::default()
             .cleave(&crumb, Vector3::zeros(), 1)
             .is_none());
@@ -412,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_shape_that_is_not_a_solid_is_not_cleaved() {
-        let ball = ColliderShape::Sphere { radius: 0.4 };
+        let ball = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.4 });
         assert!(CleaveRule::default()
             .cleave(&ball, Vector3::zeros(), 1)
             .is_none());
@@ -429,9 +431,9 @@ mod tests {
             .iter()
             .max_by(|a, b| a.hull.compute_volume().total_cmp(&b.hull.compute_volume()))
             .expect("a piece");
-        let shape = ColliderShape::ConvexHull {
+        let shape = ColliderShape::Convex(ConvexShape::Hull {
             hull: std::sync::Arc::new(biggest.hull.clone()),
-        };
+        });
         assert!(CleaveRule::default()
             .cleave(&shape, Vector3::zeros(), 4)
             .is_some());

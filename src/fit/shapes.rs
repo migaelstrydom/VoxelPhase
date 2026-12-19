@@ -85,6 +85,7 @@ impl Collided for Shapes {
 
 #[cfg(test)]
 mod tests {
+    use crate::collision::ConvexShape;
     use nalgebra::{UnitQuaternion, Vector3};
 
     use super::*;
@@ -95,9 +96,9 @@ mod tests {
             UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.5 * std::f32::consts::PI);
         let shapes = Shapes::new([(
             Isometry3::from_parts(Vector3::new(1.0, 0.0, 0.0).into(), quarter_turn),
-            ColliderShape::Box {
+            ColliderShape::Convex(ConvexShape::Box {
                 half_extents: Vector3::new(0.5, 0.1, 0.1),
-            },
+            }),
         )]);
         // Its long side stands along Y now.
         let above = shapes.outside(Point3::new(1.0, 0.75, 0.0));
@@ -111,7 +112,7 @@ mod tests {
         let ball = |x: f32| {
             (
                 Isometry3::translation(x, 0.0, 0.0),
-                ColliderShape::Sphere { radius: 0.5 },
+                ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
             )
         };
         let (one, two) = (

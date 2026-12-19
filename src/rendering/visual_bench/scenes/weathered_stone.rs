@@ -30,6 +30,7 @@ use crate::app::spawnables::{
 };
 use crate::cleave::CleavePiece;
 use crate::collision::convex_hull::ConvexHull;
+use crate::collision::ConvexShape;
 use crate::components::{ModelInstance, RigidBodyComponent};
 use crate::core::error::EngineResult;
 use crate::debug::DebugLines;
@@ -170,9 +171,9 @@ impl Stone {
     fn cracked(&self, hull: &ConvexHull, at: Vector3<f32>, opened: f32) -> Vec<SceneMesh> {
         let anchor = SITE + at;
         let whole = hull.translated(anchor);
-        let shape = ColliderShape::ConvexHull {
+        let shape = ColliderShape::Convex(ConvexShape::Hull {
             hull: std::sync::Arc::new(hull.clone()),
-        };
+        });
         let pieces = stone_cleaving(1000.0)
             .cleave(&shape, Vector3::new(0.1, 0.2, 0.0), CLEAVE_SALT)
             .unwrap_or_default();

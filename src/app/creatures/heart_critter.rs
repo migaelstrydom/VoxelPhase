@@ -19,6 +19,7 @@ use specs::{Builder, Entity, World, WorldExt};
 use crate::animation::critter::{CritterAnimator, CritterRigConfig};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::{CharacterIntent, CharacterState, Grounding, LocomotionConfig};
+use crate::collision::ConvexShape;
 use crate::components::{
     Orientation, Position, Renderable, RigidBodyComponent, Rotation, Velocity,
 };
@@ -81,9 +82,9 @@ fn fluff(rig: &CritterRigConfig, clearance: f32) -> BulkShape {
     // The capsule's lower end is at the foot centres, `clearance` below its
     // centre.
     let heart_rise = rig.standing_height() + rig.torso_rise() - clearance;
-    let heart = ColliderShape::Box {
+    let heart = ColliderShape::Convex(ConvexShape::Box {
         half_extents: Vector3::new(rig.torso_width, rig.torso_height, rig.torso_depth) * 0.5,
-    };
+    });
     BulkShape::displacing(vec![Volume::at(heart, Vector3::y() * heart_rise)])
 }
 

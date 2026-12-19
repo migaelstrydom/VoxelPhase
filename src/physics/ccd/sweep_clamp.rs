@@ -27,6 +27,7 @@ use crate::collision::contact::FeatureId;
 use crate::collision::mesh::obb_patch::obb_patch_manifold;
 use crate::collision::mesh::seam_filter::{filter_patch, COPLANAR_DOT};
 use crate::collision::obb::Obb;
+use crate::collision::ConvexShape;
 use crate::collision::MeshPatch;
 use crate::physics::collider::ColliderShape;
 use crate::physics::contact_event::{ContactEvent, ContactSource};
@@ -181,7 +182,7 @@ impl SweepClampCcd {
         static_geometry: &dyn StaticGeometry,
         contact_margin: f32,
     ) -> SmallVec<[SolverContact; 4]> {
-        let ColliderShape::Box { half_extents } = &candidate.shape else {
+        let ColliderShape::Convex(ConvexShape::Box { half_extents }) = &candidate.shape else {
             return smallvec![single_point_contact(impact)];
         };
         let view = candidate.view_at(impact.toi);

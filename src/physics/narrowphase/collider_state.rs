@@ -124,6 +124,7 @@ pub(super) fn collect_collider_states_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collision::ConvexShape;
 
     fn slab() -> ColliderState {
         ColliderState {
@@ -131,9 +132,9 @@ mod tests {
             collider_handle: ColliderHandle(generational_arena::Index::from_raw_parts(0, 0)),
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
-            shape: ColliderShape::Box {
+            shape: ColliderShape::Convex(ConvexShape::Box {
                 half_extents: Vector3::new(1.0, 0.06, 0.06),
-            },
+            }),
             velocity: Vector3::zeros(),
             material: ColliderMaterial::default(),
             filter: CollisionFilter::DEFAULT,
@@ -181,9 +182,9 @@ mod tests {
         let column = crate::collision::convex_hull::prism_hull(20, 0.7, 4.0)
             .translated(Vector3::new(0.0, 4.0, 0.0));
         let state = ColliderState {
-            shape: ColliderShape::ConvexHull {
+            shape: ColliderShape::Convex(ConvexShape::Hull {
                 hull: std::sync::Arc::new(column),
-            },
+            }),
             ..slab()
         };
         let bounds = state.bounds(0.0);

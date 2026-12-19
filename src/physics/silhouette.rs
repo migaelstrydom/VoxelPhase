@@ -25,6 +25,7 @@
 //! solidities: each solidity among them times the union of its parts,
 //! summed, and never more than the whole union.
 
+use crate::collision::ConvexShape;
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 
@@ -311,16 +312,18 @@ fn outline(
         }));
     };
     match shape {
-        ColliderShape::Sphere { radius } => circle(offset * Point3::origin(), *radius),
-        ColliderShape::Capsule {
+        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
+            circle(offset * Point3::origin(), *radius)
+        }
+        ColliderShape::Convex(ConvexShape::Capsule {
             half_height,
             radius,
-        } => {
+        }) => {
             let half = (half_height - radius).max(0.0);
             circle(offset * Point3::new(0.0, half, 0.0), *radius);
             circle(offset * Point3::new(0.0, -half, 0.0), *radius);
         }
-        ColliderShape::Box { half_extents } => {
+        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
             for corner in 0..8 {
                 let sign = |bit: usize| if corner & bit == 0 { -1.0 } else { 1.0 };
                 let local = Point3::new(
@@ -331,14 +334,14 @@ fn outline(
                 out.push(project(offset * local));
             }
         }
-        ColliderShape::ConvexHull { hull } => {
+        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
             out.extend(
                 hull.vertices
                     .iter()
                     .map(|v| project(offset * Point3::from(*v))),
             );
         }
-        ColliderShape::Surface { .. } => unreachable!(
+        ColliderShape::Surface(_) => unreachable!(
             "a triangle surface is never an envelope: its collider's bulk declares the hull"
         ),
     }
@@ -417,9 +420,9 @@ mod tests {
     }
 
     fn block(half: f32) -> ColliderShape {
-        ColliderShape::Box {
+        ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::repeat(half),
-        }
+        })
     }
 
     /// Four squares tiling a square show the square they tile, and two
@@ -462,7 +465,7 @@ mod tests {
     /// other.
     #[test]
     fn a_part_behind_another_adds_nothing() {
-        let ball = ColliderShape::Sphere { radius: 0.1 };
+        let ball = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
         let offsets = [
             Isometry3::translation(-1.0, 0.0, 0.0),
             Isometry3::translation(1.0, 0.0, 0.0),

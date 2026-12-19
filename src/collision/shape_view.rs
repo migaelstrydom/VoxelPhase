@@ -12,6 +12,7 @@ use super::discrete::clipping::obb_face;
 use super::obb::Obb;
 use super::support::{ConvexSupport, SupportSphere};
 use super::AABB;
+use crate::collision::ConvexShape;
 use crate::physics::ColliderShape;
 
 /// World-space snapshot of a convex shape for collision dispatch.
@@ -35,29 +36,29 @@ impl ShapeView<'_> {
     /// Compute the world-space AABB of this shape, expanded by margin.
     pub fn query_aabb(&self, margin: f32) -> AABB {
         match self.shape {
-            ColliderShape::Sphere { radius } => {
+            ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
                 let r = radius + margin;
                 AABB::new(
                     Point3::new(self.center.x - r, self.center.y - r, self.center.z - r),
                     Point3::new(self.center.x + r, self.center.y + r, self.center.z + r),
                 )
             }
-            ColliderShape::Box { half_extents } => {
+            ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
                 let obb = Obb::new(self.center, self.rotation, *half_extents);
                 let (aabb_min, aabb_max) = obb.enclosing_aabb();
                 let margin_vec = Vector3::new(margin, margin, margin);
                 AABB::new(aabb_min - margin_vec, aabb_max + margin_vec)
             }
-            ColliderShape::Capsule {
+            ColliderShape::Convex(ConvexShape::Capsule {
                 half_height,
                 radius,
-            } => {
+            }) => {
                 let capsule = Capsule::new(self.center, self.rotation, *half_height, *radius);
                 let (aabb_min, aabb_max) = capsule.enclosing_aabb();
                 let margin_vec = Vector3::new(margin, margin, margin);
                 AABB::new(aabb_min - margin_vec, aabb_max + margin_vec)
             }
-            ColliderShape::ConvexHull { hull } => {
+            ColliderShape::Convex(ConvexShape::Hull { hull }) => {
                 let obb = Obb::new(
                     self.center + self.rotation * hull.box_center,
                     self.rotation,
@@ -67,7 +68,7 @@ impl ShapeView<'_> {
                 let margin_vec = Vector3::new(margin, margin, margin);
                 AABB::new(aabb_min - margin_vec, aabb_max + margin_vec)
             }
-            ColliderShape::Surface { surface } => {
+            ColliderShape::Surface(surface) => {
                 let bounds = surface.bounds();
                 let obb = Obb::new(
                     self.center + self.rotation * bounds.center().coords,
@@ -85,25 +86,27 @@ impl ShapeView<'_> {
 impl ConvexSupport for ShapeView<'_> {
     fn support(&self, direction: Vector3<f32>) -> Point3<f32> {
         match self.shape {
-            ColliderShape::Sphere { radius } => SupportSphere {
+            ColliderShape::Convex(ConvexShape::Sphere { radius }) => SupportSphere {
                 center: self.center,
                 radius: *radius,
             }
             .support(direction),
-            ColliderShape::Box { half_extents } => {
+            ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
                 Obb::new(self.center, self.rotation, *half_extents).support(direction)
             }
-            ColliderShape::Capsule {
+            ColliderShape::Convex(ConvexShape::Capsule {
                 half_height,
                 radius,
-            } => Capsule::new(self.center, self.rotation, *half_height, *radius).support(direction),
-            ColliderShape::ConvexHull { hull } => TransformedHull {
+            }) => {
+                Capsule::new(self.center, self.rotation, *half_height, *radius).support(direction)
+            }
+            ColliderShape::Convex(ConvexShape::Hull { hull }) => TransformedHull {
                 hull,
                 center: self.center,
                 rotation: self.rotation,
             }
             .support(direction),
-            ColliderShape::Surface { .. } => {
+            ColliderShape::Surface(_) => {
                 unreachable!("a triangle surface is not convex: it has no support point")
             }
         }
@@ -164,18 +167,18 @@ impl SupportFaceExtractor for Obb {
 impl SupportFaceExtractor for ShapeView<'_> {
     fn support_face(&self, direction: Vector3<f32>) -> Option<SupportFace> {
         match self.shape {
-            ColliderShape::Sphere { .. } => None,
-            ColliderShape::Box { half_extents } => {
+            ColliderShape::Convex(ConvexShape::Sphere { .. }) => None,
+            ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
                 Obb::new(self.center, self.rotation, *half_extents).support_face(direction)
             }
-            ColliderShape::Capsule { .. } => None,
-            ColliderShape::ConvexHull { hull } => TransformedHull {
+            ColliderShape::Convex(ConvexShape::Capsule { .. }) => None,
+            ColliderShape::Convex(ConvexShape::Hull { hull }) => TransformedHull {
                 hull,
                 center: self.center,
                 rotation: self.rotation,
             }
             .support_face(direction),
-            ColliderShape::Surface { .. } => {
+            ColliderShape::Surface(_) => {
                 unreachable!("a triangle surface is not convex: it has no support face")
             }
         }
@@ -196,7 +199,7 @@ mod tests {
         let view = ShapeView {
             center: Point3::new(1.0, 2.0, 3.0),
             rotation: UnitQuaternion::identity(),
-            shape: &ColliderShape::Sphere { radius: 0.5 },
+            shape: &ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 }),
         };
         let aabb = view.query_aabb(0.02);
         let expected_r = 0.52;
@@ -211,9 +214,9 @@ mod tests {
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
-            shape: &ColliderShape::Box {
+            shape: &ColliderShape::Convex(ConvexShape::Box {
                 half_extents: Vector3::new(1.0, 2.0, 3.0),
-            },
+            }),
         };
         let aabb = view.query_aabb(0.1);
         assert!(approx_eq(aabb.min.x, -1.1, 1e-5));
@@ -229,10 +232,10 @@ mod tests {
         let view = ShapeView {
             center: Point3::origin(),
             rotation: UnitQuaternion::identity(),
-            shape: &ColliderShape::Capsule {
+            shape: &ColliderShape::Convex(ConvexShape::Capsule {
                 half_height: 2.0,
                 radius: 0.5,
-            },
+            }),
         };
         let aabb = view.query_aabb(0.0);
         // Capsule along Y: AABB is [-0.5, -2.0, -0.5] to [0.5, 2.0, 0.5]
@@ -244,7 +247,7 @@ mod tests {
 
     #[test]
     fn support_sphere_matches_direct() {
-        let shape = ColliderShape::Sphere { radius: 1.0 };
+        let shape = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
         let view = ShapeView {
             center: Point3::new(1.0, 0.0, 0.0),
             rotation: UnitQuaternion::identity(),
@@ -263,7 +266,7 @@ mod tests {
     fn support_box_matches_direct() {
         let he = Vector3::new(1.0, 2.0, 3.0);
         let rot = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.5);
-        let shape = ColliderShape::Box { half_extents: he };
+        let shape = ColliderShape::Convex(ConvexShape::Box { half_extents: he });
         let view = ShapeView {
             center: Point3::origin(),
             rotation: rot,

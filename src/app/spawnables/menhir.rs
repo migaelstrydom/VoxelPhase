@@ -331,6 +331,7 @@ mod tests {
     use super::*;
     use crate::app::spawnables::stone::inside_out;
     use crate::collision::ConvexHull;
+    use crate::collision::ConvexShape;
     use crate::fit::{gauge, Shapes};
     use crate::physics::ColliderShape;
     use crate::rendering::vertex::Vertex;
@@ -388,9 +389,9 @@ mod tests {
         // The egg stands 15 cm over the worn tip.
         let egg = Shapes::new([(
             Isometry3::identity(),
-            ColliderShape::ConvexHull {
+            ColliderShape::Convex(ConvexShape::Hull {
                 hull: Arc::new(form),
-            },
+            }),
         )]);
         let unworn = gauge(&drawn, &egg, Tolerance::STANDING.spacing());
         assert!(unworn.proud > 0.14, "{unworn:?}");

@@ -849,6 +849,7 @@ pub fn dodecahedron_hull(edge: f32) -> ConvexHull {
 mod tests {
     use super::*;
     use crate::collision::obb::Obb;
+    use crate::collision::ConvexShape;
 
     fn approx_eq(a: f32, b: f32, tol: f32) -> bool {
         (a - b).abs() < tol
@@ -969,7 +970,8 @@ mod tests {
 
         let hull_inertia = hull.compute_inertia(mass);
         let box_inertia =
-            crate::physics::ColliderShape::Box { half_extents: he }.compute_inertia(mass);
+            crate::physics::ColliderShape::Convex(ConvexShape::Box { half_extents: he })
+                .compute_inertia(mass);
 
         for i in 0..3 {
             for j in 0..3 {

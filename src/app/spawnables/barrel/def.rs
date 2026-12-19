@@ -23,6 +23,7 @@ use super::profile::BarrelProfile;
 use super::texture::{head_texture, side_texture, HEAD_SIZE, SIDE_HEIGHT, SIDE_WIDTH, STAVES};
 use crate::app::spawnables::shared::textures::seed_from_position;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
+use crate::collision::ConvexShape;
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
@@ -96,9 +97,9 @@ fn outer_volume() -> Volume {
 
 /// A barrel profile as a hull shape, one flat face per stave.
 fn hull_shape(profile: &BarrelProfile) -> ColliderShape {
-    ColliderShape::ConvexHull {
+    ColliderShape::Convex(ConvexShape::Hull {
         hull: Arc::new(profile.hull(STAVES, HULL_RINGS)),
-    }
+    })
 }
 
 impl Spawnable for BarrelDef {

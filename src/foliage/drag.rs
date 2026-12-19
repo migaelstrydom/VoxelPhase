@@ -33,6 +33,7 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use super::shape::{FoliageShape, Lobe};
+use crate::collision::ConvexShape;
 use crate::physics::{
     Collider, ColliderShape, EnvelopePart, ForceContext, ForceOutput, MediumDrag, PhysicsWorld,
     RigidBody, RigidBodyHandle, SubstepForceProvider,
@@ -449,17 +450,23 @@ fn membership(point: Point3<f32>, lobes: &[PosedLobe]) -> Option<(f32, &PosedLob
 /// grid of cells over the box it fills, less those outside a round shape.
 fn samples(shape: &ColliderShape) -> SmallVec<[Vector3<f32>; 27]> {
     let (centre, half) = match shape {
-        ColliderShape::Sphere { radius } => (Vector3::zeros(), Vector3::repeat(*radius)),
-        ColliderShape::Capsule {
+        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
+            (Vector3::zeros(), Vector3::repeat(*radius))
+        }
+        ColliderShape::Convex(ConvexShape::Capsule {
             half_height,
             radius,
-        } => (
+        }) => (
             Vector3::zeros(),
             Vector3::new(*radius, *half_height, *radius),
         ),
-        ColliderShape::Box { half_extents } => (Vector3::zeros(), *half_extents),
-        ColliderShape::ConvexHull { hull } => (hull.box_center, hull.box_half_extents),
-        ColliderShape::Surface { .. } => unreachable!(
+        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
+            (Vector3::zeros(), *half_extents)
+        }
+        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
+            (hull.box_center, hull.box_half_extents)
+        }
+        ColliderShape::Surface(_) => unreachable!(
             "a triangle surface is never an envelope: its collider's bulk declares the hull"
         ),
     };
@@ -485,17 +492,18 @@ fn samples(shape: &ColliderShape) -> SmallVec<[Vector3<f32>; 27]> {
 /// hull is taken as the box it fills.
 fn within(shape: &ColliderShape, point: Vector3<f32>) -> bool {
     match shape {
-        ColliderShape::Sphere { radius } => point.magnitude() <= *radius,
-        ColliderShape::Capsule {
+        ColliderShape::Convex(ConvexShape::Sphere { radius }) => point.magnitude() <= *radius,
+        ColliderShape::Convex(ConvexShape::Capsule {
             half_height,
             radius,
-        } => {
+        }) => {
             let end = (half_height - radius).max(0.0);
             let axis = Vector3::new(0.0, point.y.clamp(-end, end), 0.0);
             (point - axis).magnitude() <= *radius
         }
-        ColliderShape::Box { .. } | ColliderShape::ConvexHull { .. } => true,
-        ColliderShape::Surface { .. } => unreachable!(
+        ColliderShape::Convex(ConvexShape::Box { .. })
+        | ColliderShape::Convex(ConvexShape::Hull { .. }) => true,
+        ColliderShape::Surface(_) => unreachable!(
             "a triangle surface is never an envelope: its collider's bulk declares the hull"
         ),
     }

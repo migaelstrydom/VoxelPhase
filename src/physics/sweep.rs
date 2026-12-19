@@ -343,6 +343,7 @@ mod tests {
 
     use super::*;
     use crate::collision::convex_hull::dodecahedron_hull;
+    use crate::collision::ConvexShape;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::bench_harness::triangle_twin::{
         blob_and_twin, paths_round_the_blob, placed,
@@ -479,7 +480,7 @@ mod tests {
             let rotation = nalgebra::UnitQuaternion::from_euler_angles(0.0, turn, 0.0);
             let base = world.create_body(RigidBodyDesc::dynamic().rotation(rotation));
             world.attach_collider(base, ColliderDesc::box_shape(Vector3::new(0.5, 0.5, 0.5)));
-            let sphere = ColliderShape::Sphere { radius };
+            let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius });
             let outward = rotation * Vector3::x();
             let view = ShapeView {
                 center: Point3::from(outward * 0.55) + Vector3::y() * 2.0,
@@ -509,7 +510,7 @@ mod tests {
     /// faster, sees one moving slower, and sees a static one whatever.
     #[test]
     fn slower_than_passes_through_what_flies() {
-        let sphere = ColliderShape::Sphere { radius: 0.1 };
+        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
         let view = ShapeView {
             center: Point3::new(0.0, 3.0, 0.0),
             rotation: nalgebra::UnitQuaternion::identity(),
@@ -534,7 +535,7 @@ mod tests {
     /// A body the sweep is told it sees is met however fast it moves.
     #[test]
     fn seeing_meets_a_fast_body() {
-        let sphere = ColliderShape::Sphere { radius: 0.1 };
+        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
         let view = ShapeView {
             center: Point3::new(0.0, 3.0, 0.0),
             rotation: nalgebra::UnitQuaternion::identity(),
@@ -566,7 +567,7 @@ mod tests {
         let mut world = world();
         let ball = world.create_body(RigidBodyDesc::dynamic().position(Point3::new(0.0, 3.0, 0.0)));
         world.attach_collider(ball, ColliderDesc::sphere(0.5));
-        let sphere = ColliderShape::Sphere { radius: 0.25 };
+        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.25 });
         let view = ShapeView {
             center: Point3::new(0.3, 2.5, 0.0),
             rotation: nalgebra::UnitQuaternion::identity(),
@@ -591,7 +592,7 @@ mod tests {
     fn a_sphere_cast_onto_a_box_face_has_the_face_normal() {
         let mut world = world();
         let base = cube(&mut world, Point3::new(0.0, 0.0, 0.0), 0.5);
-        let sphere = ColliderShape::Sphere { radius: 0.1 };
+        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.1 });
         for x in [0.0, 0.2, -0.3] {
             let view = ShapeView {
                 center: Point3::new(x, 2.0, x),
@@ -614,17 +615,17 @@ mod tests {
     /// The shapes cast at the blob.
     fn cast_shapes() -> [ColliderShape; 4] {
         [
-            ColliderShape::Sphere { radius: 0.2 },
-            ColliderShape::Box {
+            ColliderShape::Convex(ConvexShape::Sphere { radius: 0.2 }),
+            ColliderShape::Convex(ConvexShape::Box {
                 half_extents: Vector3::new(0.3, 0.1, 0.2),
-            },
-            ColliderShape::Capsule {
+            }),
+            ColliderShape::Convex(ConvexShape::Capsule {
                 half_height: 0.4,
                 radius: 0.15,
-            },
-            ColliderShape::ConvexHull {
+            }),
+            ColliderShape::Convex(ConvexShape::Hull {
                 hull: Arc::new(dodecahedron_hull(0.25)),
-            },
+            }),
         ]
     }
 
@@ -692,7 +693,7 @@ mod tests {
     /// not; a surface on a body that can move stops nothing.
     #[test]
     fn a_cast_passes_through_a_surface_it_does_not_look_for() {
-        let sphere = ColliderShape::Sphere { radius: 0.2 };
+        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.2 });
         let view = ShapeView {
             center: placed() * Point3::new(1.0, 4.0, 1.0),
             rotation: UnitQuaternion::identity(),

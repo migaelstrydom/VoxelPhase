@@ -288,6 +288,7 @@ fn voussoir_geometry(
 mod tests {
     use super::*;
     use crate::app::breakage;
+    use crate::collision::ConvexShape;
     use crate::components::RigidBodyComponent;
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
@@ -421,9 +422,9 @@ mod tests {
                 "voussoir {i} is folded whole"
             );
 
-            let shape = ColliderShape::ConvexHull {
+            let shape = ColliderShape::Convex(ConvexShape::Hull {
                 hull: Arc::new(hull.clone()),
-            };
+            });
             for salt in 0..12u32 {
                 let hit = Vector3::new(
                     ((salt * 7) % 5) as f32 * 0.1 - 0.2,

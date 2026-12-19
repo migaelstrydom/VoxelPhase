@@ -551,6 +551,7 @@ pub fn check_rest(trial: &mut RestTrial, report: &mut Report) -> Section {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collision::ConvexShape;
     use crate::level::resolve_placements;
     use crate::level_check::build_terrain;
 
@@ -669,7 +670,8 @@ mod tests {
         let (body, _, _) = trial.objects()[0].bodies[0];
         let body = physics.world.body(body).unwrap();
         let collider = physics.world.collider(body.colliders()[0]).unwrap();
-        let crate::physics::ColliderShape::ConvexHull { hull } = collider.shape() else {
+        let crate::physics::ColliderShape::Convex(ConvexShape::Hull { hull }) = collider.shape()
+        else {
             panic!("a fence post's collider is a {:?}", collider.shape());
         };
         let top = hull.vertices.iter().map(|v| v.y).fold(f32::MIN, f32::max);

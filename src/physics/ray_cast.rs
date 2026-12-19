@@ -11,6 +11,7 @@ use crate::collision::convex_hull::ConvexHull;
 use crate::collision::obb::Obb;
 use crate::collision::ray_triangle::first_ray_hit;
 use crate::collision::shape_view::ShapeView;
+use crate::collision::ConvexShape;
 use crate::collision::AABB;
 use crate::sensing::ProbeHit;
 
@@ -26,17 +27,17 @@ pub(super) fn ray_vs_shape(
 ) -> Option<ProbeHit> {
     let (center, rotation) = (target.center, target.rotation);
     match target.shape {
-        ColliderShape::Sphere { radius } => {
+        ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
             ray_vs_sphere(origin, direction, length, center, *radius)
         }
-        ColliderShape::Box { half_extents } => {
+        ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
             let obb = Obb::new(center, rotation, *half_extents);
             ray_vs_obb(origin, origin + direction * length, &obb, *half_extents)
         }
-        ColliderShape::Capsule {
+        ColliderShape::Convex(ConvexShape::Capsule {
             half_height,
             radius,
-        } => ray_vs_capsule(
+        }) => ray_vs_capsule(
             origin,
             direction,
             length,
@@ -45,10 +46,10 @@ pub(super) fn ray_vs_shape(
             *half_height,
             *radius,
         ),
-        ColliderShape::ConvexHull { hull } => {
+        ColliderShape::Convex(ConvexShape::Hull { hull }) => {
             ray_vs_convex_hull(origin, direction, length, center, rotation, hull)
         }
-        ColliderShape::Surface { surface } => {
+        ColliderShape::Surface(surface) => {
             let end = origin + direction * length;
             let path = AABB::new(origin.inf(&end), origin.sup(&end));
             let triangles = surface.triangles_near(&path, &target.pose());

@@ -13,6 +13,7 @@ use super::handle::RigidBodyHandle;
 use super::pipeline::pair::{PairHeader, PairManifold, SolverManifold};
 use super::static_geometry::StaticGeometry;
 use crate::collision::shape_view::ShapeView;
+use crate::collision::ConvexShape;
 use crate::debug::{DebugLines, DebugLog, DebugOverlays};
 use crate::rendering::Colour;
 
@@ -398,18 +399,18 @@ impl PhysicsDebugger {
                 let rotation = world_tf.rotation;
 
                 match collider.shape() {
-                    super::ColliderShape::Sphere { radius } => {
+                    super::ColliderShape::Convex(ConvexShape::Sphere { radius }) => {
                         overlays.add_sphere(center, *radius, colour);
                     }
-                    super::ColliderShape::Capsule {
+                    super::ColliderShape::Convex(ConvexShape::Capsule {
                         half_height,
                         radius,
-                    } => {
+                    }) => {
                         overlays.add_capsule(center, rotation, *half_height, *radius, colour);
                     }
-                    super::ColliderShape::Box { .. }
-                    | super::ColliderShape::ConvexHull { .. }
-                    | super::ColliderShape::Surface { .. } => {}
+                    super::ColliderShape::Convex(ConvexShape::Box { .. })
+                    | super::ColliderShape::Convex(ConvexShape::Hull { .. })
+                    | super::ColliderShape::Surface(_) => {}
                 }
             }
         }

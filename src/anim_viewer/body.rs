@@ -91,7 +91,7 @@ impl Body {
     /// The height a supported capsule's centre rests at, which is what the
     /// game hands the animator as the pelvis.
     ///
-    /// `ColliderShape::Capsule::half_height` includes the caps, so a resting
+    /// `ConvexShape::Capsule::half_height` includes the caps, so a resting
     /// capsule's centre sits exactly one half-height above the surface.
     pub fn ride_height(config: &LocomotionConfig) -> f32 {
         config.collider_half_height

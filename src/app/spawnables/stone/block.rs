@@ -295,6 +295,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 mod tests {
     use super::*;
     use crate::app::breakage;
+    use crate::collision::ConvexShape;
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
@@ -396,9 +397,9 @@ mod tests {
     #[test]
     fn a_block_cracks_in_two() {
         let rule = stone_cleaving(700.0);
-        let shape = ColliderShape::Box {
+        let shape = ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::new(0.25, 0.6, 0.3),
-        };
+        });
         let pieces = rule
             .cleave(&shape, Vector3::new(0.0, 0.5, 0.0), 3)
             .expect("a block this size cracks");

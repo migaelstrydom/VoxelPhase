@@ -10,6 +10,7 @@ use crate::collision::contact::ContactManifold;
 use crate::collision::discrete::gjk::GjkCache;
 use crate::collision::dispatch;
 use crate::collision::sat::SatCache;
+use crate::collision::ConvexShape;
 use crate::physics::body::RigidBody;
 use crate::physics::collider::{Collider, ColliderMaterial, ColliderShape};
 use crate::physics::handle::ColliderHandle;
@@ -205,16 +206,28 @@ pub fn generate_dynamic_contacts(
 
         // SAT cache: look up for Box-Box, ConvexHull-ConvexHull, and Box-ConvexHull pairs.
         let mut sat_cache_opt = match (&si.shape, &sj.shape) {
-            (ColliderShape::Box { .. }, ColliderShape::Box { .. })
-            | (ColliderShape::ConvexHull { .. }, ColliderShape::ConvexHull { .. })
-            | (ColliderShape::Box { .. }, ColliderShape::ConvexHull { .. })
-            | (ColliderShape::ConvexHull { .. }, ColliderShape::Box { .. }) => {
+            (
+                ColliderShape::Convex(ConvexShape::Box { .. }),
+                ColliderShape::Convex(ConvexShape::Box { .. }),
+            )
+            | (
+                ColliderShape::Convex(ConvexShape::Hull { .. }),
+                ColliderShape::Convex(ConvexShape::Hull { .. }),
+            )
+            | (
+                ColliderShape::Convex(ConvexShape::Box { .. }),
+                ColliderShape::Convex(ConvexShape::Hull { .. }),
+            )
+            | (
+                ColliderShape::Convex(ConvexShape::Hull { .. }),
+                ColliderShape::Convex(ConvexShape::Box { .. }),
+            ) => {
                 buf.active_sat_pairs
                     .insert((si.collider_handle, sj.collider_handle));
                 let key = SatPairKey::new(si.collider_handle, sj.collider_handle);
                 Some(sat_cache_map.caches.entry(key).or_default())
             }
-            (ColliderShape::Surface { .. }, _) | (_, ColliderShape::Surface { .. }) => {
+            (ColliderShape::Surface(_), _) | (_, ColliderShape::Surface(_)) => {
                 unreachable!("a triangle surface's pairs are met through its triangles above")
             }
             _ => None,
@@ -287,15 +300,34 @@ fn requires_gjk_fallback(a: &ColliderShape, b: &ColliderShape) -> bool {
     );
     !matches!(
         (a, b),
-        (ColliderShape::Sphere { .. }, ColliderShape::Sphere { .. })
-            | (ColliderShape::Sphere { .. }, ColliderShape::Box { .. })
-            | (ColliderShape::Box { .. }, ColliderShape::Sphere { .. })
-            | (ColliderShape::Box { .. }, ColliderShape::Box { .. })
-            | (ColliderShape::Sphere { .. }, ColliderShape::Capsule { .. })
-            | (ColliderShape::Capsule { .. }, ColliderShape::Sphere { .. })
-            | (ColliderShape::Box { .. }, ColliderShape::Capsule { .. })
-            | (ColliderShape::Capsule { .. }, ColliderShape::Box { .. })
-            | (ColliderShape::Capsule { .. }, ColliderShape::Capsule { .. })
+        (
+            ColliderShape::Convex(ConvexShape::Sphere { .. }),
+            ColliderShape::Convex(ConvexShape::Sphere { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Sphere { .. }),
+            ColliderShape::Convex(ConvexShape::Box { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Box { .. }),
+            ColliderShape::Convex(ConvexShape::Sphere { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Box { .. }),
+            ColliderShape::Convex(ConvexShape::Box { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Sphere { .. }),
+            ColliderShape::Convex(ConvexShape::Capsule { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Capsule { .. }),
+            ColliderShape::Convex(ConvexShape::Sphere { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Box { .. }),
+            ColliderShape::Convex(ConvexShape::Capsule { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Capsule { .. }),
+            ColliderShape::Convex(ConvexShape::Box { .. })
+        ) | (
+            ColliderShape::Convex(ConvexShape::Capsule { .. }),
+            ColliderShape::Convex(ConvexShape::Capsule { .. })
+        )
     )
 }
 
@@ -408,7 +440,7 @@ fn surface_pair_manifold(
     travel: Option<Vector3<f32>>,
     contact_margin: f32,
 ) -> ContactManifold {
-    let ColliderShape::Surface { surface: triangles } = &surface.shape else {
+    let ColliderShape::Surface(triangles) = &surface.shape else {
         unreachable!("the surface side of a surface pair is a triangle surface");
     };
     let pose = surface.view().pose();
@@ -458,14 +490,14 @@ mod tests {
     /// Box > Capsule > Sphere, matching the dispatch normal convention.
     #[test]
     fn shape_type_rank_hierarchy() {
-        let sphere = ColliderShape::Sphere { radius: 1.0 };
-        let capsule = ColliderShape::Capsule {
+        let sphere = ColliderShape::Convex(ConvexShape::Sphere { radius: 1.0 });
+        let capsule = ColliderShape::Convex(ConvexShape::Capsule {
             half_height: 1.0,
             radius: 0.5,
-        };
-        let box_shape = ColliderShape::Box {
+        });
+        let box_shape = ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::new(1.0, 1.0, 1.0),
-        };
+        });
 
         assert!(dispatch::shape_rank(&box_shape) > dispatch::shape_rank(&capsule));
         assert!(dispatch::shape_rank(&capsule) > dispatch::shape_rank(&sphere));
@@ -482,13 +514,13 @@ mod tests {
     #[test]
     fn capsule_box_pair_normal_points_a_to_b() {
         // Capsule at origin, box to the right — overlapping.
-        let capsule_shape = ColliderShape::Capsule {
+        let capsule_shape = ColliderShape::Convex(ConvexShape::Capsule {
             half_height: 1.0,
             radius: 0.5,
-        };
-        let box_shape = ColliderShape::Box {
+        });
+        let box_shape = ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::new(0.5, 0.5, 0.5),
-        };
+        });
         let rot = UnitQuaternion::identity();
 
         let capsule_center = Point3::new(0.0, 0.0, 0.0);
@@ -537,10 +569,10 @@ mod tests {
     /// Same test for sphere-box pair.
     #[test]
     fn sphere_box_pair_normal_points_a_to_b() {
-        let sphere_shape = ColliderShape::Sphere { radius: 0.5 };
-        let box_shape = ColliderShape::Box {
+        let sphere_shape = ColliderShape::Convex(ConvexShape::Sphere { radius: 0.5 });
+        let box_shape = ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::new(0.5, 0.5, 0.5),
-        };
+        });
         let rot = UnitQuaternion::identity();
 
         let sphere_center = Point3::new(0.0, 0.0, 0.0);

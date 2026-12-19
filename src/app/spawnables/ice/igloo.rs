@@ -702,6 +702,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 mod tests {
     use super::*;
 
+    use crate::collision::ConvexShape;
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{PhysicsConfig, PhysicsWorld};
@@ -828,9 +829,9 @@ mod tests {
         let rule = ice_cleaving();
         let mut refused = Vec::new();
         for (index, block) in igloo().blocks().iter().enumerate() {
-            let shape = crate::physics::ColliderShape::Box {
+            let shape = crate::physics::ColliderShape::Convex(ConvexShape::Box {
                 half_extents: block.half_extents,
-            };
+            });
             // Struck on a face, on an edge, and dead centre.
             for (salt, hit) in [
                 block

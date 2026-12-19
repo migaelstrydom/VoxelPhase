@@ -63,6 +63,7 @@ mod tests {
     use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 
     use super::{BodyTraits, Split};
+    use crate::collision::ConvexShape;
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::EmptyGeometry;
     use crate::physics::{
@@ -304,7 +305,7 @@ mod tests {
         );
         assert!(matches!(
             world.collider(compound.colliders[1]).unwrap().shape(),
-            ColliderShape::Box { .. }
+            ColliderShape::Convex(ConvexShape::Box { .. })
         ));
         assert_eq!(*new_body.filter(), traits().filter);
         assert!(new_body.ignores_static());
@@ -382,8 +383,8 @@ mod tests {
             let rebuilt = fresh.create_body(RigidBodyDesc::dynamic());
             for collider in world.body(body).unwrap().colliders() {
                 let c = world.collider(*collider).unwrap();
-                let ColliderShape::Box { half_extents } = c.shape() else {
-                    let ColliderShape::Sphere { radius } = c.shape() else {
+                let ColliderShape::Convex(ConvexShape::Box { half_extents }) = c.shape() else {
+                    let ColliderShape::Convex(ConvexShape::Sphere { radius }) = c.shape() else {
                         unreachable!()
                     };
                     let placed = world_transform(&world, *collider);
@@ -629,7 +630,10 @@ mod tests {
         let mut world = still_world();
         let body = world.create_body(RigidBodyDesc::dynamic());
         world.attach_collider(body, ColliderDesc::sphere(0.3));
-        let bulk = BulkShape::solid(Volume::centred(ColliderShape::Sphere { radius: 0.6 }), 50.0);
+        let bulk = BulkShape::solid(
+            Volume::centred(ColliderShape::Convex(ConvexShape::Sphere { radius: 0.6 })),
+            50.0,
+        );
         let declared_mass = bulk.mass().unwrap();
         let moves = world
             .attach_collider(
@@ -649,7 +653,7 @@ mod tests {
         assert_eq!(envelope.len(), 1);
         assert!(matches!(
             envelope[0].shape,
-            ColliderShape::Sphere { radius } if *radius == 0.6
+            ColliderShape::Convex(ConvexShape::Sphere { radius }) if *radius == 0.6
         ));
     }
 

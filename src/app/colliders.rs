@@ -263,11 +263,11 @@ mod tests {
         "ColliderDesc::convex_hull(",
         "build_convex_hull(",
         "ConvexHull::new(",
-        "ColliderShape::ConvexHull {",
+        "ConvexShape::Hull {",
         "StoneShape::Hull(",
         "ColliderDesc::surface(",
         "TriangleSurface::new(",
-        "ColliderShape::Surface {",
+        "ColliderShape::Surface(",
     ];
     /// What a file says once for each ball, box or capsule it makes: one
     /// that is its own look is free, and more than one is a layout.
@@ -360,7 +360,7 @@ mod tests {
         assert!(by_hand(
             "StoneShape::Hull(Arc::new(build_convex_hull(&corners, &faces)))"
         ));
-        assert!(by_hand("let shape = ColliderShape::ConvexHull { hull };"));
+        assert!(by_hand("let shape = ConvexShape::Hull { hull };"));
         assert!(by_hand(
             "ColliderDesc::surface(Arc::new(TriangleSurface::new(&v, &t, id)), hull, d)"
         ));

@@ -21,6 +21,7 @@ use super::weave::Weave;
 use crate::app::spawnables::blocks::faced::LooseBlock;
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
+use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
 use crate::fire::components::Flammable;
 use crate::physics::{BulkShape, ColliderDesc, ColliderShape, Volume};
@@ -100,9 +101,9 @@ fn walls(half: f32) -> BulkShape {
         let mut at = Vector3::zeros();
         at[axis] = sign * (half - thick * 0.5);
         Volume::at(
-            ColliderShape::Box {
+            ColliderShape::Convex(ConvexShape::Box {
                 half_extents: extents,
-            },
+            }),
             at,
         )
     };

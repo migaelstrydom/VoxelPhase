@@ -87,6 +87,7 @@ mod tests {
     use nalgebra::Translation3;
 
     use super::*;
+    use crate::collision::ConvexShape;
     use crate::fit::{box_triangles, Shapes};
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::ColliderShape;
@@ -102,9 +103,9 @@ mod tests {
         ));
         let shapes = Shapes::new([(
             Isometry3::identity(),
-            ColliderShape::Box {
+            ColliderShape::Convex(ConvexShape::Box {
                 half_extents: Vector3::repeat(0.5),
-            },
+            }),
         )]);
         let to_world: Isometry3<f32> = Translation3::new(0.0, 0.5 + lift, 0.0).into();
         lying(

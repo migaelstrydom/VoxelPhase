@@ -20,6 +20,7 @@ use nalgebra::{Vector2, Vector3};
 
 use super::polygon::ConvexPolygon;
 use crate::collision::convex_hull::{ConvexHull, HullFace};
+use crate::collision::ConvexShape;
 use crate::physics::ColliderShape;
 
 /// How far, in metres, each shard's collider stands back from the crack.
@@ -92,7 +93,7 @@ impl SheetFrame {
     ) -> Option<(ConvexPolygon, f32)> {
         let height = self.normal.dot(&offset);
         match shape {
-            ColliderShape::Box { half_extents } => {
+            ColliderShape::Convex(ConvexShape::Box { half_extents }) => {
                 let half_u = half_extents.dot(&self.u.abs());
                 let half_v = half_extents.dot(&self.v.abs());
                 Some((
@@ -100,7 +101,7 @@ impl SheetFrame {
                     height,
                 ))
             }
-            ColliderShape::ConvexHull { hull } => {
+            ColliderShape::Convex(ConvexShape::Hull { hull }) => {
                 // The top face's corners, whichever order the hull keeps them
                 // in: a convex polygon's vertices sort by angle about its
                 // centre.
@@ -117,8 +118,9 @@ impl SheetFrame {
                 });
                 ConvexPolygon::new(top).map(|polygon| (polygon, height))
             }
-            ColliderShape::Sphere { .. } | ColliderShape::Capsule { .. } => None,
-            ColliderShape::Surface { .. } => unreachable!("glass is never a triangle surface"),
+            ColliderShape::Convex(ConvexShape::Sphere { .. })
+            | ColliderShape::Convex(ConvexShape::Capsule { .. }) => None,
+            ColliderShape::Surface(_) => unreachable!("glass is never a triangle surface"),
         }
     }
 
@@ -212,7 +214,10 @@ mod tests {
         let (hull, centroid) = frame.prism(&cell);
         let offset = frame.lift(centroid, 1.5);
         let (read_back, height) = frame
-            .polygon_of(&ColliderShape::ConvexHull { hull: hull.into() }, offset)
+            .polygon_of(
+                &ColliderShape::Convex(ConvexShape::Hull { hull: hull.into() }),
+                offset,
+            )
             .expect("a prism is a piece of sheet");
         assert!((height - 1.5).abs() < 1e-6);
         assert!((read_back.area() - cell.area()).abs() < 1e-5);
@@ -237,10 +242,10 @@ mod tests {
         ])
         .expect("a quad");
         let (hull, _) = frame.prism(&cell);
-        let shard = ColliderShape::ConvexHull { hull: hull.into() };
-        let crate_shape = ColliderShape::Box {
+        let shard = ColliderShape::Convex(ConvexShape::Hull { hull: hull.into() });
+        let crate_shape = ColliderShape::Convex(ConvexShape::Box {
             half_extents: Vector3::repeat(0.15),
-        };
+        });
         let shard_view = ShapeView {
             center: Point3::new(0.0, 1.0, 0.0),
             rotation: UnitQuaternion::identity(),
@@ -267,9 +272,9 @@ mod tests {
         let frame = SheetFrame::upright(0.01);
         let (rect, height) = frame
             .polygon_of(
-                &ColliderShape::Box {
+                &ColliderShape::Convex(ConvexShape::Box {
                     half_extents: frame.box_half_extents(1.0, 0.5),
-                },
+                }),
                 Vector3::new(0.0, 2.0, 0.3),
             )
             .expect("a box is a piece of sheet");

@@ -109,7 +109,7 @@ impl Walker {
     /// holds it up.
     fn spawn(world: &mut PhysicsWorld, feet_at: Vector3<f32>) -> Self {
         let config = LocomotionConfig::player();
-        // `ColliderShape::Capsule::half_height` spans the caps too, so the
+        // `ConvexShape::Capsule::half_height` spans the caps too, so the
         // centre sits exactly that far above the soles.
         let centre = feet_at + Vector3::new(0.0, config.collider_half_height, 0.0);
         let body = world.create_body(

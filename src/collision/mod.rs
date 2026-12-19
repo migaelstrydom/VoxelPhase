@@ -2,6 +2,7 @@
 //!
 //! This module provides:
 //! - Core collision types: `ContactPoint`, `ContactManifold`, `FeatureId`
+//! - The convex shapes, `ConvexShape`: their volume, inertia, shadow and bounds
 //! - Shape view for collision dispatch: `ShapeView`
 //! - `ConvexSupport` trait for GJK/EPA/CCD
 //! - Segment geometry utilities
@@ -20,6 +21,7 @@ pub mod contact;
 pub mod contact_reducer;
 pub mod continuous;
 pub mod convex_hull;
+mod convex_shape;
 pub mod coplanar_faces;
 pub mod discrete;
 pub mod dispatch;
@@ -32,6 +34,7 @@ pub mod ray_triangle;
 pub mod sat;
 pub mod segment;
 pub mod shape_view;
+mod solid_inertia;
 pub mod sphere_triangle;
 pub mod support;
 mod surface;
@@ -42,6 +45,7 @@ pub mod triangle_tree;
 
 pub use aabb::AABB;
 pub use convex_hull::ConvexHull;
+pub use convex_shape::ConvexShape;
 pub use mesh_patch::{MeshPatch, PatchTriangle};
 pub use ray_triangle::RayHit;
 pub use shape_view::ShapeView;

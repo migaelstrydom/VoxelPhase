@@ -464,6 +464,7 @@ mod tests {
     use crate::collision::obb::Obb;
     use crate::collision::shape_view::ShapeView;
     use crate::collision::support::SupportSphere;
+    use crate::collision::ConvexShape;
     use crate::physics::ColliderShape;
     use nalgebra::UnitQuaternion;
 
@@ -535,9 +536,9 @@ mod tests {
         let view = ShapeView {
             center: Point3::new(0.0, 3.0, 0.0),
             rotation: UnitQuaternion::identity(),
-            shape: &ColliderShape::ConvexHull {
+            shape: &ColliderShape::Convex(ConvexShape::Hull {
                 hull: std::sync::Arc::new(prism),
-            },
+            }),
         };
 
         // Walk the sphere in, so a single unlucky position cannot pass by luck.
