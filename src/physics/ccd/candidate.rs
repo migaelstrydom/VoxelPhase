@@ -6,6 +6,7 @@
 //! the solver already owns — kept separate from the geometry of sweeping.
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
 use crate::collision::shape_view::ShapeView;
@@ -119,7 +120,16 @@ pub(super) fn narrowphase_owns(
 /// Skips static and sleeping bodies, which have no motion to sweep, and any
 /// collider whose contact with the terrain the narrowphase still owns —
 /// sweeping those would resolve the same contact twice.
-pub(super) fn collect_candidates_into(ctx: &CcdContext<'_>, dt: f32, out: &mut Vec<CcdCandidate>) {
+///
+/// A body in `clamped`, stopped at an impact earlier this frame, is swept
+/// however slow that left it: the narrowphase made no contact where it was
+/// stopped, so nothing else holds it there until the next frame's.
+pub(super) fn collect_candidates_into(
+    ctx: &CcdContext<'_>,
+    dt: f32,
+    clamped: &FxHashSet<RigidBodyHandle>,
+    out: &mut Vec<CcdCandidate>,
+) {
     out.clear();
     out.extend(
         ctx.bodies
@@ -136,6 +146,7 @@ pub(super) fn collect_candidates_into(ctx: &CcdContext<'_>, dt: f32, out: &mut V
             .flat_map(|(idx, body)| {
                 let handle = RigidBodyHandle(idx);
                 let speed = body.linear_velocity().magnitude();
+                let was_clamped = clamped.contains(&handle);
                 let &(pre_pos, pre_rot) = match ctx.pre_states.get(&idx) {
                     Some(s) => s,
                     None => return SmallVec::new(),
@@ -159,8 +170,9 @@ pub(super) fn collect_candidates_into(ctx: &CcdContext<'_>, dt: f32, out: &mut V
                     // substep long enough to skip past geometry, or a whole frame
                     // of travel that the once-per-frame narrowphase cannot bracket.
                     let frame_travel = speed * dt * ctx.substeps_per_frame as f32;
-                    let needs_ccd =
-                        speed * dt > ccd_travel || frame_travel > radius * ctx.ccd_frame_coverage;
+                    let needs_ccd = was_clamped
+                        || speed * dt > ccd_travel
+                        || frame_travel > radius * ctx.ccd_frame_coverage;
                     if !needs_ccd {
                         continue;
                     }

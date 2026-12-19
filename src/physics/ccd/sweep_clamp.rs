@@ -8,7 +8,8 @@
 //! contacts is the solver's to resolve; CCD only catches motion that would skip
 //! past geometry entirely. Ownership is per pair, so a body resting on the
 //! floor is still swept against everything else, and expires once the pair
-//! outruns its frame-start manifold; see `NarrowphaseOwnership`.
+//! outruns its frame-start manifold; see `NarrowphaseOwnership`. A body that
+//! has been clamped is swept for the rest of its frame, however slow.
 //!
 //! ```text
 //!   collect_candidates ─┬▶ static_sweep ──▶ terrain's triangles ─┐
@@ -29,6 +30,7 @@ use crate::collision::obb::Obb;
 use crate::collision::MeshPatch;
 use crate::physics::collider::ColliderShape;
 use crate::physics::contact_event::{ContactEvent, ContactSource};
+use crate::physics::handle::RigidBodyHandle;
 use crate::physics::pipeline::pair::{SolverContact, SolverManifold};
 use crate::physics::solver::ccd::solve_contacts;
 use crate::physics::static_geometry::StaticGeometry;
@@ -51,6 +53,8 @@ pub struct SweepClampCcd {
     /// Candidates collected this substep. Held across substeps for its
     /// capacity only; the contents are rebuilt every time.
     candidates: Vec<CcdCandidate>,
+    /// Bodies clamped to an impact so far this frame.
+    clamped: FxHashSet<RigidBodyHandle>,
 }
 
 impl SweepClampCcd {
@@ -60,6 +64,7 @@ impl SweepClampCcd {
             dynamic: DynamicSweep::new(),
             impacts: Vec::new(),
             candidates: Vec::new(),
+            clamped: FxHashSet::default(),
         }
     }
 }
@@ -73,6 +78,7 @@ impl Default for SweepClampCcd {
 impl CcdStrategy for SweepClampCcd {
     fn begin_frame(&mut self, substeps: u32) {
         self.patch_cache.begin_frame(substeps);
+        self.clamped.clear();
     }
 
     fn run(
@@ -84,7 +90,7 @@ impl CcdStrategy for SweepClampCcd {
         let mut corrections = 0u32;
 
         let mut candidates = std::mem::take(&mut self.candidates);
-        collect_candidates_into(ctx, dt, &mut candidates);
+        collect_candidates_into(ctx, dt, &self.clamped, &mut candidates);
         self.impacts.clear();
         for (index, candidate) in candidates.iter().enumerate() {
             if candidate.ignores_static {
@@ -108,6 +114,7 @@ impl CcdStrategy for SweepClampCcd {
             let candidate = &candidates[index];
 
             self.clamp_to_impact(ctx, candidate, &impact);
+            self.clamped.insert(impact.clamped);
             let contacts =
                 self.impact_contacts(candidate, &impact, static_geometry, ctx.contact_margin);
 
@@ -246,7 +253,6 @@ mod tests {
     use crate::physics::collider::HARD_GIVE;
     use nalgebra::{Point3, UnitQuaternion, Vector3};
 
-    use crate::physics::handle::RigidBodyHandle;
     use crate::physics::pipeline::pair::PairHeader;
 
     use super::super::swept_impact::Struck;

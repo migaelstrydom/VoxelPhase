@@ -358,3 +358,22 @@ fn a_fast_body_slides_over_rolling_ground() {
         }
     }
 }
+
+/// A thin rod that strikes with one end is stopped with the rest of it still
+/// to come down, and slower than what is swept for its speed. It is swept on,
+/// so its middle does not follow its end through.
+#[test]
+fn a_body_stopped_by_an_impact_is_swept_for_the_rest_of_that_frame() {
+    let rod = ColliderDesc::capsule(0.15, 0.02);
+    for served in [Served::Terrain, Served::Body] {
+        for speed in [40.0, 80.0] {
+            for k in 0..80 {
+                let lowest = fly(served, &rod, speed, k).lowest;
+                assert!(
+                    lowest > -0.15,
+                    "{served:?} {k} at {speed} m/s went to {lowest} m"
+                );
+            }
+        }
+    }
+}
