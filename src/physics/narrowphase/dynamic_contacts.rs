@@ -106,8 +106,8 @@ impl GjkCacheMap {
 /// move are skipped. Static level *geometry* is a separate concern, handled by
 /// [`generate_static_contacts`](super::generate_static_contacts).
 ///
-/// A convex collider meeting a triangle surface on a static body meets its
-/// triangles, as terrain's are met; the surface's body is body A. These pairs
+/// A convex collider meeting a triangle surface, which only a static body has,
+/// meets its triangles, as terrain's are met; the surface's body is body A. These pairs
 /// share no cache, so their manifolds are generated in parallel before the
 /// other pairs and taken in the pairs' order, the order the buffer would have
 /// had were every pair met in turn.
@@ -390,7 +390,7 @@ impl<'a> SurfacePair<'a> {
             (ColliderView::Surface(_), ColliderView::Surface(_)) => return None,
         };
         let struck = &states[on];
-        struck.shape.stops_others(struck.is_static).then(|| Self {
+        Some(Self {
             index,
             header: make_pair_header(struck, &states[by]),
             surface,

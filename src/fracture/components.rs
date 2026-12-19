@@ -5,7 +5,9 @@ use rustc_hash::FxHashMap;
 use specs::{Component, VecStorage};
 
 use super::parts::{PartGraph, PartId};
-use crate::physics::{BodyTraits, ColliderHandle, CollisionFilter, ConstraintHandle};
+use crate::physics::{
+    BodyTraits, BodyType, ColliderHandle, CollisionFilter, ConstraintHandle, RigidBody,
+};
 
 /// What body a piece split off a compound is, beyond where it is and how it
 /// moves: the compound's policy for its pieces.
@@ -36,15 +38,21 @@ impl Default for PieceTraits {
 }
 
 impl PieceTraits {
-    /// The body a piece is, coming off a body with `filter` that passes
-    /// through static geometry if `ignores_static`.
-    pub fn body(&self, filter: CollisionFilter, ignores_static: bool) -> BodyTraits {
+    /// The body a piece is, coming off `source`. One still `held` by the
+    /// world stays as the source was: static if that was, and bedded in
+    /// static geometry if that was. A loose one moves, and meets the ground.
+    pub fn body(&self, source: &RigidBody, held: bool) -> BodyTraits {
         BodyTraits {
+            body_type: if held && source.is_static() {
+                BodyType::Static
+            } else {
+                BodyType::Dynamic
+            },
             linear_damping: self.linear_damping,
             angular_damping: self.angular_damping,
             gravity_scale: self.gravity_scale,
-            filter: self.filter.unwrap_or(filter),
-            ignores_static,
+            filter: self.filter.unwrap_or(*source.filter()),
+            ignores_static: held && source.ignores_static(),
         }
     }
 }

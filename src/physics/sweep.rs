@@ -318,8 +318,7 @@ impl<'a> BodySweep<'a> {
         near
     }
 
-    /// Where `collider` of `body` stands now; `None` if it is gone, or stops
-    /// nothing ([`ColliderShape::stops_others`](super::ColliderShape::stops_others)).
+    /// Where `collider` of `body` stands now; `None` if it is gone.
     fn obstacle_view(
         &self,
         body: RigidBodyHandle,
@@ -328,10 +327,7 @@ impl<'a> BodySweep<'a> {
         let world = self.world;
         let body = world.body(body)?;
         let collider = world.collider(collider)?;
-        collider
-            .shape()
-            .stops_others(body.is_static())
-            .then(|| collider.view(body.position(), body.rotation()))
+        Some(collider.view(body.position(), body.rotation()))
     }
 }
 
@@ -750,9 +746,5 @@ mod tests {
         let seeing = |n| sweep().as_collider(CollisionFilter::seeing(Layers::layer(n)));
         assert!(meets(seeing(5), &[]));
         assert!(!meets(seeing(6), &[]), "on another layer");
-
-        let mut moving = PhysicsWorld::new(PhysicsConfig::default());
-        blob_and_twin(&mut moving, RigidBodyDesc::dynamic());
-        assert!(!meets(BodySweep::new(&moving), &[]), "on a dynamic body");
     }
 }

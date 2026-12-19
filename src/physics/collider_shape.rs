@@ -5,8 +5,13 @@
 //!                  │     └──────────────────┐
 //!                  └─ Surface               ├─▶ solid(): what weighs it, and
 //!                        ├─ solid ──────────┘    what fluids and blasts see
-//!                        └─ triangles ──────▶ touch, where the body is static
+//!                        └─ triangles ──────▶ touch
 //! ```
+//!
+//! Only a static body holds a surface: its triangles are met where they stand,
+//! with no motion of their own. `PhysicsWorld` keeps that rule. It attaches a
+//! surface to nothing else, and a body or a piece that may move from now on
+//! has its surfaces become their solids ([`ColliderShape::loosened`]).
 
 use std::sync::Arc;
 
@@ -22,7 +27,8 @@ pub const CORNER_ROUNDING: f32 = 0.01;
 pub enum ColliderShape {
     /// A convex solid, which touches as it is.
     Convex(ConvexShape),
-    /// Triangles to touch, and a convex solid for everything else.
+    /// Triangles to touch, and a convex solid for everything else. Only on a
+    /// static body.
     Surface(Arc<SolidSurface>),
 }
 
@@ -104,16 +110,9 @@ impl ColliderShape {
         }
     }
 
-    /// Whether a collider of this shape stops what comes to it, be it a body,
-    /// a cast or a ray, on a body that is static or not. A convex shape always
-    /// does. A triangle surface does only on a static body, its triangles
-    /// taken where they stand with no motion of their own; on any other body
-    /// it is passed through.
-    pub fn stops_others(&self, body_is_static: bool) -> bool {
-        match self {
-            ColliderShape::Convex(_) => true,
-            ColliderShape::Surface(_) => body_is_static,
-        }
+    /// What it is on a body that may move: a surface's solid, or itself.
+    pub(super) fn loosened(&self) -> Self {
+        ColliderShape::Convex(self.solid().clone())
     }
 }
 

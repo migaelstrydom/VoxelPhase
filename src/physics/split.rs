@@ -4,13 +4,16 @@
 
 use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 
-use super::body::RigidBodyDesc;
+use super::body::{BodyType, RigidBodyDesc};
 use super::collision_filter::CollisionFilter;
 use super::handle::RigidBodyHandle;
 
 /// What a body split off another is, beyond where it is and how it moves.
 #[derive(Debug, Clone, Copy)]
 pub struct BodyTraits {
+    /// Dynamic, or static: a piece still held where it stands, which only a
+    /// static body can leave.
+    pub body_type: BodyType,
     /// Linear velocity damping, as [`RigidBodyDesc::linear_damping`].
     pub linear_damping: f32,
     /// Angular velocity damping, as [`RigidBodyDesc::angular_damping`].
@@ -25,7 +28,7 @@ pub struct BodyTraits {
 }
 
 impl BodyTraits {
-    /// A dynamic body with these traits, placed and moving as given.
+    /// A body with these traits, placed and moving as given.
     pub(crate) fn body_desc(
         &self,
         position: Point3<f32>,
@@ -33,8 +36,11 @@ impl BodyTraits {
         linear_velocity: Vector3<f32>,
         angular_velocity: Vector3<f32>,
     ) -> RigidBodyDesc {
-        RigidBodyDesc::dynamic()
-            .position(position)
+        let desc = RigidBodyDesc {
+            body_type: self.body_type,
+            ..RigidBodyDesc::default()
+        };
+        desc.position(position)
             .rotation(rotation)
             .linear_velocity(linear_velocity)
             .angular_velocity(angular_velocity)
@@ -67,9 +73,9 @@ mod tests {
     use crate::debug::DebugLines;
     use crate::physics::bench_harness::geometry::EmptyGeometry;
     use crate::physics::{
-        BulkShape, ColliderDesc, ColliderHandle, ColliderShape, CollisionFilter, ConstraintHandle,
-        ConstraintKind, Layers, PhysicsConfig, PhysicsWorld, RigidBodyDesc, RigidBodyHandle,
-        SequentialStepper, Stepper, Volume,
+        BodyType, BulkShape, ColliderDesc, ColliderHandle, ColliderShape, CollisionFilter,
+        ConstraintHandle, ConstraintKind, Layers, PhysicsConfig, PhysicsWorld, RigidBodyDesc,
+        RigidBodyHandle, SequentialStepper, Stepper, Volume,
     };
 
     const TOLERANCE: f32 = 1e-4;
@@ -98,6 +104,7 @@ mod tests {
     /// Traits unlike the default body's, so a test sees them arrive.
     fn traits() -> BodyTraits {
         BodyTraits {
+            body_type: BodyType::Dynamic,
             linear_damping: 0.2,
             angular_damping: 0.3,
             gravity_scale: 0.5,

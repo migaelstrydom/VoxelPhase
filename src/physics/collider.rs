@@ -131,7 +131,8 @@ impl ColliderDesc {
 
     /// A collider that meets the world as `surface` and is, to everything
     /// else, `hull` at `density`: the hull weighs it, and is what fluids and
-    /// blasts see of it. Both are in the collider's frame.
+    /// blasts see of it. Both are in the collider's frame. For a static body
+    /// alone.
     pub fn surface(surface: Arc<TriangleSurface>, hull: Arc<ConvexHull>, density: f32) -> Self {
         let solid = ConvexShape::Hull { hull };
         Self::new(ColliderShape::Surface(Arc::new(SolidSurface::new(
@@ -287,6 +288,12 @@ impl Collider {
         self.bulk.as_deref()
     }
 
+    /// Touch as `shape` from now on, weighing what it did: for a shape whose
+    /// solid is the one it had.
+    pub(super) fn set_shape(&mut self, shape: ColliderShape) {
+        self.shape = shape;
+    }
+
     /// Carry the filter of the body it now belongs to.
     pub(crate) fn set_filter(&mut self, filter: CollisionFilter) {
         self.filter = filter;
@@ -390,7 +397,7 @@ mod tests {
     fn a_surface_collider_weighs_and_turns_as_its_hull() {
         let half = Vector3::new(1.0, 0.5, 0.25);
         let mut world = PhysicsWorld::default();
-        let body = world.create_body(RigidBodyDesc::dynamic());
+        let body = world.create_body(RigidBodyDesc::static_body());
         let handle = world
             .attach_collider(body, surface_collider(half, 2000.0))
             .unwrap();
@@ -420,7 +427,7 @@ mod tests {
         let desc = surface_collider(half, 1000.0)
             .bulk(BulkShape::displacing(vec![Volume::centred(shown)]));
         let mut world = PhysicsWorld::default();
-        let body = world.create_body(RigidBodyDesc::dynamic());
+        let body = world.create_body(RigidBodyDesc::static_body());
         world.attach_collider(body, desc);
         assert!((world.body(body).unwrap().mass() - 1000.0).abs() < 1.0);
         let envelope: Vec<_> = world.envelope(body).collect();
@@ -434,11 +441,9 @@ mod tests {
     }
 
     /// A surface on a static body holds up a ball dropped on it, and the
-    /// blow is a hit on that body; a surface on a body that can move makes
-    /// no contacts, so a loose one falls through the ground, struck by
-    /// nothing; and nothing on the way refuses either.
+    /// blow is a hit on that body.
     #[test]
-    fn a_surface_in_a_stepped_world_makes_contacts_only_where_it_cannot_move() {
+    fn a_surface_in_a_stepped_world_holds_up_what_lands_on_it() {
         let mut world = PhysicsWorld::new(PhysicsConfig::default());
         let held =
             world.create_body(RigidBodyDesc::static_body().position(Point3::new(0.0, 3.0, 0.0)));
@@ -447,10 +452,6 @@ mod tests {
             world.create_body(RigidBodyDesc::dynamic().position(Point3::new(-1.0, 5.0, 0.0)));
         world.attach_collider(ball, ColliderDesc::sphere(0.1).restitution(0.0));
         world.wake_body(ball);
-        let loose =
-            world.create_body(RigidBodyDesc::dynamic().position(Point3::new(10.0, 1.0, 0.0)));
-        world.attach_collider(loose, surface_collider(Vector3::repeat(0.4), 2500.0));
-        world.wake_body(loose);
 
         let ground = FlatQuadGeometry::new(20.0);
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
@@ -466,7 +467,6 @@ mod tests {
                 &mut DebugLines::default(),
             );
             held_struck |= world.hits().iter().any(|h| names(h, held));
-            assert!(!world.hits().iter().any(|h| names(h, loose)));
         }
         assert!(held_struck, "the ball's landing is a hit on the held body");
         let y = world.body(ball).unwrap().position().y;
@@ -474,10 +474,13 @@ mod tests {
             (y - 3.6).abs() < 0.02,
             "the ball rests on the held surface's top, 3.5 m up: at {y}"
         );
-        let y = world.body(loose).unwrap().position().y;
-        assert!(
-            y < -1.0,
-            "the loose surface fell through the ground, at {y}"
-        );
+    }
+
+    #[test]
+    #[should_panic(expected = "a triangle surface on a body that is not static")]
+    fn a_body_that_can_move_is_given_no_surface() {
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let body = world.create_body(RigidBodyDesc::dynamic());
+        world.attach_collider(body, surface_collider(Vector3::repeat(0.4), 2500.0));
     }
 }

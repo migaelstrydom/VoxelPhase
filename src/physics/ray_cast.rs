@@ -432,12 +432,5 @@ mod tests {
             world.probe_bodies(origin, down, 8.0, &[]).is_none(),
             "a probe for bodies that move skips static ones"
         );
-
-        let mut moving = PhysicsWorld::new(PhysicsConfig::default());
-        blob_and_twin(&mut moving, RigidBodyDesc::dynamic());
-        assert!(
-            moving.raycast(origin, down, 8.0).is_none(),
-            "a surface on a dynamic body stops no ray"
-        );
     }
 }

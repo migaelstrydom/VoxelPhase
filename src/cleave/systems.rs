@@ -363,7 +363,7 @@ mod tests {
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
     use crate::physics::{
-        ColliderDesc, ConstraintKind, PhysicsConfig, PhysicsWorld, RigidBodyDesc,
+        BodyType, ColliderDesc, ConstraintKind, PhysicsConfig, PhysicsWorld, RigidBodyDesc,
     };
     use crate::rendering::material::MaterialId;
     use crate::systems::PartDrawSystem;
@@ -705,6 +705,7 @@ mod tests {
             Point3::from(Vector3::z()),
         ];
         let skin = TriangleSurface::new(&triangle, &[[0, 1, 2]], SurfaceId::UNSPECIFIED);
+        physics.world.set_body_type(body, BodyType::Static);
         let surface = physics
             .world
             .attach_collider(

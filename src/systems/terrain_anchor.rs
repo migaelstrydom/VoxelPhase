@@ -362,7 +362,8 @@ mod tests {
             anchor_points: vec![Point3::new(-1.0, -0.5, 0.0), Point3::new(1.0, -0.5, 0.0)],
             released_model: None,
         };
-        let traits = crate::fracture::PieceTraits::default().body(Default::default(), true);
+        let source = world.body(body).unwrap();
+        let traits = crate::fracture::PieceTraits::default().body(source, true);
         let piece = world
             .split_off(body, &[right], &[right_weld], traits)
             .unwrap()

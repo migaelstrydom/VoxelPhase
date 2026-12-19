@@ -1,6 +1,6 @@
 //! Physics world containing all simulation state.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use generational_arena::Arena;
@@ -14,7 +14,8 @@ use super::ccd::{
     pair_separation, CcdContext, CcdStrategy, ContactPairKey, NarrowphaseOwnership, SweepClampCcd,
 };
 use super::collider::{Collider, ColliderDesc};
-use super::collider_bounds::ColliderBounds;
+use super::collider_bounds::{ColliderBounds, BOUNDS_MARGIN};
+use super::collider_shape::{ColliderShape, SolidSurface};
 use super::collision_filter::{CollisionFilter, Layers};
 use super::constraint::suspension::{
     cast_suspension, Suspension, SuspensionDesc, SuspensionReadout,
@@ -56,8 +57,7 @@ use super::split::{BodyTraits, Split};
 use super::static_geometry::StaticGeometry;
 use super::sweep::{BodySweep, SweepObstacle};
 use crate::collision::shape_view::ShapeView;
-use crate::collision::ConvexShape;
-use crate::collision::AABB;
+use crate::collision::{ConvexShape, TriangleSurface, AABB};
 use crate::debug::DebugLines;
 use crate::physics::ShockPropagationConditioner;
 use crate::sensing::{ProbeHit, ProbeTarget};
@@ -986,10 +986,11 @@ impl PhysicsWorld {
     /// holding nothing, and holds again once the body is dynamic; it still
     /// counts the body held by the world ([`is_held_by_world`]).
     ///
-    /// Made dynamic, it is re-centred on its colliders (a static body is
-    /// not, so pieces split off it leave its origin off its centre of mass)
-    /// and woken; the sleeping bodies resting on it wake through its
-    /// contacts in the next step.
+    /// Made dynamic, its surfaces become their solids
+    /// ([`loosen_collider`](Self::loosen_collider)), and it is re-centred on
+    /// its colliders (a static body is not, so pieces split off it leave its
+    /// origin off its centre of mass) and woken; the sleeping bodies resting
+    /// on it wake through its contacts in the next step.
     ///
     /// Returns how far its origin moved, in its own frame, as
     /// [`recenter_on_colliders`] does: zero unless made dynamic off its
@@ -1020,6 +1021,8 @@ impl PhysicsWorld {
                 Some(Vector3::zeros())
             }
             BodyType::Dynamic if was_static => {
+                let colliders = body.colliders().to_vec();
+                self.loosen(handle, &colliders);
                 self.bodies
                     .get_mut(handle.0)?
                     .set_body_type(BodyType::Dynamic);
@@ -1105,13 +1108,23 @@ impl PhysicsWorld {
 
     // === Collider Management ===
 
-    /// Attach a collider to a rigid body.
+    /// Attach a collider to a rigid body. `None` for no such body.
+    ///
+    /// # Panics
+    ///
+    /// For a triangle surface on a body that is not static: only a static
+    /// body holds one ([`ColliderShape`]).
     pub fn attach_collider(
         &mut self,
         body_handle: RigidBodyHandle,
         desc: ColliderDesc,
     ) -> Option<ColliderHandle> {
-        let filter = *self.bodies.get(body_handle.0)?.filter();
+        let body = self.bodies.get(body_handle.0)?;
+        assert!(
+            body.is_static() || matches!(desc.shape, ColliderShape::Convex(_)),
+            "a triangle surface on a body that is not static"
+        );
+        let filter = *body.filter();
         let collider = Collider::new(desc, filter);
         let collider_handle = ColliderHandle(self.colliders.insert(collider));
         self.pose_epoch += 1;
@@ -1148,15 +1161,137 @@ impl PhysicsWorld {
         Some(collider)
     }
 
-    /// Moves `colliders` off `body` onto a new dynamic body with `traits`,
-    /// unchanged and keeping their handles, placed and moving as they were,
-    /// and rebinds `constraints` with them. Both bodies re-centre on what
-    /// they hold, and both are woken.
+    /// Make `collider` of `body` touch as its solid from now on, where it
+    /// touched as a triangle surface: what a tile struck or about to leave
+    /// does before anything cuts or moves it. A convex collider stays as it
+    /// is.
+    ///
+    /// The collider keeps its handle, its place and its mass. Its cached
+    /// contacts are dropped, and the bodies at it are woken: the solid is
+    /// fitted round the triangles and no better, so what rested on them may
+    /// have a little way to settle.
+    ///
+    /// False if `collider` is not on `body`.
+    pub fn loosen_collider(&mut self, body: RigidBodyHandle, collider: ColliderHandle) -> bool {
+        if !self.has_collider(body, collider) {
+            return false;
+        }
+        self.loosen(body, &[collider]);
+        true
+    }
+
+    /// Give `collider` of `body`, a triangle surface, the triangles `surface`
+    /// in its own frame instead of those it had, its solid staying: what a
+    /// tile gains a wall by when the tile beside it has left. Handle, place
+    /// and mass are kept, contacts dropped and bodies woken as by
+    /// [`loosen_collider`](Self::loosen_collider).
+    ///
+    /// False, with nothing changed, if `collider` is not on `body` or touches
+    /// as a convex solid: a collider once loosened stays so.
+    pub fn set_collider_surface(
+        &mut self,
+        body: RigidBodyHandle,
+        collider: ColliderHandle,
+        surface: Arc<TriangleSurface>,
+    ) -> bool {
+        if !self.has_collider(body, collider) {
+            return false;
+        }
+        let Some(ColliderShape::Surface(had)) = self.colliders.get(collider.0).map(Collider::shape)
+        else {
+            return false;
+        };
+        let shape = SolidSurface::new(surface, had.solid().clone());
+        self.reshape(
+            body,
+            vec![(collider, ColliderShape::Surface(Arc::new(shape)))],
+        );
+        true
+    }
+
+    fn has_collider(&self, body: RigidBodyHandle, collider: ColliderHandle) -> bool {
+        self.bodies
+            .get(body.0)
+            .is_some_and(|body| body.colliders().contains(&collider))
+    }
+
+    /// Each of `colliders`, on `body`, that touches as a surface touches as
+    /// its solid from now on.
+    fn loosen(&mut self, body: RigidBodyHandle, colliders: &[ColliderHandle]) {
+        let loosened = colliders
+            .iter()
+            .filter_map(|&handle| {
+                let shape = self.colliders.get(handle.0)?.shape();
+                matches!(shape, ColliderShape::Surface(_)).then(|| (handle, shape.loosened()))
+            })
+            .collect();
+        self.reshape(body, loosened);
+    }
+
+    /// Gives colliders of `body` other shapes to touch with, in place, each
+    /// with the solid it had. What they met they meet afresh, and every body
+    /// at where one was or is wakes.
+    fn reshape(&mut self, body: RigidBodyHandle, shapes: Vec<(ColliderHandle, ColliderShape)>) {
+        if shapes.is_empty() {
+            return;
+        }
+        let Some((position, rotation)) = self
+            .bodies
+            .get(body.0)
+            .map(|body| (body.position(), body.rotation()))
+        else {
+            return;
+        };
+        let mut changed = Vec::with_capacity(shapes.len());
+        for (handle, shape) in shapes {
+            let Some(collider) = self.colliders.get_mut(handle.0) else {
+                continue;
+            };
+            let bounds =
+                |collider: &Collider| collider.view(position, rotation).query_aabb(BOUNDS_MARGIN);
+            let was = bounds(collider);
+            collider.set_shape(shape);
+            changed.push(was.merged(&bounds(collider)));
+            self.manifold_cache.remove_collider(handle);
+        }
+        self.pose_epoch += 1;
+        self.wake_bodies_at(&changed);
+    }
+
+    /// Wakes every dynamic body with a collider whose bounds meet one of
+    /// `regions`: one asleep, which keeps no contacts to find it by, and one
+    /// about to be.
+    fn wake_bodies_at(&mut self, regions: &[AABB]) {
+        for (index, body) in self.bodies.iter().filter(|(_, body)| body.is_dynamic()) {
+            let is_at = body.colliders().iter().any(|handle| {
+                self.colliders.get(handle.0).is_some_and(|collider| {
+                    let bounds = collider
+                        .view(body.position(), body.rotation())
+                        .query_aabb(BOUNDS_MARGIN);
+                    regions.iter().any(|region| region.intersects(&bounds))
+                })
+            });
+            if is_at {
+                self.sleep_manager.wake_body(RigidBodyHandle(index));
+            }
+        }
+    }
+
+    /// Moves `colliders` off `body` onto a new body with `traits`, keeping
+    /// their handles, placed and moving as they were, and rebinds
+    /// `constraints` with them. Both bodies are woken, and each that is
+    /// dynamic re-centres on what it holds.
+    ///
+    /// A static body's piece may be static too, still held where it stands,
+    /// and keeps the surfaces it collides as; a dynamic piece's become their
+    /// solids ([`loosen_collider`](Self::loosen_collider)).
     ///
     /// `None`, with nothing changed, if `colliders` is empty, holds every
     /// collider of `body`, names one twice or names one not on `body`, or if
     /// a constraint listed is named twice, is not on `body`, or is of a kind
-    /// that cannot be rebound ([`ConstraintKind::rebinds`]).
+    /// that cannot be rebound ([`ConstraintKind::rebinds`]). Also for a
+    /// kinematic piece, and for a static piece of a body that is not static:
+    /// what moves cannot leave a part of itself standing still.
     ///
     /// The moved colliders' cached contacts are dropped: warm-starting a new
     /// pair of bodies from what the old one met is wrong.
@@ -1167,8 +1302,11 @@ impl PhysicsWorld {
         constraints: &[ConstraintHandle],
         traits: BodyTraits,
     ) -> Option<Split> {
-        if !self.can_split(body, colliders, constraints) {
+        if !self.can_split(body, colliders, constraints, &traits) {
             return None;
+        }
+        if traits.body_type != BodyType::Static {
+            self.loosen(body, colliders);
         }
         let source = self.bodies.get(body.0)?;
         let centre = bulk::mass_parts(colliders, &self.colliders)
@@ -1228,9 +1366,15 @@ impl PhysicsWorld {
         body: RigidBodyHandle,
         colliders: &[ColliderHandle],
         constraints: &[ConstraintHandle],
+        traits: &BodyTraits,
     ) -> bool {
         let Some(source) = self.bodies.get(body.0) else {
             return false;
+        };
+        let type_fits = match traits.body_type {
+            BodyType::Dynamic => true,
+            BodyType::Static => source.is_static(),
+            BodyType::Kinematic => false,
         };
         let distinct: FxHashSet<_> = colliders.iter().collect();
         let colliders_fit = !colliders.is_empty()
@@ -1246,7 +1390,7 @@ impl PhysicsWorld {
                 })
             });
 
-        colliders_fit && constraints_fit
+        type_fits && colliders_fit && constraints_fit
     }
 
     // === Simulation ===
@@ -2009,8 +2153,7 @@ impl PhysicsWorld {
             let Some(collider) = self.colliders.get(ch.0) else {
                 continue;
             };
-            if !filter.meets(collider.filter()) || !collider.shape().stops_others(body.is_static())
-            {
+            if !filter.meets(collider.filter()) {
                 continue;
             }
             let view = collider.view(body.position(), body.rotation());

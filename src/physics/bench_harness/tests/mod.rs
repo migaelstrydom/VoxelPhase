@@ -7,6 +7,7 @@ mod buried;
 mod ccd;
 mod constraint;
 mod dynamic_pairs;
+mod held_surfaces;
 mod many_body;
 mod mass_ratio;
 mod mesh_pipeline;

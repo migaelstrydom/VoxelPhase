@@ -296,10 +296,6 @@ fn split(
     let Some(kept) = fracture.graph.kept_group(&groups, weight) else {
         return Vec::new();
     };
-    let Some(source) = physics.world.body(body) else {
-        return Vec::new();
-    };
-    let (filter, ignores_static) = (*source.filter(), source.ignores_static());
     let inherited = BlastMotion::of(&physics.world, body);
 
     let mut pieces = Vec::new();
@@ -309,11 +305,10 @@ fn split(
         }
         let colliders = fracture.graph.colliders_of(group);
         let ties = fracture.graph.ties_of(group);
-        // A piece held where it stands stays bedded as the body was; a loose
-        // one meets the ground.
-        let traits = fracture
-            .pieces
-            .body(filter, ignores_static && !ties.is_empty());
+        let Some(source) = physics.world.body(body) else {
+            continue;
+        };
+        let traits = fracture.pieces.body(source, !ties.is_empty());
         let Some(made) = physics.world.split_off(body, &colliders, &ties, traits) else {
             continue;
         };

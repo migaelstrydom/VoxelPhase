@@ -211,6 +211,7 @@ fn pieces_split_off_a_static_body_are_dynamic_and_fall() {
         )
         .unwrap();
     let traits = BodyTraits {
+        body_type: BodyType::Dynamic,
         linear_damping: 0.0,
         angular_damping: 0.05,
         gravity_scale: 1.0,
