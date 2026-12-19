@@ -3,6 +3,7 @@
 use nalgebra::Point3;
 
 use super::collided::{Collided, SurfacePoint};
+use super::division::ON_CUT;
 use super::triangles::Triangles;
 use crate::collision::hull_split::Plane;
 use crate::collision::Triangle;
@@ -26,7 +27,7 @@ impl Drawn {
     /// apart by a plane never collide flush against each other. Each cut
     /// faces away from what is drawn.
     pub fn stood_in(&self, cuts: &[Plane], by: f32) -> Self {
-        let stood_in = |p: Point3<f32>| {
+        self.with_corners(|p| {
             cuts.iter().fold(p, |p, cut| {
                 let ahead = cut.distance(p.coords) + by;
                 if ahead > 0.0 {
@@ -35,17 +36,32 @@ impl Drawn {
                     p
                 }
             })
-        };
+        })
+    }
+
+    /// What is drawn, with every corner on one of `faces`, or nearer than `by`
+    /// behind it, moved back to `by` behind it: [`stood_in`](Self::stood_in)
+    /// from a cut that ends partway across what is drawn, which runs on ahead
+    /// of its plane elsewhere.
+    pub fn stood_in_where_cut(&self, faces: &[Plane], by: f32) -> Self {
+        self.with_corners(|p| {
+            faces.iter().fold(p, |p, cut| {
+                let ahead = cut.distance(p.coords);
+                if ahead > -by && ahead <= ON_CUT {
+                    p - cut.normal * (ahead + by)
+                } else {
+                    p
+                }
+            })
+        })
+    }
+
+    /// What is drawn, with each corner where `moved` puts it.
+    fn with_corners(&self, moved: impl Fn(Point3<f32>) -> Point3<f32>) -> Self {
         Self::new(
             self.triangles()
                 .iter()
-                .map(|triangle| {
-                    Triangle::new(
-                        stood_in(triangle.v0),
-                        stood_in(triangle.v1),
-                        stood_in(triangle.v2),
-                    )
-                })
+                .map(|t| Triangle::new(moved(t.v0), moved(t.v1), moved(t.v2)))
                 .collect(),
         )
     }

@@ -11,8 +11,9 @@
 //!                                           there (a tie)
 //! ```
 //!
-//! Like the fountain it is one compound, welded where it stands and passing
-//! through the ground while the welds hold. A blast near a limb (a spike, a
+//! It is one compound, welded where it stands. While a weld holds it is a
+//! static body that collides as the triangles of its skin, a surface per tile
+//! (`crate::held`); a tile that leaves collides as its hull from then on. A blast near a limb (a spike, a
 //! horn, the ring) breaks it off at its neck; near a shell it breaks tiles
 //! out of the wall, and near a solid base the corners that meet the rest
 //! over little stone. A limb's tile or a shell's right beside a blast
@@ -26,7 +27,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::design::{sculpture, Piece};
+use super::design::{sculpture, Piece, STONE as STONE_SLOT};
 use super::form::OutcropForm;
 use super::laid::Laid;
 use super::stone::OutcropStone;
@@ -39,16 +40,17 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fit::Tolerance;
 use crate::fracture::{
     Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph,
 };
 use crate::glass::GlassBubbles;
-use crate::model::PartLooks;
+use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::substance;
-use crate::sculpture::{millimetres, SculptCache, Sculpted, Sculpture};
+use crate::sculpture::{millimetres, MadeOnce, SculptCache, Sculpted, Sculpture};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
@@ -58,6 +60,13 @@ type LookKey = (OutcropForm, i32, u32, [u32; 5]);
 
 /// Every outcrop's look, by its [`LookKey`].
 static LOOKS: LazyLock<SculptCache<LookKey>> = LazyLock::new(SculptCache::new);
+
+/// What one outcrop is laid out as is told apart by: its look, and the paint
+/// its breaks are drawn in.
+type LaidKey = (LookKey, [u32; 3]);
+
+/// Every outcrop laid out, by its [`LaidKey`], drawn in its sculpture's slots.
+static LAID: LazyLock<MadeOnce<LaidKey, Laid>> = LazyLock::new(MadeOnce::new);
 
 /// The blast loading at a glass bubble's middle that bursts it, N·s/m²,
 /// and the blow on it that does, N·s: a grenade within about 3.5 m bursts
@@ -74,6 +83,12 @@ const CLEAVE_BLOW: f32 = 1750.0;
 const CLEAVE_PIECES: u32 = 3;
 const CLEAVE_TILT: f32 = 18.0;
 const MIN_WEDGE_VOLUME: f32 = 0.004;
+
+/// Which of its pieces is its stone, the first of its design's.
+const STONE_PIECE: usize = 0;
+/// Its sculpture's slots, each standing for the material it will be drawn in:
+/// the stone and the glass.
+const SLOTS: [MaterialId; 2] = [MaterialId(0), MaterialId(1)];
 
 /// How far under the foot the ground must still be there for the weld to
 /// hold, m.
@@ -120,15 +135,53 @@ impl OutcropDef {
         self.form.design(self.seed()).pieces(self.scale)
     }
 
-    /// Its look, sculpted once for its form, scale, seed and stone.
-    fn sculpted(&self) -> Arc<Sculpted> {
-        let key = (
+    /// What its look is kept by.
+    fn look_key(&self) -> LookKey {
+        (
             self.form,
             millimetres(self.scale),
             self.seed(),
             self.stone.look_key(),
+        )
+    }
+
+    /// Its look, sculpted once for its form, scale, seed and stone.
+    fn sculpted(&self) -> Arc<Sculpted> {
+        LOOKS.get(self.look_key(), || {
+            look(&self.pieces(), self.scale, &self.stone)
+        })
+    }
+
+    /// How a break in it is drawn, in `materials`, its sculpture's slots in
+    /// order.
+    fn breaks(&self, materials: &[MaterialId]) -> BreakFace {
+        BreakFace {
+            material: materials[STONE_SLOT.0 as usize],
+            colour: self.stone.fresh().to_vec4(),
+            texture_span: 1.0,
+        }
+    }
+
+    /// Itself laid out, once for its look and how its breaks are drawn: in
+    /// [`SLOTS`], for each place it stands to draw in materials of its own.
+    fn laid(&self) -> Arc<Laid> {
+        let fresh = self.stone.fresh().to_vec4();
+        let key = (
+            self.look_key(),
+            [fresh.x, fresh.y, fresh.z].map(f32::to_bits),
         );
-        LOOKS.get(key, || look(&self.pieces(), self.scale, &self.stone))
+        LAID.get_or_make(key, || {
+            let design = self.form.design(self.seed());
+            let sculpted = self.sculpted();
+            Laid::out(
+                &design,
+                design.pieces(self.scale),
+                sculpted.looks(&SLOTS),
+                &sculpted.collision_surface(STONE_PIECE, Tolerance::HELD),
+                self.scale,
+                &self.breaks(&SLOTS),
+            )
+        })
     }
 
     /// How a brittle limb cleaves.
@@ -191,7 +244,7 @@ impl Spawnable for OutcropDef {
     }
 
     fn sculpt_looks(&self) {
-        self.sculpted();
+        self.laid();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -210,26 +263,19 @@ impl OutcropDef {
     /// Spawn it standing on the ground at `foot`, welded there, drawn in
     /// `materials`.
     fn spawn_on(&self, world: &mut World, foot: Point3<f32>, materials: &[MaterialId]) -> Entity {
-        let design = self.form.design(self.seed());
-        let breaks = BreakFace {
-            material: materials[0],
-            colour: self.stone.fresh().to_vec4(),
-            texture_span: 1.0,
-        };
-        let laid = Laid::out(
-            &design,
-            design.pieces(self.scale),
-            self.sculpted().looks(materials),
-            self.scale,
-            &breaks,
-        );
+        let laid = self.laid();
+        let looks: Vec<Arc<Look>> = laid
+            .parts
+            .iter()
+            .map(|part| Arc::new(part.look.in_materials(|slot| materials[slot.0 as usize])))
+            .collect();
         let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), self.yaw.to_radians());
 
         let mut physics = world.write_resource::<PhysicsResource>();
-        // Welded with its foot in the ground, which it passes through until
-        // released: the welds hold it where the ground would.
+        // Static while a weld holds it, and a piece let go of passes through
+        // the ground its foot is in only while it has a weld of its own.
         let body = physics.world.create_body(
-            RigidBodyDesc::dynamic()
+            RigidBodyDesc::static_body()
                 .position(foot)
                 .rotation(turn)
                 .linear_damping(0.02)
@@ -247,9 +293,7 @@ impl OutcropDef {
                             .world
                             .attach_collider(
                                 body,
-                                block
-                                    .collider
-                                    .clone()
+                                part.standing(block)
                                     .offset_translation(block.frame.translation.vector)
                                     .offset_rotation(block.frame.rotation)
                                     .with_physical_surface(STONE),
@@ -259,9 +303,6 @@ impl OutcropDef {
                     .collect()
             })
             .collect();
-        // The body's origin goes to its centre of mass; what was measured
-        // from the foot follows it.
-        let moved = physics.world.recenter_on_colliders(body);
 
         let mut graph = PartGraph::default();
         let parts: Vec<_> = handles
@@ -272,7 +313,7 @@ impl OutcropDef {
             graph.bond(Bond {
                 a: parts[bond.a],
                 b: parts[bond.b],
-                anchor: Point3::from(bond.at - moved),
+                anchor: Point3::from(bond.at),
                 reach: bond.reach,
                 threshold: bond.strength.0,
                 toughness: Some(bond.strength.1),
@@ -284,7 +325,7 @@ impl OutcropDef {
             let weld = physics.world.create_constraint(ConstraintKind::world_fixed(
                 body,
                 foot + turn * at,
-                at - moved,
+                at,
                 &turn,
                 0.0,
                 f32::MAX,
@@ -294,13 +335,14 @@ impl OutcropDef {
             anchor_points.push(foot + turn * at - Vector3::y() * ANCHOR_PROBE);
         }
 
-        let brittle = self.brittle(&laid, &handles, &breaks);
+        let brittle = self.brittle(&laid, &looks, &handles, &self.breaks(materials));
+        let held = laid.held(&handles);
         let bubbles = laid.bubbles(&handles);
         let part_looks = PartLooks::new(
             handles
                 .iter()
-                .zip(laid.parts)
-                .map(|(colliders, part)| (colliders[0], Arc::new(part.look))),
+                .zip(looks)
+                .map(|(colliders, look)| (colliders[0], look)),
         );
         let model = part_looks
             .drawn(&physics.world, body)
@@ -309,7 +351,7 @@ impl OutcropDef {
 
         let mut entity = world
             .create_entity()
-            .with(Position(foot.coords + turn * moved))
+            .with(Position(foot.coords))
             .with(Velocity(Vector3::zeros()))
             .with(Orientation(turn))
             .with(RigidBodyComponent(body))
@@ -322,6 +364,9 @@ impl OutcropDef {
                 anchor_points,
                 released_model: None,
             });
+        if let Some(held) = held {
+            entity = entity.with(held);
+        }
         if let Some(brittle) = brittle {
             entity = entity.with(brittle);
         }
@@ -340,6 +385,7 @@ impl OutcropDef {
     fn brittle(
         &self,
         laid: &Laid,
+        looks: &[Arc<Look>],
         handles: &[Vec<ColliderHandle>],
         breaks: &BreakFace,
     ) -> Option<BrittleSolid> {
@@ -347,11 +393,12 @@ impl OutcropDef {
         let stones: Vec<_> = laid
             .parts
             .iter()
+            .zip(looks)
             .zip(handles)
-            .filter(|(part, _)| part.blocks.len() == 1)
-            .filter_map(|(part, handles)| {
+            .filter(|((part, _), _)| part.blocks.len() == 1)
+            .filter_map(|((part, look), handles)| {
                 let block = &part.blocks[0];
-                Some((block.stone.clone()?, block.frame, handles[0], &part.look))
+                Some((block.stone.clone()?, block.frame, handles[0], look))
             })
             .collect();
         if stones.is_empty() {
@@ -362,7 +409,7 @@ impl OutcropDef {
             .map(|(hull, frame, _, look)| CarvedBlock {
                 hull: hull.clone(),
                 frame: *frame,
-                look: Arc::new((*look).clone()),
+                look: (*look).clone(),
             })
             .collect();
         let mesher = CarvedPieces::new(blocks, *breaks, |hull| {
@@ -391,7 +438,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 
 #[cfg(test)]
 mod tests {
-    use specs::Join;
+    use specs::{Join, RunNow};
 
     use super::*;
     use crate::app::breakage;
@@ -403,9 +450,16 @@ mod tests {
     use crate::explosion::Explosion;
     use crate::flinders::Flinder;
     use crate::glass::GlassBubbles;
+    use crate::held::{HeldTiles, HeldTilesSystem};
+    use crate::level::{resolve_placements, Level};
+    use crate::level_check::build_terrain;
     use crate::model::MeshPrimitive;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
-    use crate::physics::{ColliderShape, PhysicsImpulseQueue, SequentialStepper, Stepper};
+    use crate::physics::{
+        ColliderShape, PhysicsImpulseQueue, RigidBodyHandle, SequentialStepper, Stepper,
+    };
+    use crate::systems::TerrainAnchorSystem;
+    use crate::terrain::BlastConfig;
     use crate::time::Time;
 
     fn world() -> World {
@@ -615,6 +669,29 @@ mod tests {
         }
     }
 
+    /// None falls back on colliding as its hulls while it stands: each
+    /// form's surface divides as its look does, at the scales levels use.
+    #[test]
+    fn every_form_of_the_catalogue_stands_on_its_skin() {
+        for (name, form) in OutcropForm::catalogue() {
+            for (scale, seed) in [(0.6, 3), (1.0, 7), (1.2, 11), (3.5, 19)] {
+                let def = OutcropDef {
+                    form,
+                    scale,
+                    seed: Some(seed),
+                    ..dome()
+                };
+                let laid = def.laid();
+                let name = format!("{name} x{scale}");
+                assert!(laid.division.is_some(), "{name} was not divided");
+                for part in &laid.parts {
+                    let stone = !matches!(part.hold, Hold::Bubble);
+                    assert_eq!(part.skin.is_some(), stone, "{name}: a tile with no skin");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_dome_is_laid_in_tiles_and_stands_whole() {
         let mut world = world();
@@ -683,21 +760,137 @@ mod tests {
         assert!(drift < 1.0e-2, "the rest moved {drift}");
     }
 
-    fn laid(def: &OutcropDef) -> Laid {
-        let materials = [MaterialId(0), MaterialId(1)];
-        let design = def.form.design(def.seed());
-        let breaks = BreakFace {
-            material: materials[0],
-            colour: def.stone.fresh().to_vec4(),
-            texture_span: 1.0,
-        };
-        Laid::out(
-            &design,
-            design.pieces(def.scale),
-            def.sculpted().looks(&materials),
-            def.scale,
-            &breaks,
+    /// The bodies of the outcrop's pieces, its own among them.
+    fn piece_bodies(world: &World) -> Vec<RigidBodyHandle> {
+        (
+            &world.read_storage::<PartLooks>(),
+            &world.read_storage::<RigidBodyComponent>(),
         )
+            .join()
+            .map(|(_, body)| body.0)
+            .collect()
+    }
+
+    fn body_of(world: &World, outcrop: Entity) -> RigidBodyHandle {
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        bodies.get(outcrop).unwrap().0
+    }
+
+    /// Cuts every part whose collider is at a place `gone` names loose.
+    fn sever_where(world: &mut World, outcrop: Entity, gone: impl Fn(Vector3<f32>) -> bool) {
+        let places = colliders_at(world, outcrop);
+        let mut fractures = world.write_storage::<CompoundFracture>();
+        let fracture = fractures.get_mut(outcrop).unwrap();
+        for (handle, _) in places.iter().filter(|(_, at)| gone(*at)) {
+            let part = fracture.graph.part_of(*handle).unwrap();
+            fracture.sever(part, Vector3::zeros());
+        }
+    }
+
+    fn is_static(world: &World, body: RigidBodyHandle) -> bool {
+        let physics = world.read_resource::<PhysicsResource>();
+        physics.world.body(body).unwrap().is_static()
+    }
+
+    #[test]
+    fn a_rock_cut_in_two_stands_in_two_held_pieces() {
+        let mut world = world();
+        let outcrop = dome().spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
+        step(&mut world, 1);
+        sever_where(&mut world, outcrop, |at| at.x.abs() < 0.45);
+        step(&mut world, 1);
+        let held: Vec<_> = piece_bodies(&world)
+            .into_iter()
+            .filter(|&body| is_static(&world, body))
+            .collect();
+        assert!(held.len() >= 2, "{} pieces are held", held.len());
+        let tilings = world.read_storage::<HeldTiles>().count();
+        assert_eq!(tilings, held.len(), "a held piece has no tiling");
+        let places = |world: &World| -> Vec<Point3<f32>> {
+            let physics = world.read_resource::<PhysicsResource>();
+            held.iter()
+                .map(|body| physics.world.body(*body).unwrap().position())
+                .collect()
+        };
+        let before = places(&world);
+        step(&mut world, 60);
+        assert_eq!(before, places(&world), "a held piece moved");
+        for &body in &held {
+            assert!(is_static(&world, body), "a held piece was let go");
+        }
+    }
+
+    /// Where the ground under a foot goes, the whole outcrop is let go at
+    /// once: it moves as one body of hulls, and starts without a jump.
+    #[test]
+    fn with_its_ground_gone_it_is_let_go_as_its_hulls() {
+        const LEVEL: &str = r#"
+            Level(
+                name: "Flat",
+                segments: [(
+                    name: "main",
+                    terrain: Terrain(
+                        voxel_size: 0.5,
+                        bounds: (min: (-16.0, -8.0, -16.0), max: (16.0, 8.0, 16.0)),
+                        base_height: 0.0,
+                        material_layers: [(depth: 999.0, material: Dirt)],
+                        features: [],
+                    ),
+                )],
+                placements: [Root(segment: "main")],
+                player_spawn: (10.0, 2.0, 10.0),
+            )
+        "#;
+        let mut level: Level = ron::from_str(LEVEL).expect("the level parses");
+        level.frames = resolve_placements(&level).expect("its placement resolves");
+        let mut world = world();
+        world.insert(build_terrain(&level));
+        let outcrop = spires().spawn(&mut world, &[MaterialId(0), MaterialId(1)])[0];
+        let body = body_of(&world, outcrop);
+        {
+            let mut terrain = world.write_resource::<TerrainWorld>();
+            terrain.detonate(Point3::new(0.0, -0.5, 0.0), &BlastConfig::default());
+            terrain.update();
+        }
+        TerrainAnchorSystem.run_now(&world);
+        HeldTilesSystem.run_now(&world);
+
+        assert!(!is_static(&world, body), "it hangs over the hole");
+        assert_eq!(world.read_storage::<HeldTiles>().count(), 0);
+        let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
+        let mut lines = DebugLines::default();
+        let mut physics = world.write_resource::<PhysicsResource>();
+        let terrain = world.read_resource::<TerrainWorld>();
+        assert!(physics
+            .world
+            .body(body)
+            .unwrap()
+            .colliders()
+            .iter()
+            .all(|c| matches!(
+                physics.world.collider(*c).unwrap().shape(),
+                ColliderShape::Convex(_)
+            )));
+        for frame in 1..=10 {
+            stepper.step(
+                &mut physics.world,
+                1.0 / 60.0,
+                &*terrain,
+                &[],
+                &[],
+                &mut lines,
+            );
+            let speed = physics.world.body(body).unwrap().linear_velocity().norm();
+            let falling = 9.81 * frame as f32 / 60.0;
+            assert!(
+                speed < falling + 0.2,
+                "{speed} m/s after {frame} frames of falling"
+            );
+        }
     }
 
     /// How far outside `part`'s hull `at` is, in the outcrop's frame: the
@@ -818,6 +1011,37 @@ mod tests {
         freed.into_iter().filter(|freed| *freed).count()
     }
 
+    /// A limb's hull and that of the base tile it stands on are both stood in
+    /// from the neck, so that neither starts against the other once loose:
+    /// but where the base's stone rises past the neck round the limb's foot,
+    /// and one hull of it takes in some of the foot.
+    #[test]
+    fn a_limb_and_the_tile_it_stands_on_are_both_stood_in_from_the_neck() {
+        let (mut apart, mut joints) = (0, 0);
+        for (_, form) in OutcropForm::catalogue() {
+            let laid = OutcropDef { form, ..dome() }.laid();
+            let is_limb = |part: usize| matches!(laid.parts[part].hold, Hold::Limb);
+            for bond in laid.bonds() {
+                if is_limb(bond.a) == is_limb(bond.b) {
+                    continue;
+                }
+                let (a, b) = (&laid.parts[bond.a], &laid.parts[bond.b]);
+                let nearest = |part: &Tile, of: &Tile| {
+                    corners(of)
+                        .into_iter()
+                        .map(|corner| outside(part, corner))
+                        .fold(f32::MAX, f32::min)
+                };
+                joints += 1;
+                if nearest(a, b).min(nearest(b, a)) > 0.002 {
+                    apart += 1;
+                }
+            }
+        }
+        assert!(joints > 30, "{joints} joints");
+        assert!(5 * apart > 4 * joints, "{apart} of {joints} apart");
+    }
+
     /// A limb the cut at its neck did not free is no part: its stone stays
     /// on the base with no hull of its own.
     #[test]
@@ -830,7 +1054,7 @@ mod tests {
                     ..spires()
                 };
                 let limbs = def.form.design(seed).limbs.len();
-                let freed = sound_limbs(&format!("{name} seed {seed}"), &def, &laid(&def));
+                let freed = sound_limbs(&format!("{name} seed {seed}"), &def, &def.laid());
                 // Limbs set so close that they part nowhere are given up
                 // to the base, by the design or by the cut that finds
                 // them still joined; a form keeps most of what it asks
@@ -861,12 +1085,12 @@ mod tests {
         // stays on the base; the other's cut, higher, frees it alone.
         let joined = thorns(5, 32);
         assert_eq!(joined.form.design(32).limbs.len(), 5);
-        assert_eq!(sound_limbs("joined thorns", &joined, &laid(&joined)), 4);
+        assert_eq!(sound_limbs("joined thorns", &joined, &joined.laid()), 4);
         // Thorns that part at the finest level and run together at a
         // coarser one (the catalogue level's, at its seed there): every
         // limb is freed, and drawn as itself from any distance.
         let far = thorns(4, 3_171_115_734);
-        assert_eq!(sound_limbs("thorns joined from afar", &far, &laid(&far)), 4);
+        assert_eq!(sound_limbs("thorns joined from afar", &far, &far.laid()), 4);
     }
 
     #[cfg(feature = "fit_scenarios")]
@@ -878,7 +1102,7 @@ mod tests {
 
         /// How each tile of `def`'s shell fits its own share of the look.
         fn tiles_fitted(def: &OutcropDef) -> Vec<Fit> {
-            laid(def)
+            def.laid()
                 .parts
                 .iter()
                 .filter(|part| matches!(part.hold, Hold::Base))

@@ -22,7 +22,7 @@ mod surfaces;
 mod tally;
 mod tint;
 
-pub use cache::{millimetres, SculptCache};
+pub use cache::{millimetres, MadeOnce, SculptCache};
 pub use describe::{Part, Sculpture, Slot, Take};
 pub use pattern::{Clouds, SkinPattern, Spots, Veins};
 pub use sculpted::Sculpted;

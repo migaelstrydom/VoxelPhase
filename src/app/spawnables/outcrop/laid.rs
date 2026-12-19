@@ -3,27 +3,36 @@
 //! into the ground.
 //!
 //! ```text
-//!   the stone's look, whole
-//!        │  each limb cut off at its neck (`sever_look`)
-//!        ├─ the base ──▶ a part per tile: its share of the look, and a hull
-//!        │               wrapped round that; tiles bonded where they
-//!        │               meet, those on the floor welded there
+//!   the stone's look, whole, and the surface it is reduced to
+//!        │  each limb cut off at its neck, of both (`Cutter`)
+//!        ├─ the base ──▶ a part per tile: its share of the look, a hull
+//!        │               wrapped round that, which it collides as once
+//!        │               loose, and its share of the surface, which it does
+//!        │               while it stands; tiles bonded where they meet,
+//!        │               those on the floor welded there
 //!        └─ a limb ────▶ a part per tile, likewise; the one at its root
 //!                        bonded to the base part nearest
 //!   a glass plug ──────▶ a part, bonded to the base parts round it (it
 //!                        bursts)
 //! ```
 
-use nalgebra::{Isometry3, Vector3};
+use std::sync::Arc;
 
+use nalgebra::{Isometry3, Point3, Vector3};
+
+use super::cutting::{draws_nothing, Cutter, LookCutter, SurfaceCutter, Takes};
 use super::design::{Base, Block, Design, Hold, Limb, Matter, Piece};
-use super::shell::{Tile, Tiling, Tilings};
+use super::shell::{at_scale, Tile, Tiling, Tilings};
 use crate::collision::hull_split::Plane;
-use crate::fit::{look_triangles, Drawn, HullFitter, HullLimits, Tolerance, ON_CUT};
-use crate::fracture::{sever_look, BreakFace};
+use crate::fit::{
+    look_triangles, Division, Drawn, HullFitter, HullLimits, ReducedSurface, TileId, Tolerance,
+    ON_CUT,
+};
+use crate::fracture::BreakFace;
 use crate::glass::Bubble;
+use crate::held::{HeldTiles, Skin};
 use crate::model::Look;
-use crate::physics::ColliderHandle;
+use crate::physics::{ColliderDesc, ColliderHandle};
 use crate::shape::Clay;
 
 /// Blast loading that breaks a limb off, N·s/m², and the knock that does,
@@ -67,22 +76,24 @@ const LEAST_CORNERS: usize = 4;
 const STOOD_IN: f32 = 0.0015;
 const _: () = assert!(STOOD_IN > ON_CUT);
 
-/// What `tile` collides as on an outcrop of `scale`: a hull wrapped round
-/// `look`, its share of the stone's look in the outcrop's frame, stood in
-/// from the cuts that bound it; or, if its look gives no hull, the hull
-/// it was laid by, if it has one. It cleaves if `brittle`.
-fn tile_block(tile: &Tile, look: &Look, scale: f32, brittle: bool) -> Option<Block> {
+/// What `tile` collides as once loose from an outcrop of `scale`: a hull
+/// wrapped round `look`, its share of the stone's look in the outcrop's
+/// frame, stood in from the cuts that bound it and from the `necks` limbs
+/// were cut off it at; or, if its look gives no hull, the hull it was laid
+/// by, if it has one. It cleaves if `brittle`.
+fn tile_block(
+    tile: &Tile,
+    look: &Look,
+    necks: &[Plane],
+    scale: f32,
+    brittle: bool,
+) -> Option<Block> {
     let mut triangles = Vec::new();
     look_triangles(look, &Isometry3::identity(), &mut triangles);
-    let cuts: Vec<Plane> = tile
-        .cuts
-        .iter()
-        .map(|cut| Plane {
-            normal: cut.normal,
-            offset: cut.offset * scale,
-        })
-        .collect();
-    let drawn = Drawn::new(triangles).stood_in(&cuts, STOOD_IN);
+    let cuts: Vec<Plane> = tile.cuts.iter().map(|cut| at_scale(cut, scale)).collect();
+    let drawn = Drawn::new(triangles)
+        .stood_in(&cuts, STOOD_IN)
+        .stood_in_where_cut(necks, STOOD_IN);
     HullFitter::new(TILE)
         .wrap(&drawn, Tolerance::LOOSE)
         .map(|wrapped| Block::wrapped(wrapped, brittle))
@@ -92,9 +103,32 @@ fn tile_block(tile: &Tile, look: &Look, scale: f32, brittle: bool) -> Option<Blo
         })
 }
 
-/// Whether `look` draws nothing.
-fn empty(look: &Look) -> bool {
-    look.primitives().iter().all(|mesh| mesh.indices.is_empty())
+/// `whole`, stone as `cutter` cuts it, with each of `limbs` of an outcrop of
+/// `scale` cut off at its neck: what is left, and each limb's, `None` for one
+/// its cut did not free. Of what a neck's plane cuts off, the limb is what is
+/// its own clay all but all over: a piece it shares with a neighbour is
+/// neither's, and stays stone of the base.
+fn severed<C: Cutter>(
+    cutter: &mut C,
+    mut whole: C::Piece,
+    limbs: &[&Limb],
+    scale: f32,
+) -> (C::Piece, Vec<Option<C::Piece>>) {
+    let off = limbs
+        .iter()
+        .map(|limb| {
+            let its_own = |corners: &[Vector3<f32>]| {
+                let own = corners.iter().filter(|at| limb.near(*at / scale)).count();
+                own as f32 > ITS_OWN * corners.len() as f32
+            };
+            cutter.cut(
+                &mut whole,
+                &at_scale(&limb.neck, scale),
+                Takes::Those(&its_own),
+            )
+        })
+        .collect();
+    (whole, off)
 }
 
 /// One part of the body.
@@ -103,6 +137,9 @@ pub(super) struct Part {
     /// How it looks, in its first block's frame.
     pub look: Look,
     pub hold: Hold,
+    /// What it collides as while it stands, if the outcrop's surface could
+    /// be divided; `None` too for glass.
+    pub skin: Option<Skin>,
     /// Where it is welded into the ground, in the outcrop's frame, if it
     /// is.
     foot: Option<Vector3<f32>>,
@@ -112,6 +149,22 @@ pub(super) struct Part {
     corners: Vec<Vector3<f32>>,
     /// How far a glass plug reaches from its middle, m.
     reach: f32,
+}
+
+impl Part {
+    /// The middle of its first block, in the outcrop's frame.
+    fn middle(&self) -> Point3<f32> {
+        Point3::from(self.blocks[0].frame.translation.vector)
+    }
+
+    /// What `block` of it collides as while it stands: its skin, round the
+    /// block's hull, or the hull itself if it has no skin.
+    pub fn standing(&self, block: &Block) -> ColliderDesc {
+        match &self.skin {
+            Some(skin) => skin.collider(block.hull.clone(), block.collider.density),
+            None => block.collider.clone(),
+        }
+    }
 }
 
 /// A bond between two parts, by index.
@@ -152,6 +205,9 @@ struct Rooted {
 /// An outcrop laid out as the parts of one body.
 pub(super) struct Laid {
     pub parts: Vec<Part>,
+    /// How the stone's surface is divided into its tiles' skins; `None` if it
+    /// could not be, and the outcrop collides as its hulls standing too.
+    pub division: Option<Arc<Division>>,
     /// Tiles that meet.
     joints: Vec<Meeting>,
     /// What holds each limb to the base.
@@ -161,27 +217,31 @@ pub(super) struct Laid {
 
 impl Laid {
     /// `design`'s `pieces` at `scale`, drawn as `looks` (one per piece, in
-    /// its frame), laid out; the stone's breaks drawn as `breaks`.
+    /// its frame), laid out; the stone's breaks drawn as `breaks`, and its
+    /// surface `reduced` to collide as while it stands.
     pub fn out(
         design: &Design,
         pieces: Vec<Piece>,
         looks: Vec<Look>,
+        reduced: &ReducedSurface,
         scale: f32,
         breaks: &BreakFace,
     ) -> Self {
         let mut laid = Self {
             parts: Vec::new(),
+            division: None,
             joints: Vec::new(),
             roots: Vec::new(),
             scale,
         };
         for (piece, look) in pieces.into_iter().zip(looks) {
             match piece.matter {
-                Matter::Stone(stone) => laid.lay_stone(design, &stone, look, breaks),
+                Matter::Stone(stone) => laid.lay_stone(design, &stone, look, reduced, breaks),
                 Matter::Glass(plug) => laid.parts.push(Part {
                     blocks: vec![plug.block(design.floor, scale)],
                     look,
                     hold: Hold::Bubble,
+                    skin: None,
                     foot: None,
                     corners: Vec::new(),
                     reach: plug.glass.radii.max() * scale,
@@ -193,38 +253,38 @@ impl Laid {
 
     /// `design`'s `stone`, drawn whole as `look` in the outcrop's frame:
     /// each limb cut off at its neck, then the base and each limb laid in
-    /// tiles, the base's first.
-    fn lay_stone(&mut self, design: &Design, stone: &Clay, look: Look, breaks: &BreakFace) {
+    /// tiles, the base's first; and its `reduced` surface divided likewise.
+    fn lay_stone(
+        &mut self,
+        design: &Design,
+        stone: &Clay,
+        look: Look,
+        reduced: &ReducedSurface,
+        breaks: &BreakFace,
+    ) {
         let scale = self.scale;
-        let mut base = look;
-        let mut limbs: Vec<(&Limb, Look)> = Vec::new();
-        for limb in &design.limbs {
-            // Of what the neck's plane cuts off, the limb is what is its
-            // own clay all but all over: a piece it shares with a
-            // neighbour is neither's, and stays stone of the base.
-            let its_own = |corners: &[Vector3<f32>]| {
-                let own = corners.iter().filter(|at| limb.near(*at / scale)).count();
-                own as f32 > ITS_OWN * corners.len() as f32
-            };
-            let (rest, off) = sever_look(
-                &base,
-                limb.neck.normal,
-                limb.neck.offset * scale,
-                its_own,
-                breaks,
-            );
-            // A limb the cut did not free stays stone of the base.
-            if !empty(&off) {
-                base = rest;
-                limbs.push((limb, off));
-            }
-        }
-        let freed: Vec<&Limb> = limbs.iter().map(|(limb, _)| *limb).collect();
+        let cutter = &mut LookCutter { breaks };
+        let every: Vec<&Limb> = design.limbs.iter().collect();
+        // A limb the cut did not free stays stone of the base.
+        let (base, off) = severed(cutter, look, &every, scale);
+        let (freed, limbs): (Vec<&Limb>, Vec<Look>) = every
+            .into_iter()
+            .zip(off)
+            .filter_map(|(limb, off)| Some((limb, off?)))
+            .unzip();
         let tilings = Tilings::of(stone, design.floor, scale, &freed);
+        let necks: Vec<Plane> = freed
+            .iter()
+            .map(|limb| at_scale(&limb.neck, scale))
+            .collect();
         let shell = design.base == Base::Shell;
-        let of_base = self.lay(&tilings.base, &base, Hold::Base, shell, breaks);
-        for ((limb, look), laid) in limbs.iter().zip(&tilings.limbs) {
-            let of_limb = self.lay(&laid.tiling, look, Hold::Limb, true, breaks);
+        let looks = tilings.base.deal(cutter, base, scale);
+        let of_base = self.lay(&tilings.base, looks, &necks, Hold::Base, shell);
+        let mut part_of = of_base.clone();
+        for ((limb, look), laid) in freed.iter().zip(limbs).zip(&tilings.limbs) {
+            let looks = laid.tiling.deal(cutter, look, scale);
+            let of_limb = self.lay(&laid.tiling, looks, &[], Hold::Limb, true);
+            part_of.extend(&of_limb);
             let reach = limb.root.reach * scale;
             // Held by every tile of the base it stands on: were it held by
             // one alone, it would hang from that one when the rest went.
@@ -269,27 +329,67 @@ impl Laid {
                 });
             }
         }
+        if self.skinned(&tilings, reduced, &freed, &part_of).is_none() {
+            log::warn!("an outcrop's surface could not be divided: it collides as hulls");
+        }
     }
 
-    /// `tiling`'s tiles as parts held as `hold`, each its share of `look`
-    /// (in the outcrop's frame) and a hull round that, cleaving if
-    /// `brittle`: the part each tile became. A tile with nothing to draw,
-    /// or nothing to collide as, is no part.
+    /// Divides `reduced`, the stone's surface, by the cuts that laid the
+    /// stone in `tilings`, its `freed` limbs cut off it first, and gives each
+    /// part its tile's skin, `part_of` saying which part each tile of the
+    /// base and then of each limb became. `None`, and no skins, if the
+    /// surface does not come apart as the look did.
+    fn skinned(
+        &mut self,
+        tilings: &Tilings,
+        reduced: &ReducedSurface,
+        freed: &[&Limb],
+        part_of: &[Option<usize>],
+    ) -> Option<()> {
+        let cutter = &mut SurfaceCutter::new(Division::of(reduced)?);
+        let (base, limbs) = severed(cutter, Division::WHOLE, freed, self.scale);
+        let mut tiles = tilings.base.deal(cutter, base, self.scale);
+        for (laid, limb) in tilings.limbs.iter().zip(limbs) {
+            tiles.extend(laid.tiling.deal(cutter, limb?, self.scale));
+        }
+        let division = cutter.divided()?;
+        let laid: Vec<(usize, TileId)> = part_of
+            .iter()
+            .zip(tiles)
+            .filter_map(|(part, tile)| part.map(|part| Some((part, tile?))))
+            .collect::<Option<_>>()?;
+        let about: Vec<(TileId, Point3<f32>)> = laid
+            .iter()
+            .map(|&(part, tile)| (tile, self.parts[part].middle()))
+            .collect();
+        for (&(part, _), skin) in laid.iter().zip(Skin::all(&division, &about)) {
+            self.parts[part].skin = Some(skin);
+        }
+        self.division = Some(Arc::new(division));
+        Some(())
+    }
+
+    /// `tiling`'s tiles as parts held as `hold`, each its share of the look
+    /// (`looks`, in the outcrop's frame) and a hull round that, stood in from
+    /// the `necks` limbs were cut off at, cleaving if `brittle`: the part
+    /// each tile became. A tile with nothing to draw, or nothing to collide
+    /// as, is no part.
     fn lay(
         &mut self,
         tiling: &Tiling,
-        look: &Look,
+        looks: Vec<Option<Look>>,
+        necks: &[Plane],
         hold: Hold,
         brittle: bool,
-        breaks: &BreakFace,
     ) -> Vec<Option<usize>> {
         let scale = self.scale;
         let mut part_of: Vec<Option<usize>> = Vec::new();
-        for (tile, look) in tiling.tiles.iter().zip(tiling.looks(look, scale, breaks)) {
-            let block = (!empty(&look))
-                .then(|| tile_block(tile, &look, scale, brittle))
-                .flatten();
-            let Some(block) = block else {
+        for (tile, look) in tiling.tiles.iter().zip(looks) {
+            let cut = look.filter(|look| !draws_nothing(look)).and_then(|look| {
+                let block = tile_block(tile, &look, necks, scale, brittle)?;
+                Some((look, block))
+            });
+            let Some((look, block)) = cut else {
                 part_of.push(None);
                 continue;
             };
@@ -299,6 +399,7 @@ impl Laid {
                 blocks: vec![block],
                 look,
                 hold,
+                skin: None,
                 foot: tile.foot.map(|foot| foot * scale),
                 corners: tile.corners.iter().map(|c| c * scale).collect(),
                 reach: 0.0,
@@ -372,6 +473,17 @@ impl Laid {
             }
         }
         bonds
+    }
+
+    /// Its tiles as they are held, on the colliders `handles` gives each part;
+    /// `None` if its surface could not be divided.
+    pub fn held(&self, handles: &[Vec<ColliderHandle>]) -> Option<HeldTiles> {
+        let skins = self
+            .parts
+            .iter()
+            .zip(handles)
+            .filter_map(|(part, colliders)| Some((part.skin.as_ref()?, colliders[0])));
+        Some(HeldTiles::new(self.division.clone()?, skins))
     }
 
     /// Its glass, as bubbles on the colliders `handles` gives each part.

@@ -34,11 +34,10 @@ use nalgebra::{Matrix3, SymmetricEigen, Vector3};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
+use super::cutting::{Cutter, Takes};
 use super::design::Limb;
 use crate::collision::hull_split::Plane;
-use crate::fracture::{split_look, BreakFace};
 use crate::geometry::convex_hull;
-use crate::model::Look;
 use crate::shape::Clay;
 
 /// Spacing of the grid the stone is sampled on, m at scale 1: fine enough
@@ -182,29 +181,50 @@ impl Tilings {
 }
 
 impl Tiling {
-    /// `whole`, a look of the form at `scale` in the outcrop's frame, cut
-    /// into a look per tile, in that same frame, each break drawn as
-    /// `breaks` draws it.
-    pub fn looks(&self, whole: &Look, scale: f32, breaks: &BreakFace) -> Vec<Look> {
-        let mut looks: Vec<Look> = vec![Look::default(); self.tiles.len()];
-        cut(&self.cuts, whole.clone(), scale, breaks, &mut looks);
-        looks
+    /// `whole`, the stone this lays in tiles as an outcrop of `scale` has it,
+    /// cut by `cutter` into a piece per tile; `None` for a tile none of it
+    /// fell to.
+    pub fn deal<C: Cutter>(
+        &self,
+        cutter: &mut C,
+        whole: C::Piece,
+        scale: f32,
+    ) -> Vec<Option<C::Piece>> {
+        let mut dealt: Vec<Option<C::Piece>> = self.tiles.iter().map(|_| None).collect();
+        deal(&self.cuts, cutter, whole, scale, &mut dealt);
+        dealt
     }
 }
 
-/// Cut `look` along `node`, handing each tile its share.
-fn cut(node: &Node, look: Look, scale: f32, breaks: &BreakFace, looks: &mut [Look]) {
+/// `plane`, at scale 1, as an outcrop of `scale` has it.
+pub(super) fn at_scale(plane: &Plane, scale: f32) -> Plane {
+    Plane {
+        normal: plane.normal,
+        offset: plane.offset * scale,
+    }
+}
+
+/// Cut `piece` along `node`, handing each tile its share.
+fn deal<C: Cutter>(
+    node: &Node,
+    cutter: &mut C,
+    mut piece: C::Piece,
+    scale: f32,
+    dealt: &mut [Option<C::Piece>],
+) {
     match node {
-        Node::Leaf(Some(tile)) => looks[*tile] = look,
+        Node::Leaf(Some(tile)) => dealt[*tile] = Some(piece),
         Node::Leaf(None) => {}
         Node::Cut {
             plane,
             behind,
             ahead,
         } => {
-            let (b, a) = split_look(&look, plane.normal, plane.offset * scale, breaks);
-            cut(behind, b, scale, breaks, looks);
-            cut(ahead, a, scale, breaks, looks);
+            let off = cutter.cut(&mut piece, &at_scale(plane, scale), Takes::All);
+            deal(behind, cutter, piece, scale, dealt);
+            if let Some(off) = off {
+                deal(ahead, cutter, off, scale, dealt);
+            }
         }
     }
 }

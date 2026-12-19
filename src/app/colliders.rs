@@ -126,8 +126,8 @@ pub const EXEMPTIONS: &[Exemption] = &[
 ];
 
 /// A body that is moved and not simulated: the survey reads the bodies a
-/// level's rest check judges, which are the dynamic ones.
-const DRIVEN: &str = "driven, not dynamic: the survey does not reach it yet";
+/// level's rest check judges, which physics moves or which stand held.
+const DRIVEN: &str = "driven: the survey does not reach it yet";
 /// A thing to pick up has no body.
 const PICKUP: &str = "a pickup: it has no body";
 

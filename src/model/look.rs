@@ -22,6 +22,7 @@ use specs::{Component, VecStorage};
 use super::assemble::{merged_by_material, PlacedMesh};
 use super::parts::{MeshPrimitive, Model, ModelPart};
 use crate::physics::{ColliderHandle, PhysicsWorld, RigidBodyHandle};
+use crate::rendering::material::MaterialId;
 
 /// What one collider looks like: mesh primitives in the collider's frame,
 /// each with its own material and its texture coordinates baked, and
@@ -96,6 +97,25 @@ impl Look {
                 .coarser
                 .iter()
                 .map(|(level, deviation)| (shifted(level), *deviation))
+                .collect(),
+        }
+    }
+
+    /// The same look with every level drawn in `material` of what it is drawn
+    /// in: for one cut once and drawn in whatever materials a level gives it.
+    pub fn in_materials(&self, material: impl Fn(MaterialId) -> MaterialId) -> Self {
+        let redrawn = |primitives: &[MeshPrimitive]| -> Vec<MeshPrimitive> {
+            primitives
+                .iter()
+                .map(|p| MeshPrimitive::new(p.mesh.clone(), material(p.material)))
+                .collect()
+        };
+        Self {
+            primitives: redrawn(&self.primitives),
+            coarser: self
+                .coarser
+                .iter()
+                .map(|(level, deviation)| (redrawn(level), *deviation))
                 .collect(),
         }
     }

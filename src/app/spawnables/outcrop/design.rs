@@ -59,7 +59,9 @@ impl Plug {
 
 /// One collider of an outcrop and where it sits in the outcrop's frame.
 pub(super) struct Block {
+    /// The hull, as a collider.
     pub collider: ColliderDesc,
+    pub hull: Arc<ConvexHull>,
     pub frame: Isometry3<f32>,
     /// The shape it cleaves as, in its own frame; `None` for a block that
     /// never does.
@@ -75,6 +77,7 @@ impl Block {
         let hull = Arc::new(hull_of(&local));
         Self {
             collider: ColliderDesc::convex_hull(hull.clone()),
+            hull: hull.clone(),
             frame: Isometry3::from_parts(Translation3::from(middle), UnitQuaternion::identity()),
             stone: brittle.then_some(hull),
         }
@@ -85,6 +88,7 @@ impl Block {
     pub fn wrapped(wrapped: Wrapped, brittle: bool) -> Self {
         Self {
             collider: ColliderDesc::convex_hull(wrapped.hull.clone()),
+            hull: wrapped.hull.clone(),
             frame: wrapped.frame,
             stone: brittle.then_some(wrapped.hull),
         }

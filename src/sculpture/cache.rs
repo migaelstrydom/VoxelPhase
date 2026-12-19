@@ -11,35 +11,49 @@ use super::describe::Sculpture;
 use super::sculpted::Sculpted;
 
 /// Sculptures made, by key.
-pub struct SculptCache<K> {
-    /// Each key's sculpture, made or being made.
-    made: Mutex<FxHashMap<K, Arc<OnceLock<Arc<Sculpted>>>>>,
-}
+pub type SculptCache<K> = MadeOnce<K, Sculpted>;
 
 impl<K: Eq + Hash> SculptCache<K> {
+    /// The sculpture kept for `key`, described with `describe` and sculpted
+    /// the first time it is asked for.
+    pub fn get(&self, key: K, describe: impl FnOnce() -> Sculpture) -> Arc<Sculpted> {
+        self.get_or_make(key, || describe().sculpt())
+    }
+}
+
+/// Things made once a run and shared, by key: sculptures, and what is worked
+/// out from one.
+pub struct MadeOnce<K, V> {
+    /// Each key's, made or being made.
+    made: Mutex<Kept<K, V>>,
+}
+
+/// What each key has, or will have once made.
+type Kept<K, V> = FxHashMap<K, Arc<OnceLock<Arc<V>>>>;
+
+impl<K: Eq + Hash, V> MadeOnce<K, V> {
     pub fn new() -> Self {
         Self {
             made: Mutex::new(FxHashMap::default()),
         }
     }
 
-    /// The sculpture made for `key`, describing and sculpting it with
-    /// `describe` the first time it is asked for. Sculpted outside the
-    /// map's lock, so two keys sculpt at once; a thread asking for a key
-    /// another is sculpting waits for it.
-    pub fn get(&self, key: K, describe: impl FnOnce() -> Sculpture) -> Arc<Sculpted> {
+    /// What is kept for `key`, made with `make` the first time it is asked
+    /// for. Made outside the map's lock, so two keys are made at once; a
+    /// thread asking for a key another is making waits for it.
+    pub fn get_or_make(&self, key: K, make: impl FnOnce() -> V) -> Arc<V> {
         let cell = self.lock().entry(key).or_default().clone();
-        cell.get_or_init(|| Arc::new(describe().sculpt())).clone()
+        cell.get_or_init(|| Arc::new(make())).clone()
     }
 
-    fn lock(&self) -> MutexGuard<'_, FxHashMap<K, Arc<OnceLock<Arc<Sculpted>>>>> {
+    fn lock(&self) -> MutexGuard<'_, Kept<K, V>> {
         self.made
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
-impl<K: Eq + Hash> Default for SculptCache<K> {
+impl<K: Eq + Hash, V> Default for MadeOnce<K, V> {
     fn default() -> Self {
         Self::new()
     }

@@ -107,7 +107,8 @@ const SCULPTED_AS_SPAWNED: &[&str] = &["Rock", "Menhir"];
 pub struct RestTrial {
     /// Holds the physics, the terrain and the water the spawnables built into.
     world: World,
-    /// Every object that spawned at least one dynamic body, in level order.
+    /// Every object that spawned at least one body that is not driven, in
+    /// level order.
     objects: Vec<TrialObject>,
     /// Every dropped object whose drop went wrong, as a finding.
     drop_problems: Vec<String>,
@@ -116,7 +117,7 @@ pub struct RestTrial {
     sculpted_late: Vec<String>,
 }
 
-/// One authored object and the dynamic bodies it became.
+/// One authored object and the bodies it became, but any that is driven.
 pub(super) struct TrialObject {
     /// How the object is named in findings.
     pub(super) label: String,
@@ -231,7 +232,7 @@ impl RestTrial {
                 .bodies
                 .iter()
                 .filter_map(|&h| physics.body(h).map(|b| (h, b)))
-                .filter(|(_, b)| b.is_dynamic())
+                .filter(|(_, b)| !b.is_kinematic())
                 .map(|(h, b)| (h, b.position(), b.rotation()))
                 .collect();
 

@@ -13,9 +13,7 @@ use crate::fracture::{
     contact_blows, replace_part, Bond, CompoundFracture, ContactBlow, PieceSplits,
 };
 use crate::model::PartLooks;
-use crate::physics::{
-    ColliderHandle, ColliderShape, PhysicsImpulse, PhysicsImpulseQueue, RigidBodyHandle,
-};
+use crate::physics::{ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, RigidBodyHandle};
 use crate::systems::PhysicsResource;
 
 /// Fastest a freed wedge leaves, in m/s, over the motion it shares with the
@@ -212,7 +210,7 @@ fn gather_hits(
 
 /// Replace the struck block with the wedges it cleaves into, or knock it out
 /// whole if it is too small or already as broken as this object goes. A
-/// block that collides as a triangle surface is left as it is.
+/// block held as a triangle surface is cut as its solid.
 ///
 /// The wedges are bonded to each other; each of the block's own bonds goes
 /// to the wedge nearest it.
@@ -239,13 +237,9 @@ fn cleave(
     let Some(collider) = world.collider(hit.child) else {
         return;
     };
-    let block = match collider.shape() {
-        ColliderShape::Convex(block) => block,
-        // Wedges of the solid beside a surface would not be wedges of the
-        // skin drawn and touched, and severing the part takes a whole tile
-        // out of what holds it: a struck surface stays as it is.
-        ColliderShape::Surface(_) => return,
-    };
+    // A held tile, which collides as its skin, is cut as the hull round it:
+    // what any piece of it collides as once loose.
+    let block = collider.shape().solid();
     let depth = solid.depths.of(hit.child);
     let offset = *collider.offset();
 
@@ -358,12 +352,14 @@ mod tests {
     use crate::collision::convex_hull::cube_hull;
     use crate::collision::{ConvexShape, SurfaceId, TriangleSurface};
     use crate::debug::DebugLines;
-    use crate::fracture::PartGraph;
+    use crate::fracture::{CutPiece, PartGraph};
     use crate::fracture::{FractureSystem, PieceSplits};
+    use crate::model::Look;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
     use crate::physics::{
-        BodyType, ColliderDesc, ConstraintKind, PhysicsConfig, PhysicsWorld, RigidBodyDesc,
+        BodyType, ColliderDesc, ColliderShape, ConstraintKind, PhysicsConfig, PhysicsWorld,
+        RigidBodyDesc,
     };
     use crate::rendering::material::MaterialId;
     use crate::systems::PartDrawSystem;
@@ -693,12 +689,20 @@ mod tests {
         assert_eq!(child_count(&world, block), 1);
     }
 
-    /// A block colliding as a triangle surface is neither cut into wedges of
-    /// the solid beside it nor knocked out whole, however hard it is struck.
+    /// A held block that collides as its skin is cut as the solid round it:
+    /// its wedges fill that and collide as themselves, and the one struck
+    /// is severed.
     #[test]
-    fn a_struck_triangle_surface_is_left_as_it_is() {
+    fn a_struck_triangle_surface_is_cut_as_its_solid() {
         let (world, entity, body) = ice_block(20.0);
         let mut physics = world.write_resource::<PhysicsResource>();
+        let mut solids = world.write_storage::<BrittleSolid>();
+        let mut fractures = world.write_storage::<CompoundFracture>();
+        let (solid, fracture) = (
+            solids.get_mut(entity).unwrap(),
+            fractures.get_mut(entity).unwrap(),
+        );
+        let block = physics.world.body(body).unwrap().colliders()[0];
         let triangle = [
             Point3::origin(),
             Point3::from(Vector3::x()),
@@ -706,26 +710,26 @@ mod tests {
         ];
         let skin = TriangleSurface::new(&triangle, &[[0, 1, 2]], SurfaceId::UNSPECIFIED);
         physics.world.set_body_type(body, BodyType::Static);
-        let surface = physics
-            .world
-            .attach_collider(
-                body,
-                ColliderDesc::surface(Arc::new(skin), Arc::new(cube_hull(HALF)), 900.0),
-            )
-            .expect("the block's body stands");
-        let mut fractures = world.write_storage::<CompoundFracture>();
-        let fracture = fractures.get_mut(entity).unwrap();
-        fracture.graph.add_part([surface]);
-        let parts = fracture.graph.parts().len();
+        let held = CutPiece {
+            look: Arc::new(Look::default()),
+            collider: ColliderDesc::surface(Arc::new(skin), Arc::new(cube_hull(HALF)), 900.0),
+            texture_at: Vector3::zeros(),
+            centre: Point3::origin(),
+            inherits: true,
+        };
+        let mut looks = world.write_storage::<PartLooks>();
+        let looks = looks.get_mut(entity).unwrap();
+        let part = fracture.graph.parts()[0].id;
+        let made = replace_part(&mut physics, fracture, looks, body, part, vec![held]).unwrap();
+        solid.blocks.record(block, &made);
+        let surface = made[0].collider;
+        let whole = physics.world.collider(surface).unwrap().mass();
 
         cleave(
             &mut physics,
-            world
-                .write_storage::<BrittleSolid>()
-                .get_mut(entity)
-                .unwrap(),
+            solid,
             fracture,
-            world.write_storage::<PartLooks>().get_mut(entity).unwrap(),
+            looks,
             body,
             &Hit {
                 child: surface,
@@ -734,9 +738,16 @@ mod tests {
             },
         );
 
-        assert!(physics.world.collider(surface).is_some());
-        assert_eq!(fracture.graph.parts().len(), parts);
-        assert!(!fracture.split_pending, "the tile was severed");
+        assert!(physics.world.collider(surface).is_none());
+        assert!(fracture.graph.parts().len() > 1);
+        assert!(fracture.split_pending, "no wedge was severed");
+        let wedges = physics.world.body(body).unwrap().colliders();
+        let wedges = wedges.iter().map(|c| physics.world.collider(*c).unwrap());
+        assert!(wedges
+            .clone()
+            .all(|wedge| matches!(wedge.shape(), ColliderShape::Convex(_))));
+        let cut: f32 = wedges.map(|wedge| wedge.mass()).sum();
+        assert!((cut / whole - 1.0).abs() < 0.03, "{cut} of {whole} kg");
     }
 
     /// Cleaving must not move the object: the wedges fill the volume the
