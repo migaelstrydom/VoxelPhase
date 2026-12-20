@@ -174,9 +174,9 @@ impl BananaDef {
     pub fn default_ripeness() -> f32 {
         0.4
     }
-    /// Fruit is a little denser than water.
+    /// A banana is a little lighter than water: it floats, low.
     pub fn default_density() -> f32 {
-        1050.0
+        950.0
     }
     pub fn default_restitution() -> f32 {
         0.1
@@ -672,6 +672,7 @@ mod tests {
     use crate::fit::{gauge, Collided, Shapes};
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{RigidBodyHandle, SequentialStepper, Stepper};
+    use crate::water::buoyancy::{lift, StillWater};
 
     /// The worst a banana dropped from `height` (its middle above flat
     /// ground) comes to, over the seconds it takes to land and settle.
@@ -706,6 +707,19 @@ mod tests {
     #[test]
     fn a_banana_set_down_holds() {
         assert_eq!(dropped(0.6), Verdict::Holds);
+    }
+
+    #[test]
+    fn a_banana_floats_low() {
+        let (world, body, _) = spawned(&BananaDef::at((0.0, 0.0, 0.0)));
+        let physics = world.read_resource::<PhysicsResource>();
+        let deep = StillWater {
+            surface: 10.0,
+            floor: -10.0,
+        };
+        let weight = physics.world.body(body).unwrap().mass() * 9.81;
+        let under = weight / lift(&physics.world, body, &deep);
+        assert!((0.9..1.0).contains(&under), "{under} of it is under water");
     }
 
     #[test]
