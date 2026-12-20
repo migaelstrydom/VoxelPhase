@@ -24,7 +24,7 @@
 //! tiles step round its openings. A hull is judged over its faces and
 //! inside it: a shell closed all round has every face of its one hull on
 //! stone. The look is cut along the same tree
-//! ([`Tiling::looks`]), so neighbouring tiles meet exactly where they were
+//! ([`Tiling::deal`]), so neighbouring tiles meet exactly where they were
 //! cut, and a tile's collider is a hull round its share of the look.
 
 use std::f32::consts::PI;
@@ -103,8 +103,8 @@ pub(super) struct Joint {
 
 /// The cuts stone was laid by.
 enum Node {
-    /// A tile, by its index; `None` for a side the cut left no stone on.
-    Leaf(Option<usize>),
+    /// A tile, by its index.
+    Leaf(usize),
     /// A cut, and the pieces behind and ahead of it.
     Cut {
         plane: Plane,
@@ -208,8 +208,7 @@ fn deal<C: Cutter>(
     dealt: &mut [Option<C::Piece>],
 ) {
     match node {
-        Node::Leaf(Some(tile)) => dealt[*tile] = Some(piece),
-        Node::Leaf(None) => {}
+        Node::Leaf(tile) => dealt[*tile] = Some(piece),
         Node::Cut {
             plane,
             behind,
@@ -295,7 +294,7 @@ impl Laying<'_> {
     fn tiling(&self, samples: Vec<Sample>, mut bounds: Vec<Plane>) -> (Tiling, Vec<Group>) {
         if samples.is_empty() {
             let slight = Tiling {
-                cuts: Node::Leaf(Some(0)),
+                cuts: Node::Leaf(0),
                 tiles: vec![Tile {
                     cuts: bounds,
                     corners: Vec::new(),
@@ -324,9 +323,6 @@ impl Laying<'_> {
     /// `samples`, bounded by `cuts`, laid in tiles, each pushed onto
     /// `groups`: the tree of cuts that did it.
     fn laid(&self, samples: Vec<Sample>, cuts: &mut Vec<Plane>, groups: &mut Vec<Group>) -> Node {
-        if samples.is_empty() {
-            return Node::Leaf(None);
-        }
         let split = (cuts.len() < DEEPEST && self.bridges(&samples, cuts))
             .then(|| best_cut(&samples))
             .flatten();
@@ -335,7 +331,7 @@ impl Laying<'_> {
                 samples,
                 cuts: cuts.clone(),
             });
-            return Node::Leaf(Some(groups.len() - 1));
+            return Node::Leaf(groups.len() - 1);
         };
         let (behind, ahead): (Vec<_>, Vec<_>) = samples
             .into_iter()

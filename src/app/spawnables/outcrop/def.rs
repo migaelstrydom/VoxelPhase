@@ -290,32 +290,27 @@ impl OutcropDef {
                 .angular_damping(0.1)
                 .ignores_static(true),
         );
-        let handles: Vec<Vec<ColliderHandle>> = laid
+        let handles: Vec<ColliderHandle> = laid
             .parts
             .iter()
             .map(|part| {
-                part.blocks
-                    .iter()
-                    .map(|block| {
-                        physics
-                            .world
-                            .attach_collider(
-                                body,
-                                part.standing(block)
-                                    .offset_translation(block.frame.translation.vector)
-                                    .offset_rotation(block.frame.rotation)
-                                    .with_physical_surface(STONE),
-                            )
-                            .expect("a body just made takes colliders")
-                    })
-                    .collect()
+                let frame = part.block.frame;
+                let collider = part
+                    .standing()
+                    .offset_translation(frame.translation.vector)
+                    .offset_rotation(frame.rotation)
+                    .with_physical_surface(STONE);
+                physics
+                    .world
+                    .attach_collider(body, collider)
+                    .expect("a body just made takes colliders")
             })
             .collect();
 
         let mut graph = PartGraph::default();
         let parts: Vec<_> = handles
             .iter()
-            .map(|colliders| graph.add_part(colliders.iter().copied()))
+            .map(|&collider| graph.add_part([collider]))
             .collect();
         for bond in laid.bonds() {
             graph.bond(Bond {
@@ -336,9 +331,8 @@ impl OutcropDef {
             let least = BEDDED.min(0.5 * SUNK * self.scale);
             let mut footings = Vec::new();
             for (index, _) in laid.stones() {
-                let footing =
-                    Bed::of_collider(&physics.world, body, handles[index][0], ground, least)
-                        .and_then(|bed| Footing::weld(&mut physics.world, body, bed));
+                let footing = Bed::of_collider(&physics.world, body, handles[index], ground, least)
+                    .and_then(|bed| Footing::weld(&mut physics.world, body, bed));
                 for weld in footing.iter().flat_map(|footing| &footing.constraints) {
                     graph.tie(*weld, parts[index]);
                 }
@@ -350,12 +344,7 @@ impl OutcropDef {
         let brittle = self.brittle(&laid, &looks, &handles, &self.breaks(materials));
         let held = laid.held(&handles);
         let bubbles = laid.bubbles(&handles);
-        let part_looks = PartLooks::new(
-            handles
-                .iter()
-                .zip(looks)
-                .map(|(colliders, look)| (colliders[0], look)),
-        );
+        let part_looks = PartLooks::new(handles.iter().copied().zip(looks));
         let model = part_looks
             .drawn(&physics.world, body)
             .expect("an outcrop has stone to draw");
@@ -397,19 +386,16 @@ impl OutcropDef {
         &self,
         laid: &Laid,
         looks: &[Arc<Look>],
-        handles: &[Vec<ColliderHandle>],
+        handles: &[ColliderHandle],
         breaks: &BreakFace,
     ) -> Option<BrittleSolid> {
-        // Only a part of one block cleaves: its look is that block's.
         let stones: Vec<_> = laid
             .parts
             .iter()
             .zip(looks)
             .zip(handles)
-            .filter(|((part, _), _)| part.blocks.len() == 1)
-            .filter_map(|((part, look), handles)| {
-                let block = &part.blocks[0];
-                Some((block.stone.clone()?, block.frame, handles[0], look))
+            .filter_map(|((part, look), &handle)| {
+                Some((part.block.stone.clone()?, part.block.frame, handle, look))
             })
             .collect();
         if stones.is_empty() {
@@ -1005,7 +991,7 @@ mod tests {
     /// furthest it stands ahead of any face, which is near enough for a
     /// point close by. Negative inside.
     fn outside(part: &Tile, at: Vector3<f32>) -> f32 {
-        let block = &part.blocks[0];
+        let block = &part.block;
         let ColliderShape::Convex(ConvexShape::Hull { hull }) = &block.collider.shape else {
             panic!("a tile is a hull");
         };
@@ -1021,7 +1007,7 @@ mod tests {
 
     /// The corners of `part`'s hull, in the outcrop's frame.
     fn corners(part: &Tile) -> Vec<Vector3<f32>> {
-        let block = &part.blocks[0];
+        let block = &part.block;
         let ColliderShape::Convex(ConvexShape::Hull { hull }) = &block.collider.shape else {
             panic!("a tile is a hull");
         };
@@ -1143,7 +1129,7 @@ mod tests {
                     held_as(true).flat_map(|base| held_as(false).map(move |limb| (base, limb)))
                 {
                     pairs += 1;
-                    let (hull, root) = (&base.blocks[0], &limb.blocks[0]);
+                    let (hull, root) = (&base.block, &limb.block);
                     let at = root.frame.translation.vector;
                     let mut drawn = limb
                         .look
@@ -1316,7 +1302,7 @@ mod tests {
                 .map(|part| {
                     let mut triangles = Vec::new();
                     look_triangles(&part.look, &Isometry3::identity(), &mut triangles);
-                    let shape = part.blocks[0].collider.shape.solid().clone();
+                    let shape = part.block.collider.shape.solid().clone();
                     gauge(
                         &Drawn::new(triangles),
                         &Shapes::new([(Isometry3::identity(), shape)]),

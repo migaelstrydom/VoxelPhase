@@ -1,19 +1,19 @@
 //! The break pipeline on its own, for tools and tests that step a world by
-//! hand: the systems that crack, cleave, split and draw breakable bodies, in
-//! the order the dispatcher runs them.
+//! hand: the systems that crack, cleave, split and draw breakable bodies.
 //!
 //! ```text
-//!   GlassCrackSystem ──┐
-//!   BubbleBurstSystem ─┤
-//!   SolidCleaveSystem ─┴▶ FractureSystem ──▶ SheetShareSystem ─┐
-//!                                           SolidShareSystem  │
-//!                                           AnchorShareSystem ├▶ PartDrawSystem
-//!                                           PlantShareSystem  │
-//!                                           PlumbingShareSystem │
-//!                                           BubbleShareSystem │
-//!                                           TerrainAnchorSystem │
-//!                                           HeldTilesSystem ────┘
+//!   GlassCrackSystem ──┐                     BubbleShareSystem ───┐
+//!   BubbleBurstSystem ─┤                     SheetShareSystem     │
+//!   SolidCleaveSystem ─┴▶ FractureSystem ──▶ SolidShareSystem     │
+//!                                            AnchorShareSystem    │
+//!                                            PlantShareSystem     │
+//!                                            PlumbingShareSystem ─┤
+//!                  ┌──────────────────────────────────────────────┘
+//!                  └▶ TerrainAnchorSystem ──▶ HeldTilesSystem ──▶ PartDrawSystem
 //! ```
+//!
+//! The dispatcher runs them in this order but for `PartDrawSystem`, which it
+//! runs before `TerrainAnchorSystem` and `HeldTilesSystem`.
 
 use crate::burst::Burstable;
 use specs::{RunNow, World, WorldExt};

@@ -27,7 +27,7 @@ use crate::physics::pipeline::pair::PairHeader;
 /// Unordered identifier for a contact pair, with static geometry as `None`.
 ///
 /// Canonicalised so that a pair keys the same however its sides were ordered —
-/// `shape_type_rank` is free to swap A and B between the narrowphase and CCD.
+/// `shape_rank` is free to swap A and B between the narrowphase and CCD.
 /// Static geometry sorts first, mirroring `PairHeader`'s convention of putting
 /// it in the `Option` slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

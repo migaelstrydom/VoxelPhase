@@ -242,7 +242,7 @@ fn sweep_pair(
     }
     // `gjk_raycast` reports its normal pointing from B toward A: here, from
     // the target toward the swept side. The solver wants A→B, so the target
-    // takes the A slot. There is no appeal to `shape_type_rank`: that exists to
+    // takes the A slot. There is no appeal to `shape_rank`: that exists to
     // match the canonical shape ordering the *discrete* dispatch imposes on its
     // normals, and this normal did not come from the dispatch.
     let hit = SweptContact::new(hit.t, hit.point, hit.normal);

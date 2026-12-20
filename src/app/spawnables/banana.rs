@@ -59,8 +59,7 @@ const PEEL: SurfaceFinish = SurfaceFinish {
     metallic: 0.0,
 };
 
-/// The peel's microstructure: fine and soft.
-/// Its flesh: soft and only a little glossy.
+/// Its flesh's finish: soft and only a little glossy.
 const FLESH_FINISH: SurfaceFinish = SurfaceFinish {
     roughness: 0.45,
     metallic: 0.0,
@@ -79,6 +78,7 @@ const BURST_RADIUS: f32 = 2.0;
 /// How much of its length its splat lies along, against its arc.
 const CHORD: f32 = 0.9;
 
+/// The peel's microstructure: fine and soft.
 const PEEL_GRAIN: GrainSpec = GrainSpec::STONE.with_scale(1.4).with_strength(0.2);
 
 /// Patches of the peel's paint along the fruit, per length of it, and how

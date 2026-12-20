@@ -327,7 +327,7 @@ fn normals_point_from_a_to_b(
 /// produce normals pointing from the first shape argument toward the second
 /// (e.g. `sphere_obb_manifold(obb, sphere_center, ..)` → normal points OBB→sphere).
 /// Callers must ensure that `a` corresponds to the shape that dispatch treats
-/// as "first" — use `shape_type_rank` to enforce this for mixed-type pairs.
+/// as "first" — use `dispatch::shape_rank` to enforce this for mixed-type pairs.
 /// Getting this wrong inverts the impulse direction and causes penetration.
 fn make_pair_header(a: &ColliderState, b: &ColliderState) -> PairHeader {
     let (restitution, friction) = ColliderMaterial::combine(&a.material, &b.material);
@@ -444,10 +444,10 @@ mod tests {
     use crate::collision::dispatch;
     use nalgebra::{Point3, UnitQuaternion, Vector3};
 
-    /// Verify that shape_type_rank produces the expected hierarchy:
+    /// Verify that `shape_rank` produces the expected hierarchy:
     /// Box > Capsule > Sphere, matching the dispatch normal convention.
     #[test]
-    fn shape_type_rank_hierarchy() {
+    fn shape_rank_hierarchy() {
         let sphere = ConvexShape::Sphere { radius: 1.0 };
         let capsule = ConvexShape::Capsule {
             half_height: 1.0,
@@ -465,10 +465,10 @@ mod tests {
     /// The critical invariant: when a capsule (lower broadphase index) collides
     /// with a box, the contact normal must point from body_a toward body_b.
     ///
-    /// This test simulates the scenario that caused penetration: the capsule
-    /// happened to be `si` and the box `sj` due to broadphase ordering. Without
-    /// the shape_type_rank fix, body_a would be the capsule, but the normal
-    /// from `obb_capsule_manifold` points OBB→capsule, meaning B→A — inverted.
+    /// The broadphase may hand over the capsule as `si` and the box as `sj`.
+    /// The normal from `obb_capsule_manifold` points OBB→capsule, so were the
+    /// pair not ordered by `shape_rank`, with the capsule as body_a, it would
+    /// point B→A — inverted — and drive the two together.
     #[test]
     fn capsule_box_pair_normal_points_a_to_b() {
         // Capsule at origin, box to the right — overlapping.

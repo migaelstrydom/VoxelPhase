@@ -2,11 +2,9 @@
 //! and tolerance and kept with the sculpture: reducing a big look takes
 //! seconds (`fit::SurfaceReducer`).
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
-
-use super::cache::millimetres;
+use super::cache::{millimetres, MadeOnce};
 use crate::collision::Triangle;
 use crate::fit::{ReducedSurface, SurfaceReducer, Tolerance};
 
@@ -16,15 +14,12 @@ type Key = (usize, i32, i32);
 /// Surfaces reduced, by part and tolerance.
 #[derive(Default)]
 pub(super) struct CollisionSurfaces {
-    /// Each one's surface, made or being made.
-    made: Mutex<FxHashMap<Key, Arc<OnceLock<Arc<ReducedSurface>>>>>,
+    reduced: MadeOnce<Key, ReducedSurface>,
 }
 
 impl CollisionSurfaces {
     /// `part`'s surface within `tolerance`, reducing `drawn`, its finest
-    /// triangles, the first time it is asked for. Reduced outside the map's
-    /// lock, so two parts reduce at once; a thread asking for one another
-    /// is reducing waits for it.
+    /// triangles, the first time it is asked for.
     pub(super) fn get(
         &self,
         part: usize,
@@ -36,14 +31,7 @@ impl CollisionSurfaces {
             millimetres(tolerance.proud),
             millimetres(tolerance.sunk),
         );
-        let cell = self.lock().entry(key).or_default().clone();
-        cell.get_or_init(|| Arc::new(SurfaceReducer::new(tolerance).reduce(&drawn())))
-            .clone()
-    }
-
-    fn lock(&self) -> MutexGuard<'_, FxHashMap<Key, Arc<OnceLock<Arc<ReducedSurface>>>>> {
-        self.made
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.reduced
+            .get_or_make(key, || SurfaceReducer::new(tolerance).reduce(&drawn()))
     }
 }

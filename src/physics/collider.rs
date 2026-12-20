@@ -172,7 +172,7 @@ impl ColliderDesc {
         self
     }
 
-    /// Set a custom friction law (e.g. `FrictionModel::AxisBiased`).
+    /// Set the friction law.
     pub fn friction_model(mut self, model: FrictionModel) -> Self {
         self.material.friction = model;
         self

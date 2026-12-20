@@ -215,8 +215,8 @@ fn severed<C: Cutter>(
 
 /// One part of the body.
 pub(super) struct Part {
-    pub blocks: Vec<Block>,
-    /// How it looks, in its first block's frame.
+    pub block: Block,
+    /// How it looks, in its block's frame.
     pub look: Look,
     pub hold: Hold,
     /// What it collides as while it stands, if the outcrop's surface could
@@ -231,17 +231,17 @@ pub(super) struct Part {
 }
 
 impl Part {
-    /// The middle of its first block, in the outcrop's frame.
+    /// The middle of its block, in the outcrop's frame.
     fn middle(&self) -> Point3<f32> {
-        Point3::from(self.blocks[0].frame.translation.vector)
+        Point3::from(self.block.frame.translation.vector)
     }
 
-    /// What `block` of it collides as while it stands: its skin, round the
-    /// block's hull, or the hull itself if it has no skin.
-    pub fn standing(&self, block: &Block) -> ColliderDesc {
+    /// What it collides as while it stands: its skin, round its block's hull,
+    /// or the hull itself if it has no skin.
+    pub fn standing(&self) -> ColliderDesc {
         match &self.skin {
-            Some(skin) => skin.collider(block.hull.clone(), block.collider.density),
-            None => block.collider.clone(),
+            Some(skin) => skin.collider(self.block.hull.clone(), self.block.collider.density),
+            None => self.block.collider.clone(),
         }
     }
 }
@@ -317,7 +317,7 @@ impl Laid {
             match piece.matter {
                 Matter::Stone(stone) => laid.lay_stone(design, &stone, look, reduced, breaks),
                 Matter::Glass(plug) => laid.parts.push(Part {
-                    blocks: vec![plug.block(design.floor, scale)],
+                    block: plug.block(design.floor, scale),
                     look,
                     hold: Hold::Bubble,
                     skin: None,
@@ -478,7 +478,7 @@ impl Laid {
             let look = look.moved(-block.frame.translation.vector);
             part_of.push(Some(self.parts.len()));
             self.parts.push(Part {
-                blocks: vec![block],
+                block,
                 look,
                 hold,
                 skin: None,
@@ -525,7 +525,7 @@ impl Laid {
             strength: LIMB_STRENGTH,
         }));
         for (index, part) in self.parts.iter().enumerate() {
-            let middle = part.blocks[0].frame.translation.vector;
+            let middle = part.block.frame.translation.vector;
             match part.hold {
                 Hold::Base | Hold::Limb => {}
                 Hold::Bubble => {
@@ -555,26 +555,24 @@ impl Laid {
         bonds
     }
 
-    /// Its tiles as they are held, on the colliders `handles` gives each part;
+    /// Its tiles as they are held, on the collider `handles` gives each part;
     /// `None` if its surface could not be divided.
-    pub fn held(&self, handles: &[Vec<ColliderHandle>]) -> Option<HeldTiles> {
+    pub fn held(&self, handles: &[ColliderHandle]) -> Option<HeldTiles> {
         let skins = self
             .parts
             .iter()
             .zip(handles)
-            .filter_map(|(part, colliders)| Some((part.skin.as_ref()?, colliders[0])));
+            .filter_map(|(part, &collider)| Some((part.skin.as_ref()?, collider)));
         Some(HeldTiles::new(self.division.clone()?, skins))
     }
 
-    /// Its glass, as bubbles on the colliders `handles` gives each part.
-    pub fn bubbles(&self, handles: &[Vec<ColliderHandle>]) -> Vec<Bubble> {
+    /// Its glass, as bubbles on the collider `handles` gives each part.
+    pub fn bubbles(&self, handles: &[ColliderHandle]) -> Vec<Bubble> {
         self.parts
             .iter()
             .zip(handles)
             .filter(|(part, _)| matches!(part.hold, Hold::Bubble))
-            .map(|(_, colliders)| Bubble {
-                collider: colliders[0],
-            })
+            .map(|(_, &collider)| Bubble { collider })
             .collect()
     }
 
@@ -589,7 +587,7 @@ impl Laid {
     fn nearest_base(&self, point: Vector3<f32>) -> usize {
         self.base_parts()
             .min_by(|(_, a), (_, b)| {
-                let away = |part: &Part| (part.blocks[0].frame.translation.vector - point).norm();
+                let away = |part: &Part| (part.block.frame.translation.vector - point).norm();
                 away(a).total_cmp(&away(b))
             })
             .map_or(0, |(index, _)| index)
