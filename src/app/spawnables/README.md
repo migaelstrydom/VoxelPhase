@@ -298,13 +298,17 @@ A held rock, which collides as triangles, is let 3 cm (`Tolerance::HELD`).
      `Tolerance::HELD`), make a `fit::Division` of it and cut that by the
      very cuts the look is cut by, in their order: say them once to both
      (`outcrop/cutting.rs`). Keep the result; spawning must not do it again.
-  2. Spawn a `static_body` and give it each tile's `held::Skin` as a
-     collider, round the hull the tile collides as once loose. Stand that
+  2. Spawn a `static_body` with `ignores_static(true)` (a piece that stays
+     held stands in the ground too) and give it each tile's `held::Skin` as
+     a collider, round the hull the tile collides as once loose. Stand that
      hull in from its cuts by more than `fit::ON_CUT`.
-  3. Put `held::HeldTiles` on the entity beside its `CompoundFracture` and
+  3. Weld each tile that stands in the ground there, as a footing tied to
+     its part ("TerrainAnchored component", below): a body with no tie is
+     let go of at the first break.
+  4. Put `held::HeldTiles` on the entity beside its `CompoundFracture` and
      `TerrainAnchored`. The rest follows: pieces let go are dynamic and
      hulls, and the tiles beside them gain their walls.
-  4. A surface that cannot be divided gives `None`: keep the hulls, say so
+  5. A surface that cannot be divided gives `None`: keep the hulls, say so
      in the log, and hold with a test that your kinds do not come to it.
 - **Do not build a hull collider or lay out several colliders by hand.**
   A test refuses a file that does (`app::colliders`): any route to a

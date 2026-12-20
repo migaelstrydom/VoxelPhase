@@ -1021,14 +1021,15 @@ Of the tiles in the ground cut loose alone, none rises.
 A tile that tips out past a crater's wall touches the wall first, shallowly,
 and is then found deeper in the flat ground above it: that much of it is
 pushed out. The spires at 1.2 rise 7 cm as they go over, 5.6 of them in one
-frame. The topple test counts footings, not all that a rock touches.
-The dome at 3.5 with the ground swept from under its east half fails the test
-and is let go of, yet stays: its walls sit round the ground it encloses, and
-its east plug stands on the crater's far side. With those dug too it tips 13°.
-And a capsule standing on end in unbroken ground has no depth in it (its ends
-are spheres), so a tree let go with the ground round its foot whole goes
-straight down to its crown. In play a tree is let go when the ground at its
-foot goes, and falls into the hole.
+frame. Nor has that depth a direction: a rock set deep that slides along stays
+sunk as deep in ground it never stood in. The topple test counts footings, not
+all that a rock touches. The dome at 3.5 with the ground swept from under its
+east half fails the test and is let go of, yet stays: its walls sit round the
+ground it encloses, and its east plug stands on the crater's far side. With
+those dug too it tips 13°. And a capsule standing on end in unbroken ground has
+no depth in it (its ends are spheres), so a tree let go with the ground round
+its foot whole goes straight down to its crown. In play a tree is let go when
+the ground at its foot goes, and falls into the hole.
 
 **Why big stone is not simply terrain.** A held solid collides as terrain
 does. The remaining difference is the medium that breaks. A lattice cannot
