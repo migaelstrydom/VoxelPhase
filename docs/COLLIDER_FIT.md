@@ -99,7 +99,7 @@ phase 0 confirms or drops. Paths beginning `outcrop/`, `blocks/`, `ice/` and
 | # | Path | Drawn | Collides | Where they part |
 |---|---|---|---|---|
 | 1 | Terrain, standing | Marching-cubes triangles per chunk (`src/terrain/render_cache.rs:61`); the vertex shader moves nothing (`shader/triangle.vert:39`) | The same triangles from the same octrees (`src/terrain/world.rs:806`), through `seam_filter` and a routine per shape | The triangles are identical, so every miss is downstream of them: T1–T8 below. To measure |
-| 2 | Terrain cut loose (boulders) | The fragment's own marching-cubes mesh (`src/terrain/fragment_mesh.rs:10`) | At most 16 lattice-aligned 26-sided bricks, each stood in 0.1 voxel (`src/rubble/brick_shaper.rs:5`, `:108-110`) | A brick may hold 1.3 times its solid (`:109`), a volume test. Only enclosed air is tested, at samples (`:453`). Every error is in voxels, and a voxel is 0.125 to 1 m (`levels/test_arena.level.ron:16`, `:441`). Seen; size to measure |
+| 2 | Terrain cut loose (boulders) | The fragment's own marching-cubes mesh (`src/terrain/fragment_mesh.rs:10`) | At most 16 lattice-aligned 26-sided bricks, each stood in 0.1 voxel (`src/rubble/brick_shaper.rs:5`, `:108-110`) | A brick may hold 1.3 times its solid (`:109`), a volume test. Only enclosed air is tested, at samples (`:453`). Every error is in voxels, and a voxel is 0.125 to 1 m (`levels/test_arena.level.ron:16`, `:441`). Seen. Since replaced by a fitted hull a cell (`docs/terrain_rubble/ISSUES.md`, R46) |
 | 3 | Outcrop, hollow base (tiles) | Clay skin cut at 3 cm × scale (`src/app/spawnables/outcrop/form.rs:33`) | One hull per tile (`outcrop/shell.rs`) | Tiles split while a hull holds over 1.4 times its stone (`shell.rs:38`, `:167`), so a tile spanning an opening passes if the rest of it is full. Points are parted by a plane and never checked for connection (`shell.rs:176`): two lumps, one body. Sample spacing scales with the object (`shell.rs:36`): 17.5 cm on the scale-3.5 dome. The inner face is concave, so every hull chords across it. Seen (two of the snapshots) |
 | 4 | Outcrop, solid base | Clay with 5 cm × scale of relief (`form.rs:40`) | One hull of the masses' ellipsoid caps (`form.rs:321`) | The hull knows neither the relief nor the hollows where masses blend. Seen |
 | 5 | Outcrop limbs | Clay limbs that taper, swell and flare | A cone hull from authored radii (`form.rs:552`); rods of one radius per span, ends rounded (`form.rs:624`, `:698`) | Picked by hand, never compared with the stone. Seen (snapshot) |
@@ -750,9 +750,9 @@ What it cannot do:
 Where one hull fits an inner node of the tree within the *coarse* tolerance,
 the node keeps it. A big piece then flies as few hulls.
 
-`BrickShaper`'s lattice bricks stay available as a second `Fitter` for
-terrain fragments, kept only if they beat `HullFitter` on the gauge at equal
-cost.
+Terrain fragments take `HullFitter::wrap_triangles`, cell by cell
+(`src/rubble/hulls.rs`). Their lattice bricks lost to it on the gauge at equal cost
+and are gone (`docs/terrain_rubble/NOTEBOOK.md`, E33).
 
 #### `Skinner`: how each leaf looks
 

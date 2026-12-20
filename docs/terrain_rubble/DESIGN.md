@@ -11,7 +11,7 @@ lattice, crisp rock reads as weathered (NOTEBOOK E30).
 every fragment crumbles into dust. Phases 2 (scree) and 3 (boulders) are on
 `main` since 2026-10-05: fragments are graded, dust crumbles, scree falls
 drawn with its own marching-cubes mesh and the terrain's texture, and boulders
-are rigid bodies of carved bricks that tumble, land and sleep. Phase 2 was
+are rigid bodies of convex hulls that tumble, land and sleep. Phase 2 was
 play-tested 2026-10-04; a boulder crumbling where it landed read as vanishing,
 so the branch was held for Phase 3, play-tested 2026-10-05. Phase 4 was
 built, play-tested 2026-10-05 and dropped; its commits are on the
@@ -91,7 +91,7 @@ And one goal that makes it more than cleanup:
    ├── Scree    ──▶ a Flinder (src/flinders/): own flight, no physics body,
    │                drawn with its MC mesh, crumbles into dust when it hits
    │                ground or a body, or leaves the view
-   └── Boulder  ──▶ BrickShaper: carved-brick convex compound
+   └── Boulder  ──▶ CellShaper, HullWrapper, HullParter: a compound of hulls
                     + RigidBody + ModelInstance(MC mesh) + Debris
                          │
                          │ physics: thrown by the same blast impulse,
@@ -344,13 +344,13 @@ shatters where it lands; as bodies, skins kept a collapse from settling
 
 ---
 
-## Part 3: Boulders as convex compounds (`rubble/brick_shaper.rs`)
+## Part 3: Boulders as convex compounds (`rubble/cells.rs`, `rubble/hulls.rs`)
 
 ### Two shapes for one body
 
 **Simplifying assumption C: a boulder is drawn with its true marching-cubes
 mesh, and collides as a coarser compound of convex hulls.** The eye sees the
-real fractured surface. The solver sees up to a dozen convex bricks. A boulder
+real fractured surface. The solver sees up to sixteen convex hulls. A boulder
 the size of a car does not need sub-voxel collision.
 
 The render mesh comes from running the existing marching cubes on the
@@ -382,79 +382,64 @@ Taking the existing triangles would be harder and give a worse result:
 The cost is small: a fragment block is tens of samples on a side, against the
 32³-plus-border blocks every remesh already runs.
 
-### Carved bricks
-
-The physics engine has no quickhull from a point cloud, and does not need one.
-It already has `cube_hull` and `split_hull`, which cuts a convex hull with a
-plane. A brick is built from those:
+### Cells, and a hull round what is drawn of each
 
 ```text
-   octree cell of the fragment          its box ∩ a few half-spaces
-   ┌──────────────┐                     ┌──────────────┐
-   │      ▄▄▄▄▄   │                     │      ╱‾‾‾╲   │
-   │   ▄██████▄   │   normal clusters   │    ╱      ╲  │
-   │  ██████████  │  ───────────────▶   │   │        │ │
-   │  ██████████  │   one plane each    │   │        │ │
-   └──────────────┘                     └──────────────┘
+ Fragment's samples
+   │ CellShaper: split every cell whose bounds hold ground or the air of a hole
+   ├── more than 16 ──▶ Cracker ──▶ Fragment::split ──▶ each part shaped in turn
+   ▼
+ cells (boxes of the lattice)      the fragment's drawn mesh
+   └──────────────┬────────────────────────┘
+                  ▼ HullWrapper: each cell's share of the mesh, cut out of it
+         HullFitter::wrap_triangles: one hull round it, at most 24 corners
+                  ▼ Ground::clear: cut back off the ground it broke from
+                  ▼ HullParter: cut back off the hulls of other pieces
+             the boulder's hulls
 ```
 
-1. **Partition.** Start from the box around the fragment's solid samples. Split
-   a cell at the midpoint of its longest axis while it is *not convex enough*,
-   it is wider than two voxels, and the brick budget (`MAX_BRICKS`, ≈ 12)
-   allows. Leaves are disjoint, so the bricks are disjoint, and the compound's
-   mass and inertia come out right with no override.
-2. **Carve.** For each leaf, start from `cube_hull` of the cell clipped to its
-   solid samples (plus half a voxel). Cluster the normals of the mesh triangles
-   inside the cell into at most four directions. For each cluster, cut with
-   the plane `n · x = max(n · v)` over all mesh vertices in the cell. That plane
-   contains the cell's surface, so the brick is conservative.
-3. **Judge.** A cell is convex enough when its brick's volume is no more than
-   1.3 × the solid volume it holds. Past the brick budget, the coarse brick is
-   kept and the overcover accepted.
-4. **Inset.** Shrink each brick by a few hundredths, the way
-   `CLEAVE_INSET` does, so no brick starts in contact with the socket it came
-   out of.
+The hulls are made from the drawn mesh itself, by the fitter that sculpted
+props use, so what a boulder rests on is what the eye sees of it (R46, E33).
 
-`split_hull` already refuses wafers and slivers, so a degenerate cut is
-skipped, never panicked on.
+1. **Cells** (`rubble/cells.rs`). All the samples start as one cell. A cell is
+   judged by its *bounds*: 26 planes (box, edge bevels, corner bevels) round its
+   samples, the mesh vertices on their edges and the midpoints to its neighbour
+   cells. While they hold a point of the ground or an air sample in a hole, gap
+   or hollow (`Occupancy::enclosed`), the cell is split where its halves' boxes
+   shrink most, however many cells that takes: no hull spans a hole or the gap
+   between stalactites (R30), and none reaches into a knuckle of ground the
+   fragment broke from (R26). No hull is built to decide this.
+2. **Cracking.** A shape that needs more than `MAX_HULLS` (16) cells is not one
+   body (R31). `Cracker` cracks it into as many pieces as its cells fill bodies:
+   seeds spread by farthest-point sampling, pieces grown from them through face
+   neighbours with jittered costs, so each is connected and the seams wander
+   like cracks (R34, R35). `Fragment::split` cuts each out as a fragment of its
+   own, its siblings its obstacles; each is graded and shaped in turn. A hollow
+   dome comes down like a cracked egg, not as a lid resting on its hollow.
+3. **Hulls** (`rubble/hulls.rs`). Each cell's share of the mesh is cut out along
+   the cell's planes, stood in by 1 cm, and wrapped. While there is room for
+   more hulls, the cell whose hull swells most past its samples (over 1.3 times
+   them) is halved, and so is one too long and thin to have a hull. Halves that
+   take nothing off are let go: a thin column is drawn larger than its samples
+   fill, however it is cut.
+4. **Clear of the ground** (`rubble/clearance.rs`). The ground's new surface lies
+   where the piece's break faces do. A hull is cut back off every point of the
+   ground it holds, then wherever a break face lies deepest in it, until none
+   does. The faces matter: planes through two corners of a ridge can leave a spur
+   of the hull hanging through the edge between them (R47).
+5. **Clear of each other** (`rubble/parting.rs`). A crack wanders, so the hulls
+   either side of it reach into each other. Every two that overlap are cut back
+   to the plane between them they overlap least along. The drawn pieces are left
+   alone, so where a crack is notched a tooth of one sticks out of its hull.
 
-As built (Phase 3), simpler and in two ways different (`rubble/brick_shaper.rs`,
-E22):
-
-- No normal clustering. Each brick is the 26-sided hull (box, twelve edge and
-  eight corner bevels) of what its cell holds: its samples, the mesh vertices
-  on their edges, and the midpoints to the samples of the cells it meets. It
-  is fitted to the **mesh**, not to the samples taken as cubes: those held a
-  resting boulder half a voxel off the ground (ISSUES.md R25). Every face
-  stands in by the inset, 0.1 voxels.
-- Bricks hold no air in a hole, gap or hollow (`Occupancy::encloses`: the
-  fragment on both sides along a lattice line). A brick holding some is
-  split, however many cells that takes, so no brick spans a hole or the gap
-  between stalactites (R30). Cells are cut where the halves' boxes shrink
-  most.
-- A shape that needs more than `max_bricks` (16) cells is not one body
-  (R31). `rubble::Cracker` cracks it into as many pieces as its cells fill
-  bodies: seeds spread by farthest-point sampling, pieces grown from them
-  through face neighbours with jittered costs, so each is connected and the
-  seams wander like cracks (R34, R35). `Fragment::split` cuts each out as a
-  fragment of its own, its siblings its obstacles; each is graded and planned
-  in turn. A hollow dome comes down like a cracked egg, not as a lid resting
-  on its hollow. Breaking a chunk into pieces was the user's suggestion two
-  play-tests before it was built.
-- The bricks know the ground. A fragment records the samples of its block
-  that were solid but not its own (`Sample::Obstacle` in `terrain::Occupancy`).
-  A cell whose brick holds one, or the midpoint to a neighbour, is split
-  first, whatever its overcover; past the budget it is cut back with a plane.
-  Without this a convex brick reached into the ground a column or slab broke
-  from, and the solver threw the body out (R26).
-
-The body (`rubble/boulder.rs`) is made at the mesh's origin with one hull
-collider per brick, its density set so it weighs what its samples do, and is
-recentred on its colliders; the mesh follows the move. It starts still but
-spinning, so it is awake, and the shove queued for the next physics step
-throws it as the design below says. A long piece's spin is held so its
-furthest point turns no faster than 1.5 m/s: at a pebble's rate a boulder's
-end swung into the ground in its first frame (R27).
+The body (`rubble/boulder.rs`) is made at the mesh's origin with one collider per
+hull, its density set so it weighs what its samples do, and is recentred on its
+colliders; the mesh follows the move. It starts spinning, so it is awake, and
+the shove queued for the next physics step throws it as the design below says.
+The pieces of one fragment start turning as the one solid they were, about its
+middle: each turning its own way, those that meet along a crack would strike one
+another on their first frame. A long one's spin is held so its furthest point
+turns no faster than 1.5 m/s (R27).
 
 ### Spawning
 
@@ -481,7 +466,7 @@ Spawning wakes every fragment body.
 
 The body gets:
 
-- the compound of bricks, with the material's density and surface (from
+- the compound of hulls, with the material's density and surface (from
   `VoxelMaterial::surface()`, so grass, rock and sand already have their own
   friction and bounce);
 - `Debris { origin, size, age }`, so the existing `DebrisBudget` caps how many
@@ -489,7 +474,7 @@ The body gets:
   `ResidentBoulder`), 120 boulders, 4 s grace, the smallest crumbling to dust
   where they lie; the props' 40-piece budget took a collapse's boulders 1.5 s
   after they landed (R37);
-- `bulk(...)` left unset, so the bricks are what water sees, and rock sinks.
+- `bulk(...)` left unset, so the hulls are what water sees, and rock sinks.
 
 ### Texture that rides with the rock
 
@@ -793,7 +778,11 @@ src/terrain/
 src/rubble/          //! Terrain cut loose by a blast: graded, simulated, and settled back into the ground.
   mod.rs
   grade.rs           Grade::of(&Fragment)
-  brick_shaper.rs    Fragment → Vec<ConvexHull> (carved bricks)
+  cells.rs           CellShaper: samples → cells, or parts to crack into
+  crack.rs           Cracker
+  hulls.rs           HullWrapper: a hull round what is drawn of each cell
+  clearance.rs       BrokenFrom, Ground: hulls kept out of the ground
+  parting.rs         HullParter: hulls of neighbouring pieces kept apart
   mesh.rs            Fragment → body-local render mesh (terrain marching cubes)
   spawn.rs           RubbleQueue, RubbleSpawnSystem
   budget.rs          BoulderCullSystem
@@ -819,7 +808,10 @@ except the filmstrip, which is for looking.
 |---|---|
 | `terrain/fragment.rs` | Hand-built fields, one rule each: the two-carve cusp from the screenshot detaches; a shelf over a crater breaks at a one-voxel lip; a link through an edge only (diagonal) detaches; a box on the lattice keeps its edges (rind) while a thin flap touching ground at an edge falls; a pillar reaching the region's edge stays; a sky island with no seed keeps its largest piece; indestructible and segment-bound samples seed. **Conservation:** solid samples before = after + Σ fragments, nothing lost or duplicated. **Gap:** the ground's and the fragment's new surfaces never meet. |
 | `rubble/grade.rs` | Table-driven: dust, scree, boulder, too-big at each boundary. |
-| `rubble/brick_shaper.rs` | Bricks are disjoint; they cover ≥ 95% of the solid samples; total volume within 30% of the voxel volume; at most `MAX_BRICKS`. A seeded property test over 500 random fragments: no refused hull panics, every brick is a valid `ConvexHull`. |
+| `rubble/cells.rs` | Every sample is in one cell, on its side of the cell's cuts; no cell that could be split holds ground or the air of a hole; at most `MAX_HULLS`. The same over 300 seeded lumps. |
+| `rubble/hulls.rs` | What is drawn stays close to the hulls; a hollow corner is not filled in; a plank too long for one hull has several. |
+| `rubble/clearance.rs` | A hull is cut back off a point of the ground it holds, and off a ridge that runs through it with both ends outside. |
+| `rubble/parting.rs` | Hulls that overlap are cut back to a plane between them; those that do not are left alone. |
 | `rubble/mesh.rs` | Away from the break, the fragment mesh's triangles are bit-identical to the chunk mesh it was lifted from. |
 | `terrain` deposit (dropped) | The Python measurement ported: random poses, volume within 1%, surface error within the table in Part 5. Union never lowers a density. A deposit outside every segment writes nothing. |
 | `rubble/settle.rs` (dropped) | Each deposit condition blocks a deposit on its own. |
@@ -862,6 +854,10 @@ first and a second; the rest arrive with bodies):
 - **No spawn ejection.** A boulder's kinetic energy after its first step is
   no more than the blast impulse gave it, plus a small margin. A violation
   means the body started inside the terrain.
+- **Collides as it is drawn.** No more than a quarter of a boulder's look is 5 cm
+  or more outside its hulls, a tenth on average over a run, and no more than
+  two fifths of its hulls as far outside its look. None starts in the ground or
+  in another.
 - **Bounded.** Fragment and body counts stay under their caps. Everything is
   finite.
 

@@ -34,6 +34,16 @@ pub struct FragmentMesh {
     pub origin: Point3<f32>,
 }
 
+impl FragmentMesh {
+    /// How far its furthest point is from its origin, m.
+    pub fn reach(&self) -> f32 {
+        self.vertices
+            .iter()
+            .map(|v| v.pos.norm())
+            .fold(0.0, f32::max)
+    }
+}
+
 /// AO's coarse lattice is anchored at sample indices divisible by this, and a
 /// block's cell count must divide by it too. It covers every divisor
 /// `terrain::ao` resolves to.
@@ -120,7 +130,7 @@ impl Fragment {
     /// Where its mesh's vertices were at the blast, in the world, without
     /// the mesh: marching cubes alone over its own block, whose air padding
     /// is the halo, with no occlusion and no triangles. What a boulder's
-    /// bricks are fitted to. Empty if it draws no surface.
+    /// cells are judged by. Empty if it draws no surface.
     pub fn surface(&self) -> Vec<Point3<f32>> {
         let voxels = self.voxels();
         let pose = self.pose();
@@ -298,7 +308,7 @@ mod tests {
         );
     }
 
-    /// A boulder's bricks are fitted to `surface`, and the eye sees `mesh`:
+    /// A boulder's cells are judged by `surface`, and the eye sees `mesh`:
     /// they must be the same points.
     #[test]
     fn the_surface_is_where_the_mesh_has_its_vertices() {

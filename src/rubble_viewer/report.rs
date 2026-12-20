@@ -4,6 +4,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use super::driver::{BlastTiming, Fate, FragmentRecord, Run};
+use super::fit::Fit;
 
 /// A table of what each blast cut loose, then the verdict.
 pub fn report(run: &Run, verdict: &Result<(), Vec<String>>) -> String {
@@ -111,6 +112,24 @@ pub fn report(run: &Run, verdict: &Result<(), Vec<String>>) -> String {
                 .iter()
                 .map(|&(_, d)| d)
                 .fold(f32::NEG_INFINITY, f32::max),
+        );
+    }
+    let fits: Vec<Fit> = run.fragments().filter_map(|f| f.fit).collect();
+    if !fits.is_empty() {
+        let mean =
+            |of: fn(&Fit) -> f32| 100.0 * fits.iter().map(of).sum::<f32>() / fits.len() as f32;
+        let most = |of: fn(&Fit) -> f32| 100.0 * fits.iter().map(of).fold(0.0, f32::max);
+        let _ = writeln!(
+            out,
+            "fit: look bare of hull {:.0}% (worst {:.0}%), hull off the look {:.0}% (worst {:.0}%), \
+             furthest sunk {:.0} cm / proud {:.0} cm, most in the ground {:.1} cm",
+            mean(|f| f.bare),
+            most(|f| f.bare),
+            mean(|f| f.floating),
+            most(|f| f.floating),
+            most(|f| f.sunk),
+            most(|f| f.proud),
+            100.0 * run.fragments().map(|f| f.starts.in_ground).fold(0.0, f32::max),
         );
     }
     let worst = |stage: fn(&BlastTiming) -> Duration| {

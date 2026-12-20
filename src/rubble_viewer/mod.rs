@@ -7,9 +7,10 @@
 //! graded and launched by the game's own `RubblePlanner`, and every piece of
 //! scree is flown against the remeshed terrain until it lands: none may land
 //! on its first frame (it started inside the ground) or never land. Every
-//! boulder is stepped as a body until it sleeps: none may leave free flight
-//! in its first frame (the solver pushed it out of the ground), fall out of
-//! the world or never come to rest.
+//! boulder is stepped as a body until it sleeps: none may start in the ground
+//! or in another, leave free flight in its first frame (the solver pushed it
+//! out of something), fall through the ground or never come to rest. Each is
+//! gauged too: its hulls may not stray from what it draws.
 //!
 //! ```text
 //!   Scenario { level RON, blasts, expect }
@@ -17,7 +18,8 @@
 //!       ▼
 //!   run: per blast  TerrainWorld::detonate ──▶ fragments
 //!                   RubblePlanner::plan ──▶ dust, scree flown to landing,
-//!                                           or boulders stepped to sleep
+//!                                           or boulders gauged (`fit`) and
+//!                                           stepped to sleep
 //!                   TerrainWorld::loose_samples ──▶ the audit
 //!        at the end TerrainWorld::update ──▶ open mesh edges
 //!       │
@@ -31,6 +33,7 @@
 //! terrain with the blast's shove on the first frame, as the game throws it.
 
 mod driver;
+mod fit;
 mod garden;
 mod report;
 mod rooms;

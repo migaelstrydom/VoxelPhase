@@ -4,21 +4,29 @@
 //! the boulder budget crumbles it; it is never stamped back into the ground.
 
 mod boulder;
-mod brick_shaper;
 mod budget;
+mod cells;
+mod clearance;
 mod crack;
 mod dust;
 mod ejecta;
 mod grade;
+mod hulls;
+mod parting;
 mod shatter;
 mod spawn;
 
 pub use boulder::{Boulder, PlacedBoulder};
-pub use brick_shaper::{Brick, BrickShaper, Bricks, Shape};
 pub use budget::{BoulderCullSystem, ResidentBoulder};
+pub use cells::{Cell, CellCut, CellShaper, Forbidden, Shape};
+pub(crate) use clearance::deepest_in;
+pub use clearance::{BrokenFrom, Ground};
 pub use crack::Cracker;
 pub use dust::{Crumble, CrumbleSize};
 pub use ejecta::{Ejecta, Ejected, Ejector};
 pub use grade::{Grade, GradeRules, Measure};
+pub use hulls::{BoulderHull, BoulderHulls, HullWrapper};
+pub use parting::HullParter;
 pub use shatter::Shatter;
+pub(crate) use spawn::model_of;
 pub use spawn::{Cut, Launch, Piece, Plan, RubblePlanner, RubbleQueue, RubbleSpawnSystem};

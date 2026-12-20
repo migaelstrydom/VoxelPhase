@@ -5,19 +5,20 @@ use std::time::{Duration, Instant};
 
 use nalgebra::{Point3, Vector3};
 
+use super::fit::{strays, Fit, Placed};
 use super::scenario::{Blast, Scenario};
 use crate::debug::DebugLines;
 use crate::explosion::Explosion;
 use crate::flinders::{Flight, FlightRules, Outcome, Surroundings};
 use crate::physics::Atmosphere;
 use crate::physics::{PhysicsImpulse, PhysicsWorld, RigidBodyHandle, SequentialStepper, Stepper};
-use crate::rubble::{Bricks, Cut, Plan, RubblePlanner};
+use crate::rubble::{BoulderHulls, Cut, Plan, RubblePlanner};
 use crate::sensing::ProbeSet;
 use crate::terrain::{Occupancy, TerrainWorld, VoxelMaterial};
 
-/// How deep a boulder's bricks may hold air in its holes and hollows, in
-/// voxels. A brick's bevels skim the air at a concave corner by a few tenths
-/// of a voxel; deeper is a gap the solver would stand things on.
+/// How deep a boulder's hulls may hold air in its holes and hollows, in
+/// voxels. A hull skims the air at a concave corner by a few tenths of a
+/// voxel; deeper is a gap the solver would stand things on.
 const GAP_DEPTH: f32 = 0.5;
 /// The frame rate scree is flown and boulders stepped at, as in the game.
 const FRAME_SECONDS: f32 = 1.0 / 60.0;
@@ -30,13 +31,26 @@ const REST_SECONDS: f32 = 20.0;
 /// How far below the terrain's bounds a boulder is counted as lost.
 const LOST_MARGIN: f32 = 4.0;
 /// How far a boulder may be from where free flight puts it after its first
-/// frame, in metres. It starts clear of the ground by the bricks' inset, so
-/// it touches nothing in that frame unless it started inside something and
-/// the solver pushed it out, which moves it without adding energy.
+/// frame, in metres, over how far its furthest point turns in that frame. It
+/// starts clear of the ground, so it touches nothing in that frame but what it
+/// turns into, unless it started inside something and the solver pushed it
+/// out, which moves it without adding energy.
 const EJECTION_TOLERANCE: f32 = 0.005;
+/// The deepest the remeshed ground may lie in a boulder's hull before its first
+/// frame, m. A hull is made before the ground is remeshed.
+const MOST_IN_GROUND: f32 = 0.005;
 /// Frames stepped once every boulder is at rest, to time what a pile at rest
 /// costs the physics each frame.
 const RESTING_FRAMES: usize = 60;
+
+/// What a boulder's hulls start in, before its first frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Start {
+    /// How deep the ground lies in one of them, m.
+    pub in_ground: f32,
+    /// Whether one overlaps another boulder's.
+    pub in_another: bool,
+}
 
 /// One piece of what a blast cut loose, as the report needs it: a fragment,
 /// or a part of one too intricate to be one body.
@@ -56,8 +70,12 @@ pub struct FragmentRecord {
     /// Whether it is a skin: no sample of it bears load.
     pub skin: bool,
     /// For a boulder, the air samples in its holes, gaps and hollows that
-    /// its bricks hold: none, or the solver stands things on empty space.
+    /// its hulls hold: none, or the solver stands things on empty space.
     pub air_held: usize,
+    /// How well it collides as what it draws, if it is a boulder.
+    pub fit: Option<Fit>,
+    /// What its hulls start in, if it is a boulder.
+    pub starts: Start,
     /// How many pieces, joined face to face, its samples make: one, or a
     /// body moves things that only air joins.
     pub in_pieces: usize,
@@ -83,7 +101,9 @@ pub enum Fate {
     },
     /// Became a boulder and was still moving when time ran out.
     Restless { ejected: bool },
-    /// Became a boulder and fell out of the world.
+    /// Became a boulder and rolled off the terrain, past its edge.
+    RolledOff,
+    /// Became a boulder and fell out of the world through the terrain.
     Lost,
 }
 
@@ -92,7 +112,7 @@ impl Fate {
     pub fn is_boulder(&self) -> bool {
         matches!(
             self,
-            Fate::Rested { .. } | Fate::Restless { .. } | Fate::Lost
+            Fate::Rested { .. } | Fate::Restless { .. } | Fate::RolledOff | Fate::Lost
         )
     }
 }
@@ -129,8 +149,10 @@ struct Followed {
     index: usize,
     body: RigidBodyHandle,
     start: Point3<f32>,
-    /// The velocity the blast's shove gives it.
+    /// The velocity it has once the blast's shove is added to its own.
     thrown: Vector3<f32>,
+    /// How fast its furthest point turns about its middle, m/s.
+    edge_speed: f32,
 }
 
 impl Followed {
@@ -154,7 +176,8 @@ fn settle(
 ) -> (Vec<(usize, Fate)>, Option<Duration>) {
     let mut stepper = SequentialStepper::new(PHYSICS_DT, MAX_SUBSTEPS);
     let mut lines = DebugLines::default();
-    let floor_y = terrain.bounds().min.y - LOST_MARGIN;
+    let bounds = terrain.bounds();
+    let floor_y = bounds.min.y - LOST_MARGIN;
     let mut ejected = vec![false; followed.len()];
     let mut fates: Vec<Option<Fate>> = vec![None; followed.len()];
     let frames = (REST_SECONDS / FRAME_SECONDS) as usize;
@@ -175,12 +198,19 @@ fn settle(
             };
             let at = body.position();
             if frame == 1
-                && (at - f.flown(substeps, PHYSICS_DT, gravity)).norm() > EJECTION_TOLERANCE
+                && (at - f.flown(substeps, PHYSICS_DT, gravity)).norm()
+                    > EJECTION_TOLERANCE + f.edge_speed * FRAME_SECONDS
             {
                 ejected[k] = true;
             }
             if at.y < floor_y {
-                fates[k] = Some(Fate::Lost);
+                let within =
+                    |axis: usize| (bounds.min[axis]..=bounds.max[axis]).contains(&at[axis]);
+                fates[k] = Some(if within(0) && within(2) {
+                    Fate::Lost
+                } else {
+                    Fate::RolledOff
+                });
                 world.remove_body(f.body);
             } else if world.is_sleeping(f.body) {
                 fates[k] = Some(Fate::Rested {
@@ -228,6 +258,7 @@ fn play(
         .collect();
     let mut world = PhysicsWorld::default();
     let mut followed = Vec::new();
+    let mut standing: Vec<(usize, Placed)> = Vec::new();
     let started = Instant::now();
     let pieces = planner.plan(cut);
     let planning = started.elapsed();
@@ -237,24 +268,32 @@ fn play(
         .map(|(index, piece)| {
             let fragment = &piece.fragment;
             let mut air_held = 0;
+            let mut fit = None;
             let mut in_pieces = 1;
             let fate = match piece.plan {
                 Plan::Dust { .. } => Fate::Dust,
                 Plan::Scree { flight, .. } => fly(flight, terrain),
                 Plan::Boulder(boulder) => {
                     let occupancy = fragment.occupancy();
-                    air_held = air_held_by(&boulder.bricks, &occupancy, GAP_DEPTH);
+                    air_held = air_held_by(&boulder.hulls, &occupancy, GAP_DEPTH);
                     in_pieces = pieces_of(&occupancy);
+                    fit = Some(Fit::of(&boulder));
+                    standing.push((index, Placed::of(&boulder)));
                     let mass = boulder.mass;
+                    let edge_speed = boulder.spin.norm() * boulder.mesh.reach();
                     let placed = boulder.place(&mut world);
                     let thrown = world
                         .impulse_on(placed.body, &shove)
-                        .map_or(Vector3::zeros(), |j| j / mass);
+                        .map_or(Vector3::zeros(), |j| j / mass)
+                        + world
+                            .body(placed.body)
+                            .map_or(Vector3::zeros(), |body| body.linear_velocity());
                     followed.push(Followed {
                         index,
                         body: placed.body,
                         start: placed.centre,
                         thrown,
+                        edge_speed,
                     });
                     Fate::Lost
                 }
@@ -270,10 +309,20 @@ fn play(
                 paper_thin_whole: thin_whole[piece.source],
                 skin: fragment.bearing_samples() == 0,
                 air_held,
+                fit,
+                starts: Start::default(),
                 in_pieces,
             }
         })
         .collect();
+    for (k, (index, placed)) in standing.iter().enumerate() {
+        records[*index].starts = Start {
+            in_ground: placed.depth_in(terrain),
+            in_another: standing[k + 1..]
+                .iter()
+                .any(|(_, other)| placed.overlaps(other)),
+        };
+    }
     let (fates, resting) = settle(&mut world, &followed, shove, terrain);
     for (index, fate) in fates {
         records[index].fate = fate;
@@ -282,22 +331,22 @@ fn play(
 }
 
 /// How many of the air samples in a boulder's holes, gaps and hollows its
-/// bricks hold deeper than `depth` voxels: empty space the solver treats as
-/// rock (`Occupancy::enclosed`). A notch in a corner, which any convex brick
+/// hulls hold deeper than `depth` voxels: empty space the solver treats as
+/// rock (`Occupancy::enclosed`). A notch in a corner, which any hull
 /// fills, is not one.
-fn air_held_by(bricks: &Bricks, occupancy: &Occupancy, depth: f32) -> usize {
+fn air_held_by(hulls: &BoulderHulls, occupancy: &Occupancy, depth: f32) -> usize {
     let depth = depth * occupancy.spacing();
     occupancy
         .enclosed()
         .into_iter()
         .filter(|s| {
             let at = occupancy.world_position(Vector3::new(s[0] as f32, s[1] as f32, s[2] as f32));
-            bricks.bricks.iter().any(|brick| {
-                let local = bricks
+            hulls.hulls.iter().any(|piece| {
+                let local = hulls
                     .rotation
-                    .inverse_transform_vector(&(at - brick.centre));
-                brick.hull.faces.iter().all(|face| {
-                    let on = brick.hull.vertices[face.vertex_indices[0] as usize];
+                    .inverse_transform_vector(&(at - piece.centre));
+                piece.hull.faces.iter().all(|face| {
+                    let on = piece.hull.vertices[face.vertex_indices[0] as usize];
                     face.normal.dot(&(local - on)) < -depth
                 })
             })
@@ -398,8 +447,9 @@ impl Run {
     /// Breaches of what every run is held to: no blast leaves more terrain
     /// standing free, or more drawn paper-thin, than there was before it; and
     /// every piece of scree falls clear of where it broke and lands, and every
-    /// boulder comes to rest in the world without being thrown out of the
-    /// ground. Scree that lands on its first frame started inside the
+    /// boulder starts clear of the ground and of the others, comes to rest in
+    /// the world without being thrown out of the ground, and collides as what
+    /// it draws. Scree that lands on its first frame started inside the
     /// ground, and scree that never lands fell through it.
     pub fn violations(&self) -> Vec<String> {
         let mut found = Vec::new();
@@ -415,9 +465,13 @@ impl Run {
                     Fate::Rested { ejected: true, .. } | Fate::Restless { ejected: true } => {
                         "boulder was thrown out of the ground on its first frame"
                     }
+                    _ if fragment.starts.in_ground > MOST_IN_GROUND => {
+                        "boulder's hulls start in the ground"
+                    }
+                    _ if fragment.starts.in_another => "boulder starts in another",
                     Fate::Restless { .. } => "boulder never came to rest",
-                    Fate::Lost => "boulder fell out of the world",
-                    _ if fragment.air_held > 0 => "boulder's bricks hold air",
+                    Fate::Lost => "boulder fell through the ground",
+                    _ if fragment.air_held > 0 => "boulder's hulls hold air",
                     _ if fragment.in_pieces > 1 => "boulder is pieces joined only by air",
                     _ => continue,
                 };
@@ -445,6 +499,8 @@ impl Run {
                 }
             }
         }
+        let fits: Vec<Fit> = self.fragments().filter_map(|f| f.fit).collect();
+        found.extend(strays(&fits));
         let (mut loose, mut thin) = (self.loose_before, self.paper_thin_before);
         for (index, record) in self.blasts.iter().enumerate() {
             if record.loose > loose {

@@ -13,13 +13,15 @@
 //!       ├── Scree   ──▶ a Flinder + TerrainMeshInstance, thrown by the
 //!       │               blast's shove; it breaks into Shatter's shards
 //!       │               where it lands, or crumbles if too small to
-//!       └── Boulder ──▶ BrickShaper ──▶ a body in the physics world
+//!       └── Boulder ──▶ CellShaper ──▶ HullWrapper ──▶ HullParter ──▶ a body
+//!                       in the physics world
 //!                       + TerrainMeshInstance + ResidentBoulder; the shove queued
 //!                       for the next physics step throws it. One too
 //!                       intricate for one body is Fragment::split into
 //!                       parts, each graded and planned in turn. Past
 //!                       `max_boulders` in one blast, the smallest fall as
-//!                       scree.
+//!                       scree. The parts of one fragment start turning as the
+//!                       one solid they were.
 //! ```
 
 use std::f32::consts::PI;
@@ -29,14 +31,18 @@ use nalgebra::{Point3, Vector3};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 use specs::{Builder, Entities, LazyUpdate, Read, System, Write};
 
 use super::boulder::Boulder;
-use super::brick_shaper::{BrickShaper, Bricks, Shape};
 use super::budget::ResidentBoulder;
+use super::cells::{CellShaper, Forbidden, Shape};
+use super::clearance::BrokenFrom;
 use super::dust::{Crumble, CrumbleSize};
 use super::ejecta::Ejector;
 use super::grade::{Grade, GradeRules, Measure};
+use super::hulls::{BoulderHulls, HullWrapper};
+use super::parting::HullParter;
 use super::shatter::Shatter;
 use crate::components::{Orientation, Position, RigidBodyComponent, TerrainMeshInstance, Velocity};
 use crate::flinders::{surface_area, Flight, Flinder};
@@ -108,25 +114,27 @@ impl Default for Launch {
 }
 
 impl Launch {
-    /// How a piece of `mass` kg and `volume` m³ with its centroid at
-    /// `origin` and its furthest point `reach` metres from it leaves the
-    /// blast: its velocity and its spin. The blast strikes a lump by about
-    /// the silhouette of a ball of its volume.
-    fn of(
+    /// How fast a piece of `mass` kg and `volume` m³ with its centroid at
+    /// `origin` leaves the blast. The blast strikes a lump by about the
+    /// silhouette of a ball of its volume.
+    fn velocity(
         &self,
         shove: &PhysicsImpulse,
         (mass, volume): (f32, f32),
         origin: Point3<f32>,
-        reach: f32,
-        rng: &mut impl Rng,
-    ) -> (Vector3<f32>, Vector3<f32>) {
+    ) -> Vector3<f32> {
         let radius = (3.0 * volume / (4.0 * PI)).cbrt();
-        let velocity = shove
+        shove
             .impulse_on(origin, |_| PI * radius * radius)
             .map_or(Vector3::zeros(), |impulse| {
                 shove.borne_by(impulse, mass, origin) / mass.max(f32::EPSILON)
             })
-            .cap_magnitude(self.max_speed);
+            .cap_magnitude(self.max_speed)
+    }
+
+    /// A random tumble for a solid whose furthest point is `reach` metres
+    /// from its middle.
+    fn spin(&self, reach: f32, rng: &mut impl Rng) -> Vector3<f32> {
         let axis = Vector3::new(
             rng.gen_range(-1.0..1.0),
             rng.gen_range(-1.0..1.0),
@@ -137,7 +145,7 @@ impl Launch {
         let spin = rng
             .gen_range(self.min_spin..self.max_spin)
             .min(self.max_edge_speed / reach.max(f32::EPSILON));
-        (velocity, axis * spin)
+        axis * spin
     }
 }
 
@@ -172,7 +180,9 @@ pub enum Plan {
 pub struct RubblePlanner {
     pub grades: GradeRules,
     pub launch: Launch,
-    pub bricks: BrickShaper,
+    pub cells: CellShaper,
+    pub wrapper: HullWrapper,
+    pub parter: HullParter,
     /// Most boulders one blast makes. A blast through a honeycomb can cut
     /// dozens of pieces loose, and each body costs the solver every frame it
     /// moves; the smallest past the cap fall as scree.
@@ -185,7 +195,9 @@ impl Default for RubblePlanner {
         Self {
             grades: GradeRules::default(),
             launch: Launch::default(),
-            bricks: BrickShaper::default(),
+            cells: CellShaper::default(),
+            wrapper: HullWrapper::default(),
+            parter: HullParter::default(),
             max_boulders: 8,
             rng: StdRng::seed_from_u64(SPIN_SEED),
         }
@@ -214,82 +226,132 @@ impl RubblePlanner {
         }
         // Shaping and meshing are each piece's own, and run in parallel; the
         // launches draw on one random stream, in order.
-        let shaped: Vec<Shaped> = cut
+        let mut shaped: Vec<Shaped> = cut
             .fragments
             .into_par_iter()
             .zip(grades)
             .enumerate()
             .flat_map_iter(|(source, (fragment, grade))| self.shape(fragment, source, grade))
             .collect();
+        // Each hull was made knowing the ground and not the other pieces.
+        let mut hulls: Vec<&mut BoulderHulls> = shaped
+            .iter_mut()
+            .filter_map(|piece| match &mut piece.form {
+                Form::Drawn { hulls, .. } => hulls.as_mut(),
+                Form::Dust => None,
+            })
+            .collect();
+        self.parter.part(&mut hulls);
+
+        let turning = self.turning(&shaped);
         shaped
             .into_iter()
-            .map(|piece| self.launch(piece, &cut.shove))
+            .map(|piece| {
+                let turning = turning.get(&piece.source);
+                self.launch(piece, turning, &cut.shove)
+            })
+            .collect()
+    }
+
+    /// How each fragment the `shaped` pieces are of starts turning, whole. Were
+    /// each piece to turn its own way, those that meet along a crack would
+    /// strike one another on their first frame.
+    fn turning(&mut self, shaped: &[Shaped]) -> FxHashMap<usize, Turning> {
+        let mut wholes: Vec<(usize, Whole)> = Vec::new();
+        for piece in shaped {
+            let Form::Drawn { mesh, .. } = &piece.form else {
+                continue;
+            };
+            match wholes.last_mut() {
+                Some((source, whole)) if *source == piece.source => whole.add(piece, mesh),
+                _ => {
+                    let mut whole = Whole::default();
+                    whole.add(piece, mesh);
+                    wholes.push((piece.source, whole));
+                }
+            }
+        }
+        wholes
+            .into_iter()
+            .map(|(source, whole)| {
+                let middle = whole.middle();
+                let spin = self.launch.spin(whole.reach(middle), &mut self.rng);
+                (source, Turning { middle, spin })
+            })
             .collect()
     }
 
     /// `fragment`, graded `grade`, shaped and meshed: one piece, or a piece
     /// for each part of a boulder too intricate for one body.
     fn shape(&self, fragment: Fragment, source: usize, grade: Grade) -> Vec<Shaped> {
-        let size = CrumbleSize::of(&fragment);
-        let dust = |fragment| {
-            vec![Shaped {
-                fragment,
-                source,
-                size,
-                form: Form::Dust,
-            }]
-        };
-        if grade == Grade::Dust {
-            return dust(fragment);
-        }
-        // A boulder is shaped before it is meshed: one too intricate for one
-        // body is cut into parts, each meshed on its own.
-        let bricks = if grade == Grade::Boulder {
-            match self.bricks.shape(&fragment.occupancy(), fragment.surface()) {
-                Shape::Whole(bricks) => Some(bricks),
-                Shape::Parts(parts) => {
-                    let split = fragment.split(&parts);
-                    let crumbs = split
-                        .crumbs
-                        .map(|crumbs| self.shape(crumbs, source, Grade::Dust));
-                    return split
-                        .parts
-                        .into_par_iter()
-                        .flat_map_iter(|part| {
-                            let grade = self.grades.grade(Measure::of(&part));
-                            self.shape(part, source, grade)
-                        })
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .chain(crumbs.into_iter().flatten())
-                        .collect();
-                }
+        match grade {
+            Grade::Dust => vec![Shaped::dust(fragment, source)],
+            Grade::Scree => {
+                let mesh = fragment.mesh();
+                vec![Shaped::drawn(fragment, source, mesh, None)]
             }
-        } else {
-            None
-        };
-        let mesh = fragment.mesh();
-        if mesh.indices.is_empty() {
-            return dust(fragment);
+            Grade::Boulder => {
+                let broken_from = BrokenFrom::new(fragment.occupancy());
+                let forbidden = broken_from.forbidden();
+                self.boulder(fragment, source, forbidden, &broken_from)
+            }
         }
-        vec![Shaped {
-            fragment,
-            source,
-            size,
-            form: Form::Drawn { mesh, bricks },
-        }]
     }
 
-    /// What a shaped piece becomes, and how it leaves the blast that gave
-    /// everything around it `shove`.
-    fn launch(&mut self, piece: Shaped, shove: &PhysicsImpulse) -> Piece {
+    /// [`Self::shape`] of a boulder, whose hulls may hold nothing `forbidden`:
+    /// all or part of a fragment that was `broken_from` the ground. It is
+    /// shaped before it is meshed: one too intricate for one body is cut into
+    /// parts, each meshed on its own.
+    fn boulder(
+        &self,
+        fragment: Fragment,
+        source: usize,
+        forbidden: &Forbidden,
+        broken_from: &BrokenFrom,
+    ) -> Vec<Shaped> {
+        let occupancy = fragment.occupancy();
+        match self.cells.shape(&occupancy, forbidden, fragment.surface()) {
+            Shape::Whole(cells) => {
+                let mesh = fragment.mesh();
+                let hulls = self.wrapper.wrap(cells, &mesh, &occupancy, broken_from);
+                vec![Shaped::drawn(fragment, source, mesh, hulls)]
+            }
+            Shape::Parts(parts) => {
+                let split = fragment.split(&parts);
+                let crumbs = split.crumbs.map(|crumbs| Shaped::dust(crumbs, source));
+                split
+                    .parts
+                    .into_par_iter()
+                    .flat_map_iter(|part| match self.grades.grade(Measure::of(&part)) {
+                        Grade::Boulder => {
+                            let forbidden = Forbidden::of(&part.occupancy());
+                            self.boulder(part, source, &forbidden, broken_from)
+                        }
+                        grade => self.shape(part, source, grade),
+                    })
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .chain(crumbs)
+                    .collect()
+            }
+        }
+    }
+
+    /// What a shaped piece, part of a fragment that starts `turning`, becomes,
+    /// and how it leaves the blast that gave everything around it `shove`.
+    fn launch(
+        &mut self,
+        piece: Shaped,
+        turning: Option<&Turning>,
+        shove: &PhysicsImpulse,
+    ) -> Piece {
         let Shaped {
             fragment,
             source,
             size,
             form,
         } = piece;
-        let (mesh, bricks) = match form {
+        let (mesh, hulls) = match form {
             Form::Dust => {
                 return Piece {
                     plan: Plan::Dust {
@@ -300,24 +362,18 @@ impl RubblePlanner {
                     source,
                 };
             }
-            Form::Drawn { mesh, bricks } => (mesh, bricks),
+            Form::Drawn { mesh, hulls } => (mesh, hulls),
         };
         let volume = fragment.volume();
         let mass = volume * fragment.material().mass_density();
-        let reach = mesh
-            .vertices
-            .iter()
-            .map(|v| v.pos.norm())
-            .fold(0.0, f32::max);
-        let (velocity, spin) =
-            self.launch
-                .of(shove, (mass, volume), mesh.origin, reach, &mut self.rng);
-        let plan = match bricks {
-            Some(bricks) => Plan::Boulder(Boulder {
-                bricks,
+        let drift = turning.map_or(Vector3::zeros(), |t| t.drift(mesh.origin));
+        let plan = match hulls {
+            Some(hulls) => Plan::Boulder(Boulder {
+                hulls,
                 mesh,
                 mass,
-                spin,
+                spin: turning.map_or(Vector3::zeros(), |t| t.spin),
+                drift,
                 material: fragment.material(),
                 volume: fragment.volume(),
                 size,
@@ -325,8 +381,8 @@ impl RubblePlanner {
             None => Plan::Scree {
                 flight: Flight::new(
                     mesh.origin,
-                    velocity,
-                    spin,
+                    self.launch.velocity(shove, (mass, volume), mesh.origin) + drift,
+                    self.launch.spin(mesh.reach(), &mut self.rng),
                     mesh.vertices.iter().map(|v| v.pos),
                 )
                 .with_drag(
@@ -357,15 +413,87 @@ struct Shaped {
     form: Form,
 }
 
+impl Shaped {
+    fn dust(fragment: Fragment, source: usize) -> Self {
+        Self {
+            size: CrumbleSize::of(&fragment),
+            fragment,
+            source,
+            form: Form::Dust,
+        }
+    }
+
+    /// `fragment` drawn with `mesh`, or, with nothing to draw, dust.
+    fn drawn(
+        fragment: Fragment,
+        source: usize,
+        mesh: FragmentMesh,
+        hulls: Option<BoulderHulls>,
+    ) -> Self {
+        if mesh.indices.is_empty() {
+            return Self::dust(fragment, source);
+        }
+        Self {
+            size: CrumbleSize::of(&fragment),
+            fragment,
+            source,
+            form: Form::Drawn { mesh, hulls },
+        }
+    }
+}
+
 /// What shaping made of a piece.
 enum Form {
     /// Nothing to draw: it crumbles.
     Dust,
-    /// Drawn with `mesh`; a body of `bricks` if it is a boulder.
+    /// Drawn with `mesh`; a body of `hulls` if it is a boulder that has any.
     Drawn {
         mesh: FragmentMesh,
-        bricks: Option<Bricks>,
+        hulls: Option<BoulderHulls>,
     },
+}
+
+/// The drawn pieces of one fragment, put together again.
+#[derive(Default)]
+struct Whole {
+    /// Each piece's middle, its furthest point from it and its volume.
+    pieces: Vec<(Point3<f32>, f32, f32)>,
+}
+
+impl Whole {
+    fn add(&mut self, piece: &Shaped, mesh: &FragmentMesh) {
+        self.pieces
+            .push((mesh.origin, mesh.reach(), piece.fragment.volume()));
+    }
+
+    /// Its centre of mass.
+    fn middle(&self) -> Point3<f32> {
+        let volume: f32 = self.pieces.iter().map(|p| p.2).sum();
+        let sum: Vector3<f32> = self.pieces.iter().map(|p| p.0.coords * p.2).sum();
+        Point3::from(sum / volume.max(f32::EPSILON))
+    }
+
+    /// No less than how far from `middle` any of it is, m.
+    fn reach(&self, middle: Point3<f32>) -> f32 {
+        self.pieces
+            .iter()
+            .map(|(at, reach, _)| (at - middle).norm() + reach)
+            .fold(0.0, f32::max)
+    }
+}
+
+/// How a whole fragment starts turning.
+struct Turning {
+    middle: Point3<f32>,
+    /// About its middle, rad/s.
+    spin: Vector3<f32>,
+}
+
+impl Turning {
+    /// How fast `at` moves with it, m/s.
+    fn drift(&self, at: Point3<f32>) -> Vector3<f32> {
+        self.spin.cross(&(at - self.middle))
+    }
 }
 
 /// Seed of the shards rubble breaks into: a blast replays the same.
@@ -457,11 +585,7 @@ impl RubbleSpawnSystem {
         mesh: FragmentMesh,
         (material, size): (VoxelMaterial, CrumbleSize),
     ) {
-        let reach = mesh
-            .vertices
-            .iter()
-            .map(|v| v.pos.norm())
-            .fold(0.0, f32::max);
+        let reach = mesh.reach();
         let flinder = match self.shatter.shards(material, reach, &mut self.rng) {
             Some(shards) => Flinder::new(flight, None).breaking_into(shards),
             None => Flinder::new(flight, Some(self.crumble.emitter(size))),
@@ -479,7 +603,7 @@ impl RubbleSpawnSystem {
 }
 
 /// A fragment's mesh as a one-primitive model.
-fn model_of(mesh: FragmentMesh) -> Arc<Model> {
+pub(crate) fn model_of(mesh: FragmentMesh) -> Arc<Model> {
     // The material is not read: a terrain mesh is drawn with the terrain's
     // surface.
     Arc::new(Model::single_level(vec![ModelPart::new(vec![

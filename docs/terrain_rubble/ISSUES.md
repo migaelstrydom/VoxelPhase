@@ -58,6 +58,9 @@ An issue's **status** is one of:
 | [R42](#r42) | Deposits are not hidden from view | won't fix: Phase 4 dropped (`rubble-phase4`) | — |
 | [R43](#r43) | A rock can be deposited onto a boulder that is not | won't fix: Phase 4 dropped (`rubble-phase4`) | — |
 | [R44](#r44) | Water ignores deposited rock: hydrology assumes edits only remove material | won't fix: Phase 4 dropped (`rubble-phase4`) | — |
+| [R45](#r45) | A different crack can leave a part thrown out of the ground | open; latent | low |
+| [R46](#r46) | Boulders collided 5 to 10 cm inside what is drawn of them | fixed (branch `rubble-fit`) | high |
+| [R47](#r47) | A hull hung through a ridge of ground between two of its corners | fixed (branch `rubble-fit`) | medium |
 
 ---
 
@@ -839,3 +842,30 @@ crack falls. Reproduce: in `BrickShaper::shape`, stop the first splitting
 loop once `cells.len() > 4 * max_bricks`, then `rubble_viewer
 garden_hill_shell`.
 
+<a id="r46"></a>
+## R46. Boulders collided 5 to 10 cm inside what is drawn of them
+
+**Status:** fixed on branch `rubble-fit` (E33). **Found by:** playing: broken
+pieces of terrain never sat quite on what they lay on.
+
+A boulder collided as up to 16 bevelled boxes on its lattice's axes, each stood in
+0.1 voxel: 5 cm at 0.5 m voxels, 10 cm at 1 m. Twenty-six fixed directions cannot
+follow a fractured surface either, so on average 47% of what was drawn was more
+than 5 cm outside the boxes at 0.5 m voxels and 62% at 1 m, and a boulder at rest
+was sunk into the ground by that much. The boxes are gone: each cell's hull is
+wrapped round what is drawn of it and stands in 1 cm. `rubble_viewer` gauges every
+boulder and fails a run whose boulders stray.
+
+<a id="r47"></a>
+## R47. A hull hung through a ridge of ground between two of its corners
+
+**Status:** fixed on branch `rubble-fit` (E33). **Found by:** the first-frame
+invariant at 1 m voxels, held since by `coarse_fins`.
+
+Wrapped hulls were first kept out of the ground by points alone: its samples, the
+midpoints between them and the corners of the break face. A fin one sample thick
+breaks off along a ridge, and the planes that cleared two neighbouring corners of
+it sloped, leaving a spur of the hull 3 cm through the edge between them. The
+solver lifted the fin 8 cm on its first frame. A hull is now cut where the break
+face itself, its triangles and the edges that alone face ground, lies deepest in
+it, until it is clear.

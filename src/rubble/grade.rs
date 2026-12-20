@@ -45,7 +45,7 @@ pub struct GradeRules {
     pub scree_volume: f32,
     /// With fewer samples than this, a fragment is scree whatever its
     /// volume. It is a few marching-cubes cells, every face of it sub-voxel
-    /// detail that bricks only guess at, and as a body it started inside the
+    /// detail that hulls only guess at, and as a body it started inside the
     /// crater wall beside it (E23).
     pub min_boulder_samples: usize,
     /// A skin, a fragment with no bearing sample, is drawn a few hundredths
@@ -71,7 +71,7 @@ impl GradeRules {
     /// The grade of a fragment with `measure`.
     ///
     /// A thin fragment with bearing samples is a boulder like any other: a
-    /// column one or two samples across is drawn solid, and its bricks are
+    /// column one or two samples across is drawn solid, and its hulls are
     /// fitted to what is drawn.
     pub fn grade(&self, measure: Measure) -> Grade {
         let skin = measure.bearing == 0;

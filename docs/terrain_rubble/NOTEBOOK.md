@@ -863,3 +863,67 @@ fewer parts only adds levels, and each level pays again.
 **Conclusion.** Not kept: no stopping point is faster. The cost is in
 setting up each shaping, not in the splits it saves.
 
+## E33. Colliders that fit the drawn rubble (2026-12-20)
+
+**Question.** Broken terrain never sat quite on what it lay on. Can boulders
+collide as what is drawn of them, using the fitter sculpted props use, without
+costing more or looking worse?
+
+**Setup.** `rubble_viewer all`, gauging every boulder both ways (5 cm samples),
+at the scenarios' 0.5 m voxels and the same terrain at the test arena's 1 m.
+*Bare* is the share of what is drawn more than 5 cm outside every hull, *off the
+look* the share of hulls' surface as far outside what is drawn. *Pushed* is over
+5 mm off free flight after the first frame. Prototypes tried on branch
+`rubble-fit` and not kept: pieces cut by flat planes instead of cracked along
+the lattice (as they were, and with the breaks in soil worn), each with hulls
+wrapped round the result.
+
+**Result.** Before and after, where cm are median / 90th percentile / most:
+
+| | 0.5 m, before | 0.5 m, after | 1 m, before | 1 m, after |
+|---|---|---|---|---|
+| Proud, cm | 19.5 / 42 / 63 | 17.8 / 32 / 50 | 27 / 53 / 56 | 21 / 56 / 63 |
+| Sunk, cm | 28.9 / 33 / 34 | 11.1 / 22 / 42 | 47 / 67 / 68 | 25 / 43 / 64 |
+| Bare, mean | 47% | 2% | 62% | 4% |
+| Off the look, mean | 10% | 6% | 20% | 14% |
+| Pushed | 0 of 63 | 0 of 63 | 3 of 25 | 3 of 25, 0.7 cm at most |
+| Boulders / hulls / corners | 63 / 507 / 11,774 | 63 / 511 / 9,057 | 25 / 116 / 2,680 | 25 / 116 / 2,221 |
+
+Planning the 27 blasts that make boulders, ms on all threads in the quick
+profile, two alternating runs each: median 1.11–1.21 before and 0.79–0.89
+after, worst 23.2–25.2 and 24.8–24.9, all together 85–87 and 88–89. Every blast
+cuts the same pieces loose as before and grades them the same.
+
+Flat cuts passed 24 of 27 scenarios (25 with worn breaks), planned the worst
+blast in 43.7 ms (47.6 worn, against 24) and drew 52,234 triangles where the
+cracks draw 23,300. Both read as slabs sawn from the hill; the wandering cracks
+look like broken earth.
+
+**What the speed took.** Wrapping cost 25 to 35% more than the bevelled boxes at
+first. Timed on one thread, building the boxes (58 ms over all scenarios) cost
+more than wrapping (46 ms), and all they decided was where to split cells, which
+their planes tell without a hull. Cells are now chosen by planes alone. Finding a
+hull's edges by corner instead of by hash, and its furthest face in one pass,
+made up more with every hull unchanged: the catalogue gauge
+(`fit_probe --catalogue`) is the same line for line. Two more wastes were
+the rubble's own: a thin column, drawn larger than its samples fill, was halved to
+eight hulls that fitted no better, so halves that take nothing off are now let go;
+and clearing a hull of the ground built four hulls a cut to keep one, chosen now by
+volume before any is built. Growing a hull by one corner
+instead of finding it again was faster still and not kept: it splits flat sides
+into other triangles, and a fitted shape came out worse.
+
+**What turned up.** Hulls reaching through a ridge between its corners (R47). A
+cell 16 m long and 0.25 m thick had no hull, its thickness under 2% of its length,
+and left a third of `room_e7_corner`'s boulder bare: such a cell is now halved.
+The first-frame check predicted free flight without the velocity re-centring a
+spinning body gives its middle, and was up to 4 mm out against a limit of 5.
+`garden_boundary_column` passed by luck: over 40 spins its column rolled off the
+segment's open edge in 19 before this change and 26 after. Rolling off past the
+edge is now told from falling through the ground, which still fails.
+
+No plane was ever wanting between two hulls: 124 pairs were parted at 0.5 m voxels
+and none at 1 m, and no hull was let go.
+
+**Conclusion.** Kept: the cracks and the look as they were, and hulls wrapped round
+what is drawn of each cell. Closes R46 and R47.

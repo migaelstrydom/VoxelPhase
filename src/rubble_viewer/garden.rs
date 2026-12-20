@@ -1,6 +1,8 @@
 //! The stations of `levels/rubble_garden.level.ron`, the rubble play-test
 //! level, as scenarios: what each station promises a player, held as a test.
 
+use std::sync::LazyLock;
+
 use nalgebra::Point3;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -10,6 +12,16 @@ use super::scenario::{Blast, Scenario};
 use super::scenarios::largest;
 
 const GARDEN: &str = include_str!("../../levels/rubble_garden.level.ron");
+/// The garden on the lattice the test arena uses, 1 m a voxel: coarse enough that
+/// a hull's inset is a hundredth of a voxel, and a tenth of a voxel shows.
+static COARSE_GARDEN: LazyLock<String> = LazyLock::new(|| {
+    let coarse = GARDEN.replace("voxel_size: 0.5", "voxel_size: 1.0");
+    assert_ne!(
+        coarse, GARDEN,
+        "the garden's voxel size is written otherwise"
+    );
+    coarse
+});
 
 /// Every garden scenario, in the order `--list` prints them.
 pub fn scenarios() -> Vec<Scenario> {
@@ -30,6 +42,8 @@ pub fn scenarios() -> Vec<Scenario> {
         hill_free_for_all(),
         hill_shell(),
         fins_and_walls(),
+        coarse_hill(),
+        coarse_fins(),
     ]
 }
 
@@ -96,8 +110,8 @@ fn boundary_column() -> Scenario {
         name: "garden_boundary_column",
         description: "garden corner: a column against the segment's edge drops like any other",
         level: GARDEN,
-        // Far enough in from the column that the crater it leaves does not
-        // roll the boulder on over the segment's open edge.
+        // It stands 0.7 m from the segment's open edge: whether it tumbles
+        // over that once it has landed is the luck of its spin.
         blasts: vec![grenade(1.6, 1.6, 95.0)],
         known_gap: None,
         expect: |run| something_fell(run, 8),
@@ -259,7 +273,7 @@ fn hill_free_for_all() -> Scenario {
 }
 
 /// The play-test case: grenades round the hill's foot free its shell, a
-/// hollow dome too intricate for one body's bricks to hold without covering
+/// hollow dome too intricate for one body's hulls to hold without covering
 /// the hollow.
 fn hill_shell() -> Scenario {
     let blasts = [(9.0, 3.0), (8.0, 4.5)]
@@ -306,5 +320,27 @@ fn fins_and_walls() -> Scenario {
         ],
         known_gap: None,
         expect: |_| Ok(()),
+    }
+}
+
+fn coarse_hill() -> Scenario {
+    Scenario {
+        name: "coarse_hill",
+        description: "garden hill at 1 m voxels: the same 30 grenades into the caves",
+        level: &COARSE_GARDEN,
+        expect: |run| something_fell(run, 20),
+        ..hill_free_for_all()
+    }
+}
+
+/// Fins one sample thick, standing in the ground by a ridge: a hull that
+/// reaches a hair under the ridge is thrown out of it.
+fn coarse_fins() -> Scenario {
+    Scenario {
+        name: "coarse_fins",
+        description: "garden fins at 1 m voxels: a grenade through the root of each",
+        level: &COARSE_GARDEN,
+        expect: |run| something_fell(run, 30),
+        ..fins_and_walls()
     }
 }
