@@ -113,7 +113,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("Cypress", (6.0, 25.5), (6.0, 25.5), LEAVES),
     let_off("FleshStone", (9.0, 5.0), (0.0, 0.0), SWOLLEN_BLOCK),
     let_off("Fountain", (13.5, 32.0), (13.5, 32.0), MADE_BY_HAND),
-    let_off("Fruit", (9.5, 15.0), (0.0, 0.0), UNTRACED),
+    let_off("Fruit", (14.0, 39.0), (0.0, 0.0), "rolls, rights itself and floats as a ball, which a peach is flatter than at the top and a blackberry narrower than; stalks and leaves are soft and touch nothing"),
     let_off("GlazedOrb", (0.0, 30.5), (0.0, 0.0), UNTRACED),
     let_off("HoverSled", (13.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("IceBox", (6.0, 0.0), (6.0, 0.0), WORN_BLOCK),

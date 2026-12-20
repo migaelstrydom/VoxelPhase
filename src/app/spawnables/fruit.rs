@@ -7,6 +7,10 @@
 //!   FruitDef ──spawn──▶ WeightedBall: one sphere, floating, stalk up
 //! ```
 //!
+//! Each is drawn down to the ball's underside, so that it neither floats
+//! over the ground nor sinks into it at rest. Its stalk and leaves touch
+//! nothing: they are soft, and the ball comes to rest with them in the air.
+//!
 //! `visual_bench fruit` shows them.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -424,23 +428,27 @@ fn peach(r: f32) -> Shapes {
     let up = Vector3::y();
     let forward = Vector3::z();
     let skin = vec![
-        Ovoid::new(Ellipsoid::new(at(r, 1.0, 0.92, 1.0), (0.0, 0.0, 0.0)), rose)
-            .warped(Warp::Cleft {
-                pole: up,
-                side: forward,
-                width: 0.24,
-                depth: 0.09,
-            })
-            .warped(Warp::Dimple {
-                at: up,
-                width: 0.34,
-                depth: 0.15 * r,
-            })
-            .warped(Warp::Lumps {
-                frequency: 1.2 / r,
-                amplitude: 0.025 * r,
-                seed: 9,
-            }),
+        // Flat across its shoulders, and down to the ball's underside.
+        Ovoid::new(
+            Ellipsoid::new(at(r, 1.0, 0.96, 1.0), at(r, 0.0, -0.04, 0.0)),
+            rose,
+        )
+        .warped(Warp::Cleft {
+            pole: up,
+            side: forward,
+            width: 0.24,
+            depth: 0.09,
+        })
+        .warped(Warp::Dimple {
+            at: up,
+            width: 0.34,
+            depth: 0.15 * r,
+        })
+        .warped(Warp::Lumps {
+            frequency: 1.2 / r,
+            amplitude: 0.025 * r,
+            seed: 9,
+        }),
     ];
     let stalk = vec![
         Ovoid::new(
@@ -502,8 +510,10 @@ fn blackberry(r: f32) -> Shapes {
             ));
         }
     }
-    // One at the tip, where the rings close.
+    // One at the tip, where the rings close, sunk in its core as far as the
+    // ball's underside.
     let (tip, _) = core.surface_at(0.0, -FRAC_PI_2);
+    let tip = Vector3::new(tip.x, (DRUPELET_RADIUS - 1.0) * r, tip.z);
     skin.push(Ovoid::new(Ellipsoid::ball(DRUPELET_RADIUS * r, tip), black));
 
     for i in 0..5 {
@@ -575,6 +585,7 @@ impl Spawnable for FruitDef {
         let ball = WeightedBall {
             radius: self.radius,
             surface: FLESH,
+            fittings: Vec::new(),
         };
         let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let fruit = ball.spawn(
@@ -611,6 +622,7 @@ mod tests {
     use super::*;
     use crate::burst::{Blow, BurstThresholds, Rind, Verdict};
     use crate::debug::DebugLines;
+    use crate::fit::model_triangles;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{PhysicsWorld, SequentialStepper, Stepper};
 
@@ -624,6 +636,7 @@ mod tests {
         let ball = WeightedBall {
             radius,
             surface: FLESH,
+            fittings: Vec::new(),
         };
         let mut world = PhysicsWorld::default();
         let (body, _) = ball.create_body(&mut world, Point3::new(0.0, radius + height, 0.0));
@@ -659,6 +672,28 @@ mod tests {
     #[test]
     fn a_fruit_dropped_off_a_terrace_bursts() {
         assert_eq!(dropped(5.0), Verdict::Bursts);
+    }
+
+    /// Upright, as it comes to rest, each is drawn down to where its ball
+    /// meets the ground: neither over it nor into it, whatever its size.
+    #[test]
+    fn every_kind_is_drawn_down_to_where_its_ball_rests() {
+        let radius = FruitDef::default_radius();
+        for kind in FruitKind::ALL {
+            let mut drawn = Vec::new();
+            let model = FruitDef::model(kind, radius, &[MaterialId(0); MATERIAL_COUNT]);
+            model_triangles(&model, &mut drawn);
+            let lowest = drawn
+                .iter()
+                .flat_map(|triangle| [triangle.v0, triangle.v1, triangle.v2])
+                .map(|corner| corner.y)
+                .fold(f32::MAX, f32::min);
+            let gap = lowest / radius + 1.0;
+            assert!(
+                gap.abs() < 0.015,
+                "a {kind:?} is drawn {gap:.3} of its radius over the ground"
+            );
+        }
     }
 
     #[test]

@@ -50,6 +50,8 @@ Level(
                 Fountain(pos: (14.0, -28.0), scale: 1.5),
                 FramedWindow(pos: (28.0, 0.0, -28.0), yaw: 90.0, impact_threshold: 600.0),
                 Fruit(pos: (42.0, 0.6, -28.0), kind: Peach),
+                Fruit(pos: (42.0, 0.6, -21.0), kind: Cherry),
+                Fruit(pos: (45.0, 0.6, -21.0), kind: Blackberry),
                 GlassSheet(pos: (56.0, 0.9, -28.0), size: (2.0, 5.0), thickness: 0.02, lying: true, impact_threshold: 600.0, bearing: 350.0),
                 GlazedOrb(pos: (-56.0, 0.5, -14.0)),
                 GlowingOrb(pos: (-42.0, 0.5, -14.0)),
