@@ -92,7 +92,7 @@ impl CcdStrategy for SweepClampCcd {
         collect_candidates_into(ctx, dt, &self.clamped, &mut candidates);
         self.impacts.clear();
         for (index, candidate) in candidates.iter().enumerate() {
-            if candidate.ignores_static {
+            if !candidate.sweeps_static {
                 continue;
             }
             if let Some(impact) =

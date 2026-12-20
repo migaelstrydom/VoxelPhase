@@ -93,10 +93,14 @@ mod tests {
         (RigidBodyHandle(bodies.insert(body)), collider)
     }
 
-    /// Impacts found by a ball that falls through a surface in one substep,
-    /// the narrowphase having made their pair's contacts when the ball was
-    /// `drifted` above where it ends.
-    fn impacts_once_drifted(drifted: f32) -> usize {
+    /// Impacts with a surface found by a ball that falls through it in one
+    /// substep, the narrowphase having made contacts, when the ball was
+    /// `drifted` above where it ends, of the pair `owned` gives from the
+    /// surface and the ball.
+    fn impacts_where_owned(
+        owned: impl Fn(ColliderHandle, ColliderHandle) -> ContactPairKey,
+        drifted: f32,
+    ) -> usize {
         let (mut bodies, mut colliders) = (Arena::new(), Arena::new());
         let corners = [
             Point3::new(-2.0, 0.0, -2.0),
@@ -124,7 +128,7 @@ mod tests {
 
         let mut ownership = NarrowphaseOwnership::new();
         ownership.insert(
-            ContactPairKey::new(surface, ball_collider),
+            owned(surface, ball_collider),
             end.coords + Vector3::new(0.0, drifted, 0.0),
         );
         let ctx = CcdContext {
@@ -155,7 +159,15 @@ mod tests {
     /// where its contacts were made, and is swept from then on.
     #[test]
     fn a_pair_the_narrowphase_owns_is_swept_once_it_has_drifted() {
-        assert_eq!(impacts_once_drifted(0.04), 0);
-        assert_eq!(impacts_once_drifted(0.06), 1);
+        assert_eq!(impacts_where_owned(ContactPairKey::new, 0.04), 0);
+        assert_eq!(impacts_where_owned(ContactPairKey::new, 0.06), 1);
+    }
+
+    /// The ball's contact with the terrain, however fresh, is no reason to let
+    /// it through a surface.
+    #[test]
+    fn a_ball_the_narrowphase_holds_on_the_terrain_is_swept_against_surfaces() {
+        let on_terrain = |_, ball| ContactPairKey::against_static(ball);
+        assert_eq!(impacts_where_owned(on_terrain, 0.0), 1);
     }
 }

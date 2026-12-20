@@ -47,9 +47,9 @@ pub(super) struct CcdCandidate {
     pub local_rot: UnitQuaternion<f32>,
     pub pre_center: Point3<f32>,
     pub post_center: Point3<f32>,
-    /// Whether the body passes through static geometry, so is swept against
-    /// other bodies only.
-    pub ignores_static: bool,
+    /// Whether to sweep it against the static geometry: not if its body passes
+    /// through that, nor while the narrowphase owns its contact with it.
+    pub sweeps_static: bool,
 }
 
 impl CcdCandidate {
@@ -118,9 +118,9 @@ pub(super) fn narrowphase_owns(
 
 /// Collect every collider whose motion this substep warrants a sweep.
 ///
-/// Skips static and sleeping bodies, which have no motion to sweep, and any
-/// collider whose contact with the terrain the narrowphase still owns —
-/// sweeping those would resolve the same contact twice.
+/// Skips static and sleeping bodies, which have no motion to sweep. A collider
+/// whose contact with the terrain the narrowphase still owns is marked not to
+/// be swept against it: that would resolve the same contact twice.
 ///
 /// A body in `clamped`, stopped at an impact earlier this frame, is swept
 /// however slow that left it: the narrowphase made no contact where it was
@@ -184,12 +184,9 @@ pub(super) fn collect_candidates_into(
                     // away from that anchor. Ownership of any *other* pair this
                     // collider is in says nothing about the terrain.
                     let terrain_pair = ContactPairKey::against_static(*collider_handle);
-                    if ctx
-                        .narrowphase_ownership
-                        .owns(terrain_pair, post_pos.coords, ccd_travel)
-                    {
-                        continue;
-                    }
+                    let terrain_is_owned =
+                        ctx.narrowphase_ownership
+                            .owns(terrain_pair, post_pos.coords, ccd_travel);
                     let pre_center = Point3::from(
                         collider
                             .world_transform(pre_pos, pre_rot)
@@ -217,7 +214,7 @@ pub(super) fn collect_candidates_into(
                         local_rot: collider.offset().rotation,
                         pre_center,
                         post_center,
-                        ignores_static: body.ignores_static(),
+                        sweeps_static: !body.ignores_static() && !terrain_is_owned,
                     });
                 }
                 found
