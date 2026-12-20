@@ -223,3 +223,17 @@ shrink. Not a sweep of the whole library: take each kind for what it gains.
 
 Each moves in a commit of its own, gauged before and after
 (`fit_probe --only`), and is played where it rolls, stacks or is stood on.
+
+---
+
+## A geode
+
+A giant, plain, rounded boulder that hides a glittering hollow. Blast through
+its wall and there is a room to climb into, lined with crystals that snap off
+at the base and break into gems, perhaps the Platonic solids. The shell is
+laid in tiles as a hollow outcrop is, which is a reason to move that code out
+of `outcrop/`. The crystals need something new: cuts chosen by how a thing
+should break (along a few fixed directions, as crystal cleaves), where a
+tiling cuts only where a hull does not fit. Start with a few large crystals,
+and make the smallest gems flinders: a shell and dozens of crystals are many
+parts, and big heaps already cost too much.
