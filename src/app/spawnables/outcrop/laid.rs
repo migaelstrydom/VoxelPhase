@@ -1,6 +1,5 @@
 //! An outcrop laid out as the parts of one body, at its scale: its stone
-//! cut where it breaks, and what bonds each part to the rest and welds it
-//! into the ground.
+//! cut where it breaks, and what bonds each part to the rest.
 //!
 //! ```text
 //!   the stone's look, whole, and the surface it is reduced to
@@ -8,8 +7,7 @@
 //!        ├─ the base ──▶ a part per tile: its share of the look, a hull
 //!        │               wrapped round that, which it collides as once
 //!        │               loose, and its share of the surface, which it does
-//!        │               while it stands; tiles bonded where they meet,
-//!        │               those on the floor welded there
+//!        │               while it stands; tiles bonded where they meet
 //!        └─ a limb ────▶ a part per tile, likewise; the one at its root
 //!                        bonded to the base part nearest
 //!   a glass plug ──────▶ a part, bonded to the base parts round it (it
@@ -224,9 +222,6 @@ pub(super) struct Part {
     /// What it collides as while it stands, if the outcrop's surface could
     /// be divided; `None` too for glass.
     pub skin: Option<Skin>,
-    /// Where it is welded into the ground, in the outcrop's frame, if it
-    /// is.
-    foot: Option<Vector3<f32>>,
     /// The corners of the hull a tile was laid by, in the outcrop's
     /// frame: what a glass plug is held by, and a limb's root found by.
     /// Empty for glass.
@@ -326,7 +321,6 @@ impl Laid {
                     look,
                     hold: Hold::Bubble,
                     skin: None,
-                    foot: None,
                     corners: Vec::new(),
                     reach: plug.glass.radii.max() * scale,
                 }),
@@ -488,7 +482,6 @@ impl Laid {
                 look,
                 hold,
                 skin: None,
-                foot: tile.foot.map(|foot| foot * scale),
                 corners: tile.corners.iter().map(|c| c * scale).collect(),
                 reach: 0.0,
             });
@@ -504,12 +497,11 @@ impl Laid {
         part_of
     }
 
-    /// Where each part is welded into the ground, in the outcrop's frame.
-    pub fn feet(&self) -> impl Iterator<Item = (usize, Vector3<f32>)> + '_ {
-        self.parts
-            .iter()
-            .enumerate()
-            .filter_map(|(index, part)| part.foot.map(|foot| (index, foot)))
+    /// Its parts of stone, by index: those the ground may hold. Its glass
+    /// the stone holds.
+    pub fn stones(&self) -> impl Iterator<Item = (usize, &Part)> {
+        let stone = |(_, part): &(usize, &Part)| !matches!(part.hold, Hold::Bubble);
+        self.parts.iter().enumerate().filter(stone)
     }
 
     /// The bonds holding its parts together.

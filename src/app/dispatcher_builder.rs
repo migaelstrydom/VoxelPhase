@@ -25,6 +25,7 @@ use crate::flinders::FlinderSystem;
 use crate::foliage::{
     FoliageLandingSystem, FoliageRustleSystem, FoliageTrailSystem, FoliageUprootSystem,
 };
+use crate::footing::{AnchorShareSystem, TerrainAnchorSystem};
 use crate::force_field::ForceFieldSystem;
 use crate::fracture::{DebrisCullSystem, FractureSystem};
 use crate::glass::{BubbleBurstSystem, BubbleShareSystem, GlassCrackSystem, SheetShareSystem};
@@ -48,9 +49,8 @@ use crate::sensing::SensorProbeSystem;
 use crate::sled::HoverSledSystem;
 use crate::stains::{StainDropSystem, StainSystem};
 use crate::systems::{
-    AnchorShareSystem, CameraControlSystem, CharacterControlSystem, OutOfWorldSystem,
-    PartDrawSystem, PhysicsSyncSystem, PlayerInputSystem, RenderSystem, TerrainAnchorSystem,
-    TerrainUpdateSystem, WaterSystem,
+    CameraControlSystem, CharacterControlSystem, OutOfWorldSystem, PartDrawSystem,
+    PhysicsSyncSystem, PlayerInputSystem, RenderSystem, TerrainUpdateSystem, WaterSystem,
 };
 use crate::trampoline::TrampolineBedSystem;
 use crate::traversal::TraversalPlanSystem;
@@ -345,7 +345,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             "boulder_cull",
             &["rubble_spawn"],
         )
-        .with(TerrainAnchorSystem, "terrain_anchor", &["terrain_update"])
+        // Footings go with the ground carved this frame, and what pieces have
+        // split off is judged by the footings it has left.
+        .with(
+            TerrainAnchorSystem,
+            "terrain_anchor",
+            &["terrain_update", "anchor_share"],
+        )
         // What stands held closes behind the tiles that have left it, by a
         // break or by their ground going, before the next step meets it.
         .with(

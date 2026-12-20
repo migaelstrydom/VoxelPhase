@@ -18,9 +18,10 @@ use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
@@ -313,11 +314,10 @@ impl Spawnable for PendulumDef {
             .with(RigidBodyComponent(frame_handle))
             .with(ModelInstance::new(frame_model))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![frame_constraint],
-                anchor_points: vec![anchor_check],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![frame_constraint],
+                vec![anchor_check],
+            ))
             .build();
 
         // --- Ball entity ---
@@ -367,16 +367,11 @@ impl Spawnable for PendulumDef {
             .with(RigidBodyComponent(ball_handle))
             .with(ModelInstance::new(hanging))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![ball_constraint],
-                anchor_points: vec![anchor_check],
-                released_model: Some(ball_model(
-                    self.ball_radius,
-                    self.rope_length,
-                    None,
-                    ball_mat,
-                )),
-            })
+            .with(
+                TerrainAnchored::at(vec![ball_constraint], vec![anchor_check]).released_as(
+                    ball_model(self.ball_radius, self.rope_length, None, ball_mat),
+                ),
+            )
             .build();
 
         vec![frame_entity, ball_entity]

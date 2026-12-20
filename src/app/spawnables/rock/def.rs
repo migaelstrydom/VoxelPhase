@@ -29,9 +29,10 @@ use crate::app::spawnables::shared::textures::{seed_from_ground, TextureRng};
 use crate::app::spawnables::stone::{weathered_model, weathered_stone, StoneTexture};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
@@ -201,11 +202,7 @@ impl Spawnable for RockDef {
             .with(RigidBodyComponent(body_handle))
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![anchor_handle],
-                anchor_points,
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(vec![anchor_handle], anchor_points))
             .build()]
     }
 }

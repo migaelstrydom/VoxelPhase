@@ -38,9 +38,10 @@ use crate::app::spawnables::shared::rose_stone::{
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::cleave::{BrittleSolid, CleaveRule};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::fracture::{
     Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher, PartGraph,
 };
@@ -786,11 +787,10 @@ impl FountainDef {
             .with(brittle)
             .with(plumbing)
             .with(pump)
-            .with(TerrainAnchored {
-                constraints: vec![weld],
-                anchor_points: vec![foot - Vector3::y() * ANCHOR_PROBE],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![weld],
+                vec![foot - Vector3::y() * ANCHOR_PROBE],
+            ))
             .build()
     }
 }

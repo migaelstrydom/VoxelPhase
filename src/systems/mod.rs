@@ -10,7 +10,6 @@ mod physics_sync;
 mod player_input;
 mod render;
 mod spray_budget;
-mod terrain_anchor;
 mod terrain_update;
 mod water;
 
@@ -21,6 +20,5 @@ pub use part_draw::PartDrawSystem;
 pub use physics_sync::{PhysicsResource, PhysicsSyncSystem};
 pub use player_input::PlayerInputSystem;
 pub use render::{draw_terrain, entity_rotation, probe_owner, FrameStart, RenderSystem};
-pub use terrain_anchor::{AnchorShareSystem, TerrainAnchorSystem};
 pub use terrain_update::TerrainUpdateSystem;
 pub use water::WaterSystem;

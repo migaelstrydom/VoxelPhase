@@ -10,8 +10,7 @@
 //!   split: while a piece's hull stands off the stone further than it may,
 //!   a plane through its middle, across the way it is spread furthest
 //!        │                         ──▶ a tree of cuts, its leaves the tiles
-//!        ├─▶ each tile: the cuts that bound it, the corners of its hull,
-//!        │   and whether it stands on the floor (welded there)
+//!        ├─▶ each tile: the cuts that bound it, the corners of its hull
 //!        └─▶ joints: tiles whose stone meets, and where
 //! ```
 //!
@@ -82,8 +81,6 @@ const MEETING: f32 = 1.5;
 /// of the cut's area: a point's own neighbour across it and the four
 /// beside that.
 const PAIRS_A_POINT: f32 = 5.0;
-/// How near the floor a tile's point must be to stand on it, in spacings.
-const ON_FLOOR: f32 = 1.5;
 
 /// One tile of an outcrop's stone, at scale 1 in the outcrop's frame.
 pub(super) struct Tile {
@@ -93,8 +90,6 @@ pub(super) struct Tile {
     /// was laid by, and collides as if its look gives no hull. None for
     /// stone too slight for the grid to have found.
     pub corners: Vec<Vector3<f32>>,
-    /// Where it stands on the floor, if it does: the middle of its foot.
-    pub foot: Option<Vector3<f32>>,
 }
 
 /// Two tiles whose stone meets, and the middle of where it does.
@@ -165,10 +160,10 @@ impl Tilings {
                     normal: -limb.neck.normal,
                     offset: -limb.neck.offset,
                 };
-                laying.tiling(own, vec![neck], None)
+                laying.tiling(own, vec![neck])
             })
             .collect();
-        let (base, base_groups) = laying.tiling(rest, Vec::new(), Some(floor));
+        let (base, base_groups) = laying.tiling(rest, Vec::new());
         let limbs = limbs
             .into_iter()
             .map(|(tiling, groups)| LimbTiling {
@@ -294,23 +289,16 @@ struct Laying<'a> {
 
 impl Laying<'_> {
     /// `samples`, which lie within `bounds` (each facing away from them),
-    /// laid in tiles; those on the floor at `floor`, if there is one,
-    /// standing there: the tiling, and each tile's points. Stone too
-    /// slight for the grid to have found is one tile, with no corners
-    /// and no points.
-    fn tiling(
-        &self,
-        samples: Vec<Sample>,
-        mut bounds: Vec<Plane>,
-        floor: Option<f32>,
-    ) -> (Tiling, Vec<Group>) {
+    /// laid in tiles: the tiling, and each tile's points. Stone too slight
+    /// for the grid to have found is one tile, with no corners and no
+    /// points.
+    fn tiling(&self, samples: Vec<Sample>, mut bounds: Vec<Plane>) -> (Tiling, Vec<Group>) {
         if samples.is_empty() {
             let slight = Tiling {
                 cuts: Node::Leaf(Some(0)),
                 tiles: vec![Tile {
                     cuts: bounds,
                     corners: Vec::new(),
-                    foot: None,
                 }],
                 joints: Vec::new(),
             };
@@ -323,7 +311,6 @@ impl Laying<'_> {
             .map(|group| Tile {
                 cuts: group.cuts.clone(),
                 corners: corners(&group.samples, &group.cuts),
-                foot: floor.and_then(|floor| foot_of(&group.samples, floor)),
             })
             .collect();
         let tiling = Tiling {
@@ -608,20 +595,6 @@ fn hull_volume(points: &[Vector3<f32>]) -> f32 {
         .sum()
 }
 
-/// Where `samples` stand on the floor at `floor`, if they do.
-fn foot_of(samples: &[Sample], floor: f32) -> Option<Vector3<f32>> {
-    let low: Vec<Vector3<f32>> = samples
-        .iter()
-        .map(|sample| sample.at)
-        .filter(|p| p.y < floor + ON_FLOOR * SPACING)
-        .collect();
-    (!low.is_empty()).then(|| {
-        let mut foot = low.iter().sum::<Vector3<f32>>() / low.len() as f32;
-        foot.y = floor;
-        foot
-    })
-}
-
 /// A cell of the grid tiles' points are binned in to find where they meet.
 type Cell = (i32, i32, i32);
 
@@ -734,7 +707,6 @@ mod tests {
                 .iter()
                 .flat_map(|tile| tile.corners.iter().copied())
                 .collect(),
-            foot: None,
         };
         assert!(stands_off(&clay, &whole) > 1.0);
     }
@@ -792,7 +764,6 @@ mod tests {
                 "tile {tile} meets nothing"
             );
         }
-        assert!(tiling.tiles.iter().any(|tile| tile.foot.is_some()));
     }
 
     #[test]

@@ -26,10 +26,11 @@ use super::shared::textures::seed_from_ground;
 use super::stone::{weathered_model, weathered_stone, StoneTexture};
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::fit::{model_triangles, Drawn, Fitted, Fitter, HullFitter, HullLimits, Tolerance};
+use crate::footing::TerrainAnchored;
 use crate::model::Model;
 use crate::physics::{ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
@@ -194,11 +195,10 @@ impl Spawnable for MenhirDef {
             .with(RigidBodyComponent(body_handle))
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![anchor_handle, upright_handle],
-                anchor_points: vec![anchor_check],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![anchor_handle, upright_handle],
+                vec![anchor_check],
+            ))
             .build()]
     }
 }

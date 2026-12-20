@@ -14,9 +14,10 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::shared::textures::seed_from_ground;
 use super::spawnable::MaterialCtx;
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::plants::{
     BarkSpec, GrownPlant, Joinery, LimbKind, Plant, PlantDrawing, PlantLook, PlantPiece,
 };
@@ -159,11 +160,7 @@ pub fn spawn_plant(
         .with(looks)
         .with(joinery.fracture(built.graph))
         // Let go when the ground under its foot is blown away.
-        .with(TerrainAnchored {
-            constraints: vec![rooting],
-            anchor_points: vec![anchor],
-            released_model: None,
-        });
+        .with(TerrainAnchored::at(vec![rooting], vec![anchor]));
     if let Some(clump) = grown.foliage(&all, built.body, built.frame) {
         entity = entity.with(clump);
     }
@@ -243,9 +240,10 @@ mod tests {
             let pieces = world.read_storage::<PlantPiece>();
             let bodies = world.read_storage::<RigidBodyComponent>();
             let anchors = world.read_storage::<TerrainAnchored>();
+            let weld = anchors.get(tree).unwrap().constraints().next();
             (
                 bodies.get(tree).unwrap().0,
-                anchors.get(tree).unwrap().constraints[0],
+                weld.unwrap(),
                 pieces.get(tree).unwrap().plant.clone(),
             )
         };

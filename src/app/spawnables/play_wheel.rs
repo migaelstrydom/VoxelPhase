@@ -25,9 +25,10 @@ use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::physical_finish::PhysicalSurface;
@@ -208,11 +209,10 @@ impl Spawnable for PlayWheelDef {
             .with(RigidBodyComponent(body_handle))
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![anchor_handle, upright_handle],
-                anchor_points: vec![anchor_check],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![anchor_handle, upright_handle],
+                vec![anchor_check],
+            ))
             .build()]
     }
 }

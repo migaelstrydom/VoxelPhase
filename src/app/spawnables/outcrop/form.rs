@@ -33,7 +33,7 @@ const PAINT: (f32, f32, f32) = (1.0, 1.0, 1.0);
 /// How finely a form's skin is cut at scale 1, m.
 const GRAIN: f32 = 0.03;
 /// How far a form's foot is sunk under the ground at scale 1, m.
-const SUNK: f32 = 0.35;
+pub(super) const SUNK: f32 = 0.35;
 /// How far the masses of a form are blended into one another at scale 1, m.
 const MASS_BLEND: f32 = 0.35;
 /// The surface's unevenness at scale 1: swellings to the metre, and how

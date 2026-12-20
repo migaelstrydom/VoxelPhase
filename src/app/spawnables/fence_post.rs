@@ -26,9 +26,10 @@ use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
 use crate::collision::convex_hull::prism_hull;
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
@@ -187,11 +188,10 @@ impl Spawnable for FencePostDef {
             .with(RigidBodyComponent(body_handle))
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![anchor_handle, upright_handle],
-                anchor_points: vec![anchor_check],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![anchor_handle, upright_handle],
+                vec![anchor_check],
+            ))
             .build()]
     }
 }

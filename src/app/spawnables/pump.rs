@@ -26,9 +26,10 @@ use super::shared::finish::ColliderSurface;
 use super::shared::rose_stone::{self, MATERIAL_COUNT, STONE};
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::pump::{Spout, WaterPump};
@@ -320,11 +321,10 @@ impl Spawnable for PumpDef {
             .with(ModelInstance::new(Arc::new(model)))
             .with(Renderable)
             .with(pump)
-            .with(TerrainAnchored {
-                constraints: vec![weld],
-                anchor_points: vec![Point3::new(self.pos.0, bed - 0.1, self.pos.1)],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![weld],
+                vec![Point3::new(self.pos.0, bed - 0.1, self.pos.1)],
+            ))
             .build()]
     }
 }
@@ -335,10 +335,11 @@ mod tests {
 
     use super::*;
     use crate::app::world_builder::WorldBuilder;
+    use crate::footing::TerrainAnchorSystem;
     use crate::level::{resolve_placements, Level};
     use crate::level_check::build_terrain;
     use crate::pump::PumpSystem;
-    use crate::systems::{PhysicsSyncSystem, TerrainAnchorSystem};
+    use crate::systems::PhysicsSyncSystem;
     use crate::terrain::BlastConfig;
     use crate::water::WaterWorld;
 

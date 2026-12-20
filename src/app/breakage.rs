@@ -11,6 +11,7 @@
 //!                                           PlantShareSystem  │
 //!                                           PlumbingShareSystem │
 //!                                           BubbleShareSystem │
+//!                                           TerrainAnchorSystem │
 //!                                           HeldTilesSystem ────┘
 //! ```
 
@@ -19,11 +20,12 @@ use specs::{RunNow, World, WorldExt};
 
 use crate::cleave::{BrittleSolid, SolidCleaveSystem, SolidShareSystem};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::debug::DebugLog;
 use crate::flinders::Flinder;
 use crate::foliage::Foliage;
+use crate::footing::{AnchorShareSystem, TerrainAnchorSystem, TerrainAnchored};
 use crate::fracture::{CompoundFracture, Debris, DebrisBudget, FractureSystem, PieceSplits};
 use crate::glass::{
     BrittleSheet, BubbleBurstSystem, BubbleShareSystem, GlassBubbles, GlassCrackSystem,
@@ -35,7 +37,8 @@ use crate::particles::ParticleEmitter;
 use crate::physics::PhysicsImpulseQueue;
 use crate::plants::{PlantPiece, PlantShareSystem};
 use crate::pump::{Plumbing, PlumbingShareSystem, WaterPump};
-use crate::systems::{AnchorShareSystem, PartDrawSystem};
+use crate::systems::PartDrawSystem;
+use crate::time::Time;
 
 /// Register what the break pipeline reads and writes, for a world built by
 /// hand rather than by `WorldBuilder`.
@@ -64,6 +67,9 @@ pub fn register(world: &mut World) {
     if !world.has_value::<DebrisBudget>() {
         world.insert(DebrisBudget::default());
     }
+    if !world.has_value::<Time>() {
+        world.insert(Time::default());
+    }
     world.insert(PieceSplits::default());
     world.insert(PhysicsImpulseQueue::default());
     world.insert(DebugLog::default());
@@ -81,6 +87,7 @@ pub fn run(world: &mut World) {
     AnchorShareSystem.run_now(world);
     PlantShareSystem.run_now(world);
     PlumbingShareSystem.run_now(world);
+    TerrainAnchorSystem.run_now(world);
     HeldTilesSystem.run_now(world);
     PartDrawSystem.run_now(world);
     world.maintain();

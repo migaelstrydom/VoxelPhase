@@ -21,6 +21,7 @@ pub mod fit;
 pub mod fit_probe;
 pub mod flinders;
 pub mod foliage;
+pub mod footing;
 pub mod force_field;
 pub mod fracture;
 pub mod geometry;

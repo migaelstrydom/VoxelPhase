@@ -15,10 +15,11 @@ use super::lollipop::LollipopSpec;
 use super::plant::Plant;
 use crate::app::breakage;
 use crate::app::spawnables::spawn_plant;
-use crate::components::{RigidBodyComponent, TerrainAnchored};
+use crate::components::RigidBodyComponent;
 use crate::debug::DebugLines;
 use crate::explosion::Explosion;
 use crate::foliage::Foliage;
+use crate::footing::TerrainAnchored;
 use crate::fracture::{contact_blows, Bond, BondLoads, CompoundFracture, TornSides};
 use crate::physics::bench_harness::geometry::FlatQuadGeometry;
 use crate::physics::{
@@ -76,15 +77,14 @@ impl Grove {
     /// The ground the tree grew in gone: its weld removed, it meets the
     /// ground again.
     fn let_go(&mut self) {
-        let welds = self
+        let anchor = self
             .world
             .write_storage::<TerrainAnchored>()
             .remove(self.tree)
-            .expect("a tree is anchored")
-            .constraints;
+            .expect("a tree is anchored");
         let body = self.body(self.tree);
         let mut physics = self.physics_mut();
-        for weld in welds {
+        for weld in anchor.constraints() {
             physics.world.remove_constraint(weld);
         }
         physics.world.set_ignores_static(body, false);

@@ -17,9 +17,10 @@ use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::{Material, MaterialId};
@@ -345,11 +346,10 @@ impl Spawnable for SeesawDef {
             .with(RigidBodyComponent(beam_handle))
             .with(ModelInstance::new(beam_model))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![beam_anchor, beam_upright],
-                anchor_points: vec![anchor_check],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![beam_anchor, beam_upright],
+                vec![anchor_check],
+            ))
             .build();
 
         // --- Fulcrum (separate body, fully pinned) ---
@@ -415,11 +415,10 @@ impl Spawnable for SeesawDef {
             .with(RigidBodyComponent(fulcrum_handle))
             .with(ModelInstance::new(fulcrum_model))
             .with(Renderable)
-            .with(TerrainAnchored {
-                constraints: vec![fulcrum_fixed_h],
-                anchor_points: vec![anchor_check],
-                released_model: None,
-            })
+            .with(TerrainAnchored::at(
+                vec![fulcrum_fixed_h],
+                vec![anchor_check],
+            ))
             .build();
 
         vec![beam_entity, fulcrum_entity]

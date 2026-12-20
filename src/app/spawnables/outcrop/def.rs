@@ -7,8 +7,8 @@
 //!                                               └─▶ Laid: the stone's look
 //!                                                   cut into tiles, one body,
 //!                                                   a part per tile, bonded
-//!   ground under the footprint ──▶ foot ──▶ each tile on the floor welded
-//!                                           there (a tie)
+//!   ground under the footprint ──▶ foot ──▶ each tile standing in the ground
+//!                                           on a footing of its own (a tie)
 //! ```
 //!
 //! It is one compound, welded where it stands. While a weld holds it is a
@@ -18,7 +18,8 @@
 //! near a shell it breaks tiles out of the wall, and near a solid base the
 //! corners that meet the rest over little stone. A limb's tile or a shell's
 //! right beside a blast cleaves into wedges instead, keeping its sculpted
-//! skin. A tile whose ground is blasted away is let go of.
+//! skin. The rock loses its hold tile by tile as the ground under each goes,
+//! and falls when what is left does not carry it (`crate::footing`).
 
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
@@ -28,7 +29,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::design::{sculpture, Piece, STONE as STONE_SLOT};
-use super::form::OutcropForm;
+use super::form::{OutcropForm, SUNK};
 use super::laid::Laid;
 use super::stone::OutcropStone;
 use crate::app::spawnables::shared::finish::ColliderSurface;
@@ -37,16 +38,17 @@ use crate::app::spawnables::shared::textures::seed_from_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::cleave::{BrittleSolid, CleaveRule};
 use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, TerrainAnchored, Velocity,
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::fit::Tolerance;
+use crate::footing::{Bed, Footing, TerrainAnchored, BEDDED};
 use crate::fracture::{
     Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph,
 };
 use crate::glass::GlassBubbles;
 use crate::model::{Look, PartLooks};
-use crate::physics::{ColliderDesc, ColliderHandle, ConstraintKind, RigidBodyDesc};
+use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::substance;
@@ -90,9 +92,6 @@ const STONE_PIECE: usize = 0;
 /// the stone and the glass.
 const SLOTS: [MaterialId; 2] = [MaterialId(0), MaterialId(1)];
 
-/// How far under the foot the ground must still be there for the weld to
-/// hold, m.
-const ANCHOR_PROBE: f32 = 0.1;
 /// Where round its footprint the ground is felt for its foot, as a share of
 /// the footprint's radius, and at how many points.
 const FOOT_REACH: f32 = 0.7;
@@ -260,8 +259,9 @@ impl Spawnable for OutcropDef {
 }
 
 impl OutcropDef {
-    /// Spawn it standing on the ground at `foot`, welded there, drawn in
-    /// `materials`.
+    /// Spawn it standing on the ground at `foot`, every tile of it that is in
+    /// the ground welded there, drawn in `materials`. In a world with no
+    /// terrain the ground is level.
     fn spawn_on(&self, world: &mut World, foot: Point3<f32>, materials: &[MaterialId]) -> Entity {
         let laid = self.laid();
         let looks: Vec<Arc<Look>> = laid
@@ -319,21 +319,25 @@ impl OutcropDef {
                 toughness: Some(bond.strength.1),
             });
         }
-        let mut welds = Vec::new();
-        let mut anchor_points = Vec::new();
-        for (part, at) in laid.feet() {
-            let weld = physics.world.create_constraint(ConstraintKind::world_fixed(
-                body,
-                foot + turn * at,
-                at,
-                &turn,
-                0.0,
-                f32::MAX,
-            ));
-            graph.tie(weld, parts[part]);
-            welds.push(weld);
-            anchor_points.push(foot + turn * at - Vector3::y() * ANCHOR_PROBE);
-        }
+        let footings = {
+            let terrain = world.try_fetch::<TerrainWorld>();
+            let ground = |x, z| match &terrain {
+                Some(terrain) => terrain.mesh_surface_height_at(x, z),
+                None => Some(foot.y),
+            };
+            let least = BEDDED.min(0.5 * SUNK * self.scale);
+            let mut footings = Vec::new();
+            for (index, _) in laid.stones() {
+                let footing =
+                    Bed::of_collider(&physics.world, body, handles[index][0], ground, least)
+                        .and_then(|bed| Footing::weld(&mut physics.world, body, bed));
+                for weld in footing.iter().flat_map(|footing| &footing.constraints) {
+                    graph.tie(*weld, parts[index]);
+                }
+                footings.extend(footing);
+            }
+            footings
+        };
 
         let brittle = self.brittle(&laid, &looks, &handles, &self.breaks(materials));
         let held = laid.held(&handles);
@@ -359,11 +363,7 @@ impl OutcropDef {
             .with(Renderable)
             .with(part_looks)
             .with(CompoundFracture::new(graph))
-            .with(TerrainAnchored {
-                constraints: welds,
-                anchor_points,
-                released_model: None,
-            });
+            .with(TerrainAnchored::on(footings));
         if let Some(held) = held {
             entity = entity.with(held);
         }
@@ -438,6 +438,9 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::PI;
+
+    use nalgebra::Point2;
     use specs::{Join, RunNow};
 
     use super::*;
@@ -449,6 +452,7 @@ mod tests {
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
     use crate::flinders::Flinder;
+    use crate::footing::{Held, Outline, TerrainAnchorSystem, ToppleRule, Verdict};
     use crate::glass::GlassBubbles;
     use crate::held::{HeldTiles, HeldTilesSystem};
     use crate::level::{resolve_placements, Level};
@@ -458,7 +462,6 @@ mod tests {
     use crate::physics::{
         ColliderShape, PhysicsImpulseQueue, RigidBodyHandle, SequentialStepper, Stepper,
     };
-    use crate::systems::TerrainAnchorSystem;
     use crate::terrain::BlastConfig;
     use crate::time::Time;
 
@@ -688,6 +691,48 @@ mod tests {
                     let stone = !matches!(part.hold, Hold::Bubble);
                     assert_eq!(part.skin.is_some(), stone, "{name}: a tile with no skin");
                 }
+            }
+        }
+    }
+
+    /// Level ground carries every form as it is authored, and would still
+    /// with a good part of it gone.
+    #[test]
+    fn every_form_of_the_catalogue_stands_on_its_footings_with_room_to_spare() {
+        /// How far inside its support a rock's centre is from its nearest
+        /// side, as a share of the radius of a disc as large: at most one.
+        const ROOM: f32 = 0.6;
+        for (name, form) in OutcropForm::catalogue() {
+            for (scale, seed) in [(0.6, 3), (0.7, 5), (1.0, 7), (1.2, 11), (3.5, 19)] {
+                let mut world = world();
+                let def = OutcropDef {
+                    form,
+                    scale,
+                    seed: Some(seed),
+                    ..dome()
+                };
+                let outcrop = def.spawn_on(
+                    &mut world,
+                    Point3::origin(),
+                    &[MaterialId(0), MaterialId(1)],
+                );
+                let physics = world.read_resource::<PhysicsResource>();
+                let body = body_of(&world, outcrop);
+                let colliders = physics.world.body(body).unwrap().colliders();
+                let (mass, centre) = physics.world.mass_centre_of(body, colliders).unwrap();
+                let centre = Point2::new(centre.x, centre.z);
+                let anchored = world.read_storage::<TerrainAnchored>();
+                let anchor = anchored.get(outcrop).expect("it is held");
+                let name = format!("{name} x{scale}");
+                assert_eq!(
+                    anchor.verdict(&Held { mass, centre }, &ToppleRule::default()),
+                    Verdict::Stands,
+                    "{name}"
+                );
+                let corners = anchor.footings().iter().flat_map(|f| f.outline.corners());
+                let support = Outline::round(corners.copied());
+                let room = support.margin(centre) / (support.area() / PI).sqrt();
+                assert!(room > ROOM, "{name}: its centre has {room} of its support");
             }
         }
     }

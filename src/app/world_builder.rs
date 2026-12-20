@@ -17,7 +17,7 @@ use crate::character::{
 use crate::cleave::BrittleSolid;
 use crate::components::{
     CameraComponent, MaterialModulation, ModelInstance, Orientation, PosedModel, Position,
-    ProceduralMesh, Renderable, RigidBodyComponent, Rotation, TerrainAnchored, Velocity,
+    ProceduralMesh, Renderable, RigidBodyComponent, Rotation, Velocity,
 };
 use crate::core::error::EngineResult;
 use crate::creature::{
@@ -31,6 +31,7 @@ use crate::explosion::Explosion;
 use crate::fire::components::{FireSeat, Flammable, OnFire};
 use crate::fire::light::FireLight;
 use crate::foliage::Foliage;
+use crate::footing::TerrainAnchored;
 use crate::force_field::ForceFieldVisual;
 use crate::fracture::{CompoundFracture, Debris, DebrisBudget, PieceSplits};
 use crate::glass::BrittleSheet;

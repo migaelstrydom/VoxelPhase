@@ -4,17 +4,19 @@
 use std::sync::Arc;
 
 use nalgebra::{Isometry3, Point3, Translation3, Vector3};
-use specs::{Join, Read, ReadStorage, System, WriteStorage};
+use specs::{Entities, Join, Read, ReadStorage, System, WriteStorage};
 
 use super::components::BrittleSolid;
 use crate::components::RigidBodyComponent;
 use crate::debug::DebugLog;
+use crate::footing::TerrainAnchored;
 use crate::fracture::{
-    contact_blows, replace_part, Bond, CompoundFracture, ContactBlow, PieceSplits,
+    contact_blows, replace_part, Bond, CompoundFracture, ContactBlow, MadePart, PieceSplits,
 };
 use crate::model::PartLooks;
 use crate::physics::{ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, RigidBodyHandle};
 use crate::systems::PhysicsResource;
+use crate::terrain::TerrainWorld;
 
 /// Fastest a freed wedge leaves, in m/s, over the motion it shares with the
 /// whole: a guard for a light wedge struck by something far heavier, which
@@ -45,35 +47,55 @@ pub struct SolidCleaveSystem;
 impl<'a> System<'a> for SolidCleaveSystem {
     #[allow(clippy::type_complexity)]
     type SystemData = (
+        Entities<'a>,
         specs::Write<'a, PhysicsResource>,
         WriteStorage<'a, BrittleSolid>,
         WriteStorage<'a, CompoundFracture>,
         WriteStorage<'a, PartLooks>,
+        WriteStorage<'a, TerrainAnchored>,
         ReadStorage<'a, RigidBodyComponent>,
         Read<'a, PhysicsImpulseQueue>,
+        Option<Read<'a, TerrainWorld>>,
         specs::Write<'a, DebugLog>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
         let (
+            entities,
             mut physics,
             mut solids,
             mut fractures,
             mut looks,
+            mut anchored,
             bodies,
             impulse_queue,
+            terrain,
             mut debug_log,
         ) = data;
         let blasts = impulse_queue.last_impulses();
         let mut loudest = 0.0f32;
 
-        for (solid, fracture, looks, body_comp) in
-            (&mut solids, &mut fractures, &mut looks, &bodies).join()
+        for (entity, solid, fracture, looks, body_comp) in
+            (&entities, &mut solids, &mut fractures, &mut looks, &bodies).join()
         {
             let body_handle = body_comp.0;
             let hits = gather_hits(&physics, solid, body_handle, blasts, &mut loudest);
             for hit in hits {
-                cleave(&mut physics, solid, fracture, looks, body_handle, &hit);
+                let part = fracture.graph.part_of(hit.child);
+                let ties = part.map_or_else(Vec::new, |part| fracture.graph.ties_of(&[part]));
+                let wedges = cleave(&mut physics, solid, fracture, looks, body_handle, &hit);
+                if let (Some(wedges), Some(terrain), Some(anchor)) =
+                    (wedges, &terrain, anchored.get_mut(entity))
+                {
+                    anchor.divide(
+                        &mut physics.world,
+                        body_handle,
+                        &mut fracture.graph,
+                        &ties,
+                        wedges.iter().map(|wedge| (wedge.part, wedge.collider)),
+                        |x, z| terrain.mesh_surface_height_at(x, z),
+                    );
+                }
             }
         }
 
@@ -213,7 +235,8 @@ fn gather_hits(
 /// block held as a triangle surface is cut as its solid.
 ///
 /// The wedges are bonded to each other; each of the block's own bonds goes
-/// to the wedge nearest it.
+/// to the wedge nearest it. Returns the wedges, none of them for a block
+/// knocked out whole; `None` if the block was left as it is.
 fn cleave(
     physics: &mut PhysicsResource,
     solid: &mut BrittleSolid,
@@ -221,22 +244,14 @@ fn cleave(
     looks: &mut PartLooks,
     body_handle: RigidBodyHandle,
     hit: &Hit,
-) {
+) -> Option<Vec<MadePart>> {
     let world = &physics.world;
-    let Some(body) = world.body(body_handle) else {
-        return;
-    };
-    let Some(part) = fracture.graph.part_of(hit.child) else {
-        return;
-    };
-    // Its place in the body's list, which seeds the cut and nothing else.
-    let Some(place) = body.colliders().iter().position(|h| *h == hit.child) else {
-        // Already replaced by an earlier hit this frame.
-        return;
-    };
-    let Some(collider) = world.collider(hit.child) else {
-        return;
-    };
+    let body = world.body(body_handle)?;
+    let part = fracture.graph.part_of(hit.child)?;
+    // Its place in the body's list, which seeds the cut and nothing else;
+    // none if an earlier hit this frame has already replaced it.
+    let place = body.colliders().iter().position(|h| *h == hit.child)?;
+    let collider = world.collider(hit.child)?;
     // A held tile, which collides as its skin, is cut as the hull round it:
     // what any piece of it collides as once loose.
     let block = collider.shape().solid();
@@ -262,7 +277,7 @@ fn cleave(
     let Some(pieces) = pieces else {
         // A wedge, not a block. It comes out whole.
         fracture.sever(part, capped_kick(&hit.blow, collider.mass()));
-        return;
+        return Some(Vec::new());
     };
 
     // The wedge the blow lands on comes away at once, so it inherits none of
@@ -282,9 +297,7 @@ fn cleave(
     if let Some(wedge) = struck_index.and_then(|index| wedges.get_mut(index)) {
         wedge.inherits = false;
     }
-    let Some(made) = replace_part(physics, fracture, looks, body_handle, part, wedges) else {
-        return;
-    };
+    let made = replace_part(physics, fracture, looks, body_handle, part, wedges)?;
     solid.blocks.record(hit.child, &made);
     for wedge in &made {
         solid.depths.set(wedge.collider, depth + 1);
@@ -316,6 +329,7 @@ fn cleave(
             .map_or(0.0, |c| c.mass());
         fracture.sever(struck.part, capped_kick(&hit.blow, mass));
     }
+    Some(made)
 }
 
 /// Which of `pieces` has its centre nearest the blow.
