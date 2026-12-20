@@ -624,12 +624,14 @@ impl PhysicsWorld {
     }
 
     /// Remove a rigid body, all its attached colliders, and any constraints
-    /// referencing it.
+    /// referencing it. What rests on it wakes.
     pub fn remove_body(&mut self, handle: RigidBodyHandle) -> bool {
         let Some(body) = self.bodies.get(handle.0) else {
             return false;
         };
-        for collider_handle in body.colliders().to_vec() {
+        let colliders = body.colliders().to_vec();
+        self.wake_bodies_held_up_by(handle, &colliders);
+        for collider_handle in colliders {
             self.record_taken_away(handle, collider_handle);
             self.manifold_cache.remove_collider(collider_handle);
             self.colliders.remove(collider_handle.0);
@@ -2456,6 +2458,21 @@ mod tests {
         world.apply_impulse(handle, Vector3::new(0.0, 0.0, 50.0));
 
         assert!(!world.is_sleeping(handle));
+    }
+
+    /// Nothing else would: a body asleep keeps no contacts to find it by, and
+    /// a static one never wakes what rests on it.
+    #[test]
+    fn what_sleeps_on_a_static_body_wakes_when_it_is_removed() {
+        let mut world = PhysicsWorld::new(PhysicsConfig::default());
+        let ball = sleeping_body(&mut world);
+        let under = RigidBodyDesc::static_body().position(Point3::new(0.0, -1.0, 0.0));
+        let under = world.create_body(under);
+        world.attach_collider(under, ColliderDesc::box_shape(Vector3::repeat(0.5)));
+
+        assert!(world.remove_body(under));
+
+        assert!(!world.is_sleeping(ball), "it sleeps on over nothing");
     }
 
     #[test]
