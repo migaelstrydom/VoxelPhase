@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 use nalgebra::{Point3, Vector3};
 
 use super::collided::SurfacePoint;
-use super::sampling::triangle_points;
+use super::sampling::{admit, triangle_points};
 use crate::collision::convex_hull::HullFace;
 use crate::collision::triangle_closest::closest_on_triangle;
 use crate::collision::ConvexHull;
@@ -153,6 +153,7 @@ fn ball_points(radius: f32, lift: f32, spacing: f32, out: &mut Vec<SurfacePoint>
     let count = ((4.0 * PI * radius * radius) / (spacing * spacing))
         .ceil()
         .max(12.0) as usize;
+    admit(out, count as f64, spacing);
     let mut push = |normal: Vector3<f32>| {
         let end = Vector3::y() * lift.copysign(normal.y);
         out.push(SurfacePoint {
@@ -175,6 +176,7 @@ fn ball_points(radius: f32, lift: f32, spacing: f32, out: &mut Vec<SurfacePoint>
 fn shaft_points(radius: f32, reach: f32, spacing: f32, out: &mut Vec<SurfacePoint>) {
     let rings = (2.0 * reach / spacing).ceil().max(1.0) as usize;
     let around = (2.0 * PI * radius / spacing).ceil().max(8.0) as usize;
+    admit(out, rings as f64 * around as f64, spacing);
     for ring in 0..=rings {
         let y = -reach + 2.0 * reach * ring as f32 / rings as f32;
         for step in 0..around {
@@ -195,6 +197,15 @@ mod tests {
     use super::super::hull::Corners;
     use super::*;
     use crate::collision::convex_hull::cube_hull;
+
+    /// Refused before a point of it is made, whatever the shape.
+    #[test]
+    fn no_shape_is_sampled_till_the_memory_is_full() {
+        for shape in every_shape() {
+            let sampled = std::panic::catch_unwind(|| surface(&shape, 5.0e-6, &mut Vec::new()));
+            assert!(sampled.is_err(), "{shape:?}");
+        }
+    }
 
     fn every_shape() -> Vec<ConvexShape> {
         vec![

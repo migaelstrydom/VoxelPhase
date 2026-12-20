@@ -3,6 +3,7 @@
 use nalgebra::{Isometry3, Point3};
 
 use super::collided::{Collided, SurfacePoint};
+use super::sampling::admit;
 use super::shape_surface;
 use crate::collision::{ConvexShape, ShapeView, AABB};
 
@@ -69,6 +70,7 @@ impl Collided for Shapes {
         for (index, placed) in self.placed.iter().enumerate() {
             own.clear();
             shape_surface::surface(&placed.shape, spacing, &mut own);
+            admit(&points, own.len() as f64, spacing);
             points.extend(
                 own.iter()
                     .map(|point| SurfacePoint {

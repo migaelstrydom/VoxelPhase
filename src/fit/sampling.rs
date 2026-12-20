@@ -9,6 +9,17 @@ use super::collided::SurfacePoint;
 /// is fitted to.
 const MOST_POINTS: f64 = 5.0e7;
 
+/// Panics rather than let `more` points, a surface's `spacing` apart, join
+/// those `taken` where that would fill the memory, as a tolerance of
+/// hundredths of a millimetre asks for.
+pub(super) fn admit(taken: &[SurfacePoint], more: f64, spacing: f32) {
+    assert!(
+        taken.len() as f64 + more <= MOST_POINTS,
+        "a surface sampled every {spacing} m takes more than {MOST_POINTS} points: \
+         ask for a coarser tolerance or spacing"
+    );
+}
+
 /// Appends points of the triangle `a`, `b`, `c` no more than `spacing`
 /// apart, its corners and points along its edges among them, all facing
 /// along `normal`.
@@ -17,8 +28,7 @@ const MOST_POINTS: f64 = 5.0e7;
 /// length asks for: a long thin triangle, as a fluted column is drawn in,
 /// takes points for its length and not for its length squared.
 ///
-/// Panics rather than sample a surface so finely that its points fill the
-/// memory, which a tolerance of hundredths of a millimetre asks for.
+/// Panics if that is too many points to [`admit`].
 pub(super) fn triangle_points(
     [a, b, c]: [Point3<f32>; 3],
     normal: Vector3<f32>,
@@ -33,12 +43,7 @@ pub(super) fn triangle_points(
     let (along_b, along_c) = (b - tip, c - tip);
     let steps = |length: f32| (length / spacing).ceil().max(1.0) as usize;
     let rows = steps(along_b.norm().max(along_c.norm()));
-    let points = 0.5 * rows as f64 * steps(shortest) as f64;
-    assert!(
-        out.len() as f64 + points <= MOST_POINTS,
-        "a surface sampled every {spacing} m takes more than {MOST_POINTS} points: \
-         ask for a coarser tolerance or spacing"
-    );
+    admit(out, 0.5 * rows as f64 * steps(shortest) as f64, spacing);
     out.push(SurfacePoint { at: tip, normal });
     for row in 1..=rows {
         let down = row as f32 / rows as f32;

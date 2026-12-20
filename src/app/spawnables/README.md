@@ -252,6 +252,7 @@ to prevent; one raised in your report is how the guide gets better.
 What collides is what is drawn, to within 2 cm either way: no further
 *proud* (collider outside the look: what rests on it floats) and no
 further *sunk* (look outside the collider: what rests on it sinks in).
+A held rock, which collides as triangles, is let 3 cm (`Tolerance::HELD`).
 `docs/COLLIDER_FIT.md` has the reasons. You do not arrange this by eye:
 
 - **A ball, a box or a capsule that is its own look** takes

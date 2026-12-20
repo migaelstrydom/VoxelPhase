@@ -701,10 +701,8 @@ tenths of a second, which is what a spawn of a hundred cells can afford.
 Whether one hull does fit such a cell is the cutter's to see to and the
 catalogue gauge's to check.
 
-Two things the gauge and the fitter leave as they are, known: a look wound
-inside out reads as its own outside (the gauge trusts the winding), and a
-fitted hull's flat side is several triangles in a plane, each a face to the
-engine, where one polygon would give contacts a wider patch to rest on.
+One thing the gauge leaves as it is, known: a look wound inside out reads as
+its own outside (the gauge trusts the winding).
 
 `Fitter` and `HullFitter` live in `src/fit/`, beside the gauge. Still to
 come with phase 2, where a cell first needs them: a `Bound` to clip to (how
@@ -745,8 +743,9 @@ What it cannot do:
   corners a ball or a limb's rounded end is sunk about a tenth of its
   radius.
 - **Be quick.** 0.4 to 1 s for a tile a metre across, several seconds for
-  a big one, in the quick profile; most of it is the gauging of every
-  candidate cut. Nothing fits at spawn but the menhir.
+  a big one, in the quick profile. Candidate cuts are compared by the
+  volume of their hulls, and only the chosen one's pieces are gauged.
+  Nothing fits at spawn but the menhir.
 
 Where one hull fits an inner node of the tree within the *coarse* tolerance,
 the node keeps it. A big piece then flies as few hulls.
@@ -2380,7 +2379,9 @@ hangs. What else it saw, none of it built against yet:
   sculpted triangles at 50 to 180 a square metre, at an equal or lower
   frame cost, for stone inside terrain with no body. One surface for a
   whole stone on a static body also costs no more than its tiles, but for
-  a small heap falling at its foot (K4). A surface per tile is unmeasured.
+  a small heap falling at its foot (K4). A surface per tile is measured
+  under phase 3's step 5: cheaper in most scenes, up to 12% dearer for
+  boulders on the small dome.
 - **The eleven decisions of a body that is static while held**, and the
   fifteen of a shape that is not convex, are listed by the audit and taken
   in the steps that build them. None is thought to threaten the plan.
