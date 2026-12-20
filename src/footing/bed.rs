@@ -8,8 +8,7 @@ use crate::collision::{ConvexHull, ConvexShape};
 use crate::physics::{ColliderHandle, PhysicsWorld, RigidBodyHandle};
 
 /// How far into the ground a solid must reach for the ground to hold it, m.
-/// One that reaches further has a footing, or the ground squeezes it out
-/// when it comes loose.
+/// One that reaches further has a footing.
 pub const BEDDED: f32 = 0.1;
 
 /// How far above its lowest corner a corner still counts as its foot, m.

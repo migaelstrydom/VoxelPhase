@@ -161,7 +161,7 @@ impl TerrainAnchored {
 
     /// The ground its footings bore on as built, those it has lost among
     /// them, m².
-    fn built(&self) -> f32 {
+    pub(super) fn built(&self) -> f32 {
         let left = self.footings.iter().map(|footing| footing.outline.area());
         left.chain(self.lost.iter().map(|lost| lost.area)).sum()
     }

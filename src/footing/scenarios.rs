@@ -163,6 +163,28 @@ impl Yard {
         read(physics.world.body(body).expect("the body is there"))
     }
 
+    /// Where the centre of each static body is, and how many of them have no
+    /// footing.
+    fn held_bodies(&self) -> (Vec<Point3<f32>>, usize) {
+        let entities = self.world.entities();
+        let physics = self.world.read_resource::<PhysicsResource>();
+        let bodies = self.world.read_storage::<RigidBodyComponent>();
+        let anchored = self.world.read_storage::<TerrainAnchored>();
+        let mut hanging = 0;
+        let mut centres = Vec::new();
+        for (entity, body) in (&entities, &bodies).join() {
+            let rigid = physics.world.body(body.0).expect("the body is there");
+            if !rigid.is_static() {
+                continue;
+            }
+            let centre = physics.world.mass_centre_of(body.0, rigid.colliders());
+            centres.push(centre.expect("it weighs something").1);
+            let anchor = anchored.get(entity);
+            hanging += usize::from(anchor.is_none_or(|a| a.footings().is_empty()));
+        }
+        (centres, hanging)
+    }
+
     fn stands(&self) -> bool {
         self.read(self.body(), RigidBody::is_static)
     }
@@ -401,4 +423,32 @@ fn every_piece_of_a_cleaved_tile_in_the_ground_keeps_a_footing() {
     let (pieces, held) = yard.in_ground();
     assert!(pieces > tiles, "no tile in the ground cleaved");
     assert_eq!(held, pieces, "a piece in the ground has no footing");
+}
+
+/// Stumps struck until they come off their footings: whatever is still held
+/// in place has a footing that holds it, and what has none is let go of.
+#[test]
+fn a_stump_struck_off_its_footing_does_not_hang() {
+    let mut yard = Yard::dome();
+    yard.frame();
+    {
+        let mut fractures = yard.world.write_storage::<CompoundFracture>();
+        let fracture = fractures.get_mut(yard.rock).unwrap();
+        fracture.graph.break_bonds(|_| true);
+        fracture.split_pending = true;
+    }
+    yard.run(0.1);
+    let (stumps, hanging) = yard.held_bodies();
+    assert!(stumps.len() > 5, "{} stumps", stumps.len());
+    assert_eq!(hanging, 0, "a stump has no footing");
+
+    for stump in &stumps {
+        let shove = Explosion::new(stump + Vector3::y() * 0.6).physics_impulse();
+        yard.world
+            .write_resource::<PhysicsImpulseQueue>()
+            .push(shove);
+        yard.frame();
+    }
+    let (_, hanging) = yard.held_bodies();
+    assert_eq!(hanging, 0, "static, with nothing that holds them");
 }

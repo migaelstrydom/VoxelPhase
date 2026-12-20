@@ -55,12 +55,9 @@ stateDiagram-v2
 | Free | none | normal | normal rules |
 
 At release, the full collider may still overlap ground that wasn't destroyed.
-That's what today's collider swap does already. NGS moves the body out without
-giving it any velocity, so it stops at the surface instead of flying off. It
-does move out quickly: `deep_correction_speed` caps each contact's correction
-in each iteration, not the body's, so a body with four contacts can move up to
-about 24 m/s. The bench block (0.2 m buried) snaps out in about one frame. A
-blast usually hides that; §6 covers a gentler release if play shows otherwise.
+The ground holds it there and does not push it out: each collider is bedded as
+deep as it stands, and only what is deeper than that counts as penetration
+(`src/physics/narrowphase/bedding.rs`).
 
 ## 3. Components
 

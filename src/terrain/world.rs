@@ -803,6 +803,8 @@ impl StaticGeometry for TerrainWorld {
         self.voxel_size_at(point)
     }
 
+    /// By the field, which on a carved slope may call a point solid that is a
+    /// few tenths of a metre above the mesh.
     fn is_inside(&self, point: Point3<f32>) -> bool {
         self.is_mesh_solid_at(point.x, point.y, point.z)
     }

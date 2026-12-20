@@ -588,6 +588,11 @@ mod tests {
         let anchor = anchored.get(bench.bench).unwrap();
         assert_eq!(anchor.footings().len(), 1);
         assert!(anchor.creaking.is_none(), "it still creaks");
+        assert_eq!(
+            anchor.built(),
+            anchor.footings()[0].outline.area(),
+            "it is held to a footing the other end has lost"
+        );
         let pieces = bench.world.read_storage::<RigidBodyComponent>();
         assert_eq!(pieces.join().count(), 2);
     }

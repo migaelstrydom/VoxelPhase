@@ -711,8 +711,8 @@ That is one footing: the whole thing is let go of as soon as its ground goes.
 stands in the ground.** Every part that reaches more than about 10 cm
 (`footing::BEDDED`) into the real terrain at spawn gets a footing of its
 own, a weld tied to that part. One that stands in the ground with no footing
-comes loose the moment its bonds break, and is squeezed up out of the ground
-with whatever stands on it. A part without one must be clear of the ground.
+comes loose the moment its bonds break, though its ground still holds it. A
+part without one must be clear of the ground.
 
 ```rust
 let bed = Bed::of_collider(&physics.world, body, collider, ground, BEDDED); // None: not in the ground

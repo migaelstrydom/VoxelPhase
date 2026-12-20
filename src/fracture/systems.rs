@@ -225,8 +225,10 @@ fn judge(
     let pose = Isometry3::from_parts(rigid.position().coords.into(), rigid.rotation());
 
     let spikes = contact_blows(&physics.world, body, &colliders);
+    // One part has no bonds to judge, but it may have been severed from what
+    // held it up.
     if fracture.graph.parts().len() <= 1 && !fracture.released {
-        return false;
+        return fracture.split_pending;
     }
     let blasted = !blasts.is_empty();
     if !may_break(
