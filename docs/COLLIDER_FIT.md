@@ -1435,9 +1435,9 @@ gate A, and whether the runtime is rebuilt at gate B.
      (`fit_scenarios`).
      *Not done for the brazier:* its one hull from feet to lip is meant
      (a walker pushes it and does not wedge under the bowl), so it has a
-     line in `BY_HAND` and one in the exemptions. *Not done* for the rock,
-     the pump, the sled and the rest that fail with no parts: each is let
-     off at what it measures, its cause not traced.
+     line in `BY_HAND` and one in the exemptions. The pump and the
+     hover sled take theirs from the fitter. *Not done* for the rock and
+     the rest that fail with no parts: each is let off at what it measures.
    - *Done: the catalogue gauge* (`fit_probe --catalogue`; the
      `fit_scenarios` suite). `levels/every_kind.catalogue.ron` places one
      of each of the 75 kinds a level can place (and each outcrop form);
@@ -1463,8 +1463,8 @@ gate A, and whether the runtime is rebuilt at gate B.
      |---|---|---|
      | `EXEMPTIONS` | 27 | A kind past the tolerance, to four ceilings in cm: proud and sunk as it stands, proud and sunk part by part. The gauge fails it past any of them, and fails a ceiling more than 1 cm over what it now measures. With one ceiling a way over both, a whole could get worse under cover of a worse part |
      | `NOT_GAUGED` | 17 | A kind the gauge cannot judge: twelve creatures (contact envelopes by design), two pickups, the rooted shrub, and the two driven bodies the survey does not reach |
-     | `BY_HAND` | 9 | A file whose hand-made collider is meant: the brazier, the five solids whose hull is what they draw, the menhir (the egg its look is worn from), the hull builder the old files share, and the creature shells that re-shape a body as it breaks |
-     | `PREDATES` | 33 | A file that made colliders by hand before the fitter. It only shrinks |
+     | `BY_HAND` | 13 | A file whose hand-made collider is meant: the voussoir arch and the trilithon (flat bearing faces hold them up), the fountain's turned stone and its wedges, the brazier, the five solids whose hull is what they draw, the menhir (the egg its look is worn from), the hull builder the old files share, and the creature shells that re-shape a body as it breaks |
+     | `PREDATES` | 26 | A file that made colliders by hand before the fitter. It only shrinks |
 
    - *Done in part: seeded faults.* Held now, each by a test that fails
      on it: a hull bridging an opening (the gauge; the fitter's L), a look

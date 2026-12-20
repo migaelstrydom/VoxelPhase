@@ -200,29 +200,15 @@ do with fewer corners.
 
 ---
 
-## Move the older spawnables onto the collider fitter
+## Fit the worn blocks' colliders to their looks (optional)
 
-Many spawnables' colliders were made by hand beside their looks, before
-there was a fitter. `app/colliders.rs` lists the files (`PREDATES`) and how
-far each kind strays from what it draws (`EXEMPTIONS`); both lists may only
-shrink. Not a sweep of the whole library: take each kind for what it gains.
-
-- **First, what strays far enough to notice**: the fountain (32 cm sunk) and
-  the pump (18.5 cm), then the hover sled (13.5 cm proud), the voussoir arch
-  (12 cm) and the trilithon (9 cm).
-- **To trace before choosing a remedy**: the glazed orb (30.5 cm sunk) and
-  the fruit (15 cm). The fitter may not be the answer: round things roll
-  best on balls.
-- **Worn blocks** (coral, flesh stone, wicker, ice, timber: 2.5 to 9 cm proud
-  at their corners): a box is cheap and stacks well, so weigh a closer hull
-  against what a stack of them costs and how it stands.
-- **Leave by hand, with a line in `BY_HAND` saying why**: what is its own
-  look (a ball, a box, a regular solid) or fits already and is simpler as it
-  is (a table, a fence post). Creatures, which collide as envelopes by
-  design, and leaves, which nothing collides with, stay let off.
-
-Each moves in a commit of its own, gauged before and after
-(`fit_probe --only`), and is played where it rolls, stacks or is stood on.
+Coral, ice and timber are drawn with their arrises worn round or bevelled,
+and collide as the square block (7.2, 5.7 and 4.6 cm proud at their corners;
+`EXEMPTIONS` in `app/colliders.rs`). A box is cheap and stacks well, so weigh
+a closer hull against what a stack of them costs and how it stands. Ashlar
+(2.3 cm) is not worth it. Each moves in a commit of its own, gauged before
+and after (`fit_probe --only`), and is played where it rolls, stacks or is
+stood on.
 
 ---
 
