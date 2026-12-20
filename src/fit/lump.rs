@@ -114,12 +114,19 @@ impl Lump {
     /// it, then those behind. A triangle that crosses the plane is cut
     /// along it.
     pub fn cut(&self, plane: &Plane) -> (Vec<Lump>, Vec<Lump>) {
-        let (mut front, mut back) = (Vec::new(), Vec::new());
-        for triangle in &self.triangles {
-            cut_triangle(triangle, plane, &mut front, &mut back);
-        }
+        let (front, back) = cut_triangles(&self.triangles, plane);
         (Lump::pieces(front), Lump::pieces(back))
     }
+}
+
+/// What of `triangles` lies in front of `plane`, and what behind, those that
+/// cross it cut along it.
+pub fn cut_triangles(triangles: &[Triangle], plane: &Plane) -> (Vec<Triangle>, Vec<Triangle>) {
+    let (mut front, mut back) = (Vec::new(), Vec::new());
+    for triangle in triangles {
+        cut_triangle(triangle, plane, &mut front, &mut back);
+    }
+    (front, back)
 }
 
 /// The cell of the weld grid `p` falls in.

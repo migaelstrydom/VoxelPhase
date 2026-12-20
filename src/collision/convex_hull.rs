@@ -177,20 +177,7 @@ impl ConvexHull {
     /// Each triangle forms a tetrahedron with the origin; signed volumes are
     /// summed. Works correctly when the origin is inside the hull.
     pub fn compute_volume(&self) -> f32 {
-        let mut volume = 0.0f32;
-        for face in &self.faces {
-            let indices = &face.vertex_indices;
-            if indices.len() < 3 {
-                continue;
-            }
-            let v0 = self.vertices[indices[0] as usize];
-            for i in 1..indices.len() - 1 {
-                let v1 = self.vertices[indices[i] as usize];
-                let v2 = self.vertices[indices[i + 1] as usize];
-                volume += signed_tetrahedron_volume(v0, v1, v2);
-            }
-        }
-        volume.abs()
+        volume_within(&self.vertices, &self.faces)
     }
 
     /// The hull's centre of volume, in local space.
@@ -406,6 +393,24 @@ impl SupportFaceExtractor for TransformedHull<'_> {
             face_index: local_face.face_index,
         })
     }
+}
+
+/// The volume closed in by `faces`, loops of `vertices` round the origin.
+pub(super) fn volume_within(vertices: &[Vector3<f32>], faces: &[HullFace]) -> f32 {
+    let mut volume = 0.0f32;
+    for face in faces {
+        let indices = &face.vertex_indices;
+        if indices.len() < 3 {
+            continue;
+        }
+        let v0 = vertices[indices[0] as usize];
+        for i in 1..indices.len() - 1 {
+            let v1 = vertices[indices[i] as usize];
+            let v2 = vertices[indices[i + 1] as usize];
+            volume += signed_tetrahedron_volume(v0, v1, v2);
+        }
+    }
+    volume.abs()
 }
 
 /// Signed volume of the tetrahedron formed by the origin and three vertices.

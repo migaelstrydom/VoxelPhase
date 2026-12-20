@@ -55,8 +55,10 @@ impl Corners {
             let (at, faces) = convex_hull(&points)?;
             let size = at
                 .iter()
-                .flat_map(|a| at.iter().map(move |b| (a - b).norm()))
-                .fold(0.0, f32::max);
+                .enumerate()
+                .flat_map(|(k, a)| at[k + 1..].iter().map(move |b| (a - b).norm_squared()))
+                .fold(0.0, f32::max)
+                .sqrt();
             let middle = at.iter().sum::<Vector3<f32>>() / at.len() as f32;
             let refused = faces.iter().find(|&&[a, b, c]| {
                 let area = (at[b] - at[a]).cross(&(at[c] - at[a]));
@@ -112,7 +114,8 @@ impl Corners {
             .filter(|&seeds| seeds <= limit)
             .map_or(0, |_| SEED_DIRECTIONS);
         let mut hull = Self::of(&extremes(corners, seeds))?;
-        let mut passed_over = vec![false; corners.len()];
+        // Those not yet held. The hull only grows, so one it holds is done with.
+        let mut left: Vec<usize> = (0..corners.len()).collect();
         for _ in 0..TRIES_A_CORNER * limit {
             if hull.at.len() >= limit {
                 break;
@@ -121,18 +124,23 @@ impl Corners {
             // over a face are, the one furthest from the hull's middle:
             // that one is a corner of the side, and the rest lie on it.
             let middle = hull.middle();
-            let furthest = (0..corners.len())
-                .filter(|&index| !passed_over[index])
-                .map(|index| (hull.outside(corners[index]), index))
-                .max_by(|a, b| {
-                    if (a.0 - b.0).abs() <= OUT_AS_FAR {
-                        let from_middle = |index: usize| (corners[index] - middle).norm();
-                        from_middle(a.1).total_cmp(&from_middle(b.1))
-                    } else {
-                        a.0.total_cmp(&b.0)
-                    }
-                });
-            let Some((out, index)) = furthest.filter(|&(out, _)| out > aim) else {
+            let mut standing: Vec<(f32, usize)> = Vec::with_capacity(left.len());
+            left.retain(|&index| {
+                let out = hull.outside(corners[index]);
+                if out > aim {
+                    standing.push((out, index));
+                }
+                out > aim
+            });
+            let furthest = standing.into_iter().max_by(|a, b| {
+                if (a.0 - b.0).abs() <= OUT_AS_FAR {
+                    let from_middle = |index: usize| (corners[index] - middle).norm();
+                    from_middle(a.1).total_cmp(&from_middle(b.1))
+                } else {
+                    a.0.total_cmp(&b.0)
+                }
+            });
+            let Some((out, index)) = furthest else {
                 break;
             };
             let mut wider = hull.at.clone();
@@ -143,7 +151,7 @@ impl Corners {
                 {
                     hull = next;
                 }
-                _ => passed_over[index] = true,
+                _ => left.retain(|&other| other != index),
             }
         }
         let left_out = corners

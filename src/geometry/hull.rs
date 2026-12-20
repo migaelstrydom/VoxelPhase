@@ -26,7 +26,7 @@
 //! points.
 
 use nalgebra::Vector3;
-use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 /// How far outside a face a point must be to be seen from it, as a share
 /// of the cloud's size.
@@ -66,15 +66,17 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
     let cloud: Vec<Vector3<f64>> = points.iter().map(|p| p.cast::<f64>()).collect();
     let size = cloud
         .iter()
-        .flat_map(|p| cloud.iter().map(move |q| (p - q).norm()))
-        .fold(0.0, f64::max);
+        .enumerate()
+        .flat_map(|(k, p)| cloud[k + 1..].iter().map(move |q| (p - q).norm_squared()))
+        .fold(0.0, f64::max)
+        .sqrt();
     let seen = SEEN * size;
     let start = tetrahedron(&cloud, seen)?;
     let inside = start.iter().map(|&i| cloud[i]).sum::<Vector3<f64>>() / 4.0;
 
     let mut faces: Vec<Face> = Vec::new();
     // Which face each directed edge belongs to, among the living.
-    let mut edges: FxHashMap<(usize, usize), usize> = FxHashMap::default();
+    let mut edges = Edges::new(cloud.len());
     let [a, b, c, d] = start;
     for corners in [[a, b, c], [a, b, d], [a, c, d], [b, c, d]] {
         add_face(&cloud, &inside, &mut faces, &mut edges, corners);
@@ -86,9 +88,13 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
         }
         let p = cloud[point];
         let sees = |f: usize| faces[f].alive && faces[f].height(&p) > seen;
-        let Some(furthest) = (0..faces.len())
-            .filter(|&f| sees(f))
-            .max_by(|&f, &g| faces[f].height(&p).total_cmp(&faces[g].height(&p)))
+        let Some((furthest, _)) = faces
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| face.alive)
+            .map(|(f, face)| (f, face.height(&p)))
+            .filter(|&(_, height)| height > seen)
+            .max_by(|(_, one), (_, other)| one.total_cmp(other))
         else {
             continue;
         };
@@ -100,8 +106,8 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
             let [a, b, c] = faces[seeing[next]].corners;
             next += 1;
             for (from, to) in [(a, b), (b, c), (c, a)] {
-                match edges.get(&(to, from)) {
-                    Some(&beyond) if sees(beyond) && !seeing.contains(&beyond) => {
+                match edges.face((to, from)) {
+                    Some(beyond) if sees(beyond) && !seeing.contains(&beyond) => {
                         seeing.push(beyond);
                     }
                     _ => {}
@@ -115,7 +121,7 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
         for &f in &seeing {
             let [a, b, c] = faces[f].corners;
             for (from, to) in [(a, b), (b, c), (c, a)] {
-                let beyond = edges.get(&(to, from)).copied();
+                let beyond = edges.face((to, from));
                 if beyond.is_some_and(|other| !seeing.contains(&other)) {
                     horizon.push((from, to));
                 }
@@ -131,7 +137,7 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
             faces[f].alive = false;
             let [a, b, c] = faces[f].corners;
             for edge in [(a, b), (b, c), (c, a)] {
-                edges.remove(&edge);
+                edges.remove(edge);
             }
         }
         for (from, to) in horizon {
@@ -161,17 +167,17 @@ pub fn convex_hull(points: &[Vector3<f32>]) -> Option<(Vec<Vector3<f32>>, Vec<[u
 /// Whether `horizon`, directed edges, is one loop that passes through no
 /// point twice.
 fn one_loop(horizon: &[(usize, usize)]) -> bool {
-    let next: FxHashMap<usize, usize> = horizon.iter().copied().collect();
     let Some(&(start, _)) = horizon.first() else {
         return false;
     };
-    if next.len() != horizon.len() {
+    let twice = |k: usize| horizon[..k].iter().any(|edge| edge.0 == horizon[k].0);
+    if (1..horizon.len()).any(twice) {
         return false;
     }
     let mut at = start;
     for step in 1..=horizon.len() {
-        match next.get(&at) {
-            Some(&to) => at = to,
+        match horizon.iter().find(|edge| edge.0 == at) {
+            Some(&(_, to)) => at = to,
             None => return false,
         }
         if at == start {
@@ -181,13 +187,44 @@ fn one_loop(horizon: &[(usize, usize)]) -> bool {
     false
 }
 
+/// Which living face each directed edge belongs to, by the corner the edge
+/// leaves: a corner has few, and to look through them is quicker than to hash.
+struct Edges {
+    leaving: Vec<SmallVec<[(usize, usize); 8]>>,
+}
+
+impl Edges {
+    /// None yet, between `corners` corners.
+    fn new(corners: usize) -> Self {
+        Self {
+            leaving: vec![SmallVec::new(); corners],
+        }
+    }
+
+    fn face(&self, (from, to): (usize, usize)) -> Option<usize> {
+        let mut leaving = self.leaving[from].iter();
+        leaving.find(|edge| edge.0 == to).map(|edge| edge.1)
+    }
+
+    fn insert(&mut self, (from, to): (usize, usize), face: usize) {
+        match self.leaving[from].iter_mut().find(|edge| edge.0 == to) {
+            Some(edge) => edge.1 = face,
+            None => self.leaving[from].push((to, face)),
+        }
+    }
+
+    fn remove(&mut self, (from, to): (usize, usize)) {
+        self.leaving[from].retain(|edge| edge.0 != to);
+    }
+}
+
 /// Add a face on `corners` to `faces`, wound to face away from `inside`,
 /// and its edges to `edges`.
 fn add_face(
     cloud: &[Vector3<f64>],
     inside: &Vector3<f64>,
     faces: &mut Vec<Face>,
-    edges: &mut FxHashMap<(usize, usize), usize>,
+    edges: &mut Edges,
     corners: [usize; 3],
 ) {
     let mut face = Face::new(cloud, corners);
@@ -225,6 +262,8 @@ fn tetrahedron(cloud: &[Vector3<f64>], seen: f64) -> Option<[usize; 4]> {
 #[cfg(test)]
 mod tests {
     use std::f32::consts::TAU;
+
+    use rustc_hash::FxHashMap;
 
     use super::*;
 

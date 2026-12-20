@@ -21,6 +21,7 @@ use super::shapes::Shapes;
 use crate::collision::hull_split::Plane;
 use crate::collision::ConvexHull;
 use crate::collision::ConvexShape;
+use crate::collision::Triangle;
 
 /// How many directions the corners a cut is judged by are the extremes
 /// along: enough that a hull of them has nearly its lump's volume.
@@ -89,10 +90,17 @@ impl HullFitter {
     /// catalogue gauge's to check: [`Fitter::fit`] measures, and costs a
     /// hundred times this.
     pub fn wrap(&self, drawn: &Drawn, tolerance: Tolerance) -> Option<Wrapped> {
-        let corners = Lump {
-            triangles: drawn.triangles().to_vec(),
-        }
-        .corners();
+        self.wrap_triangles(drawn.triangles().to_vec(), tolerance)
+    }
+
+    /// [`Self::wrap`] round bare triangles, which need not be closed: a share
+    /// of a surface has the same hull whether its cuts are walled or not.
+    pub fn wrap_triangles(
+        &self,
+        triangles: Vec<Triangle>,
+        tolerance: Tolerance,
+    ) -> Option<Wrapped> {
+        let corners = Lump { triangles }.corners();
         let (hull, left_out) = Corners::round(&corners, self.limits.corners, sunk_aim(tolerance))?;
         let (frame, hull) = hull.collider()?;
         Some(Wrapped {
@@ -422,7 +430,6 @@ mod tests {
 
     use super::*;
     use crate::collision::convex_hull::MAX_HULL_VERTICES;
-    use crate::collision::Triangle;
     use crate::fit::box_triangles;
 
     fn boxes(spans: &[([f32; 3], [f32; 3])]) -> Drawn {

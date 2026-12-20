@@ -39,7 +39,7 @@
 use nalgebra::Vector3;
 use smallvec::SmallVec;
 
-use super::convex_hull::{self, ConvexHull, HullFace, MAX_HULL_VERTICES};
+use super::convex_hull::{self, volume_within, ConvexHull, HullFace, MAX_HULL_VERTICES};
 
 /// Distance from the plane within which a vertex counts as on it.
 ///
@@ -159,6 +159,11 @@ impl HullDraft {
         Cut::new(&self.vertices, plane)?
             .keep(&self.faces, Side::Back)
             .finish(-plane.normal)
+    }
+
+    /// Its volume, m³, without building it.
+    pub fn volume(&self) -> f32 {
+        volume_within(&self.vertices, &self.faces)
     }
 
     /// Build the hull. Every draft is one the builder takes, so this cannot
