@@ -114,7 +114,8 @@ impl Corners {
             .filter(|&seeds| seeds <= limit)
             .map_or(0, |_| SEED_DIRECTIONS);
         let mut hull = Self::of(&extremes(corners, seeds))?;
-        // Those not yet held. The hull only grows, so one it holds is done with.
+        // Those to look at: not passed over, and not held by the hull.
+        let mut passed_over = vec![false; corners.len()];
         let mut left: Vec<usize> = (0..corners.len()).collect();
         for _ in 0..TRIES_A_CORNER * limit {
             if hull.at.len() >= limit {
@@ -149,9 +150,16 @@ impl Corners {
                 Some(next)
                     if next.at.len() <= limit && next.outside(corners[index]) < 0.5 * out =>
                 {
+                    // A hull that let a corner go may no longer hold all it did.
+                    if next.at.len() < wider.len() {
+                        left = (0..corners.len()).filter(|&k| !passed_over[k]).collect();
+                    }
                     hull = next;
                 }
-                _ => left.retain(|&other| other != index),
+                _ => {
+                    passed_over[index] = true;
+                    left.retain(|&other| other != index);
+                }
             }
         }
         let left_out = corners
