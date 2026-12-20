@@ -22,6 +22,7 @@ use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 
 use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
 use crate::collision::convex_hull::{ConvexHull, MAX_HULL_VERTICES};
+use crate::collision::discrete::gjk::hulls_overlap;
 use crate::collision::hull_split::Plane;
 use crate::fit::Wrapped;
 use crate::geometry::convex_hull;
@@ -92,6 +93,20 @@ impl Block {
             frame: wrapped.frame,
             stone: brittle.then_some(wrapped.hull),
         }
+    }
+
+    /// Whether `point`, in the outcrop's frame, is in its hull.
+    pub fn holds(&self, point: &Vector3<f32>) -> bool {
+        let point = self.frame.inverse_transform_point(&Point3::from(*point));
+        self.hull.faces.iter().all(|face| {
+            let corner = self.hull.vertices[face.vertex_indices[0] as usize];
+            (point.coords - corner).dot(&face.normal) <= 0.0
+        })
+    }
+
+    /// Whether its hull and `other`'s overlap.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        hulls_overlap((&self.frame, &self.hull), (&other.frame, &other.hull))
     }
 }
 

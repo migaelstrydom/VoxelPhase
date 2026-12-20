@@ -13,12 +13,12 @@
 //!
 //! It is one compound, welded where it stands. While a weld holds it is a
 //! static body that collides as the triangles of its skin, a surface per tile
-//! (`crate::held`); a tile that leaves collides as its hull from then on. A blast near a limb (a spike, a
-//! horn, the ring) breaks it off at its neck; near a shell it breaks tiles
-//! out of the wall, and near a solid base the corners that meet the rest
-//! over little stone. A limb's tile or a shell's right beside a blast
-//! cleaves into wedges instead, keeping its sculpted skin. A tile whose
-//! ground is blasted away is let go of.
+//! (`crate::held`); a tile that leaves collides as its hull from then on. A
+//! blast near a limb (a spike, a horn, the ring) breaks it off at its neck;
+//! near a shell it breaks tiles out of the wall, and near a solid base the
+//! corners that meet the rest over little stone. A limb's tile or a shell's
+//! right beside a blast cleaves into wedges instead, keeping its sculpted
+//! skin. A tile whose ground is blasted away is let go of.
 
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
@@ -1011,35 +1011,45 @@ mod tests {
         freed.into_iter().filter(|freed| *freed).count()
     }
 
-    /// A limb's hull and that of the base tile it stands on are both stood in
-    /// from the neck, so that neither starts against the other once loose:
-    /// but where the base's stone rises past the neck round the limb's foot,
-    /// and one hull of it takes in some of the foot.
+    /// No tile of a base collides, once loose, as any of a limb, though the
+    /// base's stone may rise past the neck round the limb's foot: a hull that
+    /// took in some of the foot would start in the limb.
     #[test]
-    fn a_limb_and_the_tile_it_stands_on_are_both_stood_in_from_the_neck() {
-        let (mut apart, mut joints) = (0, 0);
-        for (_, form) in OutcropForm::catalogue() {
-            let laid = OutcropDef { form, ..dome() }.laid();
-            let is_limb = |part: usize| matches!(laid.parts[part].hold, Hold::Limb);
-            for bond in laid.bonds() {
-                if is_limb(bond.a) == is_limb(bond.b) {
-                    continue;
-                }
-                let (a, b) = (&laid.parts[bond.a], &laid.parts[bond.b]);
-                let nearest = |part: &Tile, of: &Tile| {
-                    corners(of)
-                        .into_iter()
-                        .map(|corner| outside(part, corner))
-                        .fold(f32::MAX, f32::min)
+    fn a_tile_of_the_base_stands_clear_of_every_limb() {
+        let mut pairs = 0;
+        for (name, form) in OutcropForm::catalogue() {
+            for (seed, scale) in [(7, 1.0), (3, 1.2), (19, 3.5)] {
+                let def = OutcropDef {
+                    form,
+                    seed: Some(seed),
+                    scale,
+                    ..dome()
                 };
-                joints += 1;
-                if nearest(a, b).min(nearest(b, a)) > 0.002 {
-                    apart += 1;
+                let laid = def.laid();
+                let held_as = |base: bool| {
+                    laid.parts.iter().enumerate().filter(move |(_, part)| {
+                        matches!((&part.hold, base), (Hold::Base, true) | (Hold::Limb, false))
+                    })
+                };
+                for ((a, base), (b, limb)) in
+                    held_as(true).flat_map(|base| held_as(false).map(move |limb| (base, limb)))
+                {
+                    pairs += 1;
+                    let (hull, root) = (&base.blocks[0], &limb.blocks[0]);
+                    let at = root.frame.translation.vector;
+                    let mut drawn = limb
+                        .look
+                        .primitives()
+                        .iter()
+                        .flat_map(|mesh| mesh.vertices.iter().map(|vertex| vertex.pos + at));
+                    assert!(
+                        !hull.overlaps(root) && !drawn.any(|corner| hull.holds(&corner)),
+                        "{name} seed {seed} x{scale}: tile {a} has some of limb tile {b} in it"
+                    );
                 }
             }
         }
-        assert!(joints > 30, "{joints} joints");
-        assert!(5 * apart > 4 * joints, "{apart} of {joints} apart");
+        assert!(pairs > 1000, "{pairs} pairs");
     }
 
     /// A limb the cut at its neck did not free is no part: its stone stays
@@ -1067,6 +1077,95 @@ mod tests {
                 assert!(limbs + 1 >= asked, "{name} seed {seed}: {limbs} of {asked}");
                 assert!(freed + 1 >= limbs, "{name} seed {seed}: {freed} of {limbs}");
             }
+        }
+    }
+
+    /// A tile of `def` cut loose with no blast, and nothing else of it
+    /// changed but its glass, which is set into the stone round it, taken out:
+    /// how far the tile goes in the first step, m. `None` past the last tile,
+    /// and zero for one that starts in the ground and comes up out of it.
+    fn thrown(def: &OutcropDef, tile: usize) -> Option<f32> {
+        let mut world = world();
+        let outcrop = def.spawn_on(
+            &mut world,
+            Point3::origin(),
+            &[MaterialId(0), MaterialId(1)],
+        );
+        let body = body_of(&world, outcrop);
+        if let Some(glass) = world.write_storage::<GlassBubbles>().remove(outcrop) {
+            let physics = &mut world.write_resource::<PhysicsResource>().world;
+            for bubble in glass.bubbles {
+                physics.detach_collider(body, bubble.collider);
+            }
+            let kept = physics.body(body).unwrap().colliders().to_vec();
+            let mut fractures = world.write_storage::<CompoundFracture>();
+            fractures.get_mut(outcrop).unwrap().retain(&kept);
+        }
+        let (handle, stood) = *colliders_at(&world, outcrop).get(tile)?;
+        {
+            let physics = world.read_resource::<PhysicsResource>();
+            let solid = physics.world.collider(handle).unwrap().shape().solid();
+            let ConvexShape::Hull { hull } = solid else {
+                panic!("a tile is a hull");
+            };
+            // An outcrop stands unturned about any axis but the upright.
+            if hull.vertices.iter().any(|corner| stood.y + corner.y < 0.0) {
+                return Some(0.0);
+            }
+        }
+        {
+            let mut fractures = world.write_storage::<CompoundFracture>();
+            let fracture = fractures.get_mut(outcrop).unwrap();
+            let part = fracture.graph.part_of(handle).unwrap();
+            fracture.sever(part, Vector3::zeros());
+        }
+        step(&mut world, 2);
+        let physics = world.read_resource::<PhysicsResource>();
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        let mut pieces = bodies.join().filter_map(|body| physics.world.body(body.0));
+        let loose = pieces
+            .find(|rigid| rigid.is_dynamic() && rigid.colliders().contains(&handle))
+            .expect("the tile is loose");
+        let collider = physics.world.collider(handle).unwrap();
+        let pose = collider.world_transform(loose.position(), loose.rotation());
+        Some((pose.translation.vector - stood).norm())
+    }
+
+    /// Nothing of the rock round a tile cut loose, which it meets nowhere,
+    /// throws it out of its place.
+    #[test]
+    fn a_tile_cut_loose_starts_where_it_stood() {
+        let horns = OutcropForm::catalogue()
+            .into_iter()
+            .find(|(_, form)| matches!(form, OutcropForm::Horns { .. }))
+            .expect("there are horns")
+            .1;
+        let rocks = [
+            dome(),
+            OutcropDef {
+                scale: 3.5,
+                ..dome()
+            },
+            OutcropDef {
+                form: horns,
+                ..dome()
+            },
+            spires(),
+        ];
+        for def in &rocks {
+            let gone: Vec<f32> = (0..).map_while(|tile| thrown(def, tile)).collect();
+            assert!(gone.len() > 20, "{} tiles", gone.len());
+            let far: Vec<(usize, &f32)> = gone
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| **m > 0.01)
+                .collect();
+            assert!(
+                far.is_empty(),
+                "{:?} x{}, tile and metres: {far:?}",
+                def.form,
+                def.scale
+            );
         }
     }
 

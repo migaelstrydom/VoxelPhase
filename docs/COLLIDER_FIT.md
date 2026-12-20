@@ -977,10 +977,18 @@ arches.
 **A struck tile** is cleaved as its hull (`cleave`), which lies behind the
 cuts that bound it, so no wedge starts inside the wall a neighbour gains. A
 base tile is stood in from a limb's neck too, but only where it was cut: the
-neck's plane runs on over the rest of the base. Where the base rises past
-the neck round a limb's foot, its one hull still takes in up to 3 cm of the
-foot (5 of 43 joints in the catalogue); that matters only once the base tile
-is loose as well, since held it collides as its skin.
+neck's plane runs on over the rest of the base. The base may rise past the
+neck round a limb's foot, and one hull of it would take in some of the foot
+(up to 4 cm where it was measured); such a hull is cut back along the face of
+the limb's hull that leaves the most of it, so a little of the tile's look
+may stand out past its collider there.
+
+**A tile that leaves** starts flush with its neighbours, 1.5 mm off their
+surfaces, beside them and not in them. Nothing is done to let it out: mesh
+contacts claim a depth only of a shape that is in the solid
+(`collision/mesh/way_out.rs`), so it starts where it stood and falls as its
+weight takes it. One that stands in the ground is in the ground once loose,
+and is pushed up out of it.
 
 **Why big stone is not simply terrain.** A held solid collides as terrain
 does. The remaining difference is the medium that breaks. A lattice cannot

@@ -4,10 +4,15 @@
 //! determines whether they intersect or computes the closest distance and
 //! witness points.
 
-use nalgebra::{Point3, Vector3};
+use std::sync::Arc;
 
+use nalgebra::{Isometry3, Point3, Vector3};
+
+use crate::collision::convex_hull::ConvexHull;
+use crate::collision::shape_view::ShapeView;
 use crate::collision::support::ConvexSupport;
 use crate::collision::triangle_closest::{closest_on_triangle, TriangleFeature};
+use crate::collision::ConvexShape;
 
 /// Maximum GJK iterations before bailing out.
 const MAX_ITERATIONS: u32 = 32;
@@ -107,6 +112,23 @@ fn minkowski_support(
 /// overlap, or `Intersecting` with the enclosing simplex for EPA.
 pub fn gjk_query(a: &dyn ConvexSupport, b: &dyn ConvexSupport) -> GjkResult {
     gjk_query_seeded(a, b, None)
+}
+
+/// Whether two hulls, each in its frame, overlap.
+pub fn hulls_overlap(
+    a: (&Isometry3<f32>, &Arc<ConvexHull>),
+    b: (&Isometry3<f32>, &Arc<ConvexHull>),
+) -> bool {
+    let [shape_a, shape_b] = [a, b].map(|(_, hull)| ConvexShape::Hull { hull: hull.clone() });
+    let view = |frame: &Isometry3<f32>, shape| ShapeView {
+        center: Point3::from(frame.translation.vector),
+        rotation: frame.rotation,
+        shape,
+    };
+    matches!(
+        gjk_query(&view(a.0, &shape_a), &view(b.0, &shape_b)),
+        GjkResult::Intersecting { .. }
+    )
 }
 
 /// Run GJK with an optional warm-start direction.

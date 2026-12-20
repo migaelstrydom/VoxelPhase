@@ -23,7 +23,7 @@ use nalgebra::{Isometry3, Point3, Vector3};
 use super::cutting::{draws_nothing, Cutter, LookCutter, SurfaceCutter, Takes};
 use super::design::{Base, Block, Design, Hold, Limb, Matter, Piece};
 use super::shell::{at_scale, Tile, Tiling, Tilings};
-use crate::collision::hull_split::Plane;
+use crate::collision::hull_split::{HullDraft, Plane};
 use crate::fit::{
     look_triangles, Division, Drawn, HullFitter, HullLimits, ReducedSurface, TileId, Tolerance,
     ON_CUT,
@@ -76,31 +76,115 @@ const LEAST_CORNERS: usize = 4;
 const STOOD_IN: f32 = 0.0015;
 const _: () = assert!(STOOD_IN > ON_CUT);
 
+/// A tile of stone before it is a part: its share of the look, in the
+/// outcrop's frame, and what it collides as once loose.
+struct CutTile {
+    look: Look,
+    block: Block,
+}
+
+impl CutTile {
+    /// The corners its look is drawn with, in the outcrop's frame.
+    fn drawn(&self) -> impl Iterator<Item = Vector3<f32>> + '_ {
+        let primitives = self.look.primitives().iter();
+        primitives.flat_map(|mesh| mesh.vertices.iter().map(|vertex| vertex.pos))
+    }
+
+    /// The planes of its hull's faces, in the outcrop's frame, each moved out
+    /// past all that is drawn of it and [`STOOD_IN`] further, facing in.
+    fn clearances(&self) -> impl Iterator<Item = Plane> + '_ {
+        self.block.hull.faces.iter().map(|face| {
+            let out = self.block.frame.rotation * face.normal;
+            let past = self.drawn().map(|corner| corner.dot(&out));
+            let past = past.fold(f32::NEG_INFINITY, f32::max) + STOOD_IN;
+            Plane::through(out * past, -out)
+        })
+    }
+}
+
+/// The limbs a base bears, as its tiles stand in from them.
+struct Borne<'a> {
+    /// The planes the limbs were cut off at.
+    necks: &'a [Plane],
+    /// The limbs' tiles.
+    tiles: Vec<&'a CutTile>,
+}
+
+/// `block`, of a base, as much of it as stands clear of `limb`, a tile of a
+/// limb the base bears: cut along the face of the limb's hull that leaves the
+/// most of it, if it has any of the limb in it. A base may rise round a
+/// limb's foot, past the neck it was cut at, and one hull of it then takes in
+/// some of the foot.
+fn clear_of(block: Block, limb: &CutTile, brittle: bool) -> Block {
+    let takes_in = |corner| block.holds(&corner);
+    if !block.overlaps(&limb.block) && !limb.drawn().any(takes_in) {
+        return block;
+    }
+    let to_block = block.frame.inverse();
+    let whole = HullDraft::of(&block.hull);
+    let left = limb
+        .clearances()
+        .filter_map(|plane| {
+            let at = to_block * Point3::from(plane.normal * plane.offset);
+            let plane = Plane::through(at.coords, to_block.rotation * plane.normal);
+            Some(whole.trim(plane)?.build())
+        })
+        .max_by(|a, b| a.compute_volume().total_cmp(&b.compute_volume()));
+    let Some(left) = left else {
+        return block;
+    };
+    let placed = left.vertices.iter();
+    let placed = placed.map(|corner| (block.frame * Point3::from(*corner)).coords);
+    Block::hull(&placed.collect::<Vec<_>>(), brittle)
+}
+
 /// What `tile` collides as once loose from an outcrop of `scale`: a hull
 /// wrapped round `look`, its share of the stone's look in the outcrop's
-/// frame, stood in from the cuts that bound it and from the `necks` limbs
-/// were cut off it at; or, if its look gives no hull, the hull it was laid
-/// by, if it has one. It cleaves if `brittle`.
+/// frame, stood in from the cuts that bound it and from the limbs it bears,
+/// `borne`; or, if its look gives no hull, the hull it was laid by, if it has
+/// one. It cleaves if `brittle`.
 fn tile_block(
     tile: &Tile,
     look: &Look,
-    necks: &[Plane],
+    borne: Option<&Borne>,
     scale: f32,
     brittle: bool,
 ) -> Option<Block> {
     let mut triangles = Vec::new();
     look_triangles(look, &Isometry3::identity(), &mut triangles);
     let cuts: Vec<Plane> = tile.cuts.iter().map(|cut| at_scale(cut, scale)).collect();
+    let necks = borne.map_or(&[][..], |borne| borne.necks);
     let drawn = Drawn::new(triangles)
         .stood_in(&cuts, STOOD_IN)
         .stood_in_where_cut(necks, STOOD_IN);
-    HullFitter::new(TILE)
+    let block = HullFitter::new(TILE)
         .wrap(&drawn, Tolerance::LOOSE)
         .map(|wrapped| Block::wrapped(wrapped, brittle))
         .or_else(|| {
             let corners: Vec<Vector3<f32>> = tile.corners.iter().map(|c| c * scale).collect();
             (corners.len() >= LEAST_CORNERS).then(|| Block::hull(&corners, brittle))
-        })
+        })?;
+    let limbs = borne.into_iter().flat_map(|borne| &borne.tiles);
+    Some(limbs.fold(block, |block, limb| clear_of(block, limb, brittle)))
+}
+
+/// `tiling`'s tiles of an outcrop of `scale`, each with its share of the look
+/// (`looks`, in the outcrop's frame) and what it collides as once loose
+/// ([`tile_block`]); `None` for one with nothing to draw, or nothing to
+/// collide as.
+fn cut_tiles(
+    tiling: &Tiling,
+    looks: Vec<Option<Look>>,
+    borne: Option<&Borne>,
+    scale: f32,
+    brittle: bool,
+) -> Vec<Option<CutTile>> {
+    let cut = |(tile, look): (&Tile, Option<Look>)| {
+        let look = look.filter(|look| !draws_nothing(look))?;
+        let block = tile_block(tile, &look, borne, scale, brittle)?;
+        Some(CutTile { look, block })
+    };
+    tiling.tiles.iter().zip(looks).map(cut).collect()
 }
 
 /// `whole`, stone as `cutter` cuts it, with each of `limbs` of an outcrop of
@@ -278,12 +362,25 @@ impl Laid {
             .map(|limb| at_scale(&limb.neck, scale))
             .collect();
         let shell = design.base == Base::Shell;
+        let cut_limbs: Vec<Vec<Option<CutTile>>> = tilings
+            .limbs
+            .iter()
+            .zip(limbs)
+            .map(|(laid, limb)| {
+                let looks = laid.tiling.deal(cutter, limb, scale);
+                cut_tiles(&laid.tiling, looks, None, scale, true)
+            })
+            .collect();
+        let borne = Borne {
+            necks: &necks,
+            tiles: cut_limbs.iter().flatten().flatten().collect(),
+        };
         let looks = tilings.base.deal(cutter, base, scale);
-        let of_base = self.lay(&tilings.base, looks, &necks, Hold::Base, shell);
+        let base = cut_tiles(&tilings.base, looks, Some(&borne), scale, shell);
+        let of_base = self.lay(&tilings.base, base, Hold::Base);
         let mut part_of = of_base.clone();
-        for ((limb, look), laid) in freed.iter().zip(limbs).zip(&tilings.limbs) {
-            let looks = laid.tiling.deal(cutter, look, scale);
-            let of_limb = self.lay(&laid.tiling, looks, &[], Hold::Limb, true);
+        for ((limb, cut), laid) in freed.iter().zip(cut_limbs).zip(&tilings.limbs) {
+            let of_limb = self.lay(&laid.tiling, cut, Hold::Limb);
             part_of.extend(&of_limb);
             let reach = limb.root.reach * scale;
             // Held by every tile of the base it stands on: were it held by
@@ -369,27 +466,18 @@ impl Laid {
         Some(())
     }
 
-    /// `tiling`'s tiles as parts held as `hold`, each its share of the look
-    /// (`looks`, in the outcrop's frame) and a hull round that, stood in from
-    /// the `necks` limbs were cut off at, cleaving if `brittle`: the part
-    /// each tile became. A tile with nothing to draw, or nothing to collide
-    /// as, is no part.
+    /// `tiling`'s tiles, as they were `cut`, as parts held as `hold`: the part
+    /// each tile became, `None` for one cut as nothing.
     fn lay(
         &mut self,
         tiling: &Tiling,
-        looks: Vec<Option<Look>>,
-        necks: &[Plane],
+        cut: Vec<Option<CutTile>>,
         hold: Hold,
-        brittle: bool,
     ) -> Vec<Option<usize>> {
         let scale = self.scale;
         let mut part_of: Vec<Option<usize>> = Vec::new();
-        for (tile, look) in tiling.tiles.iter().zip(looks) {
-            let cut = look.filter(|look| !draws_nothing(look)).and_then(|look| {
-                let block = tile_block(tile, &look, necks, scale, brittle)?;
-                Some((look, block))
-            });
-            let Some((look, block)) = cut else {
+        for (tile, cut) in tiling.tiles.iter().zip(cut) {
+            let Some(CutTile { look, block }) = cut else {
                 part_of.push(None);
                 continue;
             };
