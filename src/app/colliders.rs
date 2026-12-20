@@ -91,8 +91,6 @@ const DRESSED_STONE: &str = "each stone collides as the hull its look is worn in
 /// A creature collides as a contact envelope, a capsule or a ball, and
 /// says apart what it stands for (`ColliderDesc::bulk`).
 const CREATURE: &str = "a creature: it collides as a contact envelope by design";
-/// Measured, and the cause not yet looked for.
-const UNTRACED: &str = "measured, its cause not yet traced";
 /// Its file is one of `PREDATES`: a hull or a layout made by hand beside
 /// the look, which has since drifted from it or never matched it.
 const MADE_BY_HAND: &str = "colliders made by hand beside its look; not yet fitted";
@@ -114,7 +112,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("FleshStone", (9.0, 5.0), (0.0, 0.0), SWOLLEN_BLOCK),
     let_off("Fountain", (13.5, 32.0), (13.5, 32.0), MADE_BY_HAND),
     let_off("Fruit", (14.0, 39.0), (0.0, 0.0), "rolls, rights itself and floats as a ball, which a peach is flatter than at the top and a blackberry narrower than; stalks and leaves are soft and touch nothing"),
-    let_off("GlazedOrb", (0.0, 30.5), (0.0, 0.0), UNTRACED),
+    let_off("GlazedOrb", (0.0, 2.5), (0.0, 0.0), "its gilt studs stand a little out of the ball it rolls on"),
     let_off("HoverSled", (13.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("IceBox", (6.0, 0.0), (6.0, 0.0), WORN_BLOCK),
     let_off("IceWall", (3.5, 0.0), (3.5, 0.0), WORN_BLOCK),

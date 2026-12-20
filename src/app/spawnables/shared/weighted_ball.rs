@@ -7,9 +7,10 @@
 //!        └─ re-centred on that mass; the model follows the collider
 //! ```
 //!
-//! Its collider is the plain sphere, so whatever its model adds beyond the
-//! sphere (a stalk, a finial) touches nothing; being weighted is what keeps
-//! those clear of the ground.
+//! The sphere is what it rolls and floats on. Whatever its model adds beyond
+//! that touches nothing (a fruit's soft stalk) unless colliders are given for
+//! it too (an orb's finial); being weighted is what keeps it clear of the
+//! ground at rest.
 
 use std::sync::Arc;
 
@@ -38,12 +39,16 @@ const ANGULAR_DAMPING: f32 = 0.6;
 const LINEAR_DAMPING: f32 = 0.1;
 
 /// A weighted ball's body.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct WeightedBall {
     /// Radius of the sphere it collides as, m.
     pub radius: f32,
     /// Its grip and bounce, and the density of what is not hollow.
     pub surface: PhysicalSurface,
+    /// What stands out of the sphere and collides as well, placed about the
+    /// ball's centre. Each weighs and floats as what it is, so together they
+    /// have to be slight beside the ball, or it no longer rights itself.
+    pub fittings: Vec<ColliderDesc>,
 }
 
 impl WeightedBall {
@@ -80,6 +85,9 @@ impl WeightedBall {
                 .with_physical_surface(self.surface)
                 .bulk(self.bulk()),
         );
+        for fitting in &self.fittings {
+            physics.attach_collider(body, fitting.clone());
+        }
         let moved = physics.recenter_on_colliders(body);
         (body, moved)
     }
@@ -123,6 +131,7 @@ mod tests {
             friction: 0.6,
             density: 600.0,
         },
+        fittings: Vec::new(),
     };
 
     #[test]
