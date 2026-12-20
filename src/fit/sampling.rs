@@ -4,6 +4,11 @@ use nalgebra::{Point3, Vector3};
 
 use super::collided::SurfacePoint;
 
+/// The most points a surface is sampled at, over a gigabyte of them: many
+/// times what the largest thing drawn takes at the finest tolerance anything
+/// is fitted to.
+const MOST_POINTS: f64 = 5.0e7;
+
 /// Appends points of the triangle `a`, `b`, `c` no more than `spacing`
 /// apart, its corners and points along its edges among them, all facing
 /// along `normal`.
@@ -11,13 +16,16 @@ use super::collided::SurfacePoint;
 /// They lie in rows alongside its shortest edge, each with as many as its own
 /// length asks for: a long thin triangle, as a fluted column is drawn in,
 /// takes points for its length and not for its length squared.
+///
+/// Panics rather than sample a surface so finely that its points fill the
+/// memory, which a tolerance of hundredths of a millimetre asks for.
 pub(super) fn triangle_points(
     [a, b, c]: [Point3<f32>; 3],
     normal: Vector3<f32>,
     spacing: f32,
     out: &mut Vec<SurfacePoint>,
 ) {
-    let (_, [tip, b, c]) = [[a, b, c], [b, c, a], [c, a, b]]
+    let (shortest, [tip, b, c]) = [[a, b, c], [b, c, a], [c, a, b]]
         .map(|[tip, b, c]| ((c - b).norm(), [tip, b, c]))
         .into_iter()
         .min_by(|one, other| one.0.total_cmp(&other.0))
@@ -25,6 +33,12 @@ pub(super) fn triangle_points(
     let (along_b, along_c) = (b - tip, c - tip);
     let steps = |length: f32| (length / spacing).ceil().max(1.0) as usize;
     let rows = steps(along_b.norm().max(along_c.norm()));
+    let points = 0.5 * rows as f64 * steps(shortest) as f64;
+    assert!(
+        out.len() as f64 + points <= MOST_POINTS,
+        "a surface sampled every {spacing} m takes more than {MOST_POINTS} points: \
+         ask for a coarser tolerance or spacing"
+    );
     out.push(SurfacePoint { at: tip, normal });
     for row in 1..=rows {
         let down = row as f32 / rows as f32;
@@ -68,6 +82,18 @@ mod tests {
                 assert!(nearest <= SPACING, "{nearest} from {at}");
             }
         }
+    }
+
+    /// Refused before a point of it is made.
+    #[test]
+    #[should_panic(expected = "ask for a coarser tolerance")]
+    fn a_surface_is_not_sampled_till_the_memory_is_full() {
+        let corners = [
+            Point3::origin(),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.0, 0.0, 1.0),
+        ];
+        triangle_points(corners, Vector3::y(), 5.0e-6, &mut Vec::new());
     }
 
     #[test]
