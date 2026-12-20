@@ -1,5 +1,6 @@
 //! Headless render of a level as authored, through the real pipeline, to a PNG contact sheet.
 
+mod rubble;
 mod shots;
 mod viewer;
 

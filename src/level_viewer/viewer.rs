@@ -58,9 +58,11 @@ use crate::rendering::water::WaterScene;
 use crate::resources::manager::ResourceManager;
 use crate::resources::textures::TextureManager;
 use crate::systems::{draw_terrain, entity_rotation, probe_owner};
-use crate::terrain::{BlastConfig, TerrainWorld};
+use crate::terrain::surface::surface_params;
+use crate::terrain::TerrainWorld;
 use crate::water::{Disturbance, Disturbances, WaterWorld};
 
+use super::rubble::{self, Lying};
 use super::shots::ViewerShot;
 
 /// A splash's radius, m, and the downward speed it gives the surface, m/s:
@@ -84,6 +86,9 @@ pub struct LevelViewer {
     /// Holds the spawned objects, the terrain and the water. Never
     /// dispatched.
     world: World,
+
+    /// The boulders the blasts cut loose.
+    lying: Vec<Lying>,
 
     /// Keeps the transfer service alive for the texture manager's lifetime.
     _resources: ResourceManager,
@@ -137,6 +142,7 @@ impl LevelViewer {
             texture_manager,
             material_manager,
             world,
+            lying: Vec::new(),
             _resources: resources,
         })
     }
@@ -152,10 +158,10 @@ impl LevelViewer {
         std::mem::swap(&mut *self.world.write_resource::<TerrainWorld>(), terrain);
     }
 
-    /// Set off each blast, drop each splash on the water, then run the water
-    /// (its pumps pumping) on for `seconds` of 60 Hz frames. The blasts' frame lasts `blast_dt`:
-    /// a blast frame in the game is a long one. A level without water is only
-    /// blasted.
+    /// Set off each blast, drop each splash on the water, then run the boulders
+    /// cut loose and the water (its pumps pumping) on for `seconds` of 60 Hz
+    /// frames. The blasts' frame lasts `blast_dt`:
+    /// a blast frame in the game is a long one.
     pub fn stir_water(
         &mut self,
         blasts: &[Point3<f32>],
@@ -168,10 +174,7 @@ impl LevelViewer {
         if !blasts.is_empty() {
             {
                 let mut terrain = self.world.write_resource::<TerrainWorld>();
-                for &at in blasts {
-                    terrain.detonate(at, &BlastConfig::default());
-                }
-                terrain.update();
+                self.lying = rubble::blasted(&mut terrain, blasts, seconds);
             }
             // The meadow grows over the ground the blasts left.
             MeadowSystem.run_now(&self.world);
@@ -273,6 +276,7 @@ impl LevelViewer {
         self.renderer.render_sky(cb, &view, &projection)?;
 
         self.draw_terrain()?;
+        self.draw_rubble(cb)?;
         self.draw_objects(cb)?;
 
         if let Some(water) = water {
@@ -298,6 +302,25 @@ impl LevelViewer {
             &self.material_manager,
             &self.texture_manager,
         )
+    }
+
+    /// Draw what the blasts cut loose, as `RenderSystem` draws it.
+    fn draw_rubble(&mut self, cb: ash::vk::CommandBuffer) -> EngineResult<()> {
+        let terrain = self.world.read_resource::<TerrainWorld>();
+        let texture = terrain
+            .texture()
+            .unwrap_or(self.material_manager.fallback_texture());
+        for piece in &self.lying {
+            self.renderer.draw_model_as(
+                cb,
+                &piece.model,
+                &piece.transform,
+                texture,
+                surface_params().anchored_at(piece.anchor),
+                &self.texture_manager,
+            )?;
+        }
+        Ok(())
     }
 
     /// Draw every spawned object, exactly as `RenderSystem` would.

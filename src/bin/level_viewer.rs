@@ -54,11 +54,12 @@ struct Options {
     splashes: Vec<Point3<f32>>,
     /// How long the blasts' frame lasts, s.
     blast_dt: f32,
-    /// How long the water runs before the shots, after any blasts, s.
+    /// How long the water runs, and the boulders blasts cut loose tumble, before
+    /// the shots, s.
     run: Option<f32>,
 }
 
-/// How long the water runs after blasts when no `--run` is given, s.
+/// How long water and boulders run after blasts when no `--run` is given, s.
 const DEFAULT_RUN: f32 = 1.0;
 
 fn main() {
@@ -311,7 +312,7 @@ fn print_usage() {
     println!("  --blast x,y,z      set off a grenade there first (repeatable)");
     println!("  --splash x,y,z     drop a splash on the water there (repeatable)");
     println!("  --blast-dt <s>     how long the blast's frame lasts (default 0.1)");
-    println!("  --run <s>          run the water this long first, after any blasts (default 1 with --blast or --splash)");
+    println!("  --run <s>          run the water, and the boulders blasts cut loose, this long first (default 1 with --blast or --splash)");
     println!("  --width <px>       per-tile width (default {DEFAULT_WIDTH})");
     println!("  --height <px>      per-tile height (default {DEFAULT_HEIGHT})");
     println!("  --columns <n>      tiles per sheet row (default {DEFAULT_COLUMNS})");
