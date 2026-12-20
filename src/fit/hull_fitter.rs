@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::{Isometry3, Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, Vector3};
 
 use super::drawn::Drawn;
 use super::fitter::{Fitted, Fitter, Tolerance};
@@ -22,6 +22,7 @@ use crate::collision::hull_split::Plane;
 use crate::collision::ConvexHull;
 use crate::collision::ConvexShape;
 use crate::collision::Triangle;
+use crate::physics::ColliderDesc;
 
 /// How many directions the corners a cut is judged by are the extremes
 /// along: enough that a hull of them has nearly its lump's volume.
@@ -120,6 +121,26 @@ pub struct Wrapped {
     /// How far a drawn corner stands over a face of it, m: what the limit
     /// on corners left out.
     pub left_out: f32,
+}
+
+impl Wrapped {
+    /// A collider of it, placed.
+    pub fn collider(&self) -> ColliderDesc {
+        ColliderDesc::convex_hull(self.hull.clone())
+            .offset_translation(self.frame.translation.vector)
+            .offset_rotation(self.frame.rotation)
+    }
+
+    /// The same hull where it was, its frame's origin at its centre of
+    /// volume: where a body takes a collider's weight to be.
+    pub fn about_its_centroid(&self) -> Self {
+        let centroid = self.hull.centroid();
+        Self {
+            frame: self.frame * Translation3::from(centroid),
+            hull: Arc::new(self.hull.translated(-centroid)),
+            left_out: self.left_out,
+        }
+    }
 }
 
 /// How far a hull's corners are chosen to leave the rest standing over

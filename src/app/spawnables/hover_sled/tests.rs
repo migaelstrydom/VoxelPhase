@@ -4,7 +4,7 @@
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
-use super::def::{build, HoverSledDef};
+use super::def::{build, mass_centre, HoverSledDef};
 use crate::debug::DebugLines;
 use crate::physics::bench_harness::geometry::{ConvexSolid, FlatQuadGeometry, SolidsGeometry};
 use crate::physics::{
@@ -41,14 +41,42 @@ fn sled_on_flat(world: &mut PhysicsWorld) -> RigidBodyHandle {
     hull
 }
 
+#[test]
+fn a_ledge_its_nose_meets_rides_it_up() {
+    // A ledge the belly clears at neither end, met at a glide.
+    let belly = HoverSledDef::ride_height() - 0.115;
+    let ground = SolidsGeometry::new(
+        40.0,
+        &[ConvexSolid::block(
+            Point3::new(0.0, 0.0, -2.0),
+            Point3::new(20.0, belly + 0.035, 2.0),
+        )],
+    );
+    let mut world = world();
+    let centre = Point3::new(-2.0, HoverSledDef::ride_height(), 0.0);
+    let (hull, _) = build(&mut world, centre, UnitQuaternion::identity());
+    world.wake_body(hull);
+    let mass = world.body(hull).unwrap().mass();
+    world.apply_impulse(hull, Vector3::x() * 3.0 * mass);
+    run(&mut world, &ground, 2.0);
+    let on = world.body(hull).unwrap().position().x;
+    println!(
+        "it got {on:.2} m onto the ledge, {:.2} up",
+        height(&world, hull)
+    );
+    assert!(on > 1.0, "the ledge stopped it at {on} m");
+}
+
 /// How far the hull is tipped from level, in degrees.
 fn tilt(world: &PhysicsWorld, hull: RigidBodyHandle) -> f32 {
     let up = world.body(hull).unwrap().rotation() * Vector3::y();
     up.y.clamp(-1.0, 1.0).acos().to_degrees()
 }
 
+/// How high the hull's middle is, m.
 fn height(world: &PhysicsWorld, hull: RigidBodyHandle) -> f32 {
-    world.body(hull).unwrap().position().y
+    let body = world.body(hull).unwrap();
+    (body.position() - body.rotation() * mass_centre()).y
 }
 
 #[test]
@@ -132,8 +160,10 @@ fn a_body_landing_on_it_dips_it_and_is_carried() {
         unloaded - lowest > 2.0 * (unloaded - loaded),
         "the landing dips it"
     );
+    // The load's half height over the deck pad, as it is drawn.
+    let pad = 0.115 + 0.012;
     assert!(
-        (on_deck - (0.115 + 0.2)).abs() < 0.02,
+        (on_deck - (pad + 0.2)).abs() < 0.02,
         "it carries the load: {on_deck}"
     );
 }

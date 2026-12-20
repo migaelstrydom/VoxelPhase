@@ -14,7 +14,8 @@
 //! The hull is a superquadric: a rounded rectangle from above, a soft slab
 //! from the side, drawn as two sheets meeting under the bumper, the red
 //! shell over the pale belly. The frame is the body's: `+x` forward, `+y`
-//! up, and the origin the hull's middle, which is its centre of mass.
+//! up, and the origin the hull's middle. Its centre of mass is a little over
+//! that, for the nose.
 //!
 //! ```text
 //!   sculpture: one part, a slot per piece (SUBSTANCES' order)
@@ -27,6 +28,8 @@ use std::sync::OnceLock;
 
 use nalgebra::{Isometry3, Vector2, Vector3};
 
+use crate::collision::Triangle;
+use crate::fit::mesh_triangles;
 use crate::rendering::colour::Colour;
 use crate::rendering::substance::{Substance, CHROME, PLASTIC, RUBBER};
 use crate::rendering::vertex::Vertex;
@@ -143,6 +146,17 @@ pub fn sculpture() -> Sculpture {
             .shape_at(pod_lens(), at, LENSES)
     });
     Sculpture::new().part(part)
+}
+
+/// The sled but for its pods, at its finest, in the hull's frame: what
+/// touches.
+pub fn hull_triangles() -> Vec<Triangle> {
+    let sculpted = sculpted();
+    let mut triangles = Vec::new();
+    for slot in [HULL, DECK, BUMPER] {
+        mesh_triangles(&sculpted.rest_mesh(0, slot), &mut triangles);
+    }
+    triangles
 }
 
 /// The pods' anchors in the hull's frame: the middle of each pod's face.
@@ -342,9 +356,9 @@ mod tests {
         }
     }
 
-    /// The hull fits the box its collider is bevelled from, but for the nose.
+    /// The hull fits the box of its proportions, but for the nose.
     #[test]
-    fn the_hull_fits_its_collider() {
+    fn the_hull_fits_its_proportions() {
         for v in sculpted().rest_mesh(0, HULL).vertices {
             assert!(v.pos.x.abs() <= HULL_HALF_EXTENTS.x + 1e-4);
             assert!(v.pos.z.abs() <= HULL_HALF_EXTENTS.z + 1e-4);

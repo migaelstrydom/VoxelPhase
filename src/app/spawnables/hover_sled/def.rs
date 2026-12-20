@@ -1,7 +1,7 @@
 //! The hover sled spawnable: the hull, its four pods and their field.
 //!
 //! ```text
-//!   HoverSledDef ──spawn──▶ hull body (bevelled box, plastic)
+//!   HoverSledDef ──spawn──▶ hull body (one hull round its look, plastic)
 //!                              ├─ 4 × suspension, along the hull's up axis
 //!                              ├─ HoverSled ─────────▶ HoverSledSystem (lean → thrust)
 //!                              ├─ ForceFieldVisual ──▶ ForceFieldSystem (readout → look)
@@ -12,27 +12,31 @@
 //! hull's own up, so the sled tips with its load, pitches as it speeds up
 //! and rocks back. The pods barely grip: it is a field, not a foot, and the
 //! sled skates until its rider or the ground's light drag brings it to rest.
+//! They touch nothing themselves: they hang under the belly and out past its
+//! rounded corners, and their upright sides would stop the sled at a ledge
+//! that its belly rides up.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use nalgebra::{Point3, UnitQuaternion, UnitVector3, Vector2, Vector3};
 use serde::Deserialize;
 use smallvec::SmallVec;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shape::{pod_anchors, sculpted, sculpture, HULL_HALF_EXTENTS, SUBSTANCES};
+use super::shape::{
+    hull_triangles, pod_anchors, sculpted, sculpture, HULL_HALF_EXTENTS, SUBSTANCES,
+};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
-use crate::collision::convex_hull::cube_hull;
-use crate::collision::hull_bevel::bevel_hull;
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fit::{HullFitter, HullLimits, Tolerance, Wrapped};
 use crate::force_field::{FieldStyle, ForceFieldVisual};
 use crate::lighting::PointLight;
 use crate::physics::{
-    ColliderDesc, ColliderMaterial, ConstraintHandle, FrictionModel, PhysicsWorld, RigidBodyDesc,
+    ColliderMaterial, ConstraintHandle, FrictionModel, PhysicsWorld, RigidBodyDesc,
     RigidBodyHandle, Spring, SuspensionAxis, SuspensionDesc,
 };
 use crate::rendering::colour::Colour;
@@ -44,9 +48,13 @@ use crate::systems::PhysicsResource;
 /// The hull's mass, kg: about the player's, so a rider visibly presses it
 /// down and a grenade throws it.
 const HULL_MASS: f32 = 60.0;
-/// How far the collider's edges are bevelled, m: enough that a plank's edge
-/// rides it up rather than stopping it.
-const HULL_BEVEL: f32 = 0.05;
+/// What its collider is bounded by: one hull, so that nothing catches
+/// between two, of corners enough to curve under the bumper as the belly
+/// does. A plank's edge rides that up where a square edge would stop it.
+const HULL_LIMITS: HullLimits = HullLimits {
+    hulls: 1,
+    corners: 48,
+};
 /// Radius of each pod's cast sphere, m. A pod over a plank deck's narrower
 /// gaps rides their edges, and over the wider ones it finds nothing; the
 /// field shows which. Smaller, a pod dropped into every gap, the nose dived
@@ -118,7 +126,7 @@ impl Spawnable for HoverSledDef {
     }
 
     fn sculpt_looks(&self) {
-        sculpted();
+        collider();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -126,7 +134,9 @@ impl Spawnable for HoverSledDef {
         let ground = Point3::new(self.pos.0, self.pos.1, self.pos.2);
         let centre = ground + Vector3::y() * Self::ride_height();
 
-        let model = Arc::new(sculpted().model(materials, Vector3::zeros()));
+        // The body's origin is its centre of mass; the look follows it.
+        let mass_centre = mass_centre();
+        let model = Arc::new(sculpted().model(materials, mass_centre));
 
         let (hull, pods) = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -141,13 +151,17 @@ impl Spawnable for HoverSledDef {
         let deck = Vector2::new(HULL_HALF_EXTENTS.x, HULL_HALF_EXTENTS.z) * 0.85;
         vec![world
             .create_entity()
-            .with(Position(centre.coords))
+            .with(Position(centre.coords + yaw.rotation() * mass_centre))
             .with(Velocity(Vector3::zeros()))
             .with(Orientation(yaw.rotation()))
             .with(RigidBodyComponent(hull))
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .with(HoverSled::new(deck, HULL_HALF_EXTENTS.y, Glide::HOVER))
+            .with(HoverSled::new(
+                deck,
+                HULL_HALF_EXTENTS.y - mass_centre.y,
+                Glide::HOVER,
+            ))
             .with(ForceFieldVisual::new(FieldStyle::HOVER, pods))
             .with(PointLight::new(
                 Colour::rgb(0.2, 0.78, 1.0),
@@ -158,7 +172,26 @@ impl Spawnable for HoverSledDef {
     }
 }
 
-/// The sled's body and its four pods, at `centre` turned by `rotation`.
+/// What the sled collides as, in the frame of its look: one hull wrapped
+/// round all of it but its pods, once a run.
+fn collider() -> &'static Wrapped {
+    static COLLIDER: OnceLock<Wrapped> = OnceLock::new();
+    COLLIDER.get_or_init(|| {
+        HullFitter::new(HULL_LIMITS)
+            .wrap_triangles(hull_triangles(), Tolerance::STANDING)
+            .expect("the sled's look encloses a hull")
+            .about_its_centroid()
+    })
+}
+
+/// Where its centre of mass, its body's origin, is from its hull's middle,
+/// in the sled's frame.
+pub(super) fn mass_centre() -> Vector3<f32> {
+    collider().frame.translation.vector
+}
+
+/// The sled's body and its four pods, its hull's middle at `centre`, turned
+/// by `rotation`.
 pub(super) fn build(
     physics: &mut PhysicsWorld,
     centre: Point3<f32>,
@@ -170,22 +203,22 @@ pub(super) fn build(
             .rotation(rotation)
             .angular_damping(ANGULAR_DAMPING),
     );
-    let collider = bevel_hull(&cube_hull(HULL_HALF_EXTENTS), HULL_BEVEL);
-    let volume = 8.0 * HULL_HALF_EXTENTS.x * HULL_HALF_EXTENTS.y * HULL_HALF_EXTENTS.z;
     let _ = physics.attach_collider(
         hull,
-        ColliderDesc::convex_hull(Arc::new(collider))
-            .density(HULL_MASS / volume)
+        collider()
+            .collider()
+            .density(HULL_MASS / collider().hull.compute_volume())
             .restitution(0.2)
             .friction(0.4),
     );
+    physics.recenter_on_colliders(hull);
     let weight = physics.body(hull).map_or(0.0, |b| b.mass()) * GRAVITY;
     let pods = pod_anchors()
         .into_iter()
         .map(|anchor| {
             physics.create_suspension(SuspensionDesc {
                 body: hull,
-                anchor,
+                anchor: anchor - mass_centre(),
                 axis: SuspensionAxis::Body(UnitVector3::new_normalize(Vector3::y())),
                 cast_radius: POD_CAST_RADIUS,
                 rest_length: POD_REST_LENGTH,
