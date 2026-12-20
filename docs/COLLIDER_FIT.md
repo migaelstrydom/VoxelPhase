@@ -988,8 +988,36 @@ may stand out past its collider there.
 surfaces, beside them and not in them. Nothing is done to let it out: mesh
 contacts claim a depth only of a shape that is in the solid
 (`collision/mesh/way_out.rs`), so it starts where it stood and falls as its
-weight takes it. One that stands in the ground is in the ground once loose,
-and is pushed up out of it.
+weight takes it.
+
+**Footings.** Every tile that reaches more than 10 cm into the real terrain
+at spawn has a footing of its own, a weld tied to it (`src/footing/`), so one
+whose bonds all go stands where it did, as a stump. A footing goes with the
+ground under it and takes nothing else with it. When one has gone, or pieces
+have split off, what is left is judged: it stands while its centre of mass,
+seen from above, is over the ground round its footings and they bear on at
+least a quarter (`ToppleRule::least_bearing`) of the area they were built to.
+Otherwise it falls: at once with no footing left or under 1.5 t
+(`creak_mass`), else after a second of dust from round its footings. A tile
+that is cleaved passes its footing on to each piece still in the ground.
+
+The quarter is from the catalogue (2026-12-20, five forms at 0.6, 0.7, 1, 1.2
+and 3.5). Standing whole, a rock's centre is 80 to 90 % of the way in from the
+edge of its support. Its ground swept away from one side, the centre is first
+left hanging with 25 to 61 % of the bearing left in the middle case, so a
+quarter catches only slivers the centre's rule lets by.
+
+*Known limit: what is let go while part of it is in the ground is squeezed up
+out of it at once.* Position correction is capped per contact, not per body,
+and a tiled rock has many, so it comes up by as much as it was buried within
+about a frame, with no speed: the dome at 3.5, undermined on one side, 1.30 m,
+and with it what stands on it, up to 0.59 m; at 1, 0.36 m; the spires, 0.42 m;
+the horns, 0.10 m. A shallow wall tile that leans in over its footing is let
+go by the topple test once it stands alone, and comes up the same way (4 of
+24 tried on the big dome, by 0.10 to 0.33 m). A cap per body alone does not cure it:
+at 2 m/s the dome comes up as far, over about a second, and at 0.3 m/s it rides
+up like a lift and does not topple. The cure is the engine's: ground a body
+starts inside should hold it there, not push it out.
 
 **Why big stone is not simply terrain.** A held solid collides as terrain
 does. The remaining difference is the medium that breaks. A lattice cannot
@@ -1121,7 +1149,8 @@ After the graph changes:
    already finds these, with the mass and centre of what hangs off each:
    `src/fracture/torn_side.rs`). What it holds lets go when its centre of
    mass, seen from above, lies outside the support, or when the support's
-   area has fallen below `footing` of what it was built with. So a cap left
+   area has fallen below `least_bearing` of what it was built with. Built
+   for footings (`footing::ToppleRule`), not for bonds. So a cap left
    on one leg of three falls, as a rock left on a sliver of ground does.
    This is a rule of thumb, not statics: an arch gives no thrust, and a
    mass balanced over one leg stays up. A solve through loops of parts is
@@ -1986,6 +2015,13 @@ gate A, and whether the runtime is rebuilt at gate B.
       convex solid beside them, which is not what a body touches: `proud` is
       then no better than the truth, `sunk` may be.
    8. **The topple test and the creak.**
+      *Half of it is built* (2026-12-20): for footings, as *Footings* under
+      "Held solids" above says. Of 24 tiles in the ground of the big dome,
+      their bonds cut, 10 were squeezed up by more than 0.1 m, at most 0.90;
+      now 3 are, at most 0.33. Judging the big dome costs 0.1 to 0.2 ms in the
+      frame its ground goes (`release`); the frame after it is let go of takes
+      14.5 ms, 6.6 of them physics and 7.5 its looks drawn again. Open: lone bonds as supports, and the engine's
+      squeeze on what is let go while in the ground.
    9. **Tough against knocks after the first break.**
 
    The four scenarios of `COLLIDER_FIT_OPTIONS.md` become scenario tests,
@@ -2271,9 +2307,12 @@ hangs. What else it saw, none of it built against yet:
   load on. An outcrop cannot today either: its weld has no give and no
   limit (`def.rs:280`). I have not checked the other welds, nor how a held
   solid on terrain that moves should behave; it is probably loose there.
-- **The topple test's numbers.** What fraction of a support a rock may
-  lose, and whether whimsical, top-heavy forms pass it as built. A check
-  at spawn that nothing is past it as authored is needed.
+- **The topple test's numbers.** For footings they are settled, and a test
+  holds that every outcrop of the catalogue stands as built. What a lone
+  bond may lose is not.
+- **Ground that a loosened rock starts in** throws it up by as much as it was
+  buried (*Footings*, under "Held solids"). How the engine should treat it is
+  not decided.
 - **How many pieces a true fit makes.** Holding loose pieces to 3 cm means
   a whole dome coming down is over a hundred hulls. What today's tiles
   cost, on the arena after the fix below (`fit_probe --blast`, quick

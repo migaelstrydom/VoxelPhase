@@ -70,10 +70,10 @@ use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
-    Flammable, ModelInstance, Orientation, Position, Renderable, RigidBodyComponent,
-    TerrainAnchored, Velocity,
+    Flammable, ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::footing::TerrainAnchored;
 use crate::model::Model;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::colour::Colour;
@@ -695,16 +695,39 @@ Attach the `TerrainAnchored` component so the terrain system can release the
 constraints when the terrain beneath is destroyed:
 
 ```rust
-.with(TerrainAnchored {
-    constraints: vec![fixed_handle], // every constraint holding it down
-    anchor_points: vec![Point3::new( // checked after the terrain changes near
-        x,                           // them; released when any one is exposed
-        surface_y - 0.1,             // slightly below surface
+.with(TerrainAnchored::at(
+    vec![fixed_handle],       // every constraint holding it down
+    vec![Point3::new(         // checked after the terrain changes near
+        x,                    // them; released when any one is exposed
+        surface_y - 0.1,      // slightly below surface
         z,
     )],
-    released_model: None,           // or Some(model) to swap visual on release
-})
+)) // .released_as(model) swaps the visual on release
 ```
+
+That is one footing: the whole thing is let go of as soon as its ground goes.
+
+**A compound tied into the ground at several parts: tie everything that
+stands in the ground.** Every part that reaches more than about 10 cm
+(`footing::BEDDED`) into the real terrain at spawn gets a footing of its
+own, a weld tied to that part. One that stands in the ground with no footing
+comes loose the moment its bonds break, and is squeezed up out of the ground
+with whatever stands on it. A part without one must be clear of the ground.
+
+```rust
+let bed = Bed::of_collider(&physics.world, body, collider, ground, BEDDED); // None: not in the ground
+let footing = Footing::weld(&mut physics.world, body, bed?);
+graph.tie(footing.constraints[0], part);
+// ... for each such part, then
+.with(TerrainAnchored::on(footings))
+```
+
+The rest follows (`src/footing/`): a footing goes with the ground under it
+and takes nothing else with it; when too few are left to carry what stands
+on them (`ToppleRule`) it creaks for a second, if it is heavy, and falls; a
+part that is cleaved passes its footing on to each piece still in the
+ground. `outcrop/def.rs` is the example. Hold with a test that your kind
+stands on its footings as built, with room to spare.
 
 ## ECS entity setup
 
@@ -723,7 +746,7 @@ world.create_entity()
 
 Optional components:
 - `Flammable::wood()` — makes the entity catch fire.
-- `TerrainAnchored { ... }` — terrain-pinned with release on destruction.
+- `TerrainAnchored::at(...)` — terrain-pinned with release on destruction.
 
 ## Reference implementations
 

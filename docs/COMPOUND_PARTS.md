@@ -310,12 +310,16 @@ do today.
   share of the sheet's records, so it can craze again; a branch's
   `PlantPiece`; and `TerrainAnchored`'s share (below).
 
-**`TerrainAnchored` after a split.** It lists constraints to remove when
-the ground goes and calls `set_ignores_static` on its entity's body. A
-system in `terrain_anchor` reacts to `PieceSplit`: the constraints that
-moved with a piece, and their anchor points, go to a `TerrainAnchored` on
-the piece's entity. `released_model` is not used by compounds, whose looks
-are their parts'.
+**`TerrainAnchored` after a split.** It lists the footings the entity's body
+stands on (`src/footing/`), each with its constraints, the points whose
+ground it needs and the outline it bears on. A footing goes with its own
+ground, and only its own ties go with it. `AnchorShareSystem` reacts to
+`PieceSplit`: the footings whose constraints moved with a piece go to a
+`TerrainAnchored` on the piece's entity, with what the piece's parts had
+lost, and both sides are judged again on what they have left. A part that is
+cleaved has its footing replaced by one for each piece still in the ground
+(`TerrainAnchored::divide`). `released_model` is not used by compounds,
+whose looks are their parts'.
 
 ### How parts look: `PartLooks`
 
