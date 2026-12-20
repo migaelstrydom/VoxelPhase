@@ -2075,9 +2075,9 @@ gate A, and whether the runtime is rebuilt at gate B.
      so the dome looks whole but for its seams.
    - The dome at 3.5, and most rocks at 2.0, are let go of when dug on one
      side, and do not move (*Known limits*, above).
-   - On slopes of 15° and 25°, dug from four sides, every rock at about 1 goes
-     over or down into the hole at 95 % of its mass or more in one piece, and
-     none rises.
+   - On slopes of 15° and 25°, 30 of 32 rocks at about 1, dug from uphill,
+     downhill and across, go over or down into the hole, each with 95 % or
+     more of its mass in one piece. Two of the spires are let go of and stay.
    - Riding a rock down, or standing on one as it lets go, gives the player
      light blows only. A 3 t spire falling on them knocks them down; a 2.5 t
      horn coming down on their head at 4 m/s does not.
