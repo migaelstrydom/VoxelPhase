@@ -15,8 +15,8 @@
 //! A bubble is a part of the compound like any other, bonded to what holds
 //! it, so the stone stays whole while it stands; it is far weaker than
 //! those bonds, so a blast that would break them bursts it first. A bubble
-//! carried off on a piece of stone before it burst stays whole on it; one a
-//! break leaves with no stone holding it bursts where it is
+//! carried off on a loose piece of stone before it burst stays whole on it, and
+//! one on a piece that still stands held bursts as before; one a break leaves with no stone holding it bursts where it is
 //! (`BubbleShareSystem`, after the fracture): it is set into the stone and the
 //! ground round it, and would be thrown out of them as a ball of its own.
 
@@ -33,7 +33,9 @@ use crate::components::{ModelInstance, Orientation, Position, Renderable, RigidB
 use crate::flinders::{surface_area, Flight, Flinder};
 use crate::fracture::{contact_blows, glitter_emitter, CompoundFracture, PieceSplits};
 use crate::model::{shattered, Model, ModelPart, PartLooks};
-use crate::physics::{ColliderHandle, PhysicsImpulseQueue, PhysicsWorld, RigidBodyHandle};
+use crate::physics::{
+    ColliderHandle, PhysicsImpulseQueue, PhysicsWorld, RigidBody, RigidBodyHandle,
+};
 use crate::systems::PhysicsResource;
 
 /// Shards one bubble bursts into.
@@ -72,7 +74,7 @@ pub struct GlassBubbles {
 }
 
 impl GlassBubbles {
-    /// The same bubbles as they are on a piece that has come off: whole, and
+    /// The same bubbles as they are on a piece that has come loose: whole, and
     /// burst by no blast or blow, only by the loss of the stone they are in.
     fn carried_off(&self) -> Self {
         Self {
@@ -174,7 +176,8 @@ impl<'a> System<'a> for BubbleBurstSystem {
 }
 
 /// Sees to the bubbles of a compound that has just come apart. Those on a
-/// piece with stone are the piece's, whole; those left with no stone burst.
+/// piece with stone are the piece's, and burst on as light a blow as before
+/// if the piece is held where it stands, on none if it is loose; those left with no stone burst.
 pub struct BubbleShareSystem;
 
 impl<'a> System<'a> for BubbleShareSystem {
@@ -194,7 +197,18 @@ impl<'a> System<'a> for BubbleShareSystem {
     ) {
         let mut came_apart: Vec<Entity> = Vec::new();
         for split in splits.iter() {
-            if let Some(share) = bubbles.get(split.from).map(GlassBubbles::carried_off) {
+            let is_held = bodies
+                .get(split.piece)
+                .and_then(|body| physics.world.body(body.0))
+                .is_some_and(RigidBody::is_static);
+            let share = bubbles.get(split.from).map(|glass| {
+                if is_held {
+                    glass.clone()
+                } else {
+                    glass.carried_off()
+                }
+            });
+            if let Some(share) = share {
                 let _ = bubbles.insert(split.piece, share);
                 came_apart.extend([split.piece, split.from]);
             }
@@ -313,13 +327,14 @@ fn fling_shards(
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::UnitQuaternion;
     use specs::{RunNow, World, WorldExt};
 
     use super::*;
     use crate::app::breakage;
     use crate::explosion::Explosion;
     use crate::fracture::{Bond, PartGraph};
-    use crate::physics::{ColliderDesc, RigidBodyDesc};
+    use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
     use crate::time::Time;
 
     /// A loose body's origin goes to its new centre of mass when a bubble of
@@ -457,6 +472,90 @@ mod tests {
             piece_of(&world, carried).is_none(),
             "a ball of glass is loose"
         );
+    }
+
+    /// A block with a bubble on each half, held by a weld at either end and cut
+    /// in two: a blast bursts the glass on a half that stands held, and none
+    /// on one that came off.
+    #[test]
+    fn a_blast_bursts_the_glass_of_a_held_half_and_not_of_a_loose_one() {
+        for piece_is_held in [true, false] {
+            let mut world = World::new();
+            breakage::register(&mut world);
+            let mut physics = PhysicsResource::default();
+            let body = physics.world.create_body(RigidBodyDesc::static_body());
+            let colliders = [0.0, 1.0, 4.0, 5.0].map(|x| {
+                let block = ColliderDesc::box_shape(Vector3::repeat(0.4)).density(1000.0);
+                let block = block.offset_translation(Vector3::x() * x);
+                physics.world.attach_collider(body, block).unwrap()
+            });
+            let mut graph = PartGraph::default();
+            let parts = colliders.map(|collider| graph.add_part([collider]));
+            for (a, b) in [(0, 1), (2, 3)] {
+                graph.bond(Bond {
+                    a: parts[a],
+                    b: parts[b],
+                    anchor: Point3::origin(),
+                    reach: 0.4,
+                    threshold: f32::MAX,
+                    toughness: None,
+                });
+            }
+            // The half the ties do not favour is the one that splits off.
+            let ties: &[usize] = if piece_is_held { &[1, 2] } else { &[1] };
+            for &tied in ties {
+                let weld = physics.world.create_constraint(ConstraintKind::world_fixed(
+                    body,
+                    Point3::origin(),
+                    Vector3::zeros(),
+                    &UnitQuaternion::identity(),
+                    0.0,
+                    f32::MAX,
+                ));
+                graph.tie(weld, parts[tied]);
+            }
+            let mut fracture = CompoundFracture::new(graph);
+            fracture.split_pending = true;
+            world
+                .create_entity()
+                .with(RigidBodyComponent(body))
+                .with(PartLooks::default())
+                .with(fracture)
+                .with(GlassBubbles {
+                    bubbles: [0, 3]
+                        .map(|i| Bubble {
+                            collider: colliders[i],
+                        })
+                        .to_vec(),
+                    strength: 1.0,
+                    toughness: 1.0,
+                })
+                .build();
+            world.insert(physics);
+            breakage::run(&mut world);
+            let halves = [0, 3].map(|i| piece_of(&world, colliders[i]).expect("it is whole"));
+            let split_off = halves.iter().position(|half| *half != body).unwrap();
+            assert_ne!(halves[0], halves[1]);
+            {
+                let physics = world.read_resource::<PhysicsResource>();
+                let piece = physics.world.body(halves[split_off]).unwrap();
+                assert_eq!(piece.is_static(), piece_is_held);
+            }
+            {
+                let mut queue = world.write_resource::<PhysicsImpulseQueue>();
+                queue.push(Explosion::new(Point3::new(2.5, 0.0, 0.0)).physics_impulse());
+                queue.drain().for_each(drop);
+            }
+
+            BubbleBurstSystem.run_now(&world);
+
+            let glass = colliders[[0, 3][split_off]];
+            assert_eq!(
+                piece_of(&world, glass).is_none(),
+                piece_is_held,
+                "held: {piece_is_held}"
+            );
+        }
     }
 
     /// The body `collider` is on, if it is still on one.
