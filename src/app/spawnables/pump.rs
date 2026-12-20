@@ -11,6 +11,9 @@
 //!   ▒▒▒▒▒▒▒▒▒▒▒ bed     weld, let go when the bed under it is blasted
 //! ```
 //!
+//! It collides as a few hulls fitted to its look (`docs/COLLIDER_FIT.md`),
+//! its body's origin at their centre of mass.
+//!
 //! The pumping is the water's (`crate::pump`, `water::field::pumps`): loose,
 //! it throws water whichever way its spouts point for as long as its intake
 //! lies under water.
@@ -29,12 +32,13 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fit::{model_triangles, Drawn, Fitted, Fitter, HullFitter, HullLimits, Tolerance};
 use crate::footing::TerrainAnchored;
 use crate::model::Model;
-use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
+use crate::physics::{ConstraintKind, RigidBodyDesc};
 use crate::pump::{Spout, WaterPump};
 use crate::rendering::material::MaterialId;
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
+use crate::sculpture::{millimetres, MadeOnce, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -59,6 +63,16 @@ const SPOUT_REACH: f32 = 0.5;
 /// and the gilt.
 const STONE_SLOT: Slot = Slot(0);
 const GILT_SLOT: Slot = Slot(1);
+
+/// What bounds its colliders: corners enough that its round bulb keeps its
+/// width.
+const LIMITS: HullLimits = HullLimits {
+    hulls: 8,
+    corners: 64,
+};
+
+/// What shapes a pump: its radius and height, mm.
+type SizeKey = (i32, i32);
 
 /// A pump standing in a pond.
 #[derive(Deserialize)]
@@ -116,9 +130,26 @@ impl PumpDef {
 
     /// The pump sculpted, once a run for each size.
     fn sculpted(&self) -> Arc<Sculpted> {
-        static SCULPTED: LazyLock<SculptCache<(i32, i32)>> = LazyLock::new(SculptCache::new);
-        let key = (millimetres(self.radius), millimetres(self.height));
-        SCULPTED.get(key, || self.sculpture())
+        static SCULPTED: LazyLock<SculptCache<SizeKey>> = LazyLock::new(SculptCache::new);
+        SCULPTED.get(self.size(), || self.sculpture())
+    }
+
+    /// What it collides as, in the frame of [`Self::model`]: hulls fitted to
+    /// the look, once a run for each size.
+    fn fitted(&self) -> Arc<Fitted> {
+        static FITTED: LazyLock<MadeOnce<SizeKey, Fitted>> = LazyLock::new(MadeOnce::new);
+        FITTED.get_or_make(self.size(), || {
+            let mut triangles = Vec::new();
+            model_triangles(
+                &self.model(&[MaterialId(0); MATERIAL_COUNT]),
+                &mut triangles,
+            );
+            HullFitter::new(LIMITS).fit(&Drawn::new(triangles), Tolerance::STANDING)
+        })
+    }
+
+    fn size(&self) -> SizeKey {
+        (millimetres(self.radius), millimetres(self.height))
     }
 
     /// It round its bulb's centre with its pipe up: a lobed bulb, a
@@ -258,6 +289,7 @@ impl Spawnable for PumpDef {
 
     fn sculpt_looks(&self) {
         self.sculpted();
+        self.fitted();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -268,11 +300,8 @@ impl Spawnable for PumpDef {
         let Some(bed) = bed else {
             return Vec::new();
         };
-        let r = self.radius;
-        let centre = Point3::new(self.pos.0, bed + BULB_STAND * r, self.pos.1);
-        let pipe = PIPE_RADIUS * r;
-        // The pipe's capsule, from inside the bulb to the top of its head.
-        let (pipe_foot, pipe_top) = (0.5 * r, self.head() + 0.3 * r);
+        let centre = Point3::new(self.pos.0, bed + BULB_STAND * self.radius, self.pos.1);
+        let fitted = self.fitted();
 
         let (body, weld, moved) = {
             let mut physics = world.write_resource::<PhysicsResource>();
@@ -285,15 +314,11 @@ impl Spawnable for PumpDef {
                     .angular_damping(0.1)
                     .ignores_static(true),
             );
-            physics
-                .world
-                .attach_collider(body, ColliderDesc::sphere(r).with_physical_surface(STONE));
-            physics.world.attach_collider(
-                body,
-                ColliderDesc::capsule(0.5 * (pipe_top - pipe_foot), pipe)
-                    .offset_translation(Vector3::y() * 0.5 * (pipe_top + pipe_foot))
-                    .with_physical_surface(STONE),
-            );
+            for collider in fitted.colliders() {
+                physics
+                    .world
+                    .attach_collider(body, collider.with_physical_surface(STONE));
+            }
             // The body's origin goes to its centre of mass, up the pipe
             // from the bulb's centre; everything else follows it.
             let moved = physics.world.recenter_on_colliders(body);
