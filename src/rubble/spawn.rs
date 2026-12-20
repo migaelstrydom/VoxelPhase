@@ -242,6 +242,8 @@ impl RubblePlanner {
             })
             .collect();
         self.parter.part(&mut hulls);
+        // Cut back, they are no longer centred where they were made.
+        hulls.iter_mut().for_each(|hulls| hulls.centre());
 
         let turning = self.turning(&shaped);
         shaped

@@ -180,7 +180,6 @@ fn collider() -> &'static Wrapped {
         HullFitter::new(HULL_LIMITS)
             .wrap_triangles(hull_triangles(), Tolerance::STANDING)
             .expect("the sled's look encloses a hull")
-            .about_its_centroid()
     })
 }
 

@@ -104,12 +104,25 @@ impl HullFitter {
         let corners = Lump { triangles }.corners();
         let (hull, left_out) = Corners::round(&corners, self.limits.corners, sunk_aim(tolerance))?;
         let (frame, hull) = hull.collider()?;
+        let (frame, hull) = about_its_weight(frame, &hull);
         Some(Wrapped {
             frame,
-            hull: Arc::new(hull),
+            hull,
             left_out,
         })
     }
+}
+
+/// `hull` at `frame` as it is handed out: the same hull where it was, its
+/// frame's origin at its centre of volume, where a body takes a collider's
+/// weight to be. The fitter works about its corners' middle, and its choices
+/// are not to move with this.
+fn about_its_weight(frame: Isometry3<f32>, hull: &ConvexHull) -> (Isometry3<f32>, Arc<ConvexHull>) {
+    let centroid = hull.centroid();
+    (
+        frame * Translation3::from(centroid),
+        Arc::new(hull.translated(-centroid)),
+    )
 }
 
 /// One hull round a look, not gauged against it.
@@ -134,17 +147,6 @@ impl Wrapped {
     /// The hull in the frame of what was drawn.
     pub fn in_place(&self) -> ConvexHull {
         self.hull.translated(self.frame.translation.vector)
-    }
-
-    /// The same hull where it was, its frame's origin at its centre of
-    /// volume: where a body takes a collider's weight to be.
-    pub fn about_its_centroid(&self) -> Self {
-        let centroid = self.hull.centroid();
-        Self {
-            frame: self.frame * Translation3::from(centroid),
-            hull: Arc::new(self.hull.translated(-centroid)),
-            left_out: self.left_out,
-        }
     }
 }
 
@@ -171,7 +173,7 @@ impl Fitter for HullFitter {
 
         let hulls: Vec<(Isometry3<f32>, Arc<ConvexHull>)> = pieces
             .into_iter()
-            .map(|piece| (piece.frame, piece.collider))
+            .map(|piece| about_its_weight(piece.frame, &piece.collider))
             .collect();
         let shapes = Shapes::new(
             hulls
@@ -457,6 +459,34 @@ mod tests {
     use super::*;
     use crate::collision::convex_hull::MAX_HULL_VERTICES;
     use crate::fit::box_triangles;
+
+    /// Corners crowded at one end draw their mean that way, and not the
+    /// weight of what they hold.
+    #[test]
+    fn a_hull_is_handed_out_about_its_weight_and_not_its_corners_middle() {
+        let mut triangles =
+            box_triangles(Point3::new(-1.0, -0.5, -0.5), Point3::new(1.0, 0.5, 0.5));
+        let tip = Point3::new(1.2, 0.0, 0.0);
+        let ring: Vec<Point3<f32>> = (0..12)
+            .map(|k| {
+                let turn = k as f32 * std::f32::consts::TAU / 12.0;
+                Point3::new(1.0, 0.3 * turn.cos(), 0.3 * turn.sin())
+            })
+            .collect();
+        for k in 0..12 {
+            triangles.push(Triangle::new(ring[k], ring[(k + 1) % 12], tip));
+        }
+        let wrapped = HullFitter::new(HullLimits::MOVING)
+            .wrap_triangles(triangles, Tolerance::STANDING)
+            .expect("it is a hull");
+        let centroid = wrapped.hull.centroid();
+        assert!(centroid.norm() < 1e-4, "{centroid:?}");
+        assert!(
+            wrapped.frame.translation.vector.x < 0.1,
+            "{:?}",
+            wrapped.frame
+        );
+    }
 
     fn boxes(spans: &[([f32; 3], [f32; 3])]) -> Drawn {
         let triangles: Vec<Triangle> = spans

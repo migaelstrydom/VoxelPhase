@@ -53,6 +53,16 @@ impl BoulderHulls {
     pub fn volume(&self) -> f32 {
         self.hulls.iter().map(|h| h.hull.compute_volume()).sum()
     }
+
+    /// Puts each hull's centre, where a body takes its weight to be, at its
+    /// centre of volume, the hull staying where it is.
+    pub fn centre(&mut self) {
+        for piece in &mut self.hulls {
+            let centroid = piece.hull.centroid();
+            piece.hull = piece.hull.translated(-centroid);
+            piece.centre += self.rotation * centroid;
+        }
+    }
 }
 
 /// How hulls are wrapped round cells.
@@ -267,6 +277,7 @@ mod tests {
     use nalgebra::{Isometry3, Translation3};
 
     use super::*;
+    use crate::collision::convex_hull::cube_hull;
     use crate::rubble::cells::{CellShaper, Forbidden, Shape};
     use crate::terrain::{Fragment, VoxelMaterial};
 
@@ -313,6 +324,23 @@ mod tests {
                     .fold(f32::MIN, f32::max)
             })
             .fold(f32::MAX, f32::min)
+    }
+
+    #[test]
+    fn a_hull_cut_back_is_centred_where_it_lies() {
+        let mut hull = cube_hull(Vector3::repeat(1.0));
+        hull = hull.translated(Vector3::new(0.3, 0.0, 0.0));
+        let mut hulls = BoulderHulls {
+            hulls: vec![BoulderHull {
+                hull,
+                centre: Point3::new(5.0, 0.0, 0.0),
+            }],
+            rotation: UnitQuaternion::from_euler_angles(0.0, std::f32::consts::FRAC_PI_2, 0.0),
+        };
+        hulls.centre();
+        let piece = &hulls.hulls[0];
+        assert!(piece.hull.centroid().norm() < 1e-5);
+        assert!((piece.centre - Point3::new(5.0, 0.0, -0.3)).norm() < 1e-5);
     }
 
     #[test]
