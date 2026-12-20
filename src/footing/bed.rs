@@ -11,7 +11,8 @@ use crate::physics::{ColliderHandle, PhysicsWorld, RigidBodyHandle};
 /// One that reaches further has a footing.
 pub const BEDDED: f32 = 0.1;
 
-/// How far above its lowest corner a corner still counts as its foot, m.
+/// How far above its lowest corner in the ground a corner still counts as its
+/// foot, m.
 const FOOT: f32 = 0.1;
 
 /// Where a convex solid stands in the ground.
@@ -19,7 +20,9 @@ const FOOT: f32 = 0.1;
 pub struct Bed {
     /// What of it is in the ground, seen from above.
     pub outline: Outline,
-    /// The middle of its foot: the lowest of it.
+    /// Where it is watched for its ground going: the middle of its foot, the
+    /// lowest of it that is in the ground, or if that is over a hollow, its
+    /// deepest corner.
     pub foot: Point3<f32>,
 }
 
@@ -61,17 +64,8 @@ impl Bed {
             return None;
         }
 
-        let lowest = corners.iter().map(|(at, _)| at.y).fold(f32::MAX, f32::min);
-        let sole: Vec<Point3<f32>> = corners
-            .iter()
-            .map(|(at, _)| *at)
-            .filter(|at| at.y < lowest + FOOT)
-            .collect();
-        let middle = sole.iter().map(|at| at.coords).sum::<Vector3<f32>>() / sole.len() as f32;
-        Some(Self {
-            outline,
-            foot: Point3::new(middle.x, lowest, middle.z),
-        })
+        let foot = foot(&corners, ground)?;
+        Some(Self { outline, foot })
     }
 
     /// How `collider`, on `body`, stands in the ground: as its solid does
@@ -91,6 +85,27 @@ impl Bed {
         let pose = collider.world_transform(rigid.position(), rigid.rotation());
         Self::of(hull, &pose, ground, least)
     }
+}
+
+/// Where a solid of `corners`, each with how far under the ground it is, has
+/// its foot in ground whose height at `(x, z)` is `ground` ([`Bed::foot`]):
+/// always in the ground. `None` if no corner is.
+fn foot(
+    corners: &[(Point3<f32>, f32)],
+    ground: impl Fn(f32, f32) -> Option<f32>,
+) -> Option<Point3<f32>> {
+    let under = || corners.iter().filter(|(_, depth)| *depth >= 0.0);
+    let lowest = under().map(|(at, _)| at.y).fold(f32::MAX, f32::min);
+    let sole: Vec<Vector3<f32>> = under()
+        .map(|(at, _)| at.coords)
+        .filter(|at| at.y < lowest + FOOT)
+        .collect();
+    let middle = sole.iter().sum::<Vector3<f32>>() / sole.len() as f32;
+    if ground(middle.x, middle.z).is_some_and(|top| top >= lowest) {
+        return Some(Point3::new(middle.x, lowest, middle.z));
+    }
+    let deepest = under().max_by(|(_, a), (_, b)| a.total_cmp(b));
+    deepest.map(|(at, _)| *at)
 }
 
 /// `at`, seen from above.
@@ -121,6 +136,20 @@ mod tests {
     fn one_that_only_touches_the_ground_has_no_bed() {
         assert!(standing(-0.05, |_, _| Some(0.0)).is_none());
         assert!(standing(-0.35, |_, _| None).is_none());
+    }
+
+    /// It overhangs a drop, or stands across a hollow: it is watched where the
+    /// ground is.
+    #[test]
+    fn its_foot_is_in_the_ground_it_bears_on() {
+        type Ground = fn(f32, f32) -> Option<f32>;
+        let drop: Ground = |x, _| Some(if x > 3.2 { 0.0 } else { -4.0 });
+        let hollow: Ground = |x, _| Some(if (x - 3.0).abs() > 0.2 { 0.0 } else { -4.0 });
+        for (name, ground) in [("drop", drop), ("hollow", hollow)] {
+            let foot = standing(-0.35, ground).expect("it is in the ground").foot;
+            let top = ground(foot.x, foot.z).unwrap();
+            assert!(top >= foot.y, "{name}: {foot} is over ground at {top}");
+        }
     }
 
     /// Ground that only its uphill side is in holds it by that side.

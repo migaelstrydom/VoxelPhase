@@ -921,6 +921,36 @@ mod tests {
         assert!(top - foot < 0.5, "its foot is at {foot} on a top at {top}");
     }
 
+    /// Every footing of a rock that overhangs the spire it stands on is
+    /// watched where there is ground: over the drop beside it, the first
+    /// change of the terrain there would take the footing.
+    #[test]
+    fn a_rock_over_a_drop_is_watched_where_it_is_bedded() {
+        let spire = "Plateau(min: (-1.0, -1.0), max: (1.0, 1.0), height: 4.0)";
+        let egg = OutcropDef {
+            form: OutcropForm::Egg { openings: 2 },
+            scale: 2.0,
+            ..dome()
+        };
+        for def in [egg, spires()] {
+            let mut world = world();
+            world.insert(ground(spire));
+            let outcrop = def.spawn(&mut world, &[MaterialId(0), MaterialId(1)])[0];
+            let terrain = world.read_resource::<TerrainWorld>();
+            let anchored = world.read_storage::<TerrainAnchored>();
+            let footings = anchored.get(outcrop).expect("it is held").footings();
+            assert!(!footings.is_empty(), "it stands on nothing");
+            for point in footings.iter().flat_map(|footing| &footing.points) {
+                let top = terrain.mesh_surface_height_at(point.x, point.z);
+                assert!(
+                    top.is_some_and(|top| top >= point.y),
+                    "{:?} is watched at {point}, over ground at {top:?}",
+                    def.form
+                );
+            }
+        }
+    }
+
     /// Where the ground under a foot goes, the whole outcrop is let go at
     /// once: it moves as one body of hulls, and starts without a jump.
     #[test]
