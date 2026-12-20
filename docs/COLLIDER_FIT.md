@@ -2058,9 +2058,11 @@ gate A, and whether the runtime is rebuilt at gate B.
       | Horns | 12.3 / 3.1 | 1.6 / 2.1 | |
       | Thorns | 12.9 / 3.5 | 1.1 / 1.6 | |
 
-      What is left past 3 cm is glass, drawn past the ball it collides as. The
-      ceilings as they stand fall from 16.5 / 8.5 to 2.5 / 5.0; part by part
-      nothing moved (19.6 / 35.0).
+      The arena's eight fall from 8.4 to 19.1 proud to 1.4 to 2.4; its big
+      dome is 13.7 sunk before and after, at the glass in its foot. What is
+      left past 3 cm is glass, drawn past the ball it collides as. The ceilings
+      as they stand fall from 16.5 / 8.5 to 2.5 / 5.0; part by part nothing
+      moved (19.6 / 35.0).
 
       `fit_probe <level>` is what `level_check --fit` was to be, for every
       body of a level, so no second tool is built. Neither it nor anything
