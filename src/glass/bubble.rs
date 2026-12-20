@@ -44,9 +44,10 @@ const SHARD_SPEED: (f32, f32) = (2.0, 5.0);
 const BLAST_BIAS: f32 = 1.5;
 /// How fast a shard tumbles at most, rad/s about each axis.
 const SHARD_SPIN: f32 = 18.0;
-/// Glass's density, kg/m³, and a shard's thickness, m: what weighs it.
-const GLASS_DENSITY: f32 = 2500.0;
-const SHARD_THICKNESS: f32 = 0.006;
+/// Glass's density, kg/m³, and the thickness of a bubble's wall, m: what
+/// weighs a bubble and its shards.
+pub const GLASS_DENSITY: f32 = 2500.0;
+pub const WALL_THICKNESS: f32 = 0.006;
 /// Flecks of glitter where a shard lands, and where the bubble burst.
 const LANDING_GLITTER: u32 = 3;
 const BURST_GLITTER: u32 = 14;
@@ -297,7 +298,7 @@ fn fling_shards(
                 .iter()
                 .flat_map(|mesh| mesh.vertices.iter().map(|v| v.pos)),
         )
-        .with_drag(area, (area * SHARD_THICKNESS * GLASS_DENSITY).max(1e-4));
+        .with_drag(area, (area * WALL_THICKNESS * GLASS_DENSITY).max(1e-4));
         flight.orientation = frame.rotation;
         let model = Arc::new(Model::single_level(vec![ModelPart::new(primitives)]));
         lazy.create_entity(entities)

@@ -24,10 +24,12 @@ use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
 use crate::collision::convex_hull::{ConvexHull, MAX_HULL_VERTICES};
 use crate::collision::discrete::gjk::hulls_overlap;
 use crate::collision::hull_split::Plane;
+use crate::collision::ConvexShape;
 use crate::fit::Wrapped;
 use crate::geometry::convex_hull;
+use crate::glass::{GLASS_DENSITY, WALL_THICKNESS};
 use crate::model::Transform;
-use crate::physics::ColliderDesc;
+use crate::physics::{BulkShape, ColliderDesc, Volume};
 use crate::rendering::colour::Colour;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
 use crate::shape::{Clay, Ellipsoid, Ovoid, Relief, Scaled};
@@ -48,13 +50,34 @@ pub(super) struct Plug {
 
 impl Plug {
     /// What it collides as on an outcrop of `scale` that stands on a floor
-    /// at `floor`: the hull of what of it is above the floor.
+    /// at `floor`: the hull of what of it is above the floor. It weighs what
+    /// its wall does, blown round air.
     pub fn block(&self, floor: f32, scale: f32) -> Block {
-        let points: Vec<Vector3<f32>> = cap_points(&self.glass, floor)
-            .iter()
-            .map(|point| point * scale)
-            .collect();
-        Block::hull(&points, false)
+        let scaled = |glass: &Ellipsoid, floor: f32| -> Vec<Vector3<f32>> {
+            cap_points(glass, floor)
+                .iter()
+                .map(|point| point * scale)
+                .collect()
+        };
+        let wall = WALL_THICKNESS / scale;
+        let air = Ellipsoid {
+            radii: self.glass.radii.map(|radius| radius - wall),
+            ..self.glass
+        };
+        let mut block = Block::hull(&scaled(&self.glass, floor), false);
+        let air = Block::hull(&scaled(&air, floor + wall), false);
+        let bulk = BulkShape::hollow(
+            Volume::centred(ConvexShape::Hull {
+                hull: block.hull.clone(),
+            }),
+            Volume {
+                shape: ConvexShape::Hull { hull: air.hull },
+                offset: block.frame.inverse() * air.frame,
+            },
+            GLASS_DENSITY,
+        );
+        block.collider = block.collider.bulk(bulk);
+        block
     }
 }
 
@@ -521,6 +544,23 @@ mod tests {
         let low = block.frame.translation.vector.y
             + hull.vertices.iter().map(|v| v.y).fold(f32::MAX, f32::min);
         assert!((low + 0.3).abs() < 1.0e-4, "its floor is at {low}");
+    }
+
+    /// Its wall is as thick on a big outcrop as on a small one.
+    #[test]
+    fn a_plug_weighs_what_its_wall_does() {
+        let plug = Plug {
+            glass: Ellipsoid::new((1.0, 1.0, 1.0), (0.0, 0.0, 0.0)),
+            tint: (1.0, 1.0, 1.0),
+        };
+        for scale in [1.0, 3.0] {
+            let block = plug.block(-2.0, scale);
+            let mass = block.collider.bulk.as_ref().and_then(BulkShape::mass);
+            let wall = 4.0 * PI * scale * scale * WALL_THICKNESS * GLASS_DENSITY;
+            // Its hull is faceted, so a little smaller than the ball.
+            let share = mass.expect("a plug declares its mass") / wall;
+            assert!((0.75..1.0).contains(&share), "x{scale}: {share} of it");
+        }
     }
 
     const SKIN: Skin = Skin {

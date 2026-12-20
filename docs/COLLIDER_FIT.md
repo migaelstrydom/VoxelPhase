@@ -968,7 +968,8 @@ body: no hit landed on a bubble, and a bubble bursts by its hits. On a
 static body the hits name the plug, and over 17 plugs a walking player, a
 running one and a thrown box burst 11, 16 and 7, against 10, 15 and 7 on the
 welded hulls (2026-12-19). A plug never touches the stone it is set in,
-being of the same body. A piece of stone that breaks off with a bubble still
+being of the same body. It weighs what its 6 mm wall does, though it collides
+as a solid ball. A piece of stone that breaks off with a bubble still
 bonded to it carries the bubble off whole. A bubble a break leaves with no
 stone, alone or with others of its kind, bursts there and then
 (`glass::BubbleShareSystem`): it is set into the stone round it and, at a
@@ -1002,7 +1003,7 @@ Otherwise it falls: at once with no footing left or under 1.5 t
 that is cleaved passes its footing on to each piece still in the ground.
 
 The quarter is from the catalogue (2026-12-20, five forms at 0.6, 0.7, 1, 1.2
-and 3.5). Standing whole, a rock's centre is 80 to 90 % of the way in from the
+and 3.5). Standing whole, a rock's centre is 80 to 96 % of the way in from the
 edge of its support. Its ground swept away from one side, the centre is first
 left hanging with 25 to 61 % of the bearing left in the middle case, so a
 quarter catches only slivers the centre's rule lets by.
@@ -1019,7 +1020,7 @@ Of the tiles in the ground cut loose alone, none rises.
 *Known limits.* The topple test counts footings, not all that a rock touches.
 The dome at 3.5 with the ground swept from under its east half fails the test
 and is let go of, yet stays: its walls sit round the ground it encloses, and
-its east plug stands on the crater's far side. With those dug too it tips 16°.
+its east plug stands on the crater's far side. With those dug too it tips 13°.
 And a capsule standing on end in unbroken ground has no depth in it (its ends
 are spheres), so a tree let go with the ground round its foot whole goes
 straight down to its crown. In play a tree is let go when the ground at its

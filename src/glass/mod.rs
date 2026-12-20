@@ -30,7 +30,9 @@ pub mod systems;
 mod voronoi;
 mod web;
 
-pub use bubble::{Bubble, BubbleBurstSystem, BubbleShareSystem, GlassBubbles};
+pub use bubble::{
+    Bubble, BubbleBurstSystem, BubbleShareSystem, GlassBubbles, GLASS_DENSITY, WALL_THICKNESS,
+};
 pub use components::BrittleSheet;
 pub use crazing::CrazeRule;
 pub use fatigue::{FatigueRule, FatigueTracker};
