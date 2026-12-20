@@ -200,18 +200,6 @@ do with fewer corners.
 
 ---
 
-## Fit the worn blocks' colliders to their looks (optional)
-
-Coral, ice and timber are drawn with their arrises worn round or bevelled,
-and collide as the square block (7.2, 5.7 and 4.6 cm proud at their corners;
-`EXEMPTIONS` in `app/colliders.rs`). A box is cheap and stacks well, so weigh
-a closer hull against what a stack of them costs and how it stands. Ashlar
-(2.3 cm) is not worth it. Each moves in a commit of its own, gauged before
-and after (`fit_probe --only`), and is played where it rolls, stacks or is
-stood on.
-
----
-
 ## A crystal outcrop
 
 A giant, fantastical mass of crystal, fused in one: flat platforms to stand
