@@ -66,6 +66,7 @@ pub mod profile;
 mod ray_cast;
 mod rest_pose;
 mod shape_cast;
+mod shape_changes;
 mod silhouette;
 mod sleep;
 pub mod solver;

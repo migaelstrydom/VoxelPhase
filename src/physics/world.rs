@@ -49,6 +49,7 @@ use super::pipeline::pair::SolverManifold;
 use super::pressure;
 use super::profile::{FrameProfile, PhysicsStage};
 use super::ray_cast::ray_vs_collider;
+use super::shape_changes::ShapeChanges;
 use super::silhouette;
 use super::sleep::{SleepManager, SleepManagerConfig};
 use super::solver::{ConstraintSolver, ManifoldConditioner, ManifoldConditions, PgsNgsSolver};
@@ -286,6 +287,8 @@ pub struct PhysicsWorld {
     /// The colliders' bounds as of `pose_epoch`, for scene queries. Behind
     /// a lock because queries take `&self` and refresh it lazily.
     collider_bounds: Mutex<ColliderBounds>,
+    /// Where colliders have lately been detached or reshaped.
+    shape_changes: ShapeChanges,
 }
 
 impl PhysicsWorld {
@@ -363,6 +366,7 @@ impl PhysicsWorld {
             profile: FrameProfile::default(),
             pose_epoch: 0,
             collider_bounds: Mutex::new(ColliderBounds::default()),
+            shape_changes: ShapeChanges::default(),
         }
     }
 
@@ -595,15 +599,16 @@ impl PhysicsWorld {
     /// Remove a rigid body, all its attached colliders, and any constraints
     /// referencing it.
     pub fn remove_body(&mut self, handle: RigidBodyHandle) -> bool {
-        let Some(body) = self.bodies.remove(handle.0) else {
+        let Some(body) = self.bodies.get(handle.0) else {
             return false;
         };
-        self.pose_epoch += 1;
-
-        for collider_handle in body.colliders() {
-            self.manifold_cache.remove_collider(*collider_handle);
+        for collider_handle in body.colliders().to_vec() {
+            self.record_taken_away(handle, collider_handle);
+            self.manifold_cache.remove_collider(collider_handle);
             self.colliders.remove(collider_handle.0);
         }
+        self.bodies.remove(handle.0);
+        self.pose_epoch += 1;
 
         // A suspension standing on this body loses its footing, not its
         // existence; every other constraint referencing it goes with it.
@@ -1153,6 +1158,7 @@ impl PhysicsWorld {
             return None;
         }
         self.wake_bodies_held_up_by(body_handle, &[collider_handle]);
+        self.record_taken_away(body_handle, collider_handle);
         let body = self.bodies.get_mut(body_handle.0)?;
         body.remove_collider(collider_handle);
         self.pose_epoch += 1;
@@ -1161,6 +1167,30 @@ impl PhysicsWorld {
         let collider = self.colliders.remove(collider_handle.0)?;
         self.recompute_mass_properties(body_handle);
         Some(collider)
+    }
+
+    /// Keeps where `collider` is, as it is about to be taken off `body`.
+    fn record_taken_away(&mut self, body: RigidBodyHandle, collider: ColliderHandle) {
+        let (Some(body), Some(collider)) =
+            (self.bodies.get(body.0), self.colliders.get(collider.0))
+        else {
+            return;
+        };
+        let view = collider.view(body.position(), body.rotation());
+        self.shape_changes.record(view.query_aabb(BOUNDS_MARGIN));
+    }
+
+    /// Where colliders of any body have been detached or given another shape
+    /// since the change numbered `from`: the bounds of what was there and of
+    /// what came of it. `None` if some of the changes are forgotten, which
+    /// leaves nothing seen before them to be trusted.
+    pub fn shape_changes_since(&self, from: u64) -> Option<impl Iterator<Item = &AABB>> {
+        self.shape_changes.since(from)
+    }
+
+    /// The number of the next such change, to ask from next time.
+    pub fn next_shape_change(&self) -> u64 {
+        self.shape_changes.next()
     }
 
     /// Make `collider` of `body` touch as its solid from now on, where it
@@ -1172,6 +1202,10 @@ impl PhysicsWorld {
     /// contacts are dropped, and the bodies at it are woken: the solid is
     /// fitted round the triangles and no better, so what rested on them may
     /// have a little way to settle.
+    ///
+    /// That it collides as a surface is how a tile is known to be held
+    /// (`held::HeldTiles`), so nothing loosened stays held: the tiles beside
+    /// it wall themselves up as if it had gone.
     ///
     /// False if `collider` is not on `body`.
     pub fn loosen_collider(&mut self, body: RigidBodyHandle, collider: ColliderHandle) -> bool {
@@ -1253,7 +1287,9 @@ impl PhysicsWorld {
                 |collider: &Collider| collider.view(position, rotation).query_aabb(BOUNDS_MARGIN);
             let was = bounds(collider);
             collider.set_shape(shape);
-            changed.push(was.merged(&bounds(collider)));
+            let region = was.merged(&bounds(collider));
+            self.shape_changes.record(region);
+            changed.push(region);
             self.manifold_cache.remove_collider(handle);
         }
         self.pose_epoch += 1;
@@ -1345,6 +1381,7 @@ impl PhysicsWorld {
         let split = self.create_body(desc);
 
         for handle in colliders {
+            self.record_taken_away(body, *handle);
             if let Some(source) = self.bodies.get_mut(body.0) {
                 source.remove_collider(*handle);
             }

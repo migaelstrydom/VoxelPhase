@@ -90,6 +90,9 @@ pub struct SectionCache {
     /// Where each body awake in the world was when the casts around it were
     /// last dropped.
     poses: FxHashMap<RigidBodyHandle, Pose>,
+    /// The first change to the shape of the world's bodies not yet seen;
+    /// `None` before the first look.
+    unseen: Option<u64>,
 }
 
 impl Default for SectionCache {
@@ -99,6 +102,7 @@ impl Default for SectionCache {
             hits: FxHashMap::default(),
             body_z: None,
             poses: FxHashMap::default(),
+            unseen: None,
         }
     }
 }
@@ -158,7 +162,9 @@ impl SectionCache {
     /// not on the way. One that comes to rest or starts moving is forgotten
     /// around, as the casts' footing says which it is. A carrier is always
     /// seen and always firm, so only its moving makes casts stale. A body
-    /// that was removed gets a last look.
+    /// that was removed gets a last look. A body that loses a collider, or has
+    /// one reshaped, is forgotten around where that was, moving or not: a pane
+    /// burst out of a rock, a tile gone from it.
     pub fn forget_what_moved(
         &mut self,
         world: &PhysicsWorld,
@@ -166,6 +172,7 @@ impl SectionCache {
         carriers: &[RigidBodyHandle],
         terrain_changes: &[(Point3<f32>, Point3<f32>)],
     ) {
+        let reshaped = self.reshaped(world);
         let mut stale: Vec<(Point3<f32>, f32)> = Vec::new();
         let mut seen = Vec::new();
         for (index, body) in world.bodies().iter() {
@@ -223,10 +230,24 @@ impl SectionCache {
                 (centre - reach, centre + reach)
             })
             .chain(terrain_changes.iter().copied())
+            .chain(reshaped)
             .collect::<Vec<_>>();
         for (low, high) in boxes {
             self.forget_box(low, high);
         }
+    }
+
+    /// The world boxes colliders were detached or reshaped in since the last
+    /// look. All the kept casts are dropped if some of those are not known.
+    fn reshaped(&mut self, world: &PhysicsWorld) -> Vec<(Point3<f32>, Point3<f32>)> {
+        let Some(unseen) = self.unseen.replace(world.next_shape_change()) else {
+            return Vec::new();
+        };
+        let Some(changes) = world.shape_changes_since(unseen) else {
+            self.hits.clear();
+            return Vec::new();
+        };
+        changes.map(|region| (region.min, region.max)).collect()
     }
 
     /// Drops the kept casts whose column could touch the world box from
@@ -298,6 +319,9 @@ mod tests {
     use traversal_planner::PathVec;
 
     use super::*;
+    use crate::physics::bench_harness::geometry::FlatQuadGeometry;
+    use crate::physics::{BodyTraits, BodyType, ColliderDesc, CollisionFilter, RigidBodyDesc};
+    use crate::traversal::PhysicsCaster;
 
     /// A body pressed against something everywhere along the strip: a cast
     /// up starts touching it and stops where it starts, on level ground.
@@ -342,5 +366,91 @@ mod tests {
         let (_, climbed) =
             cache.sample(&PressedAgainst, &layout, &params, 0.0, body_z + 2.0 * MOVED);
         assert!(climbed > 0);
+    }
+
+    /// What a body standing still has lost, a pane burst out of a rock's
+    /// doorway or a tile that left it and lies elsewhere since, the kept casts
+    /// lose too, and nothing else is cast again.
+    #[test]
+    fn a_collider_gone_from_a_still_body_is_forgotten() {
+        for desc in [
+            RigidBodyDesc::static_body(),
+            RigidBodyDesc::dynamic().ignores_static(true),
+        ] {
+            let mut world = PhysicsWorld::default();
+            let body = world.create_body(desc);
+            let block = |half: Vector3<f32>, at: Vector3<f32>| {
+                ColliderDesc::box_shape(half).offset_translation(at)
+            };
+            let jamb = block(Vector3::new(0.3, 1.0, 0.3), Vector3::new(3.0, 1.0, 1.0));
+            world.attach_collider(body, jamb);
+            let pane = block(Vector3::new(1.0, 1.0, 0.2), Vector3::new(0.0, 1.0, 1.0));
+            let pane = world.attach_collider(body, pane).expect("attached");
+            let frame = PathFrame::new(Point3::origin(), 0.0);
+            let tile = block(Vector3::new(0.5, 2.0, 0.2), Vector3::new(0.0, 2.0, 2.5));
+            let tile = world.attach_collider(body, tile).expect("attached");
+
+            let (mut cache, _) = laid_afresh(&world, frame);
+            let traits = BodyTraits {
+                body_type: BodyType::Dynamic,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                gravity_scale: 1.0,
+                filter: CollisionFilter::DEFAULT,
+                ignores_static: true,
+            };
+            let split = world.split_off(body, &[tile], &[], traits);
+            let piece = split.expect("split").body;
+            let gone = world.body_mut(piece).expect("there");
+            gone.set_position(Point3::new(0.0, 0.5, 60.0));
+            assert_kept_is_fresh(&world, &mut cache);
+            world.detach_collider(body, pane);
+            assert_kept_is_fresh(&world, &mut cache);
+        }
+    }
+
+    fn laid_afresh(world: &PhysicsWorld, frame: PathFrame) -> (SectionCache, usize) {
+        let mut cache = SectionCache::default();
+        cache.lay_path(frame);
+        let casts = look(world, &mut cache);
+        (cache, casts)
+    }
+
+    /// That `cache`, which saw the world before something left it, sees it now
+    /// as one laid afresh does, with fewer casts.
+    fn assert_kept_is_fresh(world: &PhysicsWorld, cache: &mut SectionCache) {
+        let before = highest(cache);
+        let casts = look(world, cache);
+        let (fresh, all) = laid_afresh(world, *cache.frame().expect("laid"));
+        assert!(highest(&fresh) < before - 0.5, "what left was in no cast");
+        assert_eq!(highest(cache), highest(&fresh));
+        assert!(casts < all, "{casts} of {all} cast again");
+    }
+
+    /// The strip as it is now, along the path `cache` was laid; how many
+    /// casts it took.
+    fn look(world: &PhysicsWorld, cache: &mut SectionCache) -> usize {
+        let caster = PhysicsCaster {
+            world,
+            scenery: &FlatQuadGeometry::new(20.0),
+            frame: *cache.frame().expect("laid"),
+            exclude: &[],
+            filter: CollisionFilter::DEFAULT,
+            carriers: &[],
+            top: 5.0,
+            bottom: -5.0,
+        };
+        let params = GaitParams::default();
+        cache.forget_what_moved(world, &[], &[], &[]);
+        let layout = StripLayout::default();
+        cache
+            .sample(&caster, &layout, &params, 0.0, params.body.radius)
+            .1
+    }
+
+    /// The highest any kept cast met anything.
+    fn highest(cache: &SectionCache) -> f32 {
+        let hits = cache.hits.values().flatten();
+        hits.map(|hit| hit.z).fold(f32::MIN, f32::max)
     }
 }
