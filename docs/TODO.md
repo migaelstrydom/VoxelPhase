@@ -226,14 +226,35 @@ Each moves in a commit of its own, gauged before and after
 
 ---
 
+## A crystal outcrop
+
+A giant, fantastical mass of crystal, fused in one: flat platforms to stand
+and fight on, spires, smooth facets. It falls apart into smaller gems when
+broken. It stands as the triangles of its look, as the outcrops do, which
+suits it: a flat facet takes a couple of triangles. Pieces become hulls as
+they break off, and a convex gem is its own hull. Footings, spires that snap
+at their necks and the hand-over to hulls are there already. To add:
+
+- **Sharp edges.** Clay smooths its lumps together. This needs flat-faced
+  solids joined with their edges kept crisp, in the look and in the surface
+  reduced from it. Probably most of the work.
+- **Cuts that follow the crystal**: first where crystals meet, then along a
+  few fixed directions within each. A tiling cuts only where a hull does not
+  fit, which would slice across a crystal, and leaves a convex one whole.
+- **Gems within a budget.** A solid outcrop's base that all cleaved at once
+  took 300 ms in one frame: only the pieces nearest a blast should split
+  further, the smallest of them into flinders.
+
+Cutting shared with the outcrops moves out of `outcrop/` for it.
+
+---
+
 ## A geode
 
-A giant, plain, rounded boulder that hides a glittering hollow. Blast through
-its wall and there is a room to climb into, lined with crystals that snap off
-at the base and break into gems, perhaps the Platonic solids. The shell is
-laid in tiles as a hollow outcrop is, which is a reason to move that code out
-of `outcrop/`. The crystals need something new: cuts chosen by how a thing
-should break (along a few fixed directions, as crystal cleaves), where a
-tiling cuts only where a hull does not fit. Start with a few large crystals,
-and make the smallest gems flinders: a shell and dozens of crystals are many
-parts, and big heaps already cost too much.
+After the crystal outcrop, whose crisp facets and cuts it reuses. A giant,
+plain, rounded boulder that hides a glittering hollow. Blast through its wall
+and there is a room to climb into, lined with crystals that snap off at the
+base and break into gems, perhaps the Platonic solids. The shell is laid in
+tiles as a hollow outcrop is. Start with a few large crystals, and make the
+smallest gems flinders: a shell and dozens of crystals are many parts, and
+big heaps already cost too much.
