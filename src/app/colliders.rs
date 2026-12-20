@@ -82,6 +82,12 @@ const OUTCROP: &str = "it stands as triangles within 3 cm of its stone, its glas
 /// square block the look is worn from: it stands out at its corners.
 const WORN_BLOCK: &str =
     "collides as the square block its look is worn or bevelled from; not yet fitted";
+/// A block drawn swollen out of its square: a hull fitted to it would be
+/// round where a stack of them stands.
+const SWOLLEN_BLOCK: &str = "collides as the square block its look swells out of and is rounded in from: the flat faces are what it stacks on, and a hull of swollen ones would rock";
+/// Masonry that stands by its joints: each stone collides as the hull its
+/// look is worn inward from.
+const DRESSED_STONE: &str = "each stone collides as the hull its look is worn in from: the flat bearing faces meet and carry what stands on them, where fitted ones would not";
 /// A creature collides as a contact envelope, a capsule or a ball, and
 /// says apart what it stands for (`ColliderDesc::bulk`).
 const CREATURE: &str = "a creature: it collides as a contact envelope by design";
@@ -105,7 +111,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("ColumnDrum", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Coral", (7.5, 0.0), (7.5, 0.0), WORN_BLOCK),
     let_off("Cypress", (6.0, 25.5), (6.0, 25.5), LEAVES),
-    let_off("FleshStone", (9.0, 5.0), (0.0, 0.0), WORN_BLOCK),
+    let_off("FleshStone", (9.0, 5.0), (0.0, 0.0), SWOLLEN_BLOCK),
     let_off("Fountain", (13.5, 32.0), (13.5, 32.0), MADE_BY_HAND),
     let_off("Fruit", (9.5, 15.0), (0.0, 0.0), UNTRACED),
     let_off("GlazedOrb", (0.0, 30.5), (0.0, 0.0), UNTRACED),
@@ -123,9 +129,9 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("Timber", (5.0, 0.0), (0.0, 0.0), WORN_BLOCK),
     let_off("Trampoline", (0.0, 4.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Tree", (7.0, 11.5), (7.0, 11.5), LEAVES),
-    let_off("Trilithon", (9.0, 0.0), (9.0, 0.0), MADE_BY_HAND),
-    let_off("VoussoirArch", (12.0, 0.0), (12.0, 0.0), MADE_BY_HAND),
-    let_off("Wicker", (8.0, 3.5), (0.0, 0.0), WORN_BLOCK),
+    let_off("Trilithon", (9.0, 0.0), (9.0, 0.0), DRESSED_STONE),
+    let_off("VoussoirArch", (12.0, 0.0), (12.0, 0.0), DRESSED_STONE),
+    let_off("Wicker", (8.0, 3.5), (0.0, 0.0), SWOLLEN_BLOCK),
 ];
 
 /// A body that is moved and not simulated: the survey reads the bodies a
@@ -208,6 +214,14 @@ const BY_HAND: &[(&str, &str)] = &[
         "its hull is the solid it draws",
     ),
     (
+        "src/app/spawnables/trilithon.rs",
+        "the hull of each stone is what its look is worn in from; its flat bearing faces hold the gateway up",
+    ),
+    (
+        "src/app/spawnables/voussoir_arch.rs",
+        "the hull of each stone is what its look is worn in from; its flat joints carry the arch",
+    ),
+    (
         "src/creature/shell.rs",
         "re-shapes the colliders a creature already has as its shell breaks: shards of its hull, the thinner capsule and the lower box left",
     ),
@@ -248,8 +262,6 @@ const PREDATES: &[&str] = &[
     "src/app/spawnables/table.rs",
     "src/app/spawnables/temple.rs",
     "src/app/spawnables/trampoline.rs",
-    "src/app/spawnables/trilithon.rs",
-    "src/app/spawnables/voussoir_arch.rs",
 ];
 
 #[cfg(test)]
