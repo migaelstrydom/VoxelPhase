@@ -224,7 +224,10 @@ fn judge(
     let colliders = rigid.colliders().to_vec();
     let pose = Isometry3::from_parts(rigid.position().coords.into(), rigid.rotation());
 
-    let spikes = contact_blows(&physics.world, body, &colliders);
+    let mut spikes = contact_blows(&physics.world, body, &colliders);
+    for spike in &mut spikes {
+        spike.magnitude /= fracture.toughened;
+    }
     // One part has no bonds to judge, but it may have been severed from what
     // held it up.
     if fracture.graph.parts().len() <= 1 && !fracture.released {
@@ -1278,6 +1281,44 @@ mod tests {
         PartDrawSystem.run_now(&world);
         assert_near(&bonds_at(&world, entity), &[8.5, 9.5]);
         assert_near(&[drawn_from(&world, entity)], &[7.5]);
+    }
+
+    /// A row dropped on its side comes apart where it lands, and one that
+    /// takes a thousand times the blow it was built to does not.
+    #[test]
+    fn a_toughened_compound_lands_whole() {
+        let pieces = |toughened: f32| {
+            let (mut world, entity, body) = row_world(3, Point3::new(0.0, 3.0, 0.0));
+            world
+                .write_resource::<PhysicsResource>()
+                .world
+                .wake_body(body);
+            world
+                .write_storage::<CompoundFracture>()
+                .get_mut(entity)
+                .unwrap()
+                .toughened = toughened;
+            let mut stepper = SequentialStepper::new(FRAME_DT, 4);
+            for _ in 0..90 {
+                {
+                    let mut physics = world.write_resource::<PhysicsResource>();
+                    stepper.step(
+                        &mut physics.world,
+                        FRAME_DT,
+                        &FlatQuadGeometry::new(50.0),
+                        &[],
+                        &[],
+                        &mut DebugLines::default(),
+                    );
+                }
+                FractureSystem.run_now(&world);
+                world.maintain();
+            }
+            let count = world.read_storage::<RigidBodyComponent>().join().count();
+            count
+        };
+        assert!(pieces(1.0) > 1, "the landing is too soft to tell");
+        assert_eq!(pieces(1000.0), 1);
     }
 
     /// A struck collider may be a triangle surface, which has no volume of

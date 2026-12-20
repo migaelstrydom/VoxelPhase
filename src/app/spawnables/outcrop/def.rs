@@ -44,7 +44,7 @@ use crate::core::error::EngineResult;
 use crate::fit::Tolerance;
 use crate::footing::{Bed, Footing, TerrainAnchored, BEDDED};
 use crate::fracture::{
-    Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph,
+    Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph, PieceTraits,
 };
 use crate::glass::GlassBubbles;
 use crate::model::{Look, PartLooks};
@@ -85,6 +85,11 @@ const CLEAVE_BLOW: f32 = 1750.0;
 const CLEAVE_PIECES: u32 = 3;
 const CLEAVE_TILT: f32 = 18.0;
 const MIN_WEDGE_VOLUME: f32 = 0.004;
+
+/// How many times harder a knock a piece that broke off takes than the rock
+/// does ([`PieceTraits::toughened`]): a felled spire or horn, up to six
+/// tonnes of it, lands whole and can be walked on.
+const PIECE_TOUGHNESS: f32 = 20.0;
 
 /// Which of its pieces is its stone, the first of its design's.
 const STONE_PIECE: usize = 0;
@@ -362,7 +367,10 @@ impl OutcropDef {
             .with(ModelInstance::new(model))
             .with(Renderable)
             .with(part_looks)
-            .with(CompoundFracture::new(graph))
+            .with(CompoundFracture::new(graph).with_pieces(PieceTraits {
+                toughened: PIECE_TOUGHNESS,
+                ..PieceTraits::default()
+            }))
             .with(TerrainAnchored::on(footings));
         if let Some(held) = held {
             entity = entity.with(held);

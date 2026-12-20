@@ -79,7 +79,14 @@ impl<'a> System<'a> for SolidCleaveSystem {
             (&entities, &mut solids, &mut fractures, &mut looks, &bodies).join()
         {
             let body_handle = body_comp.0;
-            let hits = gather_hits(&physics, solid, body_handle, blasts, &mut loudest);
+            let hits = gather_hits(
+                &physics,
+                solid,
+                fracture.toughened,
+                body_handle,
+                blasts,
+                &mut loudest,
+            );
             for hit in hits {
                 let part = fracture.graph.part_of(hit.child);
                 let ties = part.map_or_else(Vec::new, |part| fracture.graph.ties_of(&[part]));
@@ -162,10 +169,11 @@ struct Hit {
 }
 
 /// Read this frame's blows and blasts and pick out the ones that break a
-/// block.
+/// block: a blow `toughened` times as hard as it is built to take.
 fn gather_hits(
     physics: &PhysicsResource,
     solid: &BrittleSolid,
+    toughened: f32,
     body_handle: RigidBodyHandle,
     blasts: &[PhysicsImpulse],
     loudest: &mut f32,
@@ -187,7 +195,7 @@ fn gather_hits(
         }
         *loudest = loudest.max(blow.magnitude);
 
-        if blow.magnitude > threshold {
+        if blow.magnitude > threshold * toughened {
             hits.push(Hit {
                 child: *handle,
                 point: blow.point,
@@ -487,6 +495,41 @@ mod tests {
     fn child_count(world: &World, body: RigidBodyHandle) -> usize {
         let physics = world.read_resource::<PhysicsResource>();
         physics.world.body(body).map_or(0, |b| b.colliders().len())
+    }
+
+    /// A block that takes ten times the blow it is built to is not cleaved by
+    /// a knock that cleaves one as built; a blast cleaves either.
+    #[test]
+    fn a_toughened_block_takes_a_knock_whole_and_a_blast_as_ever() {
+        let cleaves = |toughened: f32, blasted: bool| {
+            let (mut world, entity, body) = ice_block(20.0);
+            world
+                .write_storage::<CompoundFracture>()
+                .get_mut(entity)
+                .unwrap()
+                .toughened = toughened;
+            let mut stepper = SequentialStepper::new(FRAME_DT, 4);
+            let geometry = FlatQuadGeometry::new(50.0);
+            if blasted {
+                let mut queue = PhysicsImpulseQueue::default();
+                let beside = Point3::new(0.0, BLOCK_HEIGHT, 0.5);
+                queue.push(PhysicsImpulse::radial(beside, 3.0, 100.0));
+                let _ = queue.drain().count();
+                world.insert(queue);
+            } else {
+                drop_box(&mut world, 0.0, 0.5, 20.0);
+            }
+            (0..60).any(|_| {
+                step(&mut world, &mut stepper, &geometry);
+                child_count(&world, body) > 1
+            })
+        };
+        assert!(cleaves(1.0, false), "the knock is too soft to tell");
+        assert!(!cleaves(10.0, false), "it cleaved");
+        assert!(
+            cleaves(1.0, true) && cleaves(10.0, true),
+            "the blast failed"
+        );
     }
 
     /// Three blocks in a row, bonded end to end, as a course of a wall or a

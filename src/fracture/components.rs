@@ -22,6 +22,10 @@ pub struct PieceTraits {
     /// What a piece meets and which queries see it; `None` keeps the filter
     /// of the body it came off.
     pub filter: Option<CollisionFilter>,
+    /// How many times harder a blow a piece that nothing holds takes before
+    /// it breaks further, against what the whole would. Blasts break it as
+    /// they would the whole.
+    pub toughened: f32,
 }
 
 impl Default for PieceTraits {
@@ -33,6 +37,7 @@ impl Default for PieceTraits {
             angular_damping: 0.005,
             gravity_scale: 1.0,
             filter: None,
+            toughened: 1.0,
         }
     }
 }
@@ -123,6 +128,10 @@ pub struct CompoundFracture {
     pub released: bool,
     /// What body each piece split off this compound is.
     pub pieces: PieceTraits,
+    /// How many times harder a blow it takes before it breaks than it was
+    /// built to: 1 as built, [`PieceTraits::toughened`] for a piece that broke
+    /// off loose, however many breaks ago.
+    pub toughened: f32,
 }
 
 impl CompoundFracture {
@@ -137,6 +146,7 @@ impl CompoundFracture {
             sheds_debris: false,
             released: false,
             pieces: PieceTraits::default(),
+            toughened: 1.0,
         }
     }
 
@@ -212,10 +222,17 @@ impl CompoundFracture {
     }
 
     /// The compound of a piece split off with `parts`: their graph, the same
-    /// rules.
+    /// rules, and [toughened](PieceTraits::toughened) if no tie holds it.
     pub fn share(&self, parts: &[PartId]) -> Self {
+        let graph = self.graph.share(parts);
+        let toughened = if graph.ties().is_empty() {
+            self.pieces.toughened
+        } else {
+            self.toughened
+        };
         Self {
-            graph: self.graph.share(parts),
+            graph,
+            toughened,
             default_toughness: self.default_toughness,
             kicks: FxHashMap::default(),
             untied: Vec::new(),
@@ -224,5 +241,35 @@ impl CompoundFracture {
             released: false,
             pieces: self.pieces,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use generational_arena::Arena;
+
+    use super::*;
+
+    /// Two lone parts of a compound whose pieces are ten times as tough, the
+    /// first tied to the world.
+    fn compound() -> (CompoundFracture, [PartId; 2]) {
+        let mut graph = PartGraph::default();
+        let parts = [0, 1].map(|k| graph.add_part([ColliderHandle::for_test(k)]));
+        graph.tie(ConstraintHandle(Arena::new().insert(())), parts[0]);
+        let fracture = CompoundFracture::new(graph).with_pieces(PieceTraits {
+            toughened: 10.0,
+            ..PieceTraits::default()
+        });
+        (fracture, parts)
+    }
+
+    #[test]
+    fn a_piece_is_toughened_once_and_only_if_nothing_holds_it() {
+        let (whole, [held, loose]) = compound();
+        assert_eq!(whole.toughened, 1.0);
+        assert_eq!(whole.share(&[held]).toughened, 1.0);
+        let piece = whole.share(&[loose]);
+        assert_eq!(piece.toughened, 10.0);
+        assert_eq!(piece.share(&[loose]).toughened, 10.0, "it compounds");
     }
 }
