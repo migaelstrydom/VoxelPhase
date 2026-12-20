@@ -69,12 +69,15 @@ const fn let_off(
     }
 }
 
-/// An outcrop's stone is laid in tiles with a hull wrapped round each
-/// one's look. A tile bridges its stone's curve and folds by what the
-/// tiling lets it (12 cm), and the odd one at an opening's rim, too small
-/// to split, by more. The glass in an opening at the foot is drawn whole
-/// and collides only above the floor, under the ground.
-const OUTCROP: &str = "a tile's hull bridges its stone by what the tiling lets it, and a rim tile too small to split by more; glass at the foot is drawn below the floor it collides above";
+/// An outcrop stands as the triangles of its stone, reduced to within 3 cm
+/// of it (`Tolerance::HELD`), where whatever else stands is held to 2 cm.
+/// Once loose, each of its tiles is a hull wrapped round its look, which
+/// bridges its stone's curve and folds by what the tiling lets it (12 cm),
+/// and the odd one at an opening's rim, too small to split, by more. A glass
+/// bubble is drawn a little past the ball it collides as, and one in an
+/// opening at the foot is drawn whole and collides only above the floor,
+/// under the ground.
+const OUTCROP: &str = "it stands as triangles within 3 cm of its stone, its glass drawn a little past its ball; loose, a tile's hull bridges its stone by what the tiling lets it, and a rim tile too small to split by more; glass at the foot is drawn below the floor it collides above";
 /// A block drawn with its arrises worn round or bevelled, colliding as the
 /// square block the look is worn from: it stands out at its corners.
 const WORN_BLOCK: &str =
@@ -111,7 +114,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("IceWall", (3.5, 0.0), (3.5, 0.0), WORN_BLOCK),
     let_off("Igloo", (2.5, 0.0), (0.0, 0.0), WORN_BLOCK),
     let_off("Menhir", (6.5, 0.0), (0.0, 0.0), "one hull stands over the dishes worn in its sides, and no cut brings a hull nearer them"),
-    let_off("Outcrop", (16.5, 8.5), (20.0, 35.5), OUTCROP),
+    let_off("Outcrop", (2.5, 5.0), (20.0, 35.5), OUTCROP),
     let_off("Pendulum", (0.0, 115.5), (0.0, 0.0), "its arm is drawn and does not collide"),
     let_off("PlayWheel", (0.0, 4.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Pump", (4.5, 18.5), (0.0, 0.0), MADE_BY_HAND),

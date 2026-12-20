@@ -14,7 +14,7 @@ battery and the artist trial are not started. Phase 2's measurements triggered
 gate A, and spike A is run (see gate A): stone colliding as triangles is
 within 1 cm of what is drawn where tiles are up to 15 cm out, at an equal or
 lower frame cost. Gate A is answered (2026-12-18) by the plan below, which
-is phase 3; its steps 1 to 6 are built but for islands wrapped in one hull:
+is phase 3; its steps 1 to 7 are built but for islands wrapped in one hull:
 an outcrop stands as a static body and collides as its skin. Phases 0 to 2 as built are on main
 (`1c3dfb91`). The fracture runtime is a design behind
 gate B.
@@ -531,7 +531,8 @@ What varies is the collider's view:
 |---|---|---|
 | `Shapes` | The engine's convex shapes, each placed (hulls, boxes, capsules, balls); `outside` is exact | Build, tests, `fit_probe` |
 | `Triangles` | A mesh used as a collider, such as a coarser level of detail | Build, tests |
-| `Probed` | The engine's answer: sphere casts (`src/physics/sphere_cast.rs`) and small bodies let settle | `fit_probe`, `level_check`, scenario audits |
+| `Standing` | A body as it is touched where it stands: the triangles of its held tiles, taken together as one solid, and the `Shapes` beside them | `fit_probe` |
+| `Probed` | The engine's answer: sphere casts (`src/physics/sphere_cast.rs`) and small bodies let settle | Not built |
 
 The **shape view** (`Shapes`, `Triangles`) drives fitting. The **engine view**
 (`Probed`) is the only one that can fail the mesh path, and it is what
@@ -2039,9 +2040,32 @@ gate A, and whether the runtime is rebuilt at gate B.
       Blasts near, on and under 11 rocks freed the same tiles but for a few
       at the domes, and 300 and 1,500 kg balls broke off what they had to
       within a piece or two a side.
-   7. **The fit gauge reads a surface's triangles.** Today it reads the
-      convex solid beside them, which is not what a body touches: `proud` is
-      then no better than the truth, `sunk` may be.
+   7. **The fit gauge reads a surface's triangles.** *Built* (2026-12-20).
+      `fit_probe` and the catalogue gauge read what a body touches as it
+      stands (`fit::Standing`): the triangles of a held tile, the solid of
+      anything else. A compound's parts alone are gauged by their solids, as
+      the loose pieces they would be. A tile's triangles are an open shell, so
+      a held solid is gauged whole; and bodies of it that a blast parted and
+      left standing are one row, since nothing walls the seam between them.
+
+      The catalogue's outcrops as they stand, cm proud / sunk, every 2 cm:
+
+      | | by their solids | by their triangles | the same, glass out |
+      |---|---|---|---|
+      | Dome | 12.1 / 3.9 | 1.9 / 3.9 | 1.9 / 2.5 |
+      | Egg | 14.0 / 4.7 | 1.8 / 4.7 | 1.8 / 1.8 |
+      | Spires | 16.0 / 8.4 | 2.2 / 1.8 | |
+      | Horns | 12.3 / 3.1 | 1.6 / 2.1 | |
+      | Thorns | 12.9 / 3.5 | 1.1 / 1.6 | |
+
+      What is left past 3 cm is glass, drawn past the ball it collides as. The
+      ceilings as they stand fall from 16.5 / 8.5 to 2.5 / 5.0; part by part
+      nothing moved (19.6 / 35.0).
+
+      `fit_probe <level>` is what `level_check --fit` was to be, for every
+      body of a level, so no second tool is built. Neither it nor anything
+      else gauges the terrain, or where a cast stops and a small body rests
+      (`Probed`).
    8. **The topple test and the creak.**
       *Half of it is built* (2026-12-20): for footings, as *Footings* under
       "Held solids" above says. Of 24 tiles in the ground of the big dome,
@@ -2057,8 +2081,8 @@ gate A, and whether the runtime is rebuilt at gate B.
 
    The four scenarios of `COLLIDER_FIT_OPTIONS.md` are scenario tests
    (`src/footing/scenarios/play.rs`), each stepped with nothing hanging and no
-   piece leaping at any frame. `level_check --fit` gauges the engine's view
-   over a level. What they and the runs around them leave open:
+   piece leaping at any frame. `fit_probe <level>` gauges every body of a
+   level as it is touched. What they and the runs around them leave open:
 
    - **A dome with two of its three legs blasted away does not look as if it
      fell.** The topple test lets go of it, but it sits down on its own rubble
@@ -2195,9 +2219,9 @@ today's code in phase 2, where its failing cells are gate B's list.
 - **Routes.** Each replaced route is gone, and its object fits better or
   costs less by the numbers above.
 - **Phase 3:** every shipped level holds the held tolerance plus the
-  floor, terrain included, by `level_check --fit`. A big dome whose footing
-  is carved away comes down as at most the break budget in bodies. The
-  four scenarios of `COLLIDER_FIT_OPTIONS.md` pass: chipping by repeated
+  floor, by `fit_probe <level>`; terrain too, which nothing gauges yet. A
+  big dome whose footing is carved away comes down as at most the break
+  budget in bodies. The four scenarios of `COLLIDER_FIT_OPTIONS.md` pass: chipping by repeated
   blasts, the last leg, the neck, and the ground blasted away.
 - **Through gate B:** the same broken bonds give the same colliders in any
   order. A blow is attributed to the same leaf whatever is lodged. A

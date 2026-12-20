@@ -1,6 +1,9 @@
 //! How well each object of a level fits its colliders (no GPU): the level
 //! spawned headless, and every body's colliders gauged against what it
-//! draws (`docs/COLLIDER_FIT.md`).
+//! draws (`docs/COLLIDER_FIT.md`). A solid held to the ground is gauged as
+//! the triangles it collides as where it stands, all its bodies together; its
+//! parts alone, and whatever is loose, as the solids they collide as then.
+//! The terrain itself is not gauged.
 //!
 //! ```text
 //! cargo run --profile quick --bin fit_probe -- levels/test_arena.level.ron --only Outcrop
@@ -212,6 +215,12 @@ fn print(object: &ObjectFit, every_part: bool) {
             lying.colliders_from_ground * 100.0,
             lying.floats * 100.0,
             lying.drawn_in_ground * 100.0,
+        );
+    }
+    if object.open_skin > 0 {
+        println!(
+            "    {} edges open of the triangles it collides as",
+            object.open_skin
         );
     }
     if object.parts.is_empty() {

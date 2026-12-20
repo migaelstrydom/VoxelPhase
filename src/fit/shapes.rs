@@ -8,7 +8,7 @@ use crate::collision::{ConvexShape, ShapeView, AABB};
 
 /// How deep inside another shape a point of a shape's surface must lie to
 /// be no part of the surface they make together, m.
-const BURIED: f32 = 1e-3;
+pub(super) const BURIED: f32 = 1e-3;
 
 /// The engine's convex shapes, each placed: together, what collides.
 pub struct Shapes {

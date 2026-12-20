@@ -5,6 +5,7 @@
 //!   Drawn (closed triangles) ─────────┐
 //!                                     ├──▶ gauge ──▶ Fit { proud, sunk }
 //!   Collided: Shapes │ Triangles ─────┘
+//!             │ Standing (both: a held solid's triangles, the shapes set in it)
 //! ```
 //!
 //! *Proud* is collider outside what is drawn: what a thing stands on in the
@@ -43,6 +44,7 @@ mod lump;
 mod sampling;
 mod shape_surface;
 mod shapes;
+mod standing;
 mod surface_reducer;
 mod triangles;
 
@@ -54,6 +56,7 @@ pub use gauge::{gauge, gauge_where, gauge_within, proud, Fit};
 pub use hull_fitter::{HullFitter, HullLimits, Wrapped};
 pub use looks::{look_triangles, model_triangles};
 pub use shapes::Shapes;
+pub use standing::Standing;
 pub use surface_reducer::{ReducedSurface, SurfaceReducer};
 #[cfg(test)]
 pub(crate) use triangles::tests::box_triangles;

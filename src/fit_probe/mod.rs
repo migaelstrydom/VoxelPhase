@@ -25,4 +25,4 @@ pub use catalogue::{allowance, catalogue, catalogue_level, let_off, Judged, Kind
 pub use floor::{floor, Rested};
 pub use lying::Lying;
 pub use stand::Stand;
-pub use survey::{survey, Measured, ObjectFit, Refit, Standing, Survey, Surveyed};
+pub use survey::{survey, Measured, ObjectFit, Refit, Stood, Survey, Surveyed};
