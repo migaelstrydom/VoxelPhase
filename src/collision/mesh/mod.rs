@@ -6,5 +6,7 @@ pub mod gjk_patch;
 pub mod obb_patch;
 pub mod polygon;
 pub mod seam_filter;
+pub mod solid_plane;
 pub mod solid_side;
 pub mod sphere_patch;
+pub mod way_out;

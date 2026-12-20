@@ -32,11 +32,13 @@ use crate::collision::contact_reducer::ContactReducer;
 use crate::collision::discrete::clipping::{
     clip_against_face_sides, clip_polygon, obb_face, ClipPolygon, ObbFace,
 };
-use crate::collision::mesh::crease_contacts::{crease_edge_contacts, SolidPlane};
+use crate::collision::mesh::crease_contacts::crease_edge_contacts;
 use crate::collision::mesh::crease_edges::{PatchRidges, Ridge};
 use crate::collision::mesh::polygon::point_in_convex_polygon;
 use crate::collision::mesh::seam_filter::{ContactEdge, ContactFace, FilteredPatch};
+use crate::collision::mesh::solid_plane::SolidPlane;
 use crate::collision::mesh::solid_side::pushing_faces;
+use crate::collision::mesh::way_out::{WaysOut, WAY_OUT_PREFERENCE};
 use crate::collision::obb::Obb;
 use crate::collision::segment::segment_segment_closest_points;
 
@@ -61,12 +63,10 @@ pub fn obb_patch_manifold(
 ) -> ContactManifold {
     let mut all_points: SmallVec<[ContactPoint; 4]> = SmallVec::new();
 
-    let pushing = pushing_faces(
-        &patch.faces,
-        obb.center,
-        |normal| obb.project_half_extent(normal),
-        contact_margin,
-    );
+    let reach = |normal: &Vector3<f32>| obb.project_half_extent(normal);
+    let planes = SolidPlane::of_obb(obb);
+    let pushing = pushing_faces(&patch.faces, obb.center, reach, contact_margin);
+    let ways_out = WaysOut::new(&planes, obb.center, reach, &patch.faces);
     let patch_ridges = PatchRidges::of(patch);
 
     // Collect contacts from ALL overlapping faces (individual triangles).
@@ -82,7 +82,7 @@ pub fn obb_patch_manifold(
         let normal = overlap.normal;
         let ridges: SmallVec<[Ridge; 3]> = patch_ridges.of_face(face).collect();
         if let Some(own) = OwnFacePush::shortest(obb, face, &ridges) {
-            if own.depth + OWN_AXIS_PREFERENCE < overlap.depth {
+            if own.depth + WAY_OUT_PREFERENCE < overlap.depth {
                 own.contacts_from_face(face, contact_margin, &mut all_points);
                 continue;
             }
@@ -91,6 +91,13 @@ pub fn obb_patch_manifold(
         let clipped = clip_against_face_sides(&face.vertices, normal, &support.vertices);
 
         let face_point = face.vertices[0];
+        let add = |points: &mut SmallVec<[ContactPoint; 4]>, at, raw_depth, vertex: usize| {
+            let feature = face.feature_id.with_vertex(vertex as u32);
+            let contact = ContactPoint::new(at, normal, raw_depth, feature).on(face.surface);
+            if !ways_out.refute_face(face, &contact) {
+                points.push(contact);
+            }
+        };
 
         if clipped.is_empty() {
             // Clipping produced no points — try projecting OBB corners.
@@ -104,15 +111,7 @@ pub fn obb_patch_manifold(
                 let projected = corner - normal * signed_dist;
                 if point_in_convex_polygon(&projected, &face.vertices, &normal) {
                     let vi = nearest_support_vertex(&projected, &support.vertices);
-                    all_points.push(
-                        ContactPoint::new(
-                            projected,
-                            normal,
-                            raw_depth,
-                            face.feature_id.with_vertex(vi as u32),
-                        )
-                        .on(face.surface),
-                    );
+                    add(&mut all_points, projected, raw_depth, vi);
                 }
             }
             continue;
@@ -126,22 +125,15 @@ pub fn obb_patch_manifold(
             }
             let projected = p - normal * signed_dist;
             let vi = nearest_support_vertex(&projected, &support.vertices);
-            all_points.push(
-                ContactPoint::new(
-                    projected,
-                    normal,
-                    raw_depth,
-                    face.feature_id.with_vertex(vi as u32),
-                )
-                .on(face.surface),
-            );
+            add(&mut all_points, projected, raw_depth, vi);
         }
     }
 
     crease_edge_contacts(
-        &SolidPlane::of_obb(obb),
+        &planes,
         |u| obb.center.coords.dot(u) + obb.project_half_extent(u),
         patch,
+        &ways_out,
         contact_margin,
         &mut all_points,
     );
@@ -203,12 +195,6 @@ fn test_obb_face_overlap(
 
     Some(FaceOverlap { normal, depth })
 }
-
-/// How much sooner, in metres, one of the OBB's own faces must clear a mesh
-/// face than the mesh face's normal does to be the axis it is pushed along.
-/// Where the two agree, as for a box lying flat on flat ground, the mesh
-/// face's normal is kept.
-const OWN_AXIS_PREFERENCE: f32 = 1.0e-3;
 
 /// How far, as a cosine, a push may lean into a face it leaves along a ridge
 /// of: the ridge between a vertical wall and the ground above it lets a box

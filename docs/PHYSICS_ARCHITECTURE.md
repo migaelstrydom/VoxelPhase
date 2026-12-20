@@ -176,7 +176,8 @@ patch around the collider, then run the mesh pipeline in `collision/mesh/`:
 MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ manifold
             merge coplanar      (faces + boundary/       sphere_patch, capsule_patch,
             triangles into      crease edges)            obb_patch, gjk_patch (hulls)
-            convex quads                                  + crease_contacts, solid_side
+            convex quads                                  + crease_contacts, solid_side,
+                                                            way_out
 ```
 
 - Mesh contacts take the **face normal**, and depth comes from projecting the shape's
@@ -188,6 +189,10 @@ MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ 
 - `crease_edges` / `crease_contacts`: convex ridges that no face contact reaches (a post's
   edge, a hilltop fold) push the shape out along whichever of its face normals clears the
   whole run of the crease.
+- `way_out`: a face or a crease claims a depth of more than a millimetre only of a shape
+  that is in the solid: the shape meets it (or comes in under it through a face that runs on
+  to it), and leaves the solid by no shorter way through a face the solid is convex towards.
+  A shape standing beside a solid, under its top and across its brink, has no depth in it.
 - `border`: a surface that is one tile of a larger one knows its neighbours' triangles at
   the seam (`TriangleSurface::bordered`). They make its seams flat or creased as they are in
   the whole, and what is past a seam is left to the neighbour; nothing ever touches them.

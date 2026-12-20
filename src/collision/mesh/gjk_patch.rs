@@ -17,10 +17,12 @@ use smallvec::SmallVec;
 use crate::collision::contact::{ContactManifold, ContactPoint};
 use crate::collision::contact_reducer::ContactReducer;
 use crate::collision::discrete::clipping::clip_against_face_sides;
-use crate::collision::mesh::crease_contacts::{crease_edge_contacts, SolidPlane};
+use crate::collision::mesh::crease_contacts::crease_edge_contacts;
 use crate::collision::mesh::polygon::point_in_convex_polygon;
 use crate::collision::mesh::seam_filter::{ContactFace, FilteredPatch};
+use crate::collision::mesh::solid_plane::SolidPlane;
 use crate::collision::mesh::solid_side::pushing_faces;
+use crate::collision::mesh::way_out::WaysOut;
 use crate::collision::obb::Obb;
 use crate::collision::shape_view::{ShapeView, SupportFace, SupportFaceExtractor};
 use crate::collision::support::ConvexSupport;
@@ -123,19 +125,21 @@ pub fn gjk_patch_manifold<S: ConvexSupport + SupportFaceExtractor + MeshContactS
     let mut all_points: SmallVec<[ContactPoint; 4]> = SmallVec::new();
 
     let centre = shape.centre();
-    let pushing = pushing_faces(
-        &patch.faces,
-        centre,
-        |normal| (centre - shape.support(-normal)).dot(normal),
-        margin,
-    );
+    let reach = |normal: &Vector3<f32>| (centre - shape.support(-normal)).dot(normal);
+    let planes = shape.face_planes();
+    let pushing = pushing_faces(&patch.faces, centre, reach, margin);
+    let ways_out = WaysOut::new(&planes, centre, reach, &patch.faces);
     for (face, _) in patch.faces.iter().zip(&pushing).filter(|(_, &p)| p) {
         if face.vertices.len() < 3 {
             continue;
         }
 
         let face_contacts = gjk_epa_vs_face(shape, face, margin);
-        all_points.extend(face_contacts);
+        all_points.extend(
+            face_contacts
+                .into_iter()
+                .filter(|contact| !ways_out.refute_face(face, contact)),
+        );
     }
 
     if patch
@@ -144,9 +148,10 @@ pub fn gjk_patch_manifold<S: ConvexSupport + SupportFaceExtractor + MeshContactS
         .any(|edge| edge.normal_b.is_some())
     {
         crease_edge_contacts(
-            &shape.face_planes(),
+            &planes,
             |u| shape.support(*u).coords.dot(u),
             patch,
+            &ways_out,
             margin,
             &mut all_points,
         );

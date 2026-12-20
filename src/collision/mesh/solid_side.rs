@@ -152,13 +152,5 @@ fn is_outpushed(index: usize, faces: &[ContactFace], candidates: &[Option<Candid
 
 /// Whether `face`'s centroid lies on or behind `plane_of`'s plane.
 fn is_behind(face: &ContactFace, plane_of: &ContactFace) -> bool {
-    (centroid(face) - plane_of.vertices[0]).dot(&plane_of.normal) <= BEHIND_EPSILON
-}
-
-fn centroid(face: &ContactFace) -> Point3<f32> {
-    let sum = face
-        .vertices
-        .iter()
-        .fold(Vector3::zeros(), |acc, v| acc + v.coords);
-    Point3::from(sum / face.vertices.len() as f32)
+    (face.centroid() - plane_of.vertices[0]).dot(&plane_of.normal) <= BEHIND_EPSILON
 }

@@ -71,6 +71,17 @@ pub struct ContactFace {
     pub surface: SurfaceId,
 }
 
+impl ContactFace {
+    /// The mean of its vertices.
+    pub fn centroid(&self) -> Point3<f32> {
+        let sum = self
+            .vertices
+            .iter()
+            .fold(Vector3::zeros(), |sum, v| sum + v.coords);
+        Point3::from(sum / self.vertices.len() as f32)
+    }
+}
+
 /// A boundary or crease edge, valid as a contact feature.
 ///
 /// Carries the adjacent face normals for Gauss map filtering in edge-edge
