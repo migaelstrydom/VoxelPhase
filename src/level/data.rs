@@ -1341,7 +1341,7 @@ pub enum LevelObject {
     /// and bursts the glass in its openings.
     Outcrop {
         /// Position (x, z). It stands on the lowest ground round its
-        /// footprint there.
+        /// footprint there, its sides over any that falls away steeply.
         pos: (f32, f32),
         /// Which form, and what is chosen of it, e.g. `Spires(spikes: 5)`.
         form: OutcropForm,

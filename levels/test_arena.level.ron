@@ -33,6 +33,19 @@ Level(
                         shore_height: 0.0, height: 5.0, rise: 0.6, skirt: 0.0,
                         warp: 0.0, relief: 0.0, seed: 51,
                     ),
+                    // Two terrain spires with an outcrop on top of each, to be
+                    // shot from under it: an egg, and a cluster of spires. Two
+                    // metres across, as the metre voxels round them.
+                    Landmass(
+                        outline: [(11.7, 45.7), (13.3, 45.7), (13.3, 47.3), (11.7, 47.3)],
+                        shore_height: 4.0, height: 4.0, rise: 0.1, skirt: 0.0,
+                        warp: 0.0, relief: 0.0, seed: 52,
+                    ),
+                    Landmass(
+                        outline: [(20.7, 45.7), (22.3, 45.7), (22.3, 47.3), (20.7, 47.3)],
+                        shore_height: 4.0, height: 4.0, rise: 0.1, skirt: 0.0,
+                        warp: 0.0, relief: 0.0, seed: 53,
+                    ),
                 ],
                 volumes: [
                     Caves(
@@ -106,6 +119,10 @@ Level(
                     pos: (-15.5, 52.5), form: Egg(openings: 1), yaw: 120.0,
                     stone: (colour: (0.30, 0.31, 0.24), fresh: (0.52, 0.50, 0.42), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95),
                 ),
+
+                // The outcrops on the two terrain spires.
+                Outcrop(pos: (12.5, 46.5), form: Egg(openings: 2), scale: 2.0, yaw: 45.0),
+                Outcrop(pos: (21.5, 46.5), form: Spires(spikes: 5)),
 
                 // Lighting/material test subjects. Same physics as BeachBall.
                 // `glow` is emitted luminance, so the same number is the same

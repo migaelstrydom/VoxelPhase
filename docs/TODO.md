@@ -185,3 +185,15 @@ a thorn. Things emit them: creatures that trail or blow them, and pieces of
 terrain (a vent, a pool, a mouth in a rock) that let them go. The outcrops'
 glass plugs (`glass::BubbleBurstSystem`) already burst into shards and could
 share how a bubble bursts.
+
+---
+
+## Big piles of rubble cost too much
+
+A big dome blasted into its tiles, all in one heap, takes the frame past its
+budget: 14 to 17 ms of physics, in two snapshots taken in play (2026-12-20,
+about 800 contacts). Finding the contacts between pieces is 9.7 ms of that in
+both and the solver 3.4 to 5.9 ms. The pieces' hulls have up to 32 corners, and
+the heap had not gone to sleep though it looked at rest. To find out: why it
+stays awake, what a pair of such hulls costs, and whether pieces in a heap can
+do with fewer corners.

@@ -199,8 +199,11 @@ impl OutcropDef {
     }
 
     /// The height its foot is set at near `(x, z)`: the lowest ground
-    /// round its footprint, so that on a slope no side of it floats.
+    /// round its footprint, so that on a slope no side of it floats. Ground
+    /// that falls away from under its middle steeper than 45° is the foot of
+    /// a drop it stands over, at a brink or on a spire narrower than itself.
     fn foot_height(&self, terrain: &TerrainWorld) -> Option<f32> {
+        let centre = terrain.mesh_surface_height_at(self.pos.0, self.pos.1)?;
         let reach = FOOT_REACH * self.form.footprint() * self.scale;
         let around = (0..FOOT_SAMPLES).map(|k| {
             let azimuth = TAU * k as f32 / FOOT_SAMPLES as f32;
@@ -209,10 +212,10 @@ impl OutcropDef {
                 self.pos.1 + reach * azimuth.sin(),
             )
         });
-        let centre = terrain.mesh_surface_height_at(self.pos.0, self.pos.1)?;
         Some(
             around
                 .filter_map(|(x, z)| terrain.mesh_surface_height_at(x, z))
+                .filter(|ground| centre - ground <= reach)
                 .fold(centre, f32::min),
         )
     }
@@ -877,13 +880,12 @@ mod tests {
         }
     }
 
-    /// Where the ground under a foot goes, the whole outcrop is let go at
-    /// once: it moves as one body of hulls, and starts without a jump.
-    #[test]
-    fn with_its_ground_gone_it_is_let_go_as_its_hulls() {
-        const LEVEL: &str = r#"
+    /// Ground at height 0 shaped by `features`, as a level states them.
+    fn ground(features: &str) -> TerrainWorld {
+        let level = format!(
+            r#"
             Level(
-                name: "Flat",
+                name: "Ground",
                 segments: [(
                     name: "main",
                     terrain: Terrain(
@@ -891,17 +893,40 @@ mod tests {
                         bounds: (min: (-16.0, -8.0, -16.0), max: (16.0, 8.0, 16.0)),
                         base_height: 0.0,
                         material_layers: [(depth: 999.0, material: Dirt)],
-                        features: [],
+                        features: [{features}],
                     ),
                 )],
                 placements: [Root(segment: "main")],
                 player_spawn: (10.0, 2.0, 10.0),
             )
-        "#;
-        let mut level: Level = ron::from_str(LEVEL).expect("the level parses");
+        "#
+        );
+        let mut level: Level = ron::from_str(&level).expect("the level parses");
         level.frames = resolve_placements(&level).expect("its placement resolves");
+        build_terrain(&level)
+    }
+
+    /// A big rock on a spire narrower than itself stands on its top, not on
+    /// the ground at the spire's foot with the spire through it.
+    #[test]
+    fn on_a_spire_narrower_than_itself_it_stands_on_top() {
+        let terrain = ground("Plateau(min: (-1.0, -1.0), max: (1.0, 1.0), height: 4.0)");
+        let big = OutcropDef {
+            scale: 2.0,
+            ..spires()
+        };
+        let top = terrain.mesh_surface_height_at(0.0, 0.0).unwrap();
+        assert!(top > 3.0, "the spire is {top} m high");
+        let foot = big.foot_height(&terrain).unwrap();
+        assert!(top - foot < 0.5, "its foot is at {foot} on a top at {top}");
+    }
+
+    /// Where the ground under a foot goes, the whole outcrop is let go at
+    /// once: it moves as one body of hulls, and starts without a jump.
+    #[test]
+    fn with_its_ground_gone_it_is_let_go_as_its_hulls() {
         let mut world = world();
-        world.insert(build_terrain(&level));
+        world.insert(ground(""));
         let outcrop = spires().spawn(&mut world, &[MaterialId(0), MaterialId(1)])[0];
         let body = body_of(&world, outcrop);
         {
