@@ -10,6 +10,7 @@
 //!                                           AnchorShareSystem ├▶ PartDrawSystem
 //!                                           PlantShareSystem  │
 //!                                           PlumbingShareSystem │
+//!                                           BubbleShareSystem │
 //!                                           HeldTilesSystem ────┘
 //! ```
 
@@ -25,7 +26,8 @@ use crate::flinders::Flinder;
 use crate::foliage::Foliage;
 use crate::fracture::{CompoundFracture, Debris, DebrisBudget, FractureSystem, PieceSplits};
 use crate::glass::{
-    BrittleSheet, BubbleBurstSystem, GlassBubbles, GlassCrackSystem, SheetShareSystem,
+    BrittleSheet, BubbleBurstSystem, BubbleShareSystem, GlassBubbles, GlassCrackSystem,
+    SheetShareSystem,
 };
 use crate::held::{HeldTiles, HeldTilesSystem};
 use crate::model::PartLooks;
@@ -73,6 +75,7 @@ pub fn run(world: &mut World) {
     BubbleBurstSystem.run_now(world);
     SolidCleaveSystem.run_now(world);
     FractureSystem.run_now(world);
+    BubbleShareSystem.run_now(world);
     SheetShareSystem.run_now(world);
     SolidShareSystem.run_now(world);
     AnchorShareSystem.run_now(world);

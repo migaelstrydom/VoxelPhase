@@ -27,7 +27,7 @@ use crate::foliage::{
 };
 use crate::force_field::ForceFieldSystem;
 use crate::fracture::{DebrisCullSystem, FractureSystem};
-use crate::glass::{BubbleBurstSystem, GlassCrackSystem, SheetShareSystem};
+use crate::glass::{BubbleBurstSystem, BubbleShareSystem, GlassCrackSystem, SheetShareSystem};
 use crate::harm::HarmSystem;
 use crate::held::HeldTilesSystem;
 use crate::input::InputActionSystem;
@@ -136,12 +136,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         )
         // A piece split off a compound gets its owners' shares: a cluster of
         // glass its sheet, a wedge its solid, a welded piece its anchoring, a
-        // branch its leaves.
+        // branch its leaves; glass left with no stone bursts.
         .with(SheetShareSystem, "sheet_share", &["fracture"])
         .with(SolidShareSystem, "solid_share", &["fracture"])
         .with(AnchorShareSystem, "anchor_share", &["fracture"])
         .with(PlantShareSystem, "plant_share", &["fracture"])
         .with(PlumbingShareSystem, "plumbing_share", &["fracture"])
+        .with(BubbleShareSystem, "bubble_share", &["fracture"])
         // Pieces the fracture freed and the level's budget will not keep.
         .with(DebrisCullSystem, "debris_cull", &["fracture"])
         // Whatever has fallen past the bottom of the world is gone; the
@@ -163,6 +164,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
                 "anchor_share",
                 "plant_share",
                 "plumbing_share",
+                "bubble_share",
             ],
         )
         // Animation and sensing. Probes are configured from last-frame

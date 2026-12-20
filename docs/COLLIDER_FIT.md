@@ -968,11 +968,12 @@ body: no hit landed on a bubble, and a bubble bursts by its hits. On a
 static body the hits name the plug, and over 17 plugs a walking player, a
 running one and a thrown box burst 11, 16 and 7, against 10, 15 and 7 on the
 welded hulls (2026-12-19). A plug never touches the stone it is set in,
-being of the same body. When every tile holding it leaves, it goes as a
-piece of its own, or with those it is still bonded to, and bursts there by
-the same blows. Glass at the foot, freed with the ground under it whole, is
-pushed up out of it by as much as it stood in, a metre for the big dome's
-arches.
+being of the same body. A piece of stone that breaks off with a bubble still
+bonded to it carries the bubble off whole. A bubble a break leaves with no
+stone, alone or with others of its kind, bursts there and then
+(`glass::BubbleShareSystem`): it is set into the stone round it and, at a
+dome's foot, into the ground, and as a ball of its own it would start inside
+both and be thrown out of them.
 
 **A struck tile** is cleaved as its hull (`cleave`), which lies behind the
 cuts that bound it, so no wedge starts inside the wall a neighbour gains. A

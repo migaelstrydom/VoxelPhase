@@ -15,20 +15,23 @@
 //! A bubble is a part of the compound like any other, bonded to what holds
 //! it, so the stone stays whole while it stands; it is far weaker than
 //! those bonds, so a blast that would break them bursts it first. A bubble
-//! carried off on a piece before it burst stays whole on it.
+//! carried off on a piece of stone before it burst stays whole on it; one a
+//! break leaves with no stone holding it bursts where it is
+//! (`BubbleShareSystem`, after the fracture): it is set into the stone and the
+//! ground round it, and would be thrown out of them as a ball of its own.
 
 use std::sync::Arc;
 
 use nalgebra::{Point3, Vector3};
 use rand::Rng;
 use specs::{
-    Builder, Component, DenseVecStorage, Entities, Join, LazyUpdate, LendJoin, Read, ReadStorage,
-    System, Write, WriteStorage,
+    Builder, Component, DenseVecStorage, Entities, Entity, Join, LazyUpdate, LendJoin, Read,
+    ReadStorage, System, Write, WriteStorage,
 };
 
 use crate::components::{ModelInstance, Orientation, Position, Renderable, RigidBodyComponent};
 use crate::flinders::{surface_area, Flight, Flinder};
-use crate::fracture::{contact_blows, glitter_emitter, CompoundFracture};
+use crate::fracture::{contact_blows, glitter_emitter, CompoundFracture, PieceSplits};
 use crate::model::{shattered, Model, ModelPart, PartLooks};
 use crate::physics::{ColliderHandle, PhysicsImpulseQueue, PhysicsWorld, RigidBodyHandle};
 use crate::systems::PhysicsResource;
@@ -65,6 +68,18 @@ pub struct GlassBubbles {
     pub strength: f32,
     /// The blow on a bubble that bursts it, N·s.
     pub toughness: f32,
+}
+
+impl GlassBubbles {
+    /// The same bubbles as they are on a piece that has come off: whole, and
+    /// burst by no blast or blow, only by the loss of the stone they are in.
+    fn carried_off(&self) -> Self {
+        Self {
+            bubbles: self.bubbles.clone(),
+            strength: f32::INFINITY,
+            toughness: f32::INFINITY,
+        }
+    }
 }
 
 /// Bursts the bubbles a blast or a blow was too much for.
@@ -157,6 +172,76 @@ impl<'a> System<'a> for BubbleBurstSystem {
     }
 }
 
+/// Sees to the bubbles of a compound that has just come apart. Those on a
+/// piece with stone are the piece's, whole; those left with no stone burst.
+pub struct BubbleShareSystem;
+
+impl<'a> System<'a> for BubbleShareSystem {
+    type SystemData = (
+        Entities<'a>,
+        Read<'a, PieceSplits>,
+        WriteStorage<'a, GlassBubbles>,
+        ReadStorage<'a, RigidBodyComponent>,
+        ReadStorage<'a, PartLooks>,
+        Write<'a, PhysicsResource>,
+        Read<'a, LazyUpdate>,
+    );
+
+    fn run(
+        &mut self,
+        (entities, splits, mut bubbles, bodies, looks, mut physics, lazy): Self::SystemData,
+    ) {
+        let mut came_apart: Vec<Entity> = Vec::new();
+        for split in splits.iter() {
+            if let Some(share) = bubbles.get(split.from).map(GlassBubbles::carried_off) {
+                let _ = bubbles.insert(split.piece, share);
+                came_apart.extend([split.piece, split.from]);
+            }
+        }
+        came_apart.sort_unstable();
+        came_apart.dedup();
+
+        let mut rng = rand::thread_rng();
+        for entity in came_apart {
+            let (Some(glass), Some(body)) = (bubbles.get_mut(entity), bodies.get(entity)) else {
+                continue;
+            };
+            let Some(rigid) = physics.world.body(body.0) else {
+                continue;
+            };
+            glass
+                .bubbles
+                .retain(|bubble| rigid.colliders().contains(&bubble.collider));
+            if glass.bubbles.is_empty() {
+                bubbles.remove(entity);
+                continue;
+            }
+            if glass.bubbles.len() < rigid.colliders().len() {
+                continue;
+            }
+            for bubble in &glass.bubbles {
+                if let Some(look) = looks
+                    .get(entity)
+                    .and_then(|looks| looks.get(bubble.collider))
+                {
+                    fling_shards(
+                        &physics.world,
+                        body.0,
+                        bubble.collider,
+                        look,
+                        Vector3::zeros(),
+                        &entities,
+                        &lazy,
+                        &mut rng,
+                    );
+                }
+            }
+            physics.world.remove_body(body.0);
+            let _ = entities.delete(entity);
+        }
+    }
+}
+
 /// The bubble `collider` on `body`, drawn as `look`, burst: a glitter where
 /// it was, and its shards flung out of its middle as flinders, the way a
 /// blast pushed it (`push`) more than any other.
@@ -234,6 +319,7 @@ mod tests {
     use crate::explosion::Explosion;
     use crate::fracture::{Bond, PartGraph};
     use crate::physics::{ColliderDesc, RigidBodyDesc};
+    use crate::time::Time;
 
     /// A loose body's origin goes to its new centre of mass when a bubble of
     /// it bursts, and what bonds the rest is still where it was.
@@ -291,5 +377,95 @@ mod tests {
         let bond = fractures.get(entity).unwrap().graph.bonds()[0];
         let off = (bond.anchor.coords + moved - joint).norm();
         assert!(off < 1.0e-4, "the bond moved {off} m");
+    }
+
+    /// Two bubbles, each between stones that hold it: `loose` with both of its
+    /// own cut off, and `carried` with the one that still holds it. Neither is
+    /// left a ball of its own; the one on its stone stays whole on it, until
+    /// that goes too.
+    #[test]
+    fn a_bubble_goes_with_its_stone_and_bursts_without_any() {
+        let mut world = World::new();
+        breakage::register(&mut world);
+        world.insert(Time::default());
+        let mut physics = PhysicsResource::default();
+        let body = physics.world.create_body(RigidBodyDesc::dynamic());
+        let colliders = [0.0, 1.0, 2.0, 3.0, 9.0].map(|x| {
+            let half = if x == 9.0 { 2.0 } else { 0.4 };
+            let block = ColliderDesc::box_shape(Vector3::repeat(half)).density(1000.0);
+            let block = block.offset_translation(Vector3::x() * x);
+            physics.world.attach_collider(body, block).unwrap()
+        });
+        let [carried, stone, loose, _, _] = colliders;
+        let mut graph = PartGraph::default();
+        let parts = colliders.map(|collider| graph.add_part([collider]));
+        for (a, b) in [(0, 1), (1, 4), (2, 3), (3, 4)] {
+            graph.bond(Bond {
+                a: parts[a],
+                b: parts[b],
+                anchor: Point3::origin(),
+                reach: 0.4,
+                threshold: f32::MAX,
+                toughness: None,
+            });
+        }
+        let glass = [carried, loose].map(|collider| Bubble { collider });
+        let entity = world
+            .create_entity()
+            .with(RigidBodyComponent(body))
+            .with(PartLooks::default())
+            .with(CompoundFracture::new(graph))
+            .with(GlassBubbles {
+                bubbles: glass.to_vec(),
+                strength: 1.0,
+                toughness: 1.0,
+            })
+            .build();
+        world.insert(physics);
+
+        // The stone between `loose` and the rest goes, and with it every bond
+        // of the glass; the one by `carried` comes away with it.
+        {
+            let mut fractures = world.write_storage::<CompoundFracture>();
+            let fracture = fractures.get_mut(entity).unwrap();
+            fracture.sever(parts[3], Vector3::zeros());
+            fracture.graph.break_bonds(|bond| bond.holds(parts[4]));
+        }
+        breakage::run(&mut world);
+        let piece = piece_of(&world, carried).expect("the bubble burst on its stone");
+        assert_eq!(piece, piece_of(&world, stone).unwrap());
+        assert!(
+            piece_of(&world, loose).is_none(),
+            "a ball of glass is loose"
+        );
+
+        let entity = {
+            let bodies = world.read_storage::<RigidBodyComponent>();
+            let entities = world.entities();
+            let of_piece = (&entities, &bodies).join().find(|(_, b)| b.0 == piece);
+            of_piece.unwrap().0
+        };
+        {
+            let mut fractures = world.write_storage::<CompoundFracture>();
+            let fracture = fractures.get_mut(entity).unwrap();
+            fracture.sever(parts[1], Vector3::zeros());
+        }
+        breakage::run(&mut world);
+        assert!(piece_of(&world, stone).is_some());
+        assert!(
+            piece_of(&world, carried).is_none(),
+            "a ball of glass is loose"
+        );
+    }
+
+    /// The body `collider` is on, if it is still on one.
+    fn piece_of(world: &World, collider: ColliderHandle) -> Option<RigidBodyHandle> {
+        let physics = world.read_resource::<PhysicsResource>();
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        let mut bodies = bodies.join().map(|body| body.0);
+        bodies.find(|body| {
+            let rigid = physics.world.body(*body);
+            rigid.is_some_and(|rigid| rigid.colliders().contains(&collider))
+        })
     }
 }
