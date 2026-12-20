@@ -20,6 +20,8 @@ const LEAP: f32 = 0.4;
 /// How far from a grenade it may still break a piece off, m: its blast
 /// reaches 5.
 const REACH: f32 = 5.0;
+/// The most grenades it may take to bring down what rubble props up.
+const MOST_AT_RUBBLE: usize = 12;
 
 /// Watches a yard frame by frame for what no player should see.
 struct Watch {
@@ -139,10 +141,11 @@ fn legs(yard: &Yard) -> Vec<Vec<Point3<f32>>> {
 }
 
 /// A dome with three notches through its wall stands on three legs. It
-/// stands on two of them, and comes down when the second goes, though the
-/// third still has its ground.
+/// stands on two of them, and is let go of when the second goes, though the
+/// third still has its ground. Its own rubble may prop it up where it stood:
+/// grenades at that bring it down.
 #[test]
-fn a_rock_with_one_leg_left_of_three_comes_down() {
+fn a_rock_with_one_leg_left_of_three_comes_down_off_its_rubble() {
     let rock =
         "Outcrop(pos: (0.0, 0.0), form: Dome(holes: 1, notches: 3), scale: 2.0, seed: Some(7))";
     let mut watch = Watch::over(Yard::with(rock));
@@ -162,6 +165,23 @@ fn a_rock_with_one_leg_left_of_three_comes_down() {
     );
     watch.run(2.0);
     assert!(!watch.yard.stands(), "it stands on one leg of three");
+
+    let lean = |yard: &Yard| {
+        let up = yard.read(yard.body(), |rigid| rigid.rotation() * Vector3::y());
+        up.y.clamp(-1.0, 1.0).acos().to_degrees()
+    };
+    for at in [&legs[0], &legs[1]]
+        .into_iter()
+        .flatten()
+        .take(MOST_AT_RUBBLE)
+    {
+        if lean(&watch.yard) < 20.0 {
+            watch.blast(at + Vector3::y() * 0.3);
+            watch.run(1.0);
+        }
+    }
+    let lean = lean(&watch.yard);
+    assert!(lean > 20.0, "its rubble gone, it leans {lean} degrees");
 }
 
 /// Grenades at the outside of a leg, until no footing of it is left.

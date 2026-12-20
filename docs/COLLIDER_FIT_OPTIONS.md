@@ -116,10 +116,10 @@ that a piece lets go.
 
 | # | Scenario | What decides the break | Today |
 |---|---|---|---|
-| 1 | Chipping at a large structure with repeated blasts | The blast severs the cells it reaches; damage builds up on those it nearly reached | Partly: the nearest tiles come off, at one fixed size, and nothing builds up |
-| 2 | Two of three legs blasted away; the last snaps and it all comes down | The weight and leverage of what a lone support holds, against its strength | No: weight alone never breaks a bond |
-| 3 | A neck blasted away; the part it held falls | Connection: whatever loses its path to the ground comes off whole | Yes; limbs are cut at their necks |
-| 4 | The ground blasted from under it; it falls | The tie to the ground lets go, it falls as a body, the landing breaks it | Yes in principle; not watched on a big one |
+| 1 | Chipping at a large structure with repeated blasts | The blast severs the cells it reaches; damage builds up on those it nearly reached | Yes: up to a fifth of a dome a grenade, near where it lands, and the rest stands. Tiles are one fixed size, and nothing builds up |
+| 2 | Two of three legs blasted away; the last snaps and it all comes down | The weight and leverage of what a lone support holds, against its strength | Half: a dome between three notches is let go of when the second leg goes, but its own rubble mostly props it up where it stood, until that is blasted too. A leg above ground, held by a bond, is not judged by weight |
+| 3 | A neck blasted away; the part it held falls | Connection: whatever loses its path to the ground comes off whole | Yes. A spire comes off and lands whole; a horn is broken in two or three by the blast that fells it |
+| 4 | The ground blasted from under it; it falls | The tie to the ground lets go, it falls as a body, the landing breaks it | Yes up to about 20 t: it creaks if any footing is left, then mostly goes over in one piece. Bigger ones are let go of but often sit where they are |
 
 - 1 needs piece sizes in a hierarchy, or a grenade takes a tile or nothing.
 - 2 needs only the cheap form of stress: the runtime already knows the mass

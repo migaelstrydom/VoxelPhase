@@ -1017,7 +1017,11 @@ into its hole, the spires 68° and the horns 69°, and none rises first; before
 bedding they came up by 0.36, 0.42 and 0.10 m, and the dome at 3.5 by 1.30 m.
 Of the tiles in the ground cut loose alone, none rises.
 
-*Known limits.* The topple test counts footings, not all that a rock touches.
+*Known limits.* A collider is bedded by one depth, the deepest of its contacts.
+A tile that tips out past a crater's wall touches the wall first, shallowly,
+and is then found deeper in the flat ground above it: that much of it is
+pushed out. The spires at 1.2 rise 7 cm as they go over, 5.6 of them in one
+frame. The topple test counts footings, not all that a rock touches.
 The dome at 3.5 with the ground swept from under its east half fails the test
 and is let go of, yet stays: its walls sit round the ground it encloses, and
 its east plug stands on the crater's far side. With those dug too it tips 13°.
@@ -1172,13 +1176,30 @@ the same steps follow.
 
 #### A rule of thumb for loose pieces
 
-**Tough against knocks after the first break.** A body made by a break
-carries `toughened`, a factor well above 1 on what a hit must be to break
-its bonds. Blasts are judged as before, so a fallen piece still chips. A
-felled spire then lands whole and can be walked on, and a falling top does
-not set off a chain of breaks below it. A rock whose ground was blasted
-away was not made by a break: it lands at its built strength, and the
-landing may break it.
+**Tough against knocks after the first break.** A piece that breaks off and
+that nothing holds takes a blow `PieceTraits::toughened` times as hard as the
+whole would before it breaks further: 20 for an outcrop, 1 for every other
+compound. The factor is set when the piece's share of the compound is made
+(`CompoundFracture::share`), never multiplied, so a piece of a piece is no
+tougher. Blasts are judged as before, so a fallen piece still chips. A rock
+whose ground was blasted away was not made by a break: it lands at its built
+strength, and the landing may break it.
+
+It covers cleaving as well as bonds. Most spires are a single tile, with no
+bond in them to break: it is the cleave of the struck tile
+(`SolidCleaveSystem`, 1,750 N·s) that shatters them, under landing blows of
+up to 30,000 N·s. Limbs cut at the neck and pushed over, how many of those
+that fell landed whole (2026-12-20, three seeds of each form, several copies
+of each limb; those left balanced on the cut are not counted, so the totals
+differ):
+
+| Limb | As built | Bonds ×20 only | Cleaving ×20 only | Both ×5 | Both ×10 | Both ×20 |
+|---|---|---|---|---|---|---|
+| Under 1.2 m | 30/30 | 30/30 | 30/30 | 30/30 | 30/30 | 30/30 |
+| Spires, 1.2 to 3 m | 0/58 | 0/58 | 63/63 | 61/63 | 63/63 | 63/63 |
+| Horns, 1.2 to 3 m | 45/70 | 45/70 | 58/77 | 77/77 | 77/77 | 77/77 |
+| Spires over 3 m | 0/22 | 0/22 | 32/36 | 1/36 | 17/36 | 36/36 |
+| Horns over 3 m | 0/18 | 0/18 | 21/42 | 6/42 | 42/42 | 42/42 |
 
 #### Live cutters
 
@@ -2030,10 +2051,36 @@ gate A, and whether the runtime is rebuilt at gate B.
       14.5 ms, 6.6 of them physics and 7.5 its looks drawn again. What is let
       go of in the ground is held there, not squeezed up (bedding, as above).
       Open: lone bonds as supports.
-   9. **Tough against knocks after the first break.**
+   9. **Tough against knocks after the first break.** *Built* (2026-12-20), as
+      "A rule of thumb for loose pieces" says. The plan was a factor on bonds
+      alone, which changed nothing: cleaving had to take it too.
 
-   The four scenarios of `COLLIDER_FIT_OPTIONS.md` become scenario tests,
-   and `level_check --fit` gauges the engine's view over a level.
+   The four scenarios of `COLLIDER_FIT_OPTIONS.md` are scenario tests
+   (`src/footing/scenarios/play.rs`), each stepped with nothing hanging and no
+   piece leaping at any frame. `level_check --fit` gauges the engine's view
+   over a level. What they and the runs around them leave open:
+
+   - **A dome with two of its three legs blasted away does not look as if it
+     fell.** The topple test lets go of it, but it sits down on its own rubble
+     and the stubs of its wall and stays level, 2 cm lower. Of seven such
+     domes at scales 1 to 3, the grenades broke one up, one leant 10°, four
+     stayed level and one was not let go of. Grenades at the rubble bring it
+     down.
+   - A horn comes off in two or three pieces, broken by the blast that fells
+     it: its own tiles are bonded hardly harder (1,200 N·s/m²) than its neck
+     (1,100).
+   - A big spire severed at its neck often stays standing on the flat cut,
+     loose, until something pushes it.
+   - The stone a first grenade frees from a dome can stay wedged where it was,
+     so the dome looks whole but for its seams.
+   - The dome at 3.5, and most rocks at 2.0, are let go of when dug on one
+     side, and do not move (*Known limits*, above).
+   - On slopes of 15° and 25°, dug from four sides, every rock at about 1 goes
+     over or down into the hole at 95 % of its mass or more in one piece, and
+     none rises.
+   - Riding a rock down, or standing on one as it lets go, gives the player
+     light blows only. A 3 t spire falling on them knocks them down; a 2.5 t
+     horn coming down on their head at 4 m/s does not.
 
    **Gate B: is the runtime worth rebuilding?** The list is the battery's
    failing cells, the baseline's comparisons and what play shows: pieces
