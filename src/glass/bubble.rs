@@ -15,10 +15,11 @@
 //! A bubble is a part of the compound like any other, bonded to what holds
 //! it, so the stone stays whole while it stands; it is far weaker than
 //! those bonds, so a blast that would break them bursts it first. A bubble
-//! carried off on a loose piece of stone before it burst stays whole on it, and
-//! one on a piece that still stands held bursts as before; one a break leaves with no stone holding it bursts where it is
-//! (`BubbleShareSystem`, after the fracture): it is set into the stone and the
-//! ground round it, and would be thrown out of them as a ball of its own.
+//! carried off on a loose piece of stone before it burst stays whole on it,
+//! and one on a piece that still stands held bursts as before; one a break
+//! leaves with no stone holding it bursts where it is (`BubbleShareSystem`,
+//! after the fracture): it is set into the stone and the ground round it, and
+//! would be thrown out of them as a ball of its own.
 
 use std::sync::Arc;
 
@@ -177,7 +178,8 @@ impl<'a> System<'a> for BubbleBurstSystem {
 
 /// Sees to the bubbles of a compound that has just come apart. Those on a
 /// piece with stone are the piece's, and burst on as light a blow as before
-/// if the piece is held where it stands, on none if it is loose; those left with no stone burst.
+/// if the piece is held where it stands, on none if it is loose; those left
+/// with no stone burst.
 pub struct BubbleShareSystem;
 
 impl<'a> System<'a> for BubbleShareSystem {
