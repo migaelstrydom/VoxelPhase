@@ -131,6 +131,11 @@ impl Wrapped {
             .offset_rotation(self.frame.rotation)
     }
 
+    /// The hull in the frame of what was drawn.
+    pub fn in_place(&self) -> ConvexHull {
+        self.hull.translated(self.frame.translation.vector)
+    }
+
     /// The same hull where it was, its frame's origin at its centre of
     /// volume: where a body takes a collider's weight to be.
     pub fn about_its_centroid(&self) -> Self {

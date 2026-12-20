@@ -110,7 +110,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("Coral", (7.5, 0.0), (7.5, 0.0), WORN_BLOCK),
     let_off("Cypress", (6.0, 25.5), (6.0, 25.5), LEAVES),
     let_off("FleshStone", (9.0, 5.0), (0.0, 0.0), SWOLLEN_BLOCK),
-    let_off("Fountain", (13.5, 32.0), (13.5, 32.0), MADE_BY_HAND),
+    let_off("Fountain", (16.0, 19.0), (16.0, 19.0), "one hull to a block that shatters bridges from its bead to its ends, the basin's disc lies midway between the tips of its petals and their troughs, and the arms' stems are drawn on into the base"),
     let_off("Fruit", (14.0, 39.0), (0.0, 0.0), "rolls, rights itself and floats as a ball, which a peach is flatter than at the top and a blackberry narrower than; stalks and leaves are soft and touch nothing"),
     let_off("GlazedOrb", (0.0, 2.5), (0.0, 0.0), "its gilt studs stand a little out of the ball it rolls on"),
     let_off("HoverSled", (0.0, 12.0), (0.0, 0.0), "its pods stand out under the corners of its belly and touch nothing: their upright sides would stop it at a ledge its belly rides up"),
@@ -188,6 +188,14 @@ const BY_HAND: &[(&str, &str)] = &[
         "its hull is the solid it draws",
     ),
     (
+        "src/app/spawnables/fountain/blocks.rs",
+        "the ball, rods and balls the base and arms are carved from, and the turned stone the rest weighs as",
+    ),
+    (
+        "src/app/spawnables/fountain/tower.rs",
+        "the collider of a wedge, which is the hull it was cut as",
+    ),
+    (
         "src/app/spawnables/hex_prism.rs",
         "its hull is the solid it draws",
     ),
@@ -239,8 +247,6 @@ const PREDATES: &[&str] = &[
     "src/app/spawnables/blocks/drum/drum.rs",
     "src/app/spawnables/dolos.rs",
     "src/app/spawnables/fence_post.rs",
-    "src/app/spawnables/fountain/blocks.rs",
-    "src/app/spawnables/fountain/tower.rs",
     "src/app/spawnables/framed_window.rs",
     "src/app/spawnables/glass_sheet.rs",
     "src/app/spawnables/house.rs",

@@ -8,8 +8,9 @@ use std::sync::Arc;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 
 use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
+use crate::app::spawnables::shared::rose_stone::STONE;
 use crate::collision::convex_hull::ConvexHull;
-use crate::physics::ColliderDesc;
+use crate::physics::{BulkShape, ColliderDesc, Volume};
 
 /// Sides round a turned block's hull, and rings from pole to pole of a
 /// ball's: enough that a wedge's outline reads as round, and few enough
@@ -63,6 +64,20 @@ impl Block {
         Self {
             collider: ColliderDesc::convex_hull(hull.clone()),
             frame: placed(centre),
+            stone: Some(hull),
+        }
+    }
+
+    /// The same block of stone, touching and shattering as `hull`, which is
+    /// in its frame: the hull of its carving, which bridges the hollows
+    /// between a bead and a collar. It weighs, and catches a blast, as the
+    /// turned stone it was made as, so it breaks off where that would.
+    pub fn touching_as(self, hull: Arc<ConvexHull>) -> Self {
+        let stone = Volume::centred(self.collider.shape.solid().clone());
+        Self {
+            collider: ColliderDesc::convex_hull(hull.clone())
+                .bulk(BulkShape::solid(stone, STONE.density)),
+            frame: self.frame,
             stone: Some(hull),
         }
     }
@@ -247,6 +262,17 @@ mod tests {
                 assert!(face.normal.dot(&on) > 0.0, "a face looks inward");
             }
         }
+    }
+
+    #[test]
+    fn a_block_touching_as_another_hull_weighs_what_it_did() {
+        let block = Block::stone_rod(0.3, Vector3::zeros(), Vector3::y() * 2.0);
+        let mass = hull(&block).compute_volume() * STONE.density;
+        let wider = Block::stone_ball(1.0, Vector3::zeros());
+        let block = block.touching_as(wider.stone.clone().unwrap());
+        assert!(hull(&block).bounding_radius > 0.99);
+        let bulk = block.collider.bulk.as_ref().unwrap();
+        assert!((bulk.mass().unwrap() - mass).abs() < 1.0e-3 * mass);
     }
 
     #[test]

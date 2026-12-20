@@ -22,6 +22,11 @@
 //! (`cleave::BrittleSolid`): a blast right beside a block, or a hard
 //! landing, cleaves it into wedges. A cleaved length of pipe is a broken
 //! one, so the water wells out below it.
+//!
+//! The column, the bulb and the spire touch as a hull wrapped round their
+//! carving; the basin as a disc at the middle of its petals, which a hull
+//! round them would stand 20 cm over; the base and the arms as the ball,
+//! the rods and the balls they are carved from.
 
 use std::f32::consts::{FRAC_PI_4, TAU};
 use std::sync::{Arc, LazyLock};
@@ -37,10 +42,12 @@ use crate::app::spawnables::shared::rose_stone::{
 };
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::cleave::{BrittleSolid, CleaveRule};
+use crate::collision::convex_hull::ConvexHull;
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fit::{look_triangles, Drawn, HullFitter, HullLimits, Tolerance};
 use crate::footing::TerrainAnchored;
 use crate::fracture::{
     Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher, PartGraph,
@@ -51,7 +58,7 @@ use crate::pump::{PipeSection, Plumbing, Spout};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{
-    millimetres, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint,
+    millimetres, MadeOnce, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint,
 };
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
@@ -65,6 +72,9 @@ const GILT: Slot = Slot(1);
 /// Its carving sculpted, by scale in millimetres: every tower of one size
 /// is carved alike.
 static TOWERS: LazyLock<SculptCache<i32>> = LazyLock::new(SculptCache::new);
+/// The hulls its carved blocks touch as, by scale in millimetres: each block
+/// and its hull, in the block's frame.
+static HULLS: LazyLock<MadeOnce<i32, Vec<(usize, Arc<ConvexHull>)>>> = LazyLock::new(MadeOnce::new);
 
 // Every length below is for a tower of scale 1, measured up from the bed.
 
@@ -81,6 +91,11 @@ const COLUMN: (f32, f32) = (1.5, 3.3);
 /// thickness.
 const BASIN_HEIGHT: f32 = 2.75;
 const BASIN_HALF: (f32, f32) = (1.25, 0.09);
+/// The disc it touches as, between the tips of its petals and the troughs
+/// between them: its radius and half its thickness, and how far its middle
+/// is over the basin's.
+const BASIN_TOUCH: (f32, f32) = (1.3, 0.13);
+const BASIN_TOUCH_LIFT: f32 = 0.06;
 
 /// The upper bulb, which the spouts open from.
 const BULB_RADIUS: f32 = 0.72;
@@ -89,6 +104,13 @@ const BULB_HEIGHT: f32 = 3.95;
 /// The spire: its radius, and the heights of its foot and tip.
 const SPIRE_RADIUS: f32 = 0.12;
 const SPIRE: (f32, f32) = (4.55, 6.4);
+
+/// What bounds the hull round a block's carving: corners enough to stay
+/// round, and few enough that a wedge cut from it has room for its cuts.
+const CARVING_LIMITS: HullLimits = HullLimits {
+    hulls: 1,
+    corners: 64,
+};
 
 /// Arms round the base, each holding up an orb. Four, set between the
 /// spouts, so a quarter turn changes nothing.
@@ -257,6 +279,46 @@ fn facing(index: usize, count: usize, offset: f32) -> Vector3<f32> {
 }
 
 impl FountainDef {
+    /// The tower as it stands: as designed, its brittle blocks touching as
+    /// what is carved of them.
+    fn standing(&self) -> Design {
+        let mut design = self.design();
+        for (index, hull) in self.hulls().iter() {
+            let block = design.blocks.remove(*index);
+            design
+                .blocks
+                .insert(*index, block.touching_as(hull.clone()));
+        }
+        design
+    }
+
+    /// The hulls its brittle blocks touch as, made once for its scale.
+    fn hulls(&self) -> Arc<Vec<(usize, Arc<ConvexHull>)>> {
+        HULLS.get_or_make(millimetres(self.scale), || {
+            let looks = self.sculpted().looks(&[MaterialId(0); MATERIAL_COUNT]);
+            let wrapped = [COLUMN_ROD, BULB, SPIRE_ROD].map(|index| {
+                let mut carving = Vec::new();
+                look_triangles(&looks[index], &Isometry3::identity(), &mut carving);
+                let hull = HullFitter::new(CARVING_LIMITS)
+                    .wrap(&Drawn::new(carving), Tolerance::STANDING)
+                    .expect("a carved block encloses a hull");
+                (index, Arc::new(hull.in_place()))
+            });
+            let disc = Block::stone_disc(
+                BASIN_TOUCH.0 * self.scale,
+                BASIN_TOUCH.1 * self.scale,
+                Vector3::zeros(),
+            );
+            let disc = disc.stone.expect("a disc of stone shatters");
+            let lift = Vector3::y() * BASIN_TOUCH_LIFT * self.scale;
+            let mut hulls = Vec::from(wrapped);
+            hulls.push((BASIN, Arc::new(disc.translated(lift))));
+            hulls
+        })
+    }
+
+    /// The tower as it is carved: each block the turned stone it is made
+    /// from.
     fn design(&self) -> Design {
         let s = self.scale;
         let up = Vector3::y();
@@ -532,7 +594,7 @@ impl FountainDef {
         from: Point3<f32>,
         spread: f32,
     ) -> Arc<Model> {
-        let design = self.design();
+        let design = self.standing();
         let looks = self.sculpted().looks(materials);
         let broken = self.wedges(&design, &looks, materials);
         let mut placed = Vec::new();
@@ -642,7 +704,7 @@ impl Spawnable for FountainDef {
     }
 
     fn sculpt_looks(&self) {
-        self.sculpted();
+        self.standing();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -662,7 +724,7 @@ impl FountainDef {
     /// Spawn it standing on the bed at `foot`, welded there, drawn in
     /// `materials` ([`rose_stone::materials`]).
     fn spawn_on(&self, world: &mut World, foot: Point3<f32>, materials: &[MaterialId]) -> Entity {
-        let design = self.design();
+        let design = self.standing();
         let block_looks = self.sculpted().looks(materials);
 
         let mut physics = world.write_resource::<PhysicsResource>();
@@ -901,7 +963,7 @@ mod tests {
     fn the_wedges_of_a_block_enclose_all_its_carving() {
         let def = FountainDef::at((0.0, 0.0));
         let materials = [MaterialId(0), MaterialId(1)];
-        let design = def.design();
+        let design = def.standing();
         let looks = def.sculpted().looks(&materials);
         let mesher = def.wedges(&design, &looks, &materials);
         let mut shattered = 0;
