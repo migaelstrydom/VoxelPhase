@@ -202,6 +202,16 @@ MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ 
   colliders do.
 - A body with `ignores_static` skips static contacts and CCD. This is used for bodies
   welded to the world whose colliders are bedded in terrain.
+- Ground holds what already stood in it, and does not push it out (`bedding.rs`). A body
+  that comes to meet static geometry it did not meet before (`set_ignores_static(false)`,
+  static made dynamic, a piece split off either) has each collider *bedded* as deep as it is
+  then found. That depth is taken off its contacts with static geometry where they are made,
+  so the position and velocity solves, the drives and the events all see one depth, and a
+  contact less deep than the collider's deepest has the rest as a gap. Bedding only shrinks:
+  to the deepest contact each frame, and to nothing once the collider is clear. One wholly
+  under the ground has no contacts either, so `StaticGeometry::is_inside` tells the two
+  apart. Pieces cut from a collider take its bedding (`bed_as`). A body begun or thrown into
+  the ground is not bedded.
 
 **Between bodies** (`dynamic_contacts.rs`): per-collider world bounds, widened over the
 frame's travel for colliders in the speculative band, go through `SweepAndPrune`

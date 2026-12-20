@@ -143,4 +143,8 @@ impl StaticGeometry for SceneryView<'_> {
     fn edge_rounding_at(&self, point: Point3<f32>) -> f32 {
         self.source.edge_rounding_at(point)
     }
+
+    fn is_inside(&self, point: Point3<f32>) -> bool {
+        self.source.is_inside(point)
+    }
 }

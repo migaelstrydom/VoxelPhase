@@ -405,16 +405,43 @@ impl PhysicsWorld {
     }
 
     /// Let a body pass through static geometry, or stop it doing so, waking
-    /// it: what it rests on has changed.
+    /// it: what it rests on has changed. Stopped where it stands in static
+    /// geometry, it is bedded there: held, and not pushed out.
     ///
     /// Returns false if the handle refers to no body.
     pub fn set_ignores_static(&mut self, handle: RigidBodyHandle, ignores: bool) -> bool {
         let Some(body) = self.body_mut(handle) else {
             return false;
         };
+        let met_static = body.meets_static();
         body.set_ignores_static(ignores);
+        if !met_static {
+            self.bed(handle);
+        }
         self.wake_body(handle);
         true
+    }
+
+    /// Bed the colliders of `handle`, which is about to meet static geometry
+    /// it did not meet before, as deep in it as they are found to stand. One
+    /// that still does not meet it is bedded when it does.
+    fn bed(&mut self, handle: RigidBodyHandle) {
+        let Some(body) = self.bodies.get(handle.0).filter(|b| b.meets_static()) else {
+            return;
+        };
+        for collider in body.colliders() {
+            if let Some(collider) = self.colliders.get_mut(collider.0) {
+                collider.set_bedding(f32::INFINITY);
+            }
+        }
+    }
+
+    /// Bed `collider` in static geometry no deeper than `cut_from` was, the
+    /// collider it is a piece of, now detached.
+    pub fn bed_as(&mut self, collider: ColliderHandle, cut_from: &Collider) {
+        if let Some(collider) = self.colliders.get_mut(collider.0) {
+            collider.set_bedding(cut_from.bedding());
+        }
     }
 
     /// Apply an instantaneous linear impulse to one body, waking it.
@@ -992,7 +1019,8 @@ impl PhysicsWorld {
     /// counts the body held by the world ([`is_held_by_world`]).
     ///
     /// Made dynamic, its surfaces become their solids
-    /// ([`loosen_collider`](Self::loosen_collider)), and it is re-centred on
+    /// ([`loosen_collider`](Self::loosen_collider)), it is bedded in the
+    /// static geometry it stands in ([`set_ignores_static`]), re-centred on
     /// its colliders (a static body is not, so pieces split off it leave its
     /// origin off its centre of mass) and woken; the sleeping bodies resting
     /// on it wake through its contacts in the next step.
@@ -1005,6 +1033,7 @@ impl PhysicsWorld {
     /// [`expand_constraints`]: crate::physics::constraint::expand::expand_constraints
     /// [`is_held_by_world`]: Self::is_held_by_world
     /// [`recenter_on_colliders`]: Self::recenter_on_colliders
+    /// [`set_ignores_static`]: Self::set_ignores_static
     pub fn set_body_type(
         &mut self,
         handle: RigidBodyHandle,
@@ -1031,6 +1060,7 @@ impl PhysicsWorld {
                 self.bodies
                     .get_mut(handle.0)?
                     .set_body_type(BodyType::Dynamic);
+                self.bed(handle);
                 self.pose_epoch += 1;
                 let moved = self.recenter_on_colliders(handle);
                 self.sleep_manager.wake_body(handle);
@@ -1350,6 +1380,9 @@ impl PhysicsWorld {
     /// kinematic piece, and for a static piece of a body that is not static:
     /// what moves cannot leave a part of itself standing still.
     ///
+    /// A piece that meets static geometry where its source did not is bedded in
+    /// it ([`set_ignores_static`](Self::set_ignores_static)).
+    ///
     /// The moved colliders' cached contacts are dropped: warm-starting a new
     /// pair of bodies from what the old one met is wrong.
     pub fn split_off(
@@ -1370,6 +1403,7 @@ impl PhysicsWorld {
         let centre = bulk::mass_parts(colliders, &self.colliders)
             .centre()
             .unwrap_or_else(Vector3::zeros);
+        let met_static = source.meets_static();
         let rotation = source.rotation();
         let world_centre = source.position() + rotation * centre;
         let desc = traits.body_desc(
@@ -1393,6 +1427,9 @@ impl PhysicsWorld {
                 collider.set_filter(traits.filter);
             }
             self.manifold_cache.remove_collider(*handle);
+        }
+        if !met_static {
+            self.bed(split);
         }
         for handle in constraints {
             if let Some(constraint) = self.constraints.get_mut(handle.0) {
@@ -1482,7 +1519,7 @@ impl PhysicsWorld {
             let lap = Instant::now();
             generate_static_contacts(
                 &self.bodies,
-                &self.colliders,
+                &mut self.colliders,
                 static_geometry,
                 &narrowphase_config,
                 horizon,

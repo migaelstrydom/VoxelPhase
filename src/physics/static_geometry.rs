@@ -62,6 +62,12 @@ pub trait StaticGeometry: Sync {
         None
     }
 
+    /// Whether `point` is inside the solid the triangles are the surface of.
+    /// `false`, the default, for geometry that is nothing but its surface.
+    fn is_inside(&self, _point: Point3<f32>) -> bool {
+        false
+    }
+
     /// How far the mesh may have rounded off an edge near `point`, in
     /// metres: a voxel mesh cuts any edge lying between its lattice planes
     /// back by up to a voxel. Zero, the default, for geometry meshed exactly.

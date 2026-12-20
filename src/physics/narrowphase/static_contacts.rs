@@ -16,6 +16,7 @@ use crate::physics::handle::{ColliderHandle, RigidBodyHandle};
 use crate::physics::pipeline::pair::{PairHeader, PairManifold};
 use crate::physics::static_geometry::StaticGeometry;
 
+use super::bedding::hold_bedded;
 use super::config::{ContactHorizon, NarrowphaseConfig};
 use super::scope::{ContactRole, ContactScope};
 use super::triangle_contacts::convex_vs_triangles;
@@ -27,14 +28,15 @@ use super::work_buffer::NarrowphaseWorkBuffer;
 /// Appends one `PairManifold` per collider that has contacts (or speculative
 /// contacts) with static geometry. Each manifold carries the collision library's
 /// `ContactManifold` with `FeatureId` per point, wrapped with body/collider/
-/// material metadata.
+/// material metadata. A collider bedded in the geometry claims only what is
+/// deeper than its bedding, which shrinks here: see [`bedding`](super::bedding).
 ///
 /// Output is appended to `buf`, which the caller resets once per frame via
 /// [`NarrowphaseWorkBuffer::begin_frame`]. Static contacts are generated before
 /// dynamic ones, so they lead the buffer.
 pub fn generate_static_contacts(
     bodies: &Arena<RigidBody>,
-    colliders: &Arena<Collider>,
+    colliders: &mut Arena<Collider>,
     static_geometry: &dyn StaticGeometry,
     config: &NarrowphaseConfig,
     horizon: ContactHorizon,
@@ -55,11 +57,14 @@ pub fn generate_static_contacts(
 
     // Each collider's query is independent; collecting keeps collider order,
     // so the buffer is the same whichever thread ran which query.
-    let manifolds: Vec<Option<PairManifold>> = awake_colliders
+    let shared: &Arena<Collider> = colliders;
+    let found: Vec<(Option<PairManifold>, bool)> = awake_colliders
         .par_iter()
         .map(|&(body_handle, body, collider_handle)| {
-            let collider = colliders.get(collider_handle.0)?;
-            collider_vs_static(
+            let Some(collider) = shared.get(collider_handle.0) else {
+                return (None, false);
+            };
+            let manifold = collider_vs_static(
                 body_handle,
                 body,
                 collider_handle,
@@ -67,10 +72,21 @@ pub fn generate_static_contacts(
                 static_geometry,
                 config,
                 horizon,
-            )
+            );
+            (manifold, collider.bedding() > 0.0)
         })
         .collect();
-    buf.manifolds.extend(manifolds.into_iter().flatten());
+    for (&(_, body, handle), (mut pair, is_bedded)) in awake_colliders.iter().zip(found) {
+        if let Some(collider) = colliders.get_mut(handle.0).filter(|_| is_bedded) {
+            let centre = collider.world_center(body.position(), body.rotation());
+            hold_bedded(
+                collider,
+                pair.as_mut().map(|pair| &mut pair.manifold),
+                || static_geometry.is_inside(centre),
+            );
+        }
+        buf.manifolds.extend(pair);
+    }
 }
 
 /// The manifold of one collider against static geometry: its contacts now and,

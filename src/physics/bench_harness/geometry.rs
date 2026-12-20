@@ -60,6 +60,11 @@ impl StaticGeometry for FlatQuadGeometry {
             MeshPatch::new(Vec::new())
         }
     }
+
+    fn is_inside(&self, point: Point3<f32>) -> bool {
+        let (min, max) = (self.bounds.min, self.bounds.max);
+        point.y < 0.0 && (min.x..max.x).contains(&point.x) && (min.z..max.z).contains(&point.z)
+    }
 }
 
 /// Flat grid at y=0 made of unit-sized squares, each split into two triangles.

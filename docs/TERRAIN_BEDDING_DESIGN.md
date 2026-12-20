@@ -101,6 +101,8 @@ A per-body flag: when it's set, the body gets no contacts with static geometry.
   skips sleeping ones (`static_contacts.rs:46`). Static CCD skips them too.
 - It's a general physics feature and names nothing about terrain. The game
   decides when a body ignores static geometry; physics only honours it.
+- Cleared, it leaves the body bedded where it stands: the ground it is in
+  holds it and does not push it out (`narrowphase/bedding.rs`).
 
 ### 3.2 Physics: `ConstraintKind::permits_sleep`
 
@@ -174,8 +176,7 @@ weld, which is too little to be worth a helper.
    - a box half-buried in a flat floor and welded, with the flag set, shows zero
      velocity and sleeps within a second;
    - a ball dropped on it wakes it;
-   - a released box comes out of the floor with no velocity and no overshoot,
-     and ends resting on it.
+   - a released box stays where it stands, held by the floor it is in.
 2. **Game.** Migrate the welded spawnables, cut `released_collider`, and gate
    `TerrainAnchorSystem` on `changed_regions()`. The checks are the rest lint
    (every menhir gone from it, nothing new in it) and system tests: a blast

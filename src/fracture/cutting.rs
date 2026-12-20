@@ -187,8 +187,9 @@ pub fn replace_part(
     }
 
     let world = &mut physics.world;
+    let mut cut = None;
     for collider in &old {
-        world.detach_collider(body, *collider);
+        cut = world.detach_collider(body, *collider).or(cut);
         looks.remove(*collider);
     }
     let mut made = Vec::with_capacity(pieces.len());
@@ -197,6 +198,9 @@ pub fn replace_part(
         let Some(collider) = world.attach_collider(body, piece.collider) else {
             continue;
         };
+        if let Some(cut) = &cut {
+            world.bed_as(collider, cut);
+        }
         looks.insert(collider, piece.look);
         made.push((index, collider, piece.texture_at));
         new_parts.push(NewPart {

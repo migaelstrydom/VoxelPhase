@@ -1007,17 +1007,23 @@ edge of its support. Its ground swept away from one side, the centre is first
 left hanging with 25 to 61 % of the bearing left in the middle case, so a
 quarter catches only slivers the centre's rule lets by.
 
-*Known limit: what is let go while part of it is in the ground is squeezed up
-out of it at once.* Position correction is capped per contact, not per body,
-and a tiled rock has many, so it comes up by as much as it was buried within
-about a frame, with no speed: the dome at 3.5, undermined on one side, 1.30 m,
-and with it what stands on it, up to 0.59 m; at 1, 0.36 m; the spires, 0.42 m;
-the horns, 0.10 m. A shallow wall tile that leans in over its footing is let
-go by the topple test once it stands alone, and comes up the same way (4 of
-24 tried on the big dome, by 0.10 to 0.33 m). A cap per body alone does not cure it:
-at 2 m/s the dome comes up as far, over about a second, and at 0.3 m/s it rides
-up like a lift and does not topple. The cure is the engine's: ground a body
-starts inside should hold it there, not push it out.
+**Let go in the ground.** What is let go while part of it is in the ground
+stays where it stands: ground holds what already stood in it, and does not push
+it out (*bedding*, `physics/narrowphase/bedding.rs`; `PHYSICS_ARCHITECTURE.md`,
+"Narrowphase"). It goes no deeper than it was, tips and lifts out freely, and
+is an ordinary body once out. Undermined on one side, the dome at 1 tips 21°
+into its hole, the spires 68° and the horns 69°, and none rises first; before
+bedding they came up by 0.36, 0.42 and 0.10 m, and the dome at 3.5 by 1.30 m.
+Of the tiles in the ground cut loose alone, none rises.
+
+*Known limits.* The topple test counts footings, not all that a rock touches.
+The dome at 3.5 with the ground swept from under its east half fails the test
+and is let go of, yet stays: its walls sit round the ground it encloses, and
+its east plug stands on the crater's far side. With those dug too it tips 16°.
+And a capsule standing on end in unbroken ground has no depth in it (its ends
+are spheres), so a tree let go with the ground round its foot whole goes
+straight down to its crown. In play a tree is let go when the ground at its
+foot goes, and falls into the hole.
 
 **Why big stone is not simply terrain.** A held solid collides as terrain
 does. The remaining difference is the medium that breaks. A lattice cannot
@@ -2018,10 +2024,11 @@ gate A, and whether the runtime is rebuilt at gate B.
       *Half of it is built* (2026-12-20): for footings, as *Footings* under
       "Held solids" above says. Of 24 tiles in the ground of the big dome,
       their bonds cut, 10 were squeezed up by more than 0.1 m, at most 0.90;
-      now 3 are, at most 0.33. Judging the big dome costs 0.1 to 0.2 ms in the
+      with footings 3 were, at most 0.33, and with bedding none is. Judging the big dome costs 0.1 to 0.2 ms in the
       frame its ground goes (`release`); the frame after it is let go of takes
-      14.5 ms, 6.6 of them physics and 7.5 its looks drawn again. Open: lone bonds as supports, and the engine's
-      squeeze on what is let go while in the ground.
+      14.5 ms, 6.6 of them physics and 7.5 its looks drawn again. What is let
+      go of in the ground is held there, not squeezed up (bedding, as above).
+      Open: lone bonds as supports.
    9. **Tough against knocks after the first break.**
 
    The four scenarios of `COLLIDER_FIT_OPTIONS.md` become scenario tests,
@@ -2310,9 +2317,6 @@ hangs. What else it saw, none of it built against yet:
 - **The topple test's numbers.** For footings they are settled, and a test
   holds that every outcrop of the catalogue stands as built. What a lone
   bond may lose is not.
-- **Ground that a loosened rock starts in** throws it up by as much as it was
-  buried (*Footings*, under "Held solids"). How the engine should treat it is
-  not decided.
 - **How many pieces a true fit makes.** Holding loose pieces to 3 cm means
   a whole dome coming down is over a hundred hulls. What today's tiles
   cost, on the arena after the fix below (`fit_probe --blast`, quick

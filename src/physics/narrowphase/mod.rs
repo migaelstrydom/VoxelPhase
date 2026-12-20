@@ -1,3 +1,4 @@
+mod bedding;
 mod collider_state;
 mod config;
 mod dynamic_contacts;

@@ -223,6 +223,10 @@ pub struct Collider {
     filter: CollisionFilter,
     /// Radius of its sharpest feature, m.
     bluntness: f32,
+    /// How deep in static geometry it may stand without being pushed out, m:
+    /// infinite when just let go of where it stands, until its depth is
+    /// found, and zero for one that was never let go of in the ground.
+    bedding: f32,
 }
 
 impl Collider {
@@ -250,6 +254,7 @@ impl Collider {
             local_inertia,
             bulk: desc.bulk.map(Box::new),
             filter,
+            bedding: 0.0,
         }
     }
 
@@ -269,6 +274,15 @@ impl Collider {
     /// presses into whatever it strikes.
     pub fn bluntness(&self) -> f32 {
         self.bluntness
+    }
+
+    /// How deep in static geometry it may stand without being pushed out, m.
+    pub(super) fn bedding(&self) -> f32 {
+        self.bedding
+    }
+
+    pub(super) fn set_bedding(&mut self, depth: f32) {
+        self.bedding = depth;
     }
 
     /// What the collider weighs: its declared mass parts' total if its bulk

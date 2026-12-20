@@ -803,6 +803,10 @@ impl StaticGeometry for TerrainWorld {
         self.voxel_size_at(point)
     }
 
+    fn is_inside(&self, point: Point3<f32>) -> bool {
+        self.is_mesh_solid_at(point.x, point.y, point.z)
+    }
+
     fn query_region(&self, aabb: &AABB) -> MeshPatch {
         if !admit_query(aabb) {
             return MeshPatch::new(Vec::new());

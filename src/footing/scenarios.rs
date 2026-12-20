@@ -3,22 +3,25 @@
 //! in the ground stays in it.
 
 use std::cell::Cell;
+use std::sync::Arc;
 
 use nalgebra::{Point3, Vector3};
 use specs::{Entity, Join, World, WorldExt};
 
 use super::{Bed, TerrainAnchored, BEDDED};
 use crate::app::breakage;
+use crate::collision::ConvexShape;
 use crate::components::RigidBodyComponent;
 use crate::debug::DebugLines;
 use crate::explosion::Explosion;
-use crate::fracture::{CompoundFracture, PartId};
+use crate::fracture::{replace_part, CompoundFracture, CutPiece, PartGraph, PartId};
 use crate::glass::GlassBubbles;
 use crate::level::{resolve_placements, Level};
 use crate::level_check::build_terrain;
+use crate::model::{Look, PartLooks};
 use crate::particles::ParticleEmitter;
 use crate::physics::{
-    ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, RigidBody, RigidBodyHandle,
+    ColliderDesc, ColliderHandle, PhysicsImpulse, PhysicsImpulseQueue, RigidBody, RigidBodyHandle,
     SequentialStepper, Stepper,
 };
 use crate::rendering::material::MaterialId;
@@ -126,6 +129,21 @@ impl Yard {
             terrain.detonate(*point, &spade);
         }
         points.len()
+    }
+
+    /// Takes every weld holding the rock away, its ground left whole.
+    fn let_go(&mut self) {
+        let anchor = self
+            .world
+            .write_storage::<TerrainAnchored>()
+            .remove(self.rock)
+            .expect("it is held");
+        let body = self.body();
+        let mut physics = self.world.write_resource::<PhysicsResource>();
+        for weld in anchor.constraints() {
+            physics.world.remove_constraint(weld);
+        }
+        physics.world.set_ignores_static(body, false);
     }
 
     /// How many footings the rock has left.
@@ -237,16 +255,19 @@ fn a_rock_undermined_on_one_side_creaks_and_falls_that_way() {
         assert!(creaked < 90, "it hangs over the hole");
     }
     assert!(creaked > 50, "it fell after {creaked} frames");
-    let mut up = f32::MIN;
+    let (mut up, mut highest) = (f32::MIN, f32::MIN);
     for _ in 0..90 {
         yard.frame();
         up = up.max(yard.read(yard.body(), |rigid| rigid.linear_velocity().y));
+        highest = highest.max(yard.centre().y);
     }
+    let rose = highest - at.y;
+    assert!(rose < 0.03, "the ground it stood in threw it up {rose} m");
     let moved = yard.centre() - at;
     assert!(moved.x > 0.1 && moved.y < -0.1, "it went {moved:?}");
     assert!(moved.x > 2.0 * moved.z.abs(), "it went {moved:?}");
     let leaned = yard.read(yard.body(), RigidBody::rotation) * Vector3::y();
-    assert!(leaned.x > 0.05, "its top leans {leaned:?}");
+    assert!(leaned.x > 0.2, "its top leans {leaned:?}");
     assert!(up < 0.5, "it was thrown up at {up} m/s");
 }
 
@@ -258,6 +279,84 @@ fn a_rock_with_no_ground_left_falls_at_once() {
     yard.frame();
     assert!(!yard.stands(), "it hangs over the hole");
     assert_eq!(yard.footings(), 0);
+}
+
+/// Let go of while its ground is there, what is planted in it stands where
+/// it did.
+#[test]
+fn what_is_let_go_with_its_ground_whole_stays_in_it() {
+    for planted in ["Menhir(pos: (0.0, 0.0))", "FencePost(pos: (0.0, 0.0))"] {
+        let mut yard = Yard::with(planted);
+        yard.frame();
+        let at = yard.centre();
+        yard.let_go();
+        yard.run(2.0);
+        let moved = (yard.centre() - at).norm();
+        assert!(moved < 0.02, "{planted} moved {moved} m");
+    }
+}
+
+/// Cut up after it is let go of, what stands in the ground stands there
+/// still: its pieces are not pushed out.
+#[test]
+fn what_is_cut_up_in_the_ground_stays_in_it() {
+    let mut yard = Yard::with("Menhir(pos: (0.0, 0.0))");
+    yard.frame();
+    yard.let_go();
+    yard.run(0.2);
+    let at = yard.centre();
+    let body = yard.body();
+    {
+        let mut physics = yard.world.write_resource::<PhysicsResource>();
+        let whole = physics.world.body(body).unwrap().colliders()[0];
+        let mut graph = PartGraph::default();
+        let part = graph.add_part([whole]);
+        let collider = physics.world.collider(whole).unwrap();
+        let ConvexShape::Hull { hull } = collider.shape().solid() else {
+            panic!("a menhir is a hull");
+        };
+        let mut same = ColliderDesc::convex_hull(hull.clone()).density(2600.0);
+        same.offset = *collider.offset();
+        let piece = CutPiece {
+            collider: same,
+            look: Arc::new(Look::default()),
+            texture_at: Vector3::zeros(),
+            centre: Point3::origin(),
+            inherits: true,
+        };
+        let mut fracture = CompoundFracture::new(graph);
+        let looks = &mut PartLooks::default();
+        let made = replace_part(&mut physics, &mut fracture, looks, body, part, vec![piece]);
+        assert_eq!(made.expect("the menhir is cut").len(), 1);
+    }
+    yard.run(1.0);
+    let moved = (yard.centre() - at).norm();
+    assert!(moved < 0.02, "it moved {moved} m");
+}
+
+/// With its ground gone, what was planted in it goes down into the hole, and
+/// does not come up first.
+#[test]
+fn what_is_planted_in_the_ground_falls_with_it() {
+    for planted in [
+        "Menhir(pos: (0.0, 0.0))",
+        "FencePost(pos: (0.0, 0.0))",
+        "Tree(pos: (0.0, 0.0))",
+    ] {
+        let mut yard = Yard::with(planted);
+        yard.frame();
+        let at = yard.centre();
+        yard.dig(|_| true);
+        let mut highest = f32::MIN;
+        for _ in 0..180 {
+            yard.frame();
+            highest = highest.max(yard.centre().y);
+        }
+        assert_eq!(yard.footings(), 0, "{planted} hangs over the hole");
+        let (rose, fell) = (highest - at.y, at.y - yard.centre().y);
+        assert!(rose < 0.02, "{planted} rose {rose} m");
+        assert!(fell > 0.2, "{planted} fell {fell} m");
+    }
 }
 
 /// Every tile in the ground with the stone round it blown away: each stands

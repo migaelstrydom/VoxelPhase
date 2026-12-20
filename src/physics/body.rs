@@ -393,6 +393,11 @@ impl RigidBody {
         self.ignores_static
     }
 
+    /// Whether static geometry can push it: it moves, and does not ignore it.
+    pub(super) fn meets_static(&self) -> bool {
+        !self.is_static() && !self.ignores_static
+    }
+
     /// Which bodies it meets, and which queries see it.
     pub fn filter(&self) -> &CollisionFilter {
         &self.filter
