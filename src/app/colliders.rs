@@ -100,7 +100,7 @@ const LEAVES: &str = "gauged with its leaves, which nothing collides with";
 /// more than a centimetre better than it.
 pub const EXEMPTIONS: &[Exemption] = &[
     let_off("Ashlar", (2.5, 0.0), (0.0, 0.0), WORN_BLOCK),
-    let_off("Banana", (3.0, 22.5), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Banana", (3.5, 2.5), (0.0, 0.0), "four hulls bridge the inside of its curve and flatten its belly a little; holding the tolerance takes twice as many"),
     let_off("Brazier", (36.0, 14.5), (0.0, 0.0), "one hull from its feet to its lip on purpose, so that a walker pushes it and does not wedge under its bowl; what stands out of the hull is not yet traced"),
     let_off("ColumnDrum", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Coral", (7.5, 0.0), (7.5, 0.0), WORN_BLOCK),
@@ -220,7 +220,6 @@ const BY_HAND: &[(&str, &str)] = &[
 const PREDATES: &[&str] = &[
     "src/app/creatures/ferry_fish/def.rs",
     "src/app/creatures/ferry_fish/form.rs",
-    "src/app/spawnables/banana.rs",
     "src/app/spawnables/barrel/def.rs",
     "src/app/spawnables/barrel/profile.rs",
     "src/app/spawnables/blocks/ashlar/block.rs",

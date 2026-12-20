@@ -1,11 +1,13 @@
 //! A giant garden banana, as long as a person: a peel swept along an arc
-//! with a three-lobed section, capped at its cut stem and blossom tip, on a
-//! three-capsule compound collider, its peel painted matte in ochre.
+//! with a three-lobed section, capped at its cut stem and blossom tip, its
+//! peel painted matte in ochre. It collides as a few hulls fitted to the peel
+//! (`docs/COLLIDER_FIT.md`), its body's origin at their centre of mass.
 //!
 //! ```text
 //!   BananaShape ──sculpture──▶ peel Sheet (round × along) + two cap Sheets,
 //!                              mottled, valleys shaded ──sculpt (cached)──▶ Model
-//!               ──collider_segments──▶ three capsules
+//!                                                           │ (by shape, cached)
+//!                                   hulls ◀── HullFitter ◀──┘
 //! ```
 //!
 //! `visual_bench fruit` shows it beside the other fruit.
@@ -13,7 +15,7 @@
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Point3, UnitQuaternion, Vector2, Vector3};
+use nalgebra::{Point3, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
@@ -27,15 +29,16 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fit::{model_triangles, Drawn, Fitted, Fitter, HullFitter, HullLimits, Tolerance};
 use crate::model::Model;
-use crate::physics::{ColliderDesc, RigidBodyDesc};
+use crate::physics::RigidBodyDesc;
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
 use crate::sculpture::{
-    millimetres, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint,
+    millimetres, MadeOnce, Mottle, Part, SculptCache, Sculpted, Sculpture, Slot, Spot, Tint,
 };
 use crate::shape::Sheet;
 use crate::stains::StainKind;
@@ -48,9 +51,24 @@ const TEXTURE_SIZE: u32 = 512;
 /// The peel's slot: the only one its look has.
 const PEEL_SLOT: Slot = Slot(0);
 
-/// Bananas sculpted, by shape (length and thickness in millimetres,
-/// curvature in milliradians) and the seed of their mottle.
-static SCULPTED: LazyLock<SculptCache<([i32; 3], u32)>> = LazyLock::new(SculptCache::new);
+/// What tells one shape from another: length and thickness in millimetres,
+/// curvature in milliradians.
+type ShapeKey = [i32; 3];
+
+/// Bananas sculpted, by shape and the seed of their mottle.
+static SCULPTED: LazyLock<SculptCache<(ShapeKey, u32)>> = LazyLock::new(SculptCache::new);
+
+/// What bananas collide as, by shape: the mottle only tints the peel.
+static FITTED: LazyLock<MadeOnce<ShapeKey, Fitted>> = LazyLock::new(MadeOnce::new);
+
+/// What bounds its colliders: hulls enough to follow its arc, and corners
+/// enough to be round in the belly. What is left is the inside of its curve,
+/// which they bridge by up to 3.5 cm. To hold 2 cm all over takes twice the
+/// hulls, each one more to test against whatever the fruit rolls into.
+const LIMITS: HullLimits = HullLimits {
+    hulls: 4,
+    corners: 48,
+};
 
 /// The peel's finish: matte, like paint on a panel. It is set here and not
 /// derived from the peel's low friction, which would make it shine.
@@ -95,22 +113,6 @@ const VALLEY_SHADE: f32 = 0.3;
 const LENGTH_RINGS: u32 = 32;
 /// Divisions around each cross-section.
 const RADIAL_SEGMENTS: u32 = 20;
-
-/// Boundaries of the collider capsules in normalised length. The first capsule
-/// reaches back over the stem, so it collides without paying for a fourth shape
-/// in the narrowphase. The last stops short of the blossom tip: a capsule made
-/// to reach the point would have to shrink to nothing, costing far more contact
-/// volume along the body than the uncovered sliver is worth.
-const COLLIDER_SPLITS: [f32; 4] = [-STEM_SPAN, 0.26, 0.62, 0.9];
-/// Safety margin on the fitted capsule radii, covering the error in sampling
-/// the tube at a finite number of points.
-const COLLIDER_INSET: f32 = 0.97;
-/// Samples per capsule used to fit its radius to the tapering, curving tube.
-const COLLIDER_FIT_SAMPLES: u32 = 24;
-/// How far a capsule's axis is shifted out towards the arc, as a fraction of
-/// the arc's bow away from the chord. A half shift splits the worst-case
-/// deviation evenly between the middle of the capsule and its ends.
-const AXIS_SHIFT: f32 = 0.5;
 
 /// Radius of the blunt blossom tip, as a fraction of `thickness`.
 const TIP_RADIUS_FRACTION: f32 = 0.09;
@@ -219,7 +221,8 @@ impl BananaDef {
     }
 
     /// How it looks, drawn in `material` (registered from
-    /// [`Self::material`]), lying on its belly round the body's origin.
+    /// [`Self::material`]), lying on its belly, its arc's middle at the
+    /// origin.
     pub fn model(&self, material: MaterialId) -> Model {
         self.sculpted().model(&[material], Vector3::zeros())
     }
@@ -228,15 +231,17 @@ impl BananaDef {
     fn sculpted(&self) -> Arc<Sculpted> {
         let shape = self.shape();
         let seed = seed_from_position(self.pos, 1);
-        let key = (
-            [
-                millimetres(shape.length),
-                millimetres(shape.thickness),
-                (shape.curvature * 1000.0).round() as i32,
-            ],
-            seed,
-        );
-        SCULPTED.get(key, || shape.sculpture(seed))
+        SCULPTED.get((shape.key(), seed), || shape.sculpture(seed))
+    }
+
+    /// What it collides as, in the frame of [`Self::model`]: hulls fitted to
+    /// the look, once a run for each shape.
+    fn fitted(&self) -> Arc<Fitted> {
+        FITTED.get_or_make(self.shape().key(), || {
+            let mut triangles = Vec::new();
+            model_triangles(&self.model(MaterialId(0)), &mut triangles);
+            HullFitter::new(LIMITS).fit(&Drawn::new(triangles), Tolerance::STANDING)
+        })
     }
 
     /// What it bursts into at `radius`, drawn in its peel and flesh
@@ -294,6 +299,7 @@ impl Spawnable for BananaDef {
     }
 
     fn sculpt_looks(&self) {
+        self.fitted();
         self.sculpted();
         let radius = self.burst_radius();
         // The materials a burst is drawn in do not enter its pieces' sculptures.
@@ -303,11 +309,9 @@ impl Spawnable for BananaDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let initial_pos = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let shape = self.shape();
+        let fitted = self.fitted();
 
-        let model = Arc::new(self.model(materials[0]));
-
-        let body_handle = {
+        let (body_handle, moved) = {
             let mut physics = world.write_resource::<PhysicsResource>();
 
             let body_handle = physics.world.create_body(
@@ -318,29 +322,29 @@ impl Spawnable for BananaDef {
                     .angular_damping(0.01),
             );
 
-            for segment in shape.collider_segments() {
-                physics.world.attach_collider(
-                    body_handle,
-                    ColliderDesc::capsule(segment.half_height, segment.radius)
-                        .offset_translation(segment.centre)
-                        .offset_rotation(segment.rotation)
-                        .with_physical_surface(self.surface()),
-                );
+            for collider in fitted.colliders() {
+                physics
+                    .world
+                    .attach_collider(body_handle, collider.with_physical_surface(self.surface()));
             }
+            // The body's origin goes to its centre of mass, down in the belly
+            // from the arc's middle; the look follows it.
+            let moved = physics.world.recenter_on_colliders(body_handle);
 
-            body_handle
+            (body_handle, moved)
         };
+        let model = self.sculpted().model(&materials[..1], moved);
 
         let radius = self.burst_radius();
         let burstable = Burstable::new(self.juice(radius, materials), radius)
-            .long(Vector3::x_axis(), 0.5 * shape.length * CHORD);
+            .long(Vector3::x_axis(), 0.5 * self.shape().length * CHORD);
         vec![world
             .create_entity()
-            .with(Position(initial_pos.coords))
+            .with(Position(initial_pos.coords + moved))
             .with(Velocity(Vector3::zeros()))
             .with(Orientation::default())
             .with(RigidBodyComponent(body_handle))
-            .with(ModelInstance::new(model))
+            .with(ModelInstance::new(Arc::new(model)))
             .with(Renderable)
             .with(burstable)
             .build()]
@@ -351,22 +355,11 @@ impl Spawnable for BananaDef {
 // Geometry
 // ---------------------------------------------------------------------------
 
-/// One capsule of the compound collider, in body-local space.
-struct ColliderSegment {
-    /// Midpoint of the capsule axis.
-    centre: Vector3<f32>,
-    /// Rotation taking the capsule's local +Y axis onto the arc tangent.
-    rotation: UnitQuaternion<f32>,
-    /// Half the capsule length, caps included.
-    half_height: f32,
-    radius: f32,
-}
-
 /// The banana as a circular arc swept by a tapering, three-lobed cross-section.
 ///
 /// The arc lies in the XY plane with its centre of curvature above, so the
-/// fruit rests on its belly with both tips pointing up. Body-local origin sits
-/// at the midpoint of the arc's vertical extent.
+/// fruit rests on its belly with both tips pointing up. The origin is at the
+/// midpoint of the arc's vertical extent.
 #[derive(Clone, Copy)]
 struct BananaShape {
     length: f32,
@@ -375,6 +368,14 @@ struct BananaShape {
 }
 
 impl BananaShape {
+    fn key(&self) -> ShapeKey {
+        [
+            millimetres(self.length),
+            millimetres(self.thickness),
+            (self.curvature * 1000.0).round() as i32,
+        ]
+    }
+
     fn arc_radius(&self) -> f32 {
         self.length / self.curvature
     }
@@ -424,12 +425,6 @@ impl BananaShape {
                 * (1.0 - (2.0 * t - 1.0).max(0.0).powi(2)).powf(TAPER_POWER);
 
         self.thickness * swell * tip_taper
-    }
-
-    /// Cross-section radius in the ridge valleys — the largest radius that is
-    /// inside the surface all the way around.
-    fn tube_radius(&self, t: f32) -> f32 {
-        self.radius(t) * (1.0 - self.ridge_amplitude(t))
     }
 
     /// Ridge depth at normalised length `t`. The ridges fade out towards the
@@ -548,69 +543,6 @@ impl BananaShape {
         let offset = point - self.centreline(t);
         (t, offset.z.atan2(offset.dot(&inward)))
     }
-
-    /// Approximate the stem and body with a chain of capsules along the arc.
-    fn collider_segments(&self) -> Vec<ColliderSegment> {
-        COLLIDER_SPLITS
-            .windows(2)
-            .map(|split| self.fit_segment(split[0], split[1]))
-            .collect()
-    }
-
-    /// Fit one capsule to the tube over `t0..t1`.
-    ///
-    /// A plain chord sits entirely inside the arc, so the curve bows away from
-    /// it by up to the full sagitta, and that deviation comes straight out of
-    /// the radius budget. Shifting the axis halfway out towards the arc halves
-    /// the worst case, at the cost of moving the end caps off the centreline.
-    fn fit_segment(&self, t0: f32, t1: f32) -> ColliderSegment {
-        let start = self.centreline(t0);
-        let end = self.centreline(t1);
-        let shift = (self.centreline((t0 + t1) * 0.5) - (start + end) * 0.5) * AXIS_SHIFT;
-        let (start, end) = (start + shift, end + shift);
-
-        let radius = self.inscribed_radius(t0, t1, &start, &end);
-
-        // Push the caps out to make up for the shifted axis, so the capsule
-        // still reaches the segment's endpoints — the stem's cut end included.
-        let chord = (end - start).magnitude();
-        let cap_reach = (radius * radius - shift.magnitude_squared())
-            .max(0.0)
-            .sqrt();
-
-        ColliderSegment {
-            centre: (start + end) * 0.5,
-            rotation: UnitQuaternion::rotation_between(&Vector3::y(), &(end - start))
-                .unwrap_or_else(UnitQuaternion::identity),
-            half_height: (chord * 0.5 + radius - cap_reach).max(radius * 1.01),
-            radius,
-        }
-    }
-
-    /// Largest radius that keeps a straight capsule on `start..end` inside the
-    /// tube. Two effects squeeze it: the tube narrows towards the tips, and the
-    /// chord cuts inside the arc, so both are sampled along the segment.
-    fn inscribed_radius(&self, t0: f32, t1: f32, start: &Vector3<f32>, end: &Vector3<f32>) -> f32 {
-        (0..=COLLIDER_FIT_SAMPLES)
-            .map(|i| {
-                let t = t0 + (t1 - t0) * i as f32 / COLLIDER_FIT_SAMPLES as f32;
-                let deviation = distance_to_segment(&self.centreline(t), start, end);
-                self.tube_radius(t) * COLLIDER_INSET - deviation
-            })
-            .fold(f32::MAX, f32::min)
-            .max(1e-3)
-    }
-}
-
-/// Shortest distance from `point` to the line segment `start..end`.
-fn distance_to_segment(point: &Vector3<f32>, start: &Vector3<f32>, end: &Vector3<f32>) -> f32 {
-    let axis = end - start;
-    let length_squared = axis.magnitude_squared();
-    if length_squared < 1e-12 {
-        return (point - start).magnitude();
-    }
-    let t = ((point - start).dot(&axis) / length_squared).clamp(0.0, 1.0);
-    (point - (start + axis * t)).magnitude()
 }
 
 /// The shade in the valleys between the peel's ridges, as deep as the
@@ -735,24 +667,17 @@ mod tests {
     use super::*;
     use crate::app::breakage;
     use crate::burst::{Blow, BurstThresholds, Rind, Verdict};
+    use crate::collision::Triangle;
     use crate::debug::DebugLines;
+    use crate::fit::{gauge, Collided, Shapes};
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
-    use crate::physics::{SequentialStepper, Stepper};
+    use crate::physics::{RigidBodyHandle, SequentialStepper, Stepper};
 
     /// The worst a banana dropped from `height` (its middle above flat
     /// ground) comes to, over the seconds it takes to land and settle.
     fn dropped(height: f32) -> Verdict {
         const FRAME: f32 = 1.0 / 60.0;
-        let mut world = World::new();
-        breakage::register(&mut world);
-        world.insert(PhysicsResource::default());
-        let banana = BananaDef::at((0.0, height, 0.0));
-        let entity = banana.spawn(&mut world, &[MaterialId(0), MaterialId(1)])[0];
-        let body = world
-            .read_storage::<RigidBodyComponent>()
-            .get(entity)
-            .unwrap()
-            .0;
+        let (world, body, _) = spawned(&BananaDef::at((0.0, height, 0.0)));
         let mut physics = world.write_resource::<PhysicsResource>();
         physics.world.wake_body(body);
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
@@ -871,74 +796,91 @@ mod tests {
         assert!(shape.radius(-STEM_SPAN * 0.5) < shape.radius(-STEM_SPAN));
     }
 
-    /// The whole capsule surface — not just its ends — must stay inside the
-    /// visual surface. Sampled along the capsule axis, which is a different
-    /// discretisation from the one `inscribed_radius` fits against.
+    /// Where the bananas below are placed.
+    const AT: Vector3<f32> = Vector3::new(2.0, 1.0, -1.0);
+
+    /// The banana as a level places it by default, and the test arena's two
+    /// others: a straighter one and a short one.
+    fn placed() -> [BananaDef; 3] {
+        let default = || BananaDef::at((AT.x, AT.y, AT.z));
+        [
+            default(),
+            BananaDef {
+                ripeness: 0.05,
+                curvature: 1.1,
+                ..default()
+            },
+            BananaDef {
+                ripeness: 0.95,
+                length: 1.7,
+                ..default()
+            },
+        ]
+    }
+
+    /// How near its look what it collides as stays: furthest out where it
+    /// bridges the inside of its curve.
+    const FITS_WITHIN: Tolerance = Tolerance {
+        proud: 0.035,
+        sunk: 0.025,
+    };
+
+    /// `banana` in a world of its own: its body, and what is drawn of it in
+    /// the body's frame.
+    fn spawned(banana: &BananaDef) -> (World, RigidBodyHandle, Vec<Triangle>) {
+        let mut world = World::new();
+        breakage::register(&mut world);
+        world.insert(PhysicsResource::default());
+        let entity = banana.spawn(&mut world, &[MaterialId(0), MaterialId(1)])[0];
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(entity)
+            .unwrap()
+            .0;
+        let mut triangles = Vec::new();
+        let looks = world.read_storage::<ModelInstance>();
+        model_triangles(&looks.get(entity).unwrap().model, &mut triangles);
+        drop(looks);
+        (world, body, triangles)
+    }
+
     #[test]
-    fn colliders_fit_inside_mesh() {
-        let shape = test_shape();
+    fn a_banana_collides_as_it_is_drawn_out_to_its_blossom_tip() {
+        for banana in placed() {
+            let (world, body, drawn) = spawned(&banana);
+            let physics = world.read_resource::<PhysicsResource>();
+            let rigid = physics.world.body(body).unwrap();
+            let collided = Shapes::new(rigid.colliders().iter().map(|&handle| {
+                let collider = physics.world.collider(handle).unwrap();
+                (*collider.offset(), collider.shape().solid().clone())
+            }));
 
-        for segment in shape.collider_segments() {
-            let axis = segment.rotation * Vector3::y();
-            let reach = segment.half_height - segment.radius;
+            let fit = gauge(&Drawn::new(drawn), &collided, FITS_WITHIN.spacing());
+            assert!(FITS_WITHIN.holds(&fit), "{fit:?}");
 
-            for i in 0..=40 {
-                let along = -reach + 2.0 * reach * i as f32 / 40.0;
-                let point = segment.centre + axis * along;
-
-                // Nearest point on the centreline, sampled densely over stem
-                // and body alike.
-                let (t, distance) = (0..=400)
-                    .map(|j| {
-                        let t = -STEM_SPAN + (1.0 + STEM_SPAN) * j as f32 / 400.0;
-                        (t, (shape.centreline(t) - point).magnitude())
-                    })
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .unwrap();
-
-                assert!(
-                    distance + segment.radius <= shape.tube_radius(t) + 1e-4,
-                    "capsule pokes out near t={t}: {distance} + {} > {}",
-                    segment.radius,
-                    shape.tube_radius(t)
-                );
-            }
+            let tip = Point3::from(banana.shape().centreline(1.0)) + AT - rigid.position().coords;
+            let bare = collided.outside(tip);
+            assert!(bare < FITS_WITHIN.sunk, "{bare} m of the tip is bare");
         }
     }
 
-    /// Every capsule must carry real collision volume — a degenerate one would
-    /// let that stretch of the fruit pass through the floor.
     #[test]
-    fn colliders_cover_stem_and_body() {
-        let shape = test_shape();
-        let segments = shape.collider_segments();
-        assert_eq!(segments.len(), COLLIDER_SPLITS.len() - 1);
+    fn a_banana_turns_about_its_centre_of_mass_and_is_drawn_where_it_is_placed() {
+        for banana in placed() {
+            let (world, body, drawn) = spawned(&banana);
+            let mut placed = Vec::new();
+            model_triangles(&banana.model(MaterialId(0)), &mut placed);
+            let mut physics = world.write_resource::<PhysicsResource>();
+            let origin = physics.world.body(body).unwrap().position().coords;
+            let strayed = drawn
+                .iter()
+                .zip(&placed)
+                .map(|(drawn, placed)| (drawn.v0 + origin - (placed.v0 + AT)).norm())
+                .fold(0.0, f32::max);
+            assert!(strayed < 1e-4, "drawn {strayed} m off");
 
-        for segment in &segments {
-            assert!(
-                segment.radius > 0.05 * shape.thickness,
-                "degenerate capsule of radius {}",
-                segment.radius
-            );
+            let off = physics.world.recenter_on_colliders(body).norm();
+            assert!(off < 1e-3, "its origin is {off} m off its centre of mass");
         }
-
-        // The first capsule reaches back along the stem, not just up to it.
-        let first = &segments[0];
-        let axis = first.rotation * Vector3::y();
-        let cap_centre = first.centre - axis * (first.half_height - first.radius);
-
-        let reach = (0..=400)
-            .map(|i| {
-                let t = -STEM_SPAN + (1.0 + STEM_SPAN) * i as f32 / 400.0;
-                (t, (shape.centreline(t) - cap_centre).magnitude())
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap()
-            .0;
-
-        assert!(
-            reach <= -0.9 * STEM_SPAN,
-            "first capsule only reaches t={reach}, leaving the stem bare"
-        );
     }
 }

@@ -764,4 +764,4 @@ Optional components:
 | Compound body | `table.rs` | Multiple colliders on one body + fracture |
 | Welded compound with a pump | `fountain/` | Sculpted parts as `PartLooks`, bonds at the necks, a tie into the bed, `pump::Plumbing`, hull blocks that cleave and keep their carving (`BrittleSolid` + `fracture::CarvedPieces`) |
 | Box-based | `box_object.rs` | `ColliderDesc::box_shape` |
-| Curved body | `banana.rs` | Capsule-chain compound collider |
+| Curved body | `banana.rs` | Hulls fitted to its look, body re-centred on their mass |
