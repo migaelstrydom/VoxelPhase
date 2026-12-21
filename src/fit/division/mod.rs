@@ -9,6 +9,7 @@
 //!   cut_off(tile, plane), as often as the solid is cut
 //!        │   Cells: its faces split where the plane crosses them, every
 //!        │          face across a split edge split with it
+//!        │   weld:  crossings nearer each other than ON_CUT made one
 //!        │   close: the cut closed by a wall, a face of both tiles
 //!        ▼
 //!   FaceIndex: its faces by tile and by corner, and each tile's
@@ -36,6 +37,7 @@ mod index;
 mod scenes;
 #[cfg(test)]
 mod tests;
+mod weld;
 
 pub use cells::{TileId, ON_CUT};
 pub use close::Unclosed;

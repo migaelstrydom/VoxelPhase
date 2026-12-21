@@ -13,7 +13,8 @@ use crate::collision::Facet;
 
 /// How near a cut a corner is taken to lie on it, m. Cut as near as that, a
 /// triangle would leave a sliver; the tiles meet at the corner instead, off
-/// the plane by no more. So a wall reaches this far past its cut, and whatever
+/// the plane by no more. Likewise two corners a cut leaves this near each
+/// other are welded into one (`weld`), where that leaves the surface sound. So a wall reaches this far past its cut, and whatever
 /// is to clear it stands further in from the cut than this.
 pub const ON_CUT: f32 = 1e-3;
 
@@ -111,9 +112,11 @@ pub(super) struct Cells {
 
 impl Cells {
     /// Splits `tile`'s faces where `plane` crosses them, and every other
-    /// face along an edge so split. Returns how far ahead of the plane each
-    /// corner lies, 0 for one on it.
+    /// face along an edge so split, and welds the crossings nearer each
+    /// other than [`ON_CUT`] (`weld`). Returns how far ahead of the plane
+    /// each corner lies, 0 for one on it.
     pub fn split_along(&mut self, tile: TileId, plane: &Plane) -> Vec<f32> {
+        let new = self.corners.len() as u32;
         let mut ahead: Vec<f32> = self
             .corners
             .iter()
@@ -145,6 +148,7 @@ impl Cells {
         for face in faces {
             self.push_split(face, &middles);
         }
+        self.weld_along_cut(&ahead, new);
         ahead
     }
 

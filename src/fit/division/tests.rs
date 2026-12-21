@@ -259,9 +259,11 @@ fn every_triangle_faces_as_what_it_was_cut_from() {
         }
     }
     let lies_on = |point: Point3<f32>, normal: Vector3<f32>| {
+        // A weld moves a corner along its cut by less than ON_CUT, and the
+        // faces at it with it.
         let on_face = whole.iter().any(|face| {
             normal.dot(&face.normal()) > 0.9999
-                && (closest_point_on_triangle(point, face) - point).norm() < 1e-5
+                && (closest_point_on_triangle(point, face) - point).norm() < ON_CUT
         });
         // A wall reaches as far past its cut as a corner may be taken onto it.
         on_face
