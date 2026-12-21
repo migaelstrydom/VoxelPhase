@@ -179,9 +179,14 @@ Missing, or to check:
   terrain. And a blast stalls about 250 ms in `terrain_update` and uploads
   260 MB (46 ms at 1 m voxels; 12 ms on island_sea), so something there
   scales with the segment's size, not the blast's.
-- **Islands apart.** Whether the water field works across segments, and a
-  fall from the Water island lands in the hub's lake; what a reservoir
-  pouring into the void costs.
+- **Islands apart.** The water field is laid over every chunk of every
+  segment (`SpanRasteriser::build`), so water can cross from one to another,
+  though `LEVEL_SEGMENTS_PLAN.md` still says it cannot. The Water island is,
+  for now, a second keel in the main island's segment; its stream falls off
+  its south lip into the void, too far from the lake to reach it. That made
+  the water cheaper, not dearer (`water_perf`, quick build, the reservoir
+  breached: 1.5 ms a quiet frame against 3.2, 3.4 through the flood against
+  4.7).
 - **The cloud layer's cost:** a translucent sheet across half the screen is
   overdraw on a tiled GPU; measure it early, or make it cards with gaps.
 - **Progress.** Nothing shows how many solids are left; over five solids in

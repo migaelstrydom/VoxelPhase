@@ -1,13 +1,15 @@
 // Intro — the first full level, greyboxed (docs/INTRO_LEVEL.md).
 //
-// One floating island 300 m across. A lake in the middle with the temple on
+// A floating island 300 m across, and the Water island apart from it across a
+// bay to the north, reached by hops. A lake in the middle with the temple on
 // an island in it, and four areas off it, open in any order, each holding a
 // solid; the fifth hangs over the lake on the plaice's route.
 //
 //                          north (−z)
-//                    WATER (+12): reservoir ▣ icosahedron,
-//                    fountain tower, falls, swim pool
-//                              ║ stream, its avenue
+//                    WATER island (+12): reservoir ▣ icosahedron,
+//                    fountain tower, falls, swim pool; its stream
+//                    falls off the south lip into the void
+//                              · hops across the bay
 //   EARTH (+6)         ┌───────╨───────┐  ▲ cliff the plaice
 //   cliff, cave ▣ cube ╡ lake, temple  │    passes (boarding)
 //   ═══ ditch ═══════  │  ◎ brazier    ╞══ low wall ═══ BLOCKS (level)
@@ -64,13 +66,12 @@ Level(
                     TerrainRoughness(frequency: 0.03, amplitude: 0.4, octaves: 2, seed: 3),
 
                     // ── Water (north) ─────────────────────────────────────
-                    // The avenue: a long grass ramp from the lawn up to the
-                    // plateau, the stream down its middle.
-                    Ramp(from: (0.0, -24.0), to: (0.0, -82.0), start_height: 2.0, end_height: 14.0,
-                         width: 36.0, flat_width: 16.0),
-                    // The plateau, at 14.
+                    // The plateau, at 14: an island of its own (its keel is
+                    // under `underside`), its ground running on past its coast
+                    // at z = -76 so the coast is as smooth as the keel's
+                    // outline.
                     Landmass(
-                        outline: [(-34.0, -78.0), (34.0, -78.0), (36.0, -110.0), (28.0, -136.0),
+                        outline: [(-34.0, -68.0), (34.0, -68.0), (36.0, -110.0), (28.0, -136.0),
                                   (0.0, -142.0), (-28.0, -136.0), (-36.0, -110.0)],
                         shore_height: 2.0, height: 14.0, rise: 4.0,
                         warp: 2.5, relief: 0.6, seed: 31,
@@ -117,15 +118,10 @@ Level(
                             width: 2.0, bank: 1.2, warp: 0.6, seed: 39),
                     // The swim pool under the falls, the fountain tower in it.
                     Basin(center: (0.0, -92.0), radius: 7.0, floor: 11.0, warp: 1.5, seed: 35),
-                    // The stream: out of the swim pool, down the avenue in
-                    // three falls, into the lake.
+                    // The stream: out of the swim pool and over the island's
+                    // south lip, falling into the void beside the hops.
                     Channel(
-                        points: [
-                            (0.0, 12.9, -88.0), (0.0, 12.0, -76.0), (-1.0, 10.4, -74.0),
-                            (-2.0, 9.2, -63.0), (-2.0, 7.4, -61.0), (-1.0, 6.0, -48.0),
-                            (0.0, 4.0, -46.0), (0.0, 2.6, -34.0), (0.0, 1.2, -27.0),
-                            (0.0, 0.0, -18.0),
-                        ],
+                        points: [(0.0, 12.9, -88.0), (0.0, 12.6, -80.0), (0.0, 12.3, -72.0)],
                         width: 2.0, bank: 1.2, warp: 0.6, seed: 36,
                     ),
 
@@ -251,6 +247,60 @@ Level(
                         ],
                     ),
 
+                    // ── Water route ───────────────────────────────────────
+                    // Hops from the hub's north shore up to the Water island,
+                    // each 4 m across, 1.2 m above the last and 2 to 3 m from
+                    // it: well inside a standing jump. The first three stand
+                    // on the lawn, so a miss is a walk back; the rest float
+                    // over the bay.
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(-0.2, -25.2), (-1.2, -24.2), (-2.8, -24.2), (-3.8, -25.2), (-3.8, -26.8), (-2.8, -27.8), (-1.2, -27.8), (-0.2, -26.8)], warp: 0.3, seed: 80),
+                                     top: 3.3, shoulder: 0.3, swell: 0.0, rim: 2.3, bottom: -0.7, taper: 1.6)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(3.8, -30.7), (2.8, -29.7), (1.2, -29.7), (0.2, -30.7), (0.2, -32.3), (1.2, -33.3), (2.8, -33.3), (3.8, -32.3)], warp: 0.3, seed: 81),
+                                     top: 4.5, shoulder: 0.3, swell: 0.0, rim: 3.5, bottom: 0.5, taper: 1.6)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(0.3, -36.7), (-0.7, -35.7), (-2.3, -35.7), (-3.3, -36.7), (-3.3, -38.3), (-2.3, -39.3), (-0.7, -39.3), (0.3, -38.3)], warp: 0.3, seed: 82),
+                                     top: 5.7, shoulder: 0.3, swell: 0.0, rim: 4.7, bottom: 1.7, taper: 1.6)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(-2.7, -42.7), (-3.7, -41.7), (-5.3, -41.7), (-6.3, -42.7), (-6.3, -44.3), (-5.3, -45.3), (-3.7, -45.3), (-2.7, -44.3)], warp: 0.3, seed: 83),
+                                     top: 6.9, shoulder: 0.3, swell: 0.0, rim: 5.9, bottom: 2.9, taper: 1.6)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(-6.2, -48.7), (-7.2, -47.7), (-8.8, -47.7), (-9.8, -48.7), (-9.8, -50.3), (-8.8, -51.3), (-7.2, -51.3), (-6.2, -50.3)], warp: 0.3, seed: 84),
+                                     top: 8.1, shoulder: 0.3, swell: 0.0, rim: 7.1, bottom: 4.1, taper: 1.6)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(-3.2, -54.7), (-4.2, -53.7), (-5.8, -53.7), (-6.8, -54.7), (-6.8, -56.3), (-5.8, -57.3), (-4.2, -57.3), (-3.2, -56.3)], warp: 0.3, seed: 85),
+                                     top: 9.3, shoulder: 0.3, swell: 0.0, rim: 8.3, bottom: 5.3, taper: 1.6)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(-7.2, -60.7), (-8.2, -59.7), (-9.8, -59.7), (-10.8, -60.7), (-10.8, -62.3), (-9.8, -63.3), (-8.2, -63.3), (-7.2, -62.3)], warp: 0.3, seed: 86),
+                                     top: 10.5, shoulder: 0.3, swell: 0.0, rim: 9.5, bottom: 6.5, taper: 1.6)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(-4.7, -66.2), (-5.7, -65.2), (-7.3, -65.2), (-8.3, -66.2), (-8.3, -67.8), (-7.3, -68.8), (-5.7, -68.8), (-4.7, -67.8)], warp: 0.3, seed: 87),
+                                     top: 11.7, shoulder: 0.3, swell: 0.0, rim: 10.7, bottom: 7.7, taper: 1.6)],
+                    ),
+                    // The pier the last hop lands on, a step below the
+                    // island's top, west of where the stream falls.
+                    Massif(
+                        skin: (top: [(depth: 0.4, material: Grass)], core: Limestone),
+                        parts: [Mass(outline: (points: [(-12.0, -71.0), (-5.0, -71.0), (-4.5, -80.0), (-12.5, -80.0)], warp: 0.3, seed: 88),
+                                     top: 12.9, shoulder: 0.3, swell: 0.0, rim: 11.5, bottom: 7.0, taper: 2.0)],
+                    ),
+
                     // ── Water ─────────────────────────────────────────────
                     // Steps up the reservoir's embankment.
                     Staircase(from: (6.0, 14.0, -109.6), to: (6.0, 19.0, -114.4), width: 2.5, steps: 8, material: Limestone),
@@ -357,11 +407,22 @@ Level(
                         outline: [
                             (148.0, 0.0), (131.2, 54.3), (97.6, 97.6), (55.5, 134.0),
                             (0.0, 150.0), (-53.6, 129.3), (-96.2, 96.2), (-134.9, 55.9),
-                            (-148.0, 0.0), (-130.3, -54.0), (-98.3, -98.3), (-56.3, -135.8),
-                            (0.0, -150.0), (54.3, -131.2), (96.9, -96.9), (133.0, -55.1),
+                            (-148.0, 0.0), (-130.3, -54.0), (-98.3, -98.3), (-62.0, -66.0),
+                            (-32.0, -48.0), (0.0, -44.0), (32.0, -48.0), (62.0, -66.0),
+                            (96.9, -96.9), (133.0, -55.1),
                         ],
                         rim: -3.0, bottom: -28.0, taper: 30.0, shoulder: 3.5,
                         warp: 3.0, roughness: 3.0, seed: 1,
+                        material: Limestone,
+                    ),
+                    // The Water island, apart across the bay, its edge 5 m
+                    // thick; a slight shoulder, so the pier lands on level
+                    // ground.
+                    Keel(
+                        outline: [(-30.0, -76.0), (30.0, -76.0), (32.0, -110.0), (24.0, -132.0),
+                                  (0.0, -138.0), (-24.0, -132.0), (-32.0, -110.0)],
+                        rim: 9.0, bottom: -10.0, taper: 22.0, shoulder: 2.0,
+                        warp: 2.0, roughness: 2.0, seed: 5,
                         material: Limestone,
                     ),
                     // The point it hangs to.
@@ -436,13 +497,9 @@ Level(
                 // somewhere to climb to before the plaice is seen to pass it.
                 Outcrop(pos: (22.0, -18.0), seed: Some(921398204), form: Spires(spikes: 5), scale: 1.6, yaw: -25.0),
 
-                // The rim: a landmark between each pair of areas, so the
-                // skyline is not lawn meeting sky. Weathered, a shade darker
+                // The rim: a landmark between each pair of the southern
+                // areas, so the skyline is not lawn meeting sky. Weathered, a shade darker
                 // than the island's limestone.
-                Outcrop(pos: (-90.0, -90.0), seed: Some(4159292660), form: Spires(spikes: 5), scale: 3.5, yaw: 10.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-82.0, -95.0), seed: Some(1874751822), form: Dome(holes: 1), scale: 1.0, yaw: 60.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (90.0, -90.0), seed: Some(1524181496), form: Spires(spikes: 4), scale: 3.0, yaw: -70.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (84.0, -84.0), seed: Some(1302730813), form: Dome(holes: 1, notches: 1), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
                 Outcrop(pos: (90.0, 90.0), seed: Some(3671927288), form: Dome(holes: 3, notches: 2), scale: 3.5, yaw: 40.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
                 Outcrop(pos: (97.0, 82.0), seed: Some(1981402786), form: Spires(spikes: 3), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
                 Outcrop(pos: (-90.0, 90.0), seed: Some(2012071156), form: Dome(holes: 2, notches: 1), scale: 3.0, yaw: -20.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
@@ -460,13 +517,18 @@ Level(
                 Outcrop(pos: (-47.0, 50.0), seed: Some(2142206561), form: Egg(openings: 1), scale: 0.8, yaw: -135.0),
 
                 // ── Avenues ───────────────────────────────────────────────
-                // Water: up the stream.
-                Cypress(pos: (-8.0, -32.0), height: 5.6), Cypress(pos: (6.0, -32.0), height: 6.2),
-                Cypress(pos: (-8.0, -44.0), height: 6.2), Cypress(pos: (6.0, -44.0), height: 5.2),
-                Cypress(pos: (-8.0, -56.0), height: 5.2), Cypress(pos: (6.0, -56.0), height: 6.0),
-                Cypress(pos: (-8.0, -68.0), height: 6.0), Cypress(pos: (6.0, -68.0), height: 5.6),
-                // Beside the upper fall.
-                Scroll(pos: (2.5, 12.0, -72.0), proposition: Pentagon),
+                // Water: a pair of cypresses at the first hop, then on each
+                // hop something to take, to see or to do, standing a metre
+                // off the way across.
+                Cypress(pos: (-7.0, -21.0), height: 5.6), Cypress(pos: (7.0, -21.0), height: 6.2),
+                Dropped(Fruit(pos: (-3.0, 4.6, -26.0), kind: Peach)),
+                Outcrop(pos: (3.0, -31.5), seed: Some(11), form: Spires(spikes: 3), scale: 0.5),
+                Scroll(pos: (-0.5, 7.0, -37.5), proposition: Pentagon),
+                Dropped(GlazedOrb(pos: (-5.5, 8.2, -43.5))),
+                Shrub(pos: (-9.0, -49.5), radius: 0.7),
+                Outcrop(pos: (-4.0, -55.5), seed: Some(12), form: Egg(openings: 1), scale: 0.5, yaw: 90.0),
+                Dropped(Fruit(pos: (-10.0, 11.8, -61.5), kind: Cherry)),
+                Cypress(pos: (-7.5, -67.0), height: 5.0),
 
                 // Earth: a fallen trunk across the way, a scroll behind it.
                 Cypress(pos: (-30.0, -4.5), height: 5.6), Cypress(pos: (-30.0, 4.5), height: 6.2),
