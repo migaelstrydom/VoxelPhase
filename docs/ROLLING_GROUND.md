@@ -1,0 +1,125 @@
+# Rolling ground
+
+**Status: design, not built.**
+
+The look we aim for (`docs/VISUAL_DIRECTION.md`) is a calm, velvet lawn over
+ground that rolls. A hill's colour comes from the light on its form: warm
+where it faces the sun, deep green on its shaded side, glowing along its
+crests against a low sun. Our grass shading already does this
+(`shader/pile.glsl`), and the lawn has been calmed so the form can show
+(`shader/turf.glsl`). What is missing is the form: the intro's ground is
+level lawn with banks on it, and none of our tools makes a soft, rolling
+hill.
+
+## What the tools make today
+
+All three tests below were rendered on the intro's hub, in a scratch copy of
+the level.
+
+| Tool | What a hill comes out as | Why |
+|---|---|---|
+| `Massif` mass, even with `shoulder` 10 | A flat-topped loaf with steep sides | A mass's top is level by design: the shoulder only rounds the edge of the plateau. That is right for ledges and islands, wrong for a hill. |
+| `Landmass` with `rise` ≥ half its width | A smooth flank, but the top is a point, or a sharp ridge along an elongated outline | Its height is a ramp of the distance to the outline, which peaks in a crease along the outline's middle line. |
+| `Hill` | A smooth, perfectly round dome | Its cosine falloff is smooth at the top and the foot, but it has only a centre and a radius, so every hill is the same blister. |
+
+From a distance, the landmass flanks already read much like the
+reference's hills. The new feature keeps their smoothness and asymmetry and
+removes the crease.
+
+## The feature: `Swell`
+
+A heightfield feature beside `Landmass`, `Channel` and `Basin`
+(`terrain::landform`). It raises the ground only, so it composes by order
+like a landmass.
+
+```ron
+Swell(
+    // The hill's backbone. A single point is a dome; two or more points
+    // make a long hill or a ridge. Each point carries its own height
+    // above the ground, so the crest can rise and dip along its length.
+    spine: [(-40.0, -30.0, 4.5), (-28.0, -20.0, 5.5), (-18.0, -18.0, 3.0)],
+    // Horizontal distance from the spine to the foot.
+    width: 13.0,
+    // One side steeper than the other: the side the vector points at is
+    // shortened by up to its length.
+    lean: Some((0.6, 0.3)),
+    // Noise on the foot's outline and on the crest's height, in metres.
+    warp: 2.5,
+    seed: 401,
+)
+```
+
+### How its height is made
+
+- **The profile is smooth at both ends.** The swell's height at a point is
+  the spine's height there (interpolated along the spine), times a smooth
+  bump of `t = distance from the spine / width`: `(1 − t²)²` for `t < 1`,
+  zero beyond. Its slope is zero on the crest and at the foot, so there is
+  no crease on top and no kink where it meets the ground.
+- **The steepest slope is known in advance.** It is about `1.54 · height /
+  width` (the bump's steepest point is at `t = 1/√3`), so an author knows
+  before placing a swell whether it can be walked up. `lean` shortens the
+  width on one side; the lint below accounts for it.
+- **Overlapping swells meet in saddles.** Within one `Swell`, spine segments
+  combine by their nearest point. Separate swells combine with the ground so
+  far by a smooth maximum over a blend of a quarter of the smaller width.
+  Two hills side by side therefore meet in a saddle instead of stacking into
+  a lump, and a swell on a bank rises out of it rather than doubling it.
+- **Warp moves the foot in and out** and lifts and lowers the crest gently,
+  so no two swells are alike and none reads as drawn with a compass.
+
+### Undulation
+
+A swell field alone is a set of hills on flat ground. The reference's
+ground never lies dead flat between them. An optional, very gentle
+undulation adds this:
+
+```ron
+Undulation(outline: [...], amplitude: 0.6, wavelength: 35.0, fade: 8.0, seed: 7)
+```
+
+It is low-frequency noise inside an outline, fading to nothing over `fade`
+metres toward the edge. It raises the ground only, from zero up to
+`amplitude`. That is too little to change where anything stands, but enough
+to give a lawn a gradient for the light to show.
+
+## Constraints
+
+- **Walkable.** A swell steeper than the character can walk up is a wall.
+  `level_check` warns where a swell's steepest flank exceeds the traction
+  planner's slope limit (`GaitParams::max_ground_slope_degrees`, 40°), using the profile's known steepness.
+- **Things standing on it.** A swell changes ground that objects are placed
+  on. `level_check`'s rest and placement checks already catch anything left
+  floating or buried; place objects after the ground is shaped.
+- **Water.** Swells raise the ground only, so they can block a stream but
+  never open a hole for a lake to drain through. `level_check`'s water rest
+  check covers it.
+- **Ledges.** Ground soft enough to read as rolling is not ground to climb.
+  Ledges stay massif work, and a swell beside a ledge must not fill it in.
+- **Islands' tops are heightfield ground too,** so a swell works on any
+  landmass: the hub, the walks, the Earth and Water islands. It does not
+  work on a massif's top (the hops, the banks). A `Mass` that wants a rolling
+  top would need a swell of its own inside the mass's profile; leave that
+  until a level needs it.
+
+## Plan
+
+1. **`Swell` in `terrain::landform`,** with unit tests:
+   - the slope is continuous across the spine and at the foot (finite
+     differences);
+   - the steepest slope matches `1.54 · height / width`;
+   - a swell never lowers the ground;
+   - overlapping swells meet in a saddle lower than either crest.
+2. **`Undulation`,** with the same tests for raising only and fading.
+3. **A `level_check` slope warning,** proved able to fail on a swell that is
+   too steep.
+4. **The intro, reshaped:**
+   - a few long swells on the hub's lawn, set back from the lake and the
+     temple's sightline;
+   - the walks rolling between their banks;
+   - gentle undulation everywhere else.
+
+   Rendered from the arrival, the walks and above, then played. Objects are
+   re-bedded with `level_check`.
+
+`docs/LEVEL_FILE_FORMAT.md` gets both features when they land.
