@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use nalgebra::{Point3, Vector3};
 
-use super::fit::{strays, Fit, Placed};
+use super::fit::{look_depth_in, strays, Fit, Placed};
 use super::scenario::{Blast, Scenario};
 use crate::debug::DebugLines;
 use crate::explosion::Explosion;
@@ -36,14 +36,15 @@ const LOST_MARGIN: f32 = 4.0;
 /// turns into, unless it started inside something and the solver pushed it
 /// out, which moves it without adding energy.
 const EJECTION_TOLERANCE: f32 = 0.005;
-/// The deepest the remeshed ground may lie in a boulder's hull before its first
-/// frame, m. A hull is made before the ground is remeshed.
+/// The deepest the remeshed ground may lie in a boulder's hull, or scree's look
+/// in the ground, before its first frame, m. Both are made before the ground is
+/// remeshed.
 const MOST_IN_GROUND: f32 = 0.005;
 /// Frames stepped once every boulder is at rest, to time what a pile at rest
 /// costs the physics each frame.
 const RESTING_FRAMES: usize = 60;
 
-/// What a boulder's hulls start in, before its first frame.
+/// What a piece starts in, before its first frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Start {
     /// How deep the ground lies in one of them, m.
@@ -67,14 +68,13 @@ pub struct FragmentRecord {
     /// from: cracking may not make a piece thinner than its fragment was.
     pub paper_thin: usize,
     pub paper_thin_whole: usize,
-    /// Whether it is a skin: no sample of it bears load.
-    pub skin: bool,
     /// For a boulder, the air samples in its holes, gaps and hollows that
     /// its hulls hold: none, or the solver stands things on empty space.
     pub air_held: usize,
     /// How well it collides as what it draws, if it is a boulder.
     pub fit: Option<Fit>,
-    /// What its hulls start in, if it is a boulder.
+    /// What it starts in: a boulder's hulls, or scree's look (never in
+    /// another: scree flies through other pieces).
     pub starts: Start,
     /// How many pieces, joined face to face, its samples make: one, or a
     /// body moves things that only air joins.
@@ -270,9 +270,14 @@ fn play(
             let mut air_held = 0;
             let mut fit = None;
             let mut in_pieces = 1;
+            let mut in_ground = 0.0;
             let fate = match piece.plan {
                 Plan::Dust { .. } => Fate::Dust,
-                Plan::Scree { flight, .. } => fly(flight, terrain),
+                Plan::Scree { flight, mesh, .. } => {
+                    let vertices = mesh.vertices.iter().map(|v| v.pos);
+                    in_ground = look_depth_in(flight.position, vertices, terrain);
+                    fly(flight, terrain)
+                }
                 Plan::Boulder(boulder) => {
                     let occupancy = fragment.occupancy();
                     air_held = air_held_by(&boulder.hulls, &occupancy, GAP_DEPTH);
@@ -307,10 +312,12 @@ fn play(
                 fate,
                 paper_thin: fragment.paper_thin_samples(),
                 paper_thin_whole: thin_whole[piece.source],
-                skin: fragment.bearing_samples() == 0,
                 air_held,
                 fit,
-                starts: Start::default(),
+                starts: Start {
+                    in_ground,
+                    in_another: false,
+                },
                 in_pieces,
             }
         })
@@ -446,24 +453,23 @@ impl Run {
 
     /// Breaches of what every run is held to: no blast leaves more terrain
     /// standing free, or more drawn paper-thin, than there was before it; and
-    /// every piece of scree falls clear of where it broke and lands, and every
+    /// every piece of scree starts clear of the ground and lands, and every
     /// boulder starts clear of the ground and of the others, comes to rest in
     /// the world without being thrown out of the ground, and collides as what
-    /// it draws. Scree that lands on its first frame started inside the
-    /// ground, and scree that never lands fell through it.
+    /// it draws. Scree that never lands fell through the ground. Scree may
+    /// land on its first frame: lying on the ground it broke from, a blast
+    /// above drives it straight back in.
     pub fn violations(&self) -> Vec<String> {
         let mut found = Vec::new();
         for (index, record) in self.blasts.iter().enumerate() {
             for fragment in &record.fragments {
                 let problem = match fragment.fate {
-                    // A skin pressed flat on the ground it broke from has
-                    // nowhere to fall, and crumbles where it lies.
-                    Fate::Landed { frames: 1, .. } if !fragment.skin => {
-                        "scree landed on its first frame"
-                    }
                     Fate::Expired { .. } => "scree never landed",
                     Fate::Rested { ejected: true, .. } | Fate::Restless { ejected: true } => {
                         "boulder was thrown out of the ground on its first frame"
+                    }
+                    Fate::Landed { .. } if fragment.starts.in_ground > MOST_IN_GROUND => {
+                        "scree's look starts in the ground"
                     }
                     _ if fragment.starts.in_ground > MOST_IN_GROUND => {
                         "boulder's hulls start in the ground"

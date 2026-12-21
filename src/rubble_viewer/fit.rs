@@ -9,6 +9,8 @@ use crate::collision::{ConvexHull, ConvexShape, Triangle, AABB};
 use crate::fit::{gauge, Collided, Drawn, Shapes};
 use crate::physics::StaticGeometry;
 use crate::rubble::{deepest_in, Boulder};
+use crate::sensing::ProbeTarget;
+use crate::terrain::TerrainWorld;
 
 /// How far apart surfaces are sampled, m.
 const SPACING: f32 = 0.05;
@@ -136,5 +138,109 @@ impl Placed {
                     && hulls_overlap((at, hull), (at_other, hull_other))
             })
         })
+    }
+}
+
+/// How deep a look whose vertices lie `vertices` from `origin` starts in
+/// `ground`, m: how far its deepest vertex lies past the ground's surface, seen
+/// from `origin`; or, if `origin` is itself in the ground, how far it lies
+/// under the surface.
+///
+/// Seen from the middle, because a look's vertices lie on the lattice's
+/// lines, as the ground's do: a vertical line through one runs along the
+/// ground's triangle edges, and counting its crossings there is noise.
+pub(super) fn look_depth_in(
+    origin: Point3<f32>,
+    vertices: impl IntoIterator<Item = Vector3<f32>>,
+    ground: &TerrainWorld,
+) -> f32 {
+    if let Some(under) = buried(origin, ground) {
+        return under;
+    }
+    vertices
+        .into_iter()
+        .filter_map(|v| {
+            let reach = v.norm();
+            (reach > f32::EPSILON).then(|| {
+                ground
+                    .raycast(origin, v / reach, reach)
+                    .map_or(0.0, |hit| reach * (1.0 - hit.t))
+            })
+        })
+        .fold(0.0, f32::max)
+}
+
+/// How far under the surface of `ground` `at` lies, or `None` if it is in the
+/// open: whether a line out of it, leaning off the lattice's lines, crosses
+/// the surface an odd number of times on its way out of the ground's bounds.
+fn buried(at: Point3<f32>, ground: &TerrainWorld) -> Option<f32> {
+    const NUDGE: f32 = 1e-4;
+    let out = Vector3::new(0.23, 1.0, 0.11).normalize();
+    let length = (ground.bounds().max.y - at.y).max(0.0) / out.y + 1.0;
+    let mut from = at;
+    let mut crossings = 0;
+    let mut first = None;
+    while let Some(hit) = ground.raycast(from, out, length - (from - at).norm()) {
+        first.get_or_insert((hit.point - at).norm());
+        crossings += 1;
+        from = hit.point + out * NUDGE;
+    }
+    (crossings % 2 == 1).then(|| first.unwrap_or(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::loader::parse_level;
+    use crate::level_check::build_terrain;
+
+    /// Flat ground, its surface at y = 0.3.
+    const FLAT: &str = r#"
+Level(
+    name: "look depth",
+    segments: [(
+        name: "main",
+        terrain: Terrain(
+            voxel_size: 0.5,
+            bounds: (min: (-4.0, -4.0, -4.0), max: (4.0, 4.0, 4.0)),
+            base_height: 0.3,
+            material_layers: [(depth: 999.0, material: Dirt)],
+            features: [],
+        ),
+    )],
+    placements: [Root(segment: "main")],
+    player_spawn: (0.0, 1.0, 0.0),
+)
+"#;
+
+    /// The corners of a cube `half` across each way from its middle.
+    fn cube(half: f32) -> Vec<Vector3<f32>> {
+        (0..8)
+            .map(|k| {
+                let side = |bit: i32| if k & bit == 0 { -half } else { half };
+                Vector3::new(side(1), side(2), side(4))
+            })
+            .collect()
+    }
+
+    /// Clear of the ground, poking into it, and buried in it: none, some,
+    /// and the whole of the way from its middle to the surface. The middles
+    /// lie off the lattice and the corners on it, as a look's do.
+    #[test]
+    fn a_look_is_gauged_by_how_deep_it_starts_in_the_ground() {
+        let level = parse_level(FLAT).expect("the level parses");
+        let mut ground = build_terrain(&level);
+        ground.update();
+        let at = |y: f32| Point3::new(0.2, y, 0.1);
+
+        assert_eq!(look_depth_in(at(1.0), cube(0.3), &ground), 0.0);
+
+        // The lowest corners, 0.2 m under the surface, lie 0.35 m past it
+        // along the diagonals out to them.
+        let poking = look_depth_in(at(0.6), cube(0.5), &ground);
+        assert!((0.25..0.45).contains(&poking), "poking in by {poking} m");
+
+        let buried = look_depth_in(at(-1.0), cube(0.3), &ground);
+        assert!(buried > 1.0, "buried by {buried} m");
     }
 }

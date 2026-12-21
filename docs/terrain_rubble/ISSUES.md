@@ -62,7 +62,7 @@ An issue's **status** is one of:
 | [R46](#r46) | Boulders collided 5 to 10 cm inside what is drawn of them | fixed (branch `rubble-fit`) | high |
 | [R47](#r47) | A hull hung through a ridge of ground between two of its corners | fixed (branch `rubble-fit`) | medium |
 | [R48](#r48) | A wrapped hull stood up to 53 cm proud of a boulder's look | open | low |
-| [R49](#r49) | Scree spawned in the ground at 1 m voxels and landed on its first frame | open | medium |
+| [R49](#r49) | Scree spawned in the ground at 1 m voxels and landed on its first frame | fixed: the check misfired | medium |
 | [R50](#r50) | A blast left one more sample standing free than before it | open | low |
 
 ---
@@ -424,7 +424,9 @@ overhang was thrown into the rock above it, and any hit counted as landing.
 landed on. A wall or a ceiling takes the velocity going into it, and the piece
 falls on; one glancing for more than six frames running crumbles where it is.
 `rubble_viewer` now fails a run in which any scree lands on its first frame
-(it started inside the ground) or never lands.
+(it started inside the ground) or never lands. The first-frame check has since
+given way to gauging how deep scree's look starts in the ground (R49); the rule
+itself is held by `a_piece_thrown_into_a_ceiling_falls_to_the_floor`.
 
 <a id="r19"></a>
 ## R19. Boulders fly as scree and crumble where they land
@@ -892,7 +894,7 @@ further, or let its hull follow the concavity with more than one.
 <a id="r49"></a>
 ## R49. Scree spawned in the ground at 1 m voxels and landed on its first frame
 
-**Status:** understood; the invariant misfired, nothing started in the ground.
+**Status:** fixed; the invariant misfired, nothing started in the ground.
 **Found by:** `coarse_hill` (the cave hill at 1 m voxels), after the Rubble
 Garden's hill became a `Swell` (branch `ground-cover`).
 
@@ -906,8 +908,18 @@ The invariant reads "landed on its first frame" as "started in the ground",
 which holds only for scree thrown away from what it lies on; the exemption for
 skins pressed flat is the same case, narrower. Once R50 was fixed the run no
 longer cuts this piece, so `coarse_hill` passes, but the stand-in can misfire
-again. The direct check would gauge how deep the ground starts in the scree's
-look, as boulders' hulls are gauged (`Start::in_ground`).
+again.
+
+**Fix.** The harness now gauges how deep scree's look starts in the ground
+(`fit::look_depth_in`), held to the same 5 mm as boulders' hulls, and no longer
+judges a first-frame landing. Seen from the piece's middle, each vertex is
+measured by how far it lies past the first surface crossed on the way out; a
+middle in the ground counts its depth. Not by `is_mesh_solid_at`: a look's
+vertices lie on the lattice's lines, so its vertical parity ray runs along the
+ground's triangle edges, counts one crossing several times, and called three
+pieces hanging under a cave roof 24–28 cm deep. Over every scenario, the
+deepest any scree starts is 0.0 cm. Test:
+`a_look_is_gauged_by_how_deep_it_starts_in_the_ground`.
 
 <a id="r50"></a>
 ## R50. A blast left one more sample standing free than before it
