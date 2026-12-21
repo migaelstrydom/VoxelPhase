@@ -1291,7 +1291,7 @@ fn follow(graph: &SpanGraph, cells: &FieldCells, fall: &mut Fall, edge: &Edge) {
             fall.foot = landed.foot;
             fall.landing = landed.at;
             fall.into = landed.into;
-            fall.into_void = false;
+            fall.into_void = landed.void;
         }
         Edge::Map { level, void } => {
             let out = fall.velocity * fall_time(fall.lip.y - level);
@@ -1831,6 +1831,10 @@ struct Landed {
     at: Point3<f32>,
     /// The cell that takes its water; none where it leaves the world.
     into: Option<SpanIndex>,
+    /// Whether it leaves the world into the void: out over a column with
+    /// no ground under it, or under the world's underside. Its foot is then
+    /// `VOID_DROP` under its lip, where it has broken up in the air.
+    void: bool,
 }
 
 /// Where water leaving `lip` level at `velocity`, over an edge facing
@@ -1843,8 +1847,9 @@ struct Landed {
 /// column it came from, and its arc is drawn on into the wall, which hides
 /// the rest of it. An arc that meets a wall
 /// before it has left its lip falls into `below`, the cell across its edge.
-/// One still in the air after `columns` columns is taken to leave the
-/// world.
+/// One that flies out over a column with no ground under it, or under the
+/// world's underside, falls into the void. One still in the air after
+/// `columns` columns is taken to leave the world.
 fn land(
     graph: &SpanGraph,
     cells: &FieldCells,
@@ -1868,6 +1873,17 @@ fn land(
         foot: at(t, height(t)),
         at: at(t, height(t)),
         into: None,
+        void: false,
+    };
+    let into_void = || {
+        let level = off_map(lip.y as f64, None) as f32;
+        let foot = at(fall_time(lip.y - level), level);
+        Landed {
+            foot,
+            at: foot,
+            into: None,
+            void: true,
+        }
     };
 
     let mut column = Column::containing(start.x, start.y);
@@ -1903,7 +1919,7 @@ fn land(
             .span_at(column, entering)
             .and_then(|span| cells.index(graph, column, span.ordinal))
         else {
-            return gone(entered);
+            return into_void();
         };
         let level = (cells.surface(cell) as f32).min(cells.ceiling(cell));
         // The side of higher ground, or of water pressed against a roof,
@@ -1914,6 +1930,7 @@ fn land(
                     foot: at(fall_time(lip.y - level).max(entered), level.min(entering)),
                     at: at(entered, entering),
                     into: Some(cell),
+                    void: false,
                 },
                 None => {
                     let level = (cells.surface(below) as f32).min(lip.y);
@@ -1921,6 +1938,7 @@ fn land(
                         foot: at(0.0, level),
                         at: at(0.0, level),
                         into: Some(below),
+                        void: false,
                     }
                 }
             };
@@ -1937,6 +1955,7 @@ fn land(
                 foot,
                 at: foot,
                 into: Some(cell),
+                void: false,
             };
         }
         flown = Some((cell, level));
@@ -1980,6 +1999,45 @@ mod tests {
     /// A cliff 4 m high at x = 2 m: columns 0..4 stand on it.
     fn cliff() -> (SpanGraph, FieldCells) {
         terrace(|i| if i < 4 { 4.0 } else { 0.0 })
+    }
+
+    #[test]
+    fn water_flying_out_over_ground_that_ends_falls_into_the_void() {
+        // A ledge at 4 m, a lip half a metre lower one column wide past it,
+        // and nothing beyond: the edge of a floating island.
+        let (graph, mut cells) = stacked(|i, _| match i {
+            0..=3 => vec![open(4.0)],
+            4 => vec![open(3.5)],
+            _ => Vec::new(),
+        });
+        // Columns with no ground have no cells, so the cells are not laid
+        // out as `cell` finds them.
+        let ledge = cells.index(&graph, Column::new(3, 5), 0).unwrap();
+        *cells.depth_mut(ledge) = 0.5;
+        let face = cells.chunks[0]
+            .faces
+            .iter_mut()
+            .find(|f| f.a == ledge.flat && f.axis == Axis::X)
+            .expect("a face to the +x side");
+        face.q = 1.0;
+        let mut found = Falls::default();
+        found.find(&graph, &mut cells, None, 0.0);
+        let fall = *found.get(ledge, 0).expect("it falls to +x");
+        // 2 m/s clears the lip's column before it has dropped to it.
+        assert_eq!(fall.into, None);
+        assert!(fall.into_void, "it falls into the void");
+        let drop = fall.lip.y - off_map(fall.lip.y as f64, None) as f32;
+        assert!(
+            (fall.foot.y - (fall.lip.y - drop)).abs() < 1.0e-4,
+            "{:?}",
+            fall.foot
+        );
+        assert!(
+            (fall.foot.x - (fall.lip.x + 2.0 * fall_time(drop))).abs() < 0.1,
+            "{:?}",
+            fall.foot
+        );
+        assert_eq!(fall.landing, fall.foot);
     }
 
     #[test]
