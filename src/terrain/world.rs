@@ -52,7 +52,11 @@ use crate::sensing::{ProbeHit, ProbeTarget};
 /// as a step size still get a usable number.
 const DEFAULT_VOXEL_SIZE: f32 = 1.0;
 
-/// Axis-aligned neighbour offsets for the 6-neighbour voxel check.
+/// The way a line leaves a point to count the mesh's crossings: upward, and
+/// leaning off every lattice line and plane, so it meets triangles across
+/// their faces rather than along their edges or at their corners.
+const PARITY_LINE: Vector3<f32> = Vector3::new(0.23, 1.0, 0.11);
+
 /// How close along a ray two triangle hits must be to count as one crossing
 /// of the surface, in metres. Hits on the triangles either side of an edge,
 /// or round a vertex, land at the same point up to rounding.
@@ -82,6 +86,7 @@ fn surface_crossings(mut hits: Vec<RayHit>, direction: &Vector3<f32>) -> usize {
     crossings.len()
 }
 
+/// Axis-aligned neighbour offsets for the 6-neighbour voxel check.
 const NEIGHBOR_OFFSETS: [Vector3<f32>; 6] = [
     Vector3::new(1.0, 0.0, 0.0),
     Vector3::new(-1.0, 0.0, 0.0),
@@ -588,17 +593,22 @@ impl TerrainWorld {
             return center_solid;
         }
 
-        // Near the surface — use ray parity test (cast +Y, count crossings).
-        // Segment surfaces are closed and disjoint, so the parity of the total
-        // crossing count is still the right answer across several of them.
-        let ray_length = self.bounds.max.y - y + vs;
-        if ray_length <= 0.0 {
+        // Near the surface: count the mesh's crossings on a line out of the
+        // world. Segment surfaces are closed and disjoint, so the parity of the
+        // total is still the answer across several of them.
+        //
+        // The line leans off the lattice's. Marching cubes puts every vertex on
+        // a lattice edge, so a vertical line from a point on a vertical lattice
+        // line meets the mesh only at its vertices, where it touches every
+        // triangle of the fan; in rough rock some of them face the other way,
+        // and a corner touched reads as a crossing.
+        if y >= self.bounds.max.y {
             return false;
         }
-
-        let up = Vector3::new(0.0, 1.0, 0.0);
-        let hits = self.ray_cast_all(pos, up, ray_length);
-        surface_crossings(hits, &up) % 2 == 1
+        let out = PARITY_LINE.normalize();
+        let ray_length = (self.bounds.max.y - y + vs) / out.y;
+        let hits = self.ray_cast_all(pos, out, ray_length);
+        surface_crossings(hits, &out) % 2 == 1
     }
 
     /// Highest mesh surface height at a given (x, z) position.
@@ -1119,6 +1129,77 @@ mod tests {
         // A ray grazing a ridge: in and out at the same point.
         let grazing = vec![hit(3.0, -1.0), hit(3.0, 1.0)];
         assert_eq!(surface_crossings(grazing, &up), 2);
+    }
+
+    /// Whether `at` is inside `world`'s mesh by the crossings of a line out of
+    /// it along `direction`, to past the top of the world.
+    fn inside_along(world: &TerrainWorld, at: Point3<f32>, direction: Vector3<f32>) -> bool {
+        let direction = direction.normalize();
+        let length = (world.bounds.max.y - at.y + 1.0) / direction.y;
+        surface_crossings(world.ray_cast_all(at, direction, length), &direction) % 2 == 1
+    }
+
+    /// Points on the lattice's vertical lines, up through rough rock and the
+    /// air round it, are judged as two lines leaning off the lattice judge
+    /// them. A vertical line there meets the mesh only at its vertices, where
+    /// it touches every triangle of the fan; in rough rock some face the other
+    /// way, and a corner touched read as a crossing: 296 of 12,800 points were
+    /// misjudged, among them air under a cave roof in the Rubble Garden read
+    /// as rock. Smooth ground has no such fans, which is why a ball passed.
+    #[test]
+    fn solidity_on_the_lattice_lines_is_what_lines_off_them_say() {
+        let mut grid = ChunkGrid::new(1.0);
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        for x in 0..=9 {
+            for y in 0..=9 {
+                for z in 0..=9 {
+                    let p = Point3::new(x as f32, y as f32, z as f32);
+                    let inner =
+                        (2..=7).contains(&x) && (2..=7).contains(&y) && (2..=7).contains(&z);
+                    let density = if inner { 2.0 * next() - 0.8 } else { -1.0 };
+                    grid.set(
+                        p,
+                        Voxel {
+                            density,
+                            material: VoxelMaterial::Rock,
+                        },
+                    );
+                }
+            }
+        }
+        let world = world_of(SegmentFrame::identity(), grid);
+        let leaning = [
+            Vector3::new(0.31, 1.0, 0.17),
+            Vector3::new(-0.19, 1.0, 0.27),
+        ];
+        let mut judged = 0;
+        let mut wrong = Vec::new();
+        for x in 1..=8 {
+            for z in 1..=8 {
+                for step in 0..200 {
+                    let at = Point3::new(x as f32, 0.0 + step as f32 * 0.05 + 0.013, z as f32);
+                    let [a, b] = leaning.map(|d| inside_along(&world, at, d));
+                    if a != b {
+                        continue;
+                    }
+                    judged += 1;
+                    if world.is_mesh_solid_at(at.x, at.y, at.z) != a {
+                        wrong.push((at, a));
+                    }
+                }
+            }
+        }
+        assert!(judged > 10_000, "only {judged} points judged");
+        assert!(
+            wrong.is_empty(),
+            "{} of {judged} misjudged: {:?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(5)]
+        );
     }
 
     #[test]

@@ -146,9 +146,8 @@ impl Placed {
 /// from `origin`; or, if `origin` is itself in the ground, how far it lies
 /// under the surface.
 ///
-/// Seen from the middle, because a look's vertices lie on the lattice's
-/// lines, as the ground's do: a vertical line through one runs along the
-/// ground's triangle edges, and counting its crossings there is noise.
+/// Seen from the middle rather than vertex by vertex: a vertex past the first
+/// surface is out the far side of it, however the ground lies beyond.
 pub(super) fn look_depth_in(
     origin: Point3<f32>,
     vertices: impl IntoIterator<Item = Vector3<f32>>,
@@ -170,22 +169,15 @@ pub(super) fn look_depth_in(
         .fold(0.0, f32::max)
 }
 
-/// How far under the surface of `ground` `at` lies, or `None` if it is in the
-/// open: whether a line out of it, leaning off the lattice's lines, crosses
-/// the surface an odd number of times on its way out of the ground's bounds.
+/// How far under the surface of `ground` `at` lies, straight up, or `None` if
+/// it is in the open.
 fn buried(at: Point3<f32>, ground: &TerrainWorld) -> Option<f32> {
-    const NUDGE: f32 = 1e-4;
-    let out = Vector3::new(0.23, 1.0, 0.11).normalize();
-    let length = (ground.bounds().max.y - at.y).max(0.0) / out.y + 1.0;
-    let mut from = at;
-    let mut crossings = 0;
-    let mut first = None;
-    while let Some(hit) = ground.raycast(from, out, length - (from - at).norm()) {
-        first.get_or_insert((hit.point - at).norm());
-        crossings += 1;
-        from = hit.point + out * NUDGE;
-    }
-    (crossings % 2 == 1).then(|| first.unwrap_or(0.0))
+    ground.is_mesh_solid_at(at.x, at.y, at.z).then(|| {
+        let reach = (ground.bounds().max.y - at.y).max(0.0) + 1.0;
+        ground
+            .raycast(at, Vector3::y(), reach)
+            .map_or(reach, |hit| hit.t * reach)
+    })
 }
 
 #[cfg(test)]

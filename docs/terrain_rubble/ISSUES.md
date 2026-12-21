@@ -917,7 +917,8 @@ measured by how far it lies past the first surface crossed on the way out; a
 middle in the ground counts its depth. Not by `is_mesh_solid_at`: a look's
 vertices lie on the lattice's lines, so its vertical parity ray runs along the
 ground's triangle edges, counts one crossing several times, and called three
-pieces hanging under a cave roof 24–28 cm deep. Over every scenario, the
+pieces hanging under a cave roof 24–28 cm deep. (Since mended: its line now
+leans off the lattice, `solidity_on_the_lattice_lines_is_what_lines_off_them_say`.) Over every scenario, the
 deepest any scree starts is 0.0 cm. Test:
 `a_look_is_gauged_by_how_deep_it_starts_in_the_ground`.
 
