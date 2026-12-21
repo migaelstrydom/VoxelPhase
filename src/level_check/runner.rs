@@ -432,6 +432,39 @@ mod tests {
         );
     }
 
+    /// A rock set into the ground is held where it was set, so a coast cut
+    /// back under it leaves half of it over the drop with nothing to say so:
+    /// its centre is still on ground.
+    #[test]
+    fn a_rock_half_over_a_step_is_reported_as_overhanging() {
+        let warnings = findings_of(
+            &stepped_level("Outcrop(pos: (0.5, 0.0), form: Dome(), scale: 2.0)"),
+            Severity::Warning,
+        );
+        let overhang = warnings.iter().find(|w| w.contains("overhangs"));
+        assert!(
+            overhang.is_some_and(|w| w.contains("Outcrop")),
+            "a rock half over a 4 m step went unreported: {warnings:?}"
+        );
+    }
+
+    /// The same rock back from the edge stands on its bench, and is silent.
+    #[test]
+    fn the_same_rock_back_from_the_edge_is_silent() {
+        let warnings = findings_of(
+            &stepped_level("Outcrop(pos: (8.0, 0.0), form: Dome(), scale: 2.0)"),
+            Severity::Warning,
+        );
+        let overhang: Vec<_> = warnings
+            .iter()
+            .filter(|w| w.contains("overhangs"))
+            .collect();
+        assert!(
+            overhang.is_empty(),
+            "a rock on its bench was reported: {overhang:?}"
+        );
+    }
+
     /// One stray solid sample is more likely a doubled surface on a mesh with
     /// open edges than an object in a bank — measured, on a crate standing in
     /// an open cave. Only a whole side's worth counts.

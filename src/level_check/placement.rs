@@ -49,6 +49,23 @@ const BURIAL_MARGIN_VOXELS: f32 = 0.5;
 /// object hanging over a void.
 const SURFACE_TOLERANCE_VOXELS: f32 = 0.1;
 
+/// How far the ground under an anchored object's footprint may fall below the
+/// ground at its centre before that part counts as overhanging, in metres.
+///
+/// An anchored object is set into the ground at its centre and beds the rest
+/// of its foot in round it, so ground that rises or dips by a metre under its
+/// edge is normal: a rock on a slope. What this catches is ground that is not
+/// there at all, or is a cliff's height below: an outcrop left on a coast
+/// someone moved, or off the edge of a floating hop.
+const ANCHORED_OVERHANG_DROP: f32 = 1.5;
+
+/// Share of an anchored object's footprint that may overhang before it is
+/// worth a warning. A disc is a coarse stand-in for a rock's foot, whose edge
+/// may well lean out over a lip: a gatepost set back from a dell's rim has
+/// two of its seventeen points over the drop. A dome left on a coast a bay
+/// was cut into has four.
+const ANCHORED_OVERHANG_SHARE: f32 = 0.15;
+
 /// How far the ground may step across an object's footprint before it is worth
 /// a warning, in metres.
 ///
@@ -123,7 +140,18 @@ pub fn check_objects(level: &Level, terrain: &TerrainWorld, report: &mut Report)
         let (pos, dropped) = match info.placement {
             ObjectPlacement::Free(pos) => (pos, false),
             ObjectPlacement::Dropped(pos) => (pos, true),
-            ObjectPlacement::TerrainAnchored { .. } => continue,
+            ObjectPlacement::TerrainAnchored { x, z } => {
+                let at = format!(
+                    "{} #{} in '{}' at ({x:.1}, {z:.1})",
+                    info.kind,
+                    index + 1,
+                    level.segments[segment].name,
+                );
+                if info.support == Support::Bedded {
+                    check_anchored_footprint(terrain, (x, z), info.footprint, &at, report);
+                }
+                continue;
+            }
         };
         let kind = info.kind;
         let at = format!(
@@ -160,6 +188,52 @@ pub fn check_objects(level: &Level, terrain: &TerrainWorld, report: &mut Report)
     }
 }
 
+/// Check that an object set into the ground stands on ground across its
+/// footprint, not only at its centre.
+///
+/// The failure this exists for: an outcrop authored on ground that later
+/// moved. Cutting a bay into a coast leaves the rock on the new edge with half
+/// its foot over the void; reshaping a hop leaves its rock half off the hop.
+/// Nothing else notices, because the object is held where it was set, and
+/// its centre is still on ground.
+fn check_anchored_footprint(
+    terrain: &TerrainWorld,
+    (x, z): (f32, f32),
+    footprint: Footprint,
+    at: &str,
+    report: &mut Report,
+) {
+    let Some(&centre) = terrain.mesh_surface_heights_at(x, z).first() else {
+        report.warn("objects", format!("{at} has no terrain beneath it"));
+        return;
+    };
+    let step = terrain.voxel_size_at(Point3::new(x, centre, z));
+    if !footprint.spans_more_than(step) {
+        return;
+    }
+    // Ground under the edge may stand above the centre's (a rock bedded on a
+    // slope); look for it from a footprint's height up.
+    let above = centre + footprint.reach();
+    let samples = footprint.samples((x, z), step);
+    let overhanging = samples
+        .iter()
+        .filter(|(sx, sz)| {
+            surface_below(terrain, Point3::new(*sx, above, *sz))
+                .is_none_or(|h| h < centre - ANCHORED_OVERHANG_DROP)
+        })
+        .count();
+    let total = samples.len();
+    if overhanging as f32 > total as f32 * ANCHORED_OVERHANG_SHARE {
+        report.warn(
+            "objects",
+            format!(
+                "{at} overhangs: under {overhanging} of the {total} points it covers the ground \
+                 is gone or more than {ANCHORED_OVERHANG_DROP} m below its centre's"
+            ),
+        );
+    }
+}
+
 /// Check the ground across everything the object covers, not just under the
 /// point it was authored at.
 ///
@@ -181,7 +255,7 @@ fn check_footprint(
     at: &str,
     report: &mut Report,
 ) {
-    if support == Support::Spanning {
+    if support != Support::Bedded {
         return;
     }
 

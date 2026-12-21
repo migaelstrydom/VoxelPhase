@@ -78,6 +78,9 @@ pub enum Support {
     /// Authored to cross a gap, so the ground under it is not expected to be
     /// continuous and asking whether it is level is asking the wrong question.
     Spanning,
+    /// Swims or flies: held up by water or by its wings, never by the ground
+    /// under it, which may fall away as it likes.
+    Afloat,
 }
 
 impl Footprint {
@@ -103,6 +106,15 @@ impl Footprint {
             Footprint::Point => false,
             Footprint::Disc { radius } => radius * 2.0 > step,
             Footprint::Rect { half, .. } => half.0.max(half.1) * 2.0 > step,
+        }
+    }
+
+    /// Farthest any of it reaches from the authored point, horizontally.
+    pub fn reach(&self) -> f32 {
+        match *self {
+            Footprint::Point => 0.0,
+            Footprint::Disc { radius } => radius,
+            Footprint::Rect { offset, half, .. } => offset.0.hypot(offset.1) + half.0.hypot(half.1),
         }
     }
 }

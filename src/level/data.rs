@@ -2479,6 +2479,9 @@ impl LevelObject {
             // A held pane is welded along its edges; a glass floor over a
             // drop is the whole reason to have one.
             LevelObject::GlassSheet { fixed: true, .. } => Support::Spanning,
+            LevelObject::Fish { .. }
+            | LevelObject::Turtle { .. }
+            | LevelObject::FlyingFish { .. } => Support::Afloat,
             LevelObject::Dropped(inner) => inner.support(),
             _ => Support::Bedded,
         }
