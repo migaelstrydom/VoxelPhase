@@ -38,8 +38,17 @@ const float TURF_LIP_CAST = 0.3;
 
 /// The tint a lawn drifts between: sun-dried, yellow and pale; and lush,
 /// deeper and bluer. Their mean is near white, so a lawn keeps its level.
-const vec3 TURF_DRY = vec3(1.6, 1.25, 0.75);
-const vec3 TURF_LUSH = vec3(0.6, 0.85, 1.0);
+/// Close together: a lawn reads calm, its colour carried by the light on
+/// its form; a wide drift makes it blotchy.
+const vec3 TURF_DRY = vec3(1.18, 1.08, 0.90);
+const vec3 TURF_LUSH = vec3(0.88, 0.96, 1.06);
+
+/// Normal heights (`n.y`) over which blades fade from whole to gone.
+const float TURF_BLADES_WHOLE = 0.95;
+const float TURF_BLADES_GONE = 0.75;
+
+/// Share of the terrain field's albedo wash a lawn leaves out.
+const float TURF_WASH_IGNORED = 0.7;
 
 /// Patches of drift to the metre, at its broadest.
 const float TURF_DRIFT_FREQUENCY = 0.07;
@@ -47,7 +56,7 @@ const float TURF_DRIFT_FREQUENCY = 0.07;
 /// Tufts to the metre across the way the blades lie and along it, and how
 /// far a tuft lightens or darkens the lawn.
 const vec2 TURF_BLADE_FREQUENCY = vec2(26.0, 9.0);
-const float TURF_BLADE_CONTRAST = 0.55;
+const float TURF_BLADE_CONTRAST = 0.3;
 
 float turfHash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -100,8 +109,8 @@ struct TurfGround {
 };
 
 /// Ground whose vertices blend `colour` and `pile` between turf and whatever
-/// lies beside it, at `world_pos`.
-TurfGround turfGround(vec3 colour, float pile, vec3 world_pos) {
+/// lies beside it, at `world_pos`, where the ground's normal rises `up` (n.y).
+TurfGround turfGround(vec3 colour, float pile, vec3 world_pos, float up) {
     TurfGround ground;
     if (pile <= 0.0) {
         ground.colour = colour;
@@ -126,7 +135,10 @@ TurfGround turfGround(vec3 colour, float pile, vec3 world_pos) {
     float shaded = smoothstep(0.5 - TURF_LIP_OUTSIDE, 0.5, edge);
     bare *= 1.0 - TURF_LIP_CAST * shaded;
 
-    vec3 lawn = TURF_ALBEDO * mix(TURF_DRY, TURF_LUSH, turfDrift(at)) * turfBlades(at);
+    // Blades are laid on the ground plane, so they stretch down a slope;
+    // they fade out before the stretch shows.
+    float blades = mix(1.0, turfBlades(at), smoothstep(TURF_BLADES_GONE, TURF_BLADES_WHOLE, up));
+    vec3 lawn = TURF_ALBEDO * mix(TURF_DRY, TURF_LUSH, turfDrift(at)) * blades;
     float lip = 1.0 - smoothstep(0.5, 0.5 + TURF_LIP_INSIDE, edge);
     lip *= lip;
     lawn *= 1.0 - TURF_LIP_SHADE * lip;

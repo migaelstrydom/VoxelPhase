@@ -184,8 +184,11 @@ void main() {
     stained.flatten = 0.0;
     stained.bump = vec3(0.0);
     if (sourceHas(source, SOURCE_CHARACTER_IN_TEXCOORD)) {
-        TurfGround ground = turfGround(inColor.rgb, pile, marking_pos);
-        albedo = albedo_wash * ground.colour;
+        TurfGround ground = turfGround(inColor.rgb, pile, marking_pos, geometric_normal.y);
+        // Turf takes little of the field's wash: a lawn's colour is carried by
+        // the light on its form, and blotches across it only make it busy.
+        vec3 turf_wash = mix(albedo_wash, vec3(1.0), TURF_WASH_IGNORED * ground.pile);
+        albedo = turf_wash * ground.colour;
         pile = ground.pile;
         float steepness = zoningSteepness(geometric_normal);
         float patch_value = zoningPatch(albedo_wash.r);

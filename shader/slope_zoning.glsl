@@ -27,7 +27,7 @@ const float TURF_THINNING = 0.4;
 /// Steepness at which turf starts to go bare, where the patchwork is lowest
 /// and where it is highest. Between them, more of a flank goes bare the
 /// steeper it is, in patches rather than as an even cast.
-const vec2 TURF_BARING = vec2(0.35, 1.05);
+const vec2 TURF_BARING = vec2(0.6, 1.2);
 
 /// Width of the edge of a bare patch, in steepness.
 const float TURF_PATCH_EDGE = 0.25;
