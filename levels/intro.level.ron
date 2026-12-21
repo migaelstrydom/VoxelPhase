@@ -1,9 +1,9 @@
 // Intro — the first full level, greyboxed (docs/INTRO_LEVEL.md).
 //
-// A floating island 300 m across, the Water island apart from it across a
-// bay to the north and the Earth island across one to the west, each
-// reached by hops. A lake in the middle with the temple on
-// an island in it, and four areas off it, open in any order, each holding a
+// A floating island in a cross: a hub, a lake in the middle with the temple
+// on an island in it, and arms out to three areas. The Water island floats
+// apart across a bay to the north and the Earth island across one to the
+// west, each reached by hops. Four areas, open in any order, each hold a
 // solid; the fifth hangs over the lake on the plaice's route.
 //
 //                          north (−z)
@@ -557,6 +557,59 @@ Level(
                                      top: 9.6, shoulder: 0.3, swell: 0.3, rim: 7.0, bottom: 5.0, taper: 1.0)],
                     ),
 
+                    // ── Walks ─────────────────────────────────────────────
+                    // The walk to Blocks runs between banks: to the north a rocky one
+                    // climbing eastward to 7, to the south a low one a step up,
+                    // humped where it meets the neck's corner.
+                    Massif(
+                        blend: 2.0,
+                        relief: Some((amplitude: 0.6, wavelength: 4.0, seed: 95)),
+                        skin: (top: [(depth: 0.4, material: Grass)], side: [(depth: 1.5, material: Limestone)], core: Dirt),
+                        parts: [
+                            Mass(
+                                outline: (points: [(42.0, -13.0), (50.0, -11.0), (60.0, -13.0), (67.0, -16.0), (66.0, -22.0), (52.0, -25.0), (42.0, -26.0)], warp: 1.0, seed: 95),
+                                top: 4.0, shoulder: 1.0, swell: 0.4,
+                                rim: 1.5, bottom: -1.0, taper: 2.0,
+                                slope: Some((from: (44.0, -18.0), to: (64.0, -18.0), rise: 3.0)),
+                            ),
+                            Mass(
+                                outline: (points: [(41.0, 12.0), (49.0, 10.5), (58.0, 12.5), (66.0, 13.5), (66.0, 20.0), (52.0, 21.0), (42.0, 21.0)], warp: 1.0, seed: 96),
+                                top: 3.2, shoulder: 0.3, swell: 0.2,
+                                rim: 1.5, bottom: -1.0, taper: 2.0,
+                            ),
+                            Mass(
+                                outline: (points: [(53.0, 15.0), (57.0, 13.8), (61.0, 15.5), (60.0, 19.5), (55.0, 20.0)], warp: 1.0, seed: 97),
+                                top: 5.5, shoulder: 1.2, swell: 0.4,
+                                rim: 1.5, bottom: -1.0, taper: 2.0,
+                            ),
+                        ],
+                    ),
+                    // The walk to Creature runs between banks too: the west one
+                    // rising southward, the east one with a domed lookout on it.
+                    Massif(
+                        blend: 2.0,
+                        relief: Some((amplitude: 0.6, wavelength: 4.0, seed: 98)),
+                        skin: (top: [(depth: 0.4, material: Grass)], side: [(depth: 1.5, material: Limestone)], core: Dirt),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-11.0, 31.0), (-10.0, 44.0), (-11.0, 58.0), (-12.0, 71.0), (-22.0, 69.0), (-23.0, 50.0), (-19.0, 33.0)], warp: 1.0, seed: 98),
+                                top: 3.5, shoulder: 1.0, swell: 0.4,
+                                rim: 1.5, bottom: -1.0, taper: 2.0,
+                                slope: Some((from: (-16.0, 34.0), to: (-16.0, 68.0), rise: 2.5)),
+                            ),
+                            Mass(
+                                outline: (points: [(10.0, 32.0), (12.0, 46.0), (11.0, 62.0), (13.0, 71.0), (22.0, 69.0), (23.0, 50.0), (19.0, 33.0)], warp: 1.0, seed: 99),
+                                top: 3.2, shoulder: 0.3, swell: 0.2,
+                                rim: 1.5, bottom: -1.0, taper: 2.0,
+                            ),
+                            Mass(
+                                outline: (points: [(15.0, 52.0), (19.0, 50.5), (22.0, 53.0), (21.0, 58.0), (16.0, 58.5)], warp: 1.0, seed: 100),
+                                top: 5.0, shoulder: 1.5, swell: 0.4,
+                                rim: 1.5, bottom: -1.0, taper: 2.0,
+                            ),
+                        ],
+                    ),
+
                     // ── Creature ──────────────────────────────────────────
                     // The threshold: an arch through the eggshell.
                     Arch(from: (-4.5, 1.5, 76.0), to: (4.5, 1.5, 76.0), radius: 7.0, thickness: 1.4),
@@ -629,11 +682,21 @@ Level(
                 underside: [
                     Keel(
                         outline: [
-                            (148.0, 0.0), (131.2, 54.3), (97.6, 97.6), (55.5, 134.0),
-                            (0.0, 150.0), (-53.6, 129.3), (-96.2, 96.2), (-72.0, 52.0),
-                            (-54.0, 28.0), (-50.0, 0.0), (-54.0, -28.0), (-72.0, -52.0), (-98.3, -98.3), (-62.0, -66.0),
-                            (-32.0, -48.0), (0.0, -44.0), (32.0, -48.0), (62.0, -66.0),
-                            (96.9, -96.9), (133.0, -55.1),
+                            // The hub's north coast, the bay to the Water island.
+                            (-32.0, -48.0), (0.0, -44.0), (32.0, -48.0),
+                            // The arm east to Blocks: a neck past the bog, opening
+                            // out where the ruins are.
+                            (40.0, -30.0), (68.0, -24.0), (74.0, -44.0), (96.0, -48.0),
+                            (132.0, -46.0), (142.0, -12.0), (140.0, 24.0), (128.0, 42.0),
+                            (92.0, 45.0), (72.0, 40.0), (68.0, 22.0), (42.0, 24.0),
+                            // The arm south to Creature, a bay either side.
+                            (36.0, 40.0), (27.0, 58.0), (25.0, 100.0), (30.0, 128.0),
+                            (14.0, 150.0), (-12.0, 150.0), (-28.0, 128.0), (-24.0, 92.0),
+                            // The Arrival's rise, south-west.
+                            (-28.0, 72.0), (-50.0, 75.0), (-69.0, 63.0), (-72.0, 46.0),
+                            (-62.0, 30.0),
+                            // The west coast, the bay to the Earth island.
+                            (-54.0, 22.0), (-50.0, 0.0), (-54.0, -28.0), (-48.0, -42.0),
                         ],
                         rim: -3.0, bottom: -28.0, taper: 30.0, shoulder: 3.5,
                         warp: 3.0, roughness: 3.0, seed: 1,
@@ -729,13 +792,12 @@ Level(
                 // somewhere to climb to before the plaice is seen to pass it.
                 Outcrop(pos: (22.0, -18.0), seed: Some(921398204), form: Spires(spikes: 5), scale: 1.6, yaw: -25.0),
 
-                // The rim: a landmark between each pair of the southern
-                // areas, so the skyline is not lawn meeting sky. Weathered, a shade darker
-                // than the island's limestone.
-                Outcrop(pos: (90.0, 90.0), seed: Some(3671927288), form: Dome(holes: 3, notches: 2), scale: 3.5, yaw: 40.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (97.0, 82.0), seed: Some(1981402786), form: Spires(spikes: 3), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-73.0, 95.0), seed: Some(2012071156), form: Dome(holes: 2, notches: 1), scale: 3.0, yaw: -20.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-65.0, 104.0), seed: Some(3917213879), form: Egg(openings: 1), scale: 0.8, yaw: 140.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                // On the banks of the walks: a spire on the Blocks walk's
+                // north bank, a dome on the Creature walk's lookout.
+                Outcrop(pos: (60.0, -18.5), seed: Some(14), form: Spires(spikes: 4), scale: 1.2, yaw: 30.0,
+                        stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
+                Outcrop(pos: (18.5, 54.5), seed: Some(15), form: Dome(holes: 2), scale: 1.0, yaw: -60.0,
+                        stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
 
                 // ── Arrival ───────────────────────────────────────────────
                 // Past the plug, the first thing seen.

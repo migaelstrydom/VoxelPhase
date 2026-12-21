@@ -216,13 +216,16 @@ Missing, or to check:
 4. **The Earth island,** apart across a bay to the west, reached by a
    different crossing from the Water one: two isles joined by a plank
    bridge, then three hops climbing, one of them bare. Then **the other
-   routes** to both islands, once a beginner has played the first, and the
-   main island shrunk and its walks shaped by massifs.
-5. **Set pieces, built big:** one per area, assembled from parts with
+   routes** to both islands, once a beginner has played the first.
+5. **The main island shrunk to a cross:** the hub, a neck east to Blocks
+   opening out at the ruins, an arm south to Creature and the Arrival's
+   rise, with bays between. The walks to Blocks and Creature run between
+   rocky banks, an outcrop on each walk's high side.
+6. **Set pieces, built big:** one per area, assembled from parts with
    things at the player's size on them (doorways, stairs, railings), since
    size reads only against those; a scaled-up outcrop reads as a hill. They
    are routes and lookouts too. A tall one waits on a let-go compound
    feeling its own weight, or it hangs in the air once blasted at its foot.
-6. **Below and beyond, then birds.**
-7. **Dress each area,** one at a time. The ground's colour by area and the
+7. **Below and beyond, then birds.**
+8. **Dress each area,** one at a time. The ground's colour by area and the
    meadow's kind by area are one project, from one map of the ground.
