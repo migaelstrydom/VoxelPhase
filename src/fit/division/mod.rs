@@ -11,6 +11,9 @@
 //!        │          face across a split edge split with it
 //!        │   close: the cut closed by a wall, a face of both tiles
 //!        ▼
+//!   FaceIndex: its faces by tile and by corner, and each tile's
+//!        │     neighbours, made the first time it is asked after a cut
+//!        ▼
 //!   surface(tile, which have left) ──▶ TriangleSurface
 //!        own:       its skin, and its walls towards tiles that have left
 //!        bordering: the faces of tiles still there that it runs on into
@@ -19,10 +22,16 @@
 //! The whole is reduced once and then cut, not reduced tile by tile, so two
 //! tiles meet along the very same corners: their skins leave no gap and do
 //! not overlap, and no border has to be kept as fine as what is drawn.
+//!
+//! A tile's neighbours and its surface are asked for each time a tile
+//! leaves, for every tile beside it, so they read the index (`index`): the
+//! tile's own faces and those at its border's corners, not every face of
+//! the solid.
 
 mod cells;
 mod close;
 mod divided;
+mod index;
 #[cfg(all(test, feature = "physics_scenarios"))]
 mod scenes;
 #[cfg(test)]

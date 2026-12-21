@@ -1,10 +1,13 @@
 //! The division itself: cutting tiles off, and the surface each collides as.
 
+use std::sync::OnceLock;
+
 use nalgebra::{Point3, Vector3};
 use rustc_hash::FxHashSet;
 
 use super::cells::{open_edges, Cells, Face, TileId};
 use super::close::{close, Unclosed};
+use super::index::FaceIndex;
 use crate::collision::hull_split::Plane;
 use crate::collision::{Facet, SurfaceId, TriangleSurface};
 use crate::fit::corners::compacted;
@@ -17,6 +20,9 @@ pub struct Division {
     cells: Cells,
     /// How many tiles it is in.
     tiles: usize,
+    /// Its faces by tile and by corner, made the first time a tile's
+    /// neighbours or surface are asked for after its last cut.
+    index: OnceLock<FaceIndex>,
 }
 
 impl Division {
@@ -47,6 +53,7 @@ impl Division {
         Some(Self {
             cells: Cells { corners, faces },
             tiles: 1,
+            index: OnceLock::new(),
         })
     }
 
@@ -79,6 +86,7 @@ impl Division {
         plane: &Plane,
         takes: impl Fn(&[Vector3<f32>]) -> bool,
     ) -> Result<Option<TileId>, Unclosed> {
+        self.index = OnceLock::new();
         let ahead = self.cells.split_along(tile, plane);
         let pieces = self.pieces_ahead(tile, plane, &ahead);
         let off = TileId(self.tiles);
@@ -164,25 +172,7 @@ impl Division {
     /// tiles lie and not which have left. When `tile` leaves, those of them
     /// still there have their surfaces made anew.
     pub fn neighbours(&self, tile: TileId) -> Vec<TileId> {
-        let corners: FxHashSet<u32> = self
-            .cells
-            .faces
-            .iter()
-            .filter_map(|face| face.out_of(tile))
-            .flatten()
-            .collect();
-        let mut met: Vec<TileId> = self
-            .cells
-            .faces
-            .iter()
-            .filter(|face| face.corners.iter().any(|corner| corners.contains(corner)))
-            .flat_map(|face| [Some(face.behind), face.ahead])
-            .flatten()
-            .filter(|&other| other != tile)
-            .collect();
-        met.sort_unstable();
-        met.dedup();
-        met
+        self.index().neighbours(tile).to_vec()
     }
 
     /// What `tile` collides as with those that `left` names gone: its skin
@@ -213,20 +203,26 @@ impl Division {
             }?;
             Some((of, face.facet_of(of)?))
         };
-        let (own, others): (Vec<_>, Vec<_>) = self
-            .cells
-            .faces
+        let index = self.index();
+        let face = |face: &u32| &self.cells.faces[*face as usize];
+        let own: Vec<(TileId, Facet)> = index
+            .of_tile(tile)
             .iter()
+            .map(face)
             .filter_map(open)
-            .partition(|(of, _)| *of == tile);
+            .filter(|(of, _)| *of == tile)
+            .collect();
         let corners: Vec<[u32; 3]> = own.iter().map(|(_, facet)| facet.corners).collect();
         let border: FxHashSet<u32> = open_edges(&corners)
             .into_iter()
             .flat_map(|(from, to)| [from, to])
             .collect();
-        let bordering = others
-            .into_iter()
-            .filter(|(_, facet)| facet.corners.iter().any(|corner| border.contains(corner)));
+        let at_border = index.at_corners(border);
+        let bordering = at_border
+            .iter()
+            .map(face)
+            .filter_map(open)
+            .filter(|(of, _)| *of != tile);
         let count = own.len();
         let all = own.into_iter().chain(bordering);
         let (corners, normals): (Vec<_>, Vec<_>) =
@@ -241,5 +237,11 @@ impl Division {
             .map(|(corners, normal)| Facet { corners, normal })
             .collect();
         TriangleSurface::bordered(&vertices, &facets[..count], &facets[count..], surface)
+    }
+
+    /// Its faces by tile and by corner.
+    fn index(&self) -> &FaceIndex {
+        self.index
+            .get_or_init(|| FaceIndex::of(&self.cells, self.tiles))
     }
 }
