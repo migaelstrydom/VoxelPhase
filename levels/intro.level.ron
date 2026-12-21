@@ -362,7 +362,7 @@ Level(
                         relief: Some((amplitude: 0.30, wavelength: 1.2, seed: 94)),
                         skin: (top: [(depth: 0.4, material: Grass)], under: [(depth: 1.5, material: Limestone)], core: Limestone),
                         parts: [Mass(outline: (points: [(-84.3, -17.8), (-82.7, -16.8), (-82.4, -15.1), (-84.0, -13.6), (-85.7, -13.7), (-86.6, -14.4), (-86.1, -16.4)], sharp: true, warp: 0.41, seed: 94),
-                                     top: 6.7, shoulder: 0.20, swell: 0.15, rim: 6.0, bottom: 1.6, taper: 2.3, slope: Some((from: (-85.2, -16.2), to: (-83.8, -14.8), rise: 0.21))),
+                                     top: 6.8, shoulder: 0.20, swell: 0.15, rim: 6.0, bottom: 1.6, taper: 2.3),
                                 Mass(outline: (points: [(-85.3, -18.6), (-84.0, -18.6), (-83.8, -17.1), (-84.8, -16.7), (-85.7, -17.3)], sharp: true, warp: 0.3, seed: 294),
                                      top: 5.8, shoulder: 0.15, rim: 5.0, bottom: 2.6, taper: 1.0),
                                 Mass(outline: (points: [(-85.6, -15.1), (-84.5, -15.4), (-83.9, -14.6), (-84.8, -13.7), (-85.8, -14.3)], warp: 0.2, seed: 194),
@@ -734,8 +734,8 @@ Level(
                 // than the island's limestone.
                 Outcrop(pos: (90.0, 90.0), seed: Some(3671927288), form: Dome(holes: 3, notches: 2), scale: 3.5, yaw: 40.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
                 Outcrop(pos: (97.0, 82.0), seed: Some(1981402786), form: Spires(spikes: 3), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-90.0, 90.0), seed: Some(2012071156), form: Dome(holes: 2, notches: 1), scale: 3.0, yaw: -20.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-83.0, 96.0), seed: Some(3917213879), form: Egg(openings: 1), scale: 0.8, yaw: 140.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (-73.0, 95.0), seed: Some(2012071156), form: Dome(holes: 2, notches: 1), scale: 3.0, yaw: -20.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (-65.0, 104.0), seed: Some(3917213879), form: Egg(openings: 1), scale: 0.8, yaw: 140.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
 
                 // ── Arrival ───────────────────────────────────────────────
                 // Past the plug, the first thing seen.
@@ -775,7 +775,7 @@ Level(
                 PlankBridge(pos: (-64.5, 3.2, 0.0), length: 10.6, plank_count: 12, yaw: 90.0),
                 Tree(pos: (-73.0, 1.5), height: 5.0, crown_radius: 1.2, crowns: 2),
                 Dropped(Fruit(pos: (-77.0, 5.0, -5.5), kind: Blackberry)),
-                Outcrop(pos: (-85.5, -16.5), seed: Some(13), form: Dome(holes: 1), scale: 0.5, yaw: 60.0),
+                Outcrop(pos: (-84.4, -15.6), seed: Some(13), form: Dome(holes: 1), scale: 0.5, yaw: 60.0),
 
                 // Blocks: a bog to wade, a scroll over its middle.
                 Cypress(pos: (30.0, -4.5), height: 5.6), Cypress(pos: (30.0, 4.5), height: 6.2),
