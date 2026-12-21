@@ -85,10 +85,10 @@ float turfDrift(vec2 ground) {
 }
 
 /// How a lawn's tufts lighten and darken it, about 1. Two families of
-/// streaks lying across one another, each faded out as a pixel grows to the
-/// width of a streak: past that they would only shimmer.
-float turfBlades(vec2 ground) {
-    float pixel = length(fwidth(ground));
+/// streaks lying across one another, each faded out as a pixel, `pixel`
+/// metres of ground across, grows to the width of a streak: past that they
+/// would only shimmer.
+float turfBlades(vec2 ground, float pixel) {
     float shade = 0.0;
     for (int family = 0; family < 2; family++) {
         // Turned, so the two families' streaks cross.
@@ -111,12 +111,6 @@ struct TurfGround {
 /// Ground whose vertices blend `colour` and `pile` between turf and whatever
 /// lies beside it, at `world_pos`, where the ground's normal rises `up` (n.y).
 TurfGround turfGround(vec3 colour, float pile, vec3 world_pos, float up) {
-    TurfGround ground;
-    if (pile <= 0.0) {
-        ground.colour = colour;
-        ground.pile = 0.0;
-        return ground;
-    }
     vec2 at = world_pos.xz;
 
     // The edge: nowhere on a lawn, and a ragged line through the blend.
@@ -125,7 +119,19 @@ TurfGround turfGround(vec3 colour, float pile, vec3 world_pos, float up) {
     // Most ragged midway through the blend, and none at either end of it,
     // so a lawn stays whole and bare ground bare.
     float edge = pile + TURF_EDGE_RAGGED * ragged * 4.0 * pile * (1.0 - pile);
+    // Derivatives before any pixel leaves: a 2x2 quad takes them from all
+    // four, and one that has returned leaves them undefined. Taken after the
+    // return below, they painted a strip of half-turf along every triangle
+    // edge where bare ground meets the blend.
     float soft = max(fwidth(edge), 0.02);
+    float pixel = length(fwidth(at));
+
+    TurfGround ground;
+    if (pile <= 0.0) {
+        ground.colour = colour;
+        ground.pile = 0.0;
+        return ground;
+    }
     float cover = smoothstep(0.5 - soft, 0.5 + soft, edge);
 
     // The ground beside the turf: what is left of the blend without it.
@@ -137,7 +143,7 @@ TurfGround turfGround(vec3 colour, float pile, vec3 world_pos, float up) {
 
     // Blades are laid on the ground plane, so they stretch down a slope;
     // they fade out before the stretch shows.
-    float blades = mix(1.0, turfBlades(at), smoothstep(TURF_BLADES_GONE, TURF_BLADES_WHOLE, up));
+    float blades = mix(1.0, turfBlades(at, pixel), smoothstep(TURF_BLADES_GONE, TURF_BLADES_WHOLE, up));
     vec3 lawn = TURF_ALBEDO * mix(TURF_DRY, TURF_LUSH, turfDrift(at)) * blades;
     float lip = 1.0 - smoothstep(0.5, 0.5 + TURF_LIP_INSIDE, edge);
     lip *= lip;
