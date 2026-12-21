@@ -44,12 +44,14 @@ impl SkyPipeline {
         // Push constants:
         // - mat4 inv_view (64 bytes)
         // - vec4 sun_direction (xyz = direction, w = time) (16 bytes)
-        // - vec4 tan_fov (x = tan(fov/2)*aspect, y = tan(fov/2), zw = unused) (16 bytes)
-        // Total: 96 bytes
+        // - vec4 tan_fov (x = tan(fov/2)*aspect, y = tan(fov/2), z = haze
+        //   visibility, w = unused) (16 bytes)
+        // - vec4 cloud_floor (`CloudFloor::uniform`) (16 bytes)
+        // Total: 112 bytes, inside the 128 every device offers.
         let push_constant_range = vk::PushConstantRange {
             stage_flags: vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
             offset: 0,
-            size: 96,
+            size: 112,
         };
 
         let create_info = vk::PipelineLayoutCreateInfo::default()

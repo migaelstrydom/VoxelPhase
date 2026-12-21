@@ -12,6 +12,7 @@
 //! The deletion queue should be flushed at frame start, after the fence wait
 //! ensures the GPU has finished with previous frames.
 
+use super::sky::CloudFloor;
 use std::ffi::c_void;
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -206,6 +207,10 @@ pub struct SceneLighting {
     /// Distance at which aerial perspective has faded a surface 63% of the way
     /// to the sky behind it, m (`shader/aerial.glsl`); `None` draws no haze.
     pub aerial_visibility: Option<f32>,
+
+    /// The cloud deck under the level and the land below it, drawn where the
+    /// void shows; `None` leaves the void to the haze.
+    pub cloud_floor: Option<CloudFloor>,
 }
 
 /// The game's aerial perspective visibility, m.
@@ -267,6 +272,7 @@ impl Default for SceneLighting {
             // None: ground standing on ground faces only more ground below.
             bounce_colour: Colour::new(0.0, 0.0, 0.0, 1.0),
             aerial_visibility: Some(AERIAL_VISIBILITY),
+            cloud_floor: None,
         }
     }
 }

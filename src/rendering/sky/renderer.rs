@@ -12,6 +12,7 @@ use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::viewport::set_full_viewport;
 
+use super::cloud_floor::CloudFloor;
 use super::pipeline::SkyPipeline;
 
 /// Push constant data for sky rendering.
@@ -21,8 +22,10 @@ struct SkyPushConstants {
     inv_view: Matrix4<f32>,
     /// Sun direction (xyz) and time (w)
     sun_direction_time: [f32; 4],
-    /// tan(fov/2)*aspect, tan(fov/2), unused, unused
+    /// tan(fov/2)*aspect, tan(fov/2), haze visibility (0 for none), unused
     tan_fov: [f32; 4],
+    /// The cloud deck under the level (`CloudFloor::uniform`).
+    cloud_floor: [f32; 4],
 }
 
 /// Sky renderer for procedural atmospheric effects.
@@ -37,6 +40,10 @@ pub struct SkyRenderer {
     pipeline: SkyPipeline,
     sun_direction: Vector3<f32>,
     time: f32,
+    /// Haze visibility, m; 0 for none (`SceneLighting::aerial_visibility`).
+    visibility: f32,
+    /// The cloud deck under the level, if it has one.
+    cloud_floor: Option<CloudFloor>,
 }
 
 impl SkyRenderer {
@@ -56,12 +63,21 @@ impl SkyRenderer {
             pipeline,
             sun_direction,
             time: 0.0,
+            visibility: 0.0,
+            cloud_floor: None,
         })
     }
 
     /// Set the sun direction (should be normalized).
     pub fn set_sun_direction(&mut self, direction: Vector3<f32>) {
         self.sun_direction = direction.normalize();
+    }
+
+    /// Set the air the sky is seen through: the haze's visibility (0 for
+    /// none) and the cloud deck under the level.
+    pub fn set_air(&mut self, visibility: f32, cloud_floor: Option<CloudFloor>) {
+        self.visibility = visibility;
+        self.cloud_floor = cloud_floor;
     }
 
     /// Get the current sun direction.
@@ -111,7 +127,8 @@ impl SkyRenderer {
                 self.sun_direction.z,
                 self.time,
             ],
-            tan_fov: [tan_half_fov_aspect, tan_half_fov, 0.0, 0.0],
+            tan_fov: [tan_half_fov_aspect, tan_half_fov, self.visibility, 0.0],
+            cloud_floor: CloudFloor::uniform(self.cloud_floor),
         };
 
         unsafe {

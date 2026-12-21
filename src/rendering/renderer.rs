@@ -799,6 +799,8 @@ impl Renderer {
     /// it stands), the fill and the haze.
     pub fn set_lighting(&mut self, lighting: SceneLighting) {
         self.sky_renderer.set_sun_direction(lighting.sun_direction);
+        self.sky_renderer
+            .set_air(lighting.aerial_visibility_uniform(), lighting.cloud_floor);
         self.lighting = lighting;
     }
 

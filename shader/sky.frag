@@ -12,7 +12,8 @@ layout(location = 0) out vec4 outColor;
 layout(push_constant) uniform PushConstants {
     mat4 inv_view;      // Inverse view matrix (rotation part transforms view->world)
     vec4 sun_direction; // xyz = normalized sun direction, w = time
-    vec4 tan_fov;       // x = tan(fov/2)*aspect, y = tan(fov/2)
+    vec4 tan_fov;       // x = tan(fov/2)*aspect, y = tan(fov/2), z = haze visibility (0: none)
+    vec4 cloud_floor;   // x = deck height, y = coverage, z = land height, w = 1 for a deck
 } pc;
 
 // Noise functions for clouds
@@ -163,6 +164,87 @@ vec3 cloudRadiance(vec3 rayDir, vec3 sunDir) {
     return colour * SKY_RADIANCE_SCALE;
 }
 
+// The cloud floor: a deck of cloud under the level's islands, and land far
+// below it through the gaps (`rendering::sky::CloudFloor`). Both are planes the
+// view ray is met with here, not geometry, so they cost only the pixels where
+// the void shows, and their noise is 2D: a handful of octaves a pixel.
+
+/// Breadth of the deck's broadest billows, m.
+const float DECK_BILLOW = 70.0;
+
+/// How far the deck drifts per second, m.
+const vec2 DECK_DRIFT = vec2(0.6, 0.25);
+
+/// Width of the soft edge between cloud and gap, in noise units.
+const float DECK_EDGE = 0.035;
+
+/// How far toward the sun the deck's lit side is felt for, m: the shading
+/// compares the deck's thickness here and there, so billows facing the sun
+/// are bright and their lee is shadowed.
+const float DECK_LIGHT_REACH = 6.0;
+
+/// Breadth of the land's broadest patches of wood and field, m.
+const float LAND_PATCH = 260.0;
+
+/// How much farther than the haze's visibility the deck and the land show
+/// through it. Seen from above, the air is thinner than along the ground, and
+/// the land has to show at all through hundreds of metres of it.
+const float BELOW_CLARITY = 3.5;
+
+/// Radiance of the land far below, before the haze: green fields and darker
+/// woods, a little ochre where it is dry.
+vec3 landRadiance(vec2 at, vec3 sunDir) {
+    float patches = fbm(at / LAND_PATCH, 2);
+    float fields = noise(at / (LAND_PATCH * 0.18) + vec2(17.3, -4.1));
+    vec3 meadow = vec3(0.18, 0.27, 0.08);
+    vec3 wood = vec3(0.06, 0.12, 0.04);
+    vec3 dry = vec3(0.30, 0.26, 0.12);
+    vec3 albedo = mix(meadow, wood, smoothstep(0.45, 0.6, patches));
+    albedo = mix(albedo, dry, smoothstep(0.62, 0.75, fields) * 0.6);
+    return albedo * (0.25 + max(sunDir.y, 0.0)) * SKY_RADIANCE_SCALE;
+}
+
+/// How thick the deck is at `at`, 0 in a gap to 1 at its fullest, from
+/// `octaves` of its noise: the lighting needs only the broad shapes.
+float deckThickness(vec2 at, float threshold, int octaves) {
+    float billows = fbm(at / DECK_BILLOW, octaves);
+    return smoothstep(threshold - DECK_EDGE, threshold + DECK_EDGE * 4.0, billows);
+}
+
+/// What a ray below the horizon sees: the deck, the land through its gaps,
+/// each faded by the air between.
+vec3 belowRadiance(vec3 rayDir, vec3 sunDir, float time, vec3 haze) {
+    vec3 eye = pc.inv_view[3].xyz;
+    float deck = pc.cloud_floor.x;
+    float down = -rayDir.y;
+    if (eye.y <= deck || down <= 0.0) return haze;
+    float visibility = pc.tan_fov.z > 0.0 ? pc.tan_fov.z * BELOW_CLARITY : 1e9;
+
+    float to_deck = (eye.y - deck) / down;
+    vec2 at = eye.xz + rayDir.xz * to_deck + DECK_DRIFT * time;
+    // Coverage sets the threshold the noise must clear: more cover, lower bar.
+    float threshold = mix(0.68, 0.36, pc.cloud_floor.y);
+    float thickness = deckThickness(at, threshold, 3);
+
+    // Each layer is shaded only where it shows: the land not under full
+    // cloud, the cloud not in a gap. Most pixels need one of the two.
+    vec3 land = haze;
+    if (thickness < 0.999) {
+        float to_land = (eye.y - pc.cloud_floor.z) / down;
+        land = landRadiance(eye.xz + rayDir.xz * to_land, sunDir);
+        land = mix(land, haze, aerialCoverage(to_land, visibility));
+    }
+    vec3 cloud = haze;
+    if (thickness > 0.001) {
+        vec2 sunward_at = at + normalize(sunDir.xz + 1e-4) * DECK_LIGHT_REACH;
+        float sunward = deckThickness(sunward_at, threshold, 2);
+        float lit = clamp(0.55 + (thickness - sunward) * 4.0, 0.0, 1.0);
+        cloud = cloudRadiance(vec3(0.0, 1.0, 0.0), sunDir) * mix(0.42, 1.05, lit);
+        cloud = mix(cloud, haze, aerialCoverage(to_deck, visibility));
+    }
+    return mix(land, cloud, thickness);
+}
+
 void main() {
     // Computed per fragment rather than interpolated, so the sun stays circular
     // at the edges of a wide field of view.
@@ -173,6 +255,9 @@ void main() {
     // Below the horizon the sky pass only shows where a ray runs past the far
     // plane, through more air than anything drawn: it is all haze.
     vec3 color = aerialRadiance(rayDir, sunDir) + sunDiscRadiance(rayDir, sunDir);
+    if (pc.cloud_floor.w > 0.0 && rayDir.y < 0.0) {
+        color = belowRadiance(rayDir, sunDir, time, color);
+    }
 
     // Over the sun disc too: cirrus passing in front of the sun veils it.
     color = mix(color, cloudRadiance(rayDir, sunDir), cloudDensity(rayDir, time));

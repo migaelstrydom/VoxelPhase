@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use crate::rendering::colour::Colour;
 use crate::rendering::frame::SceneLighting;
+use crate::rendering::sky::CloudFloor;
 
 /// The sun and the air of a level, as its file writes them.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -43,6 +44,10 @@ pub struct Daylight {
     /// Distance at which the air has faded a surface 63% of the way to the sky
     /// behind it, m; `None` for no haze.
     pub visibility: Option<f32>,
+
+    /// A floor of cloud under the level, and land far below it seen through
+    /// its gaps; `None` leaves the void to the haze.
+    pub cloud_floor: Option<CloudFloor>,
 }
 
 impl Daylight {
@@ -55,6 +60,7 @@ impl Daylight {
             ambient_colour: opaque(self.fill_colour),
             bounce_colour: opaque(self.bounce_colour),
             aerial_visibility: self.visibility,
+            cloud_floor: self.cloud_floor,
         }
     }
 
@@ -83,6 +89,7 @@ impl Default for Daylight {
             fill_colour: rgb(lighting.ambient_colour),
             bounce_colour: rgb(lighting.bounce_colour),
             visibility: lighting.aerial_visibility,
+            cloud_floor: lighting.cloud_floor,
         }
     }
 }
