@@ -892,12 +892,22 @@ further, or let its hull follow the concavity with more than one.
 <a id="r49"></a>
 ## R49. Scree spawned in the ground at 1 m voxels and landed on its first frame
 
-**Status:** open. **Found by:** `coarse_hill` (the cave hill at 1 m voxels),
-after the Rubble Garden's hill became a `Swell` (branch `ground-cover`).
+**Status:** understood; the invariant misfired, nothing started in the ground.
+**Found by:** `coarse_hill` (the cave hill at 1 m voxels), after the Rubble
+Garden's hill became a `Swell` (branch `ground-cover`).
 
 Blast 4 of the 30 seeded grenades threw 3 samples of scree, at
-(64, 4, 51), that landed on their first frame: they started in the ground they
-broke from. The old hill's voxels never cut such a piece. Not yet looked into.
+(64, 4, 51), that landed on their first frame. Every vertex of its look started
+clear of the ground (cast from its centre, none lay past the surface). It lay
+flush on a 40° slope with the blast above it, so the shove drove it into the
+slope (−0.51 m/s against the ground's normal) and it struck at once: right.
+
+The invariant reads "landed on its first frame" as "started in the ground",
+which holds only for scree thrown away from what it lies on; the exemption for
+skins pressed flat is the same case, narrower. Once R50 was fixed the run no
+longer cuts this piece, so `coarse_hill` passes, but the stand-in can misfire
+again. The direct check would gauge how deep the ground starts in the scree's
+look, as boulders' hulls are gauged (`Start::in_ground`).
 
 <a id="r50"></a>
 ## R50. A blast left one more sample standing free than before it
@@ -905,6 +915,16 @@ broke from. The old hill's voxels never cut such a piece. Not yet looked into.
 **Status:** open. **Found by:** `coarse_hill`, as R49.
 
 Blast 16, at (55.9, 4.4, 53.7), left 642 samples standing free where 641 stood
-before it: a blast must never leave more rock floating than it found. One sample
-at 1 m voxels; likely kin to R10 (`Caves` makes floating rock). Not yet looked
-into.
+before it: a blast must never leave more rock floating than it found.
+
+**Status:** fixed. The added sample was a rind (density 0.24) at (54, 2, 62),
+held up before the blast by a bearer beside it that a second pass lifted out
+with a fragment. Cut loose, it joined a strip of floating rock the caves had
+authored, which ran on past the region the search read; a piece reaching the
+region's edge is held by whatever it reaches, so nothing fell. The split race,
+which grows the region to take in whatever a cut closes off, was seeded only
+beside the carve: a lift bares its neighbours as a carve does, and is now raced
+from too (`Crater::closed_off`). The rind and the strip now fall together, as
+any piece part of which was held up does. Test:
+`what_a_lift_cut_loose_is_read_whole`. `terrain_perf` is unchanged, cut-loose
+time and mesh fingerprint alike.

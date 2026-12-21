@@ -9,8 +9,8 @@
 //! ```text
 //!   Crater::survey ──▶ the samples around the crater, before the carve
 //!   carve
-//!   split_race ──▶ bearing pieces the carve closed off, however far they
-//!               │  reach: the region grows to take them in
+//!   split_race ──▶ bearing pieces the carve, or a lift, closed off, however
+//!               │  far they reach: the region grows to take them in
 //!               ▼
 //!   Search::run ──▶ the region's samples before and after; for each of the two:
 //!               │  classify: air / weak / bearing / fixed
@@ -286,14 +286,15 @@ impl CutExtent {
 
 impl Crater {
     /// The field before the blast over the region the search has to read: the
-    /// surveyed samples, grown to take in every bearing piece the carve closed
-    /// off and everything earlier passes `lifted`. Outside the survey the carve
-    /// changed nothing, so the grid there is the field before it, but for
-    /// samples earlier passes lifted.
+    /// surveyed samples, grown to take in every bearing piece the carve or an
+    /// earlier pass's lift closed off, and everything earlier passes `lifted`.
+    /// Outside the survey the carve changed nothing, so the grid there is the
+    /// field before it, but for samples earlier passes lifted.
     ///
     /// The race runs on the grid as it is now, so it no longer sees a piece an
     /// earlier pass lifted. The region still has to take in that piece's
-    /// surroundings: lifting it bared the samples beside it.
+    /// surroundings: lifting it bared the samples beside it, and whatever they
+    /// join, however far it reaches.
     fn before_in(&self, grid: &ChunkGrid, lifted: &[(Point3<f32>, Voxel)]) -> Cow<'_, VoxelBlock> {
         let surveyed = self.before.lattice().bounds();
         let pad = Vector3::repeat(CLOSED_PIECE_PADDING * grid.voxel_size());
@@ -301,7 +302,7 @@ impl Crater {
             .iter()
             .map(|&(at, _)| AABB::new(at - pad, at + pad))
             .reduce(|a, b| a.merged(&b));
-        let Some(grown) = [self.closed_off(grid), lifted_box]
+        let Some(grown) = [self.closed_off(grid, lifted), lifted_box]
             .into_iter()
             .flatten()
             .reduce(|a, b| a.merged(&b))
@@ -323,9 +324,10 @@ impl Crater {
         Cow::Owned(before)
     }
 
-    /// A box around every bearing piece the carve closed off, padded by
-    /// [`CLOSED_PIECE_PADDING`] samples, or `None` if it closed off none.
-    fn closed_off(&self, grid: &ChunkGrid) -> Option<AABB> {
+    /// A box around every bearing piece the carve, or the `lifted` samples of
+    /// earlier passes, closed off, padded by [`CLOSED_PIECE_PADDING`] samples,
+    /// or `None` if they closed off none.
+    fn closed_off(&self, grid: &ChunkGrid, lifted: &[(Point3<f32>, Voxel)]) -> Option<AABB> {
         let step = grid.voxel_size();
         let at = |c: [i32; 3]| Point3::new(c[0] as f32, c[1] as f32, c[2] as f32) * step;
         // Seeds lie within the undercut reach of the crater, and near enough
@@ -337,9 +339,19 @@ impl Crater {
             ((self.changed.min.coords - Vector3::repeat(near)) / step).map(|v| v.floor() as i32);
         let hi =
             ((self.changed.max.coords + Vector3::repeat(near)) / step).map(|v| v.ceil() as i32);
-        let seeds = (lo.x..=hi.x)
-            .flat_map(|x| (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).map(move |z| [x, y, z])))
-            .filter(|&c| (at(c) - self.undercut.center).norm() <= reach);
+        let cells = |lo: Vector3<i32>, hi: Vector3<i32>| {
+            (lo.x..=hi.x).flat_map(move |x| {
+                (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).map(move |z| [x, y, z]))
+            })
+        };
+        let carved = cells(lo, hi).filter(|&c| (at(c) - self.undercut.center).norm() <= reach);
+        // A lift bares its neighbours as a carve does, wherever it reaches.
+        let span = (near / step).ceil() as i32;
+        let bared = lifted.iter().flat_map(|&(p, _)| {
+            let c = (p.coords / step).map(|v| v.round() as i32);
+            cells(c - Vector3::repeat(span), c + Vector3::repeat(span))
+        });
+        let seeds = carved.chain(bared);
 
         let undercut = self.undercut;
         let solid = |c: [i32; 3]| grid.get(at(c)).is_solid();
@@ -1745,6 +1757,34 @@ mod tests {
     fn a_sample_paper_thin_before_the_lift_stays() {
         let s = search_after_lift(|g| post_against_a_wall(g, false), &[[1, 6, 0]]);
         assert!(s.pieces.is_empty());
+    }
+
+    /// A weak sample held up only by a bearer on a post, against a slab that
+    /// floats as authored and reaches twenty voxels away along x: far past what
+    /// the crater's survey reads, or the padding around a lifted sample.
+    fn weak_link_to_a_floating_slab(g: &mut ChunkGrid) {
+        ground(g);
+        fill(g, [0, 1, 0], [0, 6, 0], 1.0);
+        fill(g, [1, 7, -1], [20, 8, 1], 1.0);
+        fill(g, [0, 8, -1], [0, 8, 1], 1.0);
+        put(g, [0, 7, -1], 1.0, VoxelMaterial::Rock);
+        put(g, [0, 7, 1], 1.0, VoxelMaterial::Rock);
+        put(g, [0, 7, 0], 0.2, VoxelMaterial::Rock);
+    }
+
+    /// Lifting the bearer cuts the weak sample loose, and it joins the slab:
+    /// what it joins is read whole, however far it reaches, and falls with it,
+    /// since part of it was held up before. Read only as far as the padding
+    /// around the lift, the slab ran off the region's edge and everything was
+    /// taken to be held there, so the blast left one more sample floating.
+    #[test]
+    fn what_a_lift_cut_loose_is_read_whole() {
+        let slab = |g: &mut ChunkGrid| {
+            weak_link_to_a_floating_slab(g);
+            clear(g, [0, 6, 0], [0, 6, 0]);
+        };
+        let s = search_after_lift(slab, &[[0, 6, 0]]);
+        assert_eq!(piece_sizes(&s), vec![20 * 2 * 3 + 5 + 1]);
     }
 
     /// Lifting removes exactly the loose samples and nothing else, and the
