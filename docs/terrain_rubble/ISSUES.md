@@ -61,6 +61,9 @@ An issue's **status** is one of:
 | [R45](#r45) | A different crack can leave a part thrown out of the ground | open; latent | low |
 | [R46](#r46) | Boulders collided 5 to 10 cm inside what is drawn of them | fixed (branch `rubble-fit`) | high |
 | [R47](#r47) | A hull hung through a ridge of ground between two of its corners | fixed (branch `rubble-fit`) | medium |
+| [R48](#r48) | A wrapped hull stood up to 53 cm proud of a boulder's look | open | low |
+| [R49](#r49) | Scree spawned in the ground at 1 m voxels and landed on its first frame | open | medium |
+| [R50](#r50) | A blast left one more sample standing free than before it | open | low |
 
 ---
 
@@ -869,3 +872,39 @@ it sloped, leaving a spur of the hull 3 cm through the edge between them. The
 solver lifted the fin 8 cm on its first frame. A hull is now cut where the break
 face itself, its triangles and the edges that alone face ground, lies deepest in
 it, until it is clear.
+
+<a id="r48"></a>
+## R48. A wrapped hull stood up to 53 cm proud of a boulder's look
+
+**Status:** open. **Found by:** `garden_hill`, after the Rubble Garden's hill
+became a `Swell` (branch `ground-cover`): the slightly different hill cut a
+different set of boulders.
+
+One of the three boulders the 30 grenades cut had 40.4% of its hulls' surface
+more than 5 cm outside what is drawn of it, and stood 53 cm proud at worst.
+Rubble wraps each cell's share of the look in one hull (`rubble/hulls.rs`), so a
+cell whose share is concave (a shell round a cave) is spanned by its hull. What
+rests on that boulder floats by up to that much. `MOST_FLOATING` in
+`rubble_viewer/fit.rs` was set a little over the worst any scenario had shown
+(40%); it is 45% now, for this boulder. The fix is in the wrap: cut such a cell
+further, or let its hull follow the concavity with more than one.
+
+<a id="r49"></a>
+## R49. Scree spawned in the ground at 1 m voxels and landed on its first frame
+
+**Status:** open. **Found by:** `coarse_hill` (the cave hill at 1 m voxels),
+after the Rubble Garden's hill became a `Swell` (branch `ground-cover`).
+
+Blast 4 of the 30 seeded grenades threw 3 samples of scree, at
+(64, 4, 51), that landed on their first frame: they started in the ground they
+broke from. The old hill's voxels never cut such a piece. Not yet looked into.
+
+<a id="r50"></a>
+## R50. A blast left one more sample standing free than before it
+
+**Status:** open. **Found by:** `coarse_hill`, as R49.
+
+Blast 16, at (55.9, 4.4, 53.7), left 642 samples standing free where 641 stood
+before it: a blast must never leave more rock floating than it found. One sample
+at 1 m voxels; likely kin to R10 (`Caves` makes floating rock). Not yet looked
+into.

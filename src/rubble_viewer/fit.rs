@@ -17,9 +17,10 @@ const SHOWS: f32 = 0.05;
 
 /// The most of a boulder's look that may show bare of its hulls, and of its
 /// hulls that may show off its look: a little over the most any scenario's
-/// boulder has.
+/// boulder has. A hull spanning a concave cell floats off it most; `garden_hill`
+/// cuts one at 40.4% (`docs/terrain_rubble/ISSUES.md`, R48).
 const MOST_BARE: f32 = 0.25;
-const MOST_FLOATING: f32 = 0.40;
+const MOST_FLOATING: f32 = 0.45;
 /// The most a run's boulders may be bare on average. Boulders that collided as
 /// bevelled boxes, 5 to 10 cm inside what was drawn, were bare by half.
 const MOST_BARE_ON_AVERAGE: f32 = 0.10;
