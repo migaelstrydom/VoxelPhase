@@ -38,7 +38,7 @@ Which areas float, and why:
 | Area | | Why |
 |---|---|---|
 | Water | Floats | The highest area. A breached reservoir pours off the island's edge into the void, not down a moat |
-| Earth | Floats, later | A rock in the sky with a cave in its side reads from the hub. Stays on the main island until the Water route has been judged |
+| Earth | Floats | A rock in the sky with a cave in its side reads from the hub |
 | Blocks | Grounded | Its solid asks for a 1.6 m hamper to be shoved to a ledge: ground to push across |
 | Creature | Grounded | The roller must stay in its hollow |
 
@@ -94,7 +94,7 @@ Heights, relative to the hub's shore:
 | Area | Height | Why |
 |---|---|---|
 | Water | +12 m | Its falls must reach the lake, or the void |
-| Earth | +6 m; a ridge at its back rises 10 m above it in a cliff | The cave is in the cliff |
+| Earth | +6 m; a ridge at its back rises 10 m above it in a cliff | The cave is in the cliff; low enough that its route mixes a level bridge with a short climb |
 | Blocks | 0 m | Its ledge gives the height |
 | Creature | −4 m, a hollow | The roller rolls down into it |
 
@@ -142,7 +142,7 @@ enough to be seen from the hub.
 | Area | Threshold | Landmark | Showpiece | The solid | The scroll |
 |---|---|---|---|---|---|
 | **Water** | The last hop, onto the island's lip, the stream running past it | A fountain tower | A waterfall into a pool to swim in, things floating | The icosahedron under 3.5 m of water in a reservoir, its bed above the plateau, held up by its embankment: out of a swimmer's reach. Breach the bank anywhere and the moat round its foot takes the flood to the swim pool and down the stream into the lake, never over the plateau, where a sheet would spread and keep the field awake; the way to the solid opens | On the reservoir's old bed, seen once it is drained |
-| **Earth** | A ditch with a freshly blasted face showing the layers, rubble on the near side | The cliff, with the dark mouth of its cave | A soft hillside to blast freely | The cube buried under the sand floor at the back of the cave: dig it out. (A plug is the arrival's lesson, so not repeated here) | Behind a face of earth, in a side chamber of the cave |
+| **Earth** | The crossing from the hub's west coast: a floating isle, a plank bridge to a second, then three hops up to the island's lip. A blast can take the bridge, but its 8 m gap is within a running jump | The cliff, with the dark mouth of its cave | A soft hillside to blast freely | The cube buried under the sand floor at the back of the cave: dig it out. (A plug is the arrival's lesson, so not repeated here) | Behind a face of earth, in a side chamber of the cave |
 | **Blocks** | A tumbled low wall of small marble ashlars, some fallen | A jagged tower of great ashlars, each set askew on the one below; a fallen column of drums at its foot | Ruins to knock about, to show off what the physics holds (some 200 loose blocks): a colonnade of drum columns, a running-bond ashlar wall with a breach and a timber one, pyramids of hampers, teetering stacks of every kind, a coral stair, a column of timbers crowned with coral to push over (the coral shatters), flesh-stone pods to burst | The octahedron on a ledge 4.5 m up (a jump catches 3.2 m); push a 1.6 m wicker hamper to its foot and climb | On a pillar 4 m up, with a 1.2 m timber: the biggest timber the hero can still shove |
 | **Creature** | An arch through a giant cracked eggshell | An outsized fruit | A roller seen from a safe ledge before going down | The tetrahedron in a translucent fruit in the roller's hollow, walled 4 m so the roller stays in but for the ramp down. Blast the fruit open with the roller near, dodge the roller into it, or lure it up the ramp and away | In the hollow, for a second visit while the roller is elsewhere |
 
@@ -211,10 +211,13 @@ Missing, or to check:
    repeats, the colours barely change, and there is too much empty space.
    Hence the floating areas and the pacing above.
 3. **Greybox the Water island and its hop route,** with stand-ins on each
-   hop. Play it and judge its difficulty and its pacing before anything
-   else is built.
-4. **The other routes** to the Water island, then the Earth island the same
-   way, then the main island shrunk and its walks shaped by massifs.
+   hop. Played: the difficulty is right, and the water costs less than
+   before (the stream falls into the void).
+4. **The Earth island,** apart across a bay to the west, reached by a
+   different crossing from the Water one: two isles joined by a plank
+   bridge, then three hops climbing, one of them bare. Then **the other
+   routes** to both islands, once a beginner has played the first, and the
+   main island shrunk and its walks shaped by massifs.
 5. **Set pieces, built big:** one per area, assembled from parts with
    things at the player's size on them (doorways, stairs, railings), since
    size reads only against those; a scaled-up outcrop reads as a hill. They
