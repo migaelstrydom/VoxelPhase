@@ -26,7 +26,7 @@
 // How each solid is had:
 // - Tetrahedron: in an ice dome in the roller's hollow. Blast it, or dodge the
 //   roller into it, or lure the roller up the ramp and away.
-// - Cube: buried under the sand floor at the back of the cave. Dig it out.
+// - Cube: sealed in a stalactite in the cavern under the ridge. Blast it open.
 // - Octahedron: on a ledge 4.5 m up. Push the big wicker hamper to its foot
 //   and climb.
 // - Icosahedron: under 3.5 m of water in a reservoir held up by its bank.
@@ -412,42 +412,122 @@ Level(
                     Staircase(from: (6.0, 14.0, -109.6), to: (6.0, 19.0, -114.4), width: 2.5, steps: 8, material: Limestone),
 
                     // ── Earth ─────────────────────────────────────────────
-                    // The ridge at the back, its east face a cliff 10 m high
-                    // with the cave's mouth in it: a mass on the plateau, its
-                    // shoulder too round to catch, its belly buried.
+                    // The ridge at the back: hills melted into one, high at
+                    // its ends and sagging to a saddle over the cave, its east
+                    // face a cliff curving in round the mouth. Shoulders too
+                    // round to catch, bellies buried deep in the plateau, so a
+                    // bore or a blast under them meets solid rock, not a lip.
                     Massif(
-                        relief: Some((amplitude: 1.0, wavelength: 8.0, seed: 54)),
+                        blend: 3.0,
+                        relief: Some((amplitude: 1.0, wavelength: 6.0, seed: 54)),
                         skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 2.0, material: Limestone)]),
                         parts: [
                             Mass(
-                                outline: (points: [(-118.5, -24.0), (-118.0, -6.0), (-118.5, 8.0), (-119.5, 25.0),
-                                                   (-130.0, 28.0), (-140.0, 25.0), (-142.0, 0.0), (-140.0, -25.0),
-                                                   (-129.0, -28.0)], warp: 1.0, seed: 54),
-                                top: 18.0, shoulder: 1.5, swell: 0.5,
-                                rim: 9.0, bottom: 6.0, taper: 3.0,
+                                outline: (points: [(-118.0, -26.0), (-117.0, -14.0), (-121.0, -7.0), (-132.0, -6.0),
+                                                   (-139.0, -14.0), (-136.0, -27.0), (-126.0, -31.0)], warp: 1.5, seed: 54),
+                                top: 20.0, shoulder: 3.0, swell: 1.2,
+                                rim: 3.0, bottom: 0.0, taper: 3.0,
+                            ),
+                            Mass(
+                                outline: (points: [(-119.5, -7.0), (-122.0, 0.0), (-120.0, 7.5), (-131.0, 8.0),
+                                                   (-142.0, 3.0), (-141.0, -6.0), (-130.0, -8.0)], warp: 1.0, seed: 154),
+                                top: 15.5, shoulder: 3.0, swell: 0.8,
+                                rim: 3.0, bottom: 0.0, taper: 3.0,
+                            ),
+                            Mass(
+                                outline: (points: [(-119.0, 6.0), (-120.5, 18.0), (-124.0, 27.0), (-134.0, 30.0),
+                                                   (-141.0, 22.0), (-140.0, 7.0), (-130.0, 5.0)], warp: 1.5, seed: 254),
+                                top: 22.0, shoulder: 3.5, swell: 1.5,
+                                rim: 3.0, bottom: 0.0, taper: 3.0,
                             ),
                         ],
                     ),
-                    // The cave: a bore into the cliff, its floor at 8, begun
-                    // in front of the face so the face's swell never shuts it.
-                    Tunnel(center: (-126.5, 0.0), direction: (1.0, 0.0), length: 25.0, radius: 2.2, depth: 10.2),
-                    // Its back filled with sand, and a pocket in the sand
-                    // 1.3 m down where the cube lies.
-                    Platform(center: (-136.0, 7.8, 0.0), half_extents: (2.5, 2.0), thickness: 4.0, material: Sand),
-                    Tunnel(center: (-136.0, 0.0), direction: (1.0, 0.0), length: 1.6, radius: 0.7, depth: 5.8),
-                    // A side chamber to the north, sealed by a face of earth.
-                    Tunnel(center: (-127.0, -5.0), direction: (0.0, 1.0), length: 6.0, radius: 1.4, depth: 9.4),
-                    Platform(center: (-127.0, 10.8, -3.2), half_extents: (1.8, 0.6), thickness: 3.0, material: Dirt),
-                    // The cave's mouth, after the bore so the bore's round rim is broken: a
-                    // brow overhanging it, lowering its top to 11.3, a boulder
-                    // leaning into its north side and a low one at its south foot.
-                    // The way in keeps 1.8 m clear across its floor.
+                    // The cave: a cavern of the noise's making under the
+                    // ridge, below the plateau, its mouth bored down into it
+                    // from the plateau through the cliff.
+                    Caves(
+                        frequency: 0.11, octaves: 2, seed: 57,
+                        depth_curve: [
+                            (depth: 0.0, threshold: 1.0),
+                            (depth: 1.5, threshold: 1.0),
+                            (depth: 3.0, threshold: 0.38),
+                        ],
+                        region: Some((center: (-131.0, 3.0, 0.0), radius: 8.0, falloff: 3.0)),
+                        material_layers: [
+                            (depth: 0.5,   material: Sand),
+                            (depth: 999.0, material: Limestone),
+                        ],
+                        floor_bias: 0.6,
+                        mouths: [(from: (-114.0, 11.0, 0.0), half_width: 1.8, half_height: 2.2)],
+                    ),
+                    // A side chamber off the cavern's north wall, for the scroll.
+                    Caves(
+                        frequency: 0.11, octaves: 2, seed: 58,
+                        depth_curve: [
+                            (depth: 0.0, threshold: 1.0),
+                            (depth: 1.5, threshold: 1.0),
+                            (depth: 3.0, threshold: 0.45),
+                        ],
+                        region: Some((center: (-131.0, 2.5, -12.0), radius: 2.0, falloff: 1.0)),
+                        material_layers: [
+                            (depth: 0.5,   material: Sand),
+                            (depth: 999.0, material: Limestone),
+                        ],
+                        mouths: [(from: (-131.0, 2.5, -5.0), half_width: 1.3, half_height: 1.4)],
+                    ),
+                    // The cavern's floor, levelled with sand over its pits.
+                    Massif(
+                        skin: (top: [(depth: 0.6, material: Sand)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-140.0, -9.0), (-120.0, -9.0), (-120.0, 9.0), (-140.0, 9.0)], sharp: true),
+                                top: 0.5, rim: 0.0, bottom: -4.0,
+                            ),
+                        ],
+                    ),
+                    // A ramp of rock from the cavern's floor up to where the
+                    // mouth's passage comes in, 5 m up: the way back out.
+                    Massif(
+                        relief: Some((amplitude: 0.3, wavelength: 2.0, seed: 60)),
+                        skin: (top: [(depth: 0.4, material: Sand)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-133.0, 3.2), (-131.0, 6.0), (-119.0, 1.6), (-119.0, -1.6), (-121.0, -1.6)], warp: 0.3, seed: 60),
+                                top: 0.5, shoulder: 0.3, rim: 0.0, bottom: -3.0, taper: 1.0,
+                                slope: Some((from: (-132.0, 4.6), to: (-120.0, 0.0), rise: 5.0)),
+                            ),
+                        ],
+                    ),
+                    // The side chamber sealed by a face of earth, to dig or blast.
+                    Massif(
+                        skin: (top: [(depth: 1.0, material: Dirt)], side: [(depth: 1.0, material: Dirt)], core: Dirt),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-134.0, -10.6), (-128.0, -10.6), (-128.0, -8.4), (-134.0, -8.4)], sharp: true),
+                                top: 6.0, rim: 5.5, bottom: -1.0,
+                            ),
+                        ],
+                    ),
+                    // The cube's stalactite, hung from the cavern's roof, and
+                    // the pocket in it the cube hangs in: blast it open.
+                    Massif(
+                        relief: Some((amplitude: 0.15, wavelength: 1.0, seed: 59)),
+                        skin: (side: [(depth: 0.4, material: Slate)], under: [(depth: 0.4, material: Slate)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(-128.8, 2.2), (-131.0, 3.2), (-133.6, 2.0), (-133.4, -1.2), (-130.8, -2.0), (-128.5, -0.6)], warp: 0.3, seed: 59),
+                                top: 8.0, shoulder: 0.0, swell: 0.0,
+                                rim: 5.6, bottom: 1.4, taper: 2.4,
+                            ),
+                        ],
+                    ),
+                    Tunnel(center: (-131.0, 0.5), direction: (1.0, 0.0), length: 0.1, radius: 0.7, depth: 4.3),
+                    // The cave's mouth: a boulder leaning into its north side
+                    // and a low one at its south foot.
                     Massif(
                         relief: Some((amplitude: 0.3, wavelength: 2.0, seed: 55)),
                         skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 2.0, material: Limestone)], under: [(depth: 1.5, material: Rock)], core: Limestone),
-                        parts: [Mass(outline: (points: [(-115.5, -4.2), (-115.0, 0.5), (-115.8, 4.6), (-120.0, 4.4), (-120.0, -4.4)], warp: 0.4, seed: 55),
-                                     top: 14.6, shoulder: 0.8, swell: 0.5, rim: 11.8, bottom: 11.3, taper: 1.0),
-                                Mass(outline: (points: [(-117.7, -2.6), (-116.9, -4.1), (-115.6, -4.3), (-114.7, -2.7), (-115.4, -1.3), (-117.2, -1.4)], warp: 0.3, seed: 56),
+                        parts: [Mass(outline: (points: [(-117.7, -2.6), (-116.9, -4.1), (-115.6, -4.3), (-114.7, -2.7), (-115.4, -1.3), (-117.2, -1.4)], warp: 0.3, seed: 56),
                                      top: 11.6, shoulder: 0.6, swell: 0.3, rim: 9.5, bottom: 7.2, taper: 0.0),
                                 Mass(outline: (points: [(-114.8, 2.1), (-114.7, 3.1), (-115.4, 3.7), (-116.4, 3.5), (-116.8, 2.3), (-116.0, 1.7)], warp: 0.3, seed: 57),
                                      top: 9.4, shoulder: 0.5, swell: 0.2, rim: 8.4, bottom: 7.2, taper: 0.0)],
@@ -727,8 +807,8 @@ Level(
                 // ── Earth ─────────────────────────────────────────────────
                 Tree(pos: (-96.0, -14.0), height: 6.0, crown_radius: 1.4, crowns: 3),
                 Tree(pos: (-104.0, -21.0), height: 4.6, crown_radius: 1.1),
-                Solid(pos: (-136.0, 5.8, 0.0), kind: Cube),
-                Scroll(pos: (-127.0, 9.0, -6.5), proposition: Pythagoras),
+                Solid(pos: (-131.0, 4.3, 0.5), kind: Cube),
+                Scroll(pos: (-131.0, 2.2, -12.0), proposition: Pythagoras),
 
                 // ── Blocks ────────────────────────────────────────────────
                 // The threshold: a tumbled wall of small ashlars across the
