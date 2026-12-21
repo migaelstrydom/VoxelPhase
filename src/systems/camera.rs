@@ -1,11 +1,12 @@
 use crate::camera::{CameraConfig, FollowTarget, Scenery};
 use crate::components::{CameraComponent, Position};
+use crate::debug::DebugLog;
 use crate::input::{GameplayActions, InputState};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
 use nalgebra::{Point3, Vector3};
-use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, WriteStorage};
+use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, Write, WriteStorage};
 
 /// Updates cameras that have a FollowTarget component.
 /// Handles smooth following, mouse orbit, zoom controls, and keeping clear
@@ -24,6 +25,7 @@ impl<'a> System<'a> for CameraControlSystem {
         ReadStorage<'a, Position>,
         WriteStorage<'a, FollowTarget>,
         WriteStorage<'a, CameraComponent>,
+        Write<'a, DebugLog>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
@@ -38,6 +40,7 @@ impl<'a> System<'a> for CameraControlSystem {
             positions,
             mut follow_targets,
             mut cameras,
+            mut debug_log,
         ) = data;
 
         let dt = time.delta_seconds();
@@ -117,6 +120,15 @@ impl<'a> System<'a> for CameraControlSystem {
                     dt,
                 );
             }
+
+            // In the form `level_viewer --eye X,Y,Z --look X,Y,Z` takes, so a
+            // snapshot's view can be rendered again offline.
+            debug_log.add("Camera/Eye", format_point(&cam.position));
+            debug_log.add("Camera/Look", format_point(&cam.target));
         }
     }
+}
+
+fn format_point(p: &Point3<f32>) -> String {
+    format!("{:.2},{:.2},{:.2}", p.x, p.y, p.z)
 }
