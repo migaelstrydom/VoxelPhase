@@ -419,45 +419,45 @@ Level(
                 // Outcrops on the shore, in a moss-grey stone that sits into
                 // the lawn: kept off the avenues and out of the temple's view
                 // from the arrival's cut.
-                Outcrop(pos: (-16.0, -17.0), form: Dome(holes: 2, notches: 1), scale: 1.6, yaw: 30.0,
+                Outcrop(pos: (-16.0, -17.0), seed: Some(2215935269), form: Dome(holes: 2, notches: 1), scale: 1.6, yaw: 30.0,
                         stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
-                Outcrop(pos: (-19.5, -13.0), form: Dome(holes: 1), scale: 0.7, yaw: -40.0,
+                Outcrop(pos: (-19.5, -13.0), seed: Some(3706941450), form: Dome(holes: 1), scale: 0.7, yaw: -40.0,
                         stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
-                Outcrop(pos: (-12.5, -21.0), form: Egg(openings: 1), scale: 0.6, yaw: 75.0,
+                Outcrop(pos: (-12.5, -21.0), seed: Some(3327201040), form: Egg(openings: 1), scale: 0.6, yaw: 75.0,
                         stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
-                Outcrop(pos: (-12.0, 20.0), form: Dome(holes: 2), scale: 1.2, yaw: 110.0,
+                Outcrop(pos: (-12.0, 20.0), seed: Some(3459871323), form: Dome(holes: 2), scale: 1.2, yaw: 110.0,
                         stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
-                Outcrop(pos: (-8.5, 23.5), form: Dome(holes: 1), scale: 0.6, yaw: 15.0,
+                Outcrop(pos: (-8.5, 23.5), seed: Some(2498007140), form: Dome(holes: 1), scale: 0.6, yaw: 15.0,
                         stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
                 // By the swallow hole, marking where the lake goes.
-                Outcrop(pos: (28.0, 19.0), form: Spires(spikes: 3), scale: 1.0, yaw: 20.0,
+                Outcrop(pos: (28.0, 19.0), seed: Some(4176039318), form: Spires(spikes: 3), scale: 1.0, yaw: 20.0,
                         stone: (colour: (0.36, 0.37, 0.29), fresh: (0.58, 0.56, 0.47), mottle: (warmth: 0.05), grain: (scale: 0.5, strength: 0.8), roughness: 0.95)),
                 // On the boarding cliff, back from its edge: it reads as
                 // somewhere to climb to before the plaice is seen to pass it.
-                Outcrop(pos: (22.0, -18.0), form: Spires(spikes: 5), scale: 1.6, yaw: -25.0),
+                Outcrop(pos: (22.0, -18.0), seed: Some(921398204), form: Spires(spikes: 5), scale: 1.6, yaw: -25.0),
 
                 // The rim: a landmark between each pair of areas, so the
                 // skyline is not lawn meeting sky. Weathered, a shade darker
                 // than the island's limestone.
-                Outcrop(pos: (-90.0, -90.0), form: Spires(spikes: 5), scale: 3.5, yaw: 10.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-82.0, -95.0), form: Dome(holes: 1), scale: 1.0, yaw: 60.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (90.0, -90.0), form: Spires(spikes: 4), scale: 3.0, yaw: -70.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (84.0, -84.0), form: Dome(holes: 1, notches: 1), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (90.0, 90.0), form: Dome(holes: 3, notches: 2), scale: 3.5, yaw: 40.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (97.0, 82.0), form: Spires(spikes: 3), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-90.0, 90.0), form: Dome(holes: 2, notches: 1), scale: 3.0, yaw: -20.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
-                Outcrop(pos: (-83.0, 96.0), form: Egg(openings: 1), scale: 0.8, yaw: 140.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (-90.0, -90.0), seed: Some(4159292660), form: Spires(spikes: 5), scale: 3.5, yaw: 10.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (-82.0, -95.0), seed: Some(1874751822), form: Dome(holes: 1), scale: 1.0, yaw: 60.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (90.0, -90.0), seed: Some(1524181496), form: Spires(spikes: 4), scale: 3.0, yaw: -70.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (84.0, -84.0), seed: Some(1302730813), form: Dome(holes: 1, notches: 1), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (90.0, 90.0), seed: Some(3671927288), form: Dome(holes: 3, notches: 2), scale: 3.5, yaw: 40.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (97.0, 82.0), seed: Some(1981402786), form: Spires(spikes: 3), scale: 0.8, yaw: 0.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (-90.0, 90.0), seed: Some(2012071156), form: Dome(holes: 2, notches: 1), scale: 3.0, yaw: -20.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
+                Outcrop(pos: (-83.0, 96.0), seed: Some(3917213879), form: Egg(openings: 1), scale: 0.8, yaw: 140.0, stone: (colour: (0.52, 0.47, 0.41), fresh: (0.74, 0.69, 0.60), mottle: (warmth: 0.08), roughness: 0.9)),
 
                 // ── Arrival ───────────────────────────────────────────────
                 // Past the plug, the first thing seen.
                 Scroll(pos: (-33.0, 3.8, 33.0), proposition: Equilateral),
                 // Gateposts on the dell's rim either side of the cut, framing
                 // the temple over the plug.
-                Outcrop(pos: (-38.9, 46.6), form: Spires(spikes: 4), scale: 1.2, yaw: 15.0),
-                Outcrop(pos: (-46.6, 38.9), form: Spires(spikes: 3), scale: 1.0, yaw: -50.0),
+                Outcrop(pos: (-38.9, 46.6), seed: Some(3548111616), form: Spires(spikes: 4), scale: 1.2, yaw: 15.0),
+                Outcrop(pos: (-46.6, 38.9), seed: Some(1612314101), form: Spires(spikes: 3), scale: 1.0, yaw: -50.0),
                 // On the dell's floor, beside the way to the plug: a glass
                 // bubble to burst for nothing, the first throw.
-                Outcrop(pos: (-47.0, 50.0), form: Egg(openings: 1), scale: 0.8, yaw: -135.0),
+                Outcrop(pos: (-47.0, 50.0), seed: Some(2142206561), form: Egg(openings: 1), scale: 0.8, yaw: -135.0),
 
                 // ── Avenues ───────────────────────────────────────────────
                 // Water: up the stream.
