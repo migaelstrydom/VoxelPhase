@@ -7,52 +7,105 @@ are in [WORLD_AND_STORY.md](WORLD_AND_STORY.md); the rules of play are in
 
 ## Shape
 
-One floating island, its outer edge the void. A hub in the middle and four
-areas off it, open in any order.
+A main island with the hub in the middle and two areas on it, and two areas
+on islands of their own, floating off its edge. All four are open in any
+order.
 
 ```
-                          N
-                    WATER (high)
-                    icosahedron
-                         ║ stream
-   EARTH (raised)   ┌────╨────┐   BLOCKS (level)
-   cube in a cave ══╡   HUB   ╞══ octahedron
-                    │  lake,  │
-                    │ temple  │
-                    │ island  │
-                    └────╥────┘
-               ARRIVAL ╱ ║
-              (start) ╱  CREATURE (sunken)
-                         tetrahedron
+                        WATER island (high)
+                        icosahedron
+                          ·  ·  hops up from the hub's north shore,
+                           ·  ·    its falls pour into the void
+                     ┌──────┴──┐
+   EARTH island ·· · │   HUB   ╞══ BLOCKS (level)
+   cube in a cave    │  lake,  │   octahedron
+   (later; for now   │ temple  │
+    on the main      │ island  │
+    island)          └────╥────┘
+             ARRIVAL ╱    ║
+            (start) ╱     CREATURE (sunken)
+                          tetrahedron
 ```
 
-`══` an avenue of cypresses; `║` the water area's stream, which is also its
-avenue, and the creature area's avenue.
+`══` ground the player walks, shaped by massifs; `·` a route of hops.
+
+The empty space of the greybox goes: the islands float apart across the
+void instead of standing apart across lawn, and the main island shrinks to
+what the hub and its two grounded areas need.
+
+Which areas float, and why:
+
+| Area | | Why |
+|---|---|---|
+| Water | Floats | The highest area. A breached reservoir pours off the island's edge into the void, not down a moat |
+| Earth | Floats, later | A rock in the sky with a cave in its side reads from the hub. Stays on the main island until the Water route has been judged |
+| Blocks | Grounded | Its solid asks for a 1.6 m hamper to be shoved to a ledge: ground to push across |
+| Creature | Grounded | The roller must stay in its hollow |
 
 The greybox is `levels/intro.level.ron`; its header has the map and how each
 solid is had.
 
+## Routes and pacing
+
+**Falling is a restart,** as on every floating island. A beginner is served
+by choice, not by a net: each floating area will be reached by several
+routes, and the player takes the one that suits them, say a bridge the long
+way round, a platform-fish to ride, and a run of hops. Several routes also
+mean no blast can cut an area off. **The first route built is the Water
+area's hops;** the others are added once its difficulty has been judged in
+play.
+
+**The hop route.** Mini-islands, platforms and short bridges from the hub's
+north shore up to the Water island. Each hop holds something: a bauble, a
+scroll, a sculpture, a shrub, a creature. It starts easy and ends harder:
+
+- the first hops are over ground or a terrace below, so a miss costs a walk
+  back, not the level;
+- rises of 1.5 m or less (a jump catches 3.2 m), gaps well inside a standing
+  jump at first, nothing that needs the running jump (over 9 m) at all;
+- hops over open void come last, once the player has made a few.
+
+**Pacing,** on every route, grounded or not:
+
+1. Something to notice every 25 to 40 m of route: 5 to 8 s at a walk.
+2. From each one, the next is already in sight: the player always walks
+   towards something.
+3. The kinds take turns: something to see, to take, to do, a threat. A row
+   of shrubs meets rule 1 and is still dull.
+
+The first two can be measured; `level_check` should report a route's
+stretches that break them.
+
 ## Scale
 
-The player walks at 5 m/s. About 30 s from the hub to an area's solid,
-but only about 80 m of it is distance: the rest comes from what is along
-the way, things to collect and ground to find a way round.
+The player walks at 5 m/s. About 30 s from the hub to an area's solid, of
+which about 80 m is distance; the rest comes from what is along the way.
 
 | | Size |
 |---|---|
 | Hub | Lake about 30 m across; the temple island in it about 12 m across; a shore about 10 m wide all round. Hub about 50 m in radius |
-| Hub shore to an area's threshold | About 50 m of avenue (10 s straight, longer with what is along it) |
+| Hub shore to a grounded area's threshold | About 50 m of shaped ground |
+| Hub shore to a floating area | About 60 m of hops, climbing with the area's height |
 | An area | About 60 m across; its solid about 30 m past the threshold |
-| Island | About 320 m across |
+| Main island | What the hub, Blocks, Creature and the arrival need: about 200 m across, not 320 |
 
 Heights, relative to the hub's shore:
 
 | Area | Height | Why |
 |---|---|---|
-| Water | +12 m | Its stream must run down to the lake |
+| Water | +12 m | Its falls must reach the lake, or the void |
 | Earth | +6 m; a ridge at its back rises 10 m above it in a cliff | The cave is in the cliff |
 | Blocks | 0 m | Its ledge gives the height |
 | Creature | −4 m, a hollow | The roller rolls down into it |
+
+## Below and beyond
+
+A skyline of other floating islands, far off and misted blue, so the haze
+has something to work on and the void has a far side. Below, a layer of
+cloud with gaps, and green rolling land far down seen through them: the
+cloud keeps a fall honest (nothing down there promises a landing), and the
+land gives the depth. Flocks of birds over the hub. None of it is reached
+or collides.
 
 ## Arrival
 
@@ -88,7 +141,7 @@ enough to be seen from the hub.
 
 | Area | Threshold | Landmark | Showpiece | The solid | The scroll |
 |---|---|---|---|---|---|
-| **Water** | The stream itself, shallow enough to wade, followed upstream | A fountain tower | A waterfall into a pool to swim in, things floating | The icosahedron under 3.5 m of water in a reservoir, its bed above the plateau, held up by its embankment: out of a swimmer's reach. Breach the bank anywhere and the moat round its foot takes the flood to the swim pool and down the stream into the lake, never over the plateau, where a sheet would spread and keep the field awake; the way to the solid opens | On the reservoir's old bed, seen once it is drained |
+| **Water** | The last hop, onto the island's lip, the stream running past it | A fountain tower | A waterfall into a pool to swim in, things floating | The icosahedron under 3.5 m of water in a reservoir, its bed above the plateau, held up by its embankment: out of a swimmer's reach. Breach the bank anywhere and the moat round its foot takes the flood to the swim pool and down the stream into the lake, never over the plateau, where a sheet would spread and keep the field awake; the way to the solid opens | On the reservoir's old bed, seen once it is drained |
 | **Earth** | A ditch with a freshly blasted face showing the layers, rubble on the near side | The cliff, with the dark mouth of its cave | A soft hillside to blast freely | The cube buried under the sand floor at the back of the cave: dig it out. (A plug is the arrival's lesson, so not repeated here) | Behind a face of earth, in a side chamber of the cave |
 | **Blocks** | A tumbled low wall of small marble ashlars, some fallen | A jagged tower of great ashlars, each set askew on the one below; a fallen column of drums at its foot | Ruins to knock about, to show off what the physics holds (some 200 loose blocks): a colonnade of drum columns, a running-bond ashlar wall with a breach and a timber one, pyramids of hampers, teetering stacks of every kind, a coral stair, a column of timbers crowned with coral to push over (the coral shatters), flesh-stone pods to burst | The octahedron on a ledge 4.5 m up (a jump catches 3.2 m); push a 1.6 m wicker hamper to its foot and climb | On a pillar 4 m up, with a 1.2 m timber: the biggest timber the hero can still shove |
 | **Creature** | An arch through a giant cracked eggshell | An outsized fruit | A roller seen from a safe ledge before going down | The tetrahedron in a translucent fruit in the roller's hollow, walled 4 m so the roller stays in but for the ramp down. Blast the fruit open with the roller near, dodge the roller into it, or lure it up the ramp and away | In the hollow, for a second visit while the roller is elsewhere |
@@ -126,6 +179,11 @@ Missing, or to check:
   terrain. And a blast stalls about 250 ms in `terrain_update` and uploads
   260 MB (46 ms at 1 m voxels; 12 ms on island_sea), so something there
   scales with the segment's size, not the blast's.
+- **Islands apart.** Whether the water field works across segments, and a
+  fall from the Water island lands in the hub's lake; what a reservoir
+  pouring into the void costs.
+- **The cloud layer's cost:** a translucent sheet across half the screen is
+  overdraw on a tiled GPU; measure it early, or make it cards with gaps.
 - **Progress.** Nothing shows how many solids are left; over five solids in
   four areas that matters more than in a room.
 - **Stand-ins.** The fruit is a sealed ice dome; the eggshell is a terrain
@@ -142,5 +200,21 @@ Missing, or to check:
    `level_viewer` from the hub: the temple and all four landmarks visible,
    the areas told apart.
 2. **Play the greybox** with the live loop: only the level file is edited,
-   and R reloads it. Get the layout and the walks right first.
-3. **Dress each area,** one at a time.
+   and R reloads it. Get the layout and the walks right first. Played with
+   outcrops added at the arrival, the hub and the rim (branch
+   `intro-outcrops`): still lifeless. The ground is flat and its pattern
+   repeats, the colours barely change, and there is too much empty space.
+   Hence the floating areas and the pacing above.
+3. **Greybox the Water island and its hop route,** with stand-ins on each
+   hop. Play it and judge its difficulty and its pacing before anything
+   else is built.
+4. **The other routes** to the Water island, then the Earth island the same
+   way, then the main island shrunk and its walks shaped by massifs.
+5. **Set pieces, built big:** one per area, assembled from parts with
+   things at the player's size on them (doorways, stairs, railings), since
+   size reads only against those; a scaled-up outcrop reads as a hill. They
+   are routes and lookouts too. A tall one waits on a let-go compound
+   feeling its own weight, or it hangs in the air once blasted at its foot.
+6. **Below and beyond, then birds.**
+7. **Dress each area,** one at a time. The ground's colour by area and the
+   meadow's kind by area are one project, from one map of the ground.
