@@ -153,6 +153,14 @@ Level(
                         width: 1.6, bank: 1.0, warp: 0.6, seed: 24,
                     ),
                     Basin(center: (23.5, 23.5), radius: 2.5, floor: -1.5, warp: 0.5, seed: 25),
+                    // The hub's lawn rolls: a long ridge to the north-west,
+                    // steeper toward the lake; a rise to the south-west, short
+                    // of the scroll; a dome south-east, clear of the outlet;
+                    // a knoll beside the start of the hops.
+                    Swell(spine: [(-47.0, 5.5, -31.0), (-38.0, 6.5, -24.0), (-28.0, 5.0, -33.0)], width: 11.0, lean: Some((0.15, 0.15)), warp: 2.0, seed: 111),
+                    Swell(spine: [(-41.0, 5.0, 13.0), (-31.0, 6.0, 20.0)], width: 10.0, warp: 2.0, seed: 112),
+                    Swell(spine: [(27.0, 4.5, 33.0)], width: 8.0, warp: 1.5, seed: 113),
+                    Swell(spine: [(-20.0, 4.0, -40.0)], width: 8.0, warp: 1.5, seed: 114),
 
                     // ── Arrival (south-west) ──────────────────────────────
                     // A rise to 13.5 with a dell in it at 7, walled 6.5 m
