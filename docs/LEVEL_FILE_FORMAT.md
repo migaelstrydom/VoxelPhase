@@ -208,7 +208,7 @@ Level(
 
                 // Heightfield features — modify surface height at each (x, z) column
                 features: [
-                    Hill(center: (10.0, 15.0), radius: 8.0, height: 5.0),
+                    Swell(spine: [(10.0, 5.0, 15.0)], width: 8.0),
                     Crater(center: (34.0, 34.0), radius: 6.0, depth: 3.0),
                     Plateau(min: (86.0, 34.0), max: (96.0, 62.0), height: 4.0),
                     Wall(from: (5.0, 10.0), to: (5.0, 30.0), height: 6.0, thickness: 2.0),
@@ -426,7 +426,7 @@ pub enum VoxelMaterialId { Grass, Dirt, Rock }
 /// surface height additively.
 #[derive(Deserialize)]
 pub enum TerrainFeature {
-    Hill { center: (f32, f32), radius: f32, height: f32 },
+    Swell { spine: Vec<(f32, f32, f32)>, width: f32, lean: Option<(f32, f32)>, warp: f32, seed: u32 },
     Crater { center: (f32, f32), radius: f32, depth: f32 },
     Plateau { min: (f32, f32), max: (f32, f32), height: f32 },
     Wall { from: (f32, f32), to: (f32, f32), height: f32, thickness: f32 },
@@ -624,7 +624,7 @@ Each feature modifies the height at (x, z) additively. Features are evaluated in
 
 | Feature | Effect | Parameters |
 |---------|--------|------------|
-| **Hill** | Smooth dome, cosine falloff from center | center (xz), radius, height |
+| **Swell** | Rolling ground: rises smoothly to a crest along a spine of (x, crest height, z) points and back to the ground at `width`; level at crest and foot. One point is a dome. Raises only. Steepest flank about 1.54 × rise / width (`level_check` warns past 40°). `docs/ROLLING_GROUND.md` | spine, width, lean, warp, seed |
 | **Crater** | Inverted dome, subtracts height | center (xz), radius, depth |
 | **Plateau** | Flat rectangular region raised to fixed height | min/max (xz), height |
 | **Wall** | Thin raised strip along a line segment | from/to (xz), height, thickness |
@@ -948,7 +948,7 @@ pub fn generate_from_features(
 
 The column-fill loop stays the same, but `height` is now computed by `height_at(x, z, terrain)` which iterates over `terrain.features`. Implement `contribute()` for each `TerrainFeature` variant:
 
-- **Hill**: `height * (1 + cos(pi * dist / radius)) / 2` for smooth falloff, zero outside radius.
+- **Swell**: `(crest - current) * (1 - t²)²` with `t` the distance from the spine over the reach, never negative (`terrain::landform::Swell`).
 - **Crater**: same shape but negative.
 - **Plateau**: if (x, z) inside rect, return `plateau_height - current_height` (sets absolute height).
 - **Wall**: distance from point to line segment; if within `thickness/2`, return `height`.

@@ -409,12 +409,6 @@ pub enum VoxelMaterialId {
 /// surface height additively.
 #[derive(Deserialize)]
 pub enum TerrainFeature {
-    /// Smooth dome with cosine falloff.
-    Hill {
-        center: (f32, f32),
-        radius: f32,
-        height: f32,
-    },
     /// Inverted dome — subtracts height.
     Crater {
         center: (f32, f32),
@@ -484,6 +478,30 @@ pub enum TerrainFeature {
         #[serde(default)]
         relief: f32,
         /// Noise seed for warp and relief.
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Ground rolling up to a crest and down again, with no edge anywhere:
+    /// a dome, a long hill, a ridge. It meets the ground at its foot level
+    /// and its crest round, so swells side by side make rolling country.
+    Swell {
+        /// The hill's backbone in (x, crest height, z): one point is a dome,
+        /// more a long hill whose crest runs between their heights. Crest
+        /// heights are absolute, as a landmass's are.
+        spine: Vec<(f32, f32, f32)>,
+        /// Distance in plan from the spine to the foot, m. The steepest
+        /// flank is about `1.54 × rise / width` (`landform::SWELL_STEEPEST`).
+        width: f32,
+        /// Makes one flank steeper than the other: the reach on the side
+        /// the vector points to is shortened by its length (at most 0.85),
+        /// and smoothly less round the sides.
+        #[serde(default)]
+        lean: Option<(f32, f32)>,
+        /// How far noise moves the foot in and out (m), so no swell is
+        /// drawn with a compass.
+        #[serde(default)]
+        warp: f32,
+        /// Noise seed for the warp.
         #[serde(default)]
         seed: u32,
     },

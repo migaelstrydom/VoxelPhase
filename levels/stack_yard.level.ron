@@ -40,7 +40,7 @@ Level(
                 features: [
                     // ── The rolling field: everywhere, then flattened in the west. ──
                     TerrainRoughness(frequency: 0.12, amplitude: 1.1, octaves: 3, seed: 61),
-                    Hill(center: (118.0, 78.0), radius: 7.0, height: 1.8),
+                    Swell(spine: [(118.0, 5.95, 78.0)], width: 7.0),
 
                     // ── The jumble crater: gentle walls, a flat floor 3.5 m down. ──
                     Crater(center: (108.0, 100.0), radius: 10.0, depth: 3.5),

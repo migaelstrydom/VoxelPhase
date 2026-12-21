@@ -25,6 +25,7 @@ mod fragment_mesh;
 mod frame;
 pub mod generation;
 mod landform;
+pub use landform::Swell;
 mod marching_cubes;
 pub mod massif;
 mod mesh_octree;

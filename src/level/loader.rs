@@ -403,7 +403,7 @@ mod tests {
                 voxel_size: 1.0,
                 bounds: (min: (-64.0, -32.0, -64.0), max: (64.0, 32.0, 64.0)),
                 base_height: 0.0,
-                features: [Hill(center: (5.0, 5.0), radius: 10.0, height: 3.0)],
+                features: [Swell(spine: [(5.0, 3.0, 5.0)], width: 10.0)],
             )"#,
             "(0.0, 2.0, 0.0)",
             "BeachBall(pos: (1.0, 3.0, 0.0)), Crate(pos: (4.0, 1.0, 2.0), size: 0.5)",

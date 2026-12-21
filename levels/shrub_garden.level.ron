@@ -30,7 +30,7 @@ Level(
                 features: [
                     Ramp(from: (0.0, 30.0), to: (0.0, 46.5), start_height: 0.0, end_height: 6.0, width: 10.0, flat_width: 9.0),
                     Plateau(min: (-6.0, 46.0), max: (6.0, 54.0), height: 6.0),
-                    Hill(center: (20.0, 16.0), radius: 8.0, height: 4.0),
+                    Swell(spine: [(20.0, 4.0, 16.0)], width: 8.0),
                 ],
                 volumes: [],
             ),

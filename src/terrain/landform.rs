@@ -12,6 +12,10 @@
 //!   Channel               ── the stream out of the tarn, falling where its bed steps
 //! ```
 //!
+//! A [`Swell`] raises the ground too, but smoothly to a crest and back down
+//! to the ground at its foot, with no edge anywhere: rolling ground, where a
+//! landmass is land and its coast.
+//!
 //! A [`Keel`] is the same kind of shape from below: the underside a floating
 //! island hangs on, which `terrain::underside` reads column by column.
 //!
@@ -36,6 +40,15 @@ const CRAG_WAVELENGTH: f32 = 7.0;
 const CRAG_SEED: u32 = 307;
 /// Seed offset of a keel's ribs from its warp.
 const RIB_SEED: u32 = 409;
+/// Share of a swell's width over which its spine's segments blend at a
+/// bend, so the hill has no crease along the inside of the bend.
+const SPINE_BLEND: f32 = 0.3;
+/// The share of a swell's lean that may shorten its reach: a lean of full
+/// length would stand the swell up as a wall.
+const MAX_LEAN: f32 = 0.85;
+/// The steepest slope of a swell's profile, `(1 − t²)²`, in rise per run
+/// of `rise / reach`: at `t = 1/√3`.
+pub const SWELL_STEEPEST: f32 = 1.5396;
 
 /// Land rising inside an outline. See `TerrainFeature::Landmass`.
 pub struct Landmass<'a> {
@@ -106,6 +119,122 @@ impl Channel<'_> {
                 (distance, ay + (by - ay) * t)
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+}
+
+/// Ground rising smoothly to a crest along a spine. See `TerrainFeature::Swell`.
+pub struct Swell<'a> {
+    pub spine: &'a [(f32, f32, f32)],
+    pub width: f32,
+    pub lean: Option<(f32, f32)>,
+    pub warp: f32,
+    pub seed: u32,
+}
+
+/// Where a swell's spine is nearest a point, blended across its segments.
+struct SpineReach {
+    /// Distance from the spine, m.
+    distance: f32,
+    /// Absolute height of the crest there.
+    crest: f32,
+    /// Unit direction in plan from the spine to the point; zero on it.
+    away: (f32, f32),
+}
+
+impl Swell<'_> {
+    /// Height to add at (x, z) over the ground so far, never negative.
+    pub fn contribute(&self, x: f32, z: f32, current: f32) -> f32 {
+        if self.width <= 0.0 {
+            return 0.0;
+        }
+        let (wx, wz) = warp(x, z, self.warp, self.seed);
+        let Some(near) = self.nearest(wx, wz) else {
+            return 0.0;
+        };
+        let t = near.distance / self.reach(near.away);
+        if t >= 1.0 {
+            return 0.0;
+        }
+        let bump = (1.0 - t * t) * (1.0 - t * t);
+        ((near.crest - current) * bump).max(0.0)
+    }
+
+    /// How far from the spine the swell reaches its foot, on the side
+    /// `away` points to: `width`, shortened smoothly round toward the lean.
+    pub fn reach(&self, away: (f32, f32)) -> f32 {
+        let Some((lx, lz)) = self.lean else {
+            return self.width;
+        };
+        let length = lx.hypot(lz).min(MAX_LEAN);
+        if length <= 0.0 {
+            return self.width;
+        }
+        let facing = (away.0 * lx + away.1 * lz) / lx.hypot(lz);
+        self.width * (1.0 - length * (1.0 + facing) * 0.5)
+    }
+
+    /// Its steepest flank, in rise over run, and the spine point it falls
+    /// from: each crest's rise over the lowest `ground` round its foot, on
+    /// the profile's own steepness (`SWELL_STEEPEST`).
+    pub fn steepest_flank(&self, ground: impl Fn(f32, f32) -> f32) -> (f32, (f32, f32)) {
+        const BEARINGS: usize = 16;
+        let mut steepest = (0.0, (0.0, 0.0));
+        for &(x, crest, z) in self.spine {
+            for i in 0..BEARINGS {
+                let angle = i as f32 / BEARINGS as f32 * std::f32::consts::TAU;
+                let away = (angle.cos(), angle.sin());
+                let reach = self.reach(away);
+                let foot = ground(x + away.0 * reach, z + away.1 * reach);
+                let slope = SWELL_STEEPEST * (crest - foot).max(0.0) / reach.max(1e-3);
+                if slope > steepest.0 {
+                    steepest = (slope, (x, z));
+                }
+            }
+        }
+        steepest
+    }
+
+    /// The spine nearest (x, z). Segments meet by a smooth minimum of their
+    /// distances, so the distance has no crease where the nearest segment
+    /// changes, and the crest and direction are blended alike.
+    fn nearest(&self, x: f32, z: f32) -> Option<SpineReach> {
+        // A spine of one point is a segment of no length: a dome.
+        let lone;
+        let points = match self.spine {
+            [point] => {
+                lone = [*point; 2];
+                &lone[..]
+            }
+            points => points,
+        };
+        let blend = (self.width * SPINE_BLEND).max(1e-3);
+        points
+            .windows(2)
+            .map(|pair| {
+                let ((ax, ay, az), (bx, by, bz)) = (pair[0], pair[1]);
+                let (t, distance) = point_to_segment_projection(x, z, ax, az, bx, bz);
+                let (cx, cz) = (ax + (bx - ax) * t, az + (bz - az) * t);
+                let away = if distance > 1e-6 {
+                    ((x - cx) / distance, (z - cz) / distance)
+                } else {
+                    (0.0, 0.0)
+                };
+                SpineReach {
+                    distance,
+                    crest: ay + (by - ay) * t,
+                    away,
+                }
+            })
+            .reduce(|a, b| {
+                // Polynomial smooth minimum; `h` is how far it favours `a`.
+                let h = (0.5 + 0.5 * (b.distance - a.distance) / blend).clamp(0.0, 1.0);
+                let mix = |p: f32, q: f32| q + (p - q) * h;
+                SpineReach {
+                    distance: mix(a.distance, b.distance) - blend * h * (1.0 - h),
+                    crest: mix(a.crest, b.crest),
+                    away: (mix(a.away.0, b.away.0), mix(a.away.1, b.away.1)),
+                }
+            })
     }
 }
 
@@ -262,6 +391,130 @@ mod tests {
             relief: 0.0,
             seed: 0,
         }
+    }
+
+    const RIDGE: [(f32, f32, f32); 3] = [(-12.0, 5.0, 0.0), (0.0, 6.0, 0.0), (8.0, 4.0, 9.0)];
+
+    fn plain_swell(spine: &[(f32, f32, f32)], lean: Option<(f32, f32)>) -> Swell<'_> {
+        Swell {
+            spine,
+            width: 10.0,
+            lean,
+            warp: 0.0,
+            seed: 0,
+        }
+    }
+
+    /// The ground's height at (x, z) with the swell on flat ground at 1.
+    fn swelled(swell: &Swell, x: f32, z: f32) -> f32 {
+        1.0 + swell.contribute(x, z, 1.0)
+    }
+
+    /// Slope along +x at (x, z), by central differences.
+    fn slope_x(swell: &Swell, x: f32, z: f32, step: f32) -> f32 {
+        (swelled(swell, x + step, z) - swelled(swell, x - step, z)) / (2.0 * step)
+    }
+
+    #[test]
+    fn a_dome_reaches_its_crest_on_its_spine_and_the_ground_at_its_foot() {
+        let dome = [(0.0, 5.0, 0.0)];
+        let swell = plain_swell(&dome, None);
+        assert!((swelled(&swell, 0.0, 0.0) - 5.0).abs() < 1e-4);
+        assert_eq!(swell.contribute(10.0, 0.0, 1.0), 0.0, "at its foot");
+        assert_eq!(swell.contribute(0.0, -14.0, 1.0), 0.0, "past its foot");
+    }
+
+    #[test]
+    fn a_swell_is_level_on_its_crest_and_at_its_foot() {
+        // A crease on the crest or a kink at the foot is a slope that
+        // jumps: a fine difference on either side of each would disagree.
+        let dome = [(0.0, 5.0, 0.0)];
+        let swell = plain_swell(&dome, None);
+        for x in [0.0, 10.0, -10.0] {
+            assert!(
+                slope_x(&swell, x, 0.0, 0.01).abs() < 0.01,
+                "slope {} at x {x}",
+                slope_x(&swell, x, 0.0, 0.01)
+            );
+        }
+    }
+
+    #[test]
+    fn a_ridge_has_no_crease_where_its_spine_bends() {
+        // Across the inside of the bend the nearest segment changes; the
+        // slope across that line must not jump.
+        let swell = plain_swell(&RIDGE, None);
+        let mut worst: f32 = 0.0;
+        for i in 0..200 {
+            let x = -2.0 + i as f32 * 0.02;
+            let (a, b) = (
+                slope_x(&swell, x, -4.0, 0.01),
+                slope_x(&swell, x + 0.02, -4.0, 0.01),
+            );
+            worst = worst.max((a - b).abs());
+        }
+        assert!(worst < 0.02, "the slope jumps by {worst} over 2 cm");
+    }
+
+    #[test]
+    fn its_steepest_flank_is_the_profiles_known_steepness() {
+        let dome = [(0.0, 5.0, 0.0)];
+        let swell = plain_swell(&dome, None);
+        let steepest = (0..1000)
+            .map(|i| slope_x(&swell, i as f32 * 0.01, 0.0, 0.005).abs())
+            .fold(0.0, f32::max);
+        let expected = SWELL_STEEPEST * 4.0 / 10.0;
+        assert!(
+            (steepest - expected).abs() < 0.01,
+            "{steepest} against {expected}"
+        );
+    }
+
+    #[test]
+    fn a_lean_shortens_the_flank_it_points_to_and_keeps_the_other() {
+        let dome = [(0.0, 5.0, 0.0)];
+        let swell = plain_swell(&dome, Some((0.5, 0.0)));
+        assert!((swell.reach((1.0, 0.0)) - 5.0).abs() < 1e-4);
+        assert!((swell.reach((-1.0, 0.0)) - 10.0).abs() < 1e-4);
+        let (steepest, _) = swell.steepest_flank(|_, _| 1.0);
+        assert!(
+            (steepest - SWELL_STEEPEST * 4.0 / 5.0).abs() < 1e-3,
+            "{steepest}"
+        );
+        assert_eq!(swell.contribute(5.5, 0.0, 1.0), 0.0, "past the short foot");
+        assert!(
+            swell.contribute(-5.5, 0.0, 1.0) > 0.0,
+            "inside the long one"
+        );
+    }
+
+    #[test]
+    fn a_swell_never_lowers_the_ground() {
+        let swell = plain_swell(&RIDGE, Some((0.3, 0.4)));
+        for i in 0..40 {
+            for j in 0..40 {
+                let (x, z) = (-20.0 + i as f32, -15.0 + j as f32);
+                assert!(swell.contribute(x, z, 5.5) >= 0.0);
+                assert_eq!(
+                    swell.contribute(x, z, 7.0),
+                    0.0,
+                    "higher ground than its crest"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn two_swells_side_by_side_meet_in_a_saddle_below_their_crests() {
+        let (west, east) = ([(-6.0, 5.0, 0.0)], [(6.0, 5.0, 0.0)]);
+        let (west, east) = (plain_swell(&west, None), plain_swell(&east, None));
+        let ground = |x: f32| {
+            let h = 1.0 + west.contribute(x, 0.0, 1.0);
+            h + east.contribute(x, 0.0, h)
+        };
+        let saddle = ground(0.0);
+        assert!(saddle > 1.0 && saddle < 5.0, "saddle at {saddle}");
+        assert!((ground(-6.0) - 5.0).abs() < 0.01 && (ground(6.0) - 5.0).abs() < 0.01);
     }
 
     #[test]

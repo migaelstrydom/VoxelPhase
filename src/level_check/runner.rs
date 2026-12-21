@@ -23,6 +23,7 @@ use crate::physics::PhysicsConfig;
 use crate::terrain::TerrainWorld;
 
 use super::baseline::{BaselineVerdict, Baselines};
+use super::ground;
 use super::placement;
 use super::reach::{JumpEnvelope, OPTIMISM_CAVEAT};
 use super::report::{Report, Section};
@@ -65,6 +66,7 @@ pub fn check_level(level: &Level, level_path: &Path, terrain: &TerrainWorld) -> 
     }
 
     segments::check_contention(terrain, &mut report);
+    ground::check_swells(level, &mut report);
     placement::check_player_spawn(level, terrain, &mut report);
     placement::check_objects(level, terrain, &mut report);
     placement::check_object_orientation(level, &mut report);

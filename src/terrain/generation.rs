@@ -20,7 +20,7 @@ use super::csg::{
     SURFACE_BAND,
 };
 use super::field::{excavate, rasterise};
-use super::landform::{Basin, Channel, Landmass};
+use super::landform::{Basin, Channel, Landmass, Swell};
 use super::massif::rasterise_massif;
 use super::traversal::{route_plan, RoutePart};
 use super::underside::{ColumnUnderside, Laid};
@@ -391,7 +391,7 @@ fn div_floor(a: i32, b: i32) -> i32 {
 
 /// Compute the terrain surface height at a given (x, z) position by
 /// accumulating all heightfield feature contributions.
-fn height_at(x: f32, z: f32, terrain: &Terrain) -> f32 {
+pub fn height_at(x: f32, z: f32, terrain: &Terrain) -> f32 {
     surface_at(x, z, terrain).height
 }
 
@@ -421,6 +421,29 @@ fn surface_at(x: f32, z: f32, terrain: &Terrain) -> Surface {
         surface.height += change;
     }
     surface
+}
+
+/// The terrain's swells, in the order its features list them.
+pub fn swells(terrain: &Terrain) -> impl Iterator<Item = Swell<'_>> {
+    terrain
+        .features
+        .iter()
+        .filter_map(|feature| match *feature {
+            TerrainFeature::Swell {
+                ref spine,
+                width,
+                lean,
+                warp,
+                seed,
+            } => Some(Swell {
+                spine,
+                width,
+                lean,
+                warp,
+                seed,
+            }),
+            _ => None,
+        })
 }
 
 /// Whether a feature cuts a watercourse's bed: only ever lowers the ground,
@@ -537,23 +560,6 @@ fn surface_slope(around: &[f32; 4], step: f32) -> f32 {
 /// `Plateau` that set an absolute height rather than adding a delta.
 fn contribute(feature: &TerrainFeature, x: f32, z: f32, current_h: f32) -> f32 {
     match *feature {
-        TerrainFeature::Hill {
-            center: (cx, cz),
-            radius,
-            height,
-        } => {
-            let dx = x - cx;
-            let dz = z - cz;
-            let dist = (dx * dx + dz * dz).sqrt();
-            if dist >= radius {
-                0.0
-            } else {
-                let t = dist / radius;
-                // Cosine falloff: smooth dome shape
-                height * (1.0 + (t * std::f32::consts::PI).cos()) * 0.5
-            }
-        }
-
         TerrainFeature::Crater {
             center: (cx, cz),
             radius,
@@ -654,6 +660,21 @@ fn contribute(feature: &TerrainFeature, x: f32, z: f32, current_h: f32) -> f32 {
             skirt,
             warp,
             relief,
+            seed,
+        }
+        .contribute(x, z, current_h),
+
+        TerrainFeature::Swell {
+            ref spine,
+            width,
+            lean,
+            warp,
+            seed,
+        } => Swell {
+            spine,
+            width,
+            lean,
+            warp,
             seed,
         }
         .contribute(x, z, current_h),

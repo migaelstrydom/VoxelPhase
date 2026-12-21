@@ -47,7 +47,7 @@ Level(
 
                     // The rise you come over. The quarry is hidden behind it
                     // from the spawn, so the pit is a reveal rather than a view.
-                    Hill(center: (16.0, 76.0), radius: 22.0, height: 6.0),
+                    Swell(spine: [(16.0, 18.05, 76.0)], width: 22.0),
 
                     // A cut pad under the gate. Roughness leaves the plain a
                     // quarter of a metre off round numbers, and stacked masonry

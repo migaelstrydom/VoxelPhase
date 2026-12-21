@@ -1,6 +1,6 @@
 # Rolling ground
 
-**Status: design, not built.**
+**Status:** `Swell` is built (`terrain::landform::Swell`) and has replaced `Hill`, with `level_check`'s slope warning. `Undulation` and reshaping the intro remain.
 
 The look we aim for (`docs/VISUAL_DIRECTION.md`) is a calm, velvet lawn over
 ground that rolls. A hill's colour comes from the light on its form: warm
@@ -34,16 +34,17 @@ like a landmass.
 
 ```ron
 Swell(
-    // The hill's backbone. A single point is a dome; two or more points
-    // make a long hill or a ridge. Each point carries its own height
-    // above the ground, so the crest can rise and dip along its length.
+    // The hill's backbone in (x, crest height, z). A single point is a
+    // dome; two or more points make a long hill or a ridge. Crest heights
+    // are absolute, as a landmass's are, so the crest can rise and dip
+    // along its length.
     spine: [(-40.0, -30.0, 4.5), (-28.0, -20.0, 5.5), (-18.0, -18.0, 3.0)],
     // Horizontal distance from the spine to the foot.
     width: 13.0,
-    // One side steeper than the other: the side the vector points at is
-    // shortened by up to its length.
+    // One side steeper than the other: the reach on the side the vector
+    // points at is shortened by its length (at most 0.85).
     lean: Some((0.6, 0.3)),
-    // Noise on the foot's outline and on the crest's height, in metres.
+    // Noise on the foot's outline, in metres.
     warp: 2.5,
     seed: 401,
 )
@@ -51,22 +52,25 @@ Swell(
 
 ### How its height is made
 
-- **The profile is smooth at both ends.** The swell's height at a point is
-  the spine's height there (interpolated along the spine), times a smooth
-  bump of `t = distance from the spine / width`: `(1 − t²)²` for `t < 1`,
-  zero beyond. Its slope is zero on the crest and at the foot, so there is
+- **The profile is smooth at both ends.** A swell lifts the ground so far
+  toward the crest by a smooth bump of `t = distance from the spine /
+  reach`: `(crest − ground) · (1 − t²)²` for `t < 1`, zero beyond, never
+  negative. Its slope is zero on the crest and at the foot, so there is
   no crease on top and no kink where it meets the ground.
 - **The steepest slope is known in advance.** It is about `1.54 · height /
   width` (the bump's steepest point is at `t = 1/√3`), so an author knows
   before placing a swell whether it can be walked up. `lean` shortens the
   width on one side; the lint below accounts for it.
-- **Overlapping swells meet in saddles.** Within one `Swell`, spine segments
-  combine by their nearest point. Separate swells combine with the ground so
-  far by a smooth maximum over a blend of a quarter of the smaller width.
-  Two hills side by side therefore meet in a saddle instead of stacking into
-  a lump, and a swell on a bank rises out of it rather than doubling it.
-- **Warp moves the foot in and out** and lifts and lowers the crest gently,
-  so no two swells are alike and none reads as drawn with a compass.
+- **No crease at a bend.** Within one `Swell`, the spine's segments meet
+  by a smooth minimum of their distances (over 0.3 of the width), so a
+  bending ridge has no crease along the inside of the bend.
+- **Overlapping swells meet in saddles.** Each swell lifts the ground so far
+  toward its own crest, so where two overlap the second lifts only what the
+  first left short: two hills side by side meet in a saddle below their
+  crests instead of stacking into a lump, and a swell on a bank rises out of
+  it rather than doubling it.
+- **Warp moves the foot in and out,** so no two swells are alike and none
+  reads as drawn with a compass.
 
 ### Undulation
 
@@ -87,7 +91,9 @@ to give a lawn a gradient for the light to show.
 
 - **Walkable.** A swell steeper than the character can walk up is a wall.
   `level_check` warns where a swell's steepest flank exceeds the traction
-  planner's slope limit (`GaitParams::max_ground_slope_degrees`, 40°), using the profile's known steepness.
+  planner's slope limit (`GaitParams::max_ground_slope_degrees`, 40°): each
+  crest's rise over the lowest ground round its foot, on the profile's known
+  steepness (`level_check::ground`).
 - **Things standing on it.** A swell changes ground that objects are placed
   on. `level_check`'s rest and placement checks already catch anything left
   floating or buried; place objects after the ground is shaped.

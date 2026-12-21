@@ -36,7 +36,7 @@ Level(
                     TerrainRoughness(frequency: 0.05, amplitude: 0.6, octaves: 3, seed: 7),
 
                     // The spawn ridge: hides the tarn until you crest it.
-                    Hill(center: (8.0, 48.0), radius: 14.0, height: 3.0),
+                    Swell(spine: [(8.0, 9.85, 48.0)], width: 14.0),
 
                     // ── The tarn. Bed at 3.0, water at 5.0. ──────────────
                     Plateau(min: (28.0, 14.0), max: (100.0, 82.0), height: 3.0),

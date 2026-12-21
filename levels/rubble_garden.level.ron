@@ -57,7 +57,7 @@ Level(
                     Plateau(min: (36.0, 22.0), max: (40.0, 26.0), height: 8.0),
 
                     // Swiss-cheese hill, hollowed out by the caves below.
-                    Hill(center: (62.0, 58.0), radius: 11.0, height: 9.0),
+                    Swell(spine: [(62.0, 11.0, 58.0)], width: 11.0),
 
                     // Knife-edge fins: cosine ridges, a metre or two at the
                     // root and nothing at the crest. The crest is where a
