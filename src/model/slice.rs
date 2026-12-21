@@ -302,6 +302,18 @@ impl<'a> Kept<'a> {
 /// is cut out of the face of the solid it lies in, or, in none (a mesh
 /// wound inside out), faced like any other.
 pub fn cap(rim: &[RimEdge], normal: Vector3<f32>) -> (Vec<Vector3<f32>>, Vec<u32>) {
+    cap_outlines(loops(rim), normal)
+}
+
+/// Faces over `outlines`, closed loops of corners all in a plane facing
+/// `normal`, as [`cap`] faces over the loops it chains a rim into: the
+/// outlines' corners in one run, in their order, and the triangles between
+/// them, wound to face along `normal`. For a rim whose loops are known
+/// already, so that no corner is taken for another it lies on.
+pub fn cap_outlines(
+    outlines: Vec<Vec<Vector3<f32>>>,
+    normal: Vector3<f32>,
+) -> (Vec<Vector3<f32>>, Vec<u32>) {
     let across = if normal.x.abs() < 0.9 {
         normal.cross(&Vector3::x()).normalize()
     } else {
@@ -312,7 +324,7 @@ pub fn cap(rim: &[RimEdge], normal: Vector3<f32>) -> (Vec<Vector3<f32>>, Vec<u32
     // Every outline's corners in one run, and each outline as the places
     // of its corners in it.
     let (mut positions, mut rings): (Vec<Vector3<f32>>, Vec<Vec<usize>>) = (Vec::new(), Vec::new());
-    for outline in loops(rim) {
+    for outline in outlines {
         rings.push((positions.len()..positions.len() + outline.len()).collect());
         positions.extend(outline);
     }

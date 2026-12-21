@@ -5,7 +5,7 @@ use nalgebra::{Point3, Vector3};
 use rustc_hash::FxHashMap;
 
 use super::cells::{edges, open_edges};
-use crate::model::cap;
+use crate::model::cap_outlines;
 
 /// How much better shaped two triangles must be with their shared edge
 /// turned for it to be turned, as a factor.
@@ -24,20 +24,20 @@ pub(super) fn close(
     corners: &[Point3<f32>],
     normal: Vector3<f32>,
 ) -> Result<Vec<[u32; 3]>, Unclosed> {
-    let at = |corner: u32| corners[corner as usize].coords;
-    let place = |p: Vector3<f32>| [p.x, p.y, p.z].map(f32::to_bits);
-    let named: FxHashMap<[u32; 3], u32> = rim
+    let rings = rings(rim);
+    let outlines = rings
         .iter()
-        .map(|&(from, _)| (place(at(from)), from))
+        .map(|ring| {
+            ring.iter()
+                .map(|&corner| corners[corner as usize].coords)
+                .collect()
+        })
         .collect();
-    let outline: Vec<[Vector3<f32>; 2]> = rim.iter().map(|&(a, b)| [at(a), at(b)]).collect();
-    let (positions, indices) = cap(&outline, normal);
+    let (_, indices) = cap_outlines(outlines, normal);
+    let named: Vec<u32> = rings.into_iter().flatten().collect();
     let mut wall: Vec<[u32; 3]> = indices
         .chunks_exact(3)
-        .filter_map(|c| {
-            let [a, b, c] = [c[0], c[1], c[2]].map(|i| named.get(&place(positions[i as usize])));
-            Some([*a?, *b?, *c?])
-        })
+        .map(|c| [c[0], c[1], c[2]].map(|i| named[i as usize]))
         .collect();
     well_shaped(&mut wall, corners, normal);
     let sorted = |mut edges: Vec<(u32, u32)>| {
@@ -49,6 +49,38 @@ pub(super) fn close(
     } else {
         Err(Unclosed)
     }
+}
+
+/// The directed edges `rim` chained into loops by their corners, each loop
+/// its corners in order. Corners are told apart by name, not by where they
+/// are: a cut can leave two at the very same place. A loop through a corner
+/// where loops touch goes on by whichever edge out of it is left; if that
+/// was the wrong one, what is laid over it does not close the rim and
+/// `close` says so.
+fn rings(rim: &[(u32, u32)]) -> Vec<Vec<u32>> {
+    let mut out_of: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
+    for &(from, to) in rim.iter().rev() {
+        out_of.entry(from).or_default().push(to);
+    }
+    let mut rings = Vec::new();
+    for &(start, _) in rim {
+        let mut ring = Vec::new();
+        let mut at = start;
+        while let Some(to) = out_of.get_mut(&at).and_then(Vec::pop) {
+            ring.push(at);
+            at = to;
+            if at == start {
+                break;
+            }
+        }
+        if at != start {
+            ring.push(at);
+        }
+        if ring.len() >= 3 {
+            rings.push(ring);
+        }
+    }
+    rings
 }
 
 /// Turns the edges shared by two triangles of `wall` wherever that leaves
@@ -129,6 +161,20 @@ mod tests {
         }
         let area: f32 = wall.iter().map(|&triangle| doubled(triangle)).sum();
         assert!((area - 2.0).abs() < 1e-5);
+    }
+
+    /// A cut can split two edges at the very same place, leaving a rim that
+    /// runs from one corner to another lying on it.
+    #[test]
+    fn a_hole_with_two_corners_in_one_place_is_closed_along_both() {
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (1.0, 1.0)]
+            .map(|(x, y)| Point3::new(x, y, 0.0));
+        let rim = [(0, 1), (1, 2), (2, 4), (4, 3), (3, 0)];
+        let wall = close(&rim, &corners, Vector3::z()).expect("the square is closed");
+        assert!(wall
+            .iter()
+            .flat_map(|&triangle| edges(triangle))
+            .any(|edge| edge == (2, 4)));
     }
 
     /// A rim with one edge missing is no hole that can be closed.
