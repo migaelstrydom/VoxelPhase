@@ -1,6 +1,6 @@
 # Rolling ground
 
-**Status:** `Swell` is built (`terrain::landform::Swell`) and has replaced `Hill`, with `level_check`'s slope warning. `Undulation` and reshaping the intro remain.
+**Status:** `Swell` is built (`terrain::landform::Swell`) and has replaced `Hill`, with `level_check`'s slope warning. Undulation needs nothing new (`TerrainRoughness`). Reshaping the intro remains.
 
 The look we aim for (`docs/VISUAL_DIRECTION.md`) is a calm, velvet lawn over
 ground that rolls. A hill's colour comes from the light on its form: warm
@@ -74,18 +74,14 @@ Swell(
 
 ### Undulation
 
-A swell field alone is a set of hills on flat ground. The reference's
-ground never lies dead flat between them. An optional, very gentle
-undulation adds this:
-
-```ron
-Undulation(outline: [...], amplitude: 0.6, wavelength: 35.0, fade: 8.0, seed: 7)
-```
-
-It is low-frequency noise inside an outline, fading to nothing over `fade`
-metres toward the edge. It raises the ground only, from zero up to
-`amplitude`. That is too little to change where anything stands, but enough
-to give a lawn a gradient for the light to show.
+A field of swells alone is a set of hills on flat ground, and the reference's
+ground never lies dead flat between them. No new feature is needed for that:
+a level-wide `TerrainRoughness` at a long wavelength and a small amplitude is
+undulation. The intro has one first in its feature list (33 m, ±0.4 m), so
+the landforms after it (the lake, channels, landmasses) set their own heights
+over it, and it shows only on open ground. At ±0.4 m it is too faint to read.
+Reshaping the intro raises it, and checks what stands on the ground with
+`level_check`.
 
 ## Constraints
 
@@ -116,7 +112,7 @@ to give a lawn a gradient for the light to show.
    - the steepest slope matches `1.54 · height / width`;
    - a swell never lowers the ground;
    - overlapping swells meet in a saddle lower than either crest.
-2. **`Undulation`,** with the same tests for raising only and fading.
+2. ~~`Undulation`~~: already there as `TerrainRoughness` (see above).
 3. **A `level_check` slope warning,** proved able to fail on a swell that is
    too steep.
 4. **The intro, reshaped:**
