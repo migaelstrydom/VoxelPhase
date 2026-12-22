@@ -818,6 +818,17 @@ Level(
                 // bubble to burst for nothing, the first throw.
                 Outcrop(pos: (-47.0, 50.0), seed: Some(2142206561), form: Egg(openings: 1), scale: 0.8, yaw: -135.0),
 
+                // Wine jars, washed up from the hero's own world: two on the
+                // dell's floor to kick, a cluster on the flat of the hub's
+                // west shore, and a pair across the lake from it.
+                Dropped(Jar(pos: (-49.5, 9.0, 46.5), yaw: 35.0)),
+                Dropped(Jar(pos: (-20.6, 7.0, 7.6), kind: Pithos, standing: true)),
+                Dropped(Jar(pos: (-19.0, 7.0, 6.0), kind: TransportAmphora, yaw: 75.0)),
+                Dropped(Jar(pos: (-18.4, 7.0, 7.8), kind: DarkAmphora, standing: true)),
+                Dropped(Jar(pos: (17.0, 7.0, 12.0), kind: DarkAmphora, yaw: -60.0)),
+                Dropped(Jar(pos: (-50.8, 9.0, 47.4), kind: TransportAmphora, yaw: -20.0)),
+                Dropped(Jar(pos: (18.6, 7.0, 10.4), standing: true)),
+
                 // ── Avenues ───────────────────────────────────────────────
                 // Water: a pair of cypresses at the first hop, then on each
                 // hop something to take, to see or to do, standing a metre

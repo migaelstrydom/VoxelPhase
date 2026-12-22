@@ -40,11 +40,11 @@ use crate::app::spawnables::{
     CoralDef, CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef, DrumDef, FencePostDef,
     FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef,
     GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef,
-    IceWallDef, IcosahedronDef, IglooDef, JackDef, JengaDef, MenhirDef, Metal, MetalCubeDef,
-    MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone, PendulumDef,
-    PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef, Proposition, PumpDef, PyramidDef,
-    RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef, TableDef,
-    TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
+    IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal,
+    MetalCubeDef, MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone,
+    PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef, Proposition, PumpDef,
+    PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef,
+    TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
     VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
@@ -963,6 +963,22 @@ pub enum BoxStyle {
 /// 3. Add a conversion arm in `to_spawnable()`.
 #[derive(Deserialize)]
 pub enum LevelObject {
+    /// Sealed jar of wine, an amphora or a pithos: rolls in a curve, leaks
+    /// when knocked, shatters into sherds. `pos` is its middle.
+    Jar {
+        pos: (f32, f32, f32),
+        #[serde(default)]
+        kind: JarKind,
+        /// Which way it lies, or its handles face, degrees about `+Y`.
+        #[serde(default)]
+        yaw: f32,
+        /// Foot to lip, m; its kind's own if not given.
+        #[serde(default)]
+        height: Option<f32>,
+        /// Standing on its foot rather than lying on its side.
+        #[serde(default)]
+        standing: bool,
+    },
     /// Curved fruit: swept mesh, capsule-chain collider, very low friction.
     Banana {
         pos: (f32, f32, f32),
@@ -2072,6 +2088,7 @@ impl LevelObject {
         let anchored = |p: &(f32, f32)| TerrainAnchored { x: p.0, z: p.1 };
 
         let (kind, placement) = match self {
+            LevelObject::Jar { pos, .. } => ("Jar", point(pos)),
             LevelObject::Banana { pos, .. } => ("Banana", point(pos)),
             LevelObject::Barrel { pos } => ("Barrel", point(pos)),
             LevelObject::BeachBall { pos } => ("BeachBall", point(pos)),
@@ -2210,6 +2227,9 @@ impl LevelObject {
         match self {
             // Loose props: a fruit, a ball, a die. Every one of them is within
             // a voxel of the point it was authored at.
+            LevelObject::Jar { kind, height, .. } => Disc {
+                radius: height.unwrap_or(kind.height()) * 0.5,
+            },
             LevelObject::Banana { length, .. } => Disc {
                 radius: length * 0.5,
             },
@@ -2533,6 +2553,7 @@ impl LevelObject {
             | LevelObject::Coral { .. }
             | LevelObject::ColumnDrum { .. }
             | LevelObject::Wicker { .. }
+            | LevelObject::Jar { .. }
             | LevelObject::Timber { .. }
             | LevelObject::IceWall { .. }
             | LevelObject::GlassSheet { .. }
@@ -2677,6 +2698,7 @@ impl LevelObject {
                 *yaw += turn;
             }
             LevelObject::MetalCube { pos, yaw, .. }
+            | LevelObject::Jar { pos, yaw, .. }
             | LevelObject::Timber { pos, yaw, .. }
             | LevelObject::FleshStone { pos, yaw, .. }
             | LevelObject::Coral { pos, yaw, .. }
@@ -2815,6 +2837,20 @@ impl LevelObject {
     /// load time, not per frame.
     pub fn to_spawnable(&self) -> Box<dyn Spawnable> {
         match self {
+            LevelObject::Jar {
+                pos,
+                kind,
+                yaw,
+                height,
+                standing,
+            } => Box::new(JarDef {
+                pos: *pos,
+                kind: *kind,
+                yaw: *yaw,
+                height: *height,
+                standing: *standing,
+            }),
+
             LevelObject::Banana {
                 pos,
                 length,

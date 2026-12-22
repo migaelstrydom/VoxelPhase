@@ -5,6 +5,7 @@ use std::sync::Arc;
 use nalgebra::{Unit, Vector3};
 use specs::{Component, DenseVecStorage};
 
+use super::husk::HuskPiece;
 use super::leak::Leak;
 use crate::model::Model;
 use crate::stains::StainKind;
@@ -81,6 +82,9 @@ pub struct Burstable {
     pub radius: f32,
     pub thresholds: BurstThresholds,
     pub shape: BurstShape,
+    /// The pieces of a hard skin, left lying as bodies when it bursts. A
+    /// fruit has none: all of it flies.
+    pub husk: Vec<HuskPiece>,
     pub rind: Rind,
     /// Its velocity the frame before, m/s: how it was moving when the blow
     /// that bursts it came, which the solve has already taken away.
@@ -95,9 +99,22 @@ impl Burstable {
             radius,
             thresholds: BurstThresholds::default(),
             shape: BurstShape::Round,
+            husk: Vec::new(),
             rind: Rind::Whole,
             last_velocity: Vector3::zeros(),
         }
+    }
+
+    /// This body, giving at `thresholds`.
+    pub fn giving_at(mut self, thresholds: BurstThresholds) -> Self {
+        self.thresholds = thresholds;
+        self
+    }
+
+    /// This body, leaving `husk` when it bursts.
+    pub fn with_husk(mut self, husk: Vec<HuskPiece>) -> Self {
+        self.husk = husk;
+        self
     }
 
     /// This body, long along `axis` (its own frame) for `half_length`

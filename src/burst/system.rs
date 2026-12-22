@@ -1,16 +1,21 @@
 //! Each frame: judge every burstable body's hardest blow, and burst or
 //! split those it was too much for.
 
-use nalgebra::{Unit, Vector3};
+use nalgebra::{Isometry3, Translation3, Unit, Vector3};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use specs::{Builder, Entities, Join, LazyUpdate, Read, ReadStorage, System, Write, WriteStorage};
 
 use super::blow::{Blow, Verdict};
 use super::burstable::{Burstable, Rind};
+use super::husk::Bursting;
 use super::leak::{Leak, Rolling};
 use super::scatter::{self, SPRAY_DROPS};
-use crate::components::{ModelInstance, Orientation, Position, Renderable, RigidBodyComponent};
+use crate::components::{
+    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
+};
+use crate::fracture::Debris;
+use crate::model::PartLooks;
 use crate::particles::{Palette, ParticleEffectType, ParticleEmitter};
 use crate::sensing::ProbeTarget;
 use crate::stains::{under_water, Stains};
@@ -174,6 +179,27 @@ impl<'a> System<'a> for BurstSystem {
                             .with(ModelInstance::new(model))
                             .with(Renderable)
                             .with(flinder.off(body.0))
+                            .build();
+                    }
+                    let bursting = Bursting {
+                        pose: Isometry3::from_parts(Translation3::from(centre.coords), rotation),
+                        velocity: came_in,
+                        blast,
+                    };
+                    for piece in &burstable.husk {
+                        let Some((freed, collider)) =
+                            piece.fling(&mut physics.world, &bursting, &mut self.rng)
+                        else {
+                            continue;
+                        };
+                        lazy.create_entity(&entities)
+                            .with(Position((bursting.pose * piece.at).coords))
+                            .with(Orientation(rotation))
+                            .with(Velocity(Vector3::zeros()))
+                            .with(RigidBodyComponent(freed))
+                            .with(Renderable)
+                            .with(PartLooks::new([(collider, piece.look.clone())]))
+                            .with(Debris::new(entity, piece.size))
                             .build();
                     }
                     let scale = burstable.radius / 0.5;

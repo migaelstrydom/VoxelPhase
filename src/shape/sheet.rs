@@ -19,6 +19,9 @@ use crate::rendering::vertex::Vertex;
 /// there.
 pub type Surface = dyn Fn(Vector2<f32>) -> (Vector3<f32>, Vector3<f32>) + Send + Sync;
 
+/// Where in a texture a point of the unit square is.
+pub type TextureMap = dyn Fn(Vector2<f32>) -> Vector2<f32> + Send + Sync;
+
 /// A surface over the unit square, meshed as a grid.
 #[derive(Clone)]
 pub struct Sheet {
@@ -27,6 +30,9 @@ pub struct Sheet {
     rows: u32,
     /// Texture coordinates across the whole sheet in `u` and in `v`.
     uv_scale: Vector2<f32>,
+    /// Where in the texture each point of the square is, in place of the
+    /// scale.
+    uvs: Option<Arc<TextureMap>>,
     colour: Colour,
 }
 
@@ -42,6 +48,7 @@ impl Sheet {
             columns,
             rows,
             uv_scale: Vector2::new(1.0, 1.0),
+            uvs: None,
             colour: Colour::WHITE,
         }
     }
@@ -50,6 +57,17 @@ impl Sheet {
     /// times across `v`.
     pub fn uv_scale(mut self, scale: Vector2<f32>) -> Self {
         self.uv_scale = scale;
+        self
+    }
+
+    /// With its texture laid by `uvs`, which says where in the texture each
+    /// point of the square is, in place of a scale: for a piece cut out of a
+    /// larger painted surface.
+    pub fn uv_by(
+        mut self,
+        uvs: impl Fn(Vector2<f32>) -> Vector2<f32> + Send + Sync + 'static,
+    ) -> Self {
+        self.uvs = Some(Arc::new(uvs));
         self
     }
 
@@ -73,7 +91,10 @@ impl Shape for Sheet {
                 vertices.push(Vertex {
                     pos,
                     color: colour,
-                    tex_coords: at.component_mul(&self.uv_scale),
+                    tex_coords: match &self.uvs {
+                        Some(uvs) => uvs(at),
+                        None => at.component_mul(&self.uv_scale),
+                    },
                     normal,
                     ao: 1.0,
                 });

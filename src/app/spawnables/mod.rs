@@ -26,6 +26,7 @@ mod hover_sled;
 mod ice;
 mod icosahedron;
 mod jack;
+mod jar;
 mod jenga;
 mod menhir;
 mod metal_cube;
@@ -90,6 +91,7 @@ pub use ice::{
 };
 pub use icosahedron::IcosahedronDef;
 pub use jack::JackDef;
+pub use jar::{JarDef, JarKind};
 pub use jenga::JengaDef;
 pub use menhir::MenhirDef;
 pub use metal_cube::{Metal, MetalCubeDef};

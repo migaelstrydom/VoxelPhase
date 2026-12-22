@@ -24,6 +24,10 @@ Level(
             ),
 
             objects: [
+                Jar(pos: (-70.0, 0.4, -56.0), kind: PaintedAmphora),
+                Jar(pos: (-70.0, 0.4, -42.0), kind: DarkAmphora),
+                Jar(pos: (-70.0, 0.3, -28.0), kind: TransportAmphora),
+                Jar(pos: (-70.0, 0.85, -14.0), kind: Pithos, standing: true),
                 Ashlar(pos: (-56.0, 0.5, -56.0)),
                 Banana(pos: (-42.0, 0.5, -56.0)),
                 Barrel(pos: (-28.0, 0.6, -56.0)),
