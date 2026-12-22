@@ -15,7 +15,7 @@
 //!     ▼
 //!   round-robin, one node per search per round
 //!     ├─ two searches touch ──▶ merge (union-find)
-//!     ├─ a search reaches an anchor ──▶ anchored: held, stops
+//!     ├─ a search reaches an anchor ──▶ anchored: held, whatever it meets
 //!     └─ a search's frontier empties ──▶ closed
 //!     ▼
 //!   stop: nothing running, or one search running and none anchored
@@ -23,7 +23,11 @@
 //!
 //! An anchor (a sample no charge removes) outweighs any size, so while one
 //! search is anchored the others run until they close, meet, anchor or exhaust
-//! the budget. Without an anchor, the last search running is the largest piece
+//! the budget. An anchored search keeps its turn in the round for as long as
+//! any other runs: the cut may have bared an anchor and the ground bedded
+//! round it as seeds apart, and that ground, heading down and away, would walk
+//! a whole island before it came back to what holds it. Both heading down,
+//! they meet a little below. Without an anchor, the last search running is the largest piece
 //! and the race stops there. Whatever is still running when the budget runs out
 //! is neither closed nor known to be held, and the caller decides.
 //!
@@ -115,6 +119,14 @@ impl Search {
         }
     }
 
+    /// With nowhere left to go, it has closed off a whole piece, unless an
+    /// anchor holds it.
+    fn close(&mut self) {
+        if self.state == State::Running {
+            self.state = State::Closed;
+        }
+    }
+
     /// Grow the bounds to take in the box from `lo` to `hi`.
     fn stretch(&mut self, lo: [i32; 3], hi: [i32; 3]) {
         self.lo = std::array::from_fn(|axis| self.lo[axis].min(lo[axis]));
@@ -171,13 +183,6 @@ impl Searches {
             .absorb(folded);
         keep
     }
-
-    fn roots_in(&self, state: State) -> impl Iterator<Item = usize> + '_ {
-        self.searches
-            .iter()
-            .enumerate()
-            .filter_map(move |(id, s)| s.as_ref().filter(|s| s.state == state).map(|_| id))
-    }
 }
 
 /// Race a search from every seed that is part of the graph, visiting at most
@@ -206,26 +211,29 @@ pub(super) fn race(
     let mut visited = 0;
     let mut order = 0;
     let mut out_of_budget = false;
-    // A search stops running by closing, anchoring or being merged into
-    // another, and never starts again, so the running set only shrinks; and
-    // an anchored search stays anchored, merged or not.
-    let mut running: Vec<usize> = all.roots_in(State::Running).collect();
-    let mut anchored = all.roots_in(State::Anchored).next().is_some();
+    // A search leaves the race by closing or being merged into another, and
+    // never comes back, so the racing set only shrinks; and an anchored search
+    // stays anchored, merged or not.
+    let mut racing: Vec<usize> = (0..all.searches.len()).collect();
     loop {
-        running.retain(|&id| all.parent[id] == id && all.get(id).state == State::Running);
-        if running.is_empty() || (running.len() == 1 && !anchored) {
+        racing.retain(|&id| all.parent[id] == id && all.get(id).state != State::Closed);
+        let running = (racing.iter())
+            .filter(|&&id| all.get(id).state == State::Running)
+            .count();
+        let anchored = running < racing.len();
+        if running == 0 || (running == 1 && !anchored) {
             break;
         }
         if visited >= budget {
             out_of_budget = true;
             break;
         }
-        for &id in &running {
-            if all.root(id) != id || all.get(id).state != State::Running {
+        for &id in &racing {
+            if all.root(id) != id {
                 continue;
             }
             let Some((_, _, sample)) = all.get(id).frontier.pop() else {
-                all.get(id).state = State::Closed;
+                all.get(id).close();
                 continue;
             };
             visited += 1;
@@ -249,10 +257,9 @@ pub(super) fn race(
                 }
             }
             let search = all.get(id);
-            if search.state == State::Running && search.frontier.is_empty() {
-                search.state = State::Closed;
+            if search.frontier.is_empty() {
+                search.close();
             }
-            anchored |= search.state == State::Anchored;
         }
     }
 
@@ -350,6 +357,24 @@ mod tests {
         let r = race([[0, 1, 0], [3, 0, 0]], node, 1_000_000);
         assert_eq!(r.closed.len(), 1);
         assert_eq!(r.closed[0].samples, 18 * 11 * 11);
+    }
+
+    /// A block of bedrock standing in deep ground, bared by the cut beside
+    /// it: the ground finds what holds it without being walked.
+    #[test]
+    fn ground_beside_a_bared_anchor_meets_it_soon() {
+        let node = |c: [i32; 3]| {
+            if inside([0, -10, 0], [9, 0, 9], c) {
+                Node::Anchor
+            } else if inside([-60, -60, -60], [60, 0, 60], c) {
+                Node::On
+            } else {
+                Node::Off
+            }
+        };
+        let r = race([[0, 0, 5], [-3, 0, 5]], node, 1_000_000);
+        assert!(r.closed.is_empty());
+        assert!(r.visited < 5_000, "visited {}", r.visited);
     }
 
     #[test]
