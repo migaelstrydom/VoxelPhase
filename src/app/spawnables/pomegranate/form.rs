@@ -41,12 +41,12 @@ const SEED_WIDTH: f32 = 0.062;
 const SEED_LENGTH: f32 = 0.088;
 
 /// How far apart seeds are packed, against the radius.
-const SEED_SPACING: f32 = 0.108;
+const SEED_SPACING: f32 = 0.117;
 
 /// How far under the skin the middles of the packed seeds lie, and the top
 /// of the membrane, as shares of the radius.
-const SEEDS_DOWN: f32 = 0.13;
-const MEMBRANE_DOWN: f32 = 0.15;
+const SEEDS_DOWN: f32 = 0.2;
+const MEMBRANE_DOWN: f32 = 0.22;
 
 /// How many shapes of loose seed there are.
 pub const SEED_KINDS: u32 = 4;

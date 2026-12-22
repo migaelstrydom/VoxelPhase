@@ -28,7 +28,7 @@ pub const CROWN_CRACK: f32 = 0.42;
 pub const WAIST_CRACK: f32 = 1.7;
 
 /// How thick the rind is, as a share of the radius.
-const THICKNESS: f32 = 0.07;
+const THICKNESS: f32 = 0.15;
 
 /// The rind is a little six-sided: how far its flats lie in from the ball,
 /// and how far it rises under the crown, as shares of the radius.

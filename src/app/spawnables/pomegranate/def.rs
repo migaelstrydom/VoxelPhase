@@ -41,9 +41,9 @@ const RIND: PhysicalSurface = PhysicalSurface {
     density: 400.0,
 };
 
-/// Skin like polished leather, the dry pith under it, and wet seeds.
+/// Skin like dull leather, the dry pith under it, and wet seeds.
 const LEATHER: SurfaceFinish = SurfaceFinish {
-    roughness: 0.5,
+    roughness: 0.8,
     metallic: 0.0,
 };
 const LEATHER_GRAIN: GrainSpec = GrainSpec::STONE.with_scale(1.2).with_strength(0.12);
