@@ -467,6 +467,14 @@ pub enum LevelObject {
         kind: FruitKind,
         radius: f32,  // default 0.5
     },
+    /// A giant apple (`kind`: Red, Green or Golden): hard and crisp, it bounces
+    /// where softer fruit splits, and snaps into wedges. Nothing breaks a
+    /// golden one.
+    Apple {
+        pos: (f32, f32, f32),
+        kind: AppleKind,  // default Red
+        radius: f32,  // default 0.45
+    },
     /// A giant pomegranate: rolls and floats, crown up. A firm knock cracks
     /// it open; a hard one bursts it into rind and seeds.
     Pomegranate {

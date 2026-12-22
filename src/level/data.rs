@@ -36,17 +36,17 @@ use crate::app::creatures::{
     TurtleDef,
 };
 use crate::app::spawnables::{
-    AshlarDef, BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef,
-    CoralDef, CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef, DrumDef, FencePostDef,
-    FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef,
-    GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef,
-    IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal,
-    MetalCubeDef, MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone,
-    OysterShellDef, PearlDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef,
-    PlayWheelDef, PomegranateDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef,
-    ShrubDef, Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef,
-    TowerDef, TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS,
-    BEACH_BALL_RADIUS,
+    AppleDef, AppleKind, AshlarDef, BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef,
+    BrazierDef, CapsuleDef, CoralDef, CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef,
+    DrumDef, FencePostDef, FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind,
+    GlassSheetDef, GlazedOrbDef, GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef,
+    HouseDef, HoverSledDef, IceBoxDef, IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef,
+    JarKind, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef, OctahedronDef,
+    OutcropDef, OutcropForm, OutcropStone, OysterShellDef, PearlDef, PendulumDef, PlankBridgeDef,
+    PlankDef, PlatonicSolidDef, PlayWheelDef, PomegranateDef, Proposition, PumpDef, PyramidDef,
+    RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef, TableDef,
+    TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
+    VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -1027,6 +1027,16 @@ pub enum LevelObject {
         kind: FruitKind,
         /// Radius of the sphere it collides as, m.
         #[serde(default = "FruitDef::default_radius")]
+        radius: f32,
+    },
+    /// A giant apple: hard and crisp, it bounces where softer fruit splits,
+    /// and snaps into wedges. Nothing breaks a golden one.
+    Apple {
+        pos: (f32, f32, f32),
+        #[serde(default)]
+        kind: AppleKind,
+        /// Radius of the sphere it collides as, m.
+        #[serde(default = "AppleDef::default_radius")]
         radius: f32,
     },
     /// A giant pomegranate: rolls and floats, crown up. A firm knock cracks
@@ -2119,6 +2129,7 @@ impl LevelObject {
             LevelObject::Barrel { pos } => ("Barrel", point(pos)),
             LevelObject::BeachBall { pos } => ("BeachBall", point(pos)),
             LevelObject::Pearl { pos } => ("Pearl", point(pos)),
+            LevelObject::Apple { pos, .. } => ("Apple", point(pos)),
             LevelObject::Pomegranate { pos, .. } => ("Pomegranate", point(pos)),
             LevelObject::Fruit { pos, .. } => ("Fruit", point(pos)),
             LevelObject::GlazedOrb { pos, .. } => ("GlazedOrb", point(pos)),
@@ -2270,6 +2281,7 @@ impl LevelObject {
             LevelObject::BeachBall { .. } => Point,
             LevelObject::Pearl { .. } => Point,
             LevelObject::Pomegranate { .. } => Point,
+            LevelObject::Apple { .. } => Point,
             LevelObject::Fruit { .. } => Point,
             LevelObject::GlazedOrb { .. } => Point,
             LevelObject::GlowingOrb { .. } => Point,
@@ -2615,6 +2627,7 @@ impl LevelObject {
             | LevelObject::BeachBall { .. }
             | LevelObject::Pearl { .. }
             | LevelObject::Pomegranate { .. }
+            | LevelObject::Apple { .. }
             | LevelObject::Fruit { .. }
             | LevelObject::GlazedOrb { .. }
             | LevelObject::GlowingOrb { .. }
@@ -2717,6 +2730,7 @@ impl LevelObject {
             LevelObject::BeachBall { pos } => p3(pos),
             LevelObject::Pearl { pos } => p3(pos),
             LevelObject::Pomegranate { pos, .. } => p3(pos),
+            LevelObject::Apple { pos, .. } => p3(pos),
             LevelObject::Fruit { pos, .. } => p3(pos),
             LevelObject::GlazedOrb { pos, .. } => p3(pos),
             LevelObject::GlowingOrb { pos, .. } => p3(pos),
@@ -2924,6 +2938,11 @@ impl LevelObject {
 
             LevelObject::BeachBall { pos } => Box::new(BeachBallDef { pos: *pos }),
             LevelObject::Pearl { pos } => Box::new(PearlDef { pos: *pos }),
+            LevelObject::Apple { pos, kind, radius } => Box::new(AppleDef {
+                pos: *pos,
+                kind: *kind,
+                radius: *radius,
+            }),
             LevelObject::Pomegranate { pos, radius } => Box::new(PomegranateDef {
                 pos: *pos,
                 radius: *radius,

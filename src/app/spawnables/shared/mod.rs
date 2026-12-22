@@ -3,6 +3,7 @@ pub mod gilt;
 pub mod juicy;
 pub mod models;
 pub mod orientation;
+pub mod radial;
 pub mod rinds;
 pub mod rose_stone;
 pub mod textures;

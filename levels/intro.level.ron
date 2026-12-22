@@ -897,6 +897,11 @@ Level(
                 // ── Earth ─────────────────────────────────────────────────
                 Tree(pos: (-96.0, -14.0), height: 6.0, crown_radius: 1.4, crowns: 3),
                 Tree(pos: (-104.0, -21.0), height: 4.6, crown_radius: 1.1),
+                // Windfalls: a red and a green under the first tree, and under
+                // the furthest, at the west end of the world, a golden one.
+                Dropped(Apple(pos: (-97.6, 12.0, -12.4))),
+                Dropped(Apple(pos: (-94.7, 12.0, -12.2), kind: Green)),
+                Dropped(Apple(pos: (-105.8, 12.0, -20.2), kind: Golden)),
                 Solid(pos: (-131.0, 4.3, 0.5), kind: Cube),
                 Scroll(pos: (-131.0, 2.2, -12.0), proposition: Pythagoras),
 

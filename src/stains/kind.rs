@@ -14,17 +14,19 @@ pub enum StainKind {
     Banana,
     Wine,
     Pomegranate,
+    Apple,
 }
 
 impl StainKind {
     /// Every kind, in the order the GPU table holds them.
-    pub const ALL: [StainKind; 6] = [
+    pub const ALL: [StainKind; 7] = [
         StainKind::Cherry,
         StainKind::Blackberry,
         StainKind::Peach,
         StainKind::Banana,
         StainKind::Wine,
         StainKind::Pomegranate,
+        StainKind::Apple,
     ];
 
     /// Its row in the GPU table.
@@ -41,6 +43,7 @@ impl StainKind {
             StainKind::Banana => StainLook::BANANA,
             StainKind::Wine => StainLook::WINE,
             StainKind::Pomegranate => StainLook::POMEGRANATE,
+            StainKind::Apple => StainLook::APPLE,
         }
     }
 }
@@ -263,5 +266,32 @@ impl StainLook {
         wet_roughness: 0.1,
         soak: 0.35,
         dry_time: 45.0,
+    };
+
+    /// Apple: hardly any juice, clear, and a scatter of white crumbs that
+    /// brown as they dry.
+    pub const APPLE: StainLook = StainLook {
+        film_wet: Vector3::new(0.42, 0.36, 0.14),
+        film_wet_opacity: 0.12,
+        film_dry: Vector3::new(0.35, 0.22, 0.08),
+        film_dry_opacity: 0.1,
+        dye: Vector3::new(0.86, 0.8, 0.62),
+        rim_width: 0.06,
+        rim: Vector3::new(0.75, 0.62, 0.45),
+        pulp_extent: 0.45,
+        pulp: Vector3::new(0.78, 0.68, 0.38),
+        pulp_roughness: 0.4,
+        edge_amplitude: 0.12,
+        edge_frequency: 2.0,
+        droplet_density: 0.25,
+        droplet_reach: 1.4,
+        spike_amplitude: 0.3,
+        spike_frequency: 6.0,
+        speck: Vector3::new(0.1, 0.04, 0.015),
+        speck_size: 0.0,
+        speck_density: 0.0,
+        wet_roughness: 0.2,
+        soak: 0.5,
+        dry_time: 35.0,
     };
 }

@@ -1,51 +1,23 @@
 //! The pomegranate as the game draws it: whole, cracked open on its seeds,
 //! and the pieces it bursts into drawn a little apart, its seeds before them.
 
-use nalgebra::{Isometry3, Matrix4, Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Vector3};
 
 use crate::app::spawnables::PomegranateDef;
 use crate::core::error::EngineResult;
 use crate::model::Model;
 use crate::rendering::colour::Colour;
-use crate::rendering::material::{Material, MaterialId};
+use crate::rendering::material::MaterialId;
 use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
 use crate::rendering::visual_bench::scenes::flat_ground::ground;
+use crate::rendering::visual_bench::scenes::placed_model::placed_model;
 
 /// How far apart the pieces are drawn, against where they fit together.
 const APART: f32 = 0.6;
 
 pub struct Pomegranate;
-
-/// `model`'s meshes, drawn in `materials`, each part placed by `place`.
-fn meshes(
-    model: &Model,
-    materials: &[Material],
-    place: impl Fn(Vector3<f32>) -> Matrix4<f32>,
-) -> Vec<SceneMesh> {
-    model
-        .parts()
-        .iter()
-        .flat_map(|part| {
-            let corners = part.primitives.iter().flat_map(|p| p.vertices.iter());
-            let count = corners.clone().count().max(1) as f32;
-            let middle = corners.fold(Vector3::zeros(), |sum, v| sum + v.pos) / count;
-            let pose =
-                place(middle + part.local_transform.translation) * part.local_transform.to_matrix();
-            part.primitives.iter().map(move |primitive| {
-                let material = &materials[primitive.material.0 as usize];
-                let mesh = SceneMesh::new(primitive.vertices.clone(), primitive.indices.clone())
-                    .with_transform(pose)
-                    .with_surface(material.surface_params());
-                match &material.diffuse_texture {
-                    Some(texture) => mesh.with_texture(texture.clone()),
-                    None => mesh,
-                }
-            })
-        })
-        .collect()
-}
 
 impl VisualScene for Pomegranate {
     fn name(&self) -> &str {
@@ -71,10 +43,10 @@ impl VisualScene for Pomegranate {
                 .with_meshes(scene)
                 .with_meshes([ground()])
         };
-        let standing = |model: &Model| meshes(model, &materials, |_| at(0.0, radius, 0.0));
+        let standing = |model: &Model| placed_model(model, &materials, |_| at(0.0, radius, 0.0));
         let whole = standing(&PomegranateDef::model(radius, &ids));
         let cracked = PomegranateDef::cracked_model(radius, &ids);
-        let mut broken = meshes(
+        let mut broken = placed_model(
             &PomegranateDef::broken_model(radius, &ids),
             &materials,
             |piece| {
@@ -88,7 +60,7 @@ impl VisualScene for Pomegranate {
             .enumerate()
         {
             let x = (i as f32 - 4.0) * 0.17;
-            broken.extend(meshes(seed, &materials, |_| at(x, 0.05, 0.95)));
+            broken.extend(placed_model(seed, &materials, |_| at(x, 0.05, 0.95)));
         }
         let middle = Point3::new(0.0, 1.1 * radius, 0.0);
         Ok(vec![

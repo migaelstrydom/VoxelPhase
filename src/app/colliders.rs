@@ -105,6 +105,7 @@ const LEAVES: &str = "gauged with its leaves, which nothing collides with";
 pub const EXEMPTIONS: &[Exemption] = &[
     let_off("Jar", (4.5, 3.0), (0.0, 0.0), "hulls bridge the loops of its handles and a little of its neck, and round a pithos's ropes and lid; closing those takes more hulls than a prop that rolls is worth"),
     let_off("Ashlar", (2.5, 0.0), (0.0, 0.0), WORN_BLOCK),
+    let_off("Apple", (8.0, 25.0), (0.0, 0.0), "rolls, rights itself and floats as a ball, which it is hollower than at the stalk; its stalk and leaf are soft and touch nothing"),
     let_off("Banana", (3.5, 2.5), (0.0, 0.0), "four hulls bridge the inside of its curve and flatten its belly a little; holding the tolerance takes twice as many"),
     let_off("Brazier", (36.0, 14.5), (0.0, 0.0), "one hull from its feet to its lip on purpose, so that a walker pushes it and does not wedge under its bowl; what stands out of the hull is not yet traced"),
     let_off("ColumnDrum", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),

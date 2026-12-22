@@ -5,7 +5,7 @@
 
 use crate::rendering::visual_bench::scene::VisualScene;
 use crate::rendering::visual_bench::scenes::{
-    Craters, Creature, Critter, CritterWalk, Fountain, Fruit, GradeSweep, HoverSled, Ice,
+    Apple, Craters, Creature, Critter, CritterWalk, Fountain, Fruit, GradeSweep, HoverSled, Ice,
     IceFracture, Jars, Leaves, Marble, MaterialGrid, Objective, Oyster, Palette, PhysicsFinish,
     Plants, Pomegranate, PropGrain, Props, Scrolls, Sculptures, ShadowTuning, Shadows, StainsScene,
     SunSweep, TerrainAo, TerrainDetail, TerrainFinish, TerrainForms, Turtle, WeatheredStone,
@@ -20,6 +20,7 @@ pub fn all_scenes() -> Vec<Box<dyn VisualScene>> {
         Box::new(Jars),
         Box::new(Oyster),
         Box::new(Pomegranate),
+        Box::new(Apple),
         Box::new(Fruit),
         Box::new(Fountain),
         Box::new(Creature::Bestiary),

@@ -1,5 +1,6 @@
 //! The scene library, and the registry the CLI looks names up in.
 
+pub mod apple;
 pub mod craters;
 pub mod creatures;
 pub mod critter;
@@ -20,6 +21,7 @@ pub mod objective;
 pub mod oyster;
 pub mod palette;
 pub mod physics_finish;
+pub mod placed_model;
 pub mod plants;
 pub mod pomegranate;
 pub mod prop_grain;
@@ -39,6 +41,7 @@ pub mod turtle;
 pub mod voxel_terrain;
 pub mod weathered_stone;
 
+pub use apple::Apple;
 pub use craters::Craters;
 pub use creatures::Creature;
 pub use critter::Critter;

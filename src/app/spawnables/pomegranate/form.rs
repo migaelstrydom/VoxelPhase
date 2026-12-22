@@ -4,7 +4,8 @@ use std::f32::consts::{PI, TAU};
 
 use nalgebra::{Vector2, Vector3};
 
-use super::rind::{beyond_gape, direction, Patch, Rind, CROWN_CRACK, WAIST_CRACK};
+use super::rind::{beyond_gape, Patch, Rind, CROWN_CRACK, WAIST_CRACK};
+use crate::app::spawnables::shared::radial::direction;
 use crate::rendering::colour::Colour;
 use crate::sculpture::{ContactShade, Part, Sculpture, Slot, Spot, Tint};
 use crate::shape::{Ellipsoid, Ovoid, Sheet, Warp};

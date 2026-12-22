@@ -9,11 +9,12 @@
 //!       ╲────╱          polar π
 //! ```
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 use nalgebra::{Vector2, Vector3};
 
 use super::form::{PITH, SKIN};
+use crate::app::spawnables::shared::radial::{self, direction};
 use crate::rendering::colour::Colour;
 use crate::sculpture::Part;
 use crate::shape::Sheet;
@@ -89,13 +90,6 @@ pub struct Patch {
     sides: Option<[Fall; 2]>,
     above: End,
     below: End,
-}
-
-/// The way out from the middle, `turn` of the way round and `polar` radians
-/// down from the top.
-pub fn direction(turn: f32, polar: f32) -> Vector3<f32> {
-    let (sin, cos) = (turn * TAU).sin_cos();
-    Vector3::new(polar.sin() * sin, polar.cos(), polar.sin() * cos)
 }
 
 /// How far a gaping crack is open at `polar`, against its widest: shut at
@@ -189,24 +183,7 @@ impl Rind {
 
     /// The point of the skin out along `out`, and the way it faces there.
     pub fn surface(&self, out: Vector3<f32>) -> (Vector3<f32>, Vector3<f32>) {
-        const STEP: f32 = 0.01;
-        let aside = if out.y.abs() < 0.9 {
-            Vector3::y()
-        } else {
-            Vector3::x()
-        };
-        let one = out.cross(&aside).normalize();
-        let other = out.cross(&one);
-        let slope = |way: Vector3<f32>| {
-            self.point((out + way * STEP).normalize()) - self.point((out - way * STEP).normalize())
-        };
-        let facing = slope(one).cross(&slope(other)).normalize();
-        let facing = if facing.dot(&out) < 0.0 {
-            -facing
-        } else {
-            facing
-        };
-        (self.point(out), facing)
+        radial::surface(|out| self.point(out), out)
     }
 
     /// How thick it is, m.
