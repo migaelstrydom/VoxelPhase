@@ -142,7 +142,7 @@ impl<'a> System<'a> for FractureSystem {
                         let _ = orientations.insert(new_entity, Orientation(flight.orientation));
                         let _ = models.insert(new_entity, ModelInstance::new(model));
                         let _ = renderables.insert(new_entity, Renderable);
-                        let _ = flinders.insert(new_entity, flinder.off(body));
+                        let _ = flinders.insert(new_entity, flinder.off([body]));
                         continue;
                     }
                 }

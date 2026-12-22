@@ -1,6 +1,8 @@
 //! Each frame: judge every burstable body's hardest blow, and burst or
 //! split those it was too much for.
 
+use std::sync::Arc;
+
 use nalgebra::{Isometry3, Translation3, Unit, Vector3};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -128,15 +130,25 @@ impl<'a> System<'a> for BurstSystem {
 
             match verdict {
                 Verdict::Splits => {
-                    // The skin gives where it was struck; a blast splits it
-                    // anywhere.
-                    let towards = match blow.on_ground {
-                        Some((point, _)) => point - centre,
-                        None => Vector3::new(self.rng.gen(), self.rng.gen(), self.rng.gen())
-                            .map(|c: f32| c - 0.5),
+                    // The skin gives where its look has it open, or else
+                    // where it was struck; a blast splits it anywhere.
+                    let split = match &burstable.split_look {
+                        Some(look) => {
+                            lazy.insert(entity, ModelInstance::new(Arc::clone(&look.model)));
+                            look.at
+                        }
+                        None => {
+                            let towards = match blow.on_ground {
+                                Some((point, _)) => point - centre,
+                                None => {
+                                    Vector3::new(self.rng.gen(), self.rng.gen(), self.rng.gen())
+                                        .map(|c: f32| c - 0.5)
+                                }
+                            };
+                            Unit::try_new(rotation.inverse() * towards, 1e-6)
+                                .unwrap_or(-Vector3::y_axis())
+                        }
                     };
-                    let split = Unit::try_new(rotation.inverse() * towards, 1e-6)
-                        .unwrap_or(-Vector3::y_axis());
                     burstable.rind = Rind::Split(Leak::new(split));
                     if let Some((point, normal)) = ground {
                         let mut squeezed = burstable.clone();
@@ -170,28 +182,21 @@ impl<'a> System<'a> for BurstSystem {
                         }
                     }
                     let blast = blow.blast.then_some(blow.push);
-                    for (flinder, model) in
-                        scatter::pieces(burstable, centre, came_in, blast, &mut self.rng)
-                    {
-                        lazy.create_entity(&entities)
-                            .with(Position(flinder.flight.position.coords))
-                            .with(Orientation(flinder.flight.orientation))
-                            .with(ModelInstance::new(model))
-                            .with(Renderable)
-                            .with(flinder.off(body.0))
-                            .build();
-                    }
                     let bursting = Bursting {
                         pose: Isometry3::from_parts(Translation3::from(centre.coords), rotation),
                         velocity: came_in,
                         blast,
                     };
+                    // Its pieces fly out through its husk, which is where they
+                    // were.
+                    let mut broke = vec![body.0];
                     for piece in &burstable.husk {
                         let Some((freed, collider)) =
                             piece.fling(&mut physics.world, &bursting, &mut self.rng)
                         else {
                             continue;
                         };
+                        broke.push(freed);
                         lazy.create_entity(&entities)
                             .with(Position((bursting.pose * piece.at).coords))
                             .with(Orientation(rotation))
@@ -200,6 +205,17 @@ impl<'a> System<'a> for BurstSystem {
                             .with(Renderable)
                             .with(PartLooks::new([(collider, piece.look.clone())]))
                             .with(Debris::new(entity, piece.size))
+                            .build();
+                    }
+                    for (flinder, model) in
+                        scatter::pieces(burstable, centre, came_in, blast, &mut self.rng)
+                    {
+                        lazy.create_entity(&entities)
+                            .with(Position(flinder.flight.position.coords))
+                            .with(Orientation(flinder.flight.orientation))
+                            .with(ModelInstance::new(model))
+                            .with(Renderable)
+                            .with(flinder.off(broke.iter().copied()))
                             .build();
                     }
                     let scale = burstable.radius / 0.5;

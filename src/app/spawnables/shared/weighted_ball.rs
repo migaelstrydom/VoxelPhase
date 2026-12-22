@@ -93,15 +93,21 @@ impl WeightedBall {
     }
 
     /// Spawn it with the ball's centre at `centre`, drawn as `model`, which
-    /// is built round the ball's centre with +Y the way up it rests.
-    pub fn spawn(&self, world: &mut World, centre: Point3<f32>, model: Model) -> Entity {
+    /// is built round the ball's centre with +Y the way up it rests. Returns
+    /// it and where its body's origin lies from the ball's centre.
+    pub fn spawn(
+        &self,
+        world: &mut World,
+        centre: Point3<f32>,
+        model: Model,
+    ) -> (Entity, Vector3<f32>) {
         let (body, moved) = {
             let mut physics = world.write_resource::<PhysicsResource>();
             self.create_body(&mut physics.world, centre)
         };
         let model = model.translated(-moved);
 
-        world
+        let entity = world
             .create_entity()
             .with(Position(centre.coords + moved))
             .with(Velocity(Vector3::zeros()))
@@ -109,7 +115,8 @@ impl WeightedBall {
             .with(RigidBodyComponent(body))
             .with(ModelInstance::new(Arc::new(model)))
             .with(Renderable)
-            .build()
+            .build();
+        (entity, moved)
     }
 }
 

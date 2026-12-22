@@ -76,6 +76,7 @@ impl JuicyLooks {
             stain: self.stain,
             spray: self.spray,
             pieces,
+            bounces: 0,
         }
     }
 

@@ -137,7 +137,8 @@ pub fn pieces(
                 spin,
                 vertices,
             )
-            .with_drag(surface, mass);
+            .with_drag(surface, mass)
+            .bouncing(burstable.juice.bounces);
             let splash = Splash {
                 kind: burstable.juice.stain,
                 radius: size * GOBBET_RADIUS,

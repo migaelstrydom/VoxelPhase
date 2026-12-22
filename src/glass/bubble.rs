@@ -322,7 +322,7 @@ fn fling_shards(
             .with(Orientation(flight.orientation))
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .with(Flinder::new(flight, Some(glitter_emitter(LANDING_GLITTER))).off(body))
+            .with(Flinder::new(flight, Some(glitter_emitter(LANDING_GLITTER))).off([body]))
             .build();
     }
 }

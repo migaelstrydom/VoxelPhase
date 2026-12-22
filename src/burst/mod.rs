@@ -5,6 +5,7 @@
 //!   PhysicsWorld::hits_on / shoves_on ──▶ Blow::hardest ──▶ Verdict
 //!                                                             │
 //!     Splits ── Rind::Split, juice squeezed where it struck ◀─┤
+//!               and its SplitLook, if it has one;             │
 //!               then, rolling, a Leak: a blot once a turn     │
 //!               where the split meets the ground, a smear     │
 //!               between, until it runs dry                    │
@@ -21,7 +22,7 @@ mod scatter;
 mod system;
 
 pub use blow::{Blow, Verdict};
-pub use burstable::{BurstShape, BurstThresholds, Burstable, Juice, Rind};
+pub use burstable::{BurstShape, BurstThresholds, Burstable, Juice, Rind, SplitLook};
 pub use husk::{Bursting, HuskPiece};
 pub use leak::{Leak, Rolling};
 pub use system::BurstSystem;

@@ -232,7 +232,9 @@ impl Spawnable for GlazedOrbDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        vec![Self::ball(self.radius).spawn(world, centre, Self::model(self.radius, materials))]
+        let model = Self::model(self.radius, materials);
+        let (orb, _) = Self::ball(self.radius).spawn(world, centre, model);
+        vec![orb]
     }
 }
 

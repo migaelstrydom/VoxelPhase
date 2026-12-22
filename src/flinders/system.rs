@@ -70,15 +70,15 @@ impl<'a> System<'a> for FlinderSystem {
         let floor_y = terrain.map(|t| t.bounds().min.y - self.rules.floor_margin);
         let air_density = physics.world.config().atmosphere.density;
         for (entity, flinder) in (&entities, &mut flinders).join() {
-            let bodies = flinder.bodies(&physics.world);
+            let incoming = flinder.flight.velocity;
+            let (flight, bodies) = flinder.flight_among(&physics.world);
             let around = Surroundings {
                 ground: &ground,
                 bodies: &bodies,
                 air_density,
                 floor_y,
             };
-            let incoming = flinder.flight.velocity;
-            match flinder.flight.step(dt, &self.rules, &around) {
+            match flight.step(dt, &self.rules, &around) {
                 Outcome::Flying => {
                     if let Some(position) = positions.get_mut(entity) {
                         position.0 = flinder.flight.position.coords;

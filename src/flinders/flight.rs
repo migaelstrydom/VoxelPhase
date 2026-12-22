@@ -22,6 +22,10 @@ pub struct FlightRules {
     /// is: wedged in a notch, it would otherwise hang there until its time
     /// ran out.
     pub max_glances: u32,
+    /// The share of its speed into the ground a bouncing piece leaves it
+    /// with, and the share of its speed along it that it keeps.
+    pub bounce: f32,
+    pub bounce_slide: f32,
 }
 
 impl Default for FlightRules {
@@ -32,6 +36,8 @@ impl Default for FlightRules {
             floor_margin: 4.0,
             ground_normal_y: 0.4,
             max_glances: 6,
+            bounce: 0.45,
+            bounce_slide: 0.7,
         }
     }
 }
@@ -72,6 +78,8 @@ pub struct Flight {
     drag: f32,
     /// Frames running it has glanced off a wall or a ceiling.
     glances: u32,
+    /// How many more times it bounces off ground it could end on.
+    bounces: u32,
     /// Its mesh's extreme points in its own frame, one per direction of a
     /// 26-direction hull: enough to tell how far it reaches along any
     /// direction without walking every vertex.
@@ -125,6 +133,7 @@ impl Flight {
             age: 0.0,
             drag: 0.0,
             glances: 0,
+            bounces: 0,
             support: support_points(vertices),
         }
     }
@@ -138,6 +147,12 @@ impl Flight {
         } else {
             0.0
         };
+        self
+    }
+
+    /// This flight, bouncing `times` off the ground before it ends on it.
+    pub fn bouncing(mut self, times: u32) -> Self {
+        self.bounces = times;
         self
     }
 
@@ -170,6 +185,13 @@ impl Flight {
                 return Outcome::Struck(Landing::on(&body, false));
             }
             if let Some(hit) = ground {
+                if self.bounces > 0 && hit.normal.y >= rules.ground_normal_y {
+                    self.bounces -= 1;
+                    let into = hit.normal * self.velocity.dot(&hit.normal).min(0.0);
+                    let along = self.velocity - into;
+                    self.velocity = along * rules.bounce_slide - into * rules.bounce;
+                    return self.age_by(dt, rules, around.floor_y);
+                }
                 self.glances += 1;
                 if hit.normal.y >= rules.ground_normal_y || self.glances > rules.max_glances {
                     return Outcome::Struck(Landing::on(&hit, true));
@@ -341,6 +363,35 @@ mod tests {
         let (outcome, frame) = fly(&mut flight, &Floor(0.0));
         assert!(matches!(outcome, Outcome::Struck(_)));
         assert_eq!(frame, 1);
+    }
+
+    /// A bouncing piece comes up off the ground as often as it was given, a
+    /// little lower each time, and then lands.
+    #[test]
+    fn a_bouncing_piece_lands_after_its_bounces() {
+        let mut flight = Flight::new(
+            Point3::new(0.0, 2.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::zeros(),
+            cube(0.05),
+        )
+        .bouncing(2);
+        let (rules, floor) = (FlightRules::default(), Floor(0.0));
+        let (mut rises, mut falling) = (Vec::new(), true);
+        loop {
+            let outcome = flight.step(1.0 / 60.0, &rules, &around(&floor));
+            if falling && flight.velocity.y > 0.0 {
+                rises.push(flight.velocity.y);
+            }
+            falling = flight.velocity.y <= 0.0;
+            match outcome {
+                Outcome::Flying => {}
+                Outcome::Struck(landing) => break assert!(landing.ground),
+                Outcome::Expired => panic!("it never landed"),
+            }
+        }
+        assert_eq!(rises.len(), 2, "it rose at {rises:?}");
+        assert!(rises[1] < rises[0]);
     }
 
     /// With nothing below it, it is given up on once its time is out.

@@ -4,7 +4,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
+use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
@@ -12,15 +12,14 @@ use super::kind::JarKind;
 use super::wall::Wall;
 use super::{form, paint, sherds};
 use crate::app::spawnables::shared::finish::ColliderSurface;
+use crate::app::spawnables::shared::rinds;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::burst::{BurstThresholds, Burstable, HuskPiece, Juice};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::fit::{
-    look_triangles, model_triangles, Drawn, Fitted, Fitter, HullFitter, HullLimits, Tolerance,
-};
+use crate::fit::{model_triangles, Drawn, Fitted, Fitter, HullFitter, HullLimits, Tolerance};
 use crate::model::Model;
 use crate::physics::RigidBodyDesc;
 use crate::rendering::colour::Colour;
@@ -77,10 +76,6 @@ const SPRAY: Vector3<f32> = Vector3::new(0.16, 0.006, 0.022);
 
 /// What sizes its splash, in shares of its height: about its belly.
 const SPLASH_RADIUS: f32 = 0.3;
-
-/// How far a sherd's hull is drawn in about its middle, so that neighbours
-/// come away from each other cleanly.
-const SHERD_HULL: f32 = 0.94;
 
 /// How far a lying jar is turned about its own axis, rad. Its hulls have
 /// corners, so it rests at some turns and rolls on from others: every kind
@@ -193,43 +188,18 @@ impl JarDef {
                     Arc::new(chip(self.kind, self.height(), i).model(materials, Vector3::zeros()))
                 })
                 .collect(),
+            bounces: 0,
         }
     }
 
     /// Its sherds, in the frame of a body whose origin is at `origin` in the
     /// jar standing on its foot.
     fn husk(&self, materials: &[MaterialId], origin: Vector3<f32>) -> Vec<HuskPiece> {
-        let fitter = HullFitter::default();
-        broken(self.kind, self.height())
-            .looks(materials)
-            .into_iter()
-            .filter_map(|look| {
-                let mut triangles = Vec::new();
-                look_triangles(&look, &Isometry3::identity(), &mut triangles);
-                let count = (3 * triangles.len()).max(1) as f32;
-                let centre = triangles
-                    .iter()
-                    .flat_map(|t| [t.v0, t.v1, t.v2])
-                    .fold(Vector3::zeros(), |sum, corner| sum + corner.coords)
-                    / count;
-                for corner in triangles
-                    .iter_mut()
-                    .flat_map(|t| [&mut t.v0, &mut t.v1, &mut t.v2])
-                {
-                    corner.coords = centre + (corner.coords - centre) * SHERD_HULL;
-                }
-                let wrapped = fitter.wrap_triangles(triangles, Tolerance::STANDING)?;
-                let at = wrapped.frame.translation.vector;
-                Some(HuskPiece::new(
-                    wrapped
-                        .collider()
-                        .offset_translation(Vector3::zeros())
-                        .with_physical_surface(SHERD),
-                    Point3::from(at - origin),
-                    Arc::new(look.moved(-at)),
-                ))
-            })
-            .collect()
+        rinds::husk(
+            broken(self.kind, self.height()).looks(materials),
+            SHERD,
+            origin,
+        )
     }
 }
 
@@ -345,6 +315,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::Isometry3;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
 

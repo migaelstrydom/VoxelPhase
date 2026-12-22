@@ -588,7 +588,7 @@ impl Spawnable for FruitDef {
             fittings: Vec::new(),
         };
         let centre = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-        let fruit = ball.spawn(
+        let (fruit, _) = ball.spawn(
             world,
             centre,
             Self::model(self.kind, self.radius, materials),

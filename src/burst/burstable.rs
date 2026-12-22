@@ -51,6 +51,18 @@ pub struct Juice {
     /// The pieces of flesh and skin it flies apart into, drawn about their
     /// own centres, each thrown once.
     pub pieces: Vec<Arc<Model>>,
+    /// How often a piece bounces before it ends where it lands: flesh not at
+    /// all, a hard seed a few times.
+    pub bounces: u32,
+}
+
+/// How a body is drawn once its skin has split, for one that shows it.
+#[derive(Clone)]
+pub struct SplitLook {
+    /// The whole of it, in its body's frame.
+    pub model: Arc<Model>,
+    /// The way out to where it is open, in its body's frame: where it leaks.
+    pub at: Unit<Vector3<f32>>,
 }
 
 /// The shape it lies in, as its splat takes it.
@@ -85,6 +97,9 @@ pub struct Burstable {
     /// The pieces of a hard skin, left lying as bodies when it bursts. A
     /// fruit has none: all of it flies.
     pub husk: Vec<HuskPiece>,
+    /// How it is drawn once split; as it was if `None`, and split where it
+    /// was struck.
+    pub split_look: Option<SplitLook>,
     pub rind: Rind,
     /// Its velocity the frame before, m/s: how it was moving when the blow
     /// that bursts it came, which the solve has already taken away.
@@ -100,6 +115,7 @@ impl Burstable {
             thresholds: BurstThresholds::default(),
             shape: BurstShape::Round,
             husk: Vec::new(),
+            split_look: None,
             rind: Rind::Whole,
             last_velocity: Vector3::zeros(),
         }
@@ -114,6 +130,12 @@ impl Burstable {
     /// This body, leaving `husk` when it bursts.
     pub fn with_husk(mut self, husk: Vec<HuskPiece>) -> Self {
         self.husk = husk;
+        self
+    }
+
+    /// This body, drawn as `look` once it has split.
+    pub fn splitting_to(mut self, look: SplitLook) -> Self {
+        self.split_look = Some(look);
         self
     }
 

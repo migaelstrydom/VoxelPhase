@@ -467,6 +467,12 @@ pub enum LevelObject {
         kind: FruitKind,
         radius: f32,  // default 0.5
     },
+    /// A giant pomegranate: rolls and floats, crown up. A firm knock cracks
+    /// it open; a hard one bursts it into rind and seeds.
+    Pomegranate {
+        pos: (f32, f32, f32),
+        radius: f32,  // default 0.55
+    },
     /// A lapis orb banded and studded in gilt: floats, finial up.
     GlazedOrb {
         pos: (f32, f32, f32),

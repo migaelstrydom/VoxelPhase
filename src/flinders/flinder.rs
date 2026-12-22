@@ -10,8 +10,9 @@ use crate::physics::{PhysicsWorld, RigidBodyHandle};
 use crate::sensing::{ProbeHit, ProbeTarget};
 use crate::stains::Splash;
 
-/// Seconds a flinder passes through the body it broke off: it starts at that
-/// body's broken edge, where its first ray would meet it.
+/// Seconds a flinder passes through what it broke off: it starts at that
+/// body's broken edge, or among the pieces it broke into, where its first ray
+/// would meet them.
 const CLEAR_OF_ITS_BODY: f32 = 0.2;
 
 /// A small piece of a break flying on its own: scree, a sliver of glass.
@@ -25,8 +26,8 @@ pub struct Flinder {
     /// What it breaks into where its flight ends on something, beside its
     /// ending. Nothing for `None`.
     shards: Option<Shards>,
-    /// The body it broke off, if it broke off one.
-    came_off: Option<RigidBodyHandle>,
+    /// The bodies it broke off: the one that broke, and any it broke into.
+    came_off: Vec<RigidBodyHandle>,
     /// The mark it leaves on what it lands on: a gobbet of fruit, a smear
     /// of juice. Nothing for `None`.
     splash: Option<Splash>,
@@ -39,7 +40,7 @@ impl Flinder {
             flight,
             ending,
             shards: None,
-            came_off: None,
+            came_off: Vec::new(),
             splash: None,
         }
     }
@@ -55,9 +56,9 @@ impl Flinder {
         self.splash.take()
     }
 
-    /// This piece, broken off `body`, which it passes through at first.
-    pub fn off(mut self, body: RigidBodyHandle) -> Self {
-        self.came_off = Some(body);
+    /// This piece, broken off `bodies`, which it passes through at first.
+    pub fn off(mut self, bodies: impl IntoIterator<Item = RigidBodyHandle>) -> Self {
+        self.came_off.extend(bodies);
         self
     }
 
@@ -77,19 +78,24 @@ impl Flinder {
         self.ending.take()
     }
 
-    /// The bodies of `world` as this piece meets them now.
-    pub fn bodies<'a>(&self, world: &'a PhysicsWorld) -> BodiesBut<'a> {
-        let except = self
-            .came_off
-            .filter(|_| self.flight.age < CLEAR_OF_ITS_BODY);
-        BodiesBut { world, except }
+    /// Its flight, to step, and the bodies of `world` as it meets them now.
+    pub fn flight_among<'a>(
+        &'a mut self,
+        world: &'a PhysicsWorld,
+    ) -> (&'a mut Flight, BodiesBut<'a>) {
+        let except: &[RigidBodyHandle] = if self.flight.age < CLEAR_OF_ITS_BODY {
+            &self.came_off
+        } else {
+            &[]
+        };
+        (&mut self.flight, BodiesBut { world, except })
     }
 }
 
-/// Every body of a world but one.
+/// Every body of a world but a few.
 pub struct BodiesBut<'a> {
     world: &'a PhysicsWorld,
-    except: Option<RigidBodyHandle>,
+    except: &'a [RigidBodyHandle],
 }
 
 impl ProbeTarget for BodiesBut<'_> {
@@ -100,6 +106,36 @@ impl ProbeTarget for BodiesBut<'_> {
         length: f32,
     ) -> Option<ProbeHit> {
         self.world
-            .raycast_excluding(origin, direction, length, self.except.as_slice())
+            .raycast_excluding(origin, direction, length, self.except)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::{ColliderDesc, RigidBodyDesc};
+
+    /// A seed flies out through the pieces of rind it burst out among, and
+    /// strikes them once it has had time to be clear.
+    #[test]
+    fn it_passes_at_first_through_every_body_it_broke_off() {
+        let mut world = PhysicsWorld::default();
+        let rind = [1.0, 2.0].map(|x| {
+            let body =
+                world.create_body(RigidBodyDesc::dynamic().position(Point3::new(x, 0.0, 0.0)));
+            world.attach_collider(body, ColliderDesc::sphere(0.2));
+            body
+        });
+        let flight = Flight::new(Point3::origin(), Vector3::x(), Vector3::zeros(), []);
+        let mut seed = Flinder::new(flight, None).off(rind);
+        let strikes = |seed: &mut Flinder| {
+            let (_, bodies) = seed.flight_among(&world);
+            bodies
+                .raycast(Point3::origin(), Vector3::x(), 5.0)
+                .is_some()
+        };
+        assert!(!strikes(&mut seed));
+        seed.flight.age = 2.0 * CLEAR_OF_ITS_BODY;
+        assert!(strikes(&mut seed));
     }
 }

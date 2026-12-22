@@ -123,6 +123,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("OysterShell", (4.5, 0.0), (0.0, 0.0), "the hulls round its lip bridge the lip's ripples; a hull to each ripple would double what it costs"),
     let_off("Pendulum", (0.0, 115.5), (0.0, 0.0), "its arm is drawn and does not collide"),
     let_off("PlayWheel", (0.0, 4.0), (0.0, 0.0), MADE_BY_HAND),
+    let_off("Pomegranate", (13.0, 0.0), (0.0, 0.0), "one hull closes over the cup of its crown, which nothing is small enough to rest in"),
     let_off("Pump", (0.0, 3.0), (0.0, 0.0), "hulls of 64 corners leave the lobes of its bulb a little outside them"),
     let_off("Rock", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Roller", (20.5, 6.5), (0.0, 0.0), CREATURE),

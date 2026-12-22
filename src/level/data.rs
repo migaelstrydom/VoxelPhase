@@ -43,9 +43,9 @@ use crate::app::spawnables::{
     IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal,
     MetalCubeDef, MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone,
     OysterShellDef, PearlDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef,
-    PlayWheelDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef,
-    Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef,
-    TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS,
+    PlayWheelDef, PomegranateDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef,
+    ShrubDef, Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef,
+    TowerDef, TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS,
     BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
@@ -1027,6 +1027,14 @@ pub enum LevelObject {
         kind: FruitKind,
         /// Radius of the sphere it collides as, m.
         #[serde(default = "FruitDef::default_radius")]
+        radius: f32,
+    },
+    /// A giant pomegranate: rolls and floats, crown up. A firm knock cracks
+    /// it open; a hard one bursts it into rind and seeds.
+    Pomegranate {
+        pos: (f32, f32, f32),
+        /// Radius of the sphere it collides as, m.
+        #[serde(default = "PomegranateDef::default_radius")]
         radius: f32,
     },
     /// A lapis orb banded and studded in gilt: floats, finial up.
@@ -2111,6 +2119,7 @@ impl LevelObject {
             LevelObject::Barrel { pos } => ("Barrel", point(pos)),
             LevelObject::BeachBall { pos } => ("BeachBall", point(pos)),
             LevelObject::Pearl { pos } => ("Pearl", point(pos)),
+            LevelObject::Pomegranate { pos, .. } => ("Pomegranate", point(pos)),
             LevelObject::Fruit { pos, .. } => ("Fruit", point(pos)),
             LevelObject::GlazedOrb { pos, .. } => ("GlazedOrb", point(pos)),
             LevelObject::GlowingOrb { pos, .. } => ("GlowingOrb", point(pos)),
@@ -2260,6 +2269,7 @@ impl LevelObject {
             },
             LevelObject::BeachBall { .. } => Point,
             LevelObject::Pearl { .. } => Point,
+            LevelObject::Pomegranate { .. } => Point,
             LevelObject::Fruit { .. } => Point,
             LevelObject::GlazedOrb { .. } => Point,
             LevelObject::GlowingOrb { .. } => Point,
@@ -2604,6 +2614,7 @@ impl LevelObject {
             LevelObject::Barrel { .. }
             | LevelObject::BeachBall { .. }
             | LevelObject::Pearl { .. }
+            | LevelObject::Pomegranate { .. }
             | LevelObject::Fruit { .. }
             | LevelObject::GlazedOrb { .. }
             | LevelObject::GlowingOrb { .. }
@@ -2705,6 +2716,7 @@ impl LevelObject {
             LevelObject::Barrel { pos } => p3(pos),
             LevelObject::BeachBall { pos } => p3(pos),
             LevelObject::Pearl { pos } => p3(pos),
+            LevelObject::Pomegranate { pos, .. } => p3(pos),
             LevelObject::Fruit { pos, .. } => p3(pos),
             LevelObject::GlazedOrb { pos, .. } => p3(pos),
             LevelObject::GlowingOrb { pos, .. } => p3(pos),
@@ -2912,6 +2924,10 @@ impl LevelObject {
 
             LevelObject::BeachBall { pos } => Box::new(BeachBallDef { pos: *pos }),
             LevelObject::Pearl { pos } => Box::new(PearlDef { pos: *pos }),
+            LevelObject::Pomegranate { pos, radius } => Box::new(PomegranateDef {
+                pos: *pos,
+                radius: *radius,
+            }),
 
             LevelObject::Fruit { pos, kind, radius } => Box::new(FruitDef {
                 pos: *pos,
