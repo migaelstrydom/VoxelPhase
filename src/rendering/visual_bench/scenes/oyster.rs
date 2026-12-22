@@ -1,9 +1,9 @@
-//! The oyster shell as the game draws it: lying open, close to, and turned
-//! over.
+//! The oyster shell as the game draws it: lying open, close to, turned over,
+//! and with its pearl in it.
 
 use nalgebra::{Isometry3, Point3, Vector3};
 
-use crate::app::spawnables::OysterShellDef;
+use crate::app::spawnables::{OysterShellDef, PearlDef};
 use crate::core::error::EngineResult;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
@@ -11,6 +11,9 @@ use crate::rendering::visual_bench::scene::{
     SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
 };
 use crate::rendering::visual_bench::scenes::flat_ground::ground;
+
+/// How high the shell's floor lies over the ground, m.
+const FLOOR: f32 = 0.16;
 
 pub struct Oyster;
 
@@ -20,7 +23,7 @@ impl VisualScene for Oyster {
     }
 
     fn description(&self) -> &str {
-        "The oyster shell: lying open, from above, from the side, and turned over."
+        "The oyster shell: lying open, from above, from the side, turned over, and with its pearl."
     }
 
     fn shots(&self, ctx: &SceneContext) -> EngineResult<Vec<SceneShot>> {
@@ -61,7 +64,23 @@ impl VisualScene for Oyster {
                 )
                 .with_meshes(scene)
         };
+        // The pearl on the shell's floor, about as low as it rolls.
+        let mut with_pearl = shot("pearl", false, Point3::new(0.3, 1.3, 2.2));
+        let pearl = PearlDef::material();
+        let at = Isometry3::translation(0.0, FLOOR + PearlDef::RADIUS, 0.0);
+        let ball = PearlDef::model(&[MaterialId(0)]);
+        with_pearl = with_pearl.with_meshes(
+            ball.parts()
+                .iter()
+                .flat_map(|part| part.primitives.iter())
+                .map(|p| {
+                    SceneMesh::new(p.vertices.clone(), p.indices.clone())
+                        .with_transform(at.to_homogeneous())
+                        .with_surface(pearl.surface_params())
+                }),
+        );
         Ok(vec![
+            with_pearl,
             shot("open", false, Point3::new(0.6, 1.9, 3.4)),
             shot("above", false, Point3::new(0.0, 4.2, 0.6)),
             shot("side", false, Point3::new(1.2, 0.5, 3.6)),

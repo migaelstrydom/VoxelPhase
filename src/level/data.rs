@@ -42,10 +42,11 @@ use crate::app::spawnables::{
     GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef,
     IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal,
     MetalCubeDef, MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone,
-    OysterShellDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef,
-    Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef,
-    StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef,
-    TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
+    OysterShellDef, PearlDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef,
+    PlayWheelDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef,
+    Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef,
+    TrampolineDef, TreeDef, TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS,
+    BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -963,6 +964,11 @@ pub enum BoxStyle {
 /// 3. Add a conversion arm in `to_spawnable()`.
 #[derive(Deserialize)]
 pub enum LevelObject {
+    /// Giant oyster's pearl: a pale ball that rolls, bounces and floats.
+    /// `pos` is its centre.
+    Pearl {
+        pos: (f32, f32, f32),
+    },
     /// Cupped half of a giant oyster's shell: rocks, floats as a boat, slides
     /// down what is steep. `pos` is its middle.
     OysterShell {
@@ -2104,6 +2110,7 @@ impl LevelObject {
             LevelObject::Banana { pos, .. } => ("Banana", point(pos)),
             LevelObject::Barrel { pos } => ("Barrel", point(pos)),
             LevelObject::BeachBall { pos } => ("BeachBall", point(pos)),
+            LevelObject::Pearl { pos } => ("Pearl", point(pos)),
             LevelObject::Fruit { pos, .. } => ("Fruit", point(pos)),
             LevelObject::GlazedOrb { pos, .. } => ("GlazedOrb", point(pos)),
             LevelObject::GlowingOrb { pos, .. } => ("GlowingOrb", point(pos)),
@@ -2252,6 +2259,7 @@ impl LevelObject {
                 radius: BARREL_RADIUS,
             },
             LevelObject::BeachBall { .. } => Point,
+            LevelObject::Pearl { .. } => Point,
             LevelObject::Fruit { .. } => Point,
             LevelObject::GlazedOrb { .. } => Point,
             LevelObject::GlowingOrb { .. } => Point,
@@ -2595,6 +2603,7 @@ impl LevelObject {
             // arbitrary anyway.
             LevelObject::Barrel { .. }
             | LevelObject::BeachBall { .. }
+            | LevelObject::Pearl { .. }
             | LevelObject::Fruit { .. }
             | LevelObject::GlazedOrb { .. }
             | LevelObject::GlowingOrb { .. }
@@ -2695,6 +2704,7 @@ impl LevelObject {
             LevelObject::Banana { pos, .. } => p3(pos),
             LevelObject::Barrel { pos } => p3(pos),
             LevelObject::BeachBall { pos } => p3(pos),
+            LevelObject::Pearl { pos } => p3(pos),
             LevelObject::Fruit { pos, .. } => p3(pos),
             LevelObject::GlazedOrb { pos, .. } => p3(pos),
             LevelObject::GlowingOrb { pos, .. } => p3(pos),
@@ -2901,6 +2911,7 @@ impl LevelObject {
             LevelObject::Barrel { pos } => Box::new(BarrelDef { pos: *pos }),
 
             LevelObject::BeachBall { pos } => Box::new(BeachBallDef { pos: *pos }),
+            LevelObject::Pearl { pos } => Box::new(PearlDef { pos: *pos }),
 
             LevelObject::Fruit { pos, kind, radius } => Box::new(FruitDef {
                 pos: *pos,

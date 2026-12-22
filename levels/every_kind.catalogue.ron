@@ -25,6 +25,7 @@ Level(
 
             objects: [
                 OysterShell(pos: (-70.0, 0.3, 0.0)),
+                Pearl(pos: (-70.0, 0.3, 28.0)),
                 OysterShell(pos: (-70.0, 0.4, 14.0), overturned: true),
                 Jar(pos: (-70.0, 0.4, -56.0), kind: PaintedAmphora),
                 Jar(pos: (-70.0, 0.4, -42.0), kind: DarkAmphora),
