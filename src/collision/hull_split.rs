@@ -94,6 +94,15 @@ impl Plane {
     pub fn distance(&self, point: Vector3<f32>) -> f32 {
         self.normal.dot(&point) - self.offset
     }
+
+    /// The plane where it is once everything is `scale` times as large about
+    /// the origin.
+    pub fn scaled(self, scale: f32) -> Self {
+        Self {
+            normal: self.normal,
+            offset: self.offset * scale,
+        }
+    }
 }
 
 /// The two halves of a hull cut by a plane: the one the plane's normal points

@@ -63,6 +63,7 @@ pub mod stains;
 pub mod systems;
 pub mod terrain;
 pub mod terrain_perf;
+pub mod tiling;
 pub mod time;
 pub mod trampoline;
 pub mod traversal;

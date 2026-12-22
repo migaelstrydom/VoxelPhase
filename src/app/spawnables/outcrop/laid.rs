@@ -16,22 +16,19 @@
 
 use std::sync::Arc;
 
-use nalgebra::{Isometry3, Point3, Vector3};
+use nalgebra::{Point3, Vector3};
 
-use super::cutting::{draws_nothing, Cutter, LookCutter, SurfaceCutter, Takes};
 use super::design::{Base, Block, Design, Hold, Limb, Matter, Piece};
-use super::shell::{at_scale, Tile, Tiling, Tilings};
+use super::shell::{Tiling, Tilings};
 use crate::collision::hull_split::{HullDraft, Plane};
-use crate::fit::{
-    look_triangles, Division, Drawn, HullFitter, HullLimits, ReducedSurface, TileId, Tolerance,
-    ON_CUT,
-};
+use crate::fit::{Division, ReducedSurface, TileId};
 use crate::fracture::BreakFace;
 use crate::glass::Bubble;
 use crate::held::{HeldTiles, Skin};
 use crate::model::Look;
 use crate::physics::{ColliderDesc, ColliderHandle};
 use crate::shape::Clay;
+use crate::tiling::{Cutter, LookCutter, LooseTile, SurfaceCutter, Takes, TileBuilder, STOOD_IN};
 
 /// Blast loading that breaks a limb off, N·s/m², and the knock that does,
 /// N·s: a grenade's loading falls from 2250 at its centre to nothing 5 m
@@ -59,20 +56,11 @@ const TILE_REACH: f32 = 0.3;
 /// How near a tile must come to a glass plug to hold it, past the plug's
 /// own reach, m at scale 1.
 const HOLDING: f32 = 0.12;
-/// What bounds a tile's collider: one hull, since a tile is laid small
-/// enough for one, of corners enough to follow its curve and its cuts.
-const TILE: HullLimits = HullLimits {
-    hulls: 1,
-    corners: 32,
-};
+/// Most corners a tile's collider has: enough to follow its curve and its
+/// cuts.
+const MOST_CORNERS: usize = 32;
 /// Fewest corners the hull a tile was laid by can have.
 const LEAST_CORNERS: usize = 4;
-/// How far a tile's collider stands in from each cut that bounds it, m: a
-/// tile freed flush against its neighbour is held where it starts by the
-/// sweep that stops it tunnelling. It also clears the wall a neighbour that
-/// stays gains on the cut, which nothing would push it out of.
-const STOOD_IN: f32 = 0.0015;
-const _: () = assert!(STOOD_IN > ON_CUT);
 
 /// A tile of stone before it is a part: its share of the look, in the
 /// outcrop's frame, and what it collides as once loose.
@@ -136,53 +124,31 @@ fn clear_of(block: Block, limb: &CutTile, brittle: bool) -> Block {
     Block::hull(&placed.collect::<Vec<_>>(), brittle)
 }
 
-/// What `tile` collides as once loose from an outcrop of `scale`: a hull
-/// wrapped round `look`, its share of the stone's look in the outcrop's
-/// frame, stood in from the cuts that bound it and from the limbs it bears,
-/// `borne`; or, if its look gives no hull, the hull it was laid by, if it has
-/// one. It cleaves if `brittle`.
-fn tile_block(
-    tile: &Tile,
-    look: &Look,
-    borne: Option<&Borne>,
-    scale: f32,
-    brittle: bool,
-) -> Option<Block> {
-    let mut triangles = Vec::new();
-    look_triangles(look, &Isometry3::identity(), &mut triangles);
-    let cuts: Vec<Plane> = tile.cuts.iter().map(|cut| at_scale(cut, scale)).collect();
-    let necks = borne.map_or(&[][..], |borne| borne.necks);
-    let drawn = Drawn::new(triangles)
-        .stood_in(&cuts, STOOD_IN)
-        .stood_in_where_cut(necks, STOOD_IN);
-    let block = HullFitter::new(TILE)
-        .wrap(&drawn, Tolerance::LOOSE)
-        .map(|wrapped| Block::wrapped(wrapped, brittle))
-        .or_else(|| {
-            let corners: Vec<Vector3<f32>> = tile.corners.iter().map(|c| c * scale).collect();
-            (corners.len() >= LEAST_CORNERS).then(|| Block::hull(&corners, brittle))
-        })?;
-    let limbs = borne.into_iter().flat_map(|borne| &borne.tiles);
-    Some(limbs.fold(block, |block, limb| clear_of(block, limb, brittle)))
-}
-
-/// `tiling`'s tiles of an outcrop of `scale`, each with its share of the look
-/// (`looks`, in the outcrop's frame) and what it collides as once loose
-/// ([`tile_block`]); `None` for one with nothing to draw, or nothing to
-/// collide as.
+/// `tiling`'s tiles, each with its share of the look (`looks`, in the
+/// outcrop's frame) and what it collides as once loose: the hull wrapped
+/// round that, or if it gives none the hull the tile was laid by, clear of
+/// the limbs it bears, `borne`. `None` for one with nothing to draw, or
+/// nothing to collide as. They cleave if `brittle`.
 fn cut_tiles(
     tiling: &Tiling,
     looks: Vec<Option<Look>>,
     borne: Option<&Borne>,
-    scale: f32,
     brittle: bool,
 ) -> Vec<Option<CutTile>> {
-    let cut = |(tile, look): (&Tile, Option<Look>)| {
-        let look = look.filter(|look| !draws_nothing(look))?;
-        let block = tile_block(tile, &look, borne, scale, brittle)?;
+    let necks = borne.map_or(&[][..], |borne| borne.necks);
+    let built = TileBuilder::new(MOST_CORNERS).build(&tiling.plan, looks, necks);
+    let block = |(tile, corners): (Option<LooseTile>, &Vec<Vector3<f32>>)| {
+        let LooseTile { look, hull } = tile?;
+        let block = match hull {
+            Some(wrapped) => Block::wrapped(wrapped, brittle),
+            None if corners.len() >= LEAST_CORNERS => Block::hull(corners, brittle),
+            None => return None,
+        };
+        let limbs = borne.into_iter().flat_map(|borne| &borne.tiles);
+        let block = limbs.fold(block, |block, limb| clear_of(block, limb, brittle));
         Some(CutTile { look, block })
     };
-    tiling.tiles.iter().zip(looks).map(cut).collect()
+    built.into_iter().zip(&tiling.corners).map(block).collect()
 }
 
 /// `whole`, stone as `cutter` cuts it, with each of `limbs` of an outcrop of
@@ -203,11 +169,7 @@ fn severed<C: Cutter>(
                 let own = corners.iter().filter(|at| limb.near(*at / scale)).count();
                 own as f32 > ITS_OWN * corners.len() as f32
             };
-            cutter.cut(
-                &mut whole,
-                &at_scale(&limb.neck, scale),
-                Takes::Those(&its_own),
-            )
+            cutter.cut(&mut whole, &limb.neck.scaled(scale), Takes::Those(&its_own))
         })
         .collect();
     (whole, off)
@@ -351,26 +313,23 @@ impl Laid {
             .filter_map(|(limb, off)| Some((limb, off?)))
             .unzip();
         let tilings = Tilings::of(stone, design.floor, scale, &freed);
-        let necks: Vec<Plane> = freed
-            .iter()
-            .map(|limb| at_scale(&limb.neck, scale))
-            .collect();
+        let necks: Vec<Plane> = freed.iter().map(|limb| limb.neck.scaled(scale)).collect();
         let shell = design.base == Base::Shell;
         let cut_limbs: Vec<Vec<Option<CutTile>>> = tilings
             .limbs
             .iter()
             .zip(limbs)
             .map(|(laid, limb)| {
-                let looks = laid.tiling.deal(cutter, limb, scale);
-                cut_tiles(&laid.tiling, looks, None, scale, true)
+                let looks = laid.tiling.plan.deal(cutter, limb);
+                cut_tiles(&laid.tiling, looks, None, true)
             })
             .collect();
         let borne = Borne {
             necks: &necks,
             tiles: cut_limbs.iter().flatten().flatten().collect(),
         };
-        let looks = tilings.base.deal(cutter, base, scale);
-        let base = cut_tiles(&tilings.base, looks, Some(&borne), scale, shell);
+        let looks = tilings.base.plan.deal(cutter, base);
+        let base = cut_tiles(&tilings.base, looks, Some(&borne), shell);
         let of_base = self.lay(&tilings.base, base, Hold::Base);
         let mut part_of = of_base.clone();
         for ((limb, cut), laid) in freed.iter().zip(cut_limbs).zip(&tilings.limbs) {
@@ -386,7 +345,7 @@ impl Laid {
                     Some(Rooted {
                         limb: of_limb[joint.a]?,
                         base: of_base[joint.b]?,
-                        at: joint.at * scale,
+                        at: joint.at,
                         reach,
                     })
                 })
@@ -439,9 +398,9 @@ impl Laid {
     ) -> Option<()> {
         let cutter = &mut SurfaceCutter::new(Division::of(reduced)?);
         let (base, limbs) = severed(cutter, Division::WHOLE, freed, self.scale);
-        let mut tiles = tilings.base.deal(cutter, base, self.scale);
+        let mut tiles = tilings.base.plan.deal(cutter, base);
         for (laid, limb) in tilings.limbs.iter().zip(limbs) {
-            tiles.extend(laid.tiling.deal(cutter, limb?, self.scale));
+            tiles.extend(laid.tiling.plan.deal(cutter, limb?));
         }
         let division = cutter.divided()?;
         let laid: Vec<(usize, TileId)> = part_of
@@ -468,9 +427,8 @@ impl Laid {
         cut: Vec<Option<CutTile>>,
         hold: Hold,
     ) -> Vec<Option<usize>> {
-        let scale = self.scale;
         let mut part_of: Vec<Option<usize>> = Vec::new();
-        for (tile, cut) in tiling.tiles.iter().zip(cut) {
+        for (corners, cut) in tiling.corners.iter().zip(cut) {
             let Some(CutTile { look, block }) = cut else {
                 part_of.push(None);
                 continue;
@@ -482,18 +440,20 @@ impl Laid {
                 look,
                 hold,
                 skin: None,
-                corners: tile.corners.iter().map(|c| c * scale).collect(),
+                corners: corners.clone(),
                 reach: 0.0,
             });
         }
-        self.joints.extend(tiling.joints.iter().filter_map(|joint| {
-            Some(Meeting {
-                a: part_of[joint.a]?,
-                b: part_of[joint.b]?,
-                at: joint.at * scale,
-                holds: (joint.area / TILE_JOINT).max(1.0),
-            })
-        }));
+        let easily = TILE_JOINT * self.scale * self.scale;
+        self.joints
+            .extend(tiling.plan.joints().iter().filter_map(|joint| {
+                Some(Meeting {
+                    a: part_of[joint.a]?,
+                    b: part_of[joint.b]?,
+                    at: joint.at,
+                    holds: (joint.area / easily).max(1.0),
+                })
+            }));
         part_of
     }
 

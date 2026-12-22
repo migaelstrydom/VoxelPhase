@@ -9,9 +9,9 @@
 //!                                                       ▼
 //!   split: while a piece's hull stands off the stone further than it may,
 //!   a plane through its middle, across the way it is spread furthest
-//!        │                         ──▶ a tree of cuts, its leaves the tiles
-//!        ├─▶ each tile: the cuts that bound it, the corners of its hull
-//!        └─▶ joints: tiles whose stone meets, and where
+//!        ├─▶ CutPlan (`crate::tiling`): the tree of cuts, and the joints,
+//!        │   where tiles' stone meets
+//!        └─▶ each tile: the corners of its hull
 //! ```
 //!
 //! One hull round a hollow shell is a solid ball, filling the hollow and
@@ -24,7 +24,7 @@
 //! tiles step round its openings. A hull is judged over its faces and
 //! inside it: a shell closed all round has every face of its one hull on
 //! stone. The look is cut along the same tree
-//! ([`Tiling::deal`]), so neighbouring tiles meet exactly where they were
+//! ([`CutPlan::deal`]), so neighbouring tiles meet exactly where they were
 //! cut, and a tile's collider is a hull round its share of the look.
 
 use std::f32::consts::PI;
@@ -33,11 +33,11 @@ use nalgebra::{Matrix3, SymmetricEigen, Vector3};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-use super::cutting::{Cutter, Takes};
 use super::design::Limb;
 use crate::collision::hull_split::Plane;
 use crate::geometry::convex_hull;
 use crate::shape::Clay;
+use crate::tiling::{CutPlan, CutTree, Joint};
 
 /// Spacing of the grid the stone is sampled on, m at scale 1: fine enough
 /// to find a 0.2 m shell's both faces.
@@ -82,42 +82,15 @@ const MEETING: f32 = 1.5;
 /// beside that.
 const PAIRS_A_POINT: f32 = 5.0;
 
-/// One tile of an outcrop's stone, at scale 1 in the outcrop's frame.
-pub(super) struct Tile {
-    /// The cuts that bound it, each facing away from it.
-    pub cuts: Vec<Plane>,
-    /// The corners of a hull round its stone, as the form has it: what it
-    /// was laid by, and collides as if its look gives no hull. None for
-    /// stone too slight for the grid to have found.
-    pub corners: Vec<Vector3<f32>>,
-}
-
-/// Two tiles whose stone meets, and the middle of where it does.
-pub(super) struct Joint {
-    pub a: usize,
-    pub b: usize,
-    pub at: Vector3<f32>,
-    /// About how much stone they meet over, m² at scale 1.
-    pub area: f32,
-}
-
-/// The cuts stone was laid by.
-enum Node {
-    /// A tile, by its index.
-    Leaf(usize),
-    /// A cut, and the pieces behind and ahead of it.
-    Cut {
-        plane: Plane,
-        behind: Box<Node>,
-        ahead: Box<Node>,
-    },
-}
-
-/// Stone laid in tiles: a base's, or one limb's.
+/// Stone laid in tiles, a base's or one limb's, in the outcrop's frame at its
+/// scale.
 pub(super) struct Tiling {
-    cuts: Node,
-    pub tiles: Vec<Tile>,
-    pub joints: Vec<Joint>,
+    /// Where it is cut, and where its tiles meet.
+    pub plan: CutPlan,
+    /// The corners of a hull round each tile's stone, as the form has it:
+    /// what the tile was laid by, and collides as if its look gives no hull.
+    /// None for stone too slight for the grid to have found.
+    pub corners: Vec<Vec<Vector3<f32>>>,
 }
 
 /// A limb's stone laid in tiles.
@@ -128,7 +101,7 @@ pub(super) struct LimbTiling {
     pub roots: Vec<Joint>,
 }
 
-/// An outcrop's stone laid in tiles.
+/// An outcrop's stone laid in tiles, at its scale.
 pub(super) struct Tilings {
     pub base: Tiling,
     /// Each limb's, in their order.
@@ -138,7 +111,7 @@ pub(super) struct Tilings {
 impl Tilings {
     /// `form`, an outcrop's whole stone, laid in tiles for an outcrop of
     /// `scale`: each of `limbs` ahead of its neck, and the base as it
-    /// stands on a floor at height `floor`.
+    /// stands on a floor at height `floor`; all three as at scale 1.
     pub fn of(form: &Clay, floor: f32, scale: f32, limbs: &[&Limb]) -> Self {
         let (mut low, high) = form.bounds();
         low.y = low.y.max(floor - SPACING);
@@ -167,58 +140,27 @@ impl Tilings {
         let limbs = limbs
             .into_iter()
             .map(|(tiling, groups)| LimbTiling {
-                tiling,
-                roots: meetings(&groups, &base_groups, false),
+                tiling: tiling.scaled(scale),
+                roots: meetings(&groups, &base_groups, false)
+                    .into_iter()
+                    .map(|root| root.scaled(scale))
+                    .collect(),
             })
             .collect();
-        Self { base, limbs }
+        Self {
+            base: base.scaled(scale),
+            limbs,
+        }
     }
 }
 
 impl Tiling {
-    /// `whole`, the stone this lays in tiles as an outcrop of `scale` has it,
-    /// cut by `cutter` into a piece per tile; `None` for a tile none of it
-    /// fell to.
-    pub fn deal<C: Cutter>(
-        &self,
-        cutter: &mut C,
-        whole: C::Piece,
-        scale: f32,
-    ) -> Vec<Option<C::Piece>> {
-        let mut dealt: Vec<Option<C::Piece>> = self.tiles.iter().map(|_| None).collect();
-        deal(&self.cuts, cutter, whole, scale, &mut dealt);
-        dealt
-    }
-}
-
-/// `plane`, at scale 1, as an outcrop of `scale` has it.
-pub(super) fn at_scale(plane: &Plane, scale: f32) -> Plane {
-    Plane {
-        normal: plane.normal,
-        offset: plane.offset * scale,
-    }
-}
-
-/// Cut `piece` along `node`, handing each tile its share.
-fn deal<C: Cutter>(
-    node: &Node,
-    cutter: &mut C,
-    mut piece: C::Piece,
-    scale: f32,
-    dealt: &mut [Option<C::Piece>],
-) {
-    match node {
-        Node::Leaf(tile) => dealt[*tile] = Some(piece),
-        Node::Cut {
-            plane,
-            behind,
-            ahead,
-        } => {
-            let off = cutter.cut(&mut piece, &at_scale(plane, scale), Takes::All);
-            deal(behind, cutter, piece, scale, dealt);
-            if let Some(off) = off {
-                deal(ahead, cutter, off, scale, dealt);
-            }
+    /// Laid at scale 1, as it is at `scale`.
+    fn scaled(self, scale: f32) -> Self {
+        let larger = |corners: Vec<Vector3<f32>>| corners.iter().map(|c| c * scale).collect();
+        Self {
+            plan: self.plan.scaled(scale),
+            corners: self.corners.into_iter().map(larger).collect(),
         }
     }
 }
@@ -291,38 +233,35 @@ impl Laying<'_> {
     /// laid in tiles: the tiling, and each tile's points. Stone too slight
     /// for the grid to have found is one tile, with no corners and no
     /// points.
-    fn tiling(&self, samples: Vec<Sample>, mut bounds: Vec<Plane>) -> (Tiling, Vec<Group>) {
+    fn tiling(&self, samples: Vec<Sample>, bounds: Vec<Plane>) -> (Tiling, Vec<Group>) {
         if samples.is_empty() {
             let slight = Tiling {
-                cuts: Node::Leaf(0),
-                tiles: vec![Tile {
-                    cuts: bounds,
-                    corners: Vec::new(),
-                }],
-                joints: Vec::new(),
+                plan: CutPlan::new(CutTree::Tile, bounds, Vec::new()),
+                corners: vec![Vec::new()],
             };
             return (slight, Vec::new());
         }
         let mut groups = Vec::new();
-        let cuts = self.laid(samples, &mut bounds, &mut groups);
-        let tiles = groups
+        let cuts = self.laid(samples, &mut bounds.clone(), &mut groups);
+        let corners = groups
             .iter()
-            .map(|group| Tile {
-                cuts: group.cuts.clone(),
-                corners: corners(&group.samples, &group.cuts),
-            })
+            .map(|group| corners(&group.samples, &group.cuts))
             .collect();
         let tiling = Tiling {
-            cuts,
-            tiles,
-            joints: meetings(&groups, &groups, true),
+            plan: CutPlan::new(cuts, bounds, meetings(&groups, &groups, true)),
+            corners,
         };
         (tiling, groups)
     }
 
     /// `samples`, bounded by `cuts`, laid in tiles, each pushed onto
     /// `groups`: the tree of cuts that did it.
-    fn laid(&self, samples: Vec<Sample>, cuts: &mut Vec<Plane>, groups: &mut Vec<Group>) -> Node {
+    fn laid(
+        &self,
+        samples: Vec<Sample>,
+        cuts: &mut Vec<Plane>,
+        groups: &mut Vec<Group>,
+    ) -> CutTree {
         let split = (cuts.len() < DEEPEST && self.bridges(&samples, cuts))
             .then(|| best_cut(&samples))
             .flatten();
@@ -331,7 +270,7 @@ impl Laying<'_> {
                 samples,
                 cuts: cuts.clone(),
             });
-            return Node::Leaf(groups.len() - 1);
+            return CutTree::Tile;
         };
         let (behind, ahead): (Vec<_>, Vec<_>) = samples
             .into_iter()
@@ -345,7 +284,7 @@ impl Laying<'_> {
         });
         let ahead = Box::new(self.laid(ahead, cuts, groups));
         cuts.pop();
-        Node::Cut {
+        CutTree::Cut {
             plane,
             behind,
             ahead,
@@ -677,8 +616,8 @@ mod tests {
 
     /// How far the hull of `tile` stands off the stone of `form` at its
     /// worst, in the form's metres.
-    fn stands_off(form: &Clay, tile: &Tile) -> f32 {
-        let (corners, faces) = convex_hull(&tile.corners).expect("a tile encloses a volume");
+    fn stands_off(form: &Clay, tile: &[Vector3<f32>]) -> f32 {
+        let (corners, faces) = convex_hull(tile).expect("a tile encloses a volume");
         faces
             .iter()
             .flat_map(|&[a, b, c]| over_face(corners[a], corners[b], corners[c]))
@@ -690,44 +629,38 @@ mod tests {
     fn no_tile_s_hull_stands_further_off_its_stone_than_it_may() {
         let (clay, _) = dome();
         let (tiling, _) = tiling();
-        for (index, tile) in tiling.tiles.iter().enumerate() {
+        for (index, tile) in tiling.corners.iter().enumerate() {
             let off = stands_off(&clay, tile);
             assert!(off <= STRAY, "tile {index} stands {off:.3} m off its stone");
         }
         // One hull round the whole shell bridges its hollow by far more:
         // what the rule is there to stop.
-        let whole = Tile {
-            cuts: Vec::new(),
-            corners: tiling
-                .tiles
-                .iter()
-                .flat_map(|tile| tile.corners.iter().copied())
-                .collect(),
-        };
+        let whole = tiling.corners.concat();
         assert!(stands_off(&clay, &whole) > 1.0);
     }
 
     #[test]
     fn a_big_outcrop_is_laid_in_more_tiles_than_a_small_one_of_the_same_form() {
         let (clay, _) = dome();
-        let small = Tilings::of(&clay, 0.0, 0.6, &[]).base.tiles.len();
+        let small = Tilings::of(&clay, 0.0, 0.6, &[]).base.corners.len();
         let (plain, _) = tiling();
-        let big = Tilings::of(&clay, 0.0, 3.5, &[]).base.tiles.len();
+        let big = Tilings::of(&clay, 0.0, 3.5, &[]).base.corners.len();
         assert!(
-            small < plain.tiles.len() && 2 * plain.tiles.len() < big,
+            small < plain.corners.len() && 2 * plain.corners.len() < big,
             "{small}, {} and {big} tiles",
-            plain.tiles.len()
+            plain.corners.len()
         );
     }
 
     #[test]
     fn every_tile_lies_behind_the_cuts_that_bound_it() {
         let (tiling, _) = tiling();
-        for (index, tile) in tiling.tiles.iter().enumerate() {
-            assert!(!tile.cuts.is_empty());
-            for cut in &tile.cuts {
+        let bounds = tiling.plan.bounds();
+        assert_eq!(bounds.len(), tiling.corners.len());
+        for (index, (tile, cuts)) in tiling.corners.iter().zip(&bounds).enumerate() {
+            assert!(!cuts.is_empty());
+            for cut in cuts {
                 let ahead = tile
-                    .corners
                     .iter()
                     .map(|corner| cut.distance(*corner))
                     .fold(f32::MIN, f32::max);
@@ -752,11 +685,15 @@ mod tests {
     #[test]
     fn a_shell_is_laid_in_many_tiles_that_all_meet() {
         let (tiling, _) = tiling();
-        assert!(tiling.tiles.len() > 6, "{} tiles", tiling.tiles.len());
+        assert!(tiling.corners.len() > 6, "{} tiles", tiling.corners.len());
         // Every tile meets another: the shell holds together.
-        for tile in 0..tiling.tiles.len() {
+        for tile in 0..tiling.corners.len() {
             assert!(
-                tiling.joints.iter().any(|j| j.a == tile || j.b == tile),
+                tiling
+                    .plan
+                    .joints()
+                    .iter()
+                    .any(|j| j.a == tile || j.b == tile),
                 "tile {tile} meets nothing"
             );
         }
@@ -766,11 +703,8 @@ mod tests {
     fn no_tile_fills_the_hollow_or_the_hole() {
         let (tiling, hole) = tiling();
         for point in [Vector3::new(0.0, 0.7, 0.0), hole] {
-            for (index, tile) in tiling.tiles.iter().enumerate() {
-                assert!(
-                    !inside(&tile.corners, point),
-                    "tile {index} fills {point:?}"
-                );
+            for (index, tile) in tiling.corners.iter().enumerate() {
+                assert!(!inside(tile, point), "tile {index} fills {point:?}");
             }
         }
     }
@@ -786,12 +720,9 @@ mod tests {
             )
             .hollow(0.2);
         let tiling = Tilings::of(&clay, 0.0, 1.0, &[]).base;
-        assert!(tiling.tiles.len() > 8, "{} tiles", tiling.tiles.len());
-        for (index, tile) in tiling.tiles.iter().enumerate() {
-            assert!(
-                !inside(&tile.corners, middle),
-                "tile {index} fills the hollow"
-            );
+        assert!(tiling.corners.len() > 8, "{} tiles", tiling.corners.len());
+        for (index, tile) in tiling.corners.iter().enumerate() {
+            assert!(!inside(tile, middle), "tile {index} fills the hollow");
             let off = stands_off(&clay, tile);
             assert!(off <= STRAY, "tile {index} stands {off:.3} m off its stone");
         }
@@ -800,8 +731,8 @@ mod tests {
     #[test]
     fn every_tile_is_few_enough_corners_to_collide() {
         let (tiling, _) = tiling();
-        for tile in &tiling.tiles {
-            assert!(tile.corners.len() >= 4 && tile.corners.len() <= MAX_HULL_VERTICES);
+        for tile in &tiling.corners {
+            assert!(tile.len() >= 4 && tile.len() <= MAX_HULL_VERTICES);
         }
     }
 
@@ -831,9 +762,9 @@ mod tests {
                 continue;
             }
             let short = tiling
-                .tiles
+                .corners
                 .iter()
-                .map(|tile| outside(&tile.corners, point))
+                .map(|tile| outside(tile, point))
                 .fold(f32::MAX, f32::min);
             worst = worst.max(short);
         }

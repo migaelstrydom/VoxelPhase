@@ -1,7 +1,6 @@
-//! What an outcrop's stone is cut as: the look it is drawn with, and the
-//! surface it collides as while it stands. Whoever says where the cuts go
-//! (the limbs' necks, then each tiling) says it once, to a [`Cutter`], so
-//! that the two come apart in the same tiles.
+//! What a solid is cut as: the look it is drawn with, and the surface it
+//! collides as while it stands. Whoever says where the cuts go says it once,
+//! to a [`Cutter`], so that the two come apart in the same tiles.
 
 use nalgebra::Vector3;
 
@@ -12,7 +11,7 @@ use crate::model::Look;
 
 /// Which of what lies ahead of a cut is cut off.
 #[derive(Clone, Copy)]
-pub(super) enum Takes<'a> {
+pub enum Takes<'a> {
     /// All of it.
     All,
     /// Of the pieces that each hang together there, those this says are, by
@@ -20,12 +19,12 @@ pub(super) enum Takes<'a> {
     Those(&'a dyn Fn(&[Vector3<f32>]) -> bool),
 }
 
-/// Cuts stone, in one of the forms it has.
-pub(super) trait Cutter {
-    /// A piece of stone in that form.
+/// Cuts a solid, in one of the forms it has.
+pub trait Cutter {
+    /// A piece of the solid in that form.
     type Piece;
 
-    /// Cuts `piece` along `plane`, both in the outcrop's frame: `piece`
+    /// Cuts `piece` along `plane`, both in the solid's frame: `piece`
     /// keeps what is left, and what was cut off is returned, if anything was.
     fn cut(
         &mut self,
@@ -36,7 +35,7 @@ pub(super) trait Cutter {
 }
 
 /// Cuts looks, each break drawn as `breaks` draws it.
-pub(super) struct LookCutter<'a> {
+pub struct LookCutter<'a> {
     pub breaks: &'a BreakFace,
 }
 
@@ -63,7 +62,7 @@ pub(super) fn draws_nothing(look: &Look) -> bool {
 }
 
 /// Cuts a surface, a piece being a tile of its division.
-pub(super) struct SurfaceCutter {
+pub struct SurfaceCutter {
     division: Division,
     /// Whether every cut so far could be walled over.
     closed: bool,

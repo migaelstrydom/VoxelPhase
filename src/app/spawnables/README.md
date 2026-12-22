@@ -297,8 +297,10 @@ A held rock, which collides as triangles, is let 3 cm (`Tolerance::HELD`).
   `outcrop/laid.rs` is the example). To take it up:
   1. In `sculpt_looks`, reduce the look (`Sculpted::collision_surface` with
      `Tolerance::HELD`), make a `fit::Division` of it and cut that by the
-     very cuts the look is cut by, in their order: say them once to both
-     (`outcrop/cutting.rs`). Keep the result; spawning must not do it again.
+     very cuts the look is cut by, in their order: say them once, as a
+     `tiling::CutPlan`, and deal both by it (`src/tiling/`, whose
+     `TileBuilder` also wraps the hulls step 2 asks for). Keep the result;
+     spawning must not do it again.
   2. Spawn a `static_body` with `ignores_static(true)` (a piece that stays
      held stands in the ground too) and give it each tile's `held::Skin` as
      a collider, round the hull the tile collides as once loose. Stand that
