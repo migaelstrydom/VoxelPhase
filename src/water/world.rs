@@ -22,7 +22,7 @@ use rustc_hash::FxHashMap;
 
 use crate::debug::DebugLog;
 use crate::level::{Settle, WaterConfig};
-use crate::terrain::TerrainWorld;
+use crate::terrain::{TerrainChange, TerrainWorld};
 
 use super::coupling::{Disturbance, Disturbances};
 use super::falling::FallingWater;
@@ -109,10 +109,15 @@ impl WaterWorld {
 
     /// Carry the water over the terrain's most recent update.
     pub fn on_terrain_update(&mut self, terrain: &TerrainWorld) {
-        if terrain.rebuilt_chunks().is_empty() {
+        self.catch_up(terrain, &TerrainChange::latest(terrain));
+    }
+
+    /// Carry the water over `change`, which `terrain` already shows.
+    pub fn catch_up(&mut self, terrain: &TerrainWorld, change: &TerrainChange) {
+        if change.is_empty() {
             return;
         }
-        self.field.on_terrain_update(terrain);
+        self.field.catch_up(terrain, change);
         let cells = self.field.cells();
         self.versions.update(cells, 0..cells.chunks.len());
         self.note_falls();

@@ -5,7 +5,8 @@ use specs::{System, Write};
 use crate::debug::DebugLog;
 use crate::terrain::{TerrainWorld, UpdateTimings};
 
-/// System that updates terrain mesh and collision data if terrain was modified.
+/// System that updates terrain mesh and collision data if terrain was modified,
+/// one stage a frame ([`TerrainWorld::update_in_stages`]).
 ///
 /// This should run after all systems that modify terrain (e.g., ExplosionSystem)
 /// and before systems that read terrain (e.g., TerrainCollisionSystem, RenderSystem).
@@ -24,7 +25,7 @@ impl<'a> System<'a> for TerrainUpdateSystem {
             return;
         };
 
-        terrain_manager.update();
+        terrain_manager.update_in_stages();
 
         if debug_log.is_recording() {
             if let Some(timings) = terrain_manager.last_update_timings() {

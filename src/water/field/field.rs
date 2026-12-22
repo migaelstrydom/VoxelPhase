@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use nalgebra::{Point3, Vector2, Vector3};
 
 use crate::level::{MapEdge, WaterBody, WaterConfig};
-use crate::terrain::TerrainWorld;
+use crate::terrain::{TerrainChange, TerrainWorld};
 use crate::water::geometry::{
     Column, SpanChunkCoord, SpanGraph, SpanIndex, SpanRasteriser, SpanRef, COLUMN_SIZE,
 };
@@ -344,14 +344,18 @@ impl WaterField {
 
     /// Catch up with the terrain's most recent update.
     pub fn on_terrain_update(&mut self, terrain: &TerrainWorld) {
-        let rebuilt = terrain.rebuilt_chunks();
-        if rebuilt.is_empty() {
+        self.catch_up(terrain, &TerrainChange::latest(terrain));
+    }
+
+    /// Catch up with `change`, which `terrain` already shows.
+    pub fn catch_up(&mut self, terrain: &TerrainWorld, change: &TerrainChange) {
+        if change.is_empty() {
             return;
         }
         let started = Instant::now();
         let remap =
             self.rasteriser
-                .rebuild(terrain, &mut self.graph, rebuilt, terrain.changed_regions());
+                .rebuild(terrain, &mut self.graph, &change.chunks, &change.regions);
         self.ledger.sunk += carry(&mut self.cells, &self.graph, &remap, self.sea);
         for source in &mut self.sources {
             source.retrace(&self.graph, &self.cells);

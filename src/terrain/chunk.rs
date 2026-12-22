@@ -9,7 +9,7 @@
 //!   Chunk
 //!     ├── SparseVoxelOctree   voxel data, depth = log2(CHUNK_VOXELS)
 //!     ├── MeshOctree          marching-cubes output for this chunk's cells
-//!     └── dirty flag          set when voxels change, cleared on remesh
+//!     └── dirty flag          set when voxels change, cleared by a build
 //! ```
 //!
 //! # Cell ownership
@@ -83,7 +83,7 @@ pub struct Chunk {
     /// Marching-cubes output for the cells this chunk owns.
     mesh: MeshOctree,
 
-    /// Set when voxels change; cleared once the mesh has been rebuilt.
+    /// Set when voxels change; cleared once a mesh has been built from them.
     dirty: bool,
 }
 
@@ -205,10 +205,9 @@ impl Chunk {
         &self.mesh
     }
 
-    /// Install a freshly built mesh and clear the dirty flag.
+    /// Install a freshly built mesh.
     pub fn replace_mesh(&mut self, mesh: MeshOctree) {
         self.mesh = mesh;
-        self.dirty = false;
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -217,6 +216,11 @@ impl Chunk {
 
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
+    }
+
+    /// Note that a mesh has been built from the voxels as they are now.
+    pub fn mark_built(&mut self) {
+        self.dirty = false;
     }
 }
 
@@ -240,7 +244,7 @@ mod tests {
     fn carving_removes_solid_and_marks_the_chunk_dirty() {
         let mut chunk = chunk_of(VoxelMaterial::Rock);
         let centre = chunk.bounds.center();
-        chunk.replace_mesh(MeshOctree::new(*chunk.bounds()));
+        chunk.mark_built();
 
         assert!(chunk.carve_sphere(centre, 4.0));
         assert_eq!(chunk.voxel_at(centre).material, VoxelMaterial::Air);
@@ -253,7 +257,7 @@ mod tests {
     fn bedrock_survives_any_cut() {
         let mut chunk = chunk_of(VoxelMaterial::Bedrock);
         let centre = chunk.bounds.center();
-        chunk.replace_mesh(MeshOctree::new(*chunk.bounds()));
+        chunk.mark_built();
 
         assert!(!chunk.carve_sphere(centre, 8.0));
         let voxel = chunk.voxel_at(centre);

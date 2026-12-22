@@ -2,18 +2,16 @@
 
 use specs::{Entities, Join, Read, System, Write, WriteStorage};
 
+use super::aftermath::{Aftermath, AftermathQueue};
 use super::components::Explosion;
 use super::visuals::ExplosionVisuals;
-use crate::physics::PhysicsImpulseQueue;
-use crate::rubble::RubbleQueue;
-use crate::stains::Stains;
 use crate::terrain::TerrainWorld;
 
 /// System that processes explosion events.
 ///
 /// For each unprocessed explosion:
-/// 1. Carves a crater in the terrain, and queues what it cut loose as rubble
-/// 2. Queues its shove for the physics step
+/// 1. Carves a crater in the terrain
+/// 2. Queues its shove and what it cut loose, for when the crater shows
 /// 3. Hands the blast to [`ExplosionVisuals`], which owns its own timing
 /// 4. Marks the explosion as processed for cleanup
 #[derive(Default)]
@@ -35,21 +33,11 @@ impl<'a> System<'a> for ExplosionSystem {
         Option<Write<'a, TerrainWorld>>,
         WriteStorage<'a, Explosion>,
         Read<'a, specs::LazyUpdate>,
-        Write<'a, PhysicsImpulseQueue>,
-        Write<'a, RubbleQueue>,
-        Write<'a, Stains>,
+        Write<'a, AftermathQueue>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (
-            entities,
-            mut terrain_manager_opt,
-            mut explosions,
-            lazy,
-            mut impulse_queue,
-            mut rubble,
-            mut stains,
-        ) = data;
+        let (entities, mut terrain_manager_opt, mut explosions, lazy, mut aftermath) = data;
 
         // Collect explosion data first to avoid borrow issues
         let explosion_data: Vec<_> = (&entities, &explosions)
@@ -70,20 +58,20 @@ impl<'a> System<'a> for ExplosionSystem {
             return;
         }
 
-        // Process terrain destruction. What a blast cuts loose is lifted out of
-        // the field here and handed on as rubble.
-        if let Some(ref mut terrain_manager) = terrain_manager_opt {
-            for &(_, center, blast, _, shove) in &explosion_data {
-                rubble.push_blast(shove, terrain_manager.detonate(center, &blast));
-                stains.scrape(center, blast.max_radius, &**terrain_manager);
-            }
-        }
-
-        // The shove is a physics impulse, delivered by the physics step to
-        // every body in reach; ECS `Velocity` is the physics' own report and
-        // is not written here.
-        for &(_, _, _, _, impulse) in &explosion_data {
-            impulse_queue.push(impulse);
+        // Carve now. What the blast cuts loose is lifted out of the field here,
+        // and becomes rubble when the crater shows. The shove is a physics
+        // impulse, delivered by the physics step to every body in reach; ECS
+        // `Velocity` is the physics' own report and is not written here.
+        for &(_, centre, blast, _, shove) in &explosion_data {
+            let blasted = terrain_manager_opt
+                .as_mut()
+                .map(|terrain| terrain.detonate(centre, &blast));
+            aftermath.push(Aftermath {
+                centre,
+                reach: blast.max_radius,
+                shove,
+                blasted,
+            });
         }
 
         // Hand each blast to the visuals, which stages it out over the next
@@ -116,6 +104,10 @@ mod tests {
 
     use super::*;
     use crate::components::{Position, Velocity};
+    use crate::explosion::AftermathSystem;
+    use crate::physics::PhysicsImpulseQueue;
+    use crate::rubble::RubbleQueue;
+    use crate::stains::Stains;
 
     /// A blast's shove reaches bodies through the physics step alone. The
     /// ECS velocity is the physics' report of a body's motion, and writing a
@@ -127,6 +119,7 @@ mod tests {
         world.register::<Explosion>();
         world.register::<Position>();
         world.register::<Velocity>();
+        world.insert(AftermathQueue::default());
         world.insert(PhysicsImpulseQueue::default());
         world.insert(RubbleQueue::default());
         world.insert(Stains::default());
@@ -141,6 +134,7 @@ mod tests {
             .build();
 
         ExplosionSystem::default().run_now(&world);
+        AftermathSystem.run_now(&world);
 
         assert_eq!(
             world.read_storage::<Velocity>().get(crate_near).unwrap().0,

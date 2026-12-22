@@ -12,7 +12,7 @@ use crate::debug::DebugLog;
 use crate::drive::Actuator;
 use crate::particles::{ColourRamp, Particle, ParticleConfig, ParticlePool};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::{TerrainChange, TerrainWorld};
 use crate::time::Time;
 use crate::water::{
     BodySnapshot, Disturbances, SplashEvent, WakeEvent, WaterWorld, WaveBodyCoupler,
@@ -20,7 +20,7 @@ use crate::water::{
 
 /// Steps the water each frame.
 ///
-/// Catches the water up with any terrain edit the frame made, ranks ripple
+/// Catches the water up with the terrain edit of the frame before, ranks ripple
 /// tiles by distance from the camera, advances the field and its waves by
 /// the frame's delta time, then lets the coupler find bodies entering or
 /// moving through water, for ripples and for splash and wake spray, and
@@ -29,6 +29,9 @@ use crate::water::{
 pub struct WaterSystem {
     spray: FallSpray,
     surge: FrontSpray,
+    /// The terrain edit the water has yet to follow. Following one takes as
+    /// long as making it, so it is left for the frame after.
+    behind: TerrainChange,
 }
 
 impl<'a> System<'a> for WaterSystem {
@@ -71,7 +74,13 @@ impl<'a> System<'a> for WaterSystem {
         };
 
         if let Some(ref terrain) = terrain_opt {
-            water.on_terrain_update(terrain);
+            let latest = TerrainChange::latest(terrain);
+            if self.behind.is_empty() {
+                self.behind = latest;
+            } else {
+                self.behind.merge(latest);
+                water.catch_up(terrain, &std::mem::take(&mut self.behind));
+            }
         }
         let eye = cameras.join().next().map(|camera| camera.0.position);
         water.set_focus(eye);

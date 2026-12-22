@@ -38,7 +38,7 @@ use super::chunk_rebuild::ChunkBuildTimings;
 use super::excavation::Excavation;
 use super::fragment::Fragment;
 use super::render_cache::{next_revision, ChunkRenderData};
-use super::segment::Segment;
+use super::segment::{Segment, SegmentRebuild};
 use super::surface;
 use super::voxel::VoxelMaterial;
 use crate::collision::ray_triangle::{first_ray_hit, RayHit};
@@ -165,6 +165,9 @@ pub struct Blasted {
     pub fragments: Vec<Fragment>,
     /// The solid its crater dug out, across every segment it reached.
     pub excavation: Excavation,
+    /// The cut in the voxels, for asking when the surface shows it
+    /// ([`TerrainWorld::has_surfaced`]); `None` if nothing was carved.
+    pub carve: Option<Carve>,
 }
 
 /// A level's terrain: every placed segment, and the queries that span them.
@@ -207,6 +210,33 @@ pub struct TerrainWorld {
     /// carried into that update's timings so a blast is reported with the
     /// rebuild it caused.
     pending_detonate: PendingDetonations,
+
+    /// Meshes built by one stage of [`Self::update_in_stages`], for the next
+    /// to swap in.
+    built: Option<BuiltMeshes>,
+
+    /// Whether the last stage left a carve for this one to mesh.
+    left_for_next: bool,
+
+    /// The latest carve in the voxels, and the latest the surface shows.
+    carved: Carve,
+    surfaced: Carve,
+}
+
+/// A cut in the voxels, counted from the first: later ones compare greater.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Carve(u64);
+
+/// Replacement meshes for every dirty chunk, all built from the voxels of one
+/// moment, and what they are to be reported with.
+struct BuiltMeshes {
+    /// Each segment's, by index; `None` where nothing was dirty.
+    segments: Vec<Option<SegmentRebuild>>,
+    /// The regions the carves they show changed.
+    changes: Vec<AABB>,
+    detonations: PendingDetonations,
+    /// The latest carve they show.
+    shows: Carve,
 }
 
 /// Detonations not yet reported by an update.
@@ -264,6 +294,10 @@ impl TerrainWorld {
             bounds,
             last_update: None,
             pending_detonate: PendingDetonations::default(),
+            built: None,
+            left_for_next: false,
+            carved: Carve::default(),
+            surfaced: Carve::default(),
         }
     }
 
@@ -300,6 +334,7 @@ impl TerrainWorld {
         let mut blasted = Blasted {
             fragments: Vec::new(),
             excavation: Excavation::default(),
+            carve: None,
         };
         let mut cut_loose = Duration::ZERO;
         for segment in &mut self.segments {
@@ -309,6 +344,8 @@ impl TerrainWorld {
             {
                 if let Some(detonation) = segment.detonate(center, config) {
                     self.pending_changes.push(detonation.surface);
+                    let carve = *blasted.carve.get_or_insert(Carve(self.carved.0 + 1));
+                    self.carved = carve;
                     cut_loose += detonation.timings.cut_loose;
                     blasted.fragments.extend(detonation.fragments);
                     blasted.excavation.merge(detonation.excavation);
@@ -335,25 +372,95 @@ impl TerrainWorld {
         self.segments.iter().map(Segment::paper_thin_samples).sum()
     }
 
-    /// Update terrain incrementally, remeshing only the chunks marked dirty.
+    /// Remesh every chunk marked dirty, at once.
     ///
-    /// Call this once per frame or after batch modifications.
+    /// For building a level and for tools. In play this is one slow frame:
+    /// see [`Self::update_in_stages`].
     pub fn update(&mut self) {
-        // Clear last frame's rebuilt regions so downstream systems see an empty
-        // list on frames with no terrain changes.
+        self.begin_update();
+        if let Some(built) = self.built.take() {
+            self.commit(built);
+        }
+        if let Some(built) = self.build() {
+            self.commit(built);
+        }
+        self.left_for_next = false;
+    }
+
+    /// Remesh the chunks marked dirty a stage at a time, for calling once a
+    /// frame:
+    ///
+    /// ```text
+    ///   detonate      carved, and nothing more that frame
+    ///   next call     new meshes built, unseen
+    ///   the one after new meshes swapped in, all at once, and reported
+    /// ```
+    ///
+    /// Until the swap, everything that reads the surface (drawing, physics,
+    /// raycasts) sees the ground as it was; what must not meet the old ground
+    /// waits for [`Self::has_surfaced`]. A blast that comes while meshes wait
+    /// is meshed by the next build. Blasts on every frame cannot hold it off:
+    /// a carve is left for the next call once only.
+    pub fn update_in_stages(&mut self) {
+        self.begin_update();
+        if let Some(built) = self.built.take() {
+            self.commit(built);
+        } else if !self.pending_changes.is_empty() && !self.left_for_next {
+            self.left_for_next = true;
+        } else {
+            self.left_for_next = false;
+            self.built = self.build();
+        }
+    }
+
+    /// Whether the surface shows `carve`: its ground has been remeshed.
+    pub fn has_surfaced(&self, carve: Carve) -> bool {
+        carve <= self.surfaced
+    }
+
+    /// Clear what the last update reported, so that readers see nothing on a
+    /// frame that changes nothing.
+    fn begin_update(&mut self) {
         self.rebuilt_regions.clear();
-        self.changed_regions = std::mem::take(&mut self.pending_changes);
+        self.rebuilt_chunks.clear();
+        self.changed_regions.clear();
+        for segment in &mut self.segments {
+            segment.clear_rebuilt();
+        }
+    }
+
+    /// Mesh every dirty chunk from the voxels as they are now, changing
+    /// nothing that is in use. `None` if there was nothing to do.
+    fn build(&mut self) -> Option<BuiltMeshes> {
+        let segments: Vec<Option<SegmentRebuild>> =
+            self.segments.iter_mut().map(Segment::build).collect();
+        segments.iter().any(Option::is_some).then(|| BuiltMeshes {
+            segments,
+            changes: std::mem::take(&mut self.pending_changes),
+            detonations: std::mem::take(&mut self.pending_detonate),
+            shows: self.carved,
+        })
+    }
+
+    /// Swap `built` in, and report it.
+    fn commit(&mut self, built: BuiltMeshes) {
+        let BuiltMeshes {
+            segments,
+            changes,
+            detonations,
+            shows,
+        } = built;
+        self.changed_regions.extend(changes);
+        self.surfaced = shows;
 
         let mut chunks_dirtied = 0;
         let mut build = Duration::ZERO;
         let mut build_cpu = ChunkBuildTimings::default();
         let mut commit = Duration::ZERO;
         let mut adjacency = AdjacencyTimings::default();
-        let detonations = std::mem::take(&mut self.pending_detonate);
-
-        let mut rebuilt = Vec::new();
-        for segment in &mut self.segments {
-            if let Some(t) = segment.update(&mut rebuilt) {
+        for (segment, rebuild) in self.segments.iter_mut().zip(segments) {
+            if let Some(rebuild) = rebuild {
+                let t = segment.commit(rebuild, &mut self.rebuilt_regions);
                 chunks_dirtied += t.chunks_dirtied;
                 build += t.build;
                 build_cpu.add(&t.build_cpu);
@@ -361,7 +468,6 @@ impl TerrainWorld {
                 adjacency.add(&t.adjacency);
             }
         }
-        self.rebuilt_regions = rebuilt;
         self.rebuilt_chunks = self
             .segments
             .iter()
@@ -376,10 +482,6 @@ impl TerrainWorld {
                     })
             })
             .collect();
-
-        if chunks_dirtied == 0 {
-            return;
-        }
 
         self.render_version = next_revision();
         self.bounds = union_bounds(&self.segments);
@@ -966,6 +1068,7 @@ mod tests {
     use crate::terrain::voxel::{Voxel, VoxelMaterial};
     use crate::terrain::Anchor;
     use crate::terrain::BlastConfig;
+    use crate::terrain_perf::terrain_fingerprint;
 
     /// Every vertex the terrain draws, chunk after chunk.
     fn render_vertices(world: &TerrainWorld) -> Vec<Vertex> {
@@ -1592,6 +1695,62 @@ mod tests {
                 b.normal
             );
         }
+    }
+
+    /// Rebuilding a stage at a time comes to the terrain rebuilding at once
+    /// does, even with a second blast into the same chunks while the first
+    /// one's meshes wait, and with nothing showing until its swap.
+    #[test]
+    fn a_staged_rebuild_ends_where_one_at_once_does() {
+        let blast = BlastConfig::fixed_radius(3.0);
+        let sites = [Point3::new(31.0, 4.0, 3.0), Point3::new(33.0, 3.0, 4.0)];
+        let slab = || {
+            let mut world = long_slab();
+            world.update();
+            world
+        };
+
+        let mut at_once = slab();
+        for site in sites {
+            at_once.detonate(site, &blast);
+        }
+        at_once.update();
+
+        let mut staged = slab();
+        let before = terrain_fingerprint(&staged);
+        let first = staged.detonate(sites[0], &blast).carve.unwrap();
+        staged.update_in_stages();
+        staged.update_in_stages();
+        assert_eq!(terrain_fingerprint(&staged), before);
+        assert!(!staged.has_surfaced(first) && staged.changed_regions().is_empty());
+
+        let second = staged.detonate(sites[1], &blast).carve.unwrap();
+        staged.update_in_stages();
+        assert!(staged.has_surfaced(first) && !staged.has_surfaced(second));
+        assert_eq!(staged.changed_regions().len(), 1);
+        for _ in 0..3 {
+            assert!(!staged.has_surfaced(second));
+            staged.update_in_stages();
+        }
+        assert!(staged.has_surfaced(second));
+        assert_eq!(terrain_fingerprint(&staged), terrain_fingerprint(&at_once));
+        staged.update_in_stages();
+        assert!(staged.rebuilt_chunks().is_empty() && staged.changed_regions().is_empty());
+    }
+
+    /// A blast on every frame does not hold the surface off for ever.
+    #[test]
+    fn constant_blasting_still_surfaces() {
+        let mut world = long_slab();
+        world.update();
+        let mut surfaced = 0;
+        for i in 0..12 {
+            let site = Point3::new(8.0 + i as f32, 4.0, 3.0);
+            world.detonate(site, &BlastConfig::fixed_radius(2.0));
+            world.update_in_stages();
+            surfaced += usize::from(!world.changed_regions().is_empty());
+        }
+        assert!(surfaced >= 3, "surfaced {surfaced} times in 12 frames");
     }
 
     /// Damage is authored in world space and must reach the right segment even

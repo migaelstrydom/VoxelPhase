@@ -18,7 +18,7 @@ use crate::creature::{
 use crate::damage::{
     BlastDamageSystem, BurnDamageSystem, DamageApplySystem, DeathSystem, ImpactDamageSystem,
 };
-use crate::explosion::{BlastLightSystem, ExplosionSystem};
+use crate::explosion::{AftermathSystem, BlastLightSystem, ExplosionSystem};
 use crate::fire::light::FireLightSystem;
 use crate::fire::systems::{FireCleanupSystem, FireIgnitionSystem};
 use crate::flinders::FlinderSystem;
@@ -299,14 +299,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             "explosion",
             &["projectile_detonation"],
         )
-        .with(RubbleSpawnSystem::default(), "rubble_spawn", &["explosion"])
         // The blast flash is the brightest light in the game and the shortest
         // lived, so it must be updated after explosions create it and before
         // the frame's lights are chosen.
         .with(BlastLightSystem, "blast_light", &["explosion"])
         .with(FireIgnitionSystem, "fire_ignition", &["explosion"])
-        // A blast tears shrubs loose after it has queued its shove, so the
-        // next physics step throws the cores it makes.
+        // A blast tears shrubs loose before its shove is let loose, so the
+        // shove throws the cores it makes.
         .with(FoliageUprootSystem, "foliage_uproot", &["explosion"])
         .with(FireCleanupSystem, "fire_cleanup", &["fire_ignition"])
         // Firelight tracks OnFire, so it must settle before lights are collected.
@@ -335,7 +334,12 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // A shell breaks the frame its deadly blow lands, from where it is
         // drawn.
         .with(ShellSystem, "shell", &["harm", "stilt_animation"])
+        // A blast is spread over frames, a stage on each: carved, remeshed,
+        // then swapped in, its shove and rubble let loose with it, and the
+        // water caught up on the frame after.
         .with(TerrainUpdateSystem, "terrain_update", &["explosion"])
+        .with(AftermathSystem, "aftermath", &["terrain_update"])
+        .with(RubbleSpawnSystem::default(), "rubble_spawn", &["aftermath"])
         // Flinders fall against the terrain as remeshed this frame.
         .with(FlinderSystem::default(), "flinders", &["terrain_update"])
         .with(StainDropSystem::default(), "stain_drop", &["flinders"])

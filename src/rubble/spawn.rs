@@ -3,7 +3,8 @@
 //! ```text
 //!   ExplosionSystem ──TerrainWorld::detonate──▶ fragments, what the crater
 //!                                               dug out, the blast's shove
-//!                                                   │ RubbleQueue
+//!                                                   │ AftermathSystem, once the
+//!                                                   │ crater shows: RubbleQueue
 //!   RubbleSpawnSystem ◀─────────────────────────────┘
 //!     Ejector::eject(excavation): chunks of the dug-out solid ──▶ Flinders
 //!     RubblePlanner::plan(cut), one blast at a time: its pieces shaped and
@@ -61,7 +62,8 @@ pub struct Cut {
     pub excavation: Excavation,
 }
 
-/// Blasts this frame, waiting for what they cut loose to become rubble.
+/// Blasts whose craters showed this frame, waiting for what they cut loose to
+/// become rubble.
 #[derive(Default)]
 pub struct RubbleQueue {
     pending: Vec<Cut>,

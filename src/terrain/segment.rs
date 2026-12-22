@@ -71,6 +71,14 @@ pub struct SegmentTimings {
     pub adjacency: AdjacencyTimings,
 }
 
+/// Replacement meshes for a segment's dirty chunks, all built from the voxels
+/// of one moment, not yet in use.
+pub struct SegmentRebuild {
+    chunks: Vec<ChunkRebuild>,
+    /// Wall clock of building them, in parallel.
+    took: Duration,
+}
+
 /// What one detonation did to a segment.
 pub struct Detonation {
     /// World-space box the surface can have moved within.
@@ -117,8 +125,7 @@ pub struct Segment {
     /// Named local frames within this segment.
     anchors: Vec<Anchor>,
 
-    /// Chunks remeshed by the most recent [`Self::update`]; empty after one
-    /// with nothing to do.
+    /// Chunks committed since [`Self::clear_rebuilt`].
     last_rebuilt: Vec<ChunkCoord>,
 
     /// Lifecycle state. Always `Active` today.
@@ -321,36 +328,57 @@ impl Segment {
         }
     }
 
-    /// Remesh the chunks marked dirty, appending their world bounds to
-    /// `rebuilt`. Returns `None` if there was nothing to do.
-    pub fn update(&mut self, rebuilt: &mut Vec<AABB>) -> Option<SegmentTimings> {
-        self.last_rebuilt.clear();
-        let dirty = self.grid.dirty_coords();
+    /// Remesh the chunks marked dirty at once, appending their world bounds to
+    /// `rebuilt`.
+    pub fn update(&mut self, rebuilt: &mut Vec<AABB>) {
+        self.clear_rebuilt();
+        if let Some(rebuild) = self.build() {
+            self.commit(rebuild, rebuilt);
+        }
+    }
 
+    /// Mesh the chunks marked dirty from the voxels as they are now, leaving
+    /// the meshes in use alone. `None` if there was nothing to do.
+    pub fn build(&mut self) -> Option<SegmentRebuild> {
+        let dirty = self.grid.dirty_coords();
         if dirty.is_empty() {
             return None;
         }
 
-        let t_build = Instant::now();
+        let started = Instant::now();
         let (grid, frame) = (&self.grid, &self.frame);
         let tolerance = adjacency_tolerance(grid.voxel_size());
-        let rebuilds: Vec<ChunkRebuild> = dirty
+        let chunks: Vec<ChunkRebuild> = dirty
             .par_iter()
             .map(|&coord| ChunkRebuild::build(grid, frame, coord, tolerance))
             .collect();
-        let build = t_build.elapsed();
+        for coord in dirty {
+            if let Some(chunk) = self.grid.chunk_mut(coord) {
+                chunk.mark_built();
+            }
+        }
+        Some(SegmentRebuild {
+            chunks,
+            took: started.elapsed(),
+        })
+    }
 
-        let t_commit = Instant::now();
+    /// Swap in what [`Self::build`] made, every chunk at once, as neighbours
+    /// meet along their seams only if both are of the same moment. Appends the
+    /// chunks' world bounds to `rebuilt`.
+    pub fn commit(&mut self, rebuild: SegmentRebuild, rebuilt: &mut Vec<AABB>) -> SegmentTimings {
+        let started = Instant::now();
+        let chunks_dirtied = rebuild.chunks.len();
         let mut adjacency = AdjacencyTimings::default();
         let mut build_cpu = ChunkBuildTimings::default();
-        for rebuild in rebuilds {
-            build_cpu.add(&rebuild.timings);
+        for chunk in rebuild.chunks {
+            build_cpu.add(&chunk.timings);
             rebuilt.push(
                 self.frame
-                    .aabb_to_world(&self.grid.chunk_bounds(rebuild.coord)),
+                    .aabb_to_world(&self.grid.chunk_bounds(chunk.coord)),
             );
-            self.last_rebuilt.push(rebuild.coord);
-            adjacency.add(&self.commit_chunk(rebuild));
+            self.last_rebuilt.push(chunk.coord);
+            adjacency.add(&self.commit_chunk(chunk));
         }
 
         // A chunk allocated purely to own a seam cell may have produced nothing.
@@ -360,13 +388,19 @@ impl Segment {
             .retain_coords(|coord| grid.chunk(coord).is_some());
         self.refresh_stats();
 
-        Some(SegmentTimings {
-            chunks_dirtied: dirty.len(),
-            build,
+        SegmentTimings {
+            chunks_dirtied,
+            build: rebuild.took,
             build_cpu,
-            commit: t_commit.elapsed().saturating_sub(adjacency.total()),
+            commit: started.elapsed().saturating_sub(adjacency.total()),
             adjacency,
-        })
+        }
+    }
+
+    /// Forget which chunks were last remeshed: [`Self::last_rebuilt`] lists
+    /// those committed since.
+    pub fn clear_rebuilt(&mut self) {
+        self.last_rebuilt.clear();
     }
 
     /// Install one rebuilt chunk: swap in its adjacency and relink its seams,
@@ -406,7 +440,7 @@ impl Segment {
         self.grid.coords()
     }
 
-    /// Chunks remeshed by the most recent [`Self::update`].
+    /// Chunks committed since [`Self::clear_rebuilt`].
     pub fn last_rebuilt(&self) -> &[ChunkCoord] {
         &self.last_rebuilt
     }

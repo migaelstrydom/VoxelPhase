@@ -27,7 +27,7 @@ use crate::creature::{
 use crate::damage::{DamageConfig, DamageQueue, Dead, Health, LastVelocity, Ragdoll};
 use crate::debug::{DebugConfig, DebugLines, DebugLog, DebugOverlays};
 use crate::drive::{Actuator, BodyMotion, DriveIntent};
-use crate::explosion::Explosion;
+use crate::explosion::{AftermathQueue, Explosion};
 use crate::fire::components::{FireSeat, Flammable, OnFire};
 use crate::fire::light::FireLight;
 use crate::foliage::Foliage;
@@ -221,6 +221,7 @@ impl WorldBuilder {
         self.world.insert(DebrisBudget::default());
         self.world.insert(LevelRestart::default());
         self.world.insert(PieceSplits::default());
+        self.world.insert(AftermathQueue::default());
         self.world.insert(RubbleQueue::default());
         self.world.insert(ActiveLights::default());
         self.world.insert(DamageQueue::default());

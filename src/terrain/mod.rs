@@ -13,6 +13,7 @@ mod adjacency;
 mod anchor;
 pub mod ao;
 pub mod blast;
+mod change;
 mod chunk;
 mod chunk_grid;
 mod chunk_rebuild;
@@ -45,6 +46,7 @@ mod world;
 
 pub use adjacency::{AdjacencyMap, AdjacencyTimings, DefectiveEdge, TriangleNeighbors};
 pub use anchor::{mate, outward, Anchor};
+pub use change::TerrainChange;
 pub use chunk::{ChunkCoord, CHUNK_VOXELS};
 pub use chunk_grid::ChunkGrid;
 pub use chunk_rebuild::ChunkBuildTimings;
@@ -56,7 +58,7 @@ pub use occupancy::{Occupancy, Sample};
 pub use render_cache::{merge, ChunkRenderData};
 pub use segment::{Detonation, DetonationTimings, Segment, SegmentState};
 pub use segment_adjacency::SegmentAdjacency;
-pub use world::{Blasted, TerrainChunkId, TerrainWorld, UpdateTimings};
+pub use world::{Blasted, Carve, TerrainChunkId, TerrainWorld, UpdateTimings};
 
 // Voxel types for terrain modification
 pub use blast::BlastConfig;
