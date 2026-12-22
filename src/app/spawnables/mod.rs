@@ -33,6 +33,7 @@ mod metal_cube;
 mod moving_platform;
 mod octahedron;
 mod outcrop;
+mod oyster;
 mod pendulum;
 mod plank_bridge;
 mod plant;
@@ -98,6 +99,7 @@ pub use metal_cube::{Metal, MetalCubeDef};
 pub use moving_platform::{MovingPlatformDef, PoweredBody};
 pub use octahedron::OctahedronDef;
 pub use outcrop::{OutcropDef, OutcropForm, OutcropStone};
+pub use oyster::OysterShellDef;
 pub use pendulum::PendulumDef;
 pub use plank_bridge::PlankBridgeDef;
 #[cfg(all(test, feature = "foliage_scenarios"))]

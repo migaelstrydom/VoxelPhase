@@ -10,7 +10,7 @@ type Looks = fn() -> Vec<(&'static str, Sculpture)>;
 
 /// Every spawnable look, named.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    let files: [Looks; 52] = [
+    let files: [Looks; 53] = [
         super::blocks::ashlar_sculptures,
         super::blocks::drum_sculptures,
         super::blocks::coral_sculptures,
@@ -18,6 +18,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
         super::blocks::timber_sculptures,
         super::blocks::wicker_sculptures,
         super::jar::sculptures,
+        super::oyster::sculptures,
         super::banana::sculptures,
         super::barrel::sculptures,
         super::beach_ball::sculptures,

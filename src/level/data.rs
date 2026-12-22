@@ -42,10 +42,10 @@ use crate::app::spawnables::{
     GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef, HouseDef, HoverSledDef, IceBoxDef,
     IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal,
     MetalCubeDef, MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone,
-    PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef, Proposition, PumpDef,
-    PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef,
-    TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
-    VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
+    OysterShellDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef,
+    Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef,
+    StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef,
+    TrilithonDef, VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -963,6 +963,17 @@ pub enum BoxStyle {
 /// 3. Add a conversion arm in `to_spawnable()`.
 #[derive(Deserialize)]
 pub enum LevelObject {
+    /// Cupped half of a giant oyster's shell: rocks, floats as a boat, slides
+    /// down what is steep. `pos` is its middle.
+    OysterShell {
+        pos: (f32, f32, f32),
+        /// Which way it lies, degrees about `+Y`: at 0 its beak is to −X.
+        #[serde(default)]
+        yaw: f32,
+        /// Lying on its lip, its rough side up.
+        #[serde(default)]
+        overturned: bool,
+    },
     /// Sealed jar of wine, an amphora or a pithos: rolls in a curve, leaks
     /// when knocked, shatters into sherds. `pos` is its middle.
     Jar {
@@ -2089,6 +2100,7 @@ impl LevelObject {
 
         let (kind, placement) = match self {
             LevelObject::Jar { pos, .. } => ("Jar", point(pos)),
+            LevelObject::OysterShell { pos, .. } => ("OysterShell", point(pos)),
             LevelObject::Banana { pos, .. } => ("Banana", point(pos)),
             LevelObject::Barrel { pos } => ("Barrel", point(pos)),
             LevelObject::BeachBall { pos } => ("BeachBall", point(pos)),
@@ -2227,6 +2239,9 @@ impl LevelObject {
         match self {
             // Loose props: a fruit, a ball, a die. Every one of them is within
             // a voxel of the point it was authored at.
+            LevelObject::OysterShell { .. } => Disc {
+                radius: OysterShellDef::RADIUS,
+            },
             LevelObject::Jar { kind, height, .. } => Disc {
                 radius: height.unwrap_or(kind.height()) * 0.5,
             },
@@ -2554,6 +2569,7 @@ impl LevelObject {
             | LevelObject::ColumnDrum { .. }
             | LevelObject::Wicker { .. }
             | LevelObject::Jar { .. }
+            | LevelObject::OysterShell { .. }
             | LevelObject::Timber { .. }
             | LevelObject::IceWall { .. }
             | LevelObject::GlassSheet { .. }
@@ -2699,6 +2715,7 @@ impl LevelObject {
             }
             LevelObject::MetalCube { pos, yaw, .. }
             | LevelObject::Jar { pos, yaw, .. }
+            | LevelObject::OysterShell { pos, yaw, .. }
             | LevelObject::Timber { pos, yaw, .. }
             | LevelObject::FleshStone { pos, yaw, .. }
             | LevelObject::Coral { pos, yaw, .. }
@@ -2837,6 +2854,16 @@ impl LevelObject {
     /// load time, not per frame.
     pub fn to_spawnable(&self) -> Box<dyn Spawnable> {
         match self {
+            LevelObject::OysterShell {
+                pos,
+                yaw,
+                overturned,
+            } => Box::new(OysterShellDef {
+                pos: *pos,
+                yaw: *yaw,
+                overturned: *overturned,
+            }),
+
             LevelObject::Jar {
                 pos,
                 kind,

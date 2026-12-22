@@ -829,6 +829,13 @@ Level(
                 Dropped(Jar(pos: (-50.8, 9.0, 47.4), kind: TransportAmphora, yaw: -20.0)),
                 Dropped(Jar(pos: (18.6, 7.0, 10.4), standing: true)),
 
+                // Oyster shells: one drawn up on the lake's south-west shore,
+                // to shove in and cross to the temple; one turned over on the
+                // lawn; one at the top of the way down to the roller.
+                Dropped(OysterShell(pos: (-15.6, 7.0, 14.6), yaw: -40.0)),
+                Dropped(OysterShell(pos: (-24.0, 7.0, -9.0), yaw: 70.0, overturned: true)),
+                Dropped(OysterShell(pos: (6.5, 7.0, 82.0), yaw: -60.0)),
+
                 // ── Avenues ───────────────────────────────────────────────
                 // Water: a pair of cypresses at the first hop, then on each
                 // hop something to take, to see or to do, standing a metre

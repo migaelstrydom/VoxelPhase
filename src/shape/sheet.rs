@@ -105,9 +105,10 @@ impl Shape for Sheet {
             for column in 0..columns {
                 let a = row * stride + column;
                 let (b, c, d) = (a + 1, a + stride, a + stride + 1);
-                let [pa, pb, pc] = [a, b, c].map(|i| vertices[i as usize].pos);
-                let facing = (pb - pa)
-                    .cross(&(pc - pa))
+                let [pa, pb, pc, pd] = [a, b, c, d].map(|i| vertices[i as usize].pos);
+                // Both its triangles together: where the sheet is drawn in
+                // to a point, one of them has no area to face with.
+                let facing = ((pb - pa).cross(&(pc - pa)) + (pd - pb).cross(&(pc - pb)))
                     .dot(&vertices[a as usize].normal);
                 if facing >= 0.0 {
                     indices.extend([a, b, c, b, d, c]);
@@ -133,6 +134,22 @@ mod tests {
             let out = Vector3::new(-angle.cos(), angle.sin(), 0.0);
             (out * 0.2 + Vector3::z() * at.y * 0.5, out)
         })
+    }
+
+    /// A disc drawn in to its middle along one edge, facing either way.
+    #[test]
+    fn a_sheet_drawn_in_to_a_point_faces_one_way_there_too() {
+        for up in [Vector3::y(), -Vector3::y()] {
+            let disc = Sheet::new(12, 3, move |at| {
+                let (sin, cos) = (at.x * 2.0 * PI).sin_cos();
+                (Vector3::new(cos, 0.0, sin) * at.y, up)
+            });
+            let mesh = disc.mesh();
+            for triangle in mesh.indices.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[triangle[i] as usize].pos);
+                assert!((b - a).cross(&(c - a)).dot(&up) > -1e-6);
+            }
+        }
     }
 
     #[test]

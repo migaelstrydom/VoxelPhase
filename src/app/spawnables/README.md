@@ -284,7 +284,8 @@ A held rock, which collides as triangles, is let 3 cm (`Tolerance::HELD`).
     catalogue gauge will find the kind with nothing to stand on.
   - It follows deep hollows, not thin shells or shallow dishes. A shell
     must be cut into pieces small enough for one hull each before it is
-    fitted (an outcrop's tiles are), and a piece already that small takes
+    fitted (an outcrop's tiles are; `oyster/tiles.rs` cuts a dish), and a
+    piece already that small takes
     `HullFitter::wrap`: one hull, nothing gauged, in milliseconds.
   - `fit` gauges as it goes and takes from a tenth of a second to
     seconds. Fit once for a kind and keep the result; fit at spawn only
