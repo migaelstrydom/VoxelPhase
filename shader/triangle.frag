@@ -198,7 +198,10 @@ void main() {
         albedo = zonedAlbedo(albedo, character, pile, steepness, patch_value);
         pile = zonedPile(pile, steepness, patch_value);
 
-        float pixel = length(fwidth(marking_pos));
+        // The side of a square as big as the pixel's patch of ground: seen
+        // edge-on the patch is long, and its length alone would smooth the
+        // moss to satin.
+        float pixel = sqrt(length(cross(dFdx(marking_pos), dFdy(marking_pos))));
         // Moss holds to stone; sand and soil shift under it.
         // Beside turf the vertices blend its hardness in, so it is taken out.
         float grass = min(inTexCoord.y, 0.95);
@@ -275,12 +278,6 @@ void main() {
                   + materialEmissive()
                   + pileSunResponse(surface, sun, pile) * sun_visibility
                   + pileSkyResponse(surface, sun.direction, pile);
-
-    if (moss_cover > 0.0) {
-        float edge_on = 1.0 - max(dot(surface.normal, view_dir), 0.0);
-        litColor += pileSheenColour(surface.albedo) * environmentIrradiance(surface.normal, sun.direction)
-                  * MOSS_VELVET * edge_on * edge_on * edge_on * surface.occlusion * moss_cover;
-    }
 
     // Leaves take the sun past the terminator and through their edges: light
     // the shadow map, which sees the clump as solid, would put them in its

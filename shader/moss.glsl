@@ -67,9 +67,6 @@ const float MOSS_RELIEF = 0.45;
 const float MOSS_JITTER = 0.28;
 const float MOSS_DOME = 0.72;
 
-/// Brightness of the pale glow of a cushion seen edge-on.
-const float MOSS_VELVET = 1.6;
-
 vec3 mossHash3(vec3 p) {
     vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yxz + 33.33);
