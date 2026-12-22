@@ -46,7 +46,7 @@ mod world;
 
 pub use adjacency::{AdjacencyMap, AdjacencyTimings, DefectiveEdge, TriangleNeighbors};
 pub use anchor::{mate, outward, Anchor};
-pub use change::TerrainChange;
+pub use change::{TerrainChange, TrailingChange};
 pub use chunk::{ChunkCoord, CHUNK_VOXELS};
 pub use chunk_grid::ChunkGrid;
 pub use chunk_rebuild::ChunkBuildTimings;

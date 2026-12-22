@@ -5,25 +5,31 @@ use specs::{Entities, Join, Read, System, Write, WriteStorage};
 use super::aftermath::{Aftermath, AftermathQueue};
 use super::components::Explosion;
 use super::visuals::ExplosionVisuals;
+use crate::rubble::{Cut, RubbleWorks};
 use crate::terrain::TerrainWorld;
 
 /// System that processes explosion events.
 ///
 /// For each unprocessed explosion:
 /// 1. Carves a crater in the terrain
-/// 2. Queues its shove and what it cut loose, for when the crater shows
+/// 2. Starts [`RubbleWorks`] on what it cut loose, and queues that and its
+///    shove for when the crater shows
 /// 3. Hands the blast to [`ExplosionVisuals`], which owns its own timing
 /// 4. Marks the explosion as processed for cleanup
 #[derive(Default)]
 pub struct ExplosionSystem {
     visuals: ExplosionVisuals,
+    rubble: RubbleWorks,
 }
 
 impl ExplosionSystem {
     /// Use a non-default look.
     #[allow(dead_code)]
     pub fn new(visuals: ExplosionVisuals) -> Self {
-        Self { visuals }
+        Self {
+            visuals,
+            rubble: RubbleWorks::default(),
+        }
     }
 }
 
@@ -70,7 +76,8 @@ impl<'a> System<'a> for ExplosionSystem {
                 centre,
                 reach: blast.max_radius,
                 shove,
-                blasted,
+                carve: blasted.as_ref().and_then(|blasted| blasted.carve),
+                rubble: blasted.and_then(|b| self.rubble.begin(Cut::new(shove, b))),
             });
         }
 

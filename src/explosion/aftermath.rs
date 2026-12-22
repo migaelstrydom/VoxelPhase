@@ -2,13 +2,13 @@
 //!
 //! ```text
 //!   ExplosionSystem ──detonate──▶ voxels carved
-//!        │ Aftermath { shove, what was cut, the carve }
-//!        ▼
+//!        │ Aftermath { shove, the carve, the rubble, being worked out off
+//!        ▼             the frame meanwhile }
 //!   TerrainUpdateSystem, a stage a frame ──▶ the surface shows the carve
 //!        │
 //!        ▼
 //!   AftermathSystem ──▶ the shove, for the next physics step
-//!                   ──▶ what was cut loose, as rubble
+//!                   ──▶ the rubble of what was cut loose
 //!                   ──▶ stains scraped off with their ground
 //! ```
 //!
@@ -20,9 +20,9 @@ use nalgebra::Point3;
 use specs::{Read, System, Write};
 
 use crate::physics::{PhysicsImpulse, PhysicsImpulseQueue};
-use crate::rubble::RubbleQueue;
+use crate::rubble::{RubbleInMaking, RubbleQueue};
 use crate::stains::Stains;
-use crate::terrain::{Blasted, TerrainWorld};
+use crate::terrain::{Carve, TerrainWorld};
 
 /// One blast, waiting for its ground.
 pub struct Aftermath {
@@ -30,15 +30,16 @@ pub struct Aftermath {
     /// The furthest its crater can reach, m.
     pub reach: f32,
     pub shove: PhysicsImpulse,
-    /// What it did to the terrain; `None` in a world without any.
-    pub blasted: Option<Blasted>,
+    /// What it cut in the terrain, if anything.
+    pub carve: Option<Carve>,
+    /// The rubble it makes, if any.
+    pub rubble: Option<RubbleInMaking>,
 }
 
 impl Aftermath {
     /// Whether `terrain` shows everything the blast carved.
     fn is_due(&self, terrain: Option<&TerrainWorld>) -> bool {
-        let carve = self.blasted.as_ref().and_then(|blasted| blasted.carve);
-        match (carve, terrain) {
+        match (self.carve, terrain) {
             (Some(carve), Some(terrain)) => terrain.has_surfaced(carve),
             _ => true,
         }
@@ -88,8 +89,8 @@ impl<'a> System<'a> for AftermathSystem {
             if let Some(terrain) = terrain {
                 stains.scrape(blast.centre, blast.reach, terrain);
             }
-            if let Some(blasted) = blast.blasted {
-                rubble.push_blast(blast.shove, blasted);
+            if let Some(made) = blast.rubble {
+                rubble.push(made);
             }
         }
     }
@@ -104,6 +105,7 @@ mod tests {
 
     use super::*;
     use crate::perf::Ground;
+    use crate::rubble::{Cut, RubbleWorks};
     use crate::stains::{StainKind, Stroke};
     use crate::terrain::BlastConfig;
 
@@ -126,12 +128,14 @@ mod tests {
             1.0,
         ));
         let shove = PhysicsImpulse::radial(centre, 6.0, 100.0);
+        let blasted = terrain.detonate(centre, &blast);
         let mut queue = AftermathQueue::default();
         queue.push(Aftermath {
             centre,
             reach: blast.max_radius,
             shove,
-            blasted: Some(terrain.detonate(centre, &blast)),
+            carve: blasted.carve,
+            rubble: RubbleWorks::default().begin(Cut::new(shove, blasted)),
         });
 
         let mut world = World::new();

@@ -3,12 +3,11 @@
 //! ```text
 //!   ExplosionSystem ──TerrainWorld::detonate──▶ fragments, what the crater
 //!                                               dug out, the blast's shove
-//!                                                   │ AftermathSystem, once the
-//!                                                   │ crater shows: RubbleQueue
-//!   RubbleSpawnSystem ◀─────────────────────────────┘
+//!                                                   ▼
+//!   RubbleWorks (`works.rs`), off the frame, while the crater is meshed:
 //!     Ejector::eject(excavation): chunks of the dug-out solid ──▶ Flinders
-//!     RubblePlanner::plan(cut), one blast at a time: its pieces shaped and
-//!     meshed in parallel, then launched in order from one seeded stream
+//!     RubblePlanner::plan(cut): its pieces shaped and meshed in parallel,
+//!     then launched in order from the blast's own seeded stream
 //!       GradeRules::grade(Measure::of(fragment))
 //!       ├── Dust    ──▶ a crumble emitter at its centroid
 //!       ├── Scree   ──▶ a Flinder + TerrainMeshInstance, thrown by the
@@ -23,6 +22,9 @@
 //!                       `max_boulders` in one blast, the smallest fall as
 //!                       scree. The parts of one fragment start turning as the
 //!                       one solid they were.
+//!                                                   │ AftermathSystem, once the
+//!                                                   ▼ crater shows: RubbleQueue
+//!   RubbleSpawnSystem: puts each piece into the world
 //! ```
 
 use std::f32::consts::PI;
@@ -40,11 +42,11 @@ use super::budget::ResidentBoulder;
 use super::cells::{CellShaper, Forbidden, Shape};
 use super::clearance::BrokenFrom;
 use super::dust::{Crumble, CrumbleSize};
-use super::ejecta::Ejector;
 use super::grade::{Grade, GradeRules, Measure};
 use super::hulls::{BoulderHulls, HullWrapper};
 use super::parting::HullParter;
 use super::shatter::Shatter;
+use super::works::RubbleInMaking;
 use crate::components::{Orientation, Position, RigidBodyComponent, TerrainMeshInstance, Velocity};
 use crate::flinders::{surface_area, Flight, Flinder};
 use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
@@ -62,27 +64,35 @@ pub struct Cut {
     pub excavation: Excavation,
 }
 
-/// Blasts whose craters showed this frame, waiting for what they cut loose to
-/// become rubble.
-#[derive(Default)]
-pub struct RubbleQueue {
-    pending: Vec<Cut>,
-}
-
-impl RubbleQueue {
-    /// Queue what one blast, which shoved its surroundings with `shove`, cut
-    /// loose and dug out.
-    pub fn push_blast(&mut self, shove: PhysicsImpulse, blasted: Blasted) {
-        if !blasted.fragments.is_empty() || !blasted.excavation.is_empty() {
-            self.pending.push(Cut {
-                shove,
-                fragments: blasted.fragments,
-                excavation: blasted.excavation,
-            });
+impl Cut {
+    /// What a blast that did `blasted` to the terrain, and shoved its
+    /// surroundings with `shove`, cut loose and dug out.
+    pub fn new(shove: PhysicsImpulse, blasted: Blasted) -> Self {
+        Self {
+            shove,
+            fragments: blasted.fragments,
+            excavation: blasted.excavation,
         }
     }
 
-    pub fn drain(&mut self) -> std::vec::Drain<'_, Cut> {
+    pub fn is_empty(&self) -> bool {
+        self.fragments.is_empty() && self.excavation.is_empty()
+    }
+}
+
+/// The rubble of blasts whose craters showed this frame, waiting to be put
+/// into the world.
+#[derive(Default)]
+pub struct RubbleQueue {
+    pending: Vec<RubbleInMaking>,
+}
+
+impl RubbleQueue {
+    pub fn push(&mut self, rubble: RubbleInMaking) {
+        self.pending.push(rubble);
+    }
+
+    pub fn drain(&mut self) -> std::vec::Drain<'_, RubbleInMaking> {
         self.pending.drain(..)
     }
 }
@@ -194,6 +204,13 @@ pub struct RubblePlanner {
 
 impl Default for RubblePlanner {
     fn default() -> Self {
+        Self::for_blast(0)
+    }
+}
+
+impl RubblePlanner {
+    /// The planner of a level's `nth` blast, whose stream is its own.
+    pub fn for_blast(nth: u64) -> Self {
         Self {
             grades: GradeRules::default(),
             launch: Launch::default(),
@@ -201,12 +218,10 @@ impl Default for RubblePlanner {
             wrapper: HullWrapper::default(),
             parter: HullParter::default(),
             max_boulders: 8,
-            rng: StdRng::seed_from_u64(SPIN_SEED),
+            rng: StdRng::seed_from_u64(SPIN_SEED.wrapping_add(nth)),
         }
     }
-}
 
-impl RubblePlanner {
     /// What `cut`'s fragments become: one piece each, or several for a
     /// boulder too intricate for one body, cut where its convex pieces meet.
     pub fn plan(&mut self, cut: Cut) -> Vec<Piece> {
@@ -503,10 +518,8 @@ impl Turning {
 /// Seed of the shards rubble breaks into: a blast replays the same.
 const SHATTER_SEED: u64 = 0x54a77e;
 
-/// Turns each queued fragment into rubble.
+/// Puts the rubble of each blast into the world.
 pub struct RubbleSpawnSystem {
-    planner: RubblePlanner,
-    ejector: Ejector,
     crumble: Crumble,
     shatter: Shatter,
     rng: StdRng,
@@ -515,8 +528,6 @@ pub struct RubbleSpawnSystem {
 impl Default for RubbleSpawnSystem {
     fn default() -> Self {
         Self {
-            planner: RubblePlanner::default(),
-            ejector: Ejector::default(),
             crumble: Crumble::default(),
             shatter: Shatter::default(),
             rng: StdRng::seed_from_u64(SHATTER_SEED),
@@ -533,8 +544,8 @@ impl<'a> System<'a> for RubbleSpawnSystem {
     );
 
     fn run(&mut self, (entities, lazy, mut queue, mut physics): Self::SystemData) {
-        for cut in queue.drain() {
-            for chunk in self.ejector.eject(&cut.excavation) {
+        for rubble in queue.drain().map(RubbleInMaking::finish) {
+            for chunk in rubble.ejecta {
                 let material = chunk.material;
                 self.fly(
                     &entities,
@@ -544,7 +555,7 @@ impl<'a> System<'a> for RubbleSpawnSystem {
                     (material, chunk.size),
                 );
             }
-            for piece in self.planner.plan(cut) {
+            for piece in rubble.pieces {
                 match piece.plan {
                     Plan::Dust { at, size } => {
                         lazy.create_entity(&entities)

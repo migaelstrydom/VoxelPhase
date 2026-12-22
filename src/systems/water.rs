@@ -12,7 +12,7 @@ use crate::debug::DebugLog;
 use crate::drive::Actuator;
 use crate::particles::{ColourRamp, Particle, ParticleConfig, ParticlePool};
 use crate::systems::PhysicsResource;
-use crate::terrain::{TerrainChange, TerrainWorld};
+use crate::terrain::{TerrainChange, TerrainWorld, TrailingChange};
 use crate::time::Time;
 use crate::water::{
     BodySnapshot, Disturbances, SplashEvent, WakeEvent, WaterWorld, WaveBodyCoupler,
@@ -20,18 +20,31 @@ use crate::water::{
 
 /// Steps the water each frame.
 ///
-/// Catches the water up with the terrain edit of the frame before, ranks ripple
+/// Catches the water up with a terrain edit a little after it, ranks ripple
 /// tiles by distance from the camera, advances the field and its waves by
 /// the frame's delta time, then lets the coupler find bodies entering or
 /// moving through water, for ripples and for splash and wake spray, and
 /// throws spray and mist where its falls land and spume where it surges.
-#[derive(Default)]
 pub struct WaterSystem {
     spray: FallSpray,
     surge: FrontSpray,
-    /// The terrain edit the water has yet to follow. Following one takes as
-    /// long as making it, so it is left for the frame after.
-    behind: TerrainChange,
+    /// The terrain edits the water has yet to follow.
+    behind: TrailingChange,
+}
+
+/// Frames the water follows a terrain edit behind. Following one takes a good
+/// part of a frame, and the frame after a crater appears is taken by what the
+/// shove breaks.
+const TERRAIN_LAG: u32 = 2;
+
+impl Default for WaterSystem {
+    fn default() -> Self {
+        Self {
+            spray: FallSpray::default(),
+            surge: FrontSpray::default(),
+            behind: TrailingChange::new(TERRAIN_LAG),
+        }
+    }
 }
 
 impl<'a> System<'a> for WaterSystem {
@@ -74,12 +87,8 @@ impl<'a> System<'a> for WaterSystem {
         };
 
         if let Some(ref terrain) = terrain_opt {
-            let latest = TerrainChange::latest(terrain);
-            if self.behind.is_empty() {
-                self.behind = latest;
-            } else {
-                self.behind.merge(latest);
-                water.catch_up(terrain, &std::mem::take(&mut self.behind));
+            if let Some(change) = self.behind.follow(TerrainChange::latest(terrain)) {
+                water.catch_up(terrain, &change);
             }
         }
         let eye = cameras.join().next().map(|camera| camera.0.position);

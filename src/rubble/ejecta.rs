@@ -115,14 +115,19 @@ pub struct Ejector {
 
 impl Default for Ejector {
     fn default() -> Self {
-        Self {
-            rules: Ejecta::default(),
-            rng: StdRng::seed_from_u64(EJECTA_SEED),
-        }
+        Self::for_blast(0)
     }
 }
 
 impl Ejector {
+    /// The ejector of a level's `nth` blast, whose stream is its own.
+    pub fn for_blast(nth: u64) -> Self {
+        Self {
+            rules: Ejecta::default(),
+            rng: StdRng::seed_from_u64(EJECTA_SEED.wrapping_add(nth)),
+        }
+    }
+
     /// The chunks `excavation`'s crater throws out.
     pub fn eject(&mut self, excavation: &Excavation) -> Vec<Ejected> {
         if excavation.samples.is_empty() {

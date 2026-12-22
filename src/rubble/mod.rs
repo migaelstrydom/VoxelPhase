@@ -15,6 +15,7 @@ mod hulls;
 mod parting;
 mod shatter;
 mod spawn;
+mod works;
 
 pub use boulder::{Boulder, PlacedBoulder};
 pub use budget::{BoulderCullSystem, ResidentBoulder};
@@ -30,3 +31,4 @@ pub use parting::HullParter;
 pub use shatter::Shatter;
 pub(crate) use spawn::model_of;
 pub use spawn::{Cut, Launch, Piece, Plan, RubblePlanner, RubbleQueue, RubbleSpawnSystem};
+pub use works::{Rubble, RubbleInMaking, RubbleWorks};
