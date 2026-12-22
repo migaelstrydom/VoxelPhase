@@ -19,7 +19,7 @@ use crate::rendering::pattern::TextureCache;
 use crate::resources::textures::TextureManager;
 use crate::sculpture::SculptTally;
 use crate::systems::PhysicsResource;
-use crate::terrain::{generate_terrain, Anchor, ChunkGrid, Segment, TerrainWorld};
+use crate::terrain::{generate_terrain, Anchor, ChunkGrid, MossPlan, Segment, TerrainWorld};
 use crate::water::WaterWorld;
 
 /// Pre-created materials for all objects in a level.
@@ -85,6 +85,7 @@ pub fn build_segments(level: &Level) -> Result<Vec<Segment>, PlacementError> {
         let bounds = def.terrain.bounds.to_aabb();
         let mut grid = ChunkGrid::new(def.terrain.voxel_size);
         generate_terrain(&mut grid, &def.terrain, &bounds);
+        grid.grow_moss(MossPlan::new(def.moss.clone()));
 
         let anchors = def
             .anchors

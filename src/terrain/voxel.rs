@@ -235,6 +235,9 @@ pub struct Voxel {
     pub density: f32,
     /// Material type of this voxel.
     pub material: VoxelMaterial,
+    /// Air that was solid until a blast took it. Ground it bares is freshly
+    /// broken, and nothing has had time to grow on it.
+    pub opened: bool,
 }
 
 impl Voxel {
@@ -257,6 +260,15 @@ impl Voxel {
         Self {
             density: -1.0,
             material: VoxelMaterial::Air,
+            opened: false,
+        }
+    }
+
+    /// Air where solid ground has just been taken away whole.
+    pub fn opened() -> Self {
+        Self {
+            opened: true,
+            ..Self::air()
         }
     }
 
@@ -265,6 +277,7 @@ impl Voxel {
         Self {
             density: 1.0,
             material,
+            opened: false,
         }
     }
 

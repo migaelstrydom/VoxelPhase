@@ -42,6 +42,11 @@ Level(
         (
             name: "island",
 
+            // The Creature island: its hollow, and the knoll beyond.
+            moss: [
+                (outline: [(-30.0, 78.0), (30.0, 78.0), (30.0, 150.0), (-30.0, 150.0)], feather: 6.0, density: 0.4),
+            ],
+
             terrain: Terrain(
                 voxel_size: 0.5,
                 bounds: (min: (-160.0, -48.0, -160.0), max: (160.0, 32.0, 160.0)),
@@ -624,6 +629,27 @@ Level(
                     // The way down into the hollow, along its east wall.
                     Path(points: [(8.0, 2.0, 86.0), (13.0, 0.0, 94.0), (14.5, -2.0, 101.0)],
                          width: 3.2, thickness: 5.0, material: Grass),
+                    // Boulders on the hollow's floor, for moss to grow on:
+                    // clear of the ramp's foot, and of the way between the
+                    // roller and the ice dome.
+                    Massif(
+                        relief: Some((amplitude: 0.35, wavelength: 2.4, seed: 65)),
+                        skin: (top: [], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(-12.2, 100.4), (-9.6, 99.2), (-7.4, 100.6), (-7.2, 103.2), (-9.4, 104.6), (-12.0, 103.4)], warp: 0.5, seed: 65),
+                                 top: 0.9, shoulder: 1.2, swell: 0.5, rim: -1.6, bottom: -3.0, taper: 1.0),
+                            Mass(outline: (points: [(-7.6, 104.0), (-6.0, 103.6), (-5.2, 105.0), (-6.2, 106.2), (-7.6, 105.6)], warp: 0.3, seed: 66),
+                                 top: -0.9, shoulder: 0.6, swell: 0.3, rim: -1.9, bottom: -2.8, taper: 0.8),
+                        ],
+                    ),
+                    Massif(
+                        relief: Some((amplitude: 0.3, wavelength: 2.0, seed: 67)),
+                        skin: (top: [], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(8.6, 118.4), (10.6, 117.4), (12.4, 118.8), (12.2, 121.2), (10.0, 122.0), (8.4, 120.6)], warp: 0.4, seed: 67),
+                                 top: 0.1, shoulder: 0.9, swell: 0.4, rim: -1.7, bottom: -3.0, taper: 1.0),
+                        ],
+                    ),
                     // A rocky step across the avenue, 1.2 m up: a low ridge of
                     // stone, turfed on top.
                     Massif(

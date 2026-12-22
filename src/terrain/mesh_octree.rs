@@ -278,7 +278,11 @@ impl MeshOctree {
                     mesh.colors[i][0],
                     mesh.colors[i][1],
                     mesh.colors[i][2],
-                    mesh.colors[i][3],
+                    if mesh.opened[i] {
+                        1.0
+                    } else {
+                        1.0 - source.moss_at(*pos)
+                    },
                 ),
                 tex_coords: vertex::surface_character(mesh.hardness[i], mesh.pile[i]),
                 normal: mesh.normals[i],

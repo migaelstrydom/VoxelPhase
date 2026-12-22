@@ -1,11 +1,26 @@
 # Ground cover
 
-**Status: design, with a prototype of moss.** `shader/moss.glsl` draws moss by
-the rules below (shade, crevices, hardness, patches) as paint and light only:
-the surface is not moved, so outlines stay the rock's. Its place is one circle
-written in the shader, over the intro's Creature hollow; every level draws it
-there until regions exist, so it is not to be merged as it stands. It costs
-2.2 ms of GPU at 1920×1200 with moss filling the screen, 0.13 ms on a lawn.
+**Status: moss is built; the rest is design.** Moss turned out not to need
+the machinery below (a condition map, a growth table on the GPU):
+
+- A segment lists its mossy places: `moss: [(outline, feather, density)]`
+  (`src/terrain/moss.rs`). The mesher writes the density at each vertex, as
+  1 less the colour's fourth part, so it costs no memory and no binding.
+- The shader (`shader/moss.glsl`) decides which faces take it: stone, out of
+  the sun, in crevices, in patches. It is paint and light: outlines stay the
+  rock's. `MOSS_THICKNESS` there says how plump it is.
+- Ground a blast has bared stays bare: air a blast made carries
+  `Voxel::opened`, and a vertex facing it has no moss. A piece cut loose keeps
+  its moss on its old skin, shaded as it stood, whichever way it lies now.
+- GPU cost at 1920×1200: 1.6 ms with a mossy wall filling the screen, 0.5 ms
+  across the hollow, 0.1 ms on a lawn.
+
+A second growth is the time to ask which of the design below it needs.
+
+**Grass is parked** on the branch `grass-blades`: blades found by following
+the eye's ray through a thin layer. It looks wrong up close and on slopes, its
+fade to the distant lawn shows as a border, and it does not turn with ground
+that a blast has moved.
 
 What came before, already on main:
 

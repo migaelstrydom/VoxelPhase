@@ -21,6 +21,8 @@
 //! [`Segment`]: super::segment::Segment
 //! [`SegmentFrame`]: super::frame::SegmentFrame
 
+use std::sync::Arc;
+
 use nalgebra::{Point3, Vector3};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -28,6 +30,7 @@ use rustc_hash::FxHashMap;
 use super::chunk::{Chunk, ChunkCoord, CHUNK_VOXELS};
 use super::chunk_slot::ChunkSlot;
 use super::csg::VoxelStore;
+use super::moss::MossPlan;
 use super::voxel::Voxel;
 use super::voxel_block::{VoxelBlock, VoxelSource};
 use crate::collision::AABB;
@@ -40,6 +43,9 @@ pub struct ChunkGrid {
 
     /// Edge length of one voxel, in world units.
     voxel_size: f32,
+
+    /// Where its stone bears moss.
+    moss: Arc<MossPlan>,
 }
 
 impl ChunkGrid {
@@ -49,7 +55,18 @@ impl ChunkGrid {
         Self {
             chunks: FxHashMap::default(),
             voxel_size,
+            moss: Arc::default(),
         }
+    }
+
+    /// Have moss grow by `plan`, from the next time the ground is meshed.
+    pub fn grow_moss(&mut self, plan: MossPlan) {
+        self.moss = Arc::new(plan);
+    }
+
+    /// Where its stone bears moss.
+    pub(super) fn moss(&self) -> &Arc<MossPlan> {
+        &self.moss
     }
 
     // === Resolution ===
@@ -319,6 +336,10 @@ impl VoxelStore for ChunkGrid {
 impl VoxelSource for ChunkGrid {
     fn fill_block(&self, block: &mut VoxelBlock) {
         self.fill_block_from_chunks(block);
+    }
+
+    fn moss_at(&self, local: Point3<f32>) -> f32 {
+        self.moss.at(local)
     }
 }
 

@@ -50,6 +50,7 @@ use crate::app::spawnables::{
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
+use crate::terrain::MossPatch;
 
 /// Top-level level description.
 #[derive(Deserialize)]
@@ -139,6 +140,9 @@ pub struct SegmentDef {
     /// Objects authored in this segment's local frame.
     #[serde(default)]
     pub objects: Vec<LevelObject>,
+    /// Where moss grows on this segment's stone.
+    #[serde(default)]
+    pub moss: Vec<MossPatch>,
     /// Whether this segment's objects are authored out of rest on purpose: a
     /// lab whose bodies start pressed into walls to test that contacts push
     /// them back out. `level_check` still simulates them but does not report

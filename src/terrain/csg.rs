@@ -130,6 +130,7 @@ pub(super) fn union_solid(
         Voxel {
             density: new_density,
             material: mat,
+            opened: false,
         },
     );
 }
@@ -142,8 +143,8 @@ pub(super) fn paint_solid(grid: &mut impl VoxelStore, pos: Point3<f32>, material
         grid.set(
             pos,
             Voxel {
-                density: existing.density,
                 material,
+                ..existing
             },
         );
     }
@@ -196,6 +197,7 @@ pub(super) fn carve_with_sdf(
         Voxel {
             density: new_density,
             material: mat,
+            opened: false,
         },
     );
 }

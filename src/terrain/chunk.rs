@@ -171,6 +171,7 @@ impl Chunk {
             } else {
                 Voxel {
                     density: carved,
+                    opened: voxel.opened || voxel.is_solid(),
                     ..Voxel::air()
                 }
             }

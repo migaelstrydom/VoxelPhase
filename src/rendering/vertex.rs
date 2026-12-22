@@ -6,6 +6,9 @@ use std::mem;
 #[repr(C)]
 pub struct Vertex {
     pub pos: Vector3<f32>,
+    /// Colour, and how much of the surface is there. On terrain, which is
+    /// always whole, the fourth part says instead how bare the ground is:
+    /// 1 less how densely moss grows on it (`terrain::MossPlan`).
     pub color: Vector4<f32>,
     /// Where on the diffuse texture this vertex sits — *unless* the draw
     /// carries a `TriplanarProjection`, in which case the mesh is textured by

@@ -269,6 +269,11 @@ impl VoxelBlock {
 /// anyone having to ask about it.
 pub trait VoxelSource {
     fn fill_block(&self, block: &mut VoxelBlock);
+
+    /// How densely moss grows on ground at a grid-local position, 0 to 1.
+    fn moss_at(&self, _local: Point3<f32>) -> f32 {
+        0.0
+    }
 }
 
 #[cfg(test)]

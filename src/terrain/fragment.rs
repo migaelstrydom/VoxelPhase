@@ -40,12 +40,14 @@
 
 use std::borrow::Cow;
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 use nalgebra::{Isometry3, Point3, Vector3};
 
 use super::chunk_grid::ChunkGrid;
 use super::excavation::Excavation;
 use super::frame::SegmentFrame;
+use super::moss::MossPlan;
 use super::split_race::{self, Node};
 use super::voxel::{Voxel, VoxelMaterial};
 use super::voxel_block::{SampleLattice, VoxelBlock, VoxelSource};
@@ -450,6 +452,8 @@ pub(super) struct Search {
     block: VoxelBlock,
     /// Each loose piece, as flat indices into `block`.
     pieces: Vec<Vec<usize>>,
+    /// Where the ground searched bears moss.
+    moss: Arc<MossPlan>,
 }
 
 impl Search {
@@ -482,6 +486,7 @@ impl Search {
         Self {
             block: after,
             pieces,
+            moss: Arc::clone(grid.moss()),
         }
     }
 
@@ -496,7 +501,11 @@ impl Search {
         let block = read_whole(grid);
         let lattice = Lattice3 { dims: block.dims() };
         let (pieces, _) = standing_free(&block, &lattice, None);
-        Self { block, pieces }
+        Self {
+            block,
+            pieces,
+            moss: Arc::clone(grid.moss()),
+        }
     }
 
     /// How many destructible samples anywhere in the grid are drawn thinner
@@ -549,7 +558,7 @@ impl Search {
             .map(|&i| {
                 let [x, y, z] = lattice.coords(i);
                 let at = self.block.lattice().position(x, y, z);
-                grid.set(at, Voxel::air());
+                grid.set(at, Voxel::opened());
                 (at, self.block.get(x, y, z))
             })
             .collect()
@@ -560,7 +569,7 @@ impl Search {
         let pose = frame.isometry();
         self.pieces
             .iter()
-            .map(|piece| Fragment::cut(&self.block, piece, pose))
+            .map(|piece| Fragment::cut(&self.block, piece, pose, Arc::clone(&self.moss)))
             .collect()
     }
 }
@@ -873,11 +882,18 @@ pub struct Fragment {
     /// Block samples that were solid but not the fragment's: the ground it
     /// broke from, or another piece. They read as air in `voxels`.
     obstacles: Vec<[usize; 3]>,
+    /// What grew on the ground it was, by the block's own positions.
+    moss: Arc<MossPlan>,
 }
 
 impl Fragment {
     /// Copy `piece`'s samples out of `region` into a block of their own.
-    fn cut(region: &VoxelBlock, piece: &[usize], pose: Isometry3<f32>) -> Self {
+    fn cut(
+        region: &VoxelBlock,
+        piece: &[usize],
+        pose: Isometry3<f32>,
+        moss: Arc<MossPlan>,
+    ) -> Self {
         let lattice = Lattice3 {
             dims: region.dims(),
         };
@@ -907,6 +923,7 @@ impl Fragment {
                     let around = region.get(rx, ry, rz);
                     if around.is_solid() {
                         solid_around.push([x, y, z]);
+                        voxels.set(x, y, z, Voxel::opened());
                     } else {
                         voxels.set(x, y, z, around);
                     }
@@ -926,6 +943,7 @@ impl Fragment {
             pose,
             samples: piece.len(),
             obstacles,
+            moss,
         }
     }
 
@@ -963,6 +981,7 @@ impl Fragment {
                         Voxel {
                             density,
                             material: if solid { material } else { VoxelMaterial::Air },
+                            opened: false,
                         },
                     );
                 }
@@ -973,7 +992,13 @@ impl Fragment {
             pose,
             samples,
             obstacles: Vec::new(),
+            moss: Arc::default(),
         })
+    }
+
+    /// What grew on the ground it was, by grid-local position.
+    pub(super) fn moss(&self) -> &MossPlan {
+        &self.moss
     }
 
     /// How many lattice samples the fragment is made of.
@@ -1102,9 +1127,22 @@ impl Fragment {
                             voxels.set(x, y, z, voxel);
                         } else if whose == CRUMB {
                             // Gone to dust: air at its fullest.
+                            voxels.set(x, y, z, Voxel::opened());
                         } else if voxel.is_solid() || obstacles.contains(&at) {
                             own_obstacles.push([x, y, z]);
-                        } else if !beside_another(at, k) {
+                            voxels.set(x, y, z, Voxel::opened());
+                        } else if beside_another(at, k) {
+                            let opened = voxel.opened;
+                            voxels.set(
+                                x,
+                                y,
+                                z,
+                                Voxel {
+                                    opened,
+                                    ..Voxel::air()
+                                },
+                            );
+                        } else {
                             voxels.set(x, y, z, voxel);
                         }
                     }
@@ -1115,6 +1153,7 @@ impl Fragment {
                 pose: self.pose,
                 samples: part.len(),
                 obstacles: own_obstacles,
+                moss: Arc::clone(&self.moss),
             }
         };
         SplitFragment {
@@ -1305,7 +1344,14 @@ mod tests {
 
     fn put(grid: &mut ChunkGrid, at: [i32; 3], density: f32, material: VoxelMaterial) {
         let p = Point3::new(at[0] as f32, at[1] as f32, at[2] as f32);
-        grid.set(p, Voxel { density, material });
+        grid.set(
+            p,
+            Voxel {
+                density,
+                material,
+                opened: false,
+            },
+        );
     }
 
     /// Every sample in an inclusive box of lattice indices.
@@ -1713,6 +1759,7 @@ mod tests {
         let solid = Voxel {
             density: 1.0,
             material: VoxelMaterial::Rock,
+            opened: false,
         };
         let mut was = ChunkGrid::new(1.0);
         build(&mut was);
@@ -1801,13 +1848,21 @@ mod tests {
         let s = blast(build, [0.0, 4.0, 0.0], 4.5);
         let mut g = ChunkGrid::new(1.0);
         build(&mut g);
+        let mut built = ChunkGrid::new(1.0);
+        build(&mut built);
         s.lift(&mut g);
 
         let mut untouched = ChunkGrid::new(1.0);
         ground(&mut untouched);
         for c in cells([-4, -2, -4], [4, 10, 4]) {
             let p = Point3::new(c[0] as f32, c[1] as f32, c[2] as f32);
-            assert_eq!(g.get(p), untouched.get(p), "sample {c:?} after the lift");
+            let lifted = built.get(p).is_solid() && !untouched.get(p).is_solid();
+            let left = if lifted {
+                Voxel::opened()
+            } else {
+                untouched.get(p)
+            };
+            assert_eq!(g.get(p), left, "sample {c:?} after the lift");
         }
         let fragments = s.into_fragments(&SegmentFrame::identity());
         let carried: Vec<usize> = fragments

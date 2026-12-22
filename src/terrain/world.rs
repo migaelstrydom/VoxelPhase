@@ -1065,6 +1065,8 @@ mod tests {
     use crate::terrain::chunk_grid::ChunkGrid;
     use crate::terrain::csg::union_solid;
     use crate::terrain::frame::SegmentFrame;
+    use crate::terrain::merge;
+    use crate::terrain::moss::{MossPatch, MossPlan};
     use crate::terrain::voxel::{Voxel, VoxelMaterial};
     use crate::terrain::Anchor;
     use crate::terrain::BlastConfig;
@@ -1144,6 +1146,47 @@ mod tests {
                 Point3::new(40.0, 2.0, 8.0),
             ),
         )
+    }
+
+    /// Moss is as old as the ground it grows on: a crater is bare, and the
+    /// ground about it keeps what it had.
+    #[test]
+    fn a_crater_is_bare_in_mossy_ground() {
+        let mut grid = slab_grid(
+            1.0,
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(24.0, 8.0, 24.0),
+        );
+        grid.grow_moss(MossPlan::new(vec![MossPatch {
+            outline: vec![(-9.0, -9.0), (40.0, -9.0), (40.0, 40.0), (-9.0, 40.0)],
+            feather: 1.0,
+            density: 1.0,
+        }]));
+        let mut world = world_of(SegmentFrame::identity(), grid);
+        world.update();
+        let bareness = |world: &TerrainWorld| -> Vec<(Point3<f32>, f32)> {
+            let (vertices, _) = merge(world.render_chunks().map(|(_, chunk)| chunk));
+            vertices
+                .iter()
+                .map(|v| (Point3::from(v.pos), v.color.w))
+                .collect()
+        };
+        assert!(bareness(&world).iter().all(|&(_, bare)| bare == 0.0));
+
+        let centre = Point3::new(12.0, 8.0, 12.0);
+        world.detonate(centre, &BlastConfig::fixed_radius(3.0));
+        world.update();
+        let after = bareness(&world);
+        let crater: Vec<_> = after
+            .iter()
+            .filter(|(at, _)| (at - centre).norm() < 3.5 && at.y < 7.0)
+            .collect();
+        assert!(!crater.is_empty(), "the blast dug a crater");
+        assert!(crater.iter().all(|&&(_, bare)| bare == 1.0));
+        assert!(after
+            .iter()
+            .filter(|(at, _)| (at - centre).norm() > 5.0)
+            .all(|&(_, bare)| bare == 0.0));
     }
 
     /// The frames every frame-sensitive test is run against: identity, a pure
@@ -1268,7 +1311,7 @@ mod tests {
                         p,
                         Voxel {
                             density,
-                            material: VoxelMaterial::Rock,
+                            ..Voxel::solid(VoxelMaterial::Rock)
                         },
                     );
                 }

@@ -68,13 +68,7 @@ impl Fragment {
         let at = |i: [i32; 3]| Point3::new(i[0] as f32, i[1] as f32, i[2] as f32) * step;
         let bounds = AABB::new(at(first), at(first.map(|i| i + cells)));
         let mut octree = MeshOctree::new(bounds);
-        octree.generate_block(
-            Point3::origin(),
-            first,
-            cells as usize,
-            step,
-            &Alone(voxels),
-        );
+        octree.generate_block(Point3::origin(), first, cells as usize, step, &Alone(self));
         let (vertices, indices) = octree.get_render_data();
 
         let pose = self.pose();
@@ -145,11 +139,15 @@ impl Fragment {
 
 /// A fragment's samples with nothing around them: every sample off its block
 /// reads as air.
-struct Alone<'a>(&'a VoxelBlock);
+struct Alone<'a>(&'a Fragment);
 
 impl VoxelSource for Alone<'_> {
     fn fill_block(&self, block: &mut VoxelBlock) {
-        overlay(block, self.0);
+        overlay(block, self.0.voxels());
+    }
+
+    fn moss_at(&self, local: Point3<f32>) -> f32 {
+        self.0.moss().at(local)
     }
 }
 
@@ -159,6 +157,7 @@ mod tests {
     use crate::terrain::chunk_grid::ChunkGrid;
     use crate::terrain::fragment::Search;
     use crate::terrain::frame::SegmentFrame;
+    use crate::terrain::moss::{MossPatch, MossPlan};
     use crate::terrain::voxel::{Voxel, VoxelMaterial};
 
     /// Bedrock, and a rounded rock standing free above it, as authored, its
@@ -173,8 +172,7 @@ mod tests {
                     grid.set(
                         at,
                         Voxel {
-                            density: 1.0,
-                            material: VoxelMaterial::Bedrock,
+                            ..Voxel::solid(VoxelMaterial::Bedrock)
                         },
                     );
                 }
@@ -193,7 +191,14 @@ mod tests {
                     } else {
                         VoxelMaterial::Air
                     };
-                    grid.set(at, Voxel { density, material });
+                    grid.set(
+                        at,
+                        Voxel {
+                            density,
+                            material,
+                            opened: false,
+                        },
+                    );
                 }
             }
         }
@@ -284,6 +289,36 @@ mod tests {
             let drawn = ground_triangles(&grid, &around, &frame);
             assert!(!drawn.is_empty());
             assert_eq!(mesh_triangles(&mesh), drawn);
+        }
+    }
+
+    /// A piece keeps the moss of the ground it was, and is bare where it was
+    /// split from another.
+    #[test]
+    fn a_split_piece_is_mossy_but_for_its_break() {
+        let mut grid = rock_over_ground();
+        grid.grow_moss(MossPlan::new(vec![MossPatch {
+            outline: vec![(-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0)],
+            feather: 1.0,
+            density: 1.0,
+        }]));
+        let whole = Search::audit(&grid)
+            .into_fragments(&SegmentFrame::identity())
+            .remove(0);
+        assert!(whole.mesh().vertices.iter().all(|v| v.color.w == 0.0));
+
+        let voxels = whole.voxels();
+        let [nx, ny, nz] = voxels.dims();
+        let samples: Vec<[usize; 3]> = (0..nx * ny * nz)
+            .map(|i| [i / (ny * nz), i / nz % ny, i % nz])
+            .filter(|&[x, y, z]| voxels.get(x, y, z).is_solid())
+            .collect();
+        let middle = samples.iter().map(|s| s[0]).sum::<usize>() / samples.len();
+        let (left, right): (Vec<_>, Vec<_>) = samples.into_iter().partition(|s| s[0] <= middle);
+        for part in whole.split(&[left, right]).parts {
+            let mesh = part.mesh();
+            assert!(mesh.vertices.iter().any(|v| v.color.w == 0.0), "old skin");
+            assert!(mesh.vertices.iter().any(|v| v.color.w == 1.0), "new break");
         }
     }
 

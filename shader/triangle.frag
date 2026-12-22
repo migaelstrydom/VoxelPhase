@@ -204,8 +204,19 @@ void main() {
         float grass = min(inTexCoord.y, 0.95);
         float beside_turf = (character - grass * TURF_HARDNESS) / (1.0 - grass);
         float stone = smoothstep(WEATHERING_HARDNESS.x, WEATHERING_HARDNESS.y, beside_turf);
+        // Loose ground keeps the moss it had: read as it stood before it
+        // broke away, whichever way it lies now.
+        bool loose = sourceHas(source, SOURCE_ALBEDO_MODEL_SPACE) && length(inModelNormal) > 0.001;
         MossGround moss = mossGround(
-            marking_pos, geometric_normal, scene.sun_direction.xyz, inAo, stone * (1.0 - ground.pile), pixel);
+            marking_pos,
+            loose ? normalize(inModelNormal) : geometric_normal,
+            scene.sun_direction.xyz,
+            inAo,
+            (1.0 - inColor.a) * stone * (1.0 - ground.pile),
+            pixel);
+        if (loose) {
+            moss.normal = normalize(materialModelToWorld() * moss.normal);
+        }
         moss_cover = moss.cover;
         moss_occlusion = mix(1.0, moss.occlusion, moss_cover);
         albedo = mix(albedo * moss.shade, moss.colour, moss_cover);
@@ -320,5 +331,7 @@ void main() {
 
     litColor = applyAerialPerspective(litColor, inWorldPos, scene.camera_pos, sun.direction);
 
-    outColor = vec4(litColor, texture_alpha * inColor.a * coverage);
+    // Terrain's fourth colour is how bare it is, not how solid.
+    float solid = sourceHas(source, SOURCE_CHARACTER_IN_TEXCOORD) ? 1.0 : inColor.a;
+    outColor = vec4(litColor, texture_alpha * solid * coverage);
 }

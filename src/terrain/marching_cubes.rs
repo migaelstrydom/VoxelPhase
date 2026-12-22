@@ -22,6 +22,9 @@ pub struct MarchingCubesMesh {
     pub hardness: Vec<f32>,
     /// Per-vertex `VoxelMaterial::pile`, from the same corner as the colour.
     pub pile: Vec<f32>,
+    /// Per-vertex, whether the air it faces was opened by a blast
+    /// (`Voxel::opened`).
+    pub opened: Vec<bool>,
     /// Per-triangle material: the one at least two of its vertices took their
     /// colour from, or the first vertex's when all three differ. What the
     /// physics reads as the triangle's surface.
@@ -39,6 +42,7 @@ impl MarchingCubesMesh {
             colors: Vec::new(),
             hardness: Vec::new(),
             pile: Vec::new(),
+            opened: Vec::new(),
             triangle_materials: Vec::new(),
             indices: Vec::new(),
         }
@@ -180,6 +184,7 @@ impl MarchingCubes {
         let mut edge_colors = [[0.0f32; 4]; 12];
         let mut edge_hardness = [0.0f32; 12];
         let mut edge_pile = [0.0f32; 12];
+        let mut edge_opened = [false; 12];
         let mut edge_materials = [VoxelMaterial::Air; 12];
         let mut edge_normals = [Vector3::zeros(); 12];
 
@@ -199,6 +204,8 @@ impl MarchingCubes {
                 edge_hardness[i] = corners[solid_corner].material.hardness();
                 edge_pile[i] = corners[solid_corner].material.pile();
                 edge_materials[i] = corners[solid_corner].material;
+                let air_corner = if solid_corner == v0 { v1 } else { v0 };
+                edge_opened[i] = corners[air_corner].opened;
                 let grad = corner_gradients[v0].lerp(&corner_gradients[v1], t);
                 let n = -grad;
                 edge_normals[i] = if n.magnitude_squared() > 1e-10 {
@@ -222,6 +229,7 @@ impl MarchingCubes {
                 mesh.colors.push(edge_colors[edge]);
                 mesh.hardness.push(edge_hardness[edge]);
                 mesh.pile.push(edge_pile[edge]);
+                mesh.opened.push(edge_opened[edge]);
                 mesh.normals.push(edge_normals[edge]);
                 mesh.indices.push(base_index + (i + j) as u32);
             }
@@ -688,6 +696,7 @@ mod tests {
             } else {
                 VoxelMaterial::Air
             },
+            opened: false,
         }
     }
 

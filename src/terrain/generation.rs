@@ -231,7 +231,7 @@ impl<'a> ChunkColumn<'a> {
                     // The matching partial-air voxels above it.
                     Voxel {
                         density: density.min(0.0),
-                        material: VoxelMaterial::Air,
+                        ..Voxel::air()
                     }
                 };
                 chunk.set_voxel(Point3::new(x, y, z), voxel);
@@ -1579,13 +1579,7 @@ fn fixup_cave_materials(
                     // reaches bedrock must not turn it into ordinary rock.
                     if voxel.material != material && !voxel.material.is_indestructible() {
                         // Preserve the SDF density while updating the material.
-                        grid.set(
-                            Point3::new(x, y, z),
-                            Voxel {
-                                density: voxel.density,
-                                material,
-                            },
-                        );
+                        grid.set(Point3::new(x, y, z), Voxel { material, ..voxel });
                     }
                     depth_below_surface += step;
                 } else {
