@@ -9,7 +9,7 @@
 //!   a surface over a square:           Sheet · Membrane
 //!   long and thin, gathered:           Strands
 //!   a web on rays:                     Fin
-//!   flat-faced:                        Block · BevelledBox · Faceted · HullSolid
+//!   flat-faced:                        Block · BevelledBox · Stepped · Faceted · HullSolid
 //!   a hull worn down:                  WornHull
 //!   modelled in lumps, skinned:        Clay
 //!   another, less what is never seen:  Trimmed
@@ -42,6 +42,7 @@ mod rounded_box;
 mod scaled;
 mod sheet;
 mod solid;
+mod stepped;
 mod strands;
 mod sweep;
 mod trimmed;
@@ -69,6 +70,7 @@ pub use rounded_box::RoundedBox;
 pub use scaled::Scaled;
 pub use sheet::{Sheet, Surface};
 pub use solid::{Block, Faceted};
+pub use stepped::{Stepped, Tier};
 pub use strands::Strands;
 pub use sweep::Sweep;
 pub use trimmed::Trimmed;

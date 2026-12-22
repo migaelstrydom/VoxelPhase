@@ -26,5 +26,6 @@ pub use cache::{millimetres, MadeOnce, SculptCache};
 pub use describe::{Part, Sculpture, Slot, Take};
 pub use pattern::{Clouds, SkinPattern, Spots, Veins};
 pub use sculpted::Sculpted;
+pub use simplify::flats_merged;
 pub use tally::SculptTally;
 pub use tint::{Blush, ContactShade, Grime, Mottle, Spot, Tint};

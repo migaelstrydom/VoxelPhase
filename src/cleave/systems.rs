@@ -94,13 +94,14 @@ impl<'a> System<'a> for SolidCleaveSystem {
                 if let (Some(wedges), Some(terrain), Some(anchor)) =
                     (wedges, &terrain, anchored.get_mut(entity))
                 {
+                    let level = physics.world.body(body_handle).map(|b| b.position().y);
                     anchor.divide(
                         &mut physics.world,
                         body_handle,
                         &mut fracture.graph,
                         &ties,
                         wedges.iter().map(|wedge| (wedge.part, wedge.collider)),
-                        |x, z| terrain.mesh_surface_height_at(x, z),
+                        |x, z| terrain.mesh_surface_height_near(x, level?, z),
                     );
                 }
             }

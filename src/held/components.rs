@@ -32,9 +32,9 @@ struct HeldTile {
 pub struct HeldTiles {
     division: Arc<Division>,
     tiles: Arc<[HeldTile]>,
-    /// The tiles whose neighbours have been given their walls since they
-    /// left, in `tiles`' order: what there is nothing more to do about.
-    answered: Vec<bool>,
+    /// The tiles, by their place in `tiles`, whose leaving is still to be
+    /// answered with walls for their neighbours.
+    watched: Vec<usize>,
 }
 
 impl HeldTiles {
@@ -54,21 +54,48 @@ impl HeldTiles {
             .collect();
         Self {
             division,
-            answered: vec![false; tiles.len()],
+            watched: (0..tiles.len()).collect(),
             tiles: tiles.into(),
         }
+    }
+
+    /// For a body that has only `colliders` of the tiles, and is spawned
+    /// apart from the bodies with the rest: watches only the tiles beside
+    /// those, the others being nothing to it.
+    pub fn on_body_of(&self, colliders: &[ColliderHandle]) -> Self {
+        let own = self
+            .tiles
+            .iter()
+            .filter(|t| colliders.contains(&t.collider));
+        let beside: FxHashSet<TileId> = own
+            .flat_map(|own| self.division.neighbours(own.tile))
+            .collect();
+        let watched = self.watched.iter().copied();
+        Self {
+            watched: watched
+                .filter(|&place| beside.contains(&self.tiles[place].tile))
+                .collect(),
+            ..self.clone()
+        }
+    }
+
+    /// Whether `other` is on another piece, or the same one, of this solid.
+    pub fn is_of_one_solid_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.tiles, &other.tiles)
     }
 
     /// Gives the tiles on `body` that stand next to one that has left since
     /// this was last asked the walls they have towards it.
     pub fn wall_up(&mut self, world: &mut PhysicsWorld, body: RigidBodyHandle) {
         let mut beside: Vec<TileId> = Vec::new();
-        for (held, answered) in self.tiles.iter().zip(&mut self.answered) {
-            if !*answered && !is_held(world, held.collider) {
-                *answered = true;
+        self.watched.retain(|&place| {
+            let held = self.tiles[place];
+            let there = is_held(world, held.collider);
+            if !there {
                 beside.extend(self.division.neighbours(held.tile));
             }
-        }
+            there
+        });
         if beside.is_empty() {
             return;
         }

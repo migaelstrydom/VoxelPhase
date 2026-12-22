@@ -220,6 +220,10 @@ const BY_HAND: &[(&str, &str)] = &[
         "`build_convex_hull` itself, which the files that predate the fitter call",
     ),
     (
+        "src/app/spawnables/temple/stylobate.rs",
+        "the collider of a slab cracked off a paving block, which is the hull it was cut as",
+    ),
+    (
         "src/app/spawnables/tetrahedron.rs",
         "its hull is the solid it draws",
     ),
@@ -266,7 +270,7 @@ const PREDATES: &[&str] = &[
     "src/app/spawnables/seesaw.rs",
     "src/app/spawnables/stone/block.rs",
     "src/app/spawnables/table.rs",
-    "src/app/spawnables/temple.rs",
+    "src/app/spawnables/temple/def.rs",
     "src/app/spawnables/trampoline.rs",
 ];
 

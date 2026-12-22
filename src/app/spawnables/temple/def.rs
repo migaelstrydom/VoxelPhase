@@ -2,21 +2,22 @@
 //! entablature, pediments, and pitched roof. Golden-ratio proportions
 //! throughout, except the pediment, which is Doric-shallow instead — see
 //! [`DORIC_PEDIMENT_RATIO`]. Every piece above the stylobate is an independent
-//! rigid body; the stylobate is static, and stands on a `Foundation` the level
-//! authors under it. A column, beam or gable that lands hard cracks in two
+//! rigid body; the stylobate is held by the ground, a paving block at a time
+//! (`stylobate.rs`). A column, beam or gable that lands hard cracks in two
 //! (`cleave::BrittleSolid`), each half keeping its dressed surface; the roof
 //! panels never crack.
 
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
 
-use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector2, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::shared::models::{build_convex_hull, SolidFace};
-use super::stone::stone_cleaving;
-use super::{MaterialCtx, Spawnable};
+use super::stylobate::Stylobate;
+use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
+use crate::app::spawnables::stone::stone_cleaving;
+use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::cleave::{BrittleSolid, CleaveRule};
 use crate::collision::convex_hull::{cube_hull, ConvexHull};
 use crate::components::{
@@ -66,7 +67,7 @@ const MAT_FLUTED: usize = 2;
 
 /// The slots of the temple's sculptures, one per material, in the order
 /// [`Spawnable::create_materials`] makes them.
-const STONE: Slot = Slot(MAT_STONE);
+pub(super) const STONE: Slot = Slot(MAT_STONE);
 const MARBLE_SLOT: Slot = Slot(MAT_MARBLE);
 const FLUTED: Slot = Slot(MAT_FLUTED);
 
@@ -86,16 +87,10 @@ const MATERIAL_COUNT: usize = 3;
 
 /// Rough quarried stone, used for the stylobate the temple stands on.
 ///
-/// Sandstone's appearance over authored physics. The friction is well above
-/// anything real masonry offers — it is the value that keeps a stack of loose
-/// blocks standing, and it stays exactly where it was because a stack of steps
-/// depends on it.
-///
-/// It used to also be why the steps read as chalk, the finish being derived
-/// from it. That link is gone: a surface may now be grippy without being
-/// chalky, so the steps read as the rough stone they are rather than as the
-/// roughest thing the renderer can draw.
-const RUBBLE: Substance = substance::SANDSTONE.with_coefficients(0.05, 1.5, 2400.0);
+/// Sandstone's appearance over authored physics: the friction of dry masonry.
+/// Much more, and the slabs of a cracked floor wedge in each other over a
+/// crater and never drop into it.
+pub(super) const RUBBLE: Substance = substance::SANDSTONE.with_coefficients(0.05, 0.6, 2400.0);
 
 /// Honed marble left out of doors: the columns, the entablature, the
 /// pediments and the roof. Warm ivory with a rose cast, veined in grey-rose,
@@ -192,23 +187,25 @@ struct TempleLayout {
 }
 
 impl TempleLayout {
-    /// The stylobate's steps, bottom first, each a box's half-extents and
-    /// its offset from the stylobate's middle.
-    fn steps(&self) -> Vec<(Vector3<f32>, Vector3<f32>)> {
-        let top_step_hw = self.half_w + self.col_base_r + self.step_margin;
-        let top_step_hl = self.half_l + self.col_base_r + self.step_margin;
-        (0..self.num_steps)
-            .map(|i| {
-                let grow = (self.num_steps - 1 - i) as f32 * self.step_margin;
-                let hh = self.step_h / 2.0;
-                let offset_y =
-                    i as f32 * self.step_h + hh - self.num_steps as f32 * self.step_h / 2.0;
-                (
-                    Vector3::new(top_step_hw + grow, hh, top_step_hl + grow),
-                    Vector3::new(0.0, offset_y, 0.0),
-                )
-            })
-            .collect()
+    /// The stepped floor, its blocks half as far apart as the columns: each
+    /// column stands on one block alone, and a block is small enough to drop
+    /// into the crater a grenade leaves under it, about 3 m across.
+    fn stylobate(&self) -> Stylobate {
+        let past = self.col_base_r + self.step_margin;
+        let between = |half: f32| {
+            let paving = 0.5 * self.spacing;
+            let joints = (2.0 * half / paving).round() as usize;
+            (0..joints)
+                .map(|joint| (joint as f32 + 0.5) * paving - half)
+                .collect()
+        };
+        Stylobate {
+            half: Vector2::new(self.half_w + past, self.half_l + past),
+            steps: self.num_steps,
+            rise: self.step_h,
+            tread: self.step_margin,
+            joints: [between(self.half_w), between(self.half_l)],
+        }
     }
 
     fn from_def(def: &TempleDef) -> Self {
@@ -341,7 +338,7 @@ impl Spawnable for TempleDef {
 
     fn sculpt_looks(&self) {
         let lay = TempleLayout::from_def(self);
-        stylobate(&lay.steps());
+        lay.stylobate().laid();
         // The materials the pieces are drawn in do not enter their sculptures.
         self.marble_pieces(&lay, &[MaterialId(0); MATERIAL_COUNT]);
     }
@@ -354,54 +351,10 @@ impl Spawnable for TempleDef {
 
         let lay = TempleLayout::from_def(self);
 
-        let mut entities = Vec::new();
-
         let breaks = marble_breaks(marble);
 
-        // =================================================================
-        // Stylobate — three stepped platforms as one static compound body.
-        // It doesn't move, so nothing that rests on it or leans on it is held
-        // awake by it. A level puts a `Foundation` of bedrock under it, so no
-        // blast can leave it hanging.
-        // =================================================================
-
-        let stylobate_center_y = py + lay.num_steps as f32 * lay.step_h / 2.0;
-        let stylobate_pos = Point3::new(px, stylobate_center_y, pz);
-        let step_boxes = lay.steps();
-
-        let stylobate_model = Arc::new(stylobate(&step_boxes).model(materials, Vector3::zeros()));
-
-        let stylobate_handle = {
-            let mut physics = world.write_resource::<PhysicsResource>();
-            let bh = physics
-                .world
-                .create_body(RigidBodyDesc::static_body().position(stylobate_pos));
-            for &(he, offset) in &step_boxes {
-                physics.world.attach_collider(
-                    bh,
-                    ColliderDesc::box_shape(he)
-                        .offset_translation(offset)
-                        .of(&RUBBLE),
-                );
-            }
-            bh
-        };
-
-        entities.push(
-            world
-                .create_entity()
-                .with(Position(Vector3::new(
-                    stylobate_pos.x,
-                    stylobate_pos.y,
-                    stylobate_pos.z,
-                )))
-                .with(Velocity(Vector3::zeros()))
-                .with(Orientation::default())
-                .with(RigidBodyComponent(stylobate_handle))
-                .with(ModelInstance::new(stylobate_model))
-                .with(Renderable)
-                .build(),
-        );
+        let floor = Point3::new(px, py, pz);
+        let mut entities = lay.stylobate().spawn(world, floor, materials);
 
         for (piece, pos, rotation) in self.marble_pieces(&lay, materials) {
             entities.push(piece.spawn(world, pos, rotation, breaks));
@@ -678,8 +631,6 @@ fn look_of(sculpted: &Sculpted, materials: &[MaterialId]) -> Arc<Look> {
 /// sculpture is kept by.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Shaped {
-    /// The stylobate's steps: each one's half-extents and offset.
-    Steps(Vec<[i32; 6]>),
     /// A squared block or a slab, by half-extents.
     Block([i32; 3]),
     /// A column: base and top radius, height, and the flute its texture
@@ -687,27 +638,6 @@ enum Shaped {
     Column([i32; 3], u32),
     /// A gable: its height, half-width and half-depth.
     Gable([i32; 3]),
-}
-
-/// The stylobate's steps, each a `(half_extents, offset)` box, sculpted.
-fn stylobate(steps: &[(Vector3<f32>, Vector3<f32>)]) -> Arc<Sculpted> {
-    let key = steps
-        .iter()
-        .map(|(half, at)| [half.x, half.y, half.z, at.x, at.y, at.z].map(millimetres))
-        .collect();
-    PIECES.get(Shaped::Steps(key), || stylobate_sculpture(steps))
-}
-
-/// The stylobate: rough stone boxes, one per step.
-fn stylobate_sculpture(steps: &[(Vector3<f32>, Vector3<f32>)]) -> Sculpture {
-    let part = steps.iter().fold(Part::new(), |part, (half, at)| {
-        part.shape_at(
-            Block::new(*half),
-            Isometry3::translation(at.x, at.y, at.z),
-            STONE,
-        )
-    });
-    Sculpture::new().part(part)
 }
 
 /// A squared marble block of `half_extents`, sculpted.
@@ -924,7 +854,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     let centroid = build_convex_hull(&verts, &faces).centroid();
     let depth = lay.col_base_r + lay.entab_overhang;
     vec![
-        ("temple_stylobate", stylobate_sculpture(&lay.steps())),
+        ("temple_stylobate", lay.stylobate().sculpture()),
         (
             "temple_column",
             fluted_column_sculpture(lay.col_base_r, lay.col_top_r, lay.col_height, centroid.y, 0),

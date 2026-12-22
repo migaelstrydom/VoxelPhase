@@ -9,9 +9,9 @@
 //!                                                       ▼
 //!   split: while a piece's hull stands off the stone further than it may,
 //!   a plane through its middle, across the way it is spread furthest
-//!        ├─▶ CutPlan (`crate::tiling`): the tree of cuts, and the joints,
-//!        │   where tiles' stone meets
-//!        └─▶ each tile: the corners of its hull
+//!        ├─▶ CutPlan (`crate::tiling`): the tree of cuts
+//!        ├─▶ each tile: the corners of its hull
+//!        └─▶ joints: tiles whose stone meets, and where
 //! ```
 //!
 //! One hull round a hollow shell is a solid ball, filling the hollow and
@@ -37,7 +37,7 @@ use super::design::Limb;
 use crate::collision::hull_split::Plane;
 use crate::geometry::convex_hull;
 use crate::shape::Clay;
-use crate::tiling::{CutPlan, CutTree, Joint};
+use crate::tiling::{CutPlan, CutTree};
 
 /// Spacing of the grid the stone is sampled on, m at scale 1: fine enough
 /// to find a 0.2 m shell's both faces.
@@ -82,11 +82,32 @@ const MEETING: f32 = 1.5;
 /// beside that.
 const PAIRS_A_POINT: f32 = 5.0;
 
+/// Two tiles whose stone meets, and the middle of where it does.
+pub(super) struct Joint {
+    pub a: usize,
+    pub b: usize,
+    pub at: Vector3<f32>,
+    /// About how much stone they meet over, m².
+    pub area: f32,
+}
+
+impl Joint {
+    /// The joint in an outcrop `scale` times as large.
+    fn scaled(self, scale: f32) -> Self {
+        Self {
+            at: self.at * scale,
+            area: self.area * scale * scale,
+            ..self
+        }
+    }
+}
+
 /// Stone laid in tiles, a base's or one limb's, in the outcrop's frame at its
 /// scale.
 pub(super) struct Tiling {
-    /// Where it is cut, and where its tiles meet.
+    /// Where it is cut.
     pub plan: CutPlan,
+    pub joints: Vec<Joint>,
     /// The corners of a hull round each tile's stone, as the form has it:
     /// what the tile was laid by, and collides as if its look gives no hull.
     /// None for stone too slight for the grid to have found.
@@ -160,6 +181,7 @@ impl Tiling {
         let larger = |corners: Vec<Vector3<f32>>| corners.iter().map(|c| c * scale).collect();
         Self {
             plan: self.plan.scaled(scale),
+            joints: self.joints.into_iter().map(|j| j.scaled(scale)).collect(),
             corners: self.corners.into_iter().map(larger).collect(),
         }
     }
@@ -236,7 +258,8 @@ impl Laying<'_> {
     fn tiling(&self, samples: Vec<Sample>, bounds: Vec<Plane>) -> (Tiling, Vec<Group>) {
         if samples.is_empty() {
             let slight = Tiling {
-                plan: CutPlan::new(CutTree::Tile, bounds, Vec::new()),
+                plan: CutPlan::new(CutTree::Tile, bounds),
+                joints: Vec::new(),
                 corners: vec![Vec::new()],
             };
             return (slight, Vec::new());
@@ -248,7 +271,8 @@ impl Laying<'_> {
             .map(|group| corners(&group.samples, &group.cuts))
             .collect();
         let tiling = Tiling {
-            plan: CutPlan::new(cuts, bounds, meetings(&groups, &groups, true)),
+            plan: CutPlan::new(cuts, bounds),
+            joints: meetings(&groups, &groups, true),
             corners,
         };
         (tiling, groups)
@@ -689,11 +713,7 @@ mod tests {
         // Every tile meets another: the shell holds together.
         for tile in 0..tiling.corners.len() {
             assert!(
-                tiling
-                    .plan
-                    .joints()
-                    .iter()
-                    .any(|j| j.a == tile || j.b == tile),
+                tiling.joints.iter().any(|j| j.a == tile || j.b == tile),
                 "tile {tile} meets nothing"
             );
         }

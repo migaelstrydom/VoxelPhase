@@ -911,7 +911,7 @@ terrain anchor's release and before the next step, and gives the tiles
 beside one that has left their walls. It knows nothing of outcrops.
 
 **One set of cuts.** Where a solid is cut into tiles is a `CutPlan`
-(`src/tiling/`): a tree of planes, and where the tiles meet. A plan is dealt
+(`src/tiling/`): a tree of planes. A plan is dealt
 by a `Cutter`: one cuts the look, the other the division, and `TileBuilder`
 wraps each tile's hull. Whoever knows the solid makes its plan; the module
 does not know how. An outcrop samples its clay for one for its base and one

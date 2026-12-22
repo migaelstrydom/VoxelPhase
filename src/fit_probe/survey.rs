@@ -19,6 +19,7 @@ use crate::fit::{
 };
 use crate::fracture::CompoundFracture;
 use crate::glass::GlassBubbles;
+use crate::held::HeldTiles;
 use crate::level::load_level;
 use crate::level_check::{build_terrain, RestTrial};
 use crate::model::PartLooks;
@@ -139,6 +140,7 @@ pub fn survey(level: &Path, spec: &Survey) -> Result<Surveyed, String> {
     let models = world.read_storage::<ModelInstance>();
     let compounds = world.read_storage::<CompoundFracture>();
     let glass = world.read_storage::<GlassBubbles>();
+    let tilings = world.read_storage::<HeldTiles>();
 
     let mut gathered: Vec<Gathered> = Vec::new();
     for (entity, handle) in (&entities, &bodies).join() {
@@ -177,6 +179,7 @@ pub fn survey(level: &Path, spec: &Survey) -> Result<Surveyed, String> {
         let body = Gathered {
             root,
             is_root: root == entity,
+            tiling: tilings.get(entity).cloned(),
             to_world,
             placed,
             drawn,
@@ -184,7 +187,7 @@ pub fn survey(level: &Path, spec: &Survey) -> Result<Surveyed, String> {
         };
         let same_solid = gathered
             .iter_mut()
-            .find(|other| other.root == root && other.is_held() && body.is_held());
+            .find(|other| other.is_of_one_solid_with(&body));
         match same_solid {
             Some(solid) => solid.join(body),
             None => gathered.push(body),
@@ -204,14 +207,17 @@ pub fn survey(level: &Path, spec: &Survey) -> Result<Surveyed, String> {
 }
 
 /// What one row of the survey gauges: a body, or every held body of one
-/// solid. Held bodies that came apart from one another still stand face to
-/// face with no wall between them, for nothing can touch them there
-/// (`held::HeldTiles`), so only together do their triangles close.
+/// solid. Held bodies that came apart from one another, or were spawned
+/// apart, stand face to face with no wall between them, for nothing can
+/// touch them there (`held::HeldTiles`), so only together do their triangles
+/// close.
 struct Gathered {
     /// The object it is, or came off.
     root: Entity,
     /// Whether it is the object's own body, or that is among them.
     is_root: bool,
+    /// The tiling it is held in, if it is held.
+    tiling: Option<HeldTiles>,
     /// The frame of the first body, which the rest is in.
     to_world: Isometry3<f32>,
     placed: Vec<Placed>,
@@ -221,11 +227,12 @@ struct Gathered {
 }
 
 impl Gathered {
-    /// Whether it is held, colliding as triangles where it stands.
-    fn is_held(&self) -> bool {
-        self.placed
-            .iter()
-            .any(|placed| matches!(placed.shape, ColliderShape::Surface(_)))
+    /// Whether it and `other` are held pieces of one solid.
+    fn is_of_one_solid_with(&self, other: &Self) -> bool {
+        match (&self.tiling, &other.tiling) {
+            (Some(own), Some(other)) => own.is_of_one_solid_with(other),
+            _ => false,
+        }
     }
 
     /// Takes in another held body of the same solid.
@@ -535,6 +542,7 @@ mod tests {
             Gathered {
                 root: entity,
                 is_root: x < 0.0,
+                tiling: None,
                 to_world: Isometry3::translation(x, 0.0, 0.0),
                 placed: held(&skin, reach),
                 drawn,
@@ -547,7 +555,6 @@ mod tests {
             gauge(&drawn, &as_it_stands(&body.placed), SPACING).sunk
         };
         assert!(sunk(&west) > 0.2, "{}", sunk(&west));
-        assert!(east.is_held());
         west.join(east);
         assert_eq!(as_it_stands(&west.placed).open_edges(), 0);
         assert!(sunk(&west) < 1e-5, "{}", sunk(&west));

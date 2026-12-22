@@ -127,9 +127,7 @@ impl<'a> System<'a> for TerrainAnchorSystem {
 fn has_gone(terrain: &TerrainWorld, point: &Point3<f32>) -> bool {
     let mut changed = terrain.changed_regions().iter();
     changed.any(|region| region.contains_point(*point))
-        && terrain
-            .mesh_surface_height_at(point.x, point.z)
-            .is_none_or(|surface| surface < point.y)
+        && !terrain.is_mesh_solid_at(point.x, point.y, point.z)
 }
 
 /// What becomes of `body` on the footings `anchor` has left.

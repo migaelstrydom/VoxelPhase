@@ -445,15 +445,14 @@ impl Laid {
             });
         }
         let easily = TILE_JOINT * self.scale * self.scale;
-        self.joints
-            .extend(tiling.plan.joints().iter().filter_map(|joint| {
-                Some(Meeting {
-                    a: part_of[joint.a]?,
-                    b: part_of[joint.b]?,
-                    at: joint.at,
-                    holds: (joint.area / easily).max(1.0),
-                })
-            }));
+        self.joints.extend(tiling.joints.iter().filter_map(|joint| {
+            Some(Meeting {
+                a: part_of[joint.a]?,
+                b: part_of[joint.b]?,
+                at: joint.at,
+                holds: (joint.area / easily).max(1.0),
+            })
+        }));
         part_of
     }
 

@@ -741,6 +741,14 @@ impl TerrainWorld {
         heights
     }
 
+    /// The height of the ground at (x, z) nearest the height `y`: a cavern's
+    /// floor for a `y` in the cavern, where the highest is the hill's over it.
+    pub fn mesh_surface_height_near(&self, x: f32, y: f32, z: f32) -> Option<f32> {
+        self.mesh_surface_heights_at(x, z)
+            .into_iter()
+            .min_by(|a, b| (a - y).abs().total_cmp(&(b - y).abs()))
+    }
+
     /// Every mesh surface a vertical line at (x, z) passes through, facing up
     /// or down, in no particular order.
     pub fn mesh_hits_at(&self, x: f32, z: f32) -> Vec<RayHit> {

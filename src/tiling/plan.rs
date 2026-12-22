@@ -1,4 +1,4 @@
-//! Where a solid is cut into tiles, and where the tiles meet.
+//! Where a solid is cut into tiles.
 
 use nalgebra::Vector3;
 
@@ -20,17 +20,6 @@ pub enum CutTree {
     },
 }
 
-/// Two tiles that meet.
-#[derive(Debug, Clone, Copy)]
-pub struct Joint {
-    pub a: usize,
-    pub b: usize,
-    /// The middle of where they do.
-    pub at: Vector3<f32>,
-    /// About how much they meet over, m².
-    pub area: f32,
-}
-
 /// How a solid is laid in tiles, in the solid's frame.
 #[derive(Debug, Clone)]
 pub struct CutPlan {
@@ -38,24 +27,13 @@ pub struct CutPlan {
     /// The cuts that parted the solid from a larger one before this plan
     /// parts it, each facing away from it.
     within: Vec<Plane>,
-    joints: Vec<Joint>,
 }
 
 impl CutPlan {
     /// A solid that lies `within` the planes that parted it from a larger
-    /// one, each facing away from it, cut by `cuts` into tiles that meet at
-    /// `joints`.
-    pub fn new(cuts: CutTree, within: Vec<Plane>, joints: Vec<Joint>) -> Self {
-        Self {
-            cuts,
-            within,
-            joints,
-        }
-    }
-
-    /// Where its tiles meet, each pair told once.
-    pub fn joints(&self) -> &[Joint] {
-        &self.joints
+    /// one, each facing away from it, cut by `cuts`.
+    pub fn new(cuts: CutTree, within: Vec<Plane>) -> Self {
+        Self { cuts, within }
     }
 
     /// The cuts that bound each tile, facing away from it: those the solid
@@ -71,7 +49,6 @@ impl CutPlan {
         Self {
             cuts: self.cuts.scaled(scale),
             within: self.within.into_iter().map(|p| p.scaled(scale)).collect(),
-            joints: self.joints.into_iter().map(|j| j.scaled(scale)).collect(),
         }
     }
 
@@ -84,18 +61,39 @@ impl CutPlan {
     }
 }
 
-impl Joint {
-    /// The joint in a solid `scale` times as large.
-    pub fn scaled(self, scale: f32) -> Self {
-        Self {
-            at: self.at * scale,
-            area: self.area * scale * scale,
-            ..self
+impl CutTree {
+    /// Slabs across `along`, parted at each of `offsets` along it, which
+    /// rise: one more than there are offsets, each laid as `slab` says of
+    /// its place among them.
+    ///
+    /// Halved and halved again, not peeled off one end: every cut splits the
+    /// triangles it crosses, so a slab's look grows with the cuts above it.
+    pub fn slabs(along: Vector3<f32>, offsets: &[f32], slab: impl Fn(usize) -> Self) -> Self {
+        Self::halved(along, offsets, 0, &slab)
+    }
+
+    /// [`Self::slabs`], the first of them in place `first`.
+    fn halved(
+        along: Vector3<f32>,
+        offsets: &[f32],
+        first: usize,
+        slab: &impl Fn(usize) -> Self,
+    ) -> Self {
+        let middle = offsets.len() / 2;
+        let Some(&offset) = offsets.get(middle) else {
+            return slab(first);
+        };
+        let (behind, ahead) = (&offsets[..middle], &offsets[middle + 1..]);
+        Self::Cut {
+            plane: Plane {
+                normal: along,
+                offset,
+            },
+            behind: Box::new(Self::halved(along, behind, first, slab)),
+            ahead: Box::new(Self::halved(along, ahead, first + middle + 1, slab)),
         }
     }
-}
 
-impl CutTree {
     /// Pushes onto `out` the cuts that bound each tile, `above` being those
     /// that bound what this parts.
     fn bounds(&self, above: &mut Vec<Plane>, out: &mut Vec<Vec<Plane>>) {
@@ -205,13 +203,7 @@ mod tests {
             normal: -Vector3::y(),
             offset: 0.0,
         };
-        let joint = Joint {
-            a: 0,
-            b: 1,
-            at: Vector3::x(),
-            area: 0.5,
-        };
-        CutPlan::new(cuts, vec![floor], vec![joint])
+        CutPlan::new(cuts, vec![floor])
     }
 
     #[test]
@@ -241,7 +233,22 @@ mod tests {
         let larger = plan().scaled(2.0);
         let dealt = larger.deal(&mut Stretch, (0.0, 8.0));
         assert_eq!(dealt[2], Some((4.0, 6.0)));
-        let joint = larger.joints()[0];
-        assert_eq!((joint.at, joint.area), (Vector3::x() * 2.0, 2.0));
+    }
+
+    #[test]
+    fn slabs_are_numbered_the_way_they_lie() {
+        let cuts = CutTree::slabs(Vector3::x(), &[1.0, 2.0, 3.0], |_| CutTree::Tile);
+        let dealt = CutPlan::new(cuts, Vec::new()).deal(&mut Stretch, (0.0, 4.0));
+        let slabs = [(0.0, 1.0), (1.0, 2.0), (2.0, 3.0), (3.0, 4.0)];
+        assert_eq!(dealt, slabs.map(Some));
+    }
+
+    #[test]
+    fn a_slab_is_cut_few_times() {
+        let offsets: Vec<f32> = (1..16).map(|at| at as f32).collect();
+        let cuts = CutTree::slabs(Vector3::x(), &offsets, |_| CutTree::Tile);
+        let bounds = CutPlan::new(cuts, Vec::new()).bounds();
+        assert_eq!(bounds.len(), 16);
+        assert!(bounds.iter().all(|cuts| cuts.len() == 4));
     }
 }

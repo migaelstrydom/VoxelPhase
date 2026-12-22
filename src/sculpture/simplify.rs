@@ -19,7 +19,7 @@ use mesh_simplify::{simplify, Options};
 use rustc_hash::FxHashMap;
 
 use super::describe::Slot;
-use crate::model::Mesh;
+use crate::model::{Look, Mesh, MeshPrimitive};
 use crate::rendering::vertex::Vertex;
 
 /// How much a colour or shade off by one counts against the surface moving,
@@ -31,6 +31,10 @@ const COLOUR_WEIGHT: f32 = 0.1;
 /// a ridge could end up shading the length of the wall below it, in dark
 /// streaks; weighed much more, the outline pays for the shading.
 const NORMAL_WEIGHT: f32 = 0.01;
+
+/// The error under which a look is the same look, m: above what rounding
+/// leaves on something metres across.
+const SAME: f32 = 3e-5;
 
 /// The least cosine between two normals at one position for the
 /// vertices to face alike.
@@ -63,10 +67,39 @@ const WEIGHTS: [f32; 11] = [
 /// `meshes`, one part's by slot, reduced together to about `triangles`
 /// triangles, or as near as they go keeping their topology, seams and cuts.
 pub(super) fn simplified_together(meshes: &[(Slot, Mesh)], triangles: usize) -> Vec<(Slot, Mesh)> {
+    let (slots, meshes): (Vec<Slot>, Vec<&Mesh>) =
+        meshes.iter().map(|(slot, mesh)| (*slot, mesh)).unzip();
+    let reduced = reduced_together(&meshes, Options::to_triangles(triangles));
+    slots.into_iter().zip(reduced).collect()
+}
+
+/// `look`, of one level, in as few triangles as draw the same: what cuts
+/// through flat stone split it into and the faces that closed them, put back
+/// together. For a look whose texture is laid flat on each face; one that
+/// bends within a face would be drawn straight.
+///
+/// # Panics
+///
+/// If it has coarser levels, which would no longer be stand-ins for it.
+pub fn flats_merged(look: &Look) -> Look {
+    assert_eq!(look.coarser_levels(), 0, "a look of one level");
+    let primitives = look.primitives();
+    let meshes: Vec<&Mesh> = primitives.iter().map(|p| &p.mesh).collect();
+    let merged = reduced_together(&meshes, Options::to_triangles(0).max_error(SAME));
+    let merged = primitives
+        .iter()
+        .zip(merged)
+        .map(|(whole, mesh)| MeshPrimitive::new(mesh, whole.material))
+        .collect();
+    Look::single_level(merged)
+}
+
+/// `meshes` reduced together as `options` say, each a slot of its own.
+fn reduced_together(meshes: &[&Mesh], options: Options) -> Vec<Mesh> {
     let vertices: Vec<(usize, &Vertex)> = meshes
         .iter()
         .enumerate()
-        .flat_map(|(slot, (_, mesh))| mesh.vertices.iter().map(move |v| (slot, v)))
+        .flat_map(|(slot, mesh)| mesh.vertices.iter().map(move |v| (slot, v)))
         .collect();
     let positions: Vec<[f32; 3]> = vertices.iter().map(|(_, v)| v.pos.into()).collect();
     let attributes: Vec<f32> = vertices
@@ -90,7 +123,7 @@ pub(super) fn simplified_together(meshes: &[(Slot, Mesh)], triangles: usize) -> 
     let attributes = poles_welded(&vertices, attributes);
     let mut indices = Vec::new();
     let mut base = 0;
-    for (_, mesh) in meshes {
+    for mesh in meshes {
         indices.extend(mesh.indices.iter().map(|i| i + base));
         base += mesh.vertices.len() as u32;
     }
@@ -100,7 +133,7 @@ pub(super) fn simplified_together(meshes: &[(Slot, Mesh)], triangles: usize) -> 
             attributes: &attributes,
             indices: &indices,
         },
-        &Options::to_triangles(triangles)
+        &options
             .attribute_weights(WEIGHTS.to_vec())
             .normals_at(NORMAL),
     );
@@ -108,10 +141,9 @@ pub(super) fn simplified_together(meshes: &[(Slot, Mesh)], triangles: usize) -> 
     for triangle in reduced.indices.chunks_exact(3) {
         by_slot[vertices[triangle[0] as usize].0].extend_from_slice(triangle);
     }
-    meshes
+    by_slot
         .iter()
-        .zip(by_slot)
-        .map(|((slot, _), kept)| (*slot, gathered(&vertices, &kept)))
+        .map(|kept| gathered(&vertices, kept))
         .collect()
 }
 
@@ -159,4 +191,51 @@ fn gathered(vertices: &[(usize, &Vertex)], indices: &[u32]) -> Mesh {
         })
         .collect();
     Mesh::new(used, indices)
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::{Vector2, Vector3, Vector4};
+
+    use super::*;
+    use crate::rendering::material::MaterialId;
+
+    /// A flat square of `side` × `side` cells, its texture laid by the metre
+    /// and `lift` metres of hill in its middle.
+    fn sheet(side: u32, lift: f32) -> Look {
+        let across = side + 1;
+        let vertices = (0..across * across).map(|at| {
+            let (x, z) = (at % across, at / across);
+            let hill = if x == side / 2 && z == side / 2 {
+                lift
+            } else {
+                0.0
+            };
+            Vertex {
+                pos: Vector3::new(x as f32, hill, z as f32),
+                normal: Vector3::y(),
+                tex_coords: Vector2::new(x as f32, z as f32),
+                color: Vector4::repeat(1.0),
+                ao: 1.0,
+            }
+        });
+        let cells = (0..side * side).flat_map(|at| {
+            let a = at % side + (at / side) * across;
+            [a, a + across, a + 1, a + 1, a + across, a + across + 1]
+        });
+        let mesh = Mesh::new(vertices.collect(), cells.collect());
+        Look::single_level(vec![MeshPrimitive::new(mesh, MaterialId(0))])
+    }
+
+    fn triangles(look: &Look) -> usize {
+        look.primitives()[0].mesh.indices.len() / 3
+    }
+
+    #[test]
+    fn a_flat_face_is_merged_and_a_hill_in_it_kept() {
+        assert_eq!(triangles(&flats_merged(&sheet(6, 0.0))), 2);
+        let hill = flats_merged(&sheet(6, 0.01));
+        let top = hill.primitives()[0].mesh.vertices.iter();
+        assert_eq!(top.map(|v| v.pos.y).fold(0.0, f32::max), 0.01);
+    }
 }

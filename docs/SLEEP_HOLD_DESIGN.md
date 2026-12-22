@@ -5,9 +5,9 @@ it: the player leaning on it, a ball rolling across it, a grenade landing on it.
 wakes on the frame something can.
 
 Status: parked (2026-10-31). Nothing here is built. The case that prompted it, Stack
-Yard's temple, was fixed in content instead: the stylobate is a static body standing on a
-`Foundation` of bedrock, and the temple walk costs 0.47 ms a frame. The problem comes back
-with any large dynamic body that something keeps touching.
+Yard's temple, was fixed in content instead: the stylobate is laid in static blocks, each
+held by the ground it stands in (`app/spawnables/temple/stylobate.rs`). The problem comes
+back with any large dynamic body that something keeps touching.
 
 ## 1. The problem
 
@@ -21,8 +21,8 @@ Today nothing that an awake body touches can sleep:
 - **Waking.** Any awake dynamic body touching a sleeper wakes it, however light the touch
   (`SleepManager::wake_touched`).
 
-Stack Yard's temple shows the cost. Its stylobate is one dynamic body of about 19 × 28 m
-on 0.5 m terrain, and the player can't climb its 0.33 m bottom step. Pressed against it,
+Stack Yard's temple showed the cost. Its stylobate was one dynamic body of about 19 × 28 m
+on 0.5 m terrain, and the player couldn't climb its 0.33 m bottom step. Pressed against it,
 the temple stays awake as long as the player does. Measured with `character_viewer`, the
 player sprinting into the step along +z and then standing there:
 

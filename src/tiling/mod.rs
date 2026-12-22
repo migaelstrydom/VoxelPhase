@@ -1,8 +1,8 @@
 //! Laying a sculpted solid in tiles it comes apart in: its look and the surface it collides as cut by one plan, and the hull each tile collides as once loose.
 //!
 //! ```text
-//!   whoever knows the solid ──▶ CutPlan: a tree of cuts, and where its
-//!   (an outcrop's clay)             │    tiles meet
+//!   whoever knows the solid ──▶ CutPlan: a tree of cuts
+//!   (an outcrop, a temple)          │
 //!                                   │ deal, by a Cutter
 //!        ┌──────────────────────────┴─────────────┐
 //!        ▼ LookCutter                             ▼ SurfaceCutter
@@ -21,4 +21,4 @@ mod plan;
 
 pub use builder::{LooseTile, TileBuilder, STOOD_IN};
 pub use cutter::{Cutter, LookCutter, SurfaceCutter, Takes};
-pub use plan::{CutPlan, CutTree, Joint};
+pub use plan::{CutPlan, CutTree};
