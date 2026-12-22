@@ -27,10 +27,11 @@ use crate::rendering::vertex::Vertex;
 /// times finer.
 const COLOUR_WEIGHT: f32 = 0.1;
 
-/// The attributes the simplifier sees, per vertex: colour (red, green,
-/// blue, alpha), texture coordinates, normal, shade and slot. Texture
-/// coordinates, normals and slot weigh nothing: they are seen only so their
-/// seams, hard edges and cuts stay.
+/// How much a normal off by one counts, likewise. Unweighed, the underside of
+/// a ridge could end up shading the length of the wall below it, in dark
+/// streaks; weighed much more, the outline pays for the shading.
+const NORMAL_WEIGHT: f32 = 0.01;
+
 /// The least cosine between two normals at one position for the
 /// vertices to face alike.
 const ALIKE: f32 = 0.999;
@@ -41,6 +42,10 @@ const TEXTURE: usize = 4;
 /// Where the normal is among them.
 const NORMAL: usize = 6;
 
+/// The attributes the simplifier sees, per vertex, and what each weighs:
+/// colour (red, green, blue, alpha), texture coordinates, normal, shade and
+/// slot. Texture coordinates and slot weigh nothing: they are seen only so
+/// their seams and cuts stay.
 const WEIGHTS: [f32; 11] = [
     COLOUR_WEIGHT,
     COLOUR_WEIGHT,
@@ -48,9 +53,9 @@ const WEIGHTS: [f32; 11] = [
     COLOUR_WEIGHT,
     0.0,
     0.0,
-    0.0,
-    0.0,
-    0.0,
+    NORMAL_WEIGHT,
+    NORMAL_WEIGHT,
+    NORMAL_WEIGHT,
     COLOUR_WEIGHT,
     0.0,
 ];
