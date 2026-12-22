@@ -20,6 +20,7 @@
 #include "pile.glsl"
 #include "slope_zoning.glsl"
 #include "turf.glsl"
+#include "moss.glsl"
 #include "foliage.glsl"
 #include "stain.glsl"
 
@@ -183,6 +184,8 @@ void main() {
     stained.roughness_weight = 0.0;
     stained.flatten = 0.0;
     stained.bump = vec3(0.0);
+    float moss_cover = 0.0;
+    float moss_occlusion = 1.0;
     if (sourceHas(source, SOURCE_CHARACTER_IN_TEXCOORD)) {
         TurfGround ground = turfGround(inColor.rgb, pile, marking_pos, geometric_normal.y);
         // Turf takes little of the field's wash: a lawn's colour is carried by
@@ -194,6 +197,20 @@ void main() {
         float patch_value = zoningPatch(albedo_wash.r);
         albedo = zonedAlbedo(albedo, character, pile, steepness, patch_value);
         pile = zonedPile(pile, steepness, patch_value);
+
+        float pixel = length(fwidth(marking_pos));
+        // Moss holds to stone; sand and soil shift under it.
+        // Beside turf the vertices blend its hardness in, so it is taken out.
+        float grass = min(inTexCoord.y, 0.95);
+        float beside_turf = (character - grass * TURF_HARDNESS) / (1.0 - grass);
+        float stone = smoothstep(WEATHERING_HARDNESS.x, WEATHERING_HARDNESS.y, beside_turf);
+        MossGround moss = mossGround(
+            marking_pos, geometric_normal, scene.sun_direction.xyz, inAo, stone * (1.0 - ground.pile), pixel);
+        moss_cover = moss.cover;
+        moss_occlusion = mix(1.0, moss.occlusion, moss_cover);
+        albedo = mix(albedo * moss.shade, moss.colour, moss_cover);
+        normal = normalize(mix(normal, moss.normal, moss_cover));
+        pile = max(pile, moss_cover);
         stained = applyStains(inWorldPos, geometric_normal, character, albedo);
         albedo = stained.albedo;
         normal = normalize(mix(normal, geometric_normal, stained.flatten) + stained.bump);
@@ -204,7 +221,7 @@ void main() {
     surface.normal = normal;
     surface.view_dir = view_dir;
     surface.metallic = materialMetallic();
-    surface.occlusion = inAo * relief_occlusion;
+    surface.occlusion = inAo * relief_occlusion * moss_occlusion;
 
     // Roughness last, because the filtering reads the shading normal that the
     // detail perturbation has already been folded into. Applied to every
@@ -216,6 +233,7 @@ void main() {
     float roughness = sourceHas(source, SOURCE_ROUGHNESS_FROM_CHARACTER)
         ? roughnessFromHardness(character)
         : materialRoughness();
+    roughness = mix(roughness, 1.0, moss_cover);
     roughness = mix(roughness, stained.roughness, stained.roughness_weight);
     surface.roughness = filteredRoughness(roughness, surface.normal);
 
@@ -246,6 +264,12 @@ void main() {
                   + materialEmissive()
                   + pileSunResponse(surface, sun, pile) * sun_visibility
                   + pileSkyResponse(surface, sun.direction, pile);
+
+    if (moss_cover > 0.0) {
+        float edge_on = 1.0 - max(dot(surface.normal, view_dir), 0.0);
+        litColor += pileSheenColour(surface.albedo) * environmentIrradiance(surface.normal, sun.direction)
+                  * MOSS_VELVET * edge_on * edge_on * edge_on * surface.occlusion * moss_cover;
+    }
 
     // Leaves take the sun past the terminator and through their edges: light
     // the shadow map, which sees the clump as solid, would put them in its

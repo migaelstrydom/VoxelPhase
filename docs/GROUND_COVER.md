@@ -1,6 +1,13 @@
 # Ground cover
 
-**Status: design, not built.** What came before it, already on main:
+**Status: design, with a prototype of moss.** `shader/moss.glsl` draws moss by
+the rules below (shade, crevices, hardness, patches) as paint and light only:
+the surface is not moved, so outlines stay the rock's. Its place is one circle
+written in the shader, over the intro's Creature hollow; every level draws it
+there until regions exist, so it is not to be merged as it stands. It costs
+2.2 ms of GPU at 1920×1200 with moss filling the screen, 0.13 ms on a lawn.
+
+What came before, already on main:
 
 - The lawn has been calmed: a narrow dry/lush drift and light blades.
 - Blades fade on slopes instead of stretching.

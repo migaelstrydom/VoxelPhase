@@ -294,6 +294,11 @@ mod tests {
         let [r, g, b, _] = VoxelMaterial::Grass.color();
         let line = format!("const vec3 TURF_ALBEDO = vec3({r:.2}, {g:.2}, {b:.2});");
         assert!(glsl.contains(&line), "turf.glsl lacks {line}");
+        let line = format!(
+            "const float TURF_HARDNESS = {:.2};",
+            VoxelMaterial::Grass.hardness()
+        );
+        assert!(glsl.contains(&line), "turf.glsl lacks {line}");
     }
 
     const DESTRUCTIBLE: [VoxelMaterial; 7] = [

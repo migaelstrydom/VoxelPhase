@@ -24,6 +24,10 @@
 /// blended with.
 const vec3 TURF_ALBEDO = vec3(0.19, 0.30, 0.07);
 
+/// Grass's own hardness: `VoxelMaterial::Grass.hardness()`, held to it by the
+/// same test.
+const float TURF_HARDNESS = 0.20;
+
 /// How far the turf's edge wanders either side of the blend's midpoint, in
 /// pile, and how many wanderings to the metre.
 const float TURF_EDGE_RAGGED = 0.7;
