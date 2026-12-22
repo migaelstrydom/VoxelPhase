@@ -12,8 +12,10 @@
 //! position instead would silently change terrain whenever it moved.
 
 use nalgebra::Point3;
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
-use super::chunk::{ChunkCoord, CHUNK_VOXELS};
+use super::chunk::{Chunk, ChunkCoord, CHUNK_VOXELS};
 use super::chunk_grid::ChunkGrid;
 use super::csg::{
     carve_with_sdf, debias_height, index_range, paint_solid, sample_range, union_solid,
@@ -98,120 +100,141 @@ fn clip_to_bounds(grid: &mut ChunkGrid, bounds: &AABB, step: f32) {
 /// the floor of the bounds or, on a hung terrain, from its underside
 /// (`super::underside`).
 ///
-/// Walks one chunk column at a time. Heights are evaluated once per voxel
-/// column and reused for every chunk in that column, and each chunk is resolved
-/// once rather than per voxel write.
+/// Heights are evaluated once per voxel column, a chunk column at a time, and
+/// reused for every chunk in that column. Chunk columns are evaluated in
+/// parallel, and then the chunks they reach are filled in parallel.
 fn generate_heightfield(grid: &mut ChunkGrid, terrain: &Terrain, bounds: &AABB, step: f32) {
-    let floor_y = bounds.min.y;
     let n = CHUNK_VOXELS as i32;
 
     // Up to the sample on or past each far face, for `clip_to_bounds` to cut
     // the wall back to it.
-    let (ix0, ix1) = sample_range(bounds.min.x, bounds.max.x, step);
-    let (iy0, iy1) = sample_range(bounds.min.y, bounds.max.y, step);
-    let (iz0, iz1) = sample_range(bounds.min.z, bounds.max.z, step);
+    let xs = sample_range(bounds.min.x, bounds.max.x, step);
+    let ys = sample_range(bounds.min.y, bounds.max.y, step);
+    let zs = sample_range(bounds.min.z, bounds.max.z, step);
 
-    let chunk_x = (div_floor(ix0, n), div_floor(ix1 - 1, n));
-    let chunk_z = (div_floor(iz0, n), div_floor(iz1 - 1, n));
+    let chunks_over = |(lo, hi): (i32, i32)| div_floor(lo, n)..=div_floor(hi - 1, n);
+    let places: Vec<(i32, i32)> = chunks_over(xs)
+        .flat_map(|cx| chunks_over(zs).map(move |cz| (cx, cz)))
+        .collect();
+    let columns: FxHashMap<(i32, i32), ChunkColumn> = places
+        .par_iter()
+        .map(|&(cx, cz)| {
+            let column = ChunkColumn::at(
+                within_chunk(cx, xs),
+                within_chunk(cz, zs),
+                ys.0,
+                step,
+                terrain,
+            );
+            ((cx, cz), column)
+        })
+        .collect();
+    let reached: Vec<ChunkCoord> = places
+        .iter()
+        .flat_map(|place| {
+            columns[place]
+                .chunks_reached(ys)
+                .map(|cy| ChunkCoord::new(place.0, cy, place.1))
+        })
+        .collect();
 
-    // Per voxel column within one chunk column.
-    let mut columns: Vec<Option<Column>> = Vec::new();
+    let bedrock_top = bounds.min.y + terrain.bedrock_thickness;
+    grid.edit_chunks(&reached, |slot| {
+        let ChunkCoord { x, y, z } = slot.coord();
+        columns[&(x, z)].fill(
+            slot.chunk_or_insert(),
+            within_chunk(y, ys),
+            step,
+            bedrock_top,
+        );
+    });
+}
 
-    for cx in chunk_x.0..=chunk_x.1 {
-        let xs = (cx * n).max(ix0);
-        let xe = ((cx + 1) * n).min(ix1);
-        if xs >= xe {
-            continue;
-        }
+/// The part of the inclusive-exclusive lattice range `samples` that chunk `c`
+/// holds, along one axis.
+fn within_chunk(c: i32, samples: (i32, i32)) -> (i32, i32) {
+    let n = CHUNK_VOXELS as i32;
+    ((c * n).max(samples.0), ((c + 1) * n).min(samples.1))
+}
 
-        for cz in chunk_z.0..=chunk_z.1 {
-            let zs = (cz * n).max(iz0);
-            let ze = ((cz + 1) * n).min(iz1);
-            if zs >= ze {
+/// The heightfield over one chunk's footprint: every voxel column of a stack
+/// of chunks.
+struct ChunkColumn<'a> {
+    /// Inclusive-exclusive lattice ranges covered, on X and Z.
+    xs: (i32, i32),
+    zs: (i32, i32),
+    /// The voxel columns, Z fastest; `None` where the terrain holds nothing.
+    columns: Vec<Option<Column<'a>>>,
+}
+
+impl<'a> ChunkColumn<'a> {
+    fn at(xs: (i32, i32), zs: (i32, i32), iy0: i32, step: f32, terrain: &'a Terrain) -> Self {
+        let columns = (xs.0..xs.1)
+            .flat_map(|ix| (zs.0..zs.1).map(move |iz| (ix, iz)))
+            .map(|(ix, iz)| Column::at(ix as f32 * step, iz as f32 * step, iy0, step, terrain))
+            .collect();
+        Self { xs, zs, columns }
+    }
+
+    /// The chunks of the stack that some column writes to within the lattice
+    /// range `ys`: between the lowest solid (the floor, or a hung terrain's
+    /// underside) and the highest surface, plus the partial-air voxels above
+    /// it.
+    fn chunks_reached(&self, ys: (i32, i32)) -> impl Iterator<Item = i32> + '_ {
+        let n = CHUNK_VOXELS as i32;
+        let columns = || self.columns.iter().flatten();
+        let lowest = columns().map(|column| column.lowest).min();
+        let highest = columns().map(|column| column.air_top + 1).max();
+        lowest
+            .zip(highest)
+            .into_iter()
+            .flat_map(move |(lowest, highest)| {
+                div_floor(lowest, n)..=div_floor(highest.min(ys.1 - 1), n)
+            })
+            .filter(move |&cy| {
+                let (lo, hi) = within_chunk(cy, ys);
+                lo < hi && columns().any(|column| column.lowest < hi && column.air_top >= lo)
+            })
+    }
+
+    /// Write the columns' samples in the lattice range `ys` to `chunk`, which
+    /// holds them. Solid no higher than `bedrock_top` is bedrock.
+    fn fill(&self, chunk: &mut Chunk, ys: (i32, i32), step: f32, bedrock_top: f32) {
+        let places =
+            (self.xs.0..self.xs.1).flat_map(|ix| (self.zs.0..self.zs.1).map(move |iz| (ix, iz)));
+        for ((ix, iz), column) in places.zip(&self.columns) {
+            let Some(column) = column else {
+                continue;
+            };
+            // A column wholly below the floor holds nothing.
+            if column.top as f32 * step >= column.height {
                 continue;
             }
-
-            // Evaluate the heightfield once for this chunk column.
-            columns.clear();
-            let mut top_index = i32::MIN;
-            let mut lowest_index = i32::MAX;
-            for ix in xs..xe {
-                for iz in zs..ze {
-                    let column = Column::at(ix as f32 * step, iz as f32 * step, iy0, step, terrain);
-                    if let Some(column) = &column {
-                        top_index = top_index.max(column.air_top + 1);
-                        lowest_index = lowest_index.min(column.lowest);
+            let (x, z) = (ix as f32 * step, iz as f32 * step);
+            for iy in ys.0.max(column.lowest)..ys.1.min(column.air_top + 1) {
+                let y = iy as f32 * step;
+                let density = column.density_at(y, step);
+                let voxel = if density > 0.0 {
+                    let material = if y <= bedrock_top {
+                        VoxelMaterial::Bedrock
+                    } else {
+                        column.material_at(y, step)
+                    };
+                    // Near the surface, the SDF density lands marching cubes'
+                    // triangle at y = height instead of at the midpoint
+                    // between solid and air.
+                    Voxel {
+                        density: density.max(f32::MIN_POSITIVE),
+                        ..Voxel::solid(material)
                     }
-                    columns.push(column);
-                }
-            }
-            if lowest_index > top_index {
-                continue;
-            }
-
-            // Only the chunks between the lowest solid (the floor, or a
-            // hung terrain's underside) and the highest surface (plus the
-            // partial-air voxels above it) hold anything.
-            let cy_lo = div_floor(lowest_index, n);
-            let cy_hi = div_floor(top_index.min(iy1 - 1), n);
-
-            for cy in cy_lo..=cy_hi {
-                let ys = (cy * n).max(iy0);
-                let ye = ((cy + 1) * n).min(iy1);
-                let reached = columns
-                    .iter()
-                    .flatten()
-                    .any(|column| column.lowest < ye && column.air_top >= ys);
-                if ys >= ye || !reached {
-                    continue;
-                }
-
-                let chunk = grid.chunk_or_insert(ChunkCoord::new(cx, cy, cz));
-                let mut index = 0usize;
-                for ix in xs..xe {
-                    let x = ix as f32 * step;
-                    for iz in zs..ze {
-                        let z = iz as f32 * step;
-                        let Some(column) = &columns[index] else {
-                            index += 1;
-                            continue;
-                        };
-                        index += 1;
-
-                        let top_voxel_y = column.top as f32 * step;
-                        // A column wholly below the floor holds nothing.
-                        if top_voxel_y >= column.height {
-                            continue;
-                        }
-
-                        for iy in ys.max(column.lowest)..ye.min(column.air_top + 1) {
-                            let y = iy as f32 * step;
-                            let density = column.density_at(y, step);
-                            if density > 0.0 {
-                                let material = if y <= floor_y + terrain.bedrock_thickness {
-                                    VoxelMaterial::Bedrock
-                                } else {
-                                    column.material_at(y, step)
-                                };
-                                let mut voxel = Voxel::solid(material);
-                                // Near the surface, the SDF density lands
-                                // marching cubes' triangle at y = height instead
-                                // of at the midpoint between solid and air.
-                                voxel.density = density.max(f32::MIN_POSITIVE);
-                                chunk.set_voxel(Point3::new(x, y, z), voxel);
-                            } else {
-                                // The matching partial-air voxels above it.
-                                chunk.set_voxel(
-                                    Point3::new(x, y, z),
-                                    Voxel {
-                                        density: density.min(0.0),
-                                        material: VoxelMaterial::Air,
-                                    },
-                                );
-                            }
-                        }
+                } else {
+                    // The matching partial-air voxels above it.
+                    Voxel {
+                        density: density.min(0.0),
+                        material: VoxelMaterial::Air,
                     }
-                }
+                };
+                chunk.set_voxel(Point3::new(x, y, z), voxel);
             }
         }
     }

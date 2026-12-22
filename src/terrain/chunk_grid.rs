@@ -22,9 +22,12 @@
 //! [`SegmentFrame`]: super::frame::SegmentFrame
 
 use nalgebra::{Point3, Vector3};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use super::chunk::{Chunk, ChunkCoord, CHUNK_VOXELS};
+use super::chunk_slot::ChunkSlot;
+use super::csg::VoxelStore;
 use super::voxel::Voxel;
 use super::voxel_block::{VoxelBlock, VoxelSource};
 use crate::collision::AABB;
@@ -162,6 +165,31 @@ impl ChunkGrid {
             .or_insert_with(|| Chunk::new(coord, bounds))
     }
 
+    /// Run `edit` on each of the chunks at `coords`, all distinct, in parallel.
+    /// A chunk `edit` writes nothing to is not allocated.
+    ///
+    /// The result does not depend on how the work was scheduled: an edit sees
+    /// its own chunk and nothing else, and the chunks go back in the order of
+    /// `coords`.
+    pub fn edit_chunks(&mut self, coords: &[ChunkCoord], edit: impl Fn(&mut ChunkSlot) + Sync) {
+        let mut slots: Vec<ChunkSlot> = coords
+            .iter()
+            .map(|&coord| {
+                ChunkSlot::new(coord, self.chunk_bounds(coord), self.chunks.remove(&coord))
+            })
+            .collect();
+        slots
+            .par_iter_mut()
+            .with_max_len(1)
+            .for_each(|slot| edit(slot));
+        for slot in slots {
+            let coord = slot.coord();
+            if let Some(chunk) = slot.into_chunk() {
+                self.chunks.insert(coord, chunk);
+            }
+        }
+    }
+
     pub fn chunks(&self) -> impl Iterator<Item = &Chunk> {
         self.chunks.values()
     }
@@ -275,6 +303,16 @@ impl ChunkGrid {
                 ),
             )
         }))
+    }
+}
+
+impl VoxelStore for ChunkGrid {
+    fn get(&self, local: Point3<f32>) -> Voxel {
+        ChunkGrid::get(self, local)
+    }
+
+    fn set(&mut self, local: Point3<f32>, voxel: Voxel) {
+        ChunkGrid::set(self, local, voxel);
     }
 }
 
@@ -426,6 +464,28 @@ mod tests {
         // Reading elsewhere must not allocate.
         assert_eq!(g.get(Point3::new(100.0, 100.0, 100.0)).density, -1.0);
         assert_eq!(g.chunk_count(), 1);
+    }
+
+    /// Editing keeps what a chunk held, and allocates only what is written.
+    #[test]
+    fn editing_chunks_allocates_only_what_is_written() {
+        let rock = Voxel::solid(crate::terrain::voxel::VoxelMaterial::Rock);
+        let mut g = grid(1.0);
+        g.set(Point3::new(1.0, 1.0, 1.0), rock);
+
+        let coords: Vec<_> = (0..3).map(|x| ChunkCoord::new(x, 0, 0)).collect();
+        g.edit_chunks(&coords, |slot| {
+            if slot.coord().x < 2 {
+                let corner = Point3::new(slot.coord().x as f32 * 32.0, 0.0, 0.0);
+                assert_eq!(slot.get(corner), Voxel::air());
+                slot.set(corner, rock);
+            }
+        });
+
+        assert_eq!(g.coords(), coords[..2]);
+        assert_eq!(g.get(Point3::new(1.0, 1.0, 1.0)), rock);
+        assert_eq!(g.get(Point3::new(0.0, 0.0, 0.0)), rock);
+        assert_eq!(g.get(Point3::new(32.0, 0.0, 0.0)), rock);
     }
 
     #[test]

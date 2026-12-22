@@ -16,6 +16,7 @@ pub mod blast;
 mod chunk;
 mod chunk_grid;
 mod chunk_rebuild;
+mod chunk_slot;
 mod csg;
 mod excavation;
 pub mod field;

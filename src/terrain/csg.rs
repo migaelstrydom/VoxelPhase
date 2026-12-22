@@ -12,8 +12,17 @@
 
 use nalgebra::Point3;
 
-use super::chunk_grid::ChunkGrid;
 use super::voxel::{Voxel, VoxelMaterial};
+
+/// Voxels that can be read and written by grid-local position: a whole grid, or
+/// one chunk of it.
+pub(super) trait VoxelStore {
+    /// Voxel at `local`. Unallocated space reads as air.
+    fn get(&self, local: Point3<f32>) -> Voxel;
+
+    /// Write `voxel` at `local`, allocating what is needed to hold it.
+    fn set(&mut self, local: Point3<f32>, voxel: Voxel);
+}
 
 /// How close to the iso-surface a lattice sample is allowed to land, as a
 /// fraction of a voxel.
@@ -100,7 +109,7 @@ pub(super) fn sample_range(min: f32, max: f32, step: f32) -> (i32, i32) {
 /// The distance is debiased before it is encoded, so no feature can leave a
 /// sample sitting exactly on its own surface. See [`SURFACE_BAND`].
 pub(super) fn union_solid(
-    grid: &mut ChunkGrid,
+    grid: &mut impl VoxelStore,
     pos: Point3<f32>,
     sdf: f32,
     step: f32,
@@ -127,7 +136,7 @@ pub(super) fn union_solid(
 
 /// Give a solid sample `material`, leaving its density, and so the surface,
 /// as it was. An air sample is left alone.
-pub(super) fn paint_solid(grid: &mut ChunkGrid, pos: Point3<f32>, material: VoxelMaterial) {
+pub(super) fn paint_solid(grid: &mut impl VoxelStore, pos: Point3<f32>, material: VoxelMaterial) {
     let existing = grid.get(pos);
     if existing.density > 0.0 {
         grid.set(
@@ -166,7 +175,12 @@ pub(super) fn carve_density(sdf_carve: f32, step: f32) -> f32 {
 ///
 /// Debiased on the same terms as [`union_solid`], and in the same direction: a
 /// sample exactly on the carve surface is inside the region being removed.
-pub(super) fn carve_with_sdf(grid: &mut ChunkGrid, pos: Point3<f32>, sdf_carve: f32, step: f32) {
+pub(super) fn carve_with_sdf(
+    grid: &mut impl VoxelStore,
+    pos: Point3<f32>,
+    sdf_carve: f32,
+    step: f32,
+) {
     let existing = grid.get(pos);
     let new_density = existing.density.min(carve_density(sdf_carve, step));
     if new_density >= existing.density {
