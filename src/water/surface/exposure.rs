@@ -17,6 +17,11 @@
 //! the sea on any side reads as the sea's, and a long narrow lake neither as
 //! calm as across it nor as rough as along it. The blur fades the waves out
 //! over a few metres where open water runs under a roof, rather than at a line.
+//!
+//! The whole level is measured, wherever its water is, so in play a
+//! [`Survey`] does it a stage at a time, a stage a frame.
+
+use std::ops::Range;
 
 use crate::water::field::{WaterField, WET_DEPTH};
 use crate::water::geometry::{Column, CHUNK_COLUMNS, COLUMN_SIZE};
@@ -99,143 +104,213 @@ impl Default for WindExposure {
 
 impl WindExposure {
     /// The exposure of the field's water as it stands, `sea` if its open map
-    /// edges look out over the sea.
+    /// edges look out over the sea. Measured at once.
     pub fn of(field: &WaterField, sea: bool) -> Self {
+        let mut survey = Survey::new(field, sea);
         let mut exposure = Self::default();
-        exposure.refresh(field, sea);
+        while !survey.advance(field, &mut exposure) {}
         exposure
     }
 
-    /// Measure the field's water again; the version moves only if the map
+    /// Take what a survey measured; the version moves only if the map
     /// changed.
-    pub fn refresh(&mut self, field: &WaterField, sea: bool) {
+    fn take(&mut self, mut measured: Self) {
+        measured.version = self.version;
+        if *self != measured {
+            measured.version = self.version.wrapping_add(1);
+            *self = measured;
+        }
+    }
+}
+
+/// Stages the field's cover is read in, each a share of its chunks.
+const COVER_STAGES: usize = 4;
+
+/// The stages of a survey: the cover, the fetch along each direction, and
+/// the blur.
+const STAGES: usize = COVER_STAGES + DIRECTIONS.len() + 1;
+
+/// A measurement of the water's exposure under way, a stage at a time.
+///
+/// Water that moves while it is read may be seen before in one share of the
+/// chunks and after in another; the next survey puts that right.
+pub struct Survey {
+    /// The column at the map's minimum corner.
+    min: Column,
+    width: usize,
+    depth: usize,
+    /// Whether the field's open edges look out over the sea.
+    sea: bool,
+    /// Stages done.
+    done: usize,
+    cover: Vec<Cover>,
+    /// Peak wavelengths summed over the directions swept so far, per texel.
+    sum: Vec<f32>,
+}
+
+impl Survey {
+    pub fn new(field: &WaterField, sea: bool) -> Self {
         let (min, max) = field.graph().column_bounds();
         let width = ((max.i - min.i + 1) / COLUMNS_PER_TEXEL).max(0) as usize;
         let depth = ((max.k - min.k + 1) / COLUMNS_PER_TEXEL).max(0) as usize;
-        let cover = covers(field, min, width, depth);
-        let edge_fetch = if sea { FETCH_CAP } else { 0.0 };
-        let peak = blur(&mean_peak(&cover, width, depth, edge_fetch), width, depth);
-        let origin = min.min_corner();
-        let beyond = if sea { peak_wavelength(FETCH_CAP) } else { 0.0 };
-        if (origin, width, depth, beyond) != (self.origin, self.width, self.depth, self.beyond)
-            || peak != self.peak
-        {
-            *self = Self {
-                origin,
+        Self {
+            min,
+            width,
+            depth,
+            sea,
+            done: 0,
+            cover: vec![Cover::Void; width * depth],
+            sum: vec![0.0; width * depth],
+        }
+    }
+
+    /// Do the next stage. The last gives `exposure` what was measured, and
+    /// returns true: the survey is over.
+    pub fn advance(&mut self, field: &WaterField, exposure: &mut WindExposure) -> bool {
+        let stage = self.done;
+        self.done += 1;
+        if stage < COVER_STAGES {
+            let chunks = field.cells().chunks.len();
+            let share = |n: usize| chunks * n / COVER_STAGES;
+            self.read_cover(field, share(stage)..share(stage + 1));
+        } else if let Some(&direction) = DIRECTIONS.get(stage - COVER_STAGES) {
+            let edge_fetch = if self.sea { FETCH_CAP } else { 0.0 };
+            let (width, depth) = (self.width, self.depth);
+            add_peaks(
+                &mut self.sum,
+                &self.cover,
                 width,
                 depth,
-                peak,
-                beyond,
-                version: self.version.wrapping_add(1),
-            };
+                edge_fetch,
+                direction,
+            );
+        } else {
+            exposure.take(self.finish());
+        }
+        self.done == STAGES
+    }
+
+    fn finish(&mut self) -> WindExposure {
+        let directions = DIRECTIONS.len() as f32;
+        self.sum.iter_mut().for_each(|s| *s /= directions);
+        WindExposure {
+            origin: self.min.min_corner(),
+            width: self.width,
+            depth: self.depth,
+            peak: blur(&self.sum, self.width, self.depth),
+            beyond: if self.sea {
+                peak_wavelength(FETCH_CAP)
+            } else {
+                0.0
+            },
+            version: 0,
         }
     }
-}
 
-/// Each texel's cover, from the top wet cell of the columns in it: open if
-/// any of them stands under open sky, else roofed if any is wet.
-fn covers(field: &WaterField, min: Column, width: usize, depth: usize) -> Vec<Cover> {
-    let mut cover = vec![Cover::Void; width * depth];
-    let cells = field.cells();
-    let graph = field.graph();
-    for (slot, coord) in graph.chunk_coords().enumerate() {
-        let chunk = &cells.chunks[slot];
-        for local in 0..(CHUNK_COLUMNS * CHUNK_COLUMNS) as usize {
-            let (start, end) = (
-                chunk.offsets[local] as usize,
-                chunk.offsets[local + 1] as usize,
-            );
-            if start == end {
-                continue;
-            }
-            let i = coord.x * CHUNK_COLUMNS + local as i32 % CHUNK_COLUMNS - min.i;
-            let k = coord.z * CHUNK_COLUMNS + local as i32 / CHUNK_COLUMNS - min.k;
-            let (x, z) = (
-                (i / COLUMNS_PER_TEXEL) as usize,
-                (k / COLUMNS_PER_TEXEL) as usize,
-            );
-            if x >= width || z >= depth {
-                continue;
-            }
-            let here = match (start..end).rev().find(|&c| chunk.depth[c] > WET_DEPTH) {
-                None => Cover::Dry,
-                Some(top) if chunk.ceiling[top].is_finite() => Cover::Roofed,
-                Some(_) => Cover::Open,
-            };
-            // Open water anywhere in the texel makes it open; else any water
-            // makes it roofed; else any terrain makes it dry.
-            let rank = |c: Cover| match c {
-                Cover::Void => 0,
-                Cover::Dry => 1,
-                Cover::Roofed => 2,
-                Cover::Open => 3,
-            };
-            let texel = &mut cover[z * width + x];
-            if rank(here) > rank(*texel) {
-                *texel = here;
-            }
-        }
-    }
-    cover
-}
-
-/// Each open texel's peak wavelength, averaged over the fetch along every
-/// direction; zero over dry and roofed texels, and over the void that of
-/// `edge_fetch`. Fetch along a direction is the run of open texels behind a
-/// texel, so it is found in one sweep per direction, each texel extending the
-/// run of the one behind it. A run reaching back to the void, or past the
-/// map's edge, starts there with `edge_fetch`: the sea's, if the field opens
-/// onto one.
-fn mean_peak(cover: &[Cover], width: usize, depth: usize, edge_fetch: f32) -> Vec<f32> {
-    let mut sum = vec![0.0f32; cover.len()];
-    let mut run = vec![0.0f32; cover.len()];
-    for &(dx, dz) in &DIRECTIONS {
-        let step = TEXEL_SIZE * ((dx * dx + dz * dz) as f32).sqrt();
-        // Visit texels so the one behind each, at (x - dx, z - dz), comes
-        // first.
-        let xs: Vec<usize> = if dx >= 0 {
-            (0..width).collect()
-        } else {
-            (0..width).rev().collect()
-        };
-        let zs: Vec<usize> = if dz >= 0 {
-            (0..depth).collect()
-        } else {
-            (0..depth).rev().collect()
-        };
-        for &z in &zs {
-            for &x in &xs {
-                let here = z * width + x;
-                match cover[here] {
-                    Cover::Open => {}
-                    Cover::Void => {
-                        run[here] = edge_fetch;
-                        sum[here] += peak_wavelength(edge_fetch);
-                        continue;
-                    }
-                    Cover::Dry | Cover::Roofed => {
-                        run[here] = 0.0;
-                        continue;
-                    }
+    /// Read the cover of the texels over the chunks in `slots`, from the top wet
+    /// cell of the columns in each: open if any of them stands under open sky,
+    /// else roofed if any is wet.
+    fn read_cover(&mut self, field: &WaterField, slots: Range<usize>) {
+        let (min, width, depth) = (self.min, self.width, self.depth);
+        let cells = field.cells();
+        for chunk in &cells.chunks[slots] {
+            let coord = chunk.coord;
+            for local in 0..(CHUNK_COLUMNS * CHUNK_COLUMNS) as usize {
+                let (start, end) = (
+                    chunk.offsets[local] as usize,
+                    chunk.offsets[local + 1] as usize,
+                );
+                if start == end {
+                    continue;
                 }
-                let behind = (x as i32 - dx, z as i32 - dz);
-                let inside = behind.0 >= 0
-                    && behind.1 >= 0
-                    && (behind.0 as usize) < width
-                    && (behind.1 as usize) < depth;
-                let before = if inside {
-                    run[behind.1 as usize * width + behind.0 as usize]
-                } else {
-                    edge_fetch
+                let i = coord.x * CHUNK_COLUMNS + local as i32 % CHUNK_COLUMNS - min.i;
+                let k = coord.z * CHUNK_COLUMNS + local as i32 / CHUNK_COLUMNS - min.k;
+                let (x, z) = (
+                    (i / COLUMNS_PER_TEXEL) as usize,
+                    (k / COLUMNS_PER_TEXEL) as usize,
+                );
+                if x >= width || z >= depth {
+                    continue;
+                }
+                let here = match (start..end).rev().find(|&c| chunk.depth[c] > WET_DEPTH) {
+                    None => Cover::Dry,
+                    Some(top) if chunk.ceiling[top].is_finite() => Cover::Roofed,
+                    Some(_) => Cover::Open,
                 };
-                run[here] = (before + step).min(FETCH_CAP);
-                sum[here] += peak_wavelength(run[here]);
+                // Open water anywhere in the texel makes it open; else any water
+                // makes it roofed; else any terrain makes it dry.
+                let rank = |c: Cover| match c {
+                    Cover::Void => 0,
+                    Cover::Dry => 1,
+                    Cover::Roofed => 2,
+                    Cover::Open => 3,
+                };
+                let texel = &mut self.cover[z * width + x];
+                if rank(here) > rank(*texel) {
+                    *texel = here;
+                }
             }
         }
     }
-    let directions = DIRECTIONS.len() as f32;
-    sum.iter_mut().for_each(|s| *s /= directions);
-    sum
+}
+
+/// Add to `sum` each open texel's peak wavelength over its fetch along
+/// `direction`: nothing over dry and roofed texels, and over the void that of
+/// `edge_fetch`. Fetch along a direction is the run of open texels behind a
+/// texel, so it is found in one sweep, each texel extending the run of the
+/// one behind it. A run reaching back to the void, or past the map's edge,
+/// starts there with `edge_fetch`: the sea's, if the field opens onto one.
+fn add_peaks(
+    sum: &mut [f32],
+    cover: &[Cover],
+    width: usize,
+    depth: usize,
+    edge_fetch: f32,
+    (dx, dz): (i32, i32),
+) {
+    let mut run = vec![0.0f32; cover.len()];
+    let step = TEXEL_SIZE * ((dx * dx + dz * dz) as f32).sqrt();
+    // Visit texels so the one behind each, at (x - dx, z - dz), comes
+    // first.
+    let xs: Vec<usize> = if dx >= 0 {
+        (0..width).collect()
+    } else {
+        (0..width).rev().collect()
+    };
+    let zs: Vec<usize> = if dz >= 0 {
+        (0..depth).collect()
+    } else {
+        (0..depth).rev().collect()
+    };
+    for &z in &zs {
+        for &x in &xs {
+            let here = z * width + x;
+            match cover[here] {
+                Cover::Open => {}
+                Cover::Void => {
+                    run[here] = edge_fetch;
+                    sum[here] += peak_wavelength(edge_fetch);
+                    continue;
+                }
+                Cover::Dry | Cover::Roofed => {
+                    run[here] = 0.0;
+                    continue;
+                }
+            }
+            let behind = (x as i32 - dx, z as i32 - dz);
+            let inside = behind.0 >= 0
+                && behind.1 >= 0
+                && (behind.0 as usize) < width
+                && (behind.1 as usize) < depth;
+            let before = if inside {
+                run[behind.1 as usize * width + behind.0 as usize]
+            } else {
+                edge_fetch
+            };
+            run[here] = (before + step).min(FETCH_CAP);
+            sum[here] += peak_wavelength(run[here]);
+        }
+    }
 }
 
 /// A box blur over `BLUR_RADIUS` texels each way, one axis at a time.
@@ -264,6 +339,15 @@ fn blur(map: &[f32], width: usize, depth: usize) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mean_peak(cover: &[Cover], width: usize, depth: usize, edge_fetch: f32) -> Vec<f32> {
+        let mut sum = vec![0.0; cover.len()];
+        for direction in DIRECTIONS {
+            add_peaks(&mut sum, cover, width, depth, edge_fetch, direction);
+        }
+        let directions = DIRECTIONS.len() as f32;
+        sum.iter().map(|s| s / directions).collect()
+    }
 
     fn pond(width: usize, depth: usize, open: impl Fn(usize, usize) -> Cover) -> Vec<Cover> {
         (0..depth)

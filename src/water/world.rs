@@ -122,7 +122,6 @@ impl WaterWorld {
         self.versions.update(cells, 0..cells.chunks.len());
         self.note_falls();
         self.falling = FallingWater::build(&self.field);
-        self.waves.measure_exposure(&self.field);
     }
 
     /// Advance by one frame.

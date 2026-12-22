@@ -22,7 +22,7 @@ use crate::water::geometry::{Column, SpanChunkCoord, CHUNK_COLUMNS, COLUMNS_PER_
 use crate::water::ids::WaterBodyId;
 use crate::water::query::FIELD_BODY;
 use crate::water::surface::{
-    corner_floor, MaskSource, RippleConfig, RippleTiles, Swell, TileMask, WindExposure,
+    corner_floor, MaskSource, RippleConfig, RippleTiles, Survey, Swell, TileMask, WindExposure,
     TILE_CORNERS,
 };
 
@@ -47,7 +47,7 @@ pub struct Sea {
     pub swell: Swell,
 }
 
-/// Seconds between measurements of the water's wind exposure: the shape of
+/// Seconds between surveys of the water's wind exposure: the shape of
 /// the water changes slowly, and the chop fades with it.
 const EXPOSURE_PERIOD: f32 = 1.0;
 
@@ -56,8 +56,10 @@ pub struct SurfaceWaves {
     ripples: RippleTiles,
     sea: Option<Sea>,
     exposure: WindExposure,
-    /// Seconds since the exposure was last measured.
-    exposure_age: f32,
+    /// The survey of the exposure under way, if one is.
+    survey: Option<Survey>,
+    /// Seconds since the last survey was begun.
+    survey_age: f32,
 }
 
 impl SurfaceWaves {
@@ -65,7 +67,8 @@ impl SurfaceWaves {
         Self {
             ripples: RippleTiles::new(RippleConfig::default()),
             exposure: WindExposure::of(field, config.ocean.is_some()),
-            exposure_age: 0.0,
+            survey: None,
+            survey_age: 0.0,
             sea: config.ocean.as_ref().map(|ocean| Sea {
                 level: ocean.level,
                 swell: Swell {
@@ -81,16 +84,21 @@ impl SurfaceWaves {
         let masks = FieldMasks { field };
         self.ripples.refresh_masks(&masks);
         self.ripples.step(dt, &masks);
-        self.exposure_age += dt;
-        if self.exposure_age >= EXPOSURE_PERIOD {
-            self.measure_exposure(field);
-        }
+        self.survey_exposure(field, dt);
     }
 
-    /// Measure the water's wind exposure again, as it now stands.
-    pub fn measure_exposure(&mut self, field: &WaterField) {
-        self.exposure.refresh(field, self.sea.is_some());
-        self.exposure_age = 0.0;
+    /// Do a stage of the survey under way, or begin one once it is time.
+    fn survey_exposure(&mut self, field: &WaterField, dt: f32) {
+        self.survey_age += dt;
+        if self.survey.is_none() && self.survey_age >= EXPOSURE_PERIOD {
+            self.survey = Some(Survey::new(field, self.sea.is_some()));
+            self.survey_age = 0.0;
+        }
+        if let Some(survey) = &mut self.survey {
+            if survey.advance(field, &mut self.exposure) {
+                self.survey = None;
+            }
+        }
     }
 
     /// How exposed the water is to the wind, for the chop.
@@ -385,5 +393,24 @@ mod in_a_level {
             downstream > 1.0e-2 && upstream < 1.0e-3,
             "ripples {downstream} m downstream, {upstream} m upstream"
         );
+    }
+
+    /// Surveyed a stage a frame, the wind's map ends as it does measured at
+    /// once, and is not drawn anew when the next survey finds the same.
+    #[test]
+    fn a_survey_over_frames_ends_where_one_at_once_does() {
+        let level = load_level(Path::new("levels/island_sea.level.ron")).unwrap();
+        let terrain = build_terrain(&level);
+        let config = level.water.as_ref().unwrap();
+        let water = WaterWorld::from_config(config, &terrain);
+        let mut waves = SurfaceWaves::new(config, water.field());
+        let at_once = std::mem::take(&mut waves.exposure);
+        let second = |waves: &mut SurfaceWaves| {
+            (0..80).for_each(|_| waves.step(water.field(), 1.0 / 60.0));
+        };
+        second(&mut waves);
+        assert_eq!(waves.exposure, at_once);
+        second(&mut waves);
+        assert_eq!(waves.exposure.version, at_once.version);
     }
 }
