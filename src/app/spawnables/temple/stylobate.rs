@@ -5,7 +5,7 @@
 //!   Stylobate ── sculpture ──▶ one stepped solid ─┐
 //!             ── plan ───────▶ CutPlan ───────────┴─▶ Laid: a course of a
 //!                                                     block per tile
-//!   twice a column bay: joints right through         │
+//!   once a column bay: joints right through          │
 //!   round the rim: each block in its courses too     ▼
 //!                     a static body per block, its courses as the triangles
 //!                     of their skins (`crate::held`), on a footing of its own
@@ -14,8 +14,8 @@
 //! One floor would be a body 28 m long over thousands of the terrain's
 //! triangles, once loose. A block is let go of when the ground under its
 //! middle goes, and falls alone, with what stood on it. One close to a blast
-//! cracks into slabs (`cleave::BrittleSolid`), those still in the ground
-//! standing on footings of their own: whole, it would span the crater.
+//! cracks in two (`cleave::BrittleSolid`), a slab still in the ground
+//! standing on a footing of its own.
 
 use std::sync::{Arc, LazyLock};
 
@@ -62,9 +62,10 @@ const OVER_TREAD: f32 = 0.002;
 const MOST_CORNERS: usize = 24;
 
 /// How a course cracks: under a blast of this many N·s/m², a grenade's
-/// within 2 m of its middle, in two. Every loose slab touches all those round
-/// it, so more or smaller ones make a pile that is slow to solve; larger ones
-/// than these span the crater, and the floor over it stays shut.
+/// within 2 m of its middle, in two, and never again. Every loose slab
+/// touches all those round it, so more or smaller ones make a pile that is
+/// slow to solve. Ones this large span the crater of a grenade or two: the
+/// floor breaks up under a barrage, and no sooner.
 const CRACKING: CleaveRule = CleaveRule {
     threshold: 1350.0,
     pieces: 2,
@@ -74,9 +75,6 @@ const CRACKING: CleaveRule = CleaveRule {
 /// How many times that a knock must be, in N·s, to crack one: a column
 /// falling its own height does, and one that rocks on it does not.
 const TOUGHENED: f32 = 20.0;
-/// How many times over: a second grenade breaks the slabs the first left
-/// spanning its crater.
-const CRACKED_AT_MOST: u32 = 2;
 /// How far a bond between two courses of a block reaches, m.
 const BED_REACH: f32 = 1.0;
 
@@ -384,7 +382,7 @@ impl Block<'_> {
             .fold(Cuttable::new(Arc::new(pieces)), |cuttable, (&c, centre)| {
                 cuttable.with(c, centre)
             });
-        BrittleSolid::new(CRACKING, cuttable).cleaving_at_most(CRACKED_AT_MOST)
+        BrittleSolid::new(CRACKING, cuttable)
     }
 
     /// Its entity, on ground at height `level`: standing on a footing if it
@@ -601,22 +599,27 @@ mod tests {
         );
     }
 
-    /// The ground going from under the middle of the floor takes the blocks
-    /// over it and no other, though there is a roof of ground over them all:
+    /// The ground going from under the middle of a block takes the blocks over
+    /// it and no other, though there is a roof of ground over them all:
     /// what is asked after is the ground a footing stands in.
     #[test]
     fn a_blast_under_it_lets_go_of_the_blocks_over_it_alone() {
         let roof =
             "Island(center: (0.0, 20.0, 0.0), half_extents: (20.0, 2.0, 20.0), edge_noise: 0.0)";
         let (mut world, blocks) = temple(ground(roof));
-        assert_eq!(blocks.len(), 11 * 17);
+        assert_eq!(blocks.len(), 6 * 9);
         assert!(standing(&world, &blocks).iter().all(|(stands, _)| *stands));
 
-        blast(&mut world, Point3::new(0.0, -0.5, 0.0));
+        let under = standing(&world, &blocks)
+            .iter()
+            .map(|(_, at)| Point3::new(at.x, -0.5, at.z))
+            .min_by(|a, b| a.x.hypot(a.z).total_cmp(&b.x.hypot(b.z)))
+            .unwrap();
+        blast(&mut world, under);
         breakage::run(&mut world);
 
         let after = standing(&world, &blocks);
-        let near = |at: &Point3<f32>| at.x.hypot(at.z);
+        let near = |at: &Point3<f32>| (at.x - under.x).hypot(at.z - under.z);
         let loose: Vec<f32> = after.iter().filter(|b| !b.0).map(|b| near(&b.1)).collect();
         assert!(!loose.is_empty(), "no block was let go of");
         assert!(loose.iter().all(|&away| away < 6.0), "{loose:?}");
@@ -701,25 +704,26 @@ mod tests {
             assert!(most < 0.02, "the temple moved {most} m on its floor");
         }
 
-        /// A grenade on the floor cracks the blocks round it, and a second
-        /// drops some of the slabs into the crater in most places: in the rest
-        /// they wedge over it. The blocks further off are where they were.
+        /// Grenades on one spot of the floor crack the blocks round it into a
+        /// few slabs, however many go off. None falls through the ground, and
+        /// the blocks further off are where they were.
         #[test]
-        fn two_grenades_open_its_floor() {
+        fn grenades_on_its_floor_leave_a_few_slabs() {
             const TRIES: usize = 9;
-            let opened = |k: usize| {
+            const GRENADES: usize = 3;
+            /// Four blocks meet at a corner, and each cracks in two.
+            const MOST: usize = 8;
+            (0..TRIES).into_par_iter().for_each(|k| {
                 let (x, z) = ((k % 3) as f32 * 0.5 - 0.4, (k / 3) as f32 * 1.4 - 1.3);
                 let (mut world, blocks) = temple(ground(""));
                 let marble: Vec<Entity> = marble(&world, &blocks).iter().map(|m| m.0).collect();
                 step(&mut world, 0.2);
                 let before = standing(&world, &blocks);
 
-                grenade(&mut world, Point3::new(x, 1.3, z));
-                step(&mut world, 1.5);
-                let cracked = slabs(&world, &marble).len();
-                assert!(cracked > 5, "{cracked} slabs loose at {x}, {z}");
-                grenade(&mut world, Point3::new(x, 1.0, z));
-                step(&mut world, 2.5);
+                for _ in 0..GRENADES {
+                    grenade(&mut world, Point3::new(x, 1.2, z));
+                    step(&mut world, 1.5);
+                }
 
                 for ((_, was), (stands, is)) in before.iter().zip(standing(&world, &blocks)) {
                     if (was.x - x).hypot(was.z - z) > 6.0 {
@@ -727,12 +731,11 @@ mod tests {
                     }
                 }
                 let slabs = slabs(&world, &marble);
+                let count = slabs.len();
+                assert!((1..=MOST).contains(&count), "{count} slabs at {x}, {z}");
                 let lowest = slabs.iter().map(|at| at.y).fold(f32::MAX, f32::min);
                 assert!(lowest > -4.0, "a slab fell through the ground to {lowest}");
-                lowest < -0.15
-            };
-            let open = (0..TRIES).into_par_iter().filter(|&k| opened(k)).count();
-            assert!(open * 3 >= TRIES * 2, "{open} floors of {TRIES} opened");
+            });
         }
 
         /// Where the loose stone of the floor is: every piece in motion or

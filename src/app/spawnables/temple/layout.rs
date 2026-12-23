@@ -140,16 +140,16 @@ impl TempleLayout {
         }
     }
 
-    /// The stepped floor, its blocks half as far apart as the columns: each
-    /// column stands on one block alone, and a block is small enough to drop
-    /// into the crater a grenade leaves under it, about 3 m across.
+    /// The stepped floor, a block to a column and to each bay within: every
+    /// column stands in the middle of one. Few and large, so that a barrage
+    /// leaves a pile that is quick to solve; blocks half as wide make four
+    /// times as many.
     pub fn stylobate(&self) -> Stylobate {
         let past = self.col_base_r + self.step_margin;
         let between = |half: f32| {
-            let paving = 0.5 * self.spacing;
-            let joints = (2.0 * half / paving).round() as usize;
+            let joints = (2.0 * half / self.spacing).round() as usize;
             (0..joints)
-                .map(|joint| (joint as f32 + 0.5) * paving - half)
+                .map(|joint| (joint as f32 + 0.5) * self.spacing - half)
                 .collect()
         };
         Stylobate {
