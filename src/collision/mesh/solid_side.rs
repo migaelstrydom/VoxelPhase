@@ -141,12 +141,13 @@ fn is_outpushed(index: usize, faces: &[ContactFace], candidates: &[Option<Candid
             return false;
         };
         let other_face = &faces[other_index];
-        other_index != index
+        // Most faces are no shorter a way out, and that is the quickest to tell.
+        let sooner =
+            other.push < candidate.push || (other.push == candidate.push && other_index < index);
+        sooner
             && face.normal.dot(&other_face.normal) < 0.0
             && is_behind(face, other_face)
             && is_behind(other_face, face)
-            && (other.push < candidate.push
-                || (other.push == candidate.push && other_index < index))
     })
 }
 

@@ -30,7 +30,7 @@ use nalgebra::{Point3, Vector3};
 use smallvec::SmallVec;
 
 use crate::collision::contact::ContactPoint;
-use crate::collision::mesh::crease_edges::{convex_creases, straight_run, ConvexCrease};
+use crate::collision::mesh::crease_edges::{convex_creases, ConvexCrease, PatchRidges};
 use crate::collision::mesh::seam_filter::FilteredPatch;
 use crate::collision::mesh::solid_plane::{clip_segment, SolidPlane};
 use crate::collision::mesh::way_out::WaysOut;
@@ -41,10 +41,12 @@ const SQUARE_EPSILON: f32 = 1e-3;
 
 /// Add crease-edge contacts for a convex shape to `out`: the shape given as
 /// its face `planes`, and `extent(u)`, the furthest `u · x` over its points.
+/// `ridges` are those of `patch`.
 pub fn crease_edge_contacts(
     planes: &[SolidPlane],
     extent: impl Fn(&Vector3<f32>) -> f32,
     patch: &FilteredPatch,
+    ridges: &PatchRidges,
     ways_out: &WaysOut<impl Fn(&Vector3<f32>) -> f32>,
     margin: f32,
     out: &mut SmallVec<[ContactPoint; 4]>,
@@ -59,7 +61,7 @@ pub fn crease_edge_contacts(
         let crease = Crease {
             point: edge.a,
             along: (edge.b - edge.a).normalize(),
-            run: straight_run(patch, edge),
+            run: ridges.straight_run(edge),
             normal_a: edge.normal_a,
             normal_b,
         };

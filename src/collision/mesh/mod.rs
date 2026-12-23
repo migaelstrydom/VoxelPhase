@@ -1,5 +1,6 @@
 pub mod border;
 pub mod capsule_patch;
+pub mod corner_index;
 pub mod crease_contacts;
 pub mod crease_edges;
 pub mod gjk_patch;

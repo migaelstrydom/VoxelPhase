@@ -18,6 +18,7 @@ use crate::collision::contact::{ContactManifold, ContactPoint};
 use crate::collision::contact_reducer::ContactReducer;
 use crate::collision::discrete::clipping::clip_against_face_sides;
 use crate::collision::mesh::crease_contacts::crease_edge_contacts;
+use crate::collision::mesh::crease_edges::PatchRidges;
 use crate::collision::mesh::polygon::point_in_convex_polygon;
 use crate::collision::mesh::seam_filter::{ContactFace, FilteredPatch};
 use crate::collision::mesh::solid_plane::SolidPlane;
@@ -151,6 +152,7 @@ pub fn gjk_patch_manifold<S: ConvexSupport + SupportFaceExtractor + MeshContactS
             &planes,
             |u| shape.support(*u).coords.dot(u),
             patch,
+            &PatchRidges::of(patch),
             &ways_out,
             margin,
             &mut all_points,
