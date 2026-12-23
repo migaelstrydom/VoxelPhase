@@ -11,7 +11,7 @@ use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World};
 
-use super::column::{column, COLUMN_SIDES};
+use super::column::{column, FLUTES};
 use super::entablature::beam;
 use super::layout::{TempleLayout, PHI};
 use super::pediment::{figure_gable, solids_gable};
@@ -154,7 +154,7 @@ fn marble_breaks(marble: MaterialId) -> BreakFace {
 }
 
 impl TempleDef {
-    /// A column, a beam's wall and a gable's tympanum of this temple, each
+    /// A column's shaft, a beam's wall and a gable's tympanum of this temple, each
     /// whole and as a blow from `from` (in the piece's frame) cracks it,
     /// drawn in `materials` as [`Spawnable::create_materials`] orders them.
     pub fn marble_samples(
@@ -188,7 +188,7 @@ impl TempleDef {
 
     fn column(&self, lay: &TempleLayout, materials: &[MaterialId], flute: u32) -> MarblePiece {
         let key = self.key(Kind::Column, &[flute]);
-        MarblePiece::new(key, vec![column(lay, flute)], materials)
+        MarblePiece::new(key, column(lay, flute), materials)
     }
 
     fn end_beam(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
@@ -306,7 +306,7 @@ impl TempleDef {
         for (index, (x, z)) in ends.chain(sides).enumerate() {
             // Each column turned to a different flute of the one texture:
             // steps of the golden ratio seldom land two on the same one.
-            let flute = ((index as f32 * PHI).fract() * COLUMN_SIDES as f32) as u32;
+            let flute = ((index as f32 * PHI).fract() * FLUTES as f32) as u32;
             let column = self.column(lay, materials, flute);
             pieces.push((column, facing(x, lay.stylobate_top, z, 0.0)));
         }
@@ -357,7 +357,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     let of = |stones: Vec<Stone>| sculpture(&stones);
     vec![
         ("temple_stylobate", lay.stylobate().sculpture()),
-        ("temple_column", of(vec![column(&lay, 0)])),
+        ("temple_column", of(column(&lay, 0))),
         ("temple_end_beam", of(beam(&lay, lay.end_run()))),
         ("temple_side_beam", of(beam(&lay, lay.side_run()))),
         ("temple_solids_gable", of(solids_gable(&lay))),
@@ -452,7 +452,7 @@ mod tests {
         let lying =
             UnitQuaternion::from_axis_angle(&Vector3::z_axis(), std::f32::consts::FRAC_PI_2);
         let at = Vector3::new(0.0, lay.col_base_r + drop, 0.0);
-        MarblePiece::new(key, vec![column(&lay, 0)], &MATERIALS).spawn(
+        MarblePiece::new(key, column(&lay, 0), &MATERIALS).spawn(
             &mut world,
             Isometry3::from_parts(at.into(), lying),
             marble_breaks(MARBLE_MATERIAL),
@@ -521,9 +521,11 @@ mod tests {
     #[test]
     fn a_column_laid_down_gently_stays_whole() {
         let mut world = dropped_column(0.1);
+        let (standing, capital) = (colliders(&world), drawn(&world, MARBLE_MATERIAL));
         settle(&mut world, 120);
-        assert_eq!(colliders(&world), 1);
-        assert_eq!(drawn(&world, MARBLE_MATERIAL), 0.0, "a break is showing");
+        assert_eq!(colliders(&world), standing);
+        let shown = drawn(&world, MARBLE_MATERIAL) - capital;
+        assert!(shown.abs() < 1e-3, "a break is showing: {shown} m²");
     }
 
     /// The halves share out the column's fluted face between them and show
@@ -531,13 +533,18 @@ mod tests {
     #[test]
     fn a_column_that_falls_far_cracks_and_its_halves_keep_their_flutes() {
         let mut world = dropped_column(6.0);
+        let (standing, capital) = (colliders(&world), drawn(&world, MARBLE_MATERIAL));
         let fluted = drawn(&world, FLUTED_MATERIAL);
         settle(&mut world, 150);
-        assert_eq!(colliders(&world), 2, "the column did not crack in two");
+        assert_eq!(
+            colliders(&world),
+            standing + 1,
+            "the shaft did not crack in two"
+        );
 
         let lay = layout_for(TempleDef::default_front_columns());
         let section = std::f32::consts::PI * lay.col_top_r * lay.col_top_r;
-        let broken = drawn(&world, MARBLE_MATERIAL);
+        let broken = drawn(&world, MARBLE_MATERIAL) - capital;
         assert!(broken > 2.0 * section, "{broken} m² of break showing");
         let kept = drawn(&world, FLUTED_MATERIAL);
         assert!(

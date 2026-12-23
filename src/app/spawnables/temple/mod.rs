@@ -4,7 +4,7 @@
 //! ```text
 //!   def          TempleDef: the spawnable, its marble, and where each piece stands
 //!   layout       TempleLayout: every length, from the columns' height and number
-//!   column       the shafts
+//!   column       the fluted shafts and their capitals
 //!   entablature  the beams on them: architrave, painted frieze, cornice
 //!   pediment     the gables: the five solids in front, Euclid's figure behind
 //!   roof         its two panels

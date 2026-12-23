@@ -160,6 +160,7 @@ example.
 | `Cylinder` (`.capped()`), `Capsule`, `Dome` | rods, posts, pills, caps |
 | `Disc` | a flat round face with its texture laid across it (a barrel's head, a wheel's face) |
 | `Lathe` | anything turned: a profile of (radius, height) about +Y; a point given twice is a crease |
+| `FlutedDrum`, `FlutedShaft` | a drum of a fluted column, and a whole shaft that tapers and swells |
 | `Sweep` (`Sweep::closed` for a ring) | tubes along a path, of changing thickness: handles, horns, rope, rims |
 | `Ovoid` | balls and eggs (`Ellipsoid`), optionally `warped` |
 | `Clay` (`.grain(..)`) | sculpted organic forms: lumps smoothly blended, cut, carved, with relief |

@@ -63,20 +63,27 @@ impl Solid {
         block
     }
 
-    /// A round drum of `sides` sides about +Y, its foot at y 0, narrowing
-    /// from `base` to `top` over `height`.
-    pub fn frustum(base: f32, top: f32, height: f32, sides: u32) -> Self {
+    /// A round form of `sides` sides about +Y through `levels`, from the
+    /// foot up: heights, each with the radius to its corners there.
+    pub fn round(levels: &[(f32, f32)], sides: u32) -> Self {
         let n = sides as usize;
-        let ring = |radius: f32, y: f32| {
-            (0..n).map(move |i| {
-                let angle = i as f32 * TAU / n as f32;
-                Vector3::new(radius * angle.cos(), y, radius * angle.sin())
+        let corners = levels
+            .iter()
+            .flat_map(|&(y, radius)| {
+                (0..n).map(move |i| {
+                    let (sin, cos) = (i as f32 * TAU / n as f32).sin_cos();
+                    Vector3::new(radius * cos, y, radius * sin)
+                })
             })
-        };
-        let walls = (0..n).map(|i| vec![i, (i + 1) % n, n + (i + 1) % n, n + i]);
+            .collect();
+        let head = (levels.len() - 1) * n;
+        let walls = (0..head).map(|corner| {
+            let next = corner - corner % n + (corner + 1) % n;
+            vec![corner, next, next + n, corner + n]
+        });
         Self {
-            corners: ring(base, 0.0).chain(ring(top, height)).collect(),
-            faces: [(0..n).collect(), (n..2 * n).collect()]
+            corners,
+            faces: [(0..n).collect(), (head..head + n).collect()]
                 .into_iter()
                 .chain(walls)
                 .collect(),

@@ -9,6 +9,7 @@
 //!   a surface over a square:           Sheet · Membrane
 //!   long and thin, gathered:           Strands
 //!   a web on rays:                     Fin
+//!   a column's, cut into flutes:         FlutedDrum · FlutedShaft
 //!   flat-faced:                        Block · BevelledBox · Stepped · Faceted · HullSolid
 //!   a hull worn down:                  WornHull
 //!   modelled in lumps, skinned:        Clay
@@ -31,6 +32,7 @@ mod disc;
 mod ellipsoid;
 mod fin;
 mod fluted_drum;
+mod fluted_shaft;
 mod hull;
 mod lathe;
 pub mod measure;
@@ -58,6 +60,7 @@ pub use disc::Disc;
 pub use ellipsoid::{Ellipsoid, Ovoid};
 pub use fin::{Fin, FinHole, FinPaint, FinRay, FinTear};
 pub use fluted_drum::FlutedDrum;
+pub use fluted_shaft::FlutedShaft;
 #[cfg(test)]
 pub(crate) use hull::project_at_scale;
 pub use hull::{hull_mesh, HullSolid, PieceHull, SurfaceUvs};

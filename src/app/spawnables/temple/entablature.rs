@@ -106,11 +106,9 @@ pub(super) fn beam(lay: &TempleLayout, run: Run) -> Vec<Stone> {
     let taenia = architrave * (1.0 - TAENIA);
 
     let mut wall = Stone::new(&layer(0.0, frieze_top, 0.0))
-        .drawn(&layer(0.0, architrave, 0.0), Colour::WHITE)
-        .drawn(
-            &moulding(taenia, architrave, PAINTED, FLARE - PAINTED),
-            OCHRE,
-        )
+        .drawn(&layer(0.0, taenia, 0.0), Colour::WHITE)
+        .drawn(&layer(taenia, architrave, -PAINTED), Colour::WHITE)
+        .drawn(&moulding(taenia, architrave, 0.0, FLARE), OCHRE)
         .drawn(&layer(architrave, frieze_top, -RELIEF), Colour::WHITE)
         .cracking();
     let crown = top - CROWN * lay.cornice_h;

@@ -78,8 +78,12 @@ pub(super) struct Stone {
     centre: Vector3<f32>,
     /// What is drawn of it, about its centroid.
     part: Part,
-    /// Whether it cracks in two under a hard blow.
-    cracks: bool,
+    /// The blow that cracks it in two, as a share of the one that cracks a
+    /// squat block of the piece's mass. `None` for a stone that never does.
+    cracks: Option<f32>,
+    /// Whether it is one part with the stone before it, and never comes off
+    /// that: for a stone no one hull fits.
+    joined: bool,
 }
 
 impl Stone {
@@ -91,7 +95,8 @@ impl Stone {
             hull: Arc::new(hull.translated(-centre)),
             centre,
             part: Part::new(),
-            cracks: false,
+            cracks: None,
+            joined: false,
         }
     }
 
@@ -101,8 +106,20 @@ impl Stone {
     }
 
     /// One that cracks in two under a hard blow.
-    pub fn cracking(mut self) -> Self {
-        self.cracks = true;
+    pub fn cracking(self) -> Self {
+        self.cracking_at(1.0)
+    }
+
+    /// One that cracks at `share` of the blow a squat block of its piece's
+    /// mass takes.
+    pub fn cracking_at(mut self, share: f32) -> Self {
+        self.cracks = Some(share);
+        self
+    }
+
+    /// One part with the stone before it in its piece.
+    pub fn joined(mut self) -> Self {
+        self.joined = true;
         self
     }
 
@@ -140,7 +157,8 @@ pub(super) fn sculpture(stones: &[Stone]) -> Sculpture {
 
 /// A loose piece of the temple's marble.
 pub(super) struct MarblePiece {
-    /// Its stones, those after the first each bonded to the first.
+    /// Its stones: each after the first bonded to the first, or joined to
+    /// the one before it.
     stones: Vec<Stone>,
     /// How each looks.
     looks: Vec<Arc<Look>>,
@@ -177,7 +195,7 @@ impl MarblePiece {
     /// crack.
     fn cracking(&self, breaks: BreakFace) -> Option<(CleaveRule, CarvedPieces)> {
         let blocks: Vec<CarvedBlock> = (0..self.stones.len())
-            .filter(|&index| self.stones[index].cracks)
+            .filter(|&index| self.stones[index].cracks.is_some())
             .map(|index| CarvedBlock {
                 hull: self.stones[index].hull.clone(),
                 frame: Translation3::from(self.offset(index)).into(),
@@ -187,7 +205,9 @@ impl MarblePiece {
         if blocks.is_empty() {
             return None;
         }
-        let rule = stone_cleaving(self.stones.iter().map(Stone::mass).sum());
+        let mass: f32 = self.stones.iter().map(Stone::mass).sum();
+        let weakest = self.stones.iter().filter_map(|stone| stone.cracks);
+        let rule = stone_cleaving(mass * weakest.fold(1.0, f32::min));
         let halves = CarvedPieces::new(blocks, breaks, |hull| {
             ColliderDesc::convex_hull(hull).of(&MARBLE)
         });
@@ -258,19 +278,31 @@ impl MarblePiece {
         };
 
         let mut graph = PartGraph::default();
-        let parts: Vec<_> = colliders.iter().map(|&c| graph.add_part([c])).collect();
-        for index in 1..parts.len() {
+        let mut first = None;
+        let mut next = 0;
+        while next < self.stones.len() {
+            let start = next;
+            next += 1;
+            while self.stones.get(next).is_some_and(|stone| stone.joined) {
+                next += 1;
+            }
+            let part = graph.add_part(colliders[start..next].iter().copied());
+            let Some(first) = first else {
+                first = Some(part);
+                continue;
+            };
+            let mass = self.stones[start..next].iter().map(Stone::mass).sum();
             graph.bond(Bond {
-                a: parts[0],
-                b: parts[index],
-                anchor: Point3::from(self.offset(index)),
+                a: first,
+                b: part,
+                anchor: Point3::from(self.offset(start)),
                 reach: BOND_REACH,
                 threshold: BOND_BLAST,
-                toughness: Some(stone_cleaving(self.stones[index].mass()).threshold),
+                toughness: Some(stone_cleaving(mass).threshold),
             });
         }
         let cuttable = (0..self.stones.len())
-            .filter(|&index| self.stones[index].cracks)
+            .filter(|&index| self.stones[index].cracks.is_some())
             .fold(Cuttable::new(Arc::new(halves)), |cuttable, index| {
                 cuttable.with(colliders[index], self.offset(index))
             });

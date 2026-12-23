@@ -16,6 +16,19 @@ pub(super) const PHI: f32 = 1.618034;
 /// friction every marble joint needs; see [`MARBLE`](super::MARBLE).
 pub(super) const ROOF_SLOPE: f32 = 0.24;
 
+/// A column's radius at its head, as a share of its foot's, and how far it
+/// swells out of a straight taper, as a share of its height: as the
+/// Parthenon's narrows, and swelled three times as far, to be seen.
+const HEAD: f32 = 0.78;
+const ENTASIS: f32 = 0.0043;
+/// The capital, as shares of the column's height: the abacus's thickness and
+/// half its width, and the height of the echinus and its collar and the
+/// radius it spreads to.
+const ABACUS: f32 = 0.036;
+const ABACUS_HALF: f32 = 0.088;
+const ECHINUS: f32 = 0.042;
+const ECHINUS_R: f32 = 0.085;
+
 /// The entablature's layers, as shares of the columns' height: together a
 /// little under a third of it, as the Parthenon's are.
 const ARCHITRAVE: f32 = 0.12;
@@ -40,7 +53,13 @@ const ROOF_OUT: f32 = 0.012;
 pub(super) struct TempleLayout {
     pub col_base_r: f32,
     pub col_top_r: f32,
+    /// The column's height, its capital's included, and its shaft's.
     pub col_height: f32,
+    pub shaft_h: f32,
+    pub entasis: f32,
+    pub abacus_h: f32,
+    pub abacus_half: f32,
+    pub echinus_r: f32,
     pub spacing: f32,
     front_columns: u32,
     side_columns: u32,
@@ -90,8 +109,13 @@ impl TempleLayout {
 
         Self {
             col_base_r,
-            col_top_r: col_base_r * 0.82,
+            col_top_r: HEAD * col_base_r,
             col_height: ch,
+            shaft_h: (1.0 - ABACUS - ECHINUS) * ch,
+            entasis: ENTASIS * ch,
+            abacus_h: ABACUS * ch,
+            abacus_half: ABACUS_HALF * ch,
+            echinus_r: ECHINUS_R * ch,
             spacing,
             front_columns: def.front_columns,
             side_columns: def.side_columns,
