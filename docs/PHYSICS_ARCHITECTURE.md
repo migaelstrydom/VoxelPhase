@@ -260,7 +260,8 @@ dead instead of taking it into the spring.
   Scaling is therefore energy-free wherever those impulses are a contact solution, and
   made energy where they were not: through a contact opening, past a support's friction,
   or past its edge. `StaticsGate` scales a pair only when its lower body is in static
-  equilibrium on feasible impulses from its carriers, all the way down; `WarmStartRemap`
+  equilibrium on feasible impulses from its carriers, all the way down, and nothing
+  immovable (a sleeper, say) presses on it or on what it holds up; `WarmStartRemap`
   rescales warm starts when scales change, which otherwise pops a stack up. Derivation
   and measurements: `docs/SHOCK_PROPAGATION_STATICS.md`.
 

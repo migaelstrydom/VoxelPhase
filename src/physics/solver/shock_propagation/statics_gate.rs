@@ -24,6 +24,10 @@ const OPENING_SPEED: f32 = 0.05;
 /// `OPENING_SPEED` for the travel it asks for.
 const COMMANDED_SPIN: f32 = 0.1;
 
+/// How far down, of 1, an immovable body's push on another must point to press
+/// it onto what it stands on.
+const PRESSING_DOWN: f32 = 0.1;
+
 /// How far a load may fall outside the carriers' wrench cone, as a share of
 /// its size, and still count as held. A load held only within a looser 5 %
 /// let a knocked arch creep up for as long as it was watched.
@@ -61,7 +65,11 @@ const FORGET_AFTER_FRAMES: u64 = 600;
 /// it makes while its drive moves it is not one last frame's predicts. A
 /// body is *grounded* when its weight and the loads on it from higher bodies
 /// lie in its carriers' wrench cone, every carrier below it is grounded, and
-/// no driven body is striking it, about to, or driving into it. The load is
+/// no driven body is striking it, about to, or driving into it. Nor is a body
+/// grounded with something immovable on top of it, a sleeper say, or on top
+/// of what it holds up. What rests there is no weight: it pushes back as hard
+/// as it is pushed, so with the ground below it makes a vice, and scaling
+/// inside one tightens it every frame until something gives. The load is
 /// held to within 2 % of the cone, or within 1 % for a body that was not
 /// grounded last frame, so that one on the edge does not switch.
 #[derive(Default)]
@@ -71,6 +79,9 @@ pub(super) struct StaticsGate {
     /// Bodies a driven body will strike this frame through a contact that has
     /// not met yet.
     struck: FxHashSet<RigidBodyHandle>,
+    /// Bodies between the ground and something immovable on top of them, or of
+    /// what they hold up.
+    pressed: FxHashSet<RigidBodyHandle>,
     /// This frame's grounded bodies.
     grounded: FxHashMap<RigidBodyHandle, bool>,
     /// Last frame's grounded bodies.
@@ -125,6 +136,7 @@ impl StaticsGate {
     ) {
         self.frame += 1;
         self.collect_touching(bodies, manifolds, graph);
+        self.collect_pressed(bodies, manifolds, graph, gravity);
 
         for i in 0..self.order.len() {
             let body = self.order[i];
@@ -135,6 +147,7 @@ impl StaticsGate {
                 REGROUND_TOLERANCE
             };
             let grounded = !self.struck.contains(&body)
+                && !self.pressed.contains(&body)
                 && statics.is_some_and(|s| s.stands_on_grounded && self.holds(body, &s, tolerance));
             self.grounded.insert(body, grounded);
         }
@@ -191,6 +204,45 @@ impl StaticsGate {
         self.order.clear();
         self.order.extend(self.touching.keys().copied());
         self.order.sort_by_key(|body| graph.depth[body]);
+    }
+
+    /// The bodies something immovable presses down on, and all that hold them
+    /// up, found from the highest down.
+    fn collect_pressed(
+        &mut self,
+        bodies: &Arena<RigidBody>,
+        manifolds: &[SolverManifold],
+        graph: &ContactGraph,
+        gravity: Vector3<f32>,
+    ) {
+        self.pressed.clear();
+        let Some(down) = gravity.try_normalize(1e-6) else {
+            return;
+        };
+        for &body in self.order.iter().rev() {
+            let is_pressed = self.touching[&body].iter().any(|&index| {
+                let manifold = &manifolds[index];
+                let header = &manifold.header;
+                let (other, into_body) = if header.body_b == body {
+                    (header.body_a, 1.0)
+                } else {
+                    (Some(header.body_b), -1.0)
+                };
+                if is_ground(bodies, other) {
+                    return manifold
+                        .contacts
+                        .iter()
+                        .any(|c| c.gap <= 0.0 && c.normal.dot(&down) * into_body > PRESSING_DOWN);
+                }
+                other.is_some_and(|other| {
+                    graph.depth.get(&other) > graph.depth.get(&body)
+                        && self.pressed.contains(&other)
+                })
+            });
+            if is_pressed {
+                self.pressed.insert(body);
+            }
+        }
     }
 
     /// Both bodies of a pair that has not met, if one of them is driven and

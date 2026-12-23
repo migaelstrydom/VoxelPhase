@@ -190,6 +190,67 @@ fn a_jenga_tower_leaning_on_a_heavy_ball_regains_nothing() {
     assert_regains_nothing(&run(&case, RunOptions::default()));
 }
 
+/// Honeycomb walls that sleep in parts regain nothing when they wake (wall
+/// seeds 189 and 955).
+///
+/// Blocks still awake under sleeping ones were scaled though the sleepers, to
+/// the solve, do not move: caught between them and the ground, the blocks'
+/// contacts grew from 8 N·s to thousands, and when the sleepers woke the
+/// walls burst, regaining 21.8 and 4.4 J/kg.
+#[test]
+fn honeycomb_walls_that_sleep_in_parts_regain_nothing_on_waking() {
+    let wall = |columns, rows| {
+        let mut wall = HoneycombWallScenario::new();
+        wall.columns = columns;
+        wall.rows = rows;
+        Structure::HoneycombWall(wall)
+    };
+    let strolled_into = Case {
+        seed: 189,
+        structure: wall(5, 5),
+        frame_dt: 1.0 / 30.0,
+        ordered_contacts: true,
+        knocks: vec![
+            Knock {
+                body: 0.5520289,
+                velocity: Vector3::new(-0.21677399, 1.7368999, -1.2811933),
+            },
+            Knock {
+                body: 0.48177683,
+                velocity: Vector3::new(1.7953262, 1.2528095, -0.5822089),
+            },
+        ],
+        projectile: None,
+        walker: Some(WalkerScript {
+            bearing: 2.4688215,
+            run_up: 2.617557,
+            aim_across: -0.2421658,
+            sprint: false,
+            jump_from_edge: Some(-0.4868554),
+            run_seconds: 2.6133816,
+        }),
+    };
+    let sprinted_into = Case {
+        seed: 955,
+        structure: wall(3, 7),
+        frame_dt: 1.0 / 60.0,
+        ordered_contacts: true,
+        knocks: Vec::new(),
+        projectile: None,
+        walker: Some(WalkerScript {
+            bearing: 3.2763703,
+            run_up: 6.9953117,
+            aim_across: 0.04423082,
+            sprint: true,
+            jump_from_edge: Some(0.10502446),
+            run_seconds: 2.4075541,
+        }),
+    };
+    for case in [strolled_into, sprinted_into] {
+        assert_regains_nothing(&run(&case, RunOptions::default()));
+    }
+}
+
 fn assert_regains_nothing(verdict: &Verdict) {
     assert!(
         verdict.worst_gain < REGAINS_NOTHING,
