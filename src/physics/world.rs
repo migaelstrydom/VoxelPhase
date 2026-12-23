@@ -38,9 +38,8 @@ use super::hit::{Hit, HitConfig, HitRecorder, Shove};
 use super::impact::ImpactLedger;
 use super::impulses::PhysicsImpulse;
 use super::narrowphase::{
-    generate_dynamic_contacts, generate_static_contacts, prune_pair_caches, ContactHorizon,
-    ContactScope, GjkCacheMap, NarrowphaseConfig, NarrowphaseWorkBuffer, SatCacheMap,
-    SpeculativeConfig,
+    generate_dynamic_contacts, generate_static_contacts, ContactHorizon, ContactScope,
+    NarrowphaseConfig, NarrowphaseWorkBuffer, PairCaches, SpeculativeConfig,
 };
 use super::pipeline::integration::{integrate_bodies, integrate_forces};
 use super::pipeline::manifold::ManifoldCache;
@@ -274,10 +273,8 @@ pub struct PhysicsWorld {
     /// `update_contacts()`, so it is written once: after the frame's last
     /// substep, or by that next update if the caller ran fewer.
     manifold_cache_stale: bool,
-    /// SAT axis cache for OBB-OBB dynamic pair early-out.
-    sat_cache_map: SatCacheMap,
-    /// GJK warm-start cache for wildcard dynamic pairs.
-    gjk_cache_map: GjkCacheMap,
+    /// Where the collision tests of each pair of bodies start from.
+    pair_caches: PairCaches,
     /// Reusable work buffer for dynamic narrowphase (avoids per-frame allocation).
     narrowphase_work_buffer: NarrowphaseWorkBuffer,
     /// Where the current frame's time went, stage by stage.
@@ -363,8 +360,7 @@ impl PhysicsWorld {
             substeps_this_frame: 1,
             substeps_taken: 0,
             manifold_cache_stale: false,
-            sat_cache_map: SatCacheMap::new(),
-            gjk_cache_map: GjkCacheMap::new(),
+            pair_caches: PairCaches::default(),
             narrowphase_work_buffer: NarrowphaseWorkBuffer::new(),
             profile: FrameProfile::default(),
             pose_epoch: 0,
@@ -1541,8 +1537,7 @@ impl PhysicsWorld {
                 &narrowphase_config,
                 horizon,
                 scope,
-                &mut self.sat_cache_map,
-                &mut self.gjk_cache_map,
+                &mut self.pair_caches,
                 &mut self.narrowphase_work_buffer,
             );
             self.profile
@@ -1562,11 +1557,7 @@ impl PhysicsWorld {
             still_sleeping.retain(|handle| !newly_woken.contains(handle));
             woken = Some(newly_woken);
         }
-        prune_pair_caches(
-            &mut self.sat_cache_map,
-            &mut self.gjk_cache_map,
-            &self.narrowphase_work_buffer,
-        );
+        self.pair_caches.end_frame();
     }
 
     /// Run narrowphase contact generation and manifold cache update.

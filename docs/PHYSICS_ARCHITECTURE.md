@@ -216,9 +216,14 @@ MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ 
 **Between bodies** (`dynamic_contacts.rs`): per-collider world bounds, widened over the
 frame's travel for colliders in the speculative band, go through `SweepAndPrune`
 (`broadphase/`). `collision/dispatch.rs` routes each pair to an analytic or SAT routine
-(sphere/capsule/OBB combinations, `obb_obb`, `hull_obb`, `hull_hull` with per-pair SAT
-caches) and falls back to GJK/EPA with a per-pair GJK cache. Contacts are reduced to 4 by
-area (`contact_reducer.rs`).
+(sphere/capsule/OBB combinations, `obb_obb`, `hull_obb`, `hull_hull`) and falls back to
+GJK/EPA. Contacts are reduced to 4 by area (`contact_reducer.rs`).
+
+Pairs are met in parallel, a batch at a time (`PairMeeter`, `pair_contacts.rs`), and the
+batches are taken in the pairs' order, so the contacts do not depend on the threads; a pass
+of one batch stays on its own thread. Each pair starts from what `PairCaches` remembers of
+it from last frame: the axis that kept it apart, the direction GJK ended in. What the tests
+find is kept for the next frame, and a pair no pass tested is forgotten.
 
 **Speculative contacts** (`speculative.rs`): a pair that is not touching but will meet
 within the frame gets a contact generated at its predicted meeting pose and carried back,
