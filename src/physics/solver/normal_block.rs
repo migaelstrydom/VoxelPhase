@@ -20,13 +20,13 @@
 //!                                  │  tries sets of pushing contacts,
 //!                                  │  last iteration's first
 //!                                  ▼
-//!                               impulses ──▶ SolverBodies
+//!                               impulses ──▶ PairBodies
 //! ```
 //!
 //! Manifolds are still solved one after another, iterated, so a stack
 //! converges as before; only the contacts within a manifold are solved as one.
 
-use nalgebra::{Matrix4, Vector3, Vector4};
+use nalgebra::{Matrix4, Vector4};
 use smallvec::SmallVec;
 
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
@@ -34,7 +34,7 @@ use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 use super::contact_row::ContactRow;
 use super::diagnostics::log_impulse_torque_diag;
 use super::normal::{normal_target_velocity, MIN_EFFECTIVE_INV_MASS};
-use super::solver_bodies::{SolverBodies, SolverBody};
+use super::pair_bodies::PairBodies;
 
 /// Most contacts a block holds. Every contact generator keeps a manifold to
 /// four.
@@ -84,7 +84,7 @@ impl NormalCoupling {
     pub fn measure(
         rows: &[Option<ContactRow>],
         contacts: &[SolverContact],
-        bodies: &mut SolverBodies,
+        bodies: &PairBodies,
     ) -> Option<Self> {
         let size = rows.len();
         if !(2..=MAX_BLOCK_CONTACTS).contains(&size) || rows.iter().any(Option::is_none) {
@@ -92,28 +92,18 @@ impl NormalCoupling {
         }
         let rows = rows.iter().flatten();
 
-        // Every row of a manifold is between the same two bodies.
-        let (slot_a, slot_b) = rows.clone().next()?.slots();
-        let pair: SmallVec<[(usize, SolverBody); 2]> = slot_a
-            .into_iter()
-            .chain([slot_b])
-            .map(|slot| (slot, *bodies.get(slot)))
-            .collect();
+        let at_rest = PairBodies {
+            a: bodies.a.map(|body| body.at_rest()),
+            b: bodies.b.at_rest(),
+        };
 
         let mut matrix = Matrix4::identity();
         for (j, (pushed, contact)) in rows.clone().zip(contacts).enumerate() {
-            for &(slot, _) in &pair {
-                let body = bodies.get_mut(slot);
-                body.linear_velocity = Vector3::zeros();
-                body.angular_velocity = Vector3::zeros();
-            }
-            pushed.apply_impulse(bodies, contact.normal);
+            let mut answer = at_rest;
+            pushed.apply_impulse(&mut answer, contact.normal);
             for (i, (row, contact)) in rows.clone().zip(contacts).enumerate() {
-                matrix[(i, j)] = row.relative_velocity(bodies).dot(&contact.normal);
+                matrix[(i, j)] = row.relative_velocity(&answer).dot(&contact.normal);
             }
-        }
-        for (slot, body) in pair {
-            *bodies.get_mut(slot) = body;
         }
 
         let largest = (0..size).map(|i| matrix[(i, i)]).fold(0.0, f32::max);
@@ -180,7 +170,7 @@ impl NormalCoupling {
 /// consistent set of pushing contacts was found; the caller then solves the
 /// rows one at a time.
 pub(crate) fn solve_normal_block(
-    bodies: &mut SolverBodies,
+    bodies: &mut PairBodies,
     rows: &[Option<ContactRow>],
     coupling: &NormalCoupling,
     header: &PairHeader,
@@ -244,6 +234,7 @@ mod tests {
     use crate::physics::handle::RigidBodyHandle;
     use crate::physics::solver::body_pair::LeverOrigins;
     use crate::physics::solver::contact_row::ContactRows;
+    use crate::physics::solver::solver_bodies::SolverBodies;
 
     /// A unit-mass body at the origin over static ground, moving at
     /// `velocity` and turning at `spin`, with the given principal inertias.
@@ -304,19 +295,25 @@ mod tests {
         rows.prepare(
             bodies,
             &mut solver_bodies,
-            std::iter::once((header, &*contacts, (1.0, 1.0))),
+            1,
+            |_| (header, &*contacts, (1.0, 1.0)),
             LeverOrigins::Current,
+            false,
         );
-        let coupling = *rows.coupling(0).expect("a block of contacts");
+        let slots = rows.pairs()[0].expect("both are there").slots;
+        let mut pair = solver_bodies.pair(slots);
+        let block = rows.manifold(0);
+        let coupling = block.coupling.expect("a block of contacts");
         let solved = solve_normal_block(
-            &mut solver_bodies,
-            rows.manifold(0),
+            &mut pair,
+            &block.rows,
             &coupling,
             header,
             contacts,
             0.3,
-            rows.pre_solve_normal_velocities(0),
+            &block.pre_solve_normal_velocities,
         );
+        solver_bodies.put(slots, &pair);
         assert!(solved, "no consistent set of pushing contacts");
         solver_bodies.scatter(bodies);
         contacts
@@ -439,15 +436,18 @@ mod tests {
         rows.prepare(
             &bodies,
             &mut solver_bodies,
-            std::iter::once((&header, contacts.as_slice(), (1.0, 1.0))),
+            1,
+            |_| (&header, contacts.as_slice(), (1.0, 1.0)),
             LeverOrigins::Current,
+            false,
         );
-        let coupling = rows.coupling(0).expect("a block of contacts");
+        let block = rows.manifold(0);
+        let coupling = block.coupling.expect("a block of contacts");
         let largest = (0..3)
-            .map(|i| rows.manifold(0)[i].unwrap().normal_inv_mass)
+            .map(|i| block.rows[i].unwrap().normal_inv_mass)
             .fold(0.0, f32::max);
 
-        for (i, row) in rows.manifold(0).iter().enumerate() {
+        for (i, row) in block.rows.iter().enumerate() {
             let own = coupling.matrix[(i, i)] - largest * REGULARISATION;
             let expected = row.unwrap().normal_inv_mass;
             assert!(

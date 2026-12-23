@@ -109,7 +109,7 @@ pub use profile::{FrameProfile, PhysicsStage};
 pub use rest_pose::resting_turn;
 pub use solver::{
     ConstraintSolver, IdentityConditioner, ManifoldConditioner, ManifoldConditions, PgsNgsConfig,
-    PgsNgsSolver, ShockPropagationConditioner, ShockPropagationConfig,
+    PgsNgsSolver, ShockPropagationConditioner, ShockPropagationConfig, TeamConfig,
 };
 pub use sphere_cast::{CastObstacles, SphereCast, SphereCastHit};
 pub use split::{BodyTraits, Split};

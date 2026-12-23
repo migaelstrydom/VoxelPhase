@@ -5,9 +5,10 @@ use crate::physics::pipeline::pair::SolverManifold;
 use generational_arena::Arena;
 
 use super::body_pair::LeverOrigins;
-use super::contact_row::ContactRow;
+use super::contact_row::{ContactRow, ManifoldPair};
 use super::friction::solve_friction_impulse;
 use super::normal::solve_normal_impulse;
+use super::pair_bodies::PairBodies;
 use super::solver_bodies::SolverBodies;
 
 /// Solve contacts without warm-starting (for transient contacts like CCD).
@@ -24,20 +25,15 @@ pub(crate) fn solve_contacts(
             // Each contact sees the impulses of the ones before it, so each is
             // gathered from the arena, solved, and written back on its own.
             solver_bodies.clear();
-            let row = ContactRow::prepare(
-                bodies,
-                &mut solver_bodies,
-                header,
-                contact,
-                no_shock,
-                LeverOrigins::Current,
-            );
-            let pre_solve_vn = row.map_or(0.0, |row| {
-                row.relative_velocity(&solver_bodies).dot(&contact.normal)
-            });
+            let gathered = ManifoldPair::gather(bodies, &mut solver_bodies, header);
+            let mut pair =
+                gathered.map_or_else(PairBodies::default, |pair| solver_bodies.pair(pair.slots));
+            let row = ContactRow::prepare(bodies, header, contact, no_shock, LeverOrigins::Current);
+            let pre_solve_vn =
+                row.map_or(0.0, |row| row.relative_velocity(&pair).dot(&contact.normal));
             contact.approach_speed = (-pre_solve_vn).max(0.0);
             solve_normal_impulse(
-                &mut solver_bodies,
+                &mut pair,
                 row.as_ref(),
                 header,
                 contact,
@@ -46,7 +42,10 @@ pub(crate) fn solve_contacts(
             );
             // A swept contact is built mid-substep, after the frame's plan,
             // so its traction row is the default: hold still, honest budget.
-            solve_friction_impulse(&mut solver_bodies, row.as_ref(), header, contact);
+            solve_friction_impulse(&mut pair, row.as_ref(), header, contact);
+            if let Some(gathered) = gathered {
+                solver_bodies.put(gathered.slots, &pair);
+            }
             solver_bodies.scatter(bodies);
         }
     }

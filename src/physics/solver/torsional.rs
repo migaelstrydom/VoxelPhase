@@ -34,7 +34,7 @@
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::contact_row::ContactRow;
-use super::solver_bodies::SolverBodies;
+use super::pair_bodies::PairBodies;
 
 /// Smallest effective inverse inertia a torsional row will solve against.
 ///
@@ -51,7 +51,7 @@ const MIN_EFFECTIVE_INV_INERTIA: f32 = 1e-9;
 ///
 /// `row` is `None` when a body of the pair is gone.
 pub(crate) fn solve_torsional_impulse(
-    bodies: &mut SolverBodies,
+    bodies: &mut PairBodies,
     row: Option<&ContactRow>,
     header: &PairHeader,
     contact: &mut SolverContact,
@@ -106,6 +106,7 @@ mod tests {
     use crate::physics::drive::TractionRow;
     use crate::physics::handle::RigidBodyHandle;
     use crate::physics::solver::body_pair::LeverOrigins;
+    use crate::physics::solver::solver_bodies::SolverBodies;
 
     /// A contact on level ground carrying a full normal impulse, so the bound
     /// is decided by `μ` and `r` alone.
@@ -152,15 +153,11 @@ mod tests {
     /// written back to them.
     fn solve(bodies: &mut Arena<RigidBody>, header: &PairHeader, contact: &mut SolverContact) {
         let mut solver_bodies = SolverBodies::default();
-        let row = ContactRow::prepare(
-            bodies,
-            &mut solver_bodies,
-            header,
-            contact,
-            (1.0, 1.0),
-            LeverOrigins::Current,
-        );
-        solve_torsional_impulse(&mut solver_bodies, row.as_ref(), header, contact);
+        let slot = solver_bodies.gather(bodies, header.body_b.0).unwrap();
+        let mut pair = solver_bodies.pair((None, slot));
+        let row = ContactRow::prepare(bodies, header, contact, (1.0, 1.0), LeverOrigins::Current);
+        solve_torsional_impulse(&mut pair, row.as_ref(), header, contact);
+        solver_bodies.put((None, slot), &pair);
         solver_bodies.scatter(bodies);
     }
 

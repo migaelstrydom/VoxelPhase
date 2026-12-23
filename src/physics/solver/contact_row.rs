@@ -6,13 +6,14 @@
 //! not move or turn until integration, so the lever arms, the world-space
 //! inverse inertias, the tangent basis and every effective mass are the same
 //! on the last pass as on the first. Only the velocities change, and those
-//! live in [`SolverBodies`].
+//! live in [`SolverBodies`], from which each manifold copies its own two
+//! ([`PairBodies`]) while its rows are solved.
 //!
 //! ```text
 //!   SolverContact ──prepare──▶ ContactRow ──┬─▶ warm start    ┐
 //!   (geometry)       once per   (constant    ├─▶ normal row    │ read and write
-//!                    substep     for the     ├─▶ tangent rows  ├─ SolverBodies by
-//!                                substep)    ├─▶ torsional row │ slot
+//!                    substep     for the     ├─▶ tangent rows  ├─ the pair's
+//!                                substep)    ├─▶ torsional row │ PairBodies
 //!                                            └─▶ friction proj ┘
 //! ```
 //!
@@ -22,14 +23,21 @@
 
 use generational_arena::Arena;
 use nalgebra::{Matrix3, Vector3};
+use rayon::prelude::*;
+use smallvec::SmallVec;
 
 use crate::physics::body::RigidBody;
+use crate::physics::handle::RigidBodyHandle;
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::body_pair::{is_kinematic_static, BodyPairState, LeverOrigins};
 use super::impulse::compute_tangent_basis;
 use super::normal_block::NormalCoupling;
-use super::solver_bodies::SolverBodies;
+use super::pair_bodies::{PairBodies, PairSlots};
+use super::solver_bodies::{SolverBodies, SolverBody};
+
+/// The fewest manifolds worth handing a thread to prepare.
+const PREPARED_TOGETHER: usize = 16;
 
 /// How one side of a contact answers an impulse, fixed for the substep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,11 +52,21 @@ enum ImpulseResponse {
     KinematicOnStatic,
 }
 
+impl ImpulseResponse {
+    fn of(body: &RigidBody, header: &PairHeader) -> Self {
+        if body.is_solved() {
+            Self::Dynamic
+        } else if is_kinematic_static(body, header) {
+            Self::KinematicOnStatic
+        } else {
+            Self::Immovable
+        }
+    }
+}
+
 /// One body of a contact pair as the rows see it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RowBody {
-    /// Its slot in the [`SolverBodies`] the row was prepared against.
-    slot: usize,
     /// Contact point minus the body's position.
     lever: Vector3<f32>,
     /// How impulses change its velocities.
@@ -56,56 +74,35 @@ pub(crate) struct RowBody {
 }
 
 impl RowBody {
-    fn new(slot: usize, body: &RigidBody, lever: Vector3<f32>, header: &PairHeader) -> Self {
-        let response = if body.is_solved() {
-            ImpulseResponse::Dynamic
-        } else if is_kinematic_static(body, header) {
-            ImpulseResponse::KinematicOnStatic
-        } else {
-            ImpulseResponse::Immovable
-        };
-        Self {
-            slot,
-            lever,
-            response,
-        }
+    fn new(body: &RigidBody, lever: Vector3<f32>, header: &PairHeader) -> Self {
+        let response = ImpulseResponse::of(body, header);
+        Self { lever, response }
     }
 
     pub fn lever(&self) -> Vector3<f32> {
         self.lever
     }
 
-    /// Velocity of the body's material at the contact point, now.
-    fn point_velocity(&self, bodies: &SolverBodies) -> Vector3<f32> {
-        let body = bodies.get(self.slot);
+    /// Velocity of `body`'s material at the contact point, now.
+    fn point_velocity(&self, body: &SolverBody) -> Vector3<f32> {
         body.linear_velocity + body.angular_velocity.cross(&self.lever)
-    }
-
-    fn angular_velocity(&self, bodies: &SolverBodies) -> Vector3<f32> {
-        bodies.get(self.slot).angular_velocity
     }
 
     /// Apply an impulse at the contact point: a dynamic body takes it at the
     /// lever, a kinematic body on static geometry linearly, anything else not
     /// at all.
-    fn apply_impulse(&self, bodies: &mut SolverBodies, impulse: Vector3<f32>) {
+    fn apply_impulse(&self, body: &mut SolverBody, impulse: Vector3<f32>) {
         match self.response {
             ImpulseResponse::Immovable => {}
-            ImpulseResponse::Dynamic => bodies
-                .get_mut(self.slot)
-                .apply_impulse_at(impulse, self.lever),
-            ImpulseResponse::KinematicOnStatic => {
-                bodies.get_mut(self.slot).linear_velocity += impulse;
-            }
+            ImpulseResponse::Dynamic => body.apply_impulse_at(impulse, self.lever),
+            ImpulseResponse::KinematicOnStatic => body.linear_velocity += impulse,
         }
     }
 
     /// Apply an angular impulse, which only a dynamic body answers.
-    fn apply_angular_impulse(&self, bodies: &mut SolverBodies, angular_impulse: Vector3<f32>) {
+    fn apply_angular_impulse(&self, body: &mut SolverBody, angular_impulse: Vector3<f32>) {
         if self.response == ImpulseResponse::Dynamic {
-            bodies
-                .get_mut(self.slot)
-                .apply_angular_impulse(angular_impulse);
+            body.apply_angular_impulse(angular_impulse);
         }
     }
 }
@@ -136,13 +133,12 @@ pub(crate) struct ContactRow {
 
 impl ContactRow {
     /// Prepare a contact's rows from the bodies' current pose, with lever arms
-    /// measured from `origins`, gathering both bodies into `solver_bodies`.
+    /// measured from `origins`.
     ///
     /// `None` when either body is gone, in which case every row of the contact
     /// is a no-op beyond the bookkeeping its solve function does first.
     pub fn prepare(
         bodies: &Arena<RigidBody>,
-        solver_bodies: &mut SolverBodies,
         header: &PairHeader,
         contact: &SolverContact,
         shock_scales: (f32, f32),
@@ -156,12 +152,10 @@ impl ContactRow {
         let body_a = match header.body_a {
             Some(handle) => {
                 let body = bodies.get(handle.0)?;
-                let slot = solver_bodies.gather(bodies, handle.0)?;
-                Some(RowBody::new(slot, body, point - state.pos_a, header))
+                Some(RowBody::new(body, point - state.pos_a, header))
             }
             None => None,
         };
-        let slot_b = solver_bodies.gather(bodies, header.body_b.0)?;
 
         let (normal_inv_mass_b, normal_inv_inertia_b) = if is_kinematic_static(body_b, header) {
             (1.0, Matrix3::zeros())
@@ -172,7 +166,7 @@ impl ContactRow {
 
         Some(Self {
             body_a,
-            body_b: RowBody::new(slot_b, body_b, point - state.pos_b, header),
+            body_b: RowBody::new(body_b, point - state.pos_b, header),
             shock_scales,
             normal_inv_mass: state.effective_inv_mass_with_overrides(
                 point,
@@ -190,137 +184,191 @@ impl ContactRow {
         })
     }
 
-    /// Solver slots of the pair: A's, when it is a body, and B's.
-    pub fn slots(&self) -> (Option<usize>, usize) {
-        (self.body_a.map(|a| a.slot), self.body_b.slot)
-    }
-
     /// Relative velocity at the contact (B minus A), from the live velocities.
-    pub fn relative_velocity(&self, bodies: &SolverBodies) -> Vector3<f32> {
-        let at_a = self
-            .body_a
-            .map_or_else(Vector3::zeros, |a| a.point_velocity(bodies));
-        self.body_b.point_velocity(bodies) - at_a
+    pub fn relative_velocity(&self, bodies: &PairBodies) -> Vector3<f32> {
+        let at_a = match (&self.body_a, &bodies.a) {
+            (Some(row), Some(body)) => row.point_velocity(body),
+            _ => Vector3::zeros(),
+        };
+        self.body_b.point_velocity(&bodies.b) - at_a
     }
 
     /// Relative angular velocity (B minus A), from the live velocities.
-    pub fn relative_angular_velocity(&self, bodies: &SolverBodies) -> Vector3<f32> {
-        let of_a = self
-            .body_a
-            .map_or_else(Vector3::zeros, |a| a.angular_velocity(bodies));
-        self.body_b.angular_velocity(bodies) - of_a
+    pub fn relative_angular_velocity(&self, bodies: &PairBodies) -> Vector3<f32> {
+        let of_a = bodies
+            .a
+            .map_or_else(Vector3::zeros, |body| body.angular_velocity);
+        bodies.b.angular_velocity - of_a
     }
 
     /// Apply `impulse` to B and its opposite to A, each scaled by its shock
     /// factor.
-    pub fn apply_impulse(&self, bodies: &mut SolverBodies, impulse: Vector3<f32>) {
-        if let Some(a) = &self.body_a {
-            a.apply_impulse(bodies, -impulse * self.shock_scales.0);
+    pub fn apply_impulse(&self, bodies: &mut PairBodies, impulse: Vector3<f32>) {
+        if let (Some(row), Some(body)) = (&self.body_a, &mut bodies.a) {
+            row.apply_impulse(body, -impulse * self.shock_scales.0);
         }
         self.body_b
-            .apply_impulse(bodies, impulse * self.shock_scales.1);
+            .apply_impulse(&mut bodies.b, impulse * self.shock_scales.1);
     }
 
     /// The angular counterpart of [`ContactRow::apply_impulse`].
-    pub fn apply_angular_impulse(&self, bodies: &mut SolverBodies, angular_impulse: Vector3<f32>) {
-        if let Some(a) = &self.body_a {
-            a.apply_angular_impulse(bodies, -angular_impulse * self.shock_scales.0);
+    pub fn apply_angular_impulse(&self, bodies: &mut PairBodies, angular_impulse: Vector3<f32>) {
+        if let (Some(row), Some(body)) = (&self.body_a, &mut bodies.a) {
+            row.apply_angular_impulse(body, -angular_impulse * self.shock_scales.0);
         }
         self.body_b
-            .apply_angular_impulse(bodies, angular_impulse * self.shock_scales.1);
+            .apply_angular_impulse(&mut bodies.b, angular_impulse * self.shock_scales.1);
     }
 }
 
-/// The contact rows of a whole manifold slice, flat, with each manifold's
-/// range. Rebuilt every substep; the buffers are kept to avoid reallocating.
+/// The bodies a manifold's rows work on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ManifoldPair {
+    /// Where the bodies are among the island's.
+    pub slots: PairSlots,
+    /// Which of the two the rows can move; the other is only read.
+    pub moves: (bool, bool),
+}
+
+impl ManifoldPair {
+    /// Gather a manifold's bodies into `solver_bodies`. `None` when either is
+    /// gone.
+    pub fn gather(
+        bodies: &Arena<RigidBody>,
+        solver_bodies: &mut SolverBodies,
+        header: &PairHeader,
+    ) -> Option<Self> {
+        let moves = |handle: RigidBodyHandle| {
+            bodies
+                .get(handle.0)
+                .is_some_and(|body| ImpulseResponse::of(body, header) != ImpulseResponse::Immovable)
+        };
+        let slot_a = match header.body_a {
+            Some(handle) => Some(solver_bodies.gather(bodies, handle.0)?),
+            None => None,
+        };
+        let slot_b = solver_bodies.gather(bodies, header.body_b.0)?;
+        Some(Self {
+            slots: (slot_a, slot_b),
+            moves: (header.body_a.is_some_and(moves), moves(header.body_b)),
+        })
+    }
+
+    /// The slots of the bodies the rows can move.
+    pub fn moved(&self) -> impl Iterator<Item = usize> {
+        let (a, b) = self.slots;
+        let a = a.filter(|_| self.moves.0);
+        a.into_iter().chain(self.moves.1.then_some(b))
+    }
+
+    /// The slots of both bodies.
+    pub fn both(&self) -> impl Iterator<Item = usize> {
+        self.slots.0.into_iter().chain([self.slots.1])
+    }
+}
+
+/// One manifold as the solver takes it: its pair, its contacts and its shock
+/// scales.
+pub(crate) type ManifoldInput<'a> = (&'a PairHeader, &'a [SolverContact], (f32, f32));
+
+/// One manifold's rows, in contact order.
+#[derive(Debug, Default)]
+pub(crate) struct ManifoldRows {
+    /// A row per contact, `None` when a body of the pair is gone.
+    pub rows: SmallVec<[Option<ContactRow>; 4]>,
+    /// Pre-solve relative normal velocity per contact, before any impulse this
+    /// substep: what restitution is decided from.
+    pub pre_solve_normal_velocities: SmallVec<[f32; 4]>,
+    /// The manifold's normal coupling, for solving its normal rows as one
+    /// block; `None` where they are solved one at a time.
+    pub coupling: Option<NormalCoupling>,
+}
+
+impl ManifoldRows {
+    /// Prepare the rows of a manifold in place of whichever were here.
+    fn prepare(
+        &mut self,
+        bodies: &Arena<RigidBody>,
+        solver_bodies: &SolverBodies,
+        pair: Option<&ManifoldPair>,
+        (header, contacts, shock_scales): ManifoldInput,
+        origins: LeverOrigins,
+    ) {
+        let pair = pair.map_or_else(PairBodies::default, |pair| solver_bodies.pair(pair.slots));
+        self.rows.clear();
+        self.pre_solve_normal_velocities.clear();
+        for contact in contacts {
+            let row = ContactRow::prepare(bodies, header, contact, shock_scales, origins);
+            let vn = row
+                .as_ref()
+                .map_or(0.0, |row| row.relative_velocity(&pair).dot(&contact.normal));
+            self.rows.push(row);
+            self.pre_solve_normal_velocities.push(vn);
+        }
+        self.coupling = NormalCoupling::measure(&self.rows, contacts, &pair);
+    }
+}
+
+/// The contact rows of a whole manifold slice, manifold by manifold. Rebuilt
+/// every substep; the buffers are kept to avoid reallocating.
 #[derive(Debug, Default)]
 pub(crate) struct ContactRows {
-    /// One entry per contact, manifold by manifold, in contact order.
-    rows: Vec<Option<ContactRow>>,
-    /// Pre-solve relative normal velocity per contact, before any impulse this
-    /// substep — what restitution is decided from.
-    pre_solve_normal_velocity: Vec<f32>,
-    /// Index of each manifold's first row.
-    starts: Vec<usize>,
-    /// Each manifold's normal coupling, for solving its normal rows as one
-    /// block; `None` where they are solved one at a time.
-    couplings: Vec<Option<NormalCoupling>>,
+    /// Each manifold's bodies; `None` when one is gone.
+    pairs: Vec<Option<ManifoldPair>>,
+    /// Each manifold's rows, and any left over from a bigger slice.
+    manifolds: Vec<ManifoldRows>,
 }
 
 impl ContactRows {
     /// Prepare every contact's rows, gathering their bodies into
-    /// `solver_bodies`, and capture the pre-solve normal velocities.
+    /// `solver_bodies`, and capture the pre-solve normal velocities. Each
+    /// manifold's rows depend on nothing but its own bodies, so with
+    /// `in_parallel` they are prepared on several threads.
     pub fn prepare<'a>(
         &mut self,
         bodies: &Arena<RigidBody>,
         solver_bodies: &mut SolverBodies,
-        manifolds: impl Iterator<Item = (&'a PairHeader, &'a [SolverContact], (f32, f32))>,
+        count: usize,
+        manifold: impl Fn(usize) -> ManifoldInput<'a> + Sync,
         origins: LeverOrigins,
+        in_parallel: bool,
     ) {
-        self.rows.clear();
-        self.pre_solve_normal_velocity.clear();
-        self.starts.clear();
-        self.couplings.clear();
-        for (header, contacts, shock_scales) in manifolds {
-            let start = self.rows.len();
-            self.starts.push(start);
-            for contact in contacts {
-                let row = ContactRow::prepare(
-                    bodies,
-                    solver_bodies,
-                    header,
-                    contact,
-                    shock_scales,
-                    origins,
-                );
-                let vn = row.map_or(0.0, |row| {
-                    row.relative_velocity(solver_bodies).dot(&contact.normal)
-                });
-                self.rows.push(row);
-                self.pre_solve_normal_velocity.push(vn);
-            }
-            self.couplings.push(NormalCoupling::measure(
-                &self.rows[start..],
-                contacts,
+        self.pairs.clear();
+        self.pairs
+            .extend((0..count).map(|i| ManifoldPair::gather(bodies, solver_bodies, manifold(i).0)));
+
+        let (pairs, solver_bodies) = (&self.pairs, &*solver_bodies);
+        let prepare = |(i, rows): (usize, &mut ManifoldRows)| {
+            rows.prepare(
+                bodies,
                 solver_bodies,
-            ));
+                pairs[i].as_ref(),
+                manifold(i),
+                origins,
+            );
+        };
+        if self.manifolds.len() < count {
+            self.manifolds.resize_with(count, ManifoldRows::default);
+        }
+        let manifolds = &mut self.manifolds[..count];
+        if in_parallel {
+            manifolds
+                .par_iter_mut()
+                .with_min_len(PREPARED_TOGETHER)
+                .enumerate()
+                .for_each(prepare);
+        } else {
+            manifolds.iter_mut().enumerate().for_each(prepare);
         }
     }
 
-    /// Manifold `manifold`'s normal coupling, if its normal rows are solved as
-    /// one block.
-    pub fn coupling(&self, manifold: usize) -> Option<&NormalCoupling> {
-        self.couplings[manifold].as_ref()
+    /// Every manifold's bodies, `None` where one is gone.
+    pub fn pairs(&self) -> &[Option<ManifoldPair>] {
+        &self.pairs
     }
 
-    /// The rows of manifold `manifold`, in contact order.
-    pub fn manifold(&self, manifold: usize) -> &[Option<ContactRow>] {
-        &self.rows[self.range(manifold)]
-    }
-
-    /// The pre-solve normal velocities of manifold `manifold`, in contact order.
-    pub fn pre_solve_normal_velocities(&self, manifold: usize) -> &[f32] {
-        &self.pre_solve_normal_velocity[self.range(manifold)]
-    }
-
-    /// Solver slots of manifold `manifold`'s pair, as
-    /// [`ContactRow::slots`]; `None` when it has no rows because a body is
-    /// gone.
-    pub fn manifold_slots(&self, manifold: usize) -> Option<(Option<usize>, usize)> {
-        self.manifold(manifold)
-            .iter()
-            .flatten()
-            .next()
-            .map(ContactRow::slots)
-    }
-
-    fn range(&self, manifold: usize) -> std::ops::Range<usize> {
-        let start = self.starts[manifold];
-        let end = self
-            .starts
-            .get(manifold + 1)
-            .copied()
-            .unwrap_or(self.rows.len());
-        start..end
+    /// The rows of manifold `manifold`.
+    pub fn manifold(&self, manifold: usize) -> &ManifoldRows {
+        &self.manifolds[manifold]
     }
 }

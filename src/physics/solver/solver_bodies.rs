@@ -21,11 +21,13 @@ use nalgebra::{Matrix3, Vector3};
 
 use crate::physics::body::RigidBody;
 
+use super::pair_bodies::{PairBodies, PairSlots};
+
 /// Marks an arena slot with no solver body.
 const NO_SLOT: u32 = u32::MAX;
 
 /// One body as the velocity phase sees it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct SolverBody {
     pub linear_velocity: Vector3<f32>,
     pub angular_velocity: Vector3<f32>,
@@ -44,6 +46,21 @@ impl SolverBody {
             inv_mass: body.inv_mass(),
             world_inv_inertia: body.world_inv_inertia(),
         }
+    }
+
+    /// The same body with no velocity.
+    pub fn at_rest(&self) -> Self {
+        Self {
+            linear_velocity: Vector3::zeros(),
+            angular_velocity: Vector3::zeros(),
+            ..*self
+        }
+    }
+
+    /// Move as `other` does.
+    pub fn take_velocity(&mut self, other: &Self) {
+        self.linear_velocity = other.linear_velocity;
+        self.angular_velocity = other.angular_velocity;
     }
 
     /// `RigidBody::apply_impulse_at_point`, with the lever already known.
@@ -116,12 +133,25 @@ impl SolverBodies {
         self.bodies.len()
     }
 
-    pub fn get(&self, slot: usize) -> &SolverBody {
-        &self.bodies[slot]
+    /// A copy of the bodies in `slots`.
+    pub fn pair(&self, slots: PairSlots) -> PairBodies {
+        PairBodies {
+            a: slots.0.map(|slot| self.bodies[slot]),
+            b: self.bodies[slots.1],
+        }
     }
 
-    pub fn get_mut(&mut self, slot: usize) -> &mut SolverBody {
-        &mut self.bodies[slot]
+    /// Put a pair's velocities back in `slots`.
+    pub fn put(&mut self, slots: PairSlots, pair: &PairBodies) {
+        if let (Some(slot), Some(body)) = (slots.0, pair.a) {
+            self.bodies[slot] = body;
+        }
+        self.bodies[slots.1] = pair.b;
+    }
+
+    /// Every body, by slot.
+    pub fn as_mut_slice(&mut self) -> &mut [SolverBody] {
+        &mut self.bodies
     }
 
     /// Write every gathered body's velocities back to the arena.
@@ -152,7 +182,7 @@ mod tests {
         let slot = solver_bodies.gather(&arena, index).unwrap();
         assert_eq!(solver_bodies.gather(&arena, index), Some(slot));
 
-        solver_bodies.get_mut(slot).linear_velocity.y = 2.0;
+        solver_bodies.as_mut_slice()[slot].linear_velocity.y = 2.0;
         solver_bodies.scatter(&mut arena);
         assert_eq!(arena[index].linear_velocity(), Vector3::new(1.0, 2.0, 0.0));
     }

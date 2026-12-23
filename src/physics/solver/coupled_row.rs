@@ -21,7 +21,7 @@ use crate::physics::constraint::types::ConstraintRow;
 
 use super::constraint_row::{apply_constraint_impulse, jacobian_dot_velocity, RowSlots};
 use super::friction::project_onto_cone;
-use super::solver_bodies::SolverBodies;
+use super::solver_bodies::SolverBody;
 
 /// Where a coupled row's siblings sit in its island's row slice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub(crate) fn resolve_coupled_slots<'a>(
 /// A row whose partner sits earlier in the slice was solved with it and is
 /// skipped.
 pub(crate) fn solve_coupled_row(
-    bodies: &mut SolverBodies,
+    bodies: &mut [SolverBody],
     slots: &[RowSlots],
     rows: &mut [&mut ConstraintRow],
     index: usize,
@@ -105,7 +105,7 @@ pub(crate) fn solve_coupled_row(
 /// earlier in the slice, so a friction warm impulse never outgrows the load
 /// it is warm-started against.
 pub(crate) fn warm_start_coupled_row(
-    bodies: &mut SolverBodies,
+    bodies: &mut [SolverBody],
     slots: &[RowSlots],
     rows: &mut [&mut ConstraintRow],
     index: usize,
@@ -155,7 +155,7 @@ fn load_share(row: &ConstraintRow) -> f32 {
 }
 
 /// The impulse that would satisfy the row with no bound at all.
-fn unbounded_delta(bodies: &SolverBodies, slots: RowSlots, row: &ConstraintRow) -> f32 {
+fn unbounded_delta(bodies: &[SolverBody], slots: RowSlots, row: &ConstraintRow) -> f32 {
     let cdot = jacobian_dot_velocity(bodies, slots, row);
     row.effective_mass * -(cdot + row.bias + row.softness * row.accumulated_impulse)
 }
@@ -163,7 +163,7 @@ fn unbounded_delta(bodies: &SolverBodies, slots: RowSlots, row: &ConstraintRow) 
 /// Move the row's accumulated impulse to `accumulated`, applying the
 /// difference to its bodies.
 fn set_accumulated(
-    bodies: &mut SolverBodies,
+    bodies: &mut [SolverBody],
     slots: RowSlots,
     row: &mut ConstraintRow,
     accumulated: f32,
@@ -183,6 +183,7 @@ mod tests {
     use super::*;
     use crate::physics::body::{RigidBody, RigidBodyDesc};
     use crate::physics::constraint::types::{CorrectionMode, CoupledBound, Enforcement, RowKind};
+    use crate::physics::solver::solver_bodies::SolverBodies;
 
     const MASS: f32 = 2.0;
     const LOAD: f32 = 3.0;
@@ -264,7 +265,7 @@ mod tests {
             let mut refs: Vec<&mut ConstraintRow> = self.rows.iter_mut().collect();
             for index in 1..3 {
                 solve_coupled_row(
-                    &mut self.bodies,
+                    self.bodies.as_mut_slice(),
                     &self.slots,
                     &mut refs,
                     index,
@@ -278,7 +279,7 @@ mod tests {
             let mut refs: Vec<&mut ConstraintRow> = self.rows.iter_mut().collect();
             for index in 1..3 {
                 warm_start_coupled_row(
-                    &mut self.bodies,
+                    self.bodies.as_mut_slice(),
                     &self.slots,
                     &mut refs,
                     index,
@@ -297,7 +298,7 @@ mod tests {
         }
 
         fn velocity(&self) -> Vector3<f32> {
-            self.bodies.get(0).linear_velocity
+            self.bodies.pair((None, 0)).b.linear_velocity
         }
     }
 

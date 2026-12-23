@@ -16,7 +16,8 @@ use nalgebra::Vector3;
 
 use crate::physics::pipeline::pair::SolverManifold;
 
-use super::contact_row::ContactRows;
+use super::contact_row::ManifoldPair;
+use super::pair_bodies::PairSlots;
 
 /// Contacts beyond this many on one body earn extra iterations.
 const FREE_CONTACTS: u32 = 2;
@@ -32,7 +33,7 @@ const DIVERGENCE_EXTRA: u32 = 2;
 pub(crate) struct IterationBudget {
     /// Solver slots of each manifold's bodies, the first only where it moves;
     /// `None` when the manifold has no rows.
-    bodies_of_manifold: Vec<Option<(Option<usize>, usize)>>,
+    bodies_of_manifold: Vec<Option<PairSlots>>,
     /// Contacts pressing on each solver slot.
     contacts: Vec<u32>,
     /// Sum of those contacts' normals.
@@ -42,17 +43,17 @@ pub(crate) struct IterationBudget {
 }
 
 impl IterationBudget {
-    /// Measure every body's contacts. `contact_rows` holds the rows of
+    /// Measure every body's contacts. `pairs` holds the bodies of
     /// `manifolds`, in order; `body_count` is the number of solver slots.
     pub fn measure<'a>(
         &mut self,
         manifolds: impl Iterator<Item = &'a SolverManifold> + Clone,
-        contact_rows: &ContactRows,
+        pairs: &[Option<ManifoldPair>],
         body_count: usize,
     ) {
         self.bodies_of_manifold.clear();
         self.bodies_of_manifold
-            .extend((0..manifolds.clone().count()).map(|mi| contact_rows.manifold_slots(mi)));
+            .extend(pairs.iter().map(|pair| pair.map(|pair| pair.slots)));
         self.contacts.clear();
         self.contacts.resize(body_count, 0);
         self.normal_sum.clear();
@@ -104,7 +105,7 @@ impl IterationBudget {
 /// Each moving body of a manifold with the sign that turns the manifold's
 /// normal into the direction its contacts press that body: along the normal
 /// for the second body, against it for the first.
-fn pressed(bodies: Option<(Option<usize>, usize)>) -> impl Iterator<Item = (usize, f32)> + Clone {
+fn pressed(bodies: Option<PairSlots>) -> impl Iterator<Item = (usize, f32)> + Clone {
     bodies
         .into_iter()
         .flat_map(|(a, b)| a.map(|a| (a, -1.0)).into_iter().chain([(b, 1.0)]))
@@ -124,6 +125,7 @@ mod tests {
     use crate::physics::handle::RigidBodyHandle;
     use crate::physics::pipeline::pair::{PairHeader, SolverContact};
     use crate::physics::solver::body_pair::LeverOrigins;
+    use crate::physics::solver::contact_row::ContactRows;
     use crate::physics::solver::solver_bodies::SolverBodies;
 
     const BASE: u32 = 3;
@@ -194,13 +196,13 @@ mod tests {
         rows.prepare(
             &arena,
             &mut solver_bodies,
-            manifolds
-                .iter()
-                .map(|m| (&m.header, m.contacts.as_slice(), (1.0, 1.0))),
+            manifolds.len(),
+            |i| (&manifolds[i].header, &manifolds[i].contacts, (1.0, 1.0)),
             LeverOrigins::Current,
+            false,
         );
         let mut budget = IterationBudget::default();
-        budget.measure(manifolds.iter(), &rows, solver_bodies.len());
+        budget.measure(manifolds.iter(), rows.pairs(), solver_bodies.len());
         budget.iterations(BASE)
     }
 

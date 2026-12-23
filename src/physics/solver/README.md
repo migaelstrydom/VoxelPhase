@@ -35,7 +35,10 @@ PgsNgsSolver (default solver)
        SolverBodies, prepare its contact rows, warm-start (joints, then
        contacts), and iterate for the island's own count (joints, then
        contacts, per iteration). Islands share no movable body, so the result
-       does not depend on thread scheduling.
+       does not depend on thread scheduling. A big island, a pile, is itself
+       cut into slabs swept by several threads (`Slabs`, `run_queues`), each
+       body still served its manifolds in the solve order, so that changes
+       nothing either.
     3. Scatter every island's velocities back to the arena.
     4. Position correction (NGS or Baumgarte, real masses)
 
@@ -73,6 +76,10 @@ ShockPropagationConditioner (default conditioner)
 | `solver_islands.rs` | `SolverIslands` — union-find over solver slots; static geometry never joins two islands |
 | `iteration_budget.rs` | `IterationBudget` — extra iterations for many contacts or disagreeing normals, per island |
 | `island_solver.rs` | `IslandSolver` — the velocity phase of one island, self-contained so islands run on separate threads |
+| `pair_bodies.rs` | `PairBodies` — a manifold's own copy of its two bodies, which its rows work on |
+| `slabs.rs` | `Slabs` — a pile cut up for several threads, its solve order kept body by body with tickets |
+| `team.rs` | `run_queues` — threads working through queues of tiny jobs, handed to the pool once |
+| `shared_slice.rs` | `SharedSlice` — a slice several threads write at once, each to elements of its own; the solver's `unsafe` |
 | `warm_start.rs` | Warm-start application |
 | `position_correction.rs` | NGS direct correction + Baumgarte fallback |
 | `diagnostics.rs` | Optional per-impulse diagnostic logging |

@@ -21,6 +21,7 @@ mod substep_budget;
 mod surface_pairs;
 mod surface_projectiles;
 mod surface_scene;
+mod teams;
 mod traction_drive;
 mod wall_slide;
 mod wobble;

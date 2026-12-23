@@ -19,7 +19,7 @@ use crate::physics::pipeline::pair::SolverManifold;
 use super::body_pair::LeverOrigins;
 use super::closing_allowance::set_closing_allowances;
 use super::conditioning::ManifoldConditions;
-use super::island_solver::{IslandManifold, IslandSolver};
+use super::island_solver::{IslandManifold, IslandSolver, TeamConfig};
 use super::position_correction::{self, PositionCorrectionConfig};
 use super::row_refresh::refresh_rows;
 use super::solver_islands::SolverIslands;
@@ -48,6 +48,8 @@ pub struct PgsNgsConfig {
     /// Controls how aggressively constraint drift is corrected via Baumgarte
     /// bias and KeepUpright hard projection.
     pub constraint_position_beta: f32,
+    /// How an island big enough to be worth it is shared between threads.
+    pub team: TeamConfig,
 }
 
 impl Default for PgsNgsConfig {
@@ -58,6 +60,7 @@ impl Default for PgsNgsConfig {
             warm_start_scale: 1.0,
             position_correction: PositionCorrectionConfig::default(),
             constraint_position_beta: 0.2,
+            team: TeamConfig::default(),
         }
     }
 }
@@ -176,9 +179,23 @@ impl ConstraintSolver for PgsNgsSolver {
         let arena: &Arena<RigidBody> = bodies;
         let config = &self.config;
         let origins = LeverOrigins::Generation(&self.contact_generation_positions);
+        let in_piles = work
+            .iter()
+            .map(|((_, manifolds), _)| manifolds.len())
+            .filter(|manifolds| config.team.is_pile(*manifolds))
+            .sum();
         work.into_par_iter()
             .for_each(|((solver, manifolds), constraints)| {
-                solver.solve(arena, manifolds, constraints, conditions, origins, config);
+                let threads = config.team.threads_for(manifolds.len(), in_piles);
+                solver.solve(
+                    arena,
+                    manifolds,
+                    constraints,
+                    conditions,
+                    origins,
+                    config,
+                    threads,
+                );
             });
         drop(arranged_manifolds);
         drop(arranged_constraints);

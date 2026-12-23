@@ -12,7 +12,7 @@ use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 use super::contact_row::ContactRow;
 use super::diagnostics::log_impulse_torque_diag;
 use super::normal::MIN_EFFECTIVE_INV_MASS;
-use super::solver_bodies::SolverBodies;
+use super::pair_bodies::PairBodies;
 
 /// What one contact's tangential row may spend, before the normal impulse it
 /// is multiplied by: the pair's combined friction, scaled by what its
@@ -97,7 +97,7 @@ pub(crate) fn project_onto_cone(t1: f32, t2: f32, radius: f32) -> ConeProjection
 /// `row` is `None` when a body of the pair is gone; the bookkeeping for an
 /// unloaded contact still happens, and nothing else does.
 pub(crate) fn solve_friction_impulse(
-    bodies: &mut SolverBodies,
+    bodies: &mut PairBodies,
     row: Option<&ContactRow>,
     header: &PairHeader,
     contact: &mut SolverContact,
@@ -178,7 +178,7 @@ pub(crate) fn solve_friction_impulse(
 ///
 /// `rows` are the manifold's prepared rows, in contact order.
 pub(crate) fn manifold_friction_projection(
-    bodies: &mut SolverBodies,
+    bodies: &mut PairBodies,
     rows: &[Option<ContactRow>],
     header: &PairHeader,
     contacts: &mut SmallVec<[SolverContact; 4]>,
@@ -225,6 +225,7 @@ mod tests {
     use crate::physics::drive::TractionRow;
     use crate::physics::handle::RigidBodyHandle;
     use crate::physics::solver::body_pair::LeverOrigins;
+    use crate::physics::solver::solver_bodies::SolverBodies;
 
     /// One unit-mass body sliding along +x on static ground, touching it at
     /// its centre of mass so friction only slows it.
@@ -268,15 +269,11 @@ mod tests {
     /// written back to them.
     fn solve(bodies: &mut Arena<RigidBody>, header: &PairHeader, contact: &mut SolverContact) {
         let mut solver_bodies = SolverBodies::default();
-        let row = ContactRow::prepare(
-            bodies,
-            &mut solver_bodies,
-            header,
-            contact,
-            (1.0, 1.0),
-            LeverOrigins::Current,
-        );
-        solve_friction_impulse(&mut solver_bodies, row.as_ref(), header, contact);
+        let slot = solver_bodies.gather(bodies, header.body_b.0).unwrap();
+        let mut pair = solver_bodies.pair((None, slot));
+        let row = ContactRow::prepare(bodies, header, contact, (1.0, 1.0), LeverOrigins::Current);
+        solve_friction_impulse(&mut pair, row.as_ref(), header, contact);
+        solver_bodies.put((None, slot), &pair);
         solver_bodies.scatter(bodies);
     }
 

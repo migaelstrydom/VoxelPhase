@@ -3,14 +3,14 @@
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::contact_row::ContactRow;
-use super::solver_bodies::SolverBodies;
+use super::pair_bodies::PairBodies;
 
 /// Apply cached impulse for a single contact and initialize its accumulated impulses.
 ///
 /// `row` is `None` when a body of the pair is gone: the accumulators are still
 /// initialised, and nothing is applied.
 pub(crate) fn warm_start_contact(
-    bodies: &mut SolverBodies,
+    bodies: &mut PairBodies,
     row: Option<&ContactRow>,
     header: &PairHeader,
     contact: &mut SolverContact,

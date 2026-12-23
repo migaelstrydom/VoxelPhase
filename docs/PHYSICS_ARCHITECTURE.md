@@ -268,7 +268,17 @@ dead instead of taking it into the spring.
 groups rows that share no movable body; static bodies never join islands. Each
 `IslandSolver` gathers its own copy of its bodies' velocities (`SolverBodies`), builds
 `ContactRow`s, warm-starts, iterates, and scatters velocities back after every island is
-done. The result is independent of thread scheduling. Within an iteration:
+done. The result is independent of thread scheduling.
+
+A pile is one island, so a big island is shared out as well (`TeamConfig`: from 60 manifolds,
+up to six threads, 30 manifolds a thread at least). `Slabs` cuts it across its longer side, a
+slab to a thread, and each body deals its manifolds tickets in the order they are solved: a
+manifold is solved when it is its turn at both its bodies. That is all Gauss-Seidel's order
+comes to, so the result is the same as one thread's bit for bit, shock propagation's
+top-down order included, and thread counts and thresholds are only about speed. Handing
+each batch of independent manifolds to the threads in turn was tried first and was slower: a
+batch is a few microseconds, about what waiting for the last thread to finish one costs. Only
+the velocity phase is shared out; position correction is not. Within an iteration:
 
 - **Normal impulses per manifold are solved together and exactly** (`normal_block.rs`). A
   manifold has at most 4 contacts, so the LCP is solved by trying sets of active contacts.

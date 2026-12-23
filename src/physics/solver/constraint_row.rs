@@ -7,7 +7,7 @@ use nalgebra::Vector3;
 
 use crate::physics::constraint::ConstraintRow;
 
-use super::solver_bodies::{SolverBodies, SolverBody};
+use super::solver_bodies::SolverBody;
 
 /// The solver slots of a constraint row's two bodies, `None` for a
 /// world-anchored side or a body that is gone.
@@ -15,20 +15,20 @@ pub(crate) type RowSlots = (Option<usize>, Option<usize>);
 
 /// Compute the constraint-space velocity: Cdot = J · v.
 pub(crate) fn jacobian_dot_velocity(
-    bodies: &SolverBodies,
+    bodies: &[SolverBody],
     slots: RowSlots,
     row: &ConstraintRow,
 ) -> f32 {
     let mut cdot = 0.0;
 
     if let Some(slot) = slots.0 {
-        let body = bodies.get(slot);
+        let body = &bodies[slot];
         cdot += row.lin_jac_a.dot(&body.linear_velocity);
         cdot += row.ang_jac_a.dot(&body.angular_velocity);
     }
 
     if let Some(slot) = slots.1 {
-        let body = bodies.get(slot);
+        let body = &bodies[slot];
         cdot += row.lin_jac_b.dot(&body.linear_velocity);
         cdot += row.ang_jac_b.dot(&body.angular_velocity);
     }
@@ -41,17 +41,17 @@ pub(crate) fn jacobian_dot_velocity(
 /// Linear: v += inv_mass * J_lin * impulse
 /// Angular: ω += I_world_inv * J_ang * impulse
 pub(crate) fn apply_constraint_impulse(
-    bodies: &mut SolverBodies,
+    bodies: &mut [SolverBody],
     slots: RowSlots,
     row: &ConstraintRow,
     impulse: f32,
 ) {
     if let Some(slot) = slots.0 {
-        apply_along_jacobian(bodies.get_mut(slot), row.lin_jac_a, row.ang_jac_a, impulse);
+        apply_along_jacobian(&mut bodies[slot], row.lin_jac_a, row.ang_jac_a, impulse);
     }
 
     if let Some(slot) = slots.1 {
-        apply_along_jacobian(bodies.get_mut(slot), row.lin_jac_b, row.ang_jac_b, impulse);
+        apply_along_jacobian(&mut bodies[slot], row.lin_jac_b, row.ang_jac_b, impulse);
     }
 }
 
@@ -79,7 +79,7 @@ fn apply_along_jacobian(
 /// `tau` is `compliance · tau / beta`. Without this term the softness would
 /// only slow the row's convergence, and it would still end up rigid.
 pub(crate) fn solve_constraint_row(
-    bodies: &mut SolverBodies,
+    bodies: &mut [SolverBody],
     slots: RowSlots,
     row: &mut ConstraintRow,
 ) {
@@ -104,7 +104,7 @@ pub(crate) fn solve_constraint_row(
 /// a row at its bound cannot, so its clamp works off a stale number and the
 /// impulse it delivers per substep stops meaning what the bound says.
 pub(crate) fn warm_start_constraint_row(
-    bodies: &mut SolverBodies,
+    bodies: &mut [SolverBody],
     slots: RowSlots,
     row: &mut ConstraintRow,
     scale: f32,
