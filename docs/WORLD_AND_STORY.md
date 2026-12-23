@@ -92,7 +92,8 @@ The temple is a temple to Reason, and says so without words. The five
 solids stand in its front pediment, which tells the hero what to bring;
 Euclid's first proposition is drawn in gilt on the back one. Neither lights
 up or changes as solids are taken. Its frieze is painted, as Greek temples
-were, in the garden's lapis and rose (`src/app/spawnables/temple/`).
+were, in the garden's lapis and rose, and in each coffer of its ceiling is
+a pentagram, the Pythagoreans' sign (`src/app/spawnables/temple/`).
 
 So the temple is not an exception to the rule: nothing it does is a
 mechanism a puzzle could use.

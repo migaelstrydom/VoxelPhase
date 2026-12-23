@@ -59,6 +59,8 @@ pub(super) enum Kind {
     /// The gable with the five solids, and the one with Euclid's figure.
     SolidsGable,
     FigureGable,
+    /// A length of the ceiling.
+    Ceiling,
     /// The roof's panels, east (+x) and west of the ridge.
     EastRoof,
     WestRoof,

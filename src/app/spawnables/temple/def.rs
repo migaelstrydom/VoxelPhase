@@ -12,6 +12,7 @@ use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World};
 
+use super::ceiling::{ceiling, lengths};
 use super::column::{column, FLUTES};
 use super::entablature::beam;
 use super::layout::{TempleLayout, PHI};
@@ -212,6 +213,18 @@ impl TempleDef {
         MarblePiece::new(key, figure_gable(lay), materials)
     }
 
+    /// A length of the ceiling, reaching `reach` each way from its beam.
+    fn ceiling(
+        &self,
+        lay: &TempleLayout,
+        materials: &[MaterialId],
+        reach: [f32; 2],
+    ) -> MarblePiece {
+        let [back, front] = reach.map(|reach| millimetres(reach) as u32);
+        let key = self.key(Kind::Ceiling, &[self.front_columns, back, front]);
+        MarblePiece::new(key, ceiling(lay, reach), materials)
+    }
+
     fn roof(&self, lay: &TempleLayout, materials: &[MaterialId], side: f32) -> MarblePiece {
         let kind = if side > 0.0 {
             Kind::EastRoof
@@ -282,7 +295,7 @@ impl Spawnable for TempleDef {
 impl TempleDef {
     /// The temple's loose marble, laid out as `lay`, drawn in `materials`:
     /// each piece and where the frame it is described in stands, its columns
-    /// first, then the entablature, the pediments and the roof.
+    /// first, then the entablature, the pediments, the ceiling and the roof.
     fn marble_pieces(
         &self,
         lay: &TempleLayout,
@@ -335,6 +348,10 @@ impl TempleDef {
                 facing(0.0, gables, -l, 180.0),
             ),
         ]);
+        for length in lengths(lay) {
+            let ceiling = self.ceiling(lay, materials, length.reach);
+            pieces.push((ceiling, facing(0.0, gables, length.beam, 0.0)));
+        }
         for side in [-1.0, 1.0] {
             let roof = self.roof(lay, materials, side);
             pieces.push((roof, facing(0.0, gables, 0.0, 0.0)));
@@ -363,6 +380,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
         ("temple_side_beam", of(beam(&lay, lay.side_run()))),
         ("temple_solids_gable", of(solids_gable(&lay))),
         ("temple_figure_gable", of(figure_gable(&lay))),
+        ("temple_ceiling", of(ceiling(&lay, lengths(&lay)[0].reach))),
         ("temple_roof", of(panel(&lay, 1.0))),
     ]
 }
@@ -421,7 +439,12 @@ mod tests {
             };
             let lay = TempleLayout::from_def(&def);
             let columns = 2 * (front_columns + side_columns) as usize - 4;
-            assert_eq!(def.marble_pieces(&lay, &MATERIALS).len(), columns + 8);
+            let beams_gables_and_roof = 8;
+            let ceiling = (side_columns as usize - 2).max(1);
+            assert_eq!(
+                def.marble_pieces(&lay, &MATERIALS).len(),
+                columns + beams_gables_and_roof + ceiling
+            );
         }
     }
 
@@ -435,9 +458,8 @@ mod tests {
         MaterialId(3),
     ];
 
-    /// A fluted column of the default temple lying on its side, its lowest
-    /// point `drop` metres above a floor.
-    fn dropped_column(drop: f32) -> World {
+    /// A world for the break pipeline with nothing in it.
+    fn empty_world() -> World {
         let mut world = World::new();
         breakage::register(&mut world);
         world.insert(Time::fixed(FRAME_DT));
@@ -447,7 +469,13 @@ mod tests {
             PhysicsWorld::new(config),
             Box::new(SequentialStepper::new(FRAME_DT, 4)),
         ));
+        world
+    }
 
+    /// A fluted column of the default temple lying on its side, its lowest
+    /// point `drop` metres above a floor.
+    fn dropped_column(drop: f32) -> World {
+        let mut world = empty_world();
         let lay = layout_for(TempleDef::default_front_columns());
         let key = (Kind::Column, vec![millimetres(lay.col_height), 0]);
         let lying =
@@ -517,6 +545,32 @@ mod tests {
                     .map_or(0, |b| b.colliders().len())
             })
             .sum()
+    }
+
+    /// A length of the ceiling let fall from where it lies comes apart into
+    /// its slabs and beam; set down, it stays one piece.
+    #[test]
+    fn a_ceiling_that_falls_comes_apart() {
+        let bodies_after = |drop: f32| {
+            let mut world = empty_world();
+            let def = TempleDef {
+                pos: (0.0, 0.0, 0.0),
+                column_height: 5.0,
+                front_columns: 4,
+                side_columns: 5,
+            };
+            let lay = TempleLayout::from_def(&def);
+            def.ceiling(&lay, &MATERIALS, lengths(&lay)[0].reach).spawn(
+                &mut world,
+                Isometry3::translation(0.0, drop, 0.0),
+                marble_breaks(MARBLE_MATERIAL),
+            );
+            settle(&mut world, 120);
+            let bodies = world.read_storage::<RigidBodyComponent>();
+            (&bodies).join().count()
+        };
+        assert_eq!(bodies_after(0.02), 1);
+        assert!(bodies_after(6.0) >= 4);
     }
 
     #[test]

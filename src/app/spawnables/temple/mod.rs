@@ -7,6 +7,7 @@
 //!   column       the fluted shafts and their capitals
 //!   entablature  the beams on them: architrave, painted frieze, cornice
 //!   pediment     the gables: the five solids in front, Euclid's figure behind
+//!   ceiling      the coffered slabs under the roof, on beams of their own
 //!   roof         its two panels, tiled, and the ornaments on them
 //!   palmette     the fan of petals those ornaments are
 //!   paint        the colours of its frieze, pediments and roof
@@ -16,6 +17,7 @@
 //!                stand on a footing of their own
 //! ```
 
+mod ceiling;
 mod column;
 mod def;
 mod entablature;

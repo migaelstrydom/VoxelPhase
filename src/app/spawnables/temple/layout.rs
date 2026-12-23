@@ -161,6 +161,11 @@ impl TempleLayout {
         }
     }
 
+    /// How many gaps there are between the front columns.
+    pub fn front_gaps(&self) -> u32 {
+        self.front_columns - 1
+    }
+
     /// The beam across an end, from corner to corner: a triglyph for each
     /// column and one between each two.
     pub fn end_run(&self) -> Run {
