@@ -63,11 +63,13 @@ const MOST_CORNERS: usize = 24;
 
 /// How a course cracks: under a blast of this many N·s/m², a grenade's
 /// within 2 m of its middle, into slabs small enough to drop into the crater.
+/// Smaller ones than these open the floor no more often, and a course of the
+/// rim, cracked twice over, would make so many that a pile of them is slow.
 const CRACKING: CleaveRule = CleaveRule {
     threshold: 1350.0,
     pieces: 3,
     tilt: 12.0,
-    min_volume: 0.02,
+    min_volume: 0.15,
 };
 /// How many times that a knock must be, in N·s, to crack one: a column
 /// falling its own height does, and one that rocks on it does not.
