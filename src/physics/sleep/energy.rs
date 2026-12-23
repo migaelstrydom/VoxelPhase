@@ -41,7 +41,16 @@ struct Stillness {
     position: Point3<f32>,
     /// How the body was turned at the last update.
     rotation: UnitQuaternion<f32>,
+    /// Whether it was still at the last update.
+    still: bool,
+    /// Where it was when it last counted as moving.
+    settled_at: Point3<f32>,
 }
+
+/// How far a body may creep, never fast enough to be seen moving, before it
+/// counts as moving all the same, m. More than it could over the substeps it
+/// takes to fall asleep.
+const CREEP: f32 = 0.015;
 
 /// The least rise in speed (m/s) or spin (rad/s) over a substep that counts
 /// as speeding up: far under a fall from balance's (2.5e-4 rad/s a substep
@@ -84,6 +93,8 @@ impl SleepTracker {
             spin,
             position,
             rotation,
+            still: false,
+            settled_at: position,
         });
         let rising = speed > record.speed + RISE || spin > record.spin + RISE;
         record.substeps_rising = if rising {
@@ -92,6 +103,11 @@ impl SleepTracker {
             0
         };
         let falling = record.substeps_rising >= self.delay_substeps;
+        record.still = slow && unmoved && !falling;
+        if !record.still || (position - record.settled_at).norm() > CREEP {
+            record.still = false;
+            record.settled_at = position;
+        }
         record.substeps_still = if slow && unmoved && !falling {
             record.substeps_still.saturating_add(1)
         } else {
@@ -102,6 +118,36 @@ impl SleepTracker {
         record.position = position;
         record.rotation = rotation;
         record.substeps_still >= self.delay_substeps
+    }
+
+    /// Whether the body was moving at the last update. One not updated since it
+    /// was cleared has been disturbed, and counts as moving.
+    pub fn is_moving(&self, handle: RigidBodyHandle) -> bool {
+        self.bodies
+            .get(&handle.0)
+            .is_none_or(|record| !record.still)
+    }
+
+    /// Whether the body has been cleared since its last update.
+    pub fn is_disturbed(&self, handle: RigidBodyHandle) -> bool {
+        !self.bodies.contains_key(&handle.0)
+    }
+
+    /// Starts to watch a body that a neighbour wakes: still, so far.
+    pub fn watch(&mut self, handle: RigidBodyHandle, body: &RigidBody) {
+        self.bodies.insert(
+            handle.0,
+            Stillness {
+                substeps_still: 0,
+                substeps_rising: 0,
+                speed: body.linear_velocity().norm(),
+                spin: body.angular_velocity().norm(),
+                position: body.position(),
+                rotation: body.rotation(),
+                still: true,
+                settled_at: body.position(),
+            },
+        );
     }
 
     pub fn clear_body(&mut self, handle: RigidBodyHandle) {

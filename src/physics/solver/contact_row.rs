@@ -57,7 +57,7 @@ pub(crate) struct RowBody {
 
 impl RowBody {
     fn new(slot: usize, body: &RigidBody, lever: Vector3<f32>, header: &PairHeader) -> Self {
-        let response = if body.is_dynamic() {
+        let response = if body.is_solved() {
             ImpulseResponse::Dynamic
         } else if is_kinematic_static(body, header) {
             ImpulseResponse::KinematicOnStatic

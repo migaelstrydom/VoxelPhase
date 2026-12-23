@@ -132,7 +132,7 @@ PhysicsWorld::update_contacts(dt, substeps)         once per frame
   ├─ generate_contacts                               static, then dynamic; repeated for
   │     └─ narrowphase (+ speculative contacts)      bodies each pass wakes, until none do
   ├─ ManifoldCache::merge                            match by FeatureId → warm-start impulses
-  ├─ filter manifolds of sleeping islands; record NarrowphaseOwnership per pair
+  ├─ drop manifolds between sleepers; record NarrowphaseOwnership per pair
   ├─ ManifoldConditioner::condition                  shock propagation: order + mass scales
   ├─ SupportResolver::resolve                        Support Sets (what holds each body up)
   ├─ stamp_non_support_grip, TractionPlanner::plan   drive targets written onto contacts
@@ -148,7 +148,7 @@ PhysicsWorld::substep(dt)                            × N
   ├─ ConstraintSolver::project_velocities            HardProjection constraints
   ├─ integrate_bodies                                positions and rotations
   ├─ CcdStrategy::run                                sweep fast colliders the narrowphase does not own
-  └─ SleepManager::update_sleep_states
+  └─ SleepManager::watch; after the frame's last substep, fall_asleep
 ```
 
 **The central fact: contacts are generated once per frame but integrated over up to 12
@@ -372,9 +372,22 @@ velocity thresholds, **and** not moved in pose, **and** not speeding up. Pose ma
 because NGS moves bodies without giving them velocity. Speeding up matters because a body
 starting to fall from near a balance (a tall box just past its edge) stays under every
 speed threshold for seconds; a body whose speed has risen through a whole window is not
-still. When every body of a contact island is a candidate, the
-island sleeps and its velocities are zeroed. Sleeping bodies start no contacts, are skipped
-by integration and CCD, and are woken by contact from an awake body, by `apply_impulse` /
+still. Bodies long still fall asleep as a frame closes.
+
+A pile sleeps and wakes a part at a time. `ContactLinks` remembers who touches whom, sleepers
+included: they start no contacts, but do not move either. `Reach` says from it whom a moving
+body keeps awake: what is within two contacts of it, what holds those up down to the ground,
+and the whole of a tall stack any of that is in (a body more than five contacts above the
+ground, and all it stands on). The rest sleeps on, and is ground to the solve
+(`RigidBody::is_solved`, zero inverse mass) for the frame. Two things wake a sleeper besides:
+losing a body that held it up, and a push from a driven body that friction under it would not
+hold (`push.rs`), followed from body to body, so a row of crates moves whole. Pushes are
+followed only from driven bodies, because the stones of a pile lean on one another for good.
+A sleeper never awake has unknown contacts, and wakes when touched. A woken body starts with
+no warm-start impulses: keeping them was tried, and piles settled more slowly, since the load
+on a sleeper shifts while it sleeps.
+
+Sleeping bodies start no contacts, are skipped by integration and CCD, and are also woken by `apply_impulse` /
 `apply_angular_impulse` / `wake_body`, or by a drive being set. **Every created body starts
 asleep.** Body-level impulse methods bypass the wake, so use `PhysicsWorld`'s methods.
 

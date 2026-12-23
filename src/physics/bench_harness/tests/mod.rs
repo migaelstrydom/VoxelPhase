@@ -12,6 +12,7 @@ mod many_body;
 mod mass_ratio;
 mod mesh_pipeline;
 mod moving_platform;
+mod piles;
 mod solver;
 mod spring_slider;
 mod stability;

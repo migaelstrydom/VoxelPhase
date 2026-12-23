@@ -350,7 +350,7 @@ impl StaticsGate {
 
 /// Whether `body` is immovable: static geometry, or a body that is not dynamic.
 fn is_ground(bodies: &Arena<RigidBody>, body: Option<RigidBodyHandle>) -> bool {
-    body.is_none_or(|h| bodies.get(h.0).is_none_or(|b| !b.is_dynamic()))
+    body.is_none_or(|h| bodies.get(h.0).is_none_or(|b| !b.is_solved()))
 }
 
 /// Whether `body` drives itself through its supports, as a character does.

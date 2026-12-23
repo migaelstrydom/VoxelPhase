@@ -255,8 +255,10 @@ pub struct PhysicsWorld {
     /// Active solver manifolds from the most recent `update_contacts()` call,
     /// reused across multiple `substep()` calls.
     cached_active_manifolds: Vec<SolverManifold>,
-    /// All solver manifolds (including sleeping) for sleep state bookkeeping.
+    /// All solver manifolds (including sleeping), for asking who holds whom up.
     cached_all_manifolds: Vec<SolverManifold>,
+    /// The sleepers the solver takes for ground this frame.
+    solved_as_ground: Vec<RigidBodyHandle>,
     /// Bodies with static narrowphase contacts, excluded from CCD until they
     /// integrate away from the position the contacts were generated at.
     narrowphase_ownership: NarrowphaseOwnership,
@@ -356,6 +358,7 @@ impl PhysicsWorld {
             ccd: Some(ccd),
             cached_active_manifolds: Vec::new(),
             cached_all_manifolds: Vec::new(),
+            solved_as_ground: Vec::new(),
             narrowphase_ownership: NarrowphaseOwnership::new(),
             substeps_this_frame: 1,
             substeps_taken: 0,
@@ -631,6 +634,7 @@ impl PhysicsWorld {
         };
         let colliders = body.colliders().to_vec();
         self.wake_bodies_held_up_by(handle, &colliders);
+        self.sleep_manager.wake_beside(handle);
         for collider_handle in colliders {
             self.record_taken_away(handle, collider_handle);
             self.manifold_cache.remove_collider(collider_handle);
@@ -1548,9 +1552,10 @@ impl PhysicsWorld {
                 break;
             };
             let new_manifolds = &self.narrowphase_work_buffer.manifolds()[first_new..];
-            let newly_woken = self
-                .sleep_manager
-                .wake_touched(new_manifolds.iter().map(|m| &m.header), &self.bodies);
+            let up = -self.config.gravity.try_normalize(0.0).unwrap_or_default();
+            let newly_woken =
+                self.sleep_manager
+                    .wake_near(woken.as_ref(), new_manifolds, &self.bodies, up);
             if newly_woken.is_empty() {
                 break;
             }
@@ -1610,6 +1615,8 @@ impl PhysicsWorld {
         self.cast_suspensions(static_geometry, dt);
         self.profile
             .record(PhysicsStage::SuspensionCast, lap.elapsed());
+        self.sleep_manager
+            .open_frame(&self.bodies, &self.constraints);
         self.generate_contacts(dt, static_geometry);
         let lap = Instant::now();
         let raw_manifolds = self.narrowphase_work_buffer.manifolds();
@@ -1664,6 +1671,7 @@ impl PhysicsWorld {
 
         self.cached_active_manifolds = active_manifolds;
         self.cached_all_manifolds = solver_manifolds;
+        self.solve_sleepers_as_ground();
         self.profile
             .record(PhysicsStage::Bookkeeping, lap.elapsed());
         let lap = Instant::now();
@@ -1730,7 +1738,7 @@ impl PhysicsWorld {
     /// 4. Write solved impulses back to manifold cache
     /// 5. Integrate positions
     /// 6. CCD pass (fast bodies only)
-    /// 7. Update sleep states
+    /// 7. Watch who is still; after the frame's last substep, put them to sleep
     pub fn substep(
         &mut self,
         dt: f32,
@@ -1780,6 +1788,12 @@ impl PhysicsWorld {
             &mut self.cached_active_manifolds,
             &self.manifold_conditions,
             &self.constraints,
+            dt,
+        );
+        let overcome = self.sleep_manager.overcome(
+            &self.bodies,
+            &self.cached_active_manifolds,
+            self.config.gravity,
             dt,
         );
         self.impacts.record_solved(&self.cached_active_manifolds);
@@ -1870,19 +1884,45 @@ impl PhysicsWorld {
         self.profile.record(PhysicsStage::Ccd, lap.elapsed());
         let lap = Instant::now();
 
-        let all_manifolds = std::mem::take(&mut self.cached_all_manifolds);
-        self.sleep_manager.update_sleep_states(
-            &mut self.bodies,
-            &all_manifolds,
-            &self.constraints,
-            dt,
-        );
-        self.cached_all_manifolds = all_manifolds;
+        self.sleep_manager.wake_next_frame(overcome);
+        self.sleep_manager
+            .watch(&self.bodies, &self.constraints, dt);
+        if self.substeps_taken >= self.substeps_this_frame {
+            self.sleep_manager
+                .fall_asleep(&mut self.bodies, &self.constraints);
+        }
         self.profile
             .record(PhysicsStage::SleepUpdate, lap.elapsed());
 
         if self.substeps_taken >= self.substeps_this_frame {
+            self.release_sleepers();
             self.flush_manifold_cache();
+        }
+    }
+
+    /// Has the solver take for ground, until the frame ends, the sleepers that
+    /// touch an awake body.
+    fn solve_sleepers_as_ground(&mut self) {
+        self.release_sleepers();
+        for manifold in &self.cached_active_manifolds {
+            let header = &manifold.header;
+            for handle in [header.body_a, Some(header.body_b)].into_iter().flatten() {
+                if !self.sleep_manager.is_sleeping(handle) {
+                    continue;
+                }
+                if let Some(body) = self.bodies.get_mut(handle.0) {
+                    body.set_solved_as_ground(true);
+                    self.solved_as_ground.push(handle);
+                }
+            }
+        }
+    }
+
+    fn release_sleepers(&mut self) {
+        for handle in self.solved_as_ground.drain(..) {
+            if let Some(body) = self.bodies.get_mut(handle.0) {
+                body.set_solved_as_ground(false);
+            }
         }
     }
 

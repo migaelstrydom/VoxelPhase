@@ -9,6 +9,11 @@ Yard's temple, was fixed in content instead: the stylobate is laid in static blo
 held by the ground it stands in (`app/spawnables/temple/stylobate.rs`). The problem comes
 back with any large dynamic body that something keeps touching.
 
+Since this was written, a pile sleeps and wakes a part at a time
+(`PHYSICS_ARCHITECTURE.md`, "Sleep"), and its sleepers are ground to the solve. Islands and
+`wake_touched`, which the text below describes, are gone. What is left of the problem is the
+single large body: one that something touching it keeps moving against still wakes.
+
 ## 1. The problem
 
 Today nothing that an awake body touches can sleep:

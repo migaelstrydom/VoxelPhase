@@ -102,7 +102,7 @@ impl WarmStartRemap {
         up: Vector3<f32>,
         vertical: f32,
     ) {
-        let is_dynamic = |h: RigidBodyHandle| bodies.get(h.0).is_some_and(|b| b.is_dynamic());
+        let is_dynamic = |h: RigidBodyHandle| bodies.get(h.0).is_some_and(|b| b.is_solved());
         self.supports.clear();
         self.below.clear();
         self.above.clear();

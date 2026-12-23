@@ -6,9 +6,11 @@ use nalgebra::Vector3;
 use crate::physics::body::RigidBody;
 use crate::physics::constraint::types::Constraint;
 use crate::physics::handle::RigidBodyHandle;
-use crate::physics::pipeline::pair::{PairHeader, SolverManifold};
+use crate::physics::pipeline::pair::{PairManifold, SolverManifold};
 use crate::physics::sleep::energy::SleepTracker;
-use crate::physics::sleep::islands::IslandBuilder;
+use crate::physics::sleep::links::ContactLinks;
+use crate::physics::sleep::push::overcome;
+use crate::physics::sleep::reach::Reach;
 use crate::physics::sleep::wake::WakeEvents;
 
 /// Configuration for the sleep system.
@@ -23,6 +25,8 @@ pub struct SleepManagerConfig {
     /// Physics substeps (1/240 s) a body must remain below both thresholds
     /// before sleeping.
     pub delay_substeps: u32,
+    /// How far a moving body keeps the pile it is in awake.
+    pub reach: Reach,
 }
 
 impl Default for SleepManagerConfig {
@@ -32,6 +36,7 @@ impl Default for SleepManagerConfig {
             linear_threshold: 0.1,
             angular_threshold: 0.15,
             delay_substeps: 30,
+            reach: Reach::default(),
         }
     }
 }
@@ -41,8 +46,18 @@ pub struct SleepManager {
     enabled: bool,
     /// Tracks per-body velocity and sleep candidacy.
     sleep_tracker: SleepTracker,
-    /// Builds contact islands for group sleep/wake decisions.
-    island_builder: IslandBuilder,
+    /// How far a moving body keeps the pile it is in awake.
+    reach: Reach,
+    /// Who touches whom, sleepers included.
+    links: ContactLinks,
+    /// The awake bodies that something other than contacts moves this frame.
+    driven: Vec<RigidBodyHandle>,
+    /// Bodies a driven one pushed, last frame, harder than they hold.
+    pushed: FxHashSet<RigidBodyHandle>,
+    /// Awake bodies found still for long enough to sleep, this frame.
+    ready: FxHashSet<RigidBodyHandle>,
+    /// The bodies moving as this frame opened, which its wakes spread from.
+    moving: Vec<RigidBodyHandle>,
     /// Pending wake events to apply this frame.
     wake_events: WakeEvents,
     /// Set of bodies currently sleeping.
@@ -58,7 +73,12 @@ impl SleepManager {
                 config.angular_threshold,
                 config.delay_substeps,
             ),
-            island_builder: IslandBuilder,
+            reach: config.reach,
+            links: ContactLinks::default(),
+            driven: Vec::new(),
+            pushed: FxHashSet::default(),
+            ready: FxHashSet::default(),
+            moving: Vec::new(),
             wake_events: WakeEvents::new(),
             sleeping: FxHashSet::default(),
         }
@@ -97,40 +117,127 @@ impl SleepManager {
         self.wake_events.push(handle);
     }
 
-    /// Wake every sleeping body that one of `headers` puts in contact with an
-    /// awake dynamic or kinematic body, and return those it woke.
+    /// Forgets what `body` touched, as it is removed or changes shape, and
+    /// wakes whatever that was.
+    pub fn wake_beside(&mut self, body: RigidBodyHandle) {
+        for beside in self.links.forget(body) {
+            self.wake_body(beside);
+        }
+    }
+
+    /// Finds what this frame's wakes will spread from. Call it once whatever
+    /// disturbs bodies from outside has woken them.
+    pub fn open_frame(&mut self, bodies: &Arena<RigidBody>, constraints: &Arena<Constraint>) {
+        if !self.enabled {
+            return;
+        }
+        for handle in std::mem::take(&mut self.pushed) {
+            if self.is_sleeping(handle) {
+                self.wake_body(handle);
+            }
+        }
+        self.driven = self
+            .awake(bodies)
+            .filter(|(handle, body)| {
+                body.is_kinematic()
+                    || body.support_drive().is_some()
+                    || self.sleep_tracker.is_disturbed(*handle)
+            })
+            .map(|(handle, _)| handle)
+            .collect();
+        self.moving = self.moving(bodies, &kept_awake(constraints));
+    }
+
+    /// The bodies awake that can move.
+    fn awake<'a>(
+        &'a self,
+        bodies: &'a Arena<RigidBody>,
+    ) -> impl Iterator<Item = (RigidBodyHandle, &'a RigidBody)> {
+        bodies
+            .iter()
+            .filter(|(_, body)| !body.is_static())
+            .map(|(index, body)| (RigidBodyHandle(index), body))
+            .filter(|(handle, _)| !self.is_sleeping(*handle))
+    }
+
+    /// The bodies awake that are moving, or that `kept_awake` holds up from
+    /// sleeping.
+    fn moving(
+        &self,
+        bodies: &Arena<RigidBody>,
+        kept_awake: &FxHashSet<RigidBodyHandle>,
+    ) -> Vec<RigidBodyHandle> {
+        self.awake(bodies)
+            .filter(|(handle, body)| {
+                body.is_kinematic()
+                    || kept_awake.contains(handle)
+                    || self.sleep_tracker.is_moving(*handle)
+            })
+            .map(|(handle, _)| handle)
+            .collect()
+    }
+
+    /// Wakes the sleepers that `manifolds`, all the contacts a narrowphase
+    /// pass found, put within reach of a moving body, and returns them.
+    /// `starters` are the bodies that pass was started by; none for a frame's
+    /// first, which every awake body starts.
     ///
     /// A body woken here had no contacts generated while it slept, so the
     /// caller generates them before solving; they may wake more.
-    pub fn wake_touched<'a>(
+    pub fn wake_near(
         &mut self,
-        headers: impl Iterator<Item = &'a PairHeader>,
+        starters: Option<&FxHashSet<RigidBodyHandle>>,
+        manifolds: &[PairManifold],
         bodies: &Arena<RigidBody>,
+        up: Vector3<f32>,
     ) -> FxHashSet<RigidBodyHandle> {
-        let mut woken = FxHashSet::default();
         if !self.enabled {
-            return woken;
+            return FxHashSet::default();
         }
-        let is_active = |handle: RigidBodyHandle| {
-            bodies
-                .get(handle.0)
-                .is_some_and(|body| body.is_dynamic() || body.is_kinematic())
+        let awake: Vec<_> = self.awake(bodies).map(|(handle, _)| handle).collect();
+        let starters: Vec<_> = match starters {
+            Some(woken) => woken.iter().copied().collect(),
+            None => awake.clone(),
         };
-        for header in headers {
-            let Some(body_a) = header.body_a else {
-                continue;
-            };
-            let body_b = header.body_b;
-            for (sleeper, toucher) in [(body_a, body_b), (body_b, body_a)] {
-                if self.is_sleeping(sleeper) && !self.is_sleeping(toucher) && is_active(toucher) {
-                    woken.insert(sleeper);
-                }
+        let unheld = self.links.refresh(&starters, manifolds, bodies, up);
+
+        let near = self.reach.kept_awake(&self.moving, &awake, &self.links);
+        // A sleeper whose contacts have never been seen stands on nobody
+        // knows what: it wakes when touched, and is known from then on.
+        let unknown = manifolds.iter().flat_map(|manifold| {
+            let (a, b) = (manifold.header.body_a, manifold.header.body_b);
+            [a, a.map(|_| b)].into_iter().flatten()
+        });
+        let woken: FxHashSet<_> = unknown
+            .filter(|handle| !self.links.is_known(*handle))
+            .chain(near)
+            .chain(unheld)
+            .filter(|handle| self.is_sleeping(*handle))
+            .collect();
+        for handle in &woken {
+            self.sleeping.remove(handle);
+            if let Some(body) = bodies.get(handle.0) {
+                self.sleep_tracker.watch(*handle, body);
             }
         }
-        for handle in &woken {
-            self.wake_body(*handle);
-        }
         woken
+    }
+
+    /// The bodies that this frame's driven ones pushed, over a substep `dt`
+    /// long, harder than they hold.
+    pub fn overcome(
+        &self,
+        bodies: &Arena<RigidBody>,
+        solved: &[SolverManifold],
+        gravity: Vector3<f32>,
+        dt: f32,
+    ) -> FxHashSet<RigidBodyHandle> {
+        overcome(&self.driven, bodies, solved, gravity, dt)
+    }
+
+    /// Wakes `pushed` as the next frame opens.
+    pub fn wake_next_frame(&mut self, pushed: FxHashSet<RigidBodyHandle>) {
+        self.pushed.extend(pushed);
     }
 
     /// Wake the bodies queued by kinematic moves since the last call.
@@ -165,48 +272,50 @@ impl SleepManager {
             .collect()
     }
 
-    pub fn update_sleep_states(
-        &mut self,
-        bodies: &mut Arena<RigidBody>,
-        manifolds: &[SolverManifold],
-        constraints: &Arena<Constraint>,
-        dt: f32,
-    ) {
+    /// Watches every awake body after a substep `dt` long, and notes those
+    /// long enough still to sleep.
+    pub fn watch(&mut self, bodies: &Arena<RigidBody>, constraints: &Arena<Constraint>, dt: f32) {
         if !self.enabled {
             return;
         }
-
         let kept_awake = kept_awake(constraints);
-        let mut candidates: FxHashSet<RigidBodyHandle> = FxHashSet::default();
-        for (idx, body) in bodies.iter() {
-            if !body.is_dynamic() {
-                continue;
-            }
+        for (idx, body) in bodies.iter().filter(|(_, body)| body.is_dynamic()) {
             let handle = RigidBodyHandle(idx);
-            if self.is_sleeping(handle) {
-                continue;
-            }
-            if kept_awake.contains(&handle) {
-                continue;
-            }
-            if self.sleep_tracker.update_body(handle, body, dt) {
-                candidates.insert(handle);
+            if !self.is_sleeping(handle)
+                && !kept_awake.contains(&handle)
+                && self.sleep_tracker.update_body(handle, body, dt)
+            {
+                self.ready.insert(handle);
             }
         }
+    }
 
-        for island in self
-            .island_builder
-            .sleepable(bodies, manifolds, &candidates)
-        {
-            for handle in island.bodies {
-                if let Some(body) = bodies.get_mut(handle.0) {
-                    if body.is_dynamic() {
-                        body.set_linear_velocity(Vector3::zeros());
-                        body.set_angular_velocity(Vector3::zeros());
-                    }
-                }
-                self.sleeping.insert(handle);
+    /// Puts to sleep, as a frame closes, the bodies long still that nothing
+    /// moving is near. Not before: a body asleep for part of a frame would be
+    /// solved without its weight for the rest.
+    pub fn fall_asleep(&mut self, bodies: &mut Arena<RigidBody>, constraints: &Arena<Constraint>) {
+        let ready = std::mem::take(&mut self.ready);
+        if !self.enabled || ready.is_empty() {
+            return;
+        }
+        let mut moving = self.moving(bodies, &kept_awake(constraints));
+        moving.retain(|handle| !ready.contains(handle));
+        let restless: Vec<_> = self
+            .awake(bodies)
+            .map(|(handle, _)| handle)
+            .filter(|handle| !ready.contains(handle))
+            .collect();
+        let near = self.reach.kept_awake(&moving, &restless, &self.links);
+        for handle in ready {
+            if near.contains(&handle) || self.is_sleeping(handle) {
+                continue;
             }
+            let Some(body) = bodies.get_mut(handle.0) else {
+                continue;
+            };
+            body.set_linear_velocity(Vector3::zeros());
+            body.set_angular_velocity(Vector3::zeros());
+            self.sleeping.insert(handle);
         }
     }
 }

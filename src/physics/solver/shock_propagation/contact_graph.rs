@@ -63,7 +63,7 @@ impl ContactGraph {
                     continue;
                 }
                 let handle = refs[0];
-                if bodies.get(handle.0).map_or(false, |b| b.is_dynamic()) {
+                if bodies.get(handle.0).map_or(false, |b| b.is_solved()) {
                     if !self.depth.contains_key(&handle) {
                         self.depth.insert(handle, 0);
                         self.bfs_queue.push_back(handle);
@@ -72,8 +72,8 @@ impl ContactGraph {
             } else if refs.len() == 2 {
                 let a = refs[0];
                 let b = refs[1];
-                let a_dynamic = bodies.get(a.0).map_or(false, |b| b.is_dynamic());
-                let b_dynamic = bodies.get(b.0).map_or(false, |b| b.is_dynamic());
+                let a_dynamic = bodies.get(a.0).map_or(false, |b| b.is_solved());
+                let b_dynamic = bodies.get(b.0).map_or(false, |b| b.is_solved());
                 if a_dynamic && b_dynamic {
                     self.adjacency.entry(a).or_default().push(b);
                     self.adjacency.entry(b).or_default().push(a);
@@ -163,8 +163,8 @@ impl ContactGraph {
             };
 
             // Only create edges for dynamic bodies
-            let upper_dynamic = bodies.get(upper.0).map_or(false, |b| b.is_dynamic());
-            let lower_dynamic = bodies.get(lower.0).map_or(false, |b| b.is_dynamic());
+            let upper_dynamic = bodies.get(upper.0).map_or(false, |b| b.is_solved());
+            let lower_dynamic = bodies.get(lower.0).map_or(false, |b| b.is_solved());
 
             if upper_dynamic && lower_dynamic {
                 self.adjacency.entry(lower).or_default().push(upper);

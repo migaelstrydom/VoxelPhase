@@ -203,6 +203,9 @@ pub struct RigidBody {
     /// geometry would, such as a stone welded into the ground, whose contacts
     /// with the ground could only fight the weld.
     ignores_static: bool,
+    /// Asleep, and touched by a body that is being solved: to the solver it is
+    /// ground this frame.
+    solved_as_ground: bool,
 
     /// Which bodies it meets, and which queries see it. A body is filtered
     /// as one: its colliders carry this filter, since colliders filtered
@@ -292,6 +295,7 @@ impl RigidBody {
             angular_damping: desc.angular_damping,
             gravity_scale: desc.gravity_scale,
             ignores_static: desc.ignores_static,
+            solved_as_ground: false,
             filter: desc.filter,
             mass: 0.0,
             inv_mass: 0.0,
@@ -378,8 +382,23 @@ impl RigidBody {
         self.drag_area.is_none()
     }
 
+    /// Its inverse mass as the solver has it: zero for a body it may not move.
     pub fn inv_mass(&self) -> f32 {
-        self.inv_mass
+        if self.solved_as_ground {
+            0.0
+        } else {
+            self.inv_mass
+        }
+    }
+
+    /// Makes the solver take it for ground, or for itself again.
+    pub(super) fn set_solved_as_ground(&mut self, as_ground: bool) {
+        self.solved_as_ground = as_ground;
+    }
+
+    /// Whether the solver may move it.
+    pub(super) fn is_solved(&self) -> bool {
+        self.is_dynamic() && !self.solved_as_ground
     }
 
     /// How much of the world's gravity this body feels. A grenade thrown on a
@@ -425,7 +444,7 @@ impl RigidBody {
 
     /// Get the world-space inverse inertia tensor.
     pub fn world_inv_inertia(&self) -> Matrix3<f32> {
-        if self.inv_mass == 0.0 {
+        if self.inv_mass() == 0.0 {
             return Matrix3::zeros();
         }
         inertia_to_world(&self.inv_local_inertia, &self.rotation)
@@ -563,14 +582,14 @@ impl RigidBody {
 
     /// Apply an instantaneous linear impulse at the center of mass.
     pub fn apply_impulse(&mut self, impulse: Vector3<f32>) {
-        if self.inv_mass > 0.0 {
+        if self.inv_mass() > 0.0 {
             self.linear_velocity += impulse * self.inv_mass;
         }
     }
 
     /// Apply an instantaneous impulse at a world-space point.
     pub fn apply_impulse_at_point(&mut self, impulse: Vector3<f32>, point: Point3<f32>) {
-        if self.inv_mass > 0.0 {
+        if self.inv_mass() > 0.0 {
             self.linear_velocity += impulse * self.inv_mass;
             let r = point - self.position;
             let angular_impulse = r.cross(&impulse);
@@ -580,7 +599,7 @@ impl RigidBody {
 
     /// Apply an instantaneous angular impulse (torque × dt) directly.
     pub fn apply_angular_impulse(&mut self, angular_impulse: Vector3<f32>) {
-        if self.inv_mass > 0.0 {
+        if self.inv_mass() > 0.0 {
             self.angular_velocity += self.world_inv_inertia() * angular_impulse;
         }
     }

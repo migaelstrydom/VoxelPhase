@@ -863,7 +863,7 @@ fn apply_contact_rolling_resistance(
 
     for handle in impacted {
         if let Some(body) = bodies.get_mut(handle.0) {
-            if body.is_dynamic() {
+            if body.is_solved() {
                 body.set_angular_velocity(body.angular_velocity() * factor);
             }
         }
@@ -896,7 +896,7 @@ fn apply_contact_linear_damping(
 
     for handle in impacted {
         if let Some(body) = bodies.get_mut(handle.0) {
-            if body.is_dynamic() {
+            if body.is_solved() {
                 body.set_linear_velocity(body.linear_velocity() * factor);
             }
         }
