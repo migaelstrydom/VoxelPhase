@@ -194,7 +194,7 @@ impl StoneBlock {
 /// What a whole block's look is kept by: its hull's corners and where it
 /// stands, in millimetres, and its texture's coordinates per metre in
 /// thousandths (`None` for a texture fitted to each face).
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct BlockKey {
     corners: Vec<[i32; 3]>,
     anchor: [i32; 3],
