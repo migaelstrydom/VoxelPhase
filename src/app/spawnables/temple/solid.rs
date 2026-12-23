@@ -1,0 +1,164 @@
+//! A convex flat-faced solid, given once and used as both what a stone of
+//! the temple collides as and what it is drawn as.
+
+use std::f32::consts::TAU;
+
+use nalgebra::{UnitQuaternion, Vector2, Vector3};
+
+use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
+use crate::collision::convex_hull::ConvexHull;
+use crate::geometry::Polyhedron;
+use crate::rendering::colour::Colour;
+use crate::shape::{Faceted, SurfaceUvs};
+
+/// A convex solid by its corners and the corners round each face.
+#[derive(Clone, Debug)]
+pub(super) struct Solid {
+    corners: Vec<Vector3<f32>>,
+    faces: Vec<Vec<usize>>,
+}
+
+impl Solid {
+    /// The box from `low` to `high`.
+    pub fn block(low: Vector3<f32>, high: Vector3<f32>) -> Self {
+        let profile = [
+            Vector2::new(low.x, low.y),
+            Vector2::new(high.x, low.y),
+            Vector2::new(high.x, high.y),
+            Vector2::new(low.x, high.y),
+        ];
+        Self::prism(&profile, low.z, high.z)
+    }
+
+    /// A convex `profile` in x and y, its corners in order round it, drawn
+    /// out along z from `back` to `front`.
+    pub fn prism(profile: &[Vector2<f32>], back: f32, front: f32) -> Self {
+        let n = profile.len();
+        let corners = [back, front]
+            .iter()
+            .flat_map(|&z| profile.iter().map(move |p| Vector3::new(p.x, p.y, z)))
+            .collect();
+        let sides = (0..n).map(|i| vec![i, (i + 1) % n, n + (i + 1) % n, n + i]);
+        let faces = [(0..n).collect(), (n..2 * n).collect()]
+            .into_iter()
+            .chain(sides)
+            .collect();
+        Self { corners, faces }
+    }
+
+    /// A block from `low` to `high` whose top reaches `flare` further than
+    /// its foot, along x both ways and along z toward the front.
+    pub fn flared(low: Vector3<f32>, high: Vector3<f32>, flare: Vector2<f32>) -> Self {
+        let mut block = Self::block(low, high);
+        for corner in &mut block.corners {
+            if corner.y == high.y {
+                corner.x += if corner.x == high.x {
+                    flare.x
+                } else {
+                    -flare.x
+                };
+                corner.z += if corner.z == high.z { flare.y } else { 0.0 };
+            }
+        }
+        block
+    }
+
+    /// A round drum of `sides` sides about +Y, its foot at y 0, narrowing
+    /// from `base` to `top` over `height`.
+    pub fn frustum(base: f32, top: f32, height: f32, sides: u32) -> Self {
+        let n = sides as usize;
+        let ring = |radius: f32, y: f32| {
+            (0..n).map(move |i| {
+                let angle = i as f32 * TAU / n as f32;
+                Vector3::new(radius * angle.cos(), y, radius * angle.sin())
+            })
+        };
+        let walls = (0..n).map(|i| vec![i, (i + 1) % n, n + (i + 1) % n, n + i]);
+        Self {
+            corners: ring(base, 0.0).chain(ring(top, height)).collect(),
+            faces: [(0..n).collect(), (n..2 * n).collect()]
+                .into_iter()
+                .chain(walls)
+                .collect(),
+        }
+    }
+
+    /// `polyhedron`, as it is.
+    pub fn of(polyhedron: Polyhedron) -> Self {
+        Self {
+            corners: polyhedron.vertices,
+            faces: polyhedron.faces,
+        }
+    }
+
+    pub fn corners(&self) -> &[Vector3<f32>] {
+        &self.corners
+    }
+
+    /// Turned about the origin.
+    pub fn turned(self, by: UnitQuaternion<f32>) -> Self {
+        self.each_corner(|corner| by * corner)
+    }
+
+    /// Moved.
+    pub fn moved(self, by: Vector3<f32>) -> Self {
+        self.each_corner(|corner| corner + by)
+    }
+
+    /// Grown about the origin.
+    pub fn scaled(self, by: f32) -> Self {
+        self.each_corner(|corner| corner * by)
+    }
+
+    fn each_corner(mut self, to: impl Fn(Vector3<f32>) -> Vector3<f32>) -> Self {
+        for corner in &mut self.corners {
+            *corner = to(*corner);
+        }
+        self
+    }
+
+    /// It as a hull, in its own frame.
+    pub fn hull(&self) -> ConvexHull {
+        let faces: Vec<SolidFace> = self
+            .faces
+            .iter()
+            .map(|face| SolidFace {
+                vertex_indices: face.clone(),
+                opposite_vertex: (0..self.corners.len())
+                    .find(|corner| !face.contains(corner))
+                    .expect("a solid has a corner off each of its faces"),
+            })
+            .collect();
+        build_convex_hull(&self.corners, &faces)
+    }
+
+    /// It as a shape in `colour`, its texture laid by the metre.
+    pub fn shape(&self, uvs: SurfaceUvs, colour: Colour) -> Faceted {
+        Faceted::new(self.corners.clone(), self.faces.clone(), uvs).colour(colour)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_block_is_a_hull_of_its_volume() {
+        let block = Solid::block(Vector3::new(1.0, 0.0, -1.0), Vector3::new(3.0, 1.0, 2.0));
+        assert!((block.hull().compute_volume() - 6.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_solid_turned_and_moved_keeps_its_volume() {
+        let profile = [
+            Vector2::new(-3.0, 0.0),
+            Vector2::new(3.0, 0.0),
+            Vector2::new(0.0, 1.0),
+        ];
+        let turn = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 0.7);
+        let gable = Solid::prism(&profile, 0.0, 2.0)
+            .turned(turn)
+            .moved(Vector3::new(1.0, 2.0, 3.0));
+        assert!((gable.hull().compute_volume() - 6.0).abs() < 1e-3);
+    }
+}

@@ -1,79 +1,52 @@
 //! Greek temple spawnable — classical Doric peristyle temple with columns,
-//! entablature, pediments, and pitched roof. Golden-ratio proportions
-//! throughout, except the pediment, which is Doric-shallow instead — see
-//! [`DORIC_PEDIMENT_RATIO`]. Every piece above the stylobate is an independent
-//! rigid body; the stylobate is held by the ground, a paving block at a time
-//! (`stylobate.rs`). A column, beam or gable that lands hard cracks in two
-//! (`cleave::BrittleSolid`), each half keeping its dressed surface; the roof
-//! panels never crack.
+//! entablature, pediments, and pitched roof. Every piece above the stylobate
+//! is an independent rigid body; the stylobate is held by the ground, a
+//! paving block at a time (`stylobate.rs`). A column, beam or gable that
+//! lands hard cracks in two (`cleave::BrittleSolid`), each half keeping its
+//! dressed surface; the roof panels never crack.
 
-use std::f32::consts::TAU;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector2, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
-use specs::{Builder, Entity, World, WorldExt};
+use specs::{Entity, World};
 
-use super::stylobate::Stylobate;
-use crate::app::spawnables::shared::models::{build_convex_hull, SolidFace};
-use crate::app::spawnables::stone::stone_cleaving;
+use super::column::{column, COLUMN_SIDES};
+use super::entablature::beam;
+use super::layout::{TempleLayout, PHI};
+use super::pediment::{figure_gable, solids_gable};
+use super::piece::{sculpture, Kind, MarblePiece, Stone, TEXTURE_SPAN};
+use super::roof::panel;
+use crate::app::spawnables::shared::gilt::gilt;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
-use crate::cleave::{BrittleSolid, CleaveRule};
-use crate::collision::convex_hull::{cube_hull, ConvexHull};
-use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
-};
 use crate::core::error::EngineResult;
-use crate::fracture::{
-    BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher, PartGraph,
-};
-use crate::model::{Look, PartLooks};
-use crate::physics::{ColliderDesc, RigidBodyDesc};
+use crate::fracture::BreakFace;
+use crate::model::Look;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{MaterialId, SurfaceFinish};
 use crate::rendering::pattern;
 use crate::rendering::substance::palette::Palette;
-use crate::rendering::substance::{self, ColliderSubstance, Substance};
-use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
-use crate::shape::{Block, Faceted, Lathe, SurfaceUvs};
-use crate::systems::PhysicsResource;
+use crate::rendering::substance::{self, Substance};
+use crate::sculpture::{millimetres, Sculpture, Slot};
 
 const TEXTURE_SIZE: u32 = 256;
-const PHI: f32 = 1.618034;
-
-/// Number of sides on the Doric column polygon — matches the 20 canonical
-/// flutes so each polygon face aligns with exactly one flute channel.
-const COLUMN_SIDES: u32 = 20;
-
-/// Pediment height as a fraction of the temple's half-width.
-///
-/// The one proportion here that is *not* golden-ratio. A Doric gable is shallow
-/// — the Parthenon's is about 0.22 of its half-width, roughly a 13° roof — and
-/// `half_w / PHI` gave a triangle nearly three times too tall, which read as
-/// gothic rather than Greek and put the roof panels above the friction angle of
-/// stone. Raising it steepens the roof and raises the friction every marble
-/// joint needs; see [`MARBLE`].
-const DORIC_PEDIMENT_RATIO: f32 = 0.22;
 
 /// Marble where it has just broken, as a tint on its texture: whiter and
 /// colder than its weathered face.
 const FRESH_MARBLE: Colour = Colour::new(1.04, 1.1, 1.18, 1.0);
-/// How far across a break one repeat of the marble's texture reaches, m.
-const BREAK_TEXTURE_SPAN: f32 = 2.0;
 
 const MAT_STONE: usize = 0;
 const MAT_MARBLE: usize = 1;
 const MAT_FLUTED: usize = 2;
+const MAT_GILT: usize = 3;
+const MATERIAL_COUNT: usize = 4;
 
 /// The slots of the temple's sculptures, one per material, in the order
 /// [`Spawnable::create_materials`] makes them.
 pub(super) const STONE: Slot = Slot(MAT_STONE);
-const MARBLE_SLOT: Slot = Slot(MAT_MARBLE);
-const FLUTED: Slot = Slot(MAT_FLUTED);
-
-/// The temple's pieces sculpted, by what shapes them: every temple of one
-/// size shares its columns, beams and gables.
-static PIECES: LazyLock<SculptCache<Shaped>> = LazyLock::new(SculptCache::new);
+pub(super) const MARBLE_SLOT: Slot = Slot(MAT_MARBLE);
+pub(super) const FLUTED: Slot = Slot(MAT_FLUTED);
+pub(super) const GILT: Slot = Slot(MAT_GILT);
 
 /// Seeds for the three baked surfaces. Fixed rather than random so that a
 /// temple looks the same every run, and so that the many pieces cut from one
@@ -83,7 +56,6 @@ const MARBLE_SEED: u32 = 202;
 /// The flutes are the same marble, differently cut — a separate seed is what
 /// keeps a column's shaft from repeating its own capital's markings.
 const FLUTED_SEED: u32 = 303;
-const MATERIAL_COUNT: usize = 3;
 
 /// Rough quarried stone, used for the stylobate the temple stands on.
 ///
@@ -103,9 +75,9 @@ pub(super) const RUBBLE: Substance = substance::SANDSTONE.with_coefficients(0.05
 ///
 /// **The roof pitch is the floor under this friction.** The panels are sloped
 /// slabs held by friction alone, so one needs `mu >= pediment_h / eave_dist` to
-/// stay on: 0.19 for a six-column temple, tending to [`DORIC_PEDIMENT_RATIO`]
-/// itself, 0.22, as it widens. 0.4 clears the widest case by more than 80%, and
-/// is a real coefficient for dressed stone on dressed stone.
+/// stay on: [`ROOF_SLOPE`](super::layout::ROOF_SLOPE), 0.24, at any width.
+/// 0.4 clears it by two thirds, and is a real coefficient for dressed stone
+/// on dressed stone.
 pub const MARBLE: Substance = Substance {
     finish: SurfaceFinish {
         roughness: 0.68,
@@ -161,97 +133,6 @@ impl TempleDef {
     }
 }
 
-/// All measurements derived from column_height using classical Doric ratios
-/// and the golden ratio.
-struct TempleLayout {
-    col_base_r: f32,
-    col_top_r: f32,
-    col_height: f32,
-    spacing: f32,
-
-    half_w: f32,
-    half_l: f32,
-
-    num_steps: u32,
-    step_h: f32,
-    step_margin: f32,
-    stylobate_top: f32,
-
-    entab_h: f32,
-    entab_overhang: f32,
-    entab_base_y: f32,
-
-    pediment_h: f32,
-    pediment_base_y: f32,
-    roof_t: f32,
-}
-
-impl TempleLayout {
-    /// The stepped floor, its blocks half as far apart as the columns: each
-    /// column stands on one block alone, and a block is small enough to drop
-    /// into the crater a grenade leaves under it, about 3 m across.
-    fn stylobate(&self) -> Stylobate {
-        let past = self.col_base_r + self.step_margin;
-        let between = |half: f32| {
-            let paving = 0.5 * self.spacing;
-            let joints = (2.0 * half / paving).round() as usize;
-            (0..joints)
-                .map(|joint| (joint as f32 + 0.5) * paving - half)
-                .collect()
-        };
-        Stylobate {
-            half: Vector2::new(self.half_w + past, self.half_l + past),
-            steps: self.num_steps,
-            rise: self.step_h,
-            tread: self.step_margin,
-            joints: [between(self.half_w), between(self.half_l)],
-        }
-    }
-
-    fn from_def(def: &TempleDef) -> Self {
-        let ch = def.column_height;
-
-        let col_base_r = ch / 12.0;
-        let col_top_r = col_base_r * 0.82;
-        let spacing = ch / PHI.powi(2);
-
-        let half_w = (def.front_columns - 1) as f32 * spacing / 2.0;
-        let half_l = (def.side_columns - 1) as f32 * spacing / 2.0;
-
-        let num_steps = 3_u32;
-        let step_h = ch / 24.0;
-        let step_margin = spacing * 0.12;
-        let stylobate_top = def.pos.1 + num_steps as f32 * step_h;
-
-        let entab_h = ch / PHI.powi(2);
-        let entab_overhang = col_base_r * 0.6;
-        let entab_base_y = stylobate_top + ch;
-
-        let pediment_h = half_w * DORIC_PEDIMENT_RATIO;
-        let pediment_base_y = entab_base_y + entab_h;
-        let roof_t = ch / 40.0;
-
-        Self {
-            col_base_r,
-            col_top_r,
-            col_height: ch,
-            spacing,
-            half_w,
-            half_l,
-            num_steps,
-            step_h,
-            step_margin,
-            stylobate_top,
-            entab_h,
-            entab_overhang,
-            entab_base_y,
-            pediment_h,
-            pediment_base_y,
-            roof_t,
-        }
-    }
-}
-
 /// One kind of a temple's loose marble, whole and cracked: for tools that
 /// show its broken stone.
 pub struct MarbleSample {
@@ -268,12 +149,12 @@ fn marble_breaks(marble: MaterialId) -> BreakFace {
     BreakFace {
         material: marble,
         colour: FRESH_MARBLE.to_vec4(),
-        texture_span: BREAK_TEXTURE_SPAN,
+        texture_span: TEXTURE_SPAN,
     }
 }
 
 impl TempleDef {
-    /// A column, a beam of the entablature and a gable of this temple, each
+    /// A column, a beam's wall and a gable's tympanum of this temple, each
     /// whole and as a blow from `from` (in the piece's frame) cracks it,
     /// drawn in `materials` as [`Spawnable::create_materials`] orders them.
     pub fn marble_samples(
@@ -282,30 +163,62 @@ impl TempleDef {
         from: Vector3<f32>,
     ) -> Vec<MarbleSample> {
         let lay = TempleLayout::from_def(self);
-        let marble = materials[MAT_MARBLE];
-        let depth = lay.col_base_r + lay.entab_overhang;
-        let beam = Vector3::new(lay.half_w + depth, lay.entab_h / 2.0, depth);
-        let pieces = [
-            MarblePiece::column(&lay, materials, 0).0,
-            MarblePiece::block(beam, materials),
-            MarblePiece::gable(&lay, materials),
+        let breaks = marble_breaks(materials[MAT_MARBLE]);
+        let samples = [
+            self.column(&lay, materials, 0),
+            self.end_beam(&lay, materials),
+            self.figure_gable(&lay, materials),
         ];
-        let samples = pieces.iter().enumerate().map(|(salt, piece)| {
-            let (rule, mesher) = piece
-                .cracking(marble_breaks(marble))
-                .expect("each sample is a piece that cracks");
-            let halves = rule
-                .cleave(piece.collider.shape.solid(), from, salt as u32)
-                .unwrap_or_default();
-            MarbleSample {
-                whole: piece.look.clone(),
-                halves: halves
-                    .iter()
-                    .map(|half| (mesher.look(&half.hull, half.centre), half.centre))
-                    .collect(),
-            }
-        });
+        let samples = samples
+            .iter()
+            .enumerate()
+            .map(|(salt, piece)| MarbleSample {
+                whole: piece.first_look(),
+                halves: piece.halves(from, salt as u32, breaks),
+            });
         samples.collect()
+    }
+
+    /// The key a piece is kept by: its kind and what shapes it.
+    fn key(&self, kind: Kind, counts: &[u32]) -> (Kind, Vec<i32>) {
+        let height = millimetres(self.column_height);
+        let counts = counts.iter().map(|&count| count as i32);
+        (kind, [height].into_iter().chain(counts).collect())
+    }
+
+    fn column(&self, lay: &TempleLayout, materials: &[MaterialId], flute: u32) -> MarblePiece {
+        let key = self.key(Kind::Column, &[flute]);
+        MarblePiece::new(key, vec![column(lay, flute)], materials)
+    }
+
+    fn end_beam(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+        let key = self.key(Kind::EndBeam, &[self.front_columns]);
+        MarblePiece::new(key, beam(lay, lay.end_run()), materials)
+    }
+
+    fn side_beam(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+        let key = self.key(Kind::SideBeam, &[self.side_columns]);
+        MarblePiece::new(key, beam(lay, lay.side_run()), materials)
+    }
+
+    fn solids_gable(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+        let key = self.key(Kind::SolidsGable, &[self.front_columns]);
+        MarblePiece::new(key, solids_gable(lay), materials)
+    }
+
+    fn figure_gable(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+        let key = self.key(Kind::FigureGable, &[self.front_columns]);
+        MarblePiece::new(key, figure_gable(lay), materials)
+    }
+
+    fn roof(&self, lay: &TempleLayout, materials: &[MaterialId], side: f32) -> MarblePiece {
+        let kind = if side > 0.0 {
+            Kind::EastRoof
+        } else {
+            Kind::WestRoof
+        };
+        let key = self.key(kind, &[self.front_columns, self.side_columns]);
+        MarblePiece::new(key, vec![panel(lay, side)], materials)
     }
 }
 
@@ -333,6 +246,7 @@ impl Spawnable for TempleDef {
             ctx.patterned(&RUBBLE, &pattern::STONE, STONE_SEED, TEXTURE_SIZE)?,
             ctx.patterned(&MARBLE, MARBLE_PATTERN, MARBLE_SEED, TEXTURE_SIZE)?,
             ctx.patterned(&MARBLE, MARBLE_PATTERN, FLUTED_SEED, TEXTURE_SIZE)?,
+            ctx.materials.register(gilt()),
         ])
     }
 
@@ -356,8 +270,8 @@ impl Spawnable for TempleDef {
         let floor = Point3::new(px, py, pz);
         let mut entities = lay.stylobate().spawn(world, floor, materials);
 
-        for (piece, pos, rotation) in self.marble_pieces(&lay, materials) {
-            entities.push(piece.spawn(world, pos, rotation, breaks));
+        for (piece, at) in self.marble_pieces(&lay, materials) {
+            entities.push(piece.spawn(world, at, breaks));
         }
 
         entities
@@ -366,481 +280,72 @@ impl Spawnable for TempleDef {
 
 impl TempleDef {
     /// The temple's loose marble, laid out as `lay`, drawn in `materials`:
-    /// each piece and where it stands, its columns first, then the
-    /// entablature, the pediments and the roof.
+    /// each piece and where the frame it is described in stands, its columns
+    /// first, then the entablature, the pediments and the roof.
     fn marble_pieces(
         &self,
         lay: &TempleLayout,
         materials: &[MaterialId],
-    ) -> Vec<(MarblePiece, Point3<f32>, UnitQuaternion<f32>)> {
+    ) -> Vec<(MarblePiece, Isometry3<f32>)> {
         let (px, pz) = (self.pos.0, self.pos.2);
+        // A piece described facing +z, stood at (x, y, z) from the temple's
+        // middle and turned to face `degrees` round from there.
+        let facing = |x: f32, y: f32, z: f32, degrees: f32| {
+            let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), degrees.to_radians());
+            Isometry3::from_parts(Vector3::new(px + x, y, pz + z).into(), turn)
+        };
         let mut pieces = Vec::new();
 
-        // =================================================================
-        // Columns — fluted tapered prisms around the perimeter
-        // =================================================================
-
-        let col_y_base = lay.stylobate_top;
-
-        let mut col_positions = Vec::new();
-
-        // Front and back rows.
-        for i in 0..self.front_columns {
-            let x = px - lay.half_w + i as f32 * lay.spacing;
-            col_positions.push((x, pz + lay.half_l));
-            col_positions.push((x, pz - lay.half_l));
-        }
-        // Side rows (excluding corners already placed).
-        for j in 1..(self.side_columns - 1) {
-            let z = pz - lay.half_l + j as f32 * lay.spacing;
-            col_positions.push((px - lay.half_w, z));
-            col_positions.push((px + lay.half_w, z));
-        }
-
-        for (index, &(cx, cz)) in col_positions.iter().enumerate() {
+        let across = |i: u32| i as f32 * lay.spacing - lay.half_w;
+        let along = |j: u32| j as f32 * lay.spacing - lay.half_l;
+        let ends = (0..self.front_columns)
+            .flat_map(|i| [(across(i), lay.half_l), (across(i), -lay.half_l)]);
+        // The corner columns stand in the end rows.
+        let sides = (1..self.side_columns - 1)
+            .flat_map(|j| [(-lay.half_w, along(j)), (lay.half_w, along(j))]);
+        for (index, (x, z)) in ends.chain(sides).enumerate() {
             // Each column turned to a different flute of the one texture:
             // steps of the golden ratio seldom land two on the same one.
             let flute = ((index as f32 * PHI).fract() * COLUMN_SIDES as f32) as u32;
-            let (column, centre) = MarblePiece::column(lay, materials, flute);
-            let pos = Point3::new(cx, col_y_base, cz) + centre;
-            pieces.push((column, pos, UnitQuaternion::identity()));
+            let column = self.column(lay, materials, flute);
+            pieces.push((column, facing(x, lay.stylobate_top, z, 0.0)));
         }
 
-        // =================================================================
-        // Entablature — four beams (architrave + frieze + cornice)
-        // =================================================================
+        let (w, l) = (lay.half_w, lay.half_l);
+        let beams = lay.entab_base_y;
+        pieces.extend([
+            (self.end_beam(lay, materials), facing(0.0, beams, l, 0.0)),
+            (self.end_beam(lay, materials), facing(0.0, beams, -l, 180.0)),
+            (self.side_beam(lay, materials), facing(w, beams, 0.0, 90.0)),
+            (
+                self.side_beam(lay, materials),
+                facing(-w, beams, 0.0, -90.0),
+            ),
+        ]);
 
-        let entab_hh = lay.entab_h / 2.0;
-        let entab_cy = lay.entab_base_y + entab_hh;
-        let beam_depth = lay.col_base_r + lay.entab_overhang;
-
-        let fb_hw = lay.half_w + beam_depth;
-        for &z_sign in &[1.0_f32, -1.0] {
-            pieces.push((
-                MarblePiece::block(Vector3::new(fb_hw, entab_hh, beam_depth), materials),
-                Point3::new(px, entab_cy, pz + z_sign * lay.half_l),
-                UnitQuaternion::identity(),
-            ));
-        }
-
-        let side_hl = lay.half_l - beam_depth;
-        for &x_sign in &[1.0_f32, -1.0] {
-            pieces.push((
-                MarblePiece::block(Vector3::new(beam_depth, entab_hh, side_hl), materials),
-                Point3::new(px + x_sign * lay.half_w, entab_cy, pz),
-                UnitQuaternion::identity(),
-            ));
-        }
-
-        // =================================================================
-        // Pediments — triangular gable ends (front and back)
-        // =================================================================
-
-        let ped_base = lay.pediment_base_y;
-        let ped_hw = lay.half_w + beam_depth;
-
-        for &z_sign in &[1.0_f32, -1.0] {
-            let z_outer = pz + z_sign * (lay.half_l + beam_depth);
-            let z_inner = pz + z_sign * (lay.half_l - beam_depth);
-            let centre = Point3::new(
-                px,
-                ped_base + lay.pediment_h / 3.0,
-                0.5 * (z_outer + z_inner),
-            );
-            pieces.push((
-                MarblePiece::gable(lay, materials),
-                centre,
-                UnitQuaternion::identity(),
-            ));
-        }
-
-        // =================================================================
-        // Roof — two sloped panels meeting at the ridge
-        // =================================================================
-
-        let roof_overhang = lay.step_margin * 2.0;
-        let eave_dist = ped_hw;
-        let peak_h = lay.pediment_h;
-        let slope_len = (eave_dist * eave_dist + peak_h * peak_h).sqrt();
-        let roof_angle = peak_h.atan2(eave_dist);
-        let roof_half_depth = lay.half_l + beam_depth + roof_overhang;
-        let roof_he = Vector3::new(slope_len / 2.0, lay.roof_t / 2.0, roof_half_depth);
-
-        for &side in &[-1.0_f32, 1.0] {
-            let mid_x = px + side * eave_dist / 2.0;
-            let mid_y = ped_base + peak_h / 2.0;
-            let rot = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), -side * roof_angle);
-
-            pieces.push((
-                MarblePiece::slab(roof_he, materials),
-                Point3::new(mid_x, mid_y, pz),
-                rot,
-            ));
+        let gables = lay.pediment_base_y;
+        pieces.extend([
+            (
+                self.solids_gable(lay, materials),
+                facing(0.0, gables, l, 0.0),
+            ),
+            (
+                self.figure_gable(lay, materials),
+                facing(0.0, gables, -l, 180.0),
+            ),
+        ]);
+        for side in [-1.0, 1.0] {
+            let roof = self.roof(lay, materials, side);
+            pieces.push((roof, facing(0.0, gables, 0.0, 0.0)));
         }
 
         pieces
     }
 }
 
-/// A loose piece of the temple's marble, about its own centre of mass: what
-/// it collides and cracks as, and how it looks whole.
-struct MarblePiece {
-    /// Its shape, which it is cut by when it cracks. `None` for a piece
-    /// that never cracks.
-    hull: Option<Arc<ConvexHull>>,
-    collider: ColliderDesc,
-    look: Arc<Look>,
-}
-
-impl MarblePiece {
-    /// A squared block of `half_extents`, drawn in `materials`.
-    fn block(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Self {
-        Self {
-            hull: Some(Arc::new(cube_hull(half_extents))),
-            ..Self::slab(half_extents, materials)
-        }
-    }
-
-    /// A slab of `half_extents` that never cracks: a roof panel, far too
-    /// thin for its length to be cut as one hull.
-    fn slab(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Self {
-        Self {
-            hull: None,
-            collider: ColliderDesc::box_shape(half_extents).of(&MARBLE),
-            look: look_of(&block(half_extents), materials),
-        }
-    }
-
-    /// A column of the temple laid out as `lay`, and how far above the
-    /// middle of its foot its centre of mass is: the centroid of its
-    /// volume, which a column narrowing upward holds below half its height.
-    ///
-    /// `flute` turns the marble's texture round the shaft by that many
-    /// flutes, so no two neighbouring columns show the same veins.
-    fn column(lay: &TempleLayout, materials: &[MaterialId], flute: u32) -> (Self, Vector3<f32>) {
-        let (verts, faces) =
-            column_geometry(lay.col_base_r, lay.col_top_r, lay.col_height, COLUMN_SIDES);
-        let centre = build_convex_hull(&verts, &faces).centroid();
-        let local: Vec<_> = verts.iter().map(|v| v - centre).collect();
-        let hull = Arc::new(build_convex_hull(&local, &faces));
-        let shaft = fluted_column(
-            lay.col_base_r,
-            lay.col_top_r,
-            lay.col_height,
-            centre.y,
-            flute,
-        );
-        let column = Self {
-            collider: ColliderDesc::convex_hull(hull.clone()).of(&MARBLE),
-            hull: Some(hull),
-            look: look_of(&shaft, materials),
-        };
-        (column, centre)
-    }
-
-    /// A gable: the triangular block over an end of the temple laid out as
-    /// `lay`, about the mean of its corners.
-    fn gable(lay: &TempleLayout, materials: &[MaterialId]) -> Self {
-        let (local, faces) = gable_solid(lay);
-        let hull = Arc::new(build_convex_hull(&local, &faces));
-        Self {
-            collider: ColliderDesc::convex_hull(hull.clone()).of(&MARBLE),
-            hull: Some(hull),
-            look: look_of(&gable(lay), materials),
-        }
-    }
-
-    /// How it cracks, and what makes and draws its halves when it does,
-    /// their `breaks` drawn as given. `None` for a piece that never cracks.
-    fn cracking(&self, breaks: BreakFace) -> Option<(CleaveRule, CarvedPieces)> {
-        let hull = self.hull.clone()?;
-        let rule = stone_cleaving(MARBLE.physics.density * hull.compute_volume());
-        let halves = CarvedPieces::new(
-            vec![CarvedBlock {
-                hull,
-                frame: Isometry3::identity(),
-                look: self.look.clone(),
-            }],
-            breaks,
-            |hull| ColliderDesc::convex_hull(hull).of(&MARBLE),
-        );
-        Some((rule, halves))
-    }
-
-    /// Stand it at `pos`, turned by `rotation`: a body of its own. One that
-    /// can crack does when it lands hard, each half keeping its share of
-    /// the piece's dressed surface and showing `breaks` where it parted.
-    fn spawn(
-        self,
-        world: &mut World,
-        pos: Point3<f32>,
-        rotation: UnitQuaternion<f32>,
-        breaks: BreakFace,
-    ) -> Entity {
-        let cracking = self.cracking(breaks);
-
-        let mut physics = world.write_resource::<PhysicsResource>();
-        let body = physics.world.create_body(
-            RigidBodyDesc::dynamic()
-                .position(pos)
-                .rotation(rotation)
-                .linear_damping(0.01)
-                .angular_damping(0.005),
-        );
-        let collider = physics
-            .world
-            .attach_collider(body, self.collider)
-            .expect("a piece of marble attaches to its own new body");
-        let looks = PartLooks::new([(collider, self.look)]);
-        let model = looks
-            .drawn(&physics.world, body)
-            .expect("a piece of marble has something to draw");
-        drop(physics);
-
-        let entity = world
-            .create_entity()
-            .with(Position(pos.coords))
-            .with(Velocity(Vector3::zeros()))
-            .with(Orientation(rotation))
-            .with(RigidBodyComponent(body))
-            .with(ModelInstance::new(model))
-            .with(Renderable)
-            .with(looks);
-        let Some((rule, halves)) = cracking else {
-            return entity.build();
-        };
-        // A compound of one part, which is all a block needs to crack.
-        let mut graph = PartGraph::default();
-        graph.add_part([collider]);
-        entity
-            .with(CompoundFracture::new(graph))
-            .with(BrittleSolid::new(
-                rule,
-                Cuttable::new(Arc::new(halves)).with(collider, Vector3::zeros()),
-            ))
-            .build()
-    }
-}
-
-/// The one part of a piece's sculpture as a look, drawn in `materials`.
-fn look_of(sculpted: &Sculpted, materials: &[MaterialId]) -> Arc<Look> {
-    Arc::new(sculpted.looks(materials).swap_remove(0))
-}
-
-/// What shapes a piece of the temple, in millimetres: the key its
-/// sculpture is kept by.
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum Shaped {
-    /// A squared block or a slab, by half-extents.
-    Block([i32; 3]),
-    /// A column: base and top radius, height, and the flute its texture
-    /// is turned to.
-    Column([i32; 3], u32),
-    /// A gable: its height, half-width and half-depth.
-    Gable([i32; 3]),
-}
-
-/// A squared marble block of `half_extents`, sculpted.
-fn block(half_extents: Vector3<f32>) -> Arc<Sculpted> {
-    PIECES.get(Shaped::Block(half_extents.map(millimetres).into()), || {
-        block_sculpture(half_extents)
-    })
-}
-
-/// A squared marble block, its texture once across each face.
-fn block_sculpture(half_extents: Vector3<f32>) -> Sculpture {
-    Sculpture::new().part(Part::new().shape(Block::new(half_extents), MARBLE_SLOT))
-}
-
-/// A fluted column, sculpted: see [`fluted_column_sculpture`].
-fn fluted_column(
-    base_radius: f32,
-    top_radius: f32,
-    height: f32,
-    centroid_y: f32,
-    flute: u32,
-) -> Arc<Sculpted> {
-    let flute = flute % COLUMN_SIDES;
-    let key = Shaped::Column([base_radius, top_radius, height].map(millimetres), flute);
-    PIECES.get(key, || {
-        fluted_column_sculpture(base_radius, top_radius, height, centroid_y, flute)
-    })
-}
-
-/// A Doric column: a tapered prism of [`COLUMN_SIDES`] sides, the same
-/// polygon as its hull, smooth round its sides and flat on its caps, about
-/// `centroid_y` above its foot (its hull's centroid).
-///
-/// Its texture runs once round it, one flute to a side, and once up the
-/// side from foot to capital; `flute` turns it round by whole flutes, so
-/// its corners stay on the hull's.
-fn fluted_column_sculpture(
-    base_radius: f32,
-    top_radius: f32,
-    height: f32,
-    centroid_y: f32,
-    flute: u32,
-) -> Sculpture {
-    let slant = (height * height + (base_radius - top_radius).powi(2)).sqrt();
-    let profile = vec![
-        (0.0, 0.0),
-        (base_radius, 0.0),
-        (base_radius, 0.0),
-        (top_radius, height),
-        (top_radius, height),
-        (0.0, height),
-    ];
-    let shaft = Lathe::new(profile, COLUMN_SIDES).uv_per_metre(1.0 / slant);
-    let turned = UnitQuaternion::from_axis_angle(
-        &Vector3::y_axis(),
-        flute as f32 * TAU / COLUMN_SIDES as f32,
-    );
-    let placed = Isometry3::from_parts(Translation3::new(0.0, -centroid_y, 0.0), turned);
-    Sculpture::new().part(Part::new().shape_at(shaft, placed, FLUTED))
-}
-
-/// A gable of the temple laid out as `lay`, sculpted.
-fn gable(lay: &TempleLayout) -> Arc<Sculpted> {
-    let depth = lay.col_base_r + lay.entab_overhang;
-    let key = Shaped::Gable([lay.pediment_h, lay.half_w + depth, depth].map(millimetres));
-    PIECES.get(key, || gable_sculpture(lay))
-}
-
-/// A gable: a marble prism, its texture fitted to each face.
-fn gable_sculpture(lay: &TempleLayout) -> Sculpture {
-    let (corners, faces) = gable_solid(lay);
-    let faces = faces.iter().map(|face| wound_out(&corners, face)).collect();
-    let solid = Faceted::new(corners, faces, SurfaceUvs::Fitted);
-    Sculpture::new().part(Part::new().shape(solid, MARBLE_SLOT))
-}
-
-/// A gable's corners about their mean, and its faces.
-fn gable_solid(lay: &TempleLayout) -> (Vec<Vector3<f32>>, Vec<SolidFace>) {
-    let depth = lay.col_base_r + lay.entab_overhang;
-    let (verts, faces) =
-        gable_geometry(0.0, 0.0, lay.pediment_h, lay.half_w + depth, depth, -depth);
-    let centre = verts.iter().copied().sum::<Vector3<f32>>() / verts.len() as f32;
-    (verts.iter().map(|v| v - centre).collect(), faces)
-}
-
-/// `face`'s corners wound to face away from its opposite corner, starting
-/// from its first: the order its texture is laid from.
-fn wound_out(corners: &[Vector3<f32>], face: &SolidFace) -> Vec<usize> {
-    let mut round = face.vertex_indices.clone();
-    let [a, b, c] = [0, 1, 2].map(|i| corners[round[i]]);
-    if (b - a)
-        .cross(&(c - a))
-        .dot(&(a - corners[face.opposite_vertex]))
-        < 0.0
-    {
-        round[1..].reverse();
-    }
-    round
-}
-
-// ---------------------------------------------------------------------------
-// Geometry
-// ---------------------------------------------------------------------------
-
-/// Tapered polygonal prism for a Doric column (used for physics hull).
-///
-/// Base sits at y=0, top at y=`height`. Returns vertices + face definitions.
-fn column_geometry(
-    base_radius: f32,
-    top_radius: f32,
-    height: f32,
-    num_sides: u32,
-) -> (Vec<Vector3<f32>>, Vec<SolidFace>) {
-    let n = num_sides as usize;
-    let angle_step = std::f32::consts::TAU / num_sides as f32;
-
-    let mut vertices = Vec::with_capacity(2 * n);
-
-    for i in 0..n {
-        let angle = i as f32 * angle_step;
-        vertices.push(Vector3::new(
-            base_radius * angle.cos(),
-            0.0,
-            base_radius * angle.sin(),
-        ));
-    }
-    for i in 0..n {
-        let angle = i as f32 * angle_step;
-        vertices.push(Vector3::new(
-            top_radius * angle.cos(),
-            height,
-            top_radius * angle.sin(),
-        ));
-    }
-
-    let mut faces = Vec::with_capacity(n + 2);
-
-    faces.push(SolidFace {
-        vertex_indices: (0..n).rev().collect(),
-        opposite_vertex: n,
-    });
-    faces.push(SolidFace {
-        vertex_indices: (n..2 * n).collect(),
-        opposite_vertex: 0,
-    });
-    for i in 0..n {
-        let i_next = (i + 1) % n;
-        faces.push(SolidFace {
-            vertex_indices: vec![i, i_next, n + i_next, n + i],
-            opposite_vertex: (i + n / 2) % n,
-        });
-    }
-
-    (vertices, faces)
-}
-
-/// Triangular gable prism.
-fn gable_geometry(
-    cx: f32,
-    base_y: f32,
-    peak_y: f32,
-    half_w: f32,
-    z_a: f32,
-    z_b: f32,
-) -> (Vec<Vector3<f32>>, Vec<SolidFace>) {
-    let vertices = vec![
-        Vector3::new(cx - half_w, base_y, z_a), // 0
-        Vector3::new(cx + half_w, base_y, z_a), // 1
-        Vector3::new(cx, peak_y, z_a),          // 2
-        Vector3::new(cx - half_w, base_y, z_b), // 3
-        Vector3::new(cx + half_w, base_y, z_b), // 4
-        Vector3::new(cx, peak_y, z_b),          // 5
-    ];
-
-    let faces = vec![
-        SolidFace {
-            vertex_indices: vec![0, 1, 2],
-            opposite_vertex: 3,
-        },
-        SolidFace {
-            vertex_indices: vec![5, 4, 3],
-            opposite_vertex: 0,
-        },
-        SolidFace {
-            vertex_indices: vec![0, 3, 4, 1],
-            opposite_vertex: 2,
-        },
-        SolidFace {
-            vertex_indices: vec![0, 2, 5, 3],
-            opposite_vertex: 1,
-        },
-        SolidFace {
-            vertex_indices: vec![1, 4, 5, 2],
-            opposite_vertex: 0,
-        },
-    ];
-
-    (vertices, faces)
-}
-
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
 /// tests and bench sheet (`app::sculptures`). The default temple's pieces:
-/// its steps, a column, a beam, a gable and a roof panel.
+/// its steps, a column, its beams, its gables and a roof panel.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     let def = TempleDef {
         pos: (0.0, 0.0, 0.0),
@@ -849,38 +354,32 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
         side_columns: TempleDef::default_side_columns(),
     };
     let lay = TempleLayout::from_def(&def);
-    let (verts, faces) =
-        column_geometry(lay.col_base_r, lay.col_top_r, lay.col_height, COLUMN_SIDES);
-    let centroid = build_convex_hull(&verts, &faces).centroid();
-    let depth = lay.col_base_r + lay.entab_overhang;
+    let of = |stones: Vec<Stone>| sculpture(&stones);
     vec![
         ("temple_stylobate", lay.stylobate().sculpture()),
-        (
-            "temple_column",
-            fluted_column_sculpture(lay.col_base_r, lay.col_top_r, lay.col_height, centroid.y, 0),
-        ),
-        (
-            "temple_beam",
-            block_sculpture(Vector3::new(lay.half_w + depth, lay.entab_h / 2.0, depth)),
-        ),
-        ("temple_gable", gable_sculpture(&lay)),
-        (
-            "temple_roof",
-            block_sculpture(Vector3::new(lay.half_w, lay.roof_t / 2.0, lay.half_l)),
-        ),
+        ("temple_column", of(vec![column(&lay, 0)])),
+        ("temple_end_beam", of(beam(&lay, lay.end_run()))),
+        ("temple_side_beam", of(beam(&lay, lay.side_run()))),
+        ("temple_solids_gable", of(solids_gable(&lay))),
+        ("temple_figure_gable", of(figure_gable(&lay))),
+        ("temple_roof", of(vec![panel(&lay, 1.0)])),
     ]
 }
 
 #[cfg(test)]
 mod tests {
-    use specs::Join;
+    use specs::{Join, WorldExt};
 
+    use super::super::layout::ROOF_SLOPE;
     use super::*;
     use crate::app::breakage;
+    use crate::components::RigidBodyComponent;
     use crate::debug::DebugLines;
+    use crate::model::PartLooks;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
     use crate::physics::{PhysicsConfig, PhysicsWorld};
+    use crate::systems::PhysicsResource;
     use crate::time::Time;
 
     fn layout_for(front_columns: u32) -> TempleLayout {
@@ -892,60 +391,48 @@ mod tests {
         })
     }
 
-    /// The tangent of the roof slope, which is exactly the friction coefficient
-    /// a panel needs to stay where it was placed. Mirrors how `spawn` builds the
-    /// roof: the panels run from the ridge out to the eaves, and the eaves sit a
-    /// beam's depth beyond the columns.
-    fn roof_slope(lay: &TempleLayout) -> f32 {
-        let beam_depth = lay.col_base_r + lay.entab_overhang;
-        lay.pediment_h / (lay.half_w + beam_depth)
-    }
-
     #[test]
-    fn the_roof_cannot_slide_off_at_any_temple_width() {
-        for front_columns in 2..=24 {
-            let needed = roof_slope(&layout_for(front_columns));
-            assert!(
-                MARBLE.physics.friction > needed * 1.2,
-                "a {}-column temple's roof needs mu >= {:.3} and marble offers {:.3}",
-                front_columns,
-                needed,
-                MARBLE.physics.friction
-            );
-        }
-    }
-
-    /// The slope rises with width and converges on the pediment ratio, so the
-    /// widest temple is always the worst case and the test above never has to
-    /// guess where that is.
-    #[test]
-    fn a_wider_temple_has_the_steeper_roof() {
-        let mut previous = 0.0;
-        for front_columns in 2..=24 {
-            let slope = roof_slope(&layout_for(front_columns));
-            assert!(slope > previous, "slope fell at {} columns", front_columns);
-            assert!(slope < DORIC_PEDIMENT_RATIO);
-            previous = slope;
-        }
+    fn the_roof_cannot_slide_off() {
+        assert!(
+            MARBLE.physics.friction > ROOF_SLOPE * 1.2,
+            "the roof needs mu >= {ROOF_SLOPE} and marble offers {}",
+            MARBLE.physics.friction
+        );
     }
 
     /// A Doric gable is shallow. Guards the proportion itself, so replacing it
     /// with something golden-ratio shaped fails here rather than in the game.
     #[test]
     fn the_gable_stays_shallow_enough_to_read_as_greek() {
-        let slope = roof_slope(&layout_for(6));
-        assert!(
-            slope.atan().to_degrees() < 15.0,
-            "roof pitch is {:.1} deg",
-            slope.atan().to_degrees()
-        );
+        assert!(ROOF_SLOPE.atan().to_degrees() < 15.0);
+    }
+
+    /// A temple of the fewest columns, and of many: every piece has stone in
+    /// it, and each stone something drawn.
+    #[test]
+    fn a_temple_of_any_size_is_whole() {
+        for (front_columns, side_columns) in [(2, 2), (4, 5), (12, 3)] {
+            let def = TempleDef {
+                pos: (0.0, 0.0, 0.0),
+                column_height: 5.0,
+                front_columns,
+                side_columns,
+            };
+            let lay = TempleLayout::from_def(&def);
+            let columns = 2 * (front_columns + side_columns) as usize - 4;
+            assert_eq!(def.marble_pieces(&lay, &MATERIALS).len(), columns + 8);
+        }
     }
 
     const FRAME_DT: f32 = 1.0 / 60.0;
     const FLUTED_MATERIAL: MaterialId = MaterialId(2);
     const MARBLE_MATERIAL: MaterialId = MaterialId(1);
-    const MATERIALS: [MaterialId; MATERIAL_COUNT] =
-        [MaterialId(0), MARBLE_MATERIAL, FLUTED_MATERIAL];
+    const MATERIALS: [MaterialId; MATERIAL_COUNT] = [
+        MaterialId(0),
+        MARBLE_MATERIAL,
+        FLUTED_MATERIAL,
+        MaterialId(3),
+    ];
 
     /// A fluted column of the default temple lying on its side, its lowest
     /// point `drop` metres above a floor.
@@ -961,10 +448,13 @@ mod tests {
         ));
 
         let lay = layout_for(TempleDef::default_front_columns());
-        MarblePiece::column(&lay, &MATERIALS, 0).0.spawn(
+        let key = (Kind::Column, vec![millimetres(lay.col_height), 0]);
+        let lying =
+            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), std::f32::consts::FRAC_PI_2);
+        let at = Vector3::new(0.0, lay.col_base_r + drop, 0.0);
+        MarblePiece::new(key, vec![column(&lay, 0)], &MATERIALS).spawn(
             &mut world,
-            Point3::new(0.0, lay.col_base_r + drop, 0.0),
-            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), std::f32::consts::FRAC_PI_2),
+            Isometry3::from_parts(at.into(), lying),
             marble_breaks(MARBLE_MATERIAL),
         );
         world
@@ -1060,14 +550,18 @@ mod tests {
 /// A whole temple brought down, which takes seconds to simulate.
 #[cfg(all(test, feature = "physics_scenarios"))]
 mod collapse_tests {
-    use specs::Join;
+    use specs::{Join, WorldExt};
 
     use super::*;
     use crate::app::breakage;
+    use crate::components::RigidBodyComponent;
     use crate::debug::DebugLines;
+    use crate::explosion::Explosion;
+    use crate::model::PartLooks;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
-    use crate::physics::{PhysicsConfig, PhysicsWorld};
+    use crate::physics::{PhysicsConfig, PhysicsImpulseQueue, PhysicsWorld};
+    use crate::systems::PhysicsResource;
     use crate::time::Time;
 
     const FRAME_DT: f32 = 1.0 / 60.0;
@@ -1108,7 +602,7 @@ mod collapse_tests {
             front_columns: TempleDef::default_front_columns(),
             side_columns: TempleDef::default_side_columns(),
         };
-        let pieces = temple.spawn(&mut world, &[MaterialId(0), MaterialId(1), MaterialId(2)]);
+        let pieces = temple.spawn(&mut world, &[0, 1, 2, 3].map(MaterialId));
         let (standing, _) = colliders(&world);
 
         // Every loose piece thrown sideways: columns, beams, gables and roof.
@@ -1143,5 +637,46 @@ mod collapse_tests {
         let (fallen, drawn) = colliders(&world);
         assert!(fallen > standing + 4, "{standing} pieces became {fallen}");
         assert!(drawn, "a piece of marble is not drawn");
+    }
+
+    /// A grenade in front of the pediment knocks solids off it, each a body
+    /// of its own, still the whole solid it was.
+    #[test]
+    fn a_blast_knocks_solids_off_the_pediment_whole() {
+        let mut world = World::new();
+        breakage::register(&mut world);
+        world.insert(Time::fixed(FRAME_DT));
+        world.insert(PhysicsResource::default());
+        let def = TempleDef {
+            pos: (0.0, 0.0, 0.0),
+            column_height: 5.0,
+            front_columns: 4,
+            side_columns: 5,
+        };
+        let lay = TempleLayout::from_def(&def);
+        let materials = [0, 1, 2, 3].map(MaterialId);
+        let gable = def.solids_gable(&lay, &materials);
+        let entity = gable.spawn(
+            &mut world,
+            Isometry3::translation(0.0, 6.0, 0.0),
+            marble_breaks(materials[MAT_MARBLE]),
+        );
+        let bodies = |world: &World| world.read_storage::<RigidBodyComponent>().join().count();
+        assert_eq!(bodies(&world), 1);
+        let (stones, _) = colliders(&world);
+
+        let at = Point3::new(0.0, 6.4, lay.gable_front() + 0.8);
+        {
+            // Taken from the queue as a physics step takes it, which is when
+            // the break pipeline sees it.
+            let mut queue = world.write_resource::<PhysicsImpulseQueue>();
+            queue.push(Explosion::new(at).physics_impulse());
+            assert_eq!(queue.drain().count(), 1);
+        }
+        breakage::run(&mut world);
+
+        assert!(world.is_alive(entity));
+        assert!(bodies(&world) >= 2, "nothing came off the pediment");
+        assert_eq!(colliders(&world), (stones, true), "a stone broke up");
     }
 }

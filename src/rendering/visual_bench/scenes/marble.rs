@@ -71,7 +71,7 @@ impl VisualScene for Marble {
             front_columns: 2,
             side_columns: 2,
         };
-        let materials = [MaterialId(0), MaterialId(1), MaterialId(2)];
+        let materials = [0, 1, 2, 3].map(MaterialId);
 
         let samples = temple.marble_samples(&materials, BLOW);
         // Each kind's reach, and where its pair's middle stands: every pair
