@@ -1,28 +1,21 @@
 //! Solver-ready contact rows, prepared once per substep.
 //!
-//! A contact's velocity rows are solved many times per substep — every outer
-//! iteration, and the normal row several times within each — but almost
-//! everything they read is fixed while the velocity phase runs: the bodies do
-//! not move or turn until integration, so the lever arms, the world-space
-//! inverse inertias, the tangent basis and every effective mass are the same
-//! on the last pass as on the first. Only the velocities change, and those
-//! live in [`SolverBodies`], from which each manifold copies its own two
-//! ([`PairBodies`]) while its rows are solved.
+//! A contact's velocity rows are solved many times per substep, but
+//! everything they need except the velocities is fixed while the velocity
+//! phase runs: the bodies do not move or turn until integration. So each
+//! direction a contact pushes in is worked out beforehand as an
+//! [`ImpulseRow`].
 //!
 //! ```text
-//!   SolverContact ──prepare──▶ ContactRow ──┬─▶ warm start    ┐
-//!   (geometry)       once per   (constant    ├─▶ normal row    │ read and write
-//!                    substep     for the     ├─▶ tangent rows  ├─ the pair's
-//!                                substep)    ├─▶ torsional row │ PairBodies
-//!                                            └─▶ friction proj ┘
+//!   SolverContact ─┐                          ┌─▶ warm start    ┐
+//!   (geometry)     ├─prepare──▶ ContactRow ───┼─▶ normal block  │ read and write
+//!   PairMasses ────┘  once per  (normal, two  ├─▶ tangent rows  ├─ the pair's
+//!   (one per           substep   tangents,    ├─▶ torsional row │ PairVector of
+//!    manifold)                   spin)        └─▶ friction proj ┘ velocities
 //! ```
-//!
-//! Each value is computed by the same expression the rows used to evaluate
-//! inline, so preparing it once changes what the solver costs and nothing
-//! about what it produces.
 
 use generational_arena::Arena;
-use nalgebra::{Matrix3, Vector3};
+use nalgebra::Vector3;
 use rayon::prelude::*;
 use smallvec::SmallVec;
 
@@ -30,194 +23,48 @@ use crate::physics::body::RigidBody;
 use crate::physics::handle::RigidBodyHandle;
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
-use super::body_pair::{is_kinematic_static, BodyPairState, LeverOrigins};
+use super::body_pair::{is_kinematic_static, LeverOrigins, PairMasses};
 use super::impulse::compute_tangent_basis;
+use super::impulse_row::{ImpulseRow, PairVector};
 use super::normal_block::NormalCoupling;
-use super::pair_bodies::{PairBodies, PairSlots};
-use super::solver_bodies::{SolverBodies, SolverBody};
+use super::solver_bodies::SolverBodies;
 
 /// The fewest manifolds worth handing a thread to prepare.
 const PREPARED_TOGETHER: usize = 16;
 
-/// How one side of a contact answers an impulse, fixed for the substep.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ImpulseResponse {
-    /// Static, massless, or kinematic away from static geometry: impulses
-    /// change nothing.
-    Immovable,
-    /// A dynamic body: linear and angular response, through its solver body.
-    Dynamic,
-    /// A kinematic body against static geometry: the normal row may push it
-    /// out, linearly only. See `body_pair::is_kinematic_static`.
-    KinematicOnStatic,
-}
-
-impl ImpulseResponse {
-    fn of(body: &RigidBody, header: &PairHeader) -> Self {
-        if body.is_solved() {
-            Self::Dynamic
-        } else if is_kinematic_static(body, header) {
-            Self::KinematicOnStatic
-        } else {
-            Self::Immovable
-        }
-    }
-}
-
-/// One body of a contact pair as the rows see it.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct RowBody {
-    /// Contact point minus the body's position.
-    lever: Vector3<f32>,
-    /// How impulses change its velocities.
-    response: ImpulseResponse,
-}
-
-impl RowBody {
-    fn new(body: &RigidBody, lever: Vector3<f32>, header: &PairHeader) -> Self {
-        let response = ImpulseResponse::of(body, header);
-        Self { lever, response }
-    }
-
-    pub fn lever(&self) -> Vector3<f32> {
-        self.lever
-    }
-
-    /// Velocity of `body`'s material at the contact point, now.
-    fn point_velocity(&self, body: &SolverBody) -> Vector3<f32> {
-        body.linear_velocity + body.angular_velocity.cross(&self.lever)
-    }
-
-    /// Apply an impulse at the contact point: a dynamic body takes it at the
-    /// lever, a kinematic body on static geometry linearly, anything else not
-    /// at all.
-    fn apply_impulse(&self, body: &mut SolverBody, impulse: Vector3<f32>) {
-        match self.response {
-            ImpulseResponse::Immovable => {}
-            ImpulseResponse::Dynamic => body.apply_impulse_at(impulse, self.lever),
-            ImpulseResponse::KinematicOnStatic => body.linear_velocity += impulse,
-        }
-    }
-
-    /// Apply an angular impulse, which only a dynamic body answers.
-    fn apply_angular_impulse(&self, body: &mut SolverBody, angular_impulse: Vector3<f32>) {
-        if self.response == ImpulseResponse::Dynamic {
-            body.apply_angular_impulse(angular_impulse);
-        }
-    }
-}
+/// Solver slots of a manifold's bodies: the first, when it is a body rather
+/// than static geometry, and the second.
+pub(crate) type PairSlots = (Option<usize>, usize);
 
 /// Everything about one contact that the velocity rows need and that does not
 /// change until the bodies are integrated.
-///
-/// Masses and inertias in the effective-mass terms carry the manifold's shock
-/// scales; the impulse a row applies is scaled per side by the same factors.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ContactRow {
-    /// The static-or-dynamic first body; `None` for static geometry.
-    pub body_a: Option<RowBody>,
-    pub body_b: RowBody,
-    /// Per-side shock propagation scale `(a, b)`.
-    pub shock_scales: (f32, f32),
-    /// Effective inverse mass along the normal, with the kinematic-on-static
-    /// override applied.
-    pub normal_inv_mass: f32,
-    /// Orthonormal tangent basis perpendicular to the normal.
-    pub tangents: (Vector3<f32>, Vector3<f32>),
-    /// Effective inverse mass along each tangent. Real masses: friction never
-    /// takes the kinematic override.
-    pub tangent_inv_mass: (f32, f32),
-    /// Effective inverse inertia about the normal, for the torsional row.
-    pub torsional_inv_inertia: f32,
+    pub normal: ImpulseRow,
+    /// Orthonormal, perpendicular to the normal.
+    pub tangents: [Vector3<f32>; 2],
+    /// The rows along `tangents`.
+    pub friction: [ImpulseRow; 2],
+    /// About the normal, for a contact that stands for a patch.
+    pub spin: Option<ImpulseRow>,
 }
 
 impl ContactRow {
-    /// Prepare a contact's rows from the bodies' current pose, with lever arms
-    /// measured from `origins`.
-    ///
-    /// `None` when either body is gone, in which case every row of the contact
-    /// is a no-op beyond the bookkeeping its solve function does first.
-    pub fn prepare(
-        bodies: &Arena<RigidBody>,
-        header: &PairHeader,
-        contact: &SolverContact,
-        shock_scales: (f32, f32),
-        origins: LeverOrigins,
-    ) -> Option<Self> {
-        let state = BodyPairState::extract(bodies, header, contact.point, shock_scales, origins)?;
-        let body_b = bodies.get(header.body_b.0)?;
-        let point = contact.point;
-        let normal = contact.normal;
-
-        let body_a = match header.body_a {
-            Some(handle) => {
-                let body = bodies.get(handle.0)?;
-                Some(RowBody::new(body, point - state.pos_a, header))
-            }
-            None => None,
-        };
-
-        let (normal_inv_mass_b, normal_inv_inertia_b) = if is_kinematic_static(body_b, header) {
-            (1.0, Matrix3::zeros())
-        } else {
-            (state.inv_mass_b, state.inv_inertia_b)
-        };
-        let tangents = compute_tangent_basis(&normal);
-
-        Some(Self {
-            body_a,
-            body_b: RowBody::new(body_b, point - state.pos_b, header),
-            shock_scales,
-            normal_inv_mass: state.effective_inv_mass_with_overrides(
-                point,
-                &normal,
-                normal_inv_mass_b,
-                normal_inv_inertia_b,
-            ),
-            tangents,
-            tangent_inv_mass: (
-                state.effective_inv_mass(point, &tangents.0),
-                state.effective_inv_mass(point, &tangents.1),
-            ),
-            torsional_inv_inertia: normal
-                .dot(&((state.inv_inertia_a + state.inv_inertia_b) * normal)),
-        })
-    }
-
-    /// Relative velocity at the contact (B minus A), from the live velocities.
-    pub fn relative_velocity(&self, bodies: &PairBodies) -> Vector3<f32> {
-        let at_a = match (&self.body_a, &bodies.a) {
-            (Some(row), Some(body)) => row.point_velocity(body),
-            _ => Vector3::zeros(),
-        };
-        self.body_b.point_velocity(&bodies.b) - at_a
-    }
-
-    /// Relative angular velocity (B minus A), from the live velocities.
-    pub fn relative_angular_velocity(&self, bodies: &PairBodies) -> Vector3<f32> {
-        let of_a = bodies
-            .a
-            .map_or_else(Vector3::zeros, |body| body.angular_velocity);
-        bodies.b.angular_velocity - of_a
-    }
-
-    /// Apply `impulse` to B and its opposite to A, each scaled by its shock
-    /// factor.
-    pub fn apply_impulse(&self, bodies: &mut PairBodies, impulse: Vector3<f32>) {
-        if let (Some(row), Some(body)) = (&self.body_a, &mut bodies.a) {
-            row.apply_impulse(body, -impulse * self.shock_scales.0);
+    pub fn prepare(masses: &PairMasses, contact: &SolverContact) -> Self {
+        let (t1, t2) = compute_tangent_basis(&contact.normal);
+        Self {
+            normal: masses.along_normal(contact.point, contact.normal),
+            tangents: [t1, t2],
+            friction: [t1, t2].map(|tangent| masses.along(contact.point, tangent)),
+            spin: (contact.traction.patch_radius > 0.0).then(|| masses.about(contact.normal)),
         }
-        self.body_b
-            .apply_impulse(&mut bodies.b, impulse * self.shock_scales.1);
     }
 
-    /// The angular counterpart of [`ContactRow::apply_impulse`].
-    pub fn apply_angular_impulse(&self, bodies: &mut PairBodies, angular_impulse: Vector3<f32>) {
-        if let (Some(row), Some(body)) = (&self.body_a, &mut bodies.a) {
-            row.apply_angular_impulse(body, -angular_impulse * self.shock_scales.0);
+    /// Apply an impulse, in world space, that lies in the contact's plane.
+    pub fn push_sideways(&self, velocities: &mut PairVector, impulse: &Vector3<f32>) {
+        for (row, tangent) in self.friction.iter().zip(&self.tangents) {
+            row.push(velocities, impulse.dot(tangent));
         }
-        self.body_b
-            .apply_angular_impulse(&mut bodies.b, angular_impulse * self.shock_scales.1);
     }
 }
 
@@ -241,7 +88,7 @@ impl ManifoldPair {
         let moves = |handle: RigidBodyHandle| {
             bodies
                 .get(handle.0)
-                .is_some_and(|body| ImpulseResponse::of(body, header) != ImpulseResponse::Immovable)
+                .is_some_and(|body| body.is_solved() || is_kinematic_static(body, header))
         };
         let slot_a = match header.body_a {
             Some(handle) => Some(solver_bodies.gather(bodies, handle.0)?),
@@ -294,18 +141,22 @@ impl ManifoldRows {
         (header, contacts, shock_scales): ManifoldInput,
         origins: LeverOrigins,
     ) {
-        let pair = pair.map_or_else(PairBodies::default, |pair| solver_bodies.pair(pair.slots));
+        let velocities =
+            pair.map_or_else(PairVector::default, |pair| solver_bodies.pair(pair.slots));
+        let masses = pair.and_then(|pair| {
+            PairMasses::of(bodies, solver_bodies, pair, header, shock_scales, origins)
+        });
         self.rows.clear();
         self.pre_solve_normal_velocities.clear();
         for contact in contacts {
-            let row = ContactRow::prepare(bodies, header, contact, shock_scales, origins);
+            let row = masses.map(|masses| ContactRow::prepare(&masses, contact));
             let vn = row
                 .as_ref()
-                .map_or(0.0, |row| row.relative_velocity(&pair).dot(&contact.normal));
+                .map_or(0.0, |row| row.normal.speed(&velocities));
             self.rows.push(row);
             self.pre_solve_normal_velocities.push(vn);
         }
-        self.coupling = NormalCoupling::measure(&self.rows, contacts, &pair);
+        self.coupling = NormalCoupling::measure(&self.rows);
     }
 }
 

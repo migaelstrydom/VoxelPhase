@@ -3,14 +3,14 @@
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::contact_row::ContactRow;
-use super::pair_bodies::PairBodies;
+use super::impulse_row::PairVector;
 
 /// Apply cached impulse for a single contact and initialize its accumulated impulses.
 ///
 /// `row` is `None` when a body of the pair is gone: the accumulators are still
 /// initialised, and nothing is applied.
 pub(crate) fn warm_start_contact(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     row: Option<&ContactRow>,
     header: &PairHeader,
     contact: &mut SolverContact,
@@ -45,10 +45,9 @@ pub(crate) fn warm_start_contact(
         return;
     }
 
-    let normal_impulse = contact.normal * contact.accumulated_normal_impulse;
-    let total = normal_impulse + friction_ws;
-
     if let Some(row) = row {
-        row.apply_impulse(bodies, total);
+        row.normal
+            .push(velocities, contact.accumulated_normal_impulse);
+        row.push_sideways(velocities, &friction_ws);
     }
 }

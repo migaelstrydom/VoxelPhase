@@ -298,7 +298,7 @@ mod tests {
         }
 
         fn velocity(&self) -> Vector3<f32> {
-            self.bodies.pair((None, 0)).b.linear_velocity
+            self.bodies.get(0).linear_velocity
         }
     }
 

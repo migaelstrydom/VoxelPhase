@@ -66,8 +66,9 @@ ShockPropagationConditioner (default conditioner)
 | `conditioning.rs` | `ManifoldConditioner` trait, `ManifoldConditions`, `IdentityConditioner` |
 | `shock_propagation/` | `ShockPropagationConditioner`: contact graph, statics gate, warm-start remap, wrench cone (`docs/SHOCK_PROPAGATION_STATICS.md`) |
 | `pgs_ngs.rs` | PGS+NGS solver: config, state, trait impl |
-| `body_pair.rs` | `BodyPairState` — lever origins and shock-scaled mass properties of a contact pair; `LeverOrigins` — where lever arms are measured from |
-| `contact_row.rs` | `ContactRow` — per-contact lever arms, effective masses and impulse response, prepared once per substep |
+| `body_pair.rs` | `PairMasses` — a manifold's two bodies as rows are made from them, shock scales included; `LeverOrigins` — where lever arms are measured from |
+| `impulse_row.rs` | `ImpulseRow` — one direction a pair push on each other in: how to read its speed and what an impulse does; `PairVector` — both bodies' velocities |
+| `contact_row.rs` | `ContactRow` — a contact's normal, tangent and spin rows, prepared once per substep |
 | `normal.rs` | Normal impulse solve (restitution, accumulated clamping) |
 | `normal_block.rs` | `NormalCoupling` — a manifold's normal rows solved together, exactly |
 | `friction.rs` | Per-contact friction + manifold-level friction projection |
@@ -76,7 +77,6 @@ ShockPropagationConditioner (default conditioner)
 | `solver_islands.rs` | `SolverIslands` — union-find over solver slots; static geometry never joins two islands |
 | `iteration_budget.rs` | `IterationBudget` — extra iterations for many contacts or disagreeing normals, per island |
 | `island_solver.rs` | `IslandSolver` — the velocity phase of one island, self-contained so islands run on separate threads |
-| `pair_bodies.rs` | `PairBodies` — a manifold's own copy of its two bodies, which its rows work on |
 | `slabs.rs` | `Slabs` — a pile cut up for several threads, its solve order kept body by body with tickets |
 | `team.rs` | `run_queues` — threads working through queues of tiny jobs, handed to the pool once |
 | `shared_slice.rs` | `SharedSlice` — a slice several threads write at once, each to elements of its own; the solver's `unsafe` |

@@ -4,7 +4,7 @@ use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::contact_row::ContactRow;
 use super::diagnostics::log_impulse_torque_diag;
-use super::pair_bodies::PairBodies;
+use super::impulse_row::PairVector;
 
 /// Minimum effective inverse mass allowed in the normal solver.
 ///
@@ -16,7 +16,7 @@ pub(crate) const MIN_EFFECTIVE_INV_MASS: f32 = 1.0e-8;
 ///
 /// `row` is `None` when a body of the pair is gone, which leaves nothing to do.
 pub(crate) fn solve_normal_impulse(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     row: Option<&ContactRow>,
     header: &PairHeader,
     contact: &mut SolverContact,
@@ -27,12 +27,12 @@ pub(crate) fn solve_normal_impulse(
         return;
     };
 
-    let vel_along_normal = row.relative_velocity(bodies).dot(&contact.normal);
+    let vel_along_normal = row.normal.speed(velocities);
     if vel_along_normal > 0.0 && contact.accumulated_normal_impulse <= 1e-8 {
         return;
     }
 
-    let effective_inv_mass = row.normal_inv_mass;
+    let effective_inv_mass = row.normal.inv_mass;
     if effective_inv_mass <= MIN_EFFECTIVE_INV_MASS || !effective_inv_mass.is_finite() {
         return;
     }
@@ -51,9 +51,8 @@ pub(crate) fn solve_normal_impulse(
     contact.accumulated_normal_impulse = new;
 
     if applied.abs() > 1e-10 {
-        let impulse = contact.normal * applied;
-        log_impulse_torque_diag("normal", header, contact, row, &impulse);
-        row.apply_impulse(bodies, impulse);
+        log_impulse_torque_diag("normal", header, contact, &[(&row.normal, applied)]);
+        row.normal.push(velocities, applied);
     }
 }
 

@@ -278,7 +278,14 @@ comes to, so the result is the same as one thread's bit for bit, shock propagati
 top-down order included, and thread counts and thresholds are only about speed. Handing
 each batch of independent manifolds to the threads in turn was tried first and was slower: a
 batch is a few microseconds, about what waiting for the last thread to finish one costs. Only
-the velocity phase is shared out; position correction is not. Within an iteration:
+the velocity phase is shared out; position correction is not.
+
+Most of a pile's solve is arithmetic, not waiting for memory. So every direction a contact
+pushes in (normal, two tangents, spin) is worked out once a substep as an `ImpulseRow`: how to
+read its speed off the pair's twelve velocities, and what a unit impulse does to them. Solving
+a row is then a dot product and a scaled add, written to compile to vector instructions.
+
+Within an iteration:
 
 - **Normal impulses per manifold are solved together and exactly** (`normal_block.rs`). A
   manifold has at most 4 contacts, so the LCP is solved by trying sets of active contacts.

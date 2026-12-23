@@ -16,8 +16,7 @@ use nalgebra::Vector3;
 
 use crate::physics::pipeline::pair::SolverManifold;
 
-use super::contact_row::ManifoldPair;
-use super::pair_bodies::PairSlots;
+use super::contact_row::{ManifoldPair, PairSlots};
 
 /// Contacts beyond this many on one body earn extra iterations.
 const FREE_CONTACTS: u32 = 2;

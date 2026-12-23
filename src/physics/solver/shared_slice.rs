@@ -35,15 +35,12 @@ impl<'a, T> SharedSlice<'a, T> {
         unsafe { self.first.add(index) }
     }
 
-    /// A copy of element `index`.
+    /// Element `index`, to read.
     ///
     /// # Safety
-    /// No other thread may write the element meanwhile.
-    pub unsafe fn read(&self, index: usize) -> T
-    where
-        T: Copy,
-    {
-        *self.at(index)
+    /// Nothing may write the element while the borrow lasts.
+    pub unsafe fn get(&self, index: usize) -> &T {
+        &*self.at(index)
     }
 
     /// Element `index`, to change.

@@ -1,11 +1,16 @@
-//! Body pair mass properties for preparing contact rows.
+//! The masses of a contact pair, and the rows made from them.
 
 use generational_arena::{Arena, Index};
 use nalgebra::{Matrix3, Point3, Vector3};
 use rustc_hash::FxHashMap;
 
 use crate::physics::body::RigidBody;
+use crate::physics::handle::RigidBodyHandle;
 use crate::physics::pipeline::pair::PairHeader;
+
+use super::contact_row::ManifoldPair;
+use super::impulse_row::{ImpulseRow, PairVector};
+use super::solver_bodies::{SolverBodies, SolverBody};
 
 /// Where each body's lever arms to its contacts are measured from.
 ///
@@ -37,102 +42,122 @@ impl LeverOrigins<'_> {
     }
 }
 
-/// Snapshot of both bodies' pose and mass properties for a contact pair.
-///
-/// Velocities are deliberately absent: they change on every row the solver
-/// runs, so rows read them live (see `contact_row`), while everything here is
-/// fixed for the substep.
-///
-/// Stores real physics values — no kinematic overrides. Callers that need the
-/// kinematic-static treatment apply the override via `effective_mass_with_overrides`.
-///
-/// When shock propagation is active, `inv_mass` and `inv_inertia` fields are
-/// pre-scaled by the per-body shock factor during extraction.
-pub(crate) struct BodyPairState {
-    pub pos_a: Point3<f32>,
-    pub inv_mass_a: f32,
-    pub inv_inertia_a: Matrix3<f32>,
-
-    pub pos_b: Point3<f32>,
-    pub inv_mass_b: f32,
-    pub inv_inertia_b: Matrix3<f32>,
+/// One body of a contact pair: how it answers an impulse, fixed for the
+/// substep.
+#[derive(Debug, Clone, Copy)]
+struct Side {
+    /// Where its lever arms are measured from.
+    origin: Point3<f32>,
+    /// Zero, as the inertia is, for a body no impulse moves.
+    inv_mass: f32,
+    /// In world space.
+    inv_inertia: Matrix3<f32>,
 }
 
-impl BodyPairState {
-    /// Extract pose and mass properties for both sides of a contact pair.
-    ///
-    /// `contact_point` is used as the fallback position for static body_a (where
-    /// body_a is None). The actual value doesn't affect physics since static bodies
-    /// have zero mass and inertia.
-    ///
-    /// `shock_scales` applies shock propagation mass scaling: `(scale_a, scale_b)`.
-    /// Inverse mass and inertia are pre-multiplied by the corresponding scale so
-    /// that all downstream effective-mass computations see shock-adjusted values.
-    ///
-    /// Each body's position is its lever origin, as `origins` gives it.
-    pub fn extract(
+impl Side {
+    fn new(body: &SolverBody, moves: bool, origin: Point3<f32>, shock_scale: f32) -> Self {
+        let scale = if moves { shock_scale } else { 0.0 };
+        Self {
+            origin,
+            inv_mass: body.inv_mass * scale,
+            inv_inertia: body.world_inv_inertia * scale,
+        }
+    }
+
+    /// The part of a row along `direction` at `point` that reads this body,
+    /// and how a unit impulse there moves it.
+    fn along(&self, point: Point3<f32>, direction: Vector3<f32>) -> (Half, Half) {
+        let torque = (point - self.origin).cross(&direction);
+        let push = (direction * self.inv_mass, self.inv_inertia * torque);
+        ((direction, torque), push)
+    }
+}
+
+/// One body's linear and angular part of a [`PairVector`].
+type Half = (Vector3<f32>, Vector3<f32>);
+
+/// The two bodies of a manifold as its rows are made from them: what holds
+/// for the pair wherever they touch.
+///
+/// The masses carry the manifold's shock scales, so that every row made from
+/// them does.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PairMasses {
+    /// `None` for static geometry.
+    a: Option<Side>,
+    b: Side,
+    /// Whether the second body is kinematic and the first is static geometry:
+    /// see [`is_kinematic_static`].
+    pushes_out: bool,
+}
+
+impl PairMasses {
+    /// `None` when either body is gone.
+    pub fn of(
         bodies: &Arena<RigidBody>,
+        solver_bodies: &SolverBodies,
+        pair: &ManifoldPair,
         header: &PairHeader,
-        contact_point: Point3<f32>,
         shock_scales: (f32, f32),
         origins: LeverOrigins,
     ) -> Option<Self> {
-        let body_b = bodies.get(header.body_b.0)?;
-
-        let (pos_a, inv_mass_a, inv_inertia_a) = match header.body_a {
-            Some(handle) => {
-                let body_a = bodies.get(handle.0)?;
-                (
-                    origins.of(handle.0, body_a),
-                    body_a.inv_mass() * shock_scales.0,
-                    body_a.world_inv_inertia() * shock_scales.0,
-                )
-            }
-            None => (contact_point, 0.0, Matrix3::zeros()),
+        let origin = |handle: RigidBodyHandle| {
+            let body = bodies.get(handle.0)?;
+            Some(origins.of(handle.0, body))
         };
-
+        let a = match header.body_a.zip(pair.slots.0) {
+            Some((handle, slot)) => Some(Side::new(
+                solver_bodies.get(slot),
+                pair.moves.0,
+                origin(handle)?,
+                shock_scales.0,
+            )),
+            None => None,
+        };
+        let body_b = solver_bodies.get(pair.slots.1);
         Some(Self {
-            pos_a,
-            inv_mass_a,
-            inv_inertia_a,
-            pos_b: origins.of(header.body_b.0, body_b),
-            inv_mass_b: body_b.inv_mass() * shock_scales.1,
-            inv_inertia_b: body_b.world_inv_inertia() * shock_scales.1,
+            a,
+            b: Side::new(body_b, pair.moves.1, origin(header.body_b)?, shock_scales.1),
+            pushes_out: is_kinematic_static(bodies.get(header.body_b.0)?, header),
         })
     }
 
-    /// Compute the effective mass for an impulse along the given direction.
-    pub fn effective_inv_mass(&self, point: Point3<f32>, direction: &Vector3<f32>) -> f32 {
-        self.effective_inv_mass_with_overrides(
-            point,
-            direction,
-            self.inv_mass_b,
-            self.inv_inertia_b,
+    /// The row along `direction` at `point`.
+    pub fn along(&self, point: Point3<f32>, direction: Vector3<f32>) -> ImpulseRow {
+        let (reads_b, push_b) = self.b.along(point, direction);
+        let (reads_a, push_a) = self
+            .a
+            .map_or_else(Default::default, |a| a.along(point, -direction));
+        ImpulseRow::new(
+            PairVector::new(reads_a, reads_b),
+            PairVector::new(push_a, push_b),
         )
     }
 
-    /// Compute effective (inverse) mass with explicit body_b overrides.
-    ///
-    /// Used by the normal solver to treat kinematic-vs-static contacts
-    /// as having unit (inverse) mass, while friction uses the real (zero) mass so
-    /// kinematic bodies aren't slowed by friction against static geometry.
-    pub fn effective_inv_mass_with_overrides(
-        &self,
-        point: Point3<f32>,
-        direction: &Vector3<f32>,
-        inv_mass_b: f32,
-        inv_inertia_b: Matrix3<f32>,
-    ) -> f32 {
-        let r_a = point - self.pos_a;
-        let r_b = point - self.pos_b;
+    /// The row along a contact's normal. It pushes a kinematic body out of
+    /// static geometry, as if it had unit mass and could not turn. The other
+    /// rows leave it alone, so friction against the ground does not slow it.
+    pub fn along_normal(&self, point: Point3<f32>, normal: Vector3<f32>) -> ImpulseRow {
+        let row = self.along(point, normal);
+        if self.pushes_out {
+            let push = PairVector::new(Half::default(), (normal, Vector3::zeros()));
+            ImpulseRow::new(row.reads, push)
+        } else {
+            row
+        }
+    }
 
-        let r_a_cross = r_a.cross(direction);
-        let r_b_cross = r_b.cross(direction);
-
-        let angular_a = (self.inv_inertia_a * r_a_cross).cross(&r_a);
-        let angular_b = (inv_inertia_b * r_b_cross).cross(&r_b);
-
-        self.inv_mass_a + inv_mass_b + (angular_a + angular_b).dot(direction)
+    /// The row that turns the pair about `axis`.
+    pub fn about(&self, axis: Vector3<f32>) -> ImpulseRow {
+        let zero = Vector3::zeros();
+        let turned = |side: &Side| (zero, side.inv_inertia * axis);
+        let (reads_a, push_a) = self
+            .a
+            .map_or_else(Default::default, |a| ((zero, -axis), (zero, -turned(&a).1)));
+        ImpulseRow::new(
+            PairVector::new(reads_a, (zero, axis)),
+            PairVector::new(push_a, turned(&self.b)),
+        )
     }
 }
 
@@ -140,4 +165,122 @@ impl BodyPairState {
 #[inline]
 pub(crate) fn is_kinematic_static(body: &RigidBody, header: &PairHeader) -> bool {
     body.is_kinematic() && header.body_a.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::UnitQuaternion;
+
+    use super::*;
+    use crate::physics::body::{BodyType, RigidBodyDesc};
+    use crate::physics::collider::HARD_GIVE;
+
+    const POINT: Point3<f32> = Point3::new(0.4, 0.7, -0.2);
+    const SCALES: (f32, f32) = (0.5, 1.0);
+
+    /// A body with a mass, a lopsided inertia, a turn and a spin of its own.
+    fn body(at: Point3<f32>, mass: f32, body_type: BodyType) -> RigidBody {
+        let mut body = RigidBody::new(RigidBodyDesc {
+            body_type,
+            ..RigidBodyDesc::dynamic()
+                .position(at)
+                .rotation(UnitQuaternion::from_euler_angles(0.3, -0.8, 1.1))
+                .linear_velocity(Vector3::new(1.0, -2.0, 0.5) / mass)
+                .angular_velocity(Vector3::new(-0.7, 0.2, 1.9))
+        });
+        let inertia = Vector3::new(0.4, 1.3, 2.1) * mass;
+        body.set_mass_properties(mass, Matrix3::from_diagonal(&inertia));
+        body
+    }
+
+    fn header(a: Option<Index>, b: Index) -> PairHeader {
+        PairHeader {
+            body_a: a.map(RigidBodyHandle),
+            body_b: RigidBodyHandle(b),
+            collider_a: None,
+            collider_b: None,
+            restitution: 0.0,
+            friction: 0.5,
+            give: HARD_GIVE,
+        }
+    }
+
+    /// The pair's masses and velocities, as the solver has them.
+    fn gathered(bodies: &Arena<RigidBody>, header: &PairHeader) -> (PairMasses, PairVector) {
+        let mut solver_bodies = SolverBodies::default();
+        let pair = ManifoldPair::gather(bodies, &mut solver_bodies, header).unwrap();
+        let origins = LeverOrigins::Current;
+        let masses = PairMasses::of(bodies, &solver_bodies, &pair, header, SCALES, origins);
+        (masses.unwrap(), solver_bodies.pair(pair.slots))
+    }
+
+    fn assert_moves(body: &RigidBody, (linear, angular): Half) {
+        assert!((body.linear_velocity() - linear).norm() < 1e-5);
+        assert!((body.angular_velocity() - angular).norm() < 1e-5);
+    }
+
+    /// A row does to the pair what applying its impulse to each body does,
+    /// and its speed is that of their material where they touch.
+    #[test]
+    fn a_row_pushes_the_pair_as_an_impulse_on_each_body_would() {
+        let mut bodies = Arena::new();
+        let a = bodies.insert(body(Point3::new(0.0, 0.1, 0.0), 2.0, BodyType::Dynamic));
+        let b = bodies.insert(body(Point3::new(0.3, 1.2, -0.4), 5.0, BodyType::Dynamic));
+        let (masses, mut velocities) = gathered(&bodies, &header(Some(a), b));
+        let direction = Vector3::new(0.2, 0.9, -0.4).normalize();
+        let row = masses.along(POINT, direction);
+
+        let at_point = |body: &RigidBody| {
+            let lever = POINT - body.position();
+            body.linear_velocity() + body.angular_velocity().cross(&lever)
+        };
+        let before = (at_point(&bodies[b]) - at_point(&bodies[a])).dot(&direction);
+        assert!((row.speed(&velocities) - before).abs() < 1e-5);
+
+        row.push(&mut velocities, 3.0);
+        assert!((row.speed(&velocities) - before - 3.0 * row.inv_mass).abs() < 1e-5);
+        bodies[a].apply_impulse_at_point(direction * -3.0 * SCALES.0, POINT);
+        bodies[b].apply_impulse_at_point(direction * 3.0 * SCALES.1, POINT);
+        assert_moves(&bodies[a], velocities.a());
+        assert_moves(&bodies[b], velocities.b());
+    }
+
+    #[test]
+    fn a_row_about_an_axis_only_turns_the_pair() {
+        let mut bodies = Arena::new();
+        let a = bodies.insert(body(Point3::new(0.0, 0.1, 0.0), 2.0, BodyType::Dynamic));
+        let b = bodies.insert(body(Point3::new(0.3, 1.2, -0.4), 5.0, BodyType::Dynamic));
+        let (masses, mut velocities) = gathered(&bodies, &header(Some(a), b));
+        let axis = Vector3::new(0.2, 0.9, -0.4).normalize();
+        masses.about(axis).push(&mut velocities, 3.0);
+
+        bodies[a].apply_angular_impulse(axis * -3.0 * SCALES.0);
+        bodies[b].apply_angular_impulse(axis * 3.0 * SCALES.1);
+        assert_moves(&bodies[a], velocities.a());
+        assert_moves(&bodies[b], velocities.b());
+    }
+
+    /// Static geometry pushes a kinematic body out along the normal, and does
+    /// nothing else to it; another body does nothing to it at all.
+    #[test]
+    fn a_kinematic_body_is_only_pushed_out_of_static_geometry() {
+        let mut bodies = Arena::new();
+        let other = bodies.insert(body(Point3::origin(), 2.0, BodyType::Dynamic));
+        let kinematic = bodies.insert(body(Point3::origin(), 5.0, BodyType::Kinematic));
+        let up = Vector3::y();
+
+        let (masses, still) = gathered(&bodies, &header(None, kinematic));
+        let mut velocities = still;
+        masses.along(POINT, up).push(&mut velocities, 3.0);
+        masses.about(up).push(&mut velocities, 3.0);
+        assert_eq!(velocities, still);
+        masses.along_normal(POINT, up).push(&mut velocities, 3.0);
+        assert_eq!(velocities.b(), (still.b().0 + up * 3.0, still.b().1));
+
+        let (masses, still) = gathered(&bodies, &header(Some(other), kinematic));
+        let mut velocities = still;
+        masses.along_normal(POINT, up).push(&mut velocities, 3.0);
+        assert_eq!(velocities.b(), still.b());
+        assert_ne!(velocities.a(), still.a());
+    }
 }

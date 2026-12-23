@@ -21,7 +21,8 @@ use nalgebra::{Matrix3, Vector3};
 
 use crate::physics::body::RigidBody;
 
-use super::pair_bodies::{PairBodies, PairSlots};
+use super::contact_row::PairSlots;
+use super::impulse_row::PairVector;
 
 /// Marks an arena slot with no solver body.
 const NO_SLOT: u32 = u32::MAX;
@@ -48,40 +49,15 @@ impl SolverBody {
         }
     }
 
-    /// The same body with no velocity.
-    pub fn at_rest(&self) -> Self {
-        Self {
-            linear_velocity: Vector3::zeros(),
-            angular_velocity: Vector3::zeros(),
-            ..*self
-        }
-    }
-
-    /// Move as `other` does.
-    pub fn take_velocity(&mut self, other: &Self) {
-        self.linear_velocity = other.linear_velocity;
-        self.angular_velocity = other.angular_velocity;
-    }
-
-    /// `RigidBody::apply_impulse_at_point`, with the lever already known.
-    pub fn apply_impulse_at(&mut self, impulse: Vector3<f32>, lever: Vector3<f32>) {
-        if self.inv_mass > 0.0 {
-            self.linear_velocity += impulse * self.inv_mass;
-            self.angular_velocity += self.world_inv_inertia * lever.cross(&impulse);
-        }
+    pub fn set_velocity(&mut self, (linear, angular): (Vector3<f32>, Vector3<f32>)) {
+        self.linear_velocity = linear;
+        self.angular_velocity = angular;
     }
 
     /// `RigidBody::apply_impulse`: a linear impulse at the centre of mass.
     pub fn apply_linear_impulse(&mut self, impulse: Vector3<f32>) {
         if self.inv_mass > 0.0 {
             self.linear_velocity += impulse * self.inv_mass;
-        }
-    }
-
-    /// `RigidBody::apply_angular_impulse`.
-    pub fn apply_angular_impulse(&mut self, angular_impulse: Vector3<f32>) {
-        if self.inv_mass > 0.0 {
-            self.angular_velocity += self.world_inv_inertia * angular_impulse;
         }
     }
 }
@@ -133,20 +109,21 @@ impl SolverBodies {
         self.bodies.len()
     }
 
-    /// A copy of the bodies in `slots`.
-    pub fn pair(&self, slots: PairSlots) -> PairBodies {
-        PairBodies {
-            a: slots.0.map(|slot| self.bodies[slot]),
-            b: self.bodies[slots.1],
-        }
+    pub fn get(&self, slot: usize) -> &SolverBody {
+        &self.bodies[slot]
+    }
+
+    /// The velocities of the bodies in `slots`.
+    pub fn pair(&self, slots: PairSlots) -> PairVector {
+        PairVector::velocities(slots.0.map(|slot| self.get(slot)), self.get(slots.1))
     }
 
     /// Put a pair's velocities back in `slots`.
-    pub fn put(&mut self, slots: PairSlots, pair: &PairBodies) {
-        if let (Some(slot), Some(body)) = (slots.0, pair.a) {
-            self.bodies[slot] = body;
+    pub fn put(&mut self, slots: PairSlots, pair: &PairVector) {
+        if let Some(slot) = slots.0 {
+            self.bodies[slot].set_velocity(pair.a());
         }
-        self.bodies[slots.1] = pair.b;
+        self.bodies[slots.1].set_velocity(pair.b());
     }
 
     /// Every body, by slot.

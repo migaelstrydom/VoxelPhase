@@ -34,7 +34,7 @@
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::contact_row::ContactRow;
-use super::pair_bodies::PairBodies;
+use super::impulse_row::PairVector;
 
 /// Smallest effective inverse inertia a torsional row will solve against.
 ///
@@ -51,7 +51,7 @@ const MIN_EFFECTIVE_INV_INERTIA: f32 = 1e-9;
 ///
 /// `row` is `None` when a body of the pair is gone.
 pub(crate) fn solve_torsional_impulse(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     row: Option<&ContactRow>,
     header: &PairHeader,
     contact: &mut SolverContact,
@@ -62,23 +62,24 @@ pub(crate) fn solve_torsional_impulse(
         // No budget left: take back whatever the row had applied.
         let applied = contact.accumulated_torsional_impulse;
         contact.accumulated_torsional_impulse = 0.0;
-        if let Some(row) = row.filter(|_| applied.abs() > 1e-10) {
-            row.apply_angular_impulse(bodies, contact.normal * -applied);
+        if applied.abs() > 1e-10 {
+            if let Some(spin) = row.and_then(|row| row.spin.as_ref()) {
+                spin.push(velocities, -applied);
+            }
         }
         return;
     }
 
-    let Some(row) = row else {
+    let Some(spin) = row.and_then(|row| row.spin.as_ref()) else {
         return;
     };
 
-    let normal = contact.normal;
-    let effective_inv_inertia = row.torsional_inv_inertia;
+    let effective_inv_inertia = spin.inv_mass;
     if effective_inv_inertia <= MIN_EFFECTIVE_INV_INERTIA || !effective_inv_inertia.is_finite() {
         return;
     }
 
-    let relative_spin = row.relative_angular_velocity(bodies).dot(&normal);
+    let relative_spin = spin.speed(velocities);
     let delta = (contact.traction.target_spin - relative_spin) / effective_inv_inertia;
 
     let max_torsional = mu * contact.accumulated_normal_impulse * radius;
@@ -91,7 +92,7 @@ pub(crate) fn solve_torsional_impulse(
         return;
     }
 
-    row.apply_angular_impulse(bodies, normal * applied);
+    spin.push(velocities, applied);
 }
 
 #[cfg(test)]
@@ -105,7 +106,8 @@ mod tests {
     use crate::physics::body::{RigidBody, RigidBodyDesc};
     use crate::physics::drive::TractionRow;
     use crate::physics::handle::RigidBodyHandle;
-    use crate::physics::solver::body_pair::LeverOrigins;
+    use crate::physics::solver::body_pair::{LeverOrigins, PairMasses};
+    use crate::physics::solver::contact_row::ManifoldPair;
     use crate::physics::solver::solver_bodies::SolverBodies;
 
     /// A contact on level ground carrying a full normal impulse, so the bound
@@ -153,11 +155,19 @@ mod tests {
     /// written back to them.
     fn solve(bodies: &mut Arena<RigidBody>, header: &PairHeader, contact: &mut SolverContact) {
         let mut solver_bodies = SolverBodies::default();
-        let slot = solver_bodies.gather(bodies, header.body_b.0).unwrap();
-        let mut pair = solver_bodies.pair((None, slot));
-        let row = ContactRow::prepare(bodies, header, contact, (1.0, 1.0), LeverOrigins::Current);
-        solve_torsional_impulse(&mut pair, row.as_ref(), header, contact);
-        solver_bodies.put((None, slot), &pair);
+        let pair = ManifoldPair::gather(bodies, &mut solver_bodies, header).unwrap();
+        let masses = PairMasses::of(
+            bodies,
+            &solver_bodies,
+            &pair,
+            header,
+            (1.0, 1.0),
+            LeverOrigins::Current,
+        );
+        let row = masses.map(|masses| ContactRow::prepare(&masses, contact));
+        let mut velocities = solver_bodies.pair(pair.slots);
+        solve_torsional_impulse(&mut velocities, row.as_ref(), header, contact);
+        solver_bodies.put(pair.slots, &velocities);
         solver_bodies.scatter(bodies);
     }
 

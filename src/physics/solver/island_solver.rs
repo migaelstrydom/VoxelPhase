@@ -34,10 +34,10 @@ use super::coupled_row::{
     resolve_coupled_slots, solve_coupled_row, warm_start_coupled_row, CoupledSlots,
 };
 use super::friction::{manifold_friction_projection, solve_friction_impulse};
+use super::impulse_row::PairVector;
 use super::iteration_budget::IterationBudget;
 use super::normal::solve_normal_impulse;
 use super::normal_block::solve_normal_block;
-use super::pair_bodies::PairBodies;
 use super::pgs_ngs::PgsNgsConfig;
 use super::shared_slice::SharedSlice;
 use super::slabs::{Item, Slabs};
@@ -359,7 +359,7 @@ impl Sweeper<'_, '_, '_> {
     unsafe fn joints(&self, sweep: u32) {
         let (bodies, rows) = (self.joint_velocities.all_mut(), self.joints.all_mut());
         for (body, slot) in bodies.iter_mut().zip(self.joint_bodies) {
-            *body = self.bodies.read(*slot);
+            *body = *self.bodies.get(*slot);
         }
         let warm_start_scale = self.config.warm_start_scale;
         for index in 0..rows.len() {
@@ -376,7 +376,8 @@ impl Sweeper<'_, '_, '_> {
             }
         }
         for (body, slot) in bodies.iter().zip(self.joint_bodies) {
-            self.bodies.get_mut(*slot).take_velocity(body);
+            let velocity = (body.linear_velocity, body.angular_velocity);
+            self.bodies.get_mut(*slot).set_velocity(velocity);
         }
     }
 
@@ -390,30 +391,32 @@ impl Sweeper<'_, '_, '_> {
         let rows = self.contact_rows.manifold(index);
         let pair = self.contact_rows.pairs()[index].as_ref();
 
-        let mut bodies = pair.map_or_else(PairBodies::default, |pair| PairBodies {
-            a: pair.slots.0.map(|slot| self.bodies.read(slot)),
-            b: self.bodies.read(pair.slots.1),
+        let mut velocities = pair.map_or_else(PairVector::default, |pair| {
+            PairVector::velocities(
+                pair.slots.0.map(|slot| self.bodies.get(slot)),
+                self.bodies.get(pair.slots.1),
+            )
         });
         if sweep == 0 {
-            warm_start_manifold(&mut bodies, manifold, rows, self.config);
+            warm_start_manifold(&mut velocities, manifold, rows, self.config);
         } else {
-            solve_manifold(&mut bodies, manifold, rows, self.config);
+            solve_manifold(&mut velocities, manifold, rows, self.config);
         }
         let Some(ManifoldPair { slots, moves }) = pair else {
             return;
         };
-        if let (Some(slot), Some(body), true) = (slots.0, bodies.a, moves.0) {
-            self.bodies.get_mut(slot).take_velocity(&body);
+        if let (Some(slot), true) = (slots.0, moves.0) {
+            self.bodies.get_mut(slot).set_velocity(velocities.a());
         }
         if moves.1 {
-            self.bodies.get_mut(slots.1).take_velocity(&bodies.b);
+            self.bodies.get_mut(slots.1).set_velocity(velocities.b());
         }
     }
 }
 
 /// Apply the impulses a manifold cached in the previous frame.
 fn warm_start_manifold(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     manifold: &mut SolverManifold,
     rows: &ManifoldRows,
     config: &PgsNgsConfig,
@@ -426,13 +429,13 @@ fn warm_start_manifold(
         } else {
             config.warm_start_scale
         };
-        warm_start_contact(bodies, rows.rows[ci].as_ref(), header, contact, scale);
+        warm_start_contact(velocities, rows.rows[ci].as_ref(), header, contact, scale);
     }
 }
 
 /// One sequential-impulse pass over a manifold's rows.
 fn solve_manifold(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     manifold: &mut SolverManifold,
     prepared: &ManifoldRows,
     config: &PgsNgsConfig,
@@ -448,7 +451,7 @@ fn solve_manifold(
     // are solved together where they can be.
     let solved_as_block = coupling.as_ref().is_some_and(|coupling| {
         solve_normal_block(
-            bodies,
+            velocities,
             rows,
             coupling,
             header,
@@ -460,7 +463,7 @@ fn solve_manifold(
     if !solved_as_block {
         for (ci, contact) in contacts.iter_mut().enumerate() {
             solve_normal_impulse(
-                bodies,
+                velocities,
                 rows[ci].as_ref(),
                 header,
                 contact,
@@ -471,17 +474,17 @@ fn solve_manifold(
     }
 
     for (row, contact) in rows.iter().zip(contacts.iter_mut()) {
-        solve_friction_impulse(bodies, row.as_ref(), header, contact);
+        solve_friction_impulse(velocities, row.as_ref(), header, contact);
     }
 
     // Inert unless a body driving through the contact declared a patch for it
     // to bear on.
     for (row, contact) in rows.iter().zip(contacts.iter_mut()) {
-        solve_torsional_impulse(bodies, row.as_ref(), header, contact);
+        solve_torsional_impulse(velocities, row.as_ref(), header, contact);
     }
 
     // Manifold-level friction budget projection
     if contacts.len() > 1 {
-        manifold_friction_projection(bodies, rows, header, contacts);
+        manifold_friction_projection(velocities, rows, header, contacts);
     }
 }

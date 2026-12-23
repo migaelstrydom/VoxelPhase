@@ -4,11 +4,11 @@ use crate::physics::body::RigidBody;
 use crate::physics::pipeline::pair::SolverManifold;
 use generational_arena::Arena;
 
-use super::body_pair::LeverOrigins;
+use super::body_pair::{LeverOrigins, PairMasses};
 use super::contact_row::{ContactRow, ManifoldPair};
 use super::friction::solve_friction_impulse;
+use super::impulse_row::PairVector;
 use super::normal::solve_normal_impulse;
-use super::pair_bodies::PairBodies;
 use super::solver_bodies::SolverBodies;
 
 /// Solve contacts without warm-starting (for transient contacts like CCD).
@@ -26,14 +26,19 @@ pub(crate) fn solve_contacts(
             // gathered from the arena, solved, and written back on its own.
             solver_bodies.clear();
             let gathered = ManifoldPair::gather(bodies, &mut solver_bodies, header);
-            let mut pair =
-                gathered.map_or_else(PairBodies::default, |pair| solver_bodies.pair(pair.slots));
-            let row = ContactRow::prepare(bodies, header, contact, no_shock, LeverOrigins::Current);
-            let pre_solve_vn =
-                row.map_or(0.0, |row| row.relative_velocity(&pair).dot(&contact.normal));
+            let masses = gathered.and_then(|pair| {
+                let origins = LeverOrigins::Current;
+                PairMasses::of(bodies, &solver_bodies, &pair, header, no_shock, origins)
+            });
+            let row = masses.map(|masses| ContactRow::prepare(&masses, contact));
+            let mut velocities =
+                gathered.map_or_else(PairVector::default, |pair| solver_bodies.pair(pair.slots));
+            let pre_solve_vn = row
+                .as_ref()
+                .map_or(0.0, |row| row.normal.speed(&velocities));
             contact.approach_speed = (-pre_solve_vn).max(0.0);
             solve_normal_impulse(
-                &mut pair,
+                &mut velocities,
                 row.as_ref(),
                 header,
                 contact,
@@ -42,9 +47,9 @@ pub(crate) fn solve_contacts(
             );
             // A swept contact is built mid-substep, after the frame's plan,
             // so its traction row is the default: hold still, honest budget.
-            solve_friction_impulse(&mut pair, row.as_ref(), header, contact);
+            solve_friction_impulse(&mut velocities, row.as_ref(), header, contact);
             if let Some(gathered) = gathered {
-                solver_bodies.put(gathered.slots, &pair);
+                solver_bodies.put(gathered.slots, &velocities);
             }
             solver_bodies.scatter(bodies);
         }

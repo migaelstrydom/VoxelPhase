@@ -20,21 +20,20 @@
 //!                                  │  tries sets of pushing contacts,
 //!                                  │  last iteration's first
 //!                                  ▼
-//!                               impulses ──▶ PairBodies
+//!                               impulses ──▶ velocities
 //! ```
 //!
 //! Manifolds are still solved one after another, iterated, so a stack
 //! converges as before; only the contacts within a manifold are solved as one.
 
 use nalgebra::{Matrix4, Vector4};
-use smallvec::SmallVec;
 
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::contact_row::ContactRow;
 use super::diagnostics::log_impulse_torque_diag;
+use super::impulse_row::PairVector;
 use super::normal::{normal_target_velocity, MIN_EFFECTIVE_INV_MASS};
-use super::pair_bodies::PairBodies;
 
 /// Most contacts a block holds. Every contact generator keeps a manifold to
 /// four.
@@ -73,36 +72,25 @@ pub(crate) struct NormalCoupling {
 }
 
 impl NormalCoupling {
-    /// Measure a manifold's coupling by applying a unit impulse through each
-    /// contact's row, from rest, and reading the velocity it gives every
-    /// contact. The rows' own arithmetic — shock scales, a kinematic body's
-    /// override — is in it, so it cannot disagree with how they apply impulses.
+    /// Measure a manifold's coupling: what a unit impulse along each contact's
+    /// normal row does to the speed along every other. The rows themselves say,
+    /// shock scales and a kinematic body's push out included, so it cannot
+    /// disagree with how they apply impulses.
     ///
     /// `None` for a single contact, which needs no block, for more contacts
     /// than a block holds, when a body of the pair is gone, or when a contact
     /// cannot be moved by an impulse at all.
-    pub fn measure(
-        rows: &[Option<ContactRow>],
-        contacts: &[SolverContact],
-        bodies: &PairBodies,
-    ) -> Option<Self> {
+    pub fn measure(rows: &[Option<ContactRow>]) -> Option<Self> {
         let size = rows.len();
         if !(2..=MAX_BLOCK_CONTACTS).contains(&size) || rows.iter().any(Option::is_none) {
             return None;
         }
-        let rows = rows.iter().flatten();
-
-        let at_rest = PairBodies {
-            a: bodies.a.map(|body| body.at_rest()),
-            b: bodies.b.at_rest(),
-        };
+        let normals = || rows.iter().flatten().map(|row| &row.normal);
 
         let mut matrix = Matrix4::identity();
-        for (j, (pushed, contact)) in rows.clone().zip(contacts).enumerate() {
-            let mut answer = at_rest;
-            pushed.apply_impulse(&mut answer, contact.normal);
-            for (i, (row, contact)) in rows.clone().zip(contacts).enumerate() {
-                matrix[(i, j)] = row.relative_velocity(&answer).dot(&contact.normal);
+        for (j, pushed) in normals().enumerate() {
+            for (i, row) in normals().enumerate() {
+                matrix[(i, j)] = row.speed(&pushed.push);
             }
         }
 
@@ -170,7 +158,7 @@ impl NormalCoupling {
 /// consistent set of pushing contacts was found; the caller then solves the
 /// rows one at a time.
 pub(crate) fn solve_normal_block(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     rows: &[Option<ContactRow>],
     coupling: &NormalCoupling,
     header: &PairHeader,
@@ -178,12 +166,14 @@ pub(crate) fn solve_normal_block(
     restitution_velocity_threshold: f32,
     pre_solve_vn: &[f32],
 ) -> bool {
-    let rows: SmallVec<[&ContactRow; MAX_BLOCK_CONTACTS]> = rows.iter().flatten().collect();
     let mut accumulated = Vector4::zeros();
     let mut bias = Vector4::zeros();
     let mut hint = 0u8;
     for (i, (row, contact)) in rows.iter().zip(contacts.iter()).enumerate() {
-        let velocity = row.relative_velocity(bodies).dot(&contact.normal);
+        let Some(ContactRow { normal, .. }) = row else {
+            return false;
+        };
+        let velocity = normal.speed(velocities);
         let mut target = normal_target_velocity(
             header,
             contact,
@@ -210,12 +200,14 @@ pub(crate) fn solve_normal_block(
         return false;
     };
     for (i, (row, contact)) in rows.iter().zip(contacts.iter_mut()).enumerate() {
+        let Some(ContactRow { normal, .. }) = row else {
+            return false;
+        };
         let applied = impulses[i] - contact.accumulated_normal_impulse;
         contact.accumulated_normal_impulse = impulses[i];
         if applied.abs() > 1e-10 {
-            let impulse = contact.normal * applied;
-            log_impulse_torque_diag("normal", header, contact, row, &impulse);
-            row.apply_impulse(bodies, impulse);
+            log_impulse_torque_diag("normal", header, contact, &[(normal, applied)]);
+            normal.push(velocities, applied);
         }
     }
     true
@@ -444,12 +436,12 @@ mod tests {
         let block = rows.manifold(0);
         let coupling = block.coupling.expect("a block of contacts");
         let largest = (0..3)
-            .map(|i| block.rows[i].unwrap().normal_inv_mass)
+            .map(|i| block.rows[i].unwrap().normal.inv_mass)
             .fold(0.0, f32::max);
 
         for (i, row) in block.rows.iter().enumerate() {
             let own = coupling.matrix[(i, i)] - largest * REGULARISATION;
-            let expected = row.unwrap().normal_inv_mass;
+            let expected = row.unwrap().normal.inv_mass;
             assert!(
                 (own - expected).abs() < 1e-5 * expected,
                 "contact {i}: measured {own}, row has {expected}"

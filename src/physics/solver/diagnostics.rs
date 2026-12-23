@@ -2,12 +2,11 @@
 
 use std::sync::OnceLock;
 
-use nalgebra::Vector3;
-
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
-use super::contact_row::ContactRow;
+use super::impulse_row::{ImpulseRow, PairVector};
 
+#[inline]
 pub(crate) fn solver_diag_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -40,16 +39,38 @@ pub(crate) fn solver_diag_pair_includes_filtered_body(header: &PairHeader) -> bo
         .unwrap_or(false)
 }
 
+/// Print the impulse a contact's rows just applied, each row with how much,
+/// if diagnostics are on. Asked after every impulse of the solve, so the
+/// printing is kept out of the way of the asking.
+#[inline(always)]
 pub(crate) fn log_impulse_torque_diag(
     kind: &str,
     header: &PairHeader,
     contact: &SolverContact,
-    row: &ContactRow,
-    impulse_to_b: &Vector3<f32>,
+    pushes: &[(&ImpulseRow, f32)],
 ) {
-    if !solver_diag_enabled() || !solver_diag_pair_includes_filtered_body(header) {
+    if solver_diag_enabled() {
+        print_impulse_torque_diag(kind, header, contact, pushes);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn print_impulse_torque_diag(
+    kind: &str,
+    header: &PairHeader,
+    contact: &SolverContact,
+    pushes: &[(&ImpulseRow, f32)],
+) {
+    if !solver_diag_pair_includes_filtered_body(header) {
         return;
     }
+    // A row's impulse as it acts on each body: a push and a torque.
+    let mut impulse = PairVector::default();
+    for (row, amount) in pushes {
+        impulse.add_scaled(&row.reads, *amount);
+    }
+    let ((_, tau_a), (impulse_to_b, tau_b)) = (impulse.a(), impulse.b());
     let j_mag = impulse_to_b.magnitude();
     if j_mag <= 1.0e-6 {
         return;
@@ -60,13 +81,9 @@ pub(crate) fn log_impulse_torque_diag(
     } else {
         "dynamic-dynamic"
     };
-    let r_b = row.body_b.lever();
-    let tau_b = r_b.cross(impulse_to_b);
     let tangent_mag = contact.accumulated_friction_impulse_ws.magnitude();
 
     if let Some(handle_a) = header.body_a {
-        let r_a = row.body_a.map_or_else(Vector3::zeros, |a| a.lever());
-        let tau_a = r_a.cross(&(-*impulse_to_b));
         eprintln!(
             "solver_diag impulse kind={kind} pair={pair_kind} a={:?} b={:?} feature={:?} \
              depth={:.5} j={:.6} jn_acc={:.6} jt_acc={:.6} \

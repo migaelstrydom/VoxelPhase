@@ -11,8 +11,8 @@ use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
 use super::contact_row::ContactRow;
 use super::diagnostics::log_impulse_torque_diag;
+use super::impulse_row::PairVector;
 use super::normal::MIN_EFFECTIVE_INV_MASS;
-use super::pair_bodies::PairBodies;
 
 /// What one contact's tangential row may spend, before the normal impulse it
 /// is multiplied by: the pair's combined friction, scaled by what its
@@ -34,18 +34,6 @@ fn tangential_coefficient(header: &PairHeader, contact: &SolverContact) -> f32 {
 /// gain borrowed, which §11 requires be measurable rather than asserted.
 fn honest_tangential_coefficient(header: &PairHeader, contact: &SolverContact) -> f32 {
     header.friction * contact.tangential_scale
-}
-
-/// The velocity error one tangential row corrects: how far the relative motion
-/// at the contact is from what the drive asks for, measured along one tangent.
-///
-/// The subtraction happens in world space, before the projection onto the
-/// tangent. `target.dot(t) - relative.dot(t)` is the same expression in algebra
-/// and a different one in floating point — with a zero target only this form
-/// reproduces the plain `-(v_rel . t)` friction row bit for bit. Pinned by
-/// `tangential_error_is_not_reassociated`.
-fn tangential_error(target: &Vector3<f32>, relative: &Vector3<f32>, tangent: &Vector3<f32>) -> f32 {
-    (target - relative).dot(tangent)
 }
 
 /// A tangential impulse, as two components in a tangent basis, after being
@@ -97,7 +85,7 @@ pub(crate) fn project_onto_cone(t1: f32, t2: f32, radius: f32) -> ConeProjection
 /// `row` is `None` when a body of the pair is gone; the bookkeeping for an
 /// unloaded contact still happens, and nothing else does.
 pub(crate) fn solve_friction_impulse(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     row: Option<&ContactRow>,
     header: &PairHeader,
     contact: &mut SolverContact,
@@ -112,7 +100,7 @@ pub(crate) fn solve_friction_impulse(
         contact.traction.borrowed_impulse = 0.0;
         contact.traction.saturated = false;
         if let Some(row) = row.filter(|_| applied.magnitude_squared() > 1e-20) {
-            row.apply_impulse(bodies, -applied);
+            row.push_sideways(velocities, &-applied);
         }
         return;
     }
@@ -121,9 +109,9 @@ pub(crate) fn solve_friction_impulse(
         return;
     };
 
-    let rel_vel = row.relative_velocity(bodies);
-    let (t1, t2) = row.tangents;
-    let (effective_mass_t1, effective_mass_t2) = row.tangent_inv_mass;
+    let [t1, t2] = row.tangents;
+    let [along_t1, along_t2] = &row.friction;
+    let (effective_mass_t1, effective_mass_t2) = (along_t1.inv_mass, along_t2.inv_mass);
     if effective_mass_t1 <= MIN_EFFECTIVE_INV_MASS
         || !effective_mass_t1.is_finite()
         || effective_mass_t2 <= MIN_EFFECTIVE_INV_MASS
@@ -136,8 +124,11 @@ pub(crate) fn solve_friction_impulse(
     let curr_t1 = contact.accumulated_friction_impulse_ws.dot(&t1);
     let curr_t2 = contact.accumulated_friction_impulse_ws.dot(&t2);
 
-    let delta_t1 = tangential_error(target_relative_velocity, &rel_vel, &t1) / effective_mass_t1;
-    let delta_t2 = tangential_error(target_relative_velocity, &rel_vel, &t2) / effective_mass_t2;
+    // How far the motion along each tangent is from what the drive asks for.
+    let error_t1 = target_relative_velocity.dot(&t1) - along_t1.speed(velocities);
+    let error_t2 = target_relative_velocity.dot(&t2) - along_t2.speed(velocities);
+    let delta_t1 = error_t1 / effective_mass_t1;
+    let delta_t2 = error_t2 / effective_mass_t2;
 
     let max_friction = mu * contact.accumulated_normal_impulse;
     let ConeProjection {
@@ -162,9 +153,11 @@ pub(crate) fn solve_friction_impulse(
     contact.accumulated_friction_impulse_ws = t1 * new_t1 + t2 * new_t2;
 
     if applied_t1.abs() > 1e-10 || applied_t2.abs() > 1e-10 {
-        let impulse = t1 * applied_t1 + t2 * applied_t2;
-        log_impulse_torque_diag("friction", header, contact, row, &impulse);
-        row.apply_impulse(bodies, impulse);
+        let pushes = [(along_t1, applied_t1), (along_t2, applied_t2)];
+        log_impulse_torque_diag("friction", header, contact, &pushes);
+        for (row, impulse) in pushes {
+            row.push(velocities, impulse);
+        }
     }
 }
 
@@ -178,7 +171,7 @@ pub(crate) fn solve_friction_impulse(
 ///
 /// `rows` are the manifold's prepared rows, in contact order.
 pub(crate) fn manifold_friction_projection(
-    bodies: &mut PairBodies,
+    velocities: &mut PairVector,
     rows: &[Option<ContactRow>],
     header: &PairHeader,
     contacts: &mut SmallVec<[SolverContact; 4]>,
@@ -207,7 +200,7 @@ pub(crate) fn manifold_friction_projection(
         let delta = contact.accumulated_friction_impulse_ws - old;
         if delta.magnitude_squared() > 1e-20 {
             if let Some(row) = row {
-                row.apply_impulse(bodies, delta);
+                row.push_sideways(velocities, &delta);
             }
         }
     }
@@ -224,7 +217,8 @@ mod tests {
     use crate::physics::body::{RigidBody, RigidBodyDesc};
     use crate::physics::drive::TractionRow;
     use crate::physics::handle::RigidBodyHandle;
-    use crate::physics::solver::body_pair::LeverOrigins;
+    use crate::physics::solver::body_pair::{LeverOrigins, PairMasses};
+    use crate::physics::solver::contact_row::ManifoldPair;
     use crate::physics::solver::solver_bodies::SolverBodies;
 
     /// One unit-mass body sliding along +x on static ground, touching it at
@@ -269,11 +263,19 @@ mod tests {
     /// written back to them.
     fn solve(bodies: &mut Arena<RigidBody>, header: &PairHeader, contact: &mut SolverContact) {
         let mut solver_bodies = SolverBodies::default();
-        let slot = solver_bodies.gather(bodies, header.body_b.0).unwrap();
-        let mut pair = solver_bodies.pair((None, slot));
-        let row = ContactRow::prepare(bodies, header, contact, (1.0, 1.0), LeverOrigins::Current);
-        solve_friction_impulse(&mut pair, row.as_ref(), header, contact);
-        solver_bodies.put((None, slot), &pair);
+        let pair = ManifoldPair::gather(bodies, &mut solver_bodies, header).unwrap();
+        let masses = PairMasses::of(
+            bodies,
+            &solver_bodies,
+            &pair,
+            header,
+            (1.0, 1.0),
+            LeverOrigins::Current,
+        );
+        let row = masses.map(|masses| ContactRow::prepare(&masses, contact));
+        let mut velocities = solver_bodies.pair(pair.slots);
+        solve_friction_impulse(&mut velocities, row.as_ref(), header, contact);
+        solver_bodies.put(pair.slots, &velocities);
         solver_bodies.scatter(bodies);
     }
 
@@ -295,52 +297,5 @@ mod tests {
         solve(&mut bodies, &header, &mut contact);
         assert!((velocity(&bodies, &header) - Vector3::new(1.0, 0.0, 0.0)).norm() < 1e-5);
         assert_eq!(contact.accumulated_friction_impulse_ws, Vector3::zeros());
-    }
-
-    /// With a zero target the row must be the plain friction row it replaced,
-    /// bit for bit — `to_bits` rather than `==`, so a result that drifts by one
-    /// ulp is caught where a tolerance would hide it.
-    #[test]
-    fn a_zero_target_is_the_plain_friction_row() {
-        let tangent = Vector3::new(-0.749082, 0.48637468, 0.44979537);
-        let cases = [
-            Vector3::new(3.25, -1.5, 0.75),
-            Vector3::new(-7.125, 0.03125, 2.5),
-            Vector3::new(1.0e-7, 4.6692016, -9.0e6),
-        ];
-
-        for relative in cases {
-            let generalised = tangential_error(&Vector3::zeros(), &relative, &tangent);
-            assert_eq!(generalised.to_bits(), (-relative.dot(&tangent)).to_bits());
-        }
-    }
-
-    /// The one place the two forms part company: a tangential error of exactly
-    /// zero comes back positive here and negative from `-(v_rel . t)`, because
-    /// `0.0 - 0.0` is `+0.0`. The solver adds the result to an accumulator and
-    /// bounds it, so the sign alone changes nothing — recorded because it is the
-    /// single exception to the test above.
-    #[test]
-    fn only_the_sign_of_zero_differs() {
-        let tangent = Vector3::new(1.0, 0.0, 0.0);
-        let relative = Vector3::new(0.0, 1.0, 0.0);
-
-        let generalised = tangential_error(&Vector3::zeros(), &relative, &tangent);
-        assert_eq!(generalised, 0.0);
-        assert!(!generalised.is_sign_negative());
-        assert!((-relative.dot(&tangent)).is_sign_negative());
-    }
-
-    /// The one trap in the generalisation: `(target - relative) . t` and
-    /// `target . t - relative . t` are the same in algebra and not in floating
-    /// point. These operands separate them, so reassociating the row fails here.
-    #[test]
-    fn tangential_error_is_not_reassociated() {
-        let target = Vector3::new(2.5019093, 7.944276, 5.513714);
-        let relative = Vector3::new(2.5013597, 7.9438763, 5.514461);
-        let tangent = Vector3::new(-0.749082, 0.48637468, 0.44979537);
-
-        let reassociated = target.dot(&tangent) - relative.dot(&tangent);
-        assert_ne!(tangential_error(&target, &relative, &tangent), reassociated);
     }
 }
