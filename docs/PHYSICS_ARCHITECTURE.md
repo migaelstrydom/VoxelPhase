@@ -278,7 +278,9 @@ comes to, so the result is the same as one thread's bit for bit, shock propagati
 top-down order included, and thread counts and thresholds are only about speed. Handing
 each batch of independent manifolds to the threads in turn was tried first and was slower: a
 batch is a few microseconds, about what waiting for the last thread to finish one costs. Only
-the velocity phase is shared out; position correction is not.
+the velocity phase is shared out. Position correction is not: with everything about a contact
+looked up once a substep, its iterations over 1,300 manifolds take 30 microseconds, too little to
+wake a team for.
 
 Most of a pile's solve is arithmetic, not waiting for memory. So every direction a contact
 pushes in (normal, two tangents, spin) is worked out once a substep as an `ImpulseRow`: how to
@@ -309,7 +311,7 @@ Within an iteration:
 - Iterations: base 3, plus extra passes earned by an island's hardest body (many contacts,
   or disagreeing normals) (`iteration_budget.rs`).
 
-**Position phase.** NGS (`position_correction.rs`) runs after the velocity phase with real
+**Position phase.** NGS (`position_correction.rs`, contacts in `contact_correction.rs`) runs after the velocity phase with real
 masses (no shock scaling), and corrects penetration beyond `slop` from the positions at
 contact generation, with a per-contact correction-speed cap. It also corrects
 `PositionAndVelocity` constraint rows and applies contact rolling resistance and damping.

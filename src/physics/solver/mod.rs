@@ -1,10 +1,13 @@
 pub(crate) mod body_pair;
+pub(crate) mod body_slots;
 pub(crate) mod ccd;
 pub(crate) mod closing_allowance;
 pub mod conditioning;
 pub(crate) mod constraint_row;
 mod constraint_solver;
+pub(crate) mod contact_correction;
 pub(crate) mod contact_row;
+pub(crate) mod corrected_transforms;
 pub(crate) mod coupled_row;
 pub(crate) mod diagnostics;
 pub(crate) mod friction;

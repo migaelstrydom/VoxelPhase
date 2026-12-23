@@ -21,11 +21,9 @@ use nalgebra::{Matrix3, Vector3};
 
 use crate::physics::body::RigidBody;
 
+use super::body_slots::BodySlots;
 use super::contact_row::PairSlots;
 use super::impulse_row::PairVector;
-
-/// Marks an arena slot with no solver body.
-const NO_SLOT: u32 = u32::MAX;
 
 /// One body as the velocity phase sees it.
 #[derive(Debug, Clone, Copy, Default)]
@@ -66,42 +64,26 @@ impl SolverBody {
 #[derive(Debug, Default)]
 pub(crate) struct SolverBodies {
     bodies: Vec<SolverBody>,
-    /// Arena index of each solver body, in slot order, for the scatter.
-    handles: Vec<Index>,
-    /// Solver slot per arena slot number, `NO_SLOT` where there is none.
-    slot_of: Vec<u32>,
+    /// Which arena body each one is.
+    slots: BodySlots,
 }
 
 impl SolverBodies {
     /// Forget every body. Keeps the buffers.
     pub fn clear(&mut self) {
-        for handle in &self.handles {
-            self.slot_of[handle.into_raw_parts().0] = NO_SLOT;
-        }
         self.bodies.clear();
-        self.handles.clear();
+        self.slots.clear();
     }
 
     /// The solver slot for `index`, gathering the body on first use.
     ///
     /// `None` when the arena has no such body.
     pub fn gather(&mut self, arena: &Arena<RigidBody>, index: Index) -> Option<usize> {
-        let (arena_slot, _) = index.into_raw_parts();
-        if let Some(&slot) = self.slot_of.get(arena_slot) {
-            if slot != NO_SLOT && self.handles[slot as usize] == index {
-                return Some(slot as usize);
-            }
+        if let Some(slot) = self.slots.get(index) {
+            return Some(slot);
         }
-
-        let body = arena.get(index)?;
-        if self.slot_of.len() <= arena_slot {
-            self.slot_of.resize(arena_slot + 1, NO_SLOT);
-        }
-        let slot = self.bodies.len();
-        self.slot_of[arena_slot] = slot as u32;
-        self.bodies.push(SolverBody::gather(body));
-        self.handles.push(index);
-        Some(slot)
+        self.bodies.push(SolverBody::gather(arena.get(index)?));
+        Some(self.slots.add(index))
     }
 
     /// How many bodies are gathered; slots run from zero to this.
@@ -133,7 +115,7 @@ impl SolverBodies {
 
     /// Write every gathered body's velocities back to the arena.
     pub fn scatter(&self, arena: &mut Arena<RigidBody>) {
-        for (solver_body, &index) in self.bodies.iter().zip(&self.handles) {
+        for (solver_body, &index) in self.bodies.iter().zip(self.slots.handles()) {
             if let Some(body) = arena.get_mut(index) {
                 body.set_linear_velocity(solver_body.linear_velocity);
                 body.set_angular_velocity(solver_body.angular_velocity);

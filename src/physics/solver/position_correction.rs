@@ -13,11 +13,12 @@ use crate::physics::constraint::types::{
     Constraint, ConstraintKind, ConstraintRow, CorrectionMode, Enforcement, RowKind,
 };
 use crate::physics::constraint::{fixed, keep_attitude};
-use crate::physics::handle::RigidBodyHandle;
 use crate::physics::math::integrate_orientation;
 use crate::physics::pipeline::pair::SolverManifold;
 
-use super::body_pair::is_kinematic_static;
+use super::body_slots::BodySlots;
+use super::contact_correction::ContactCorrections;
+use super::corrected_transforms::CorrectedTransforms;
 
 /// Configuration for NGS position correction and contact damping.
 #[derive(Debug, Clone, Copy)]
@@ -67,8 +68,7 @@ impl Default for PositionCorrectionConfig {
 /// Run all position correction passes after velocity solving.
 ///
 /// 1. NGS penetration + constraint drift correction
-/// 2. Contact rolling resistance
-/// 3. Contact linear damping
+/// 2. Contact rolling resistance and linear damping
 pub(crate) fn apply_position_correction(
     bodies: &mut Arena<RigidBody>,
     manifolds: &[SolverManifold],
@@ -78,277 +78,75 @@ pub(crate) fn apply_position_correction(
     dt: f32,
     contact_generation_positions: &FxHashMap<Index, Point3<f32>>,
 ) {
-    apply_ngs_correction(
+    correct_penetration_and_drift(
         bodies,
         manifolds,
         constraints,
         constraint_rows,
-        config.correction_factor,
-        config.constraint_correction_factor,
-        config.slop,
-        config.iterations,
-        config.max_correction_speed,
-        config.deep_correction_speed,
-        config.deep_threshold,
+        config,
         dt,
         contact_generation_positions,
     );
-
-    apply_contact_rolling_resistance(bodies, manifolds, config.contact_rolling_resistance, dt);
-    apply_contact_linear_damping(bodies, manifolds, config.contact_linear_damping, dt);
+    damp_touching_bodies(bodies, manifolds, config, dt);
 }
 
-// ---------------------------------------------------------------------------
-// Baumgarte position correction
 // ---------------------------------------------------------------------------
 // NGS (nonlinear Gauss-Seidel) position correction
 // ---------------------------------------------------------------------------
 
-/// Corrected body transform tracked during NGS position solving.
-///
-/// Positions update immediately after each contact (true Gauss-Seidel),
-/// so subsequent contacts within the same iteration see the corrected geometry.
-#[derive(Debug, Clone)]
-struct CorrectedTransform {
-    /// Body position at the time contacts were generated.
-    base_position: Point3<f32>,
-    /// Current corrected position (updated after each contact).
-    position: Point3<f32>,
-    /// Current corrected rotation (updated after each contact).
-    rotation: nalgebra::UnitQuaternion<f32>,
-}
-
-impl CorrectedTransform {
-    fn new(
-        base_position: Point3<f32>,
-        position: Point3<f32>,
-        rotation: nalgebra::UnitQuaternion<f32>,
-    ) -> Self {
-        Self {
-            base_position,
-            position,
-            rotation,
-        }
-    }
-}
-
-fn apply_ngs_correction(
+fn correct_penetration_and_drift(
     bodies: &mut Arena<RigidBody>,
     manifolds: &[SolverManifold],
     constraints: &Arena<Constraint>,
     constraint_rows: &[ConstraintRow],
-    correction_factor: f32,
-    constraint_correction_factor: f32,
-    slop: f32,
-    iterations: u32,
-    max_correction_speed: f32,
-    deep_correction_speed: f32,
-    deep_threshold: f32,
+    config: &PositionCorrectionConfig,
     dt: f32,
     contact_generation_positions: &FxHashMap<Index, Point3<f32>>,
 ) {
-    let total_contacts: usize = manifolds.iter().map(|m| m.contacts.len()).sum();
+    let has_contacts = manifolds.iter().any(|m| !m.contacts.is_empty());
     let has_constraints = constraints.iter().any(|(_, c)| c.active);
-    if (total_contacts == 0 && !has_constraints) || iterations == 0 || dt <= 0.0 {
+    if (!has_contacts && !has_constraints) || config.iterations == 0 || dt <= 0.0 {
         return;
     }
 
-    let max_correction = max_correction_speed * dt;
-    let deep_correction = deep_correction_speed * dt;
-
-    // Bodies constrained by a Hinge need angular contact correction because
-    // they're pinned at one point and can only rotate — linear-only correction
-    // can't resolve their contact penetrations. Fully locked bodies (Fixed)
-    // don't need this because they have no rotational freedom for contacts
-    // to resolve.
-    let hinge_bodies: FxHashSet<Index> = constraints
+    // Fully locked bodies (Fixed) are not among them: they have no rotational
+    // freedom for contacts to resolve.
+    let hinged: FxHashSet<Index> = constraints
         .iter()
         .filter(|(_, c)| c.active && matches!(c.kind, ConstraintKind::Hinge { .. }))
         .flat_map(|(_, c)| c.kind.referenced_bodies())
         .map(|h| h.0)
         .collect();
 
-    let mut transforms: FxHashMap<Index, CorrectedTransform> = FxHashMap::default();
-    let mut accumulated: Vec<f32> = vec![0.0; total_contacts];
+    let mut transforms = CorrectedTransforms::default();
+    let mut contacts = ContactCorrections::prepare(
+        bodies,
+        manifolds,
+        contact_generation_positions,
+        &hinged,
+        config,
+        dt,
+        &mut transforms,
+    );
 
-    for _ in 0..iterations {
-        // --- Contact position corrections ---
-        let mut flat_idx = 0;
-        for manifold in manifolds {
-            let header = &manifold.header;
-            for contact in &manifold.contacts {
-                let (pos_b, base_pos_b, inv_mass_b, inv_inertia_b) = {
-                    let Some(body_b) = bodies.get(header.body_b.0) else {
-                        flat_idx += 1;
-                        continue;
-                    };
-                    let base_pos = contact_generation_positions
-                        .get(&header.body_b.0)
-                        .copied()
-                        .unwrap_or_else(|| body_b.position());
-                    let transform = transforms.entry(header.body_b.0).or_insert_with(|| {
-                        CorrectedTransform::new(base_pos, body_b.position(), body_b.rotation())
-                    });
-                    let inv_mass = if is_kinematic_static(body_b, header) {
-                        1.0
-                    } else {
-                        body_b.inv_mass()
-                    };
-                    (
-                        transform.position,
-                        transform.base_position,
-                        inv_mass,
-                        body_b.world_inv_inertia(),
-                    )
-                };
-
-                let (pos_a, base_pos_a, inv_mass_a, inv_inertia_a) = match header.body_a {
-                    Some(handle) => {
-                        let Some(body_a) = bodies.get(handle.0) else {
-                            flat_idx += 1;
-                            continue;
-                        };
-                        let base_pos = contact_generation_positions
-                            .get(&handle.0)
-                            .copied()
-                            .unwrap_or_else(|| body_a.position());
-                        let transform = transforms.entry(handle.0).or_insert_with(|| {
-                            CorrectedTransform::new(base_pos, body_a.position(), body_a.rotation())
-                        });
-                        (
-                            transform.position,
-                            transform.base_position,
-                            body_a.inv_mass(),
-                            body_a.world_inv_inertia(),
-                        )
-                    }
-                    None => (contact.point, contact.point, 0.0, Matrix3::zeros()),
-                };
-
-                // Recompute separation from corrected positions
-                let delta_a = pos_a - base_pos_a;
-                let delta_b = pos_b - base_pos_b;
-                // A speculative contact's gap is room still to close before any
-                // penetration begins.
-                let separation =
-                    contact.depth - contact.gap - (delta_b - delta_a).dot(&contact.normal) - slop;
-                if separation <= 0.0 {
-                    flat_idx += 1;
-                    continue;
-                }
-
-                let r_a = contact.point - base_pos_a;
-                let r_b = contact.point - base_pos_b;
-
-                let r_a_cross_n = r_a.cross(&contact.normal);
-                let r_b_cross_n = r_b.cross(&contact.normal);
-
-                // Enable angular correction for contacts involving hinge-
-                // constrained bodies. Hinged bodies can only rotate around the
-                // pivot, so linear-only correction can't resolve their contact
-                // penetrations. Globally enabling angular contact correction is
-                // unstable for stacks (fights friction), so it's selective.
-                let use_angular = hinge_bodies.contains(&header.body_b.0)
-                    || header.body_a.map_or(false, |h| hinge_bodies.contains(&h.0));
-
-                let effective_mass = if use_angular {
-                    let angular_effect_a = (inv_inertia_a * r_a_cross_n).cross(&r_a);
-                    let angular_effect_b = (inv_inertia_b * r_b_cross_n).cross(&r_b);
-                    inv_mass_a
-                        + inv_mass_b
-                        + (angular_effect_a + angular_effect_b).dot(&contact.normal)
-                } else {
-                    inv_mass_a + inv_mass_b
-                };
-                if effective_mass <= 0.0 {
-                    flat_idx += 1;
-                    continue;
-                }
-
-                // Position-level correction (no velocity, no inv_dt scaling)
-                let mut correction = separation * correction_factor;
-                if max_correction > 0.0 {
-                    let effective_cap = if deep_threshold > slop && separation > slop {
-                        let t = ((separation - slop) / (deep_threshold - slop)).min(1.0);
-                        max_correction + t * (deep_correction - max_correction)
-                    } else {
-                        max_correction
-                    };
-                    correction = correction.min(effective_cap);
-                }
-
-                // Accumulated clamping (position-level impulse)
-                let delta_impulse = correction / effective_mass;
-                let old_impulse = accumulated[flat_idx];
-                let new_impulse = (old_impulse + delta_impulse).max(0.0);
-                let applied = new_impulse - old_impulse;
-                accumulated[flat_idx] = new_impulse;
-
-                if applied.abs() <= 1e-10 {
-                    flat_idx += 1;
-                    continue;
-                }
-
-                // Apply position and rotation corrections immediately (Gauss-Seidel)
-                let impulse = contact.normal * applied;
-
-                if let Some(handle_a) = header.body_a {
-                    if inv_mass_a > 0.0 {
-                        if let Some(entry) = transforms.get_mut(&handle_a.0) {
-                            entry.position -= impulse * inv_mass_a;
-                            if use_angular {
-                                let delta_angle = inv_inertia_a * r_a.cross(&-impulse);
-                                entry.rotation =
-                                    integrate_orientation(entry.rotation, delta_angle, 1.0);
-                            }
-                        }
-                    }
-                }
-
-                if inv_mass_b > 0.0 {
-                    if let Some(entry) = transforms.get_mut(&header.body_b.0) {
-                        entry.position += impulse * inv_mass_b;
-                        if use_angular {
-                            let delta_angle = inv_inertia_b * r_b.cross(&impulse);
-                            entry.rotation =
-                                integrate_orientation(entry.rotation, delta_angle, 1.0);
-                        }
-                    }
-                }
-
-                flat_idx += 1;
-            }
-        }
-
-        // --- Constraint position corrections ---
+    for _ in 0..config.iterations {
+        contacts.iterate(&mut transforms);
         correct_constraint_drift(
             bodies,
             constraints,
             constraint_rows,
-            constraint_correction_factor,
+            config.constraint_correction_factor,
             &mut transforms,
         );
-
-        // --- Joint angular position corrections ---
         correct_constraint_angular_drift(
             bodies,
             constraints,
             constraint_rows,
-            constraint_correction_factor,
+            config.constraint_correction_factor,
             &mut transforms,
         );
     }
-
-    // Write corrected transforms back to bodies
-    for (handle, transform) in transforms {
-        if let Some(body) = bodies.get_mut(handle) {
-            if body.is_static() {
-                continue;
-            }
-            body.set_position(transform.position);
-            body.set_rotation(transform.rotation);
-        }
-    }
+    transforms.write_back(bodies);
 }
 
 /// Apply direct position corrections for constraint rows with
@@ -365,7 +163,7 @@ fn correct_constraint_drift(
     constraints: &Arena<Constraint>,
     constraint_rows: &[ConstraintRow],
     correction_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     // Collect unique constraint indices that have linear position-correction rows.
     let mut corrected_indices: SmallVec<[Index; 4]> = SmallVec::new();
@@ -467,12 +265,11 @@ fn correct_constraint_drift(
 fn get_corrected_transform(
     bodies: &Arena<RigidBody>,
     handle: Index,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) -> Option<(Point3<f32>, UnitQuaternion<f32>, f32, Matrix3<f32>)> {
     let body = bodies.get(handle)?;
-    let transform = transforms.entry(handle).or_insert_with(|| {
-        CorrectedTransform::new(body.position(), body.position(), body.rotation())
-    });
+    let slot = transforms.gather(handle, body);
+    let transform = transforms.at(slot);
     Some((
         transform.position,
         transform.rotation,
@@ -488,7 +285,7 @@ fn correct_follow_point_drift(
     local_anchor_a: &Vector3<f32>,
     local_anchor_b: &Vector3<f32>,
     linear_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     let Some((pos_a, rot_a, inv_mass_a, _)) = get_corrected_transform(bodies, handle_a, transforms)
     else {
@@ -507,10 +304,10 @@ fn correct_follow_point_drift(
         let inv_mass_sum = inv_mass_a + inv_mass_b;
         if inv_mass_sum > 0.0 {
             let correction = error * linear_factor;
-            if let Some(t) = transforms.get_mut(&handle_a) {
+            if let Some(t) = transforms.get_mut(handle_a) {
                 t.position += correction * (inv_mass_a / inv_mass_sum);
             }
-            if let Some(t) = transforms.get_mut(&handle_b) {
+            if let Some(t) = transforms.get_mut(handle_b) {
                 t.position -= correction * (inv_mass_b / inv_mass_sum);
             }
         }
@@ -523,7 +320,7 @@ fn correct_anchor_point_drift(
     local_anchor: &Vector3<f32>,
     world_anchor: &Point3<f32>,
     linear_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     let Some((pos, rot, inv_mass, _)) = get_corrected_transform(bodies, handle, transforms) else {
         return;
@@ -537,7 +334,7 @@ fn correct_anchor_point_drift(
 
     if error.norm_squared() > 1e-14 {
         let correction = error * linear_factor;
-        if let Some(t) = transforms.get_mut(&handle) {
+        if let Some(t) = transforms.get_mut(handle) {
             t.position -= correction;
         }
     }
@@ -564,7 +361,7 @@ fn correct_constraint_angular_drift(
     constraints: &Arena<Constraint>,
     constraint_rows: &[ConstraintRow],
     correction_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     let mut corrected_indices: SmallVec<[Index; 4]> = SmallVec::new();
     for row in constraint_rows {
@@ -680,7 +477,7 @@ fn correct_hinge_angular_drift(
     local_axis_a: &UnitVector3<f32>,
     local_axis_b: &UnitVector3<f32>,
     angular_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     let Some((_, rot_b, _, _)) = get_corrected_transform(bodies, handle_b, transforms) else {
         return;
@@ -719,17 +516,17 @@ fn correct_hinge_angular_drift(
         let trace_b = inv_inertia_b.trace();
         let total = trace_a + trace_b;
         if total > 0.0 {
-            if let Some(t) = transforms.get_mut(&ha) {
+            if let Some(t) = transforms.get_mut(ha) {
                 t.rotation =
                     integrate_orientation(t.rotation, -correction * (trace_a / total), 1.0);
             }
-            if let Some(t) = transforms.get_mut(&handle_b) {
+            if let Some(t) = transforms.get_mut(handle_b) {
                 t.rotation = integrate_orientation(t.rotation, correction * (trace_b / total), 1.0);
             }
         }
     } else {
         // World-anchored: body_b gets the full correction.
-        if let Some(t) = transforms.get_mut(&handle_b) {
+        if let Some(t) = transforms.get_mut(handle_b) {
             t.rotation = integrate_orientation(t.rotation, correction, 1.0);
         }
     }
@@ -743,7 +540,7 @@ fn correct_fixed_angular_drift(
     handle_b: Index,
     reference: &UnitQuaternion<f32>,
     angular_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     let Some((_, rot_b, _, inv_inertia_b)) = get_corrected_transform(bodies, handle_b, transforms)
     else {
@@ -770,7 +567,7 @@ fn correct_fixed_angular_drift(
             if total <= 0.0 {
                 return;
             }
-            if let Some(t) = transforms.get_mut(&ha) {
+            if let Some(t) = transforms.get_mut(ha) {
                 t.rotation =
                     integrate_orientation(t.rotation, -correction * (trace_a / total), 1.0);
             }
@@ -778,7 +575,7 @@ fn correct_fixed_angular_drift(
         }
         None => 1.0,
     };
-    if let Some(t) = transforms.get_mut(&handle_b) {
+    if let Some(t) = transforms.get_mut(handle_b) {
         t.rotation = integrate_orientation(t.rotation, correction * share_b, 1.0);
     }
 }
@@ -794,7 +591,7 @@ fn correct_upright_angular_drift(
     handle: Index,
     target_up: &UnitVector3<f32>,
     angular_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     let Some((_, rot, _, _)) = get_corrected_transform(bodies, handle, transforms) else {
         return;
@@ -807,7 +604,7 @@ fn correct_upright_angular_drift(
     }
 
     let correction = error * angular_factor;
-    if let Some(t) = transforms.get_mut(&handle) {
+    if let Some(t) = transforms.get_mut(handle) {
         t.rotation = integrate_orientation(t.rotation, correction, 1.0);
     }
 }
@@ -819,7 +616,7 @@ fn correct_attitude_drift(
     handle: Index,
     pitch: f32,
     angular_factor: f32,
-    transforms: &mut FxHashMap<Index, CorrectedTransform>,
+    transforms: &mut CorrectedTransforms,
 ) {
     let Some((_, rot, _, _)) = get_corrected_transform(bodies, handle, transforms) else {
         return;
@@ -828,7 +625,7 @@ fn correct_attitude_drift(
     if error.norm_squared() < 1e-14 {
         return;
     }
-    if let Some(t) = transforms.get_mut(&handle) {
+    if let Some(t) = transforms.get_mut(handle) {
         t.rotation = integrate_orientation(t.rotation, error * angular_factor, 1.0);
     }
 }
@@ -837,68 +634,32 @@ fn correct_attitude_drift(
 // Contact damping
 // ---------------------------------------------------------------------------
 
-fn apply_contact_rolling_resistance(
+/// Slow the linear and angular motion of every body that touches something.
+fn damp_touching_bodies(
     bodies: &mut Arena<RigidBody>,
     manifolds: &[SolverManifold],
-    rolling_resistance: f32,
+    config: &PositionCorrectionConfig,
     dt: f32,
 ) {
-    let total_contacts: usize = manifolds.iter().map(|m| m.contacts.len()).sum();
-    if total_contacts == 0 || rolling_resistance <= 0.0 || dt <= 0.0 {
+    let kept = |damping: f32| (1.0 - damping * dt).clamp(0.0, 1.0);
+    let linear = kept(config.contact_linear_damping);
+    let angular = kept(config.contact_rolling_resistance);
+    if linear >= 1.0 && angular >= 1.0 {
         return;
     }
 
-    let factor = (1.0 - rolling_resistance * dt).clamp(0.0, 1.0);
-    if factor >= 1.0 {
-        return;
-    }
-
-    let mut impacted: FxHashSet<RigidBodyHandle> = FxHashSet::default();
-    for manifold in manifolds.iter().filter(|m| m.has_met()) {
-        if let Some(handle_a) = manifold.header.body_a {
-            impacted.insert(handle_a);
-        }
-        impacted.insert(manifold.header.body_b);
-    }
-
-    for handle in impacted {
-        if let Some(body) = bodies.get_mut(handle.0) {
-            if body.is_solved() {
-                body.set_angular_velocity(body.angular_velocity() * factor);
+    let mut touching = BodySlots::default();
+    for SolverManifold { header, .. } in manifolds.iter().filter(|m| m.has_met()) {
+        for handle in header.body_a.into_iter().chain([header.body_b]) {
+            if touching.get(handle.0).is_none() {
+                touching.add(handle.0);
             }
         }
     }
-}
-
-fn apply_contact_linear_damping(
-    bodies: &mut Arena<RigidBody>,
-    manifolds: &[SolverManifold],
-    linear_damping: f32,
-    dt: f32,
-) {
-    let total_contacts: usize = manifolds.iter().map(|m| m.contacts.len()).sum();
-    if total_contacts == 0 || linear_damping <= 0.0 || dt <= 0.0 {
-        return;
-    }
-
-    let factor = (1.0 - linear_damping * dt).clamp(0.0, 1.0);
-    if factor >= 1.0 {
-        return;
-    }
-
-    let mut impacted: FxHashSet<RigidBodyHandle> = FxHashSet::default();
-    for manifold in manifolds.iter().filter(|m| m.has_met()) {
-        if let Some(handle_a) = manifold.header.body_a {
-            impacted.insert(handle_a);
-        }
-        impacted.insert(manifold.header.body_b);
-    }
-
-    for handle in impacted {
-        if let Some(body) = bodies.get_mut(handle.0) {
-            if body.is_solved() {
-                body.set_linear_velocity(body.linear_velocity() * factor);
-            }
+    for index in touching.handles() {
+        if let Some(body) = bodies.get_mut(*index).filter(|body| body.is_solved()) {
+            body.set_linear_velocity(body.linear_velocity() * linear);
+            body.set_angular_velocity(body.angular_velocity() * angular);
         }
     }
 }

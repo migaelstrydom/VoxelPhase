@@ -73,6 +73,7 @@ ShockPropagationConditioner (default conditioner)
 | `normal_block.rs` | `NormalCoupling` — a manifold's normal rows solved together, exactly |
 | `friction.rs` | Per-contact friction + manifold-level friction projection |
 | `impulse.rs` | Tangent basis construction |
+| `body_slots.rs` | `BodySlots` — dense numbers for the bodies one piece of work touches |
 | `solver_bodies.rs` | `SolverBodies` — dense velocities of every body the rows touch, gathered before the velocity phase and scattered after it |
 | `solver_islands.rs` | `SolverIslands` — union-find over solver slots; static geometry never joins two islands |
 | `iteration_budget.rs` | `IterationBudget` — extra iterations for many contacts or disagreeing normals, per island |
@@ -81,7 +82,9 @@ ShockPropagationConditioner (default conditioner)
 | `team.rs` | `run_queues` — threads working through queues of tiny jobs, handed to the pool once |
 | `shared_slice.rs` | `SharedSlice` — a slice several threads write at once, each to elements of its own; the solver's `unsafe` |
 | `warm_start.rs` | Warm-start application |
-| `position_correction.rs` | NGS direct correction + Baumgarte fallback |
+| `position_correction.rs` | The position phase: contacts, joint drift, then damping of what touches |
+| `contact_correction.rs` | `ContactCorrections` — touching bodies moved out of each other (NGS), each contact prepared once per substep |
+| `corrected_transforms.rs` | `CorrectedTransforms` — where the position phase has moved bodies to so far |
 | `diagnostics.rs` | Optional per-impulse diagnostic logging |
 | `ccd.rs` | Transient contact solve for CCD (no warm-start, no shock propagation) |
 
