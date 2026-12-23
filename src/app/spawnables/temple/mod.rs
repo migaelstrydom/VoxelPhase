@@ -7,8 +7,9 @@
 //!   column       the fluted shafts and their capitals
 //!   entablature  the beams on them: architrave, painted frieze, cornice
 //!   pediment     the gables: the five solids in front, Euclid's figure behind
-//!   roof         its two panels
-//!   paint        the colours of its frieze and pediments
+//!   roof         its two panels, tiled, and the ornaments on them
+//!   palmette     the fan of petals those ornaments are
+//!   paint        the colours of its frieze, pediments and roof
 //!   piece        MarblePiece: one body of bonded Stones, and how it cracks
 //!   solid        Solid: a flat-faced shape, collided and drawn as one
 //!   stylobate    Stylobate: the stepped floor, laid in paving blocks that each
@@ -20,6 +21,7 @@ mod def;
 mod entablature;
 mod layout;
 mod paint;
+mod palmette;
 mod pediment;
 mod piece;
 mod roof;

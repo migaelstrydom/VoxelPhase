@@ -273,9 +273,9 @@ impl MarblePiece {
             .with(ModelInstance::new(model))
             .with(Renderable)
             .with(looks);
-        let Some((rule, halves)) = cracking else {
+        if self.stones.len() == 1 && cracking.is_none() {
             return entity.build();
-        };
+        }
 
         let mut graph = PartGraph::default();
         let mut first = None;
@@ -301,14 +301,15 @@ impl MarblePiece {
                 toughness: Some(stone_cleaving(mass).threshold),
             });
         }
+        let entity = entity.with(CompoundFracture::new(graph));
+        let Some((rule, halves)) = cracking else {
+            return entity.build();
+        };
         let cuttable = (0..self.stones.len())
             .filter(|&index| self.stones[index].cracks.is_some())
             .fold(Cuttable::new(Arc::new(halves)), |cuttable, index| {
                 cuttable.with(colliders[index], self.offset(index))
             });
-        entity
-            .with(CompoundFracture::new(graph))
-            .with(BrittleSolid::new(rule, cuttable))
-            .build()
+        entity.with(BrittleSolid::new(rule, cuttable)).build()
     }
 }

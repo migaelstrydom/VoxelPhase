@@ -3,7 +3,8 @@
 //! is an independent rigid body; the stylobate is held by the ground, a
 //! paving block at a time (`stylobate.rs`). A column, beam or gable that
 //! lands hard cracks in two (`cleave::BrittleSolid`), each half keeping its
-//! dressed surface; the roof panels never crack.
+//! dressed surface; the roof panels never crack,
+//! but lose the palmettes standing on them.
 
 use std::sync::Arc;
 
@@ -218,7 +219,7 @@ impl TempleDef {
             Kind::WestRoof
         };
         let key = self.key(kind, &[self.front_columns, self.side_columns]);
-        MarblePiece::new(key, vec![panel(lay, side)], materials)
+        MarblePiece::new(key, panel(lay, side), materials)
     }
 }
 
@@ -362,7 +363,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
         ("temple_side_beam", of(beam(&lay, lay.side_run()))),
         ("temple_solids_gable", of(solids_gable(&lay))),
         ("temple_figure_gable", of(figure_gable(&lay))),
-        ("temple_roof", of(vec![panel(&lay, 1.0)])),
+        ("temple_roof", of(panel(&lay, 1.0))),
     ]
 }
 
@@ -572,6 +573,8 @@ mod collapse_tests {
     use crate::time::Time;
 
     const FRAME_DT: f32 = 1.0 / 60.0;
+    const MATERIALS: [MaterialId; MATERIAL_COUNT] =
+        [MaterialId(0), MaterialId(1), MaterialId(2), MaterialId(3)];
 
     /// Every collider in the world, and whether each one on a piece that
     /// keeps looks has something drawn for it.
@@ -609,7 +612,7 @@ mod collapse_tests {
             front_columns: TempleDef::default_front_columns(),
             side_columns: TempleDef::default_side_columns(),
         };
-        let pieces = temple.spawn(&mut world, &[0, 1, 2, 3].map(MaterialId));
+        let pieces = temple.spawn(&mut world, &MATERIALS);
         let (standing, _) = colliders(&world);
 
         // Every loose piece thrown sideways: columns, beams, gables and roof.
@@ -646,44 +649,69 @@ mod collapse_tests {
         assert!(drawn, "a piece of marble is not drawn");
     }
 
-    /// A grenade in front of the pediment knocks solids off it, each a body
-    /// of its own, still the whole solid it was.
-    #[test]
-    fn a_blast_knocks_solids_off_the_pediment_whole() {
-        let mut world = World::new();
-        breakage::register(&mut world);
-        world.insert(Time::fixed(FRAME_DT));
-        world.insert(PhysicsResource::default());
-        let def = TempleDef {
+    /// The temple whose pieces are blasted alone.
+    fn small_temple() -> TempleDef {
+        TempleDef {
             pos: (0.0, 0.0, 0.0),
             column_height: 5.0,
             front_columns: 4,
             side_columns: 5,
-        };
-        let lay = TempleLayout::from_def(&def);
-        let materials = [0, 1, 2, 3].map(MaterialId);
-        let gable = def.solids_gable(&lay, &materials);
-        let entity = gable.spawn(
+        }
+    }
+
+    /// `piece`, its own frame lifted off the ground, after a
+    /// grenade at `at` in that frame: how many bodies it is then, none of its
+    /// stones broken.
+    fn bodies_after_a_grenade(piece: MarblePiece, at: Point3<f32>) -> usize {
+        const UP: f32 = 6.0;
+        let mut world = World::new();
+        breakage::register(&mut world);
+        world.insert(Time::fixed(FRAME_DT));
+        world.insert(PhysicsResource::default());
+        let entity = piece.spawn(
             &mut world,
-            Isometry3::translation(0.0, 6.0, 0.0),
-            marble_breaks(materials[MAT_MARBLE]),
+            Isometry3::translation(0.0, UP, 0.0),
+            marble_breaks(MATERIALS[MAT_MARBLE]),
         );
         let bodies = |world: &World| world.read_storage::<RigidBodyComponent>().join().count();
         assert_eq!(bodies(&world), 1);
         let (stones, _) = colliders(&world);
 
-        let at = Point3::new(0.0, 6.4, lay.gable_front() + 0.8);
         {
             // Taken from the queue as a physics step takes it, which is when
             // the break pipeline sees it.
             let mut queue = world.write_resource::<PhysicsImpulseQueue>();
-            queue.push(Explosion::new(at).physics_impulse());
+            queue.push(Explosion::new(at + Vector3::y() * UP).physics_impulse());
             assert_eq!(queue.drain().count(), 1);
         }
         breakage::run(&mut world);
 
         assert!(world.is_alive(entity));
-        assert!(bodies(&world) >= 2, "nothing came off the pediment");
         assert_eq!(colliders(&world), (stones, true), "a stone broke up");
+        bodies(&world)
+    }
+
+    #[test]
+    fn a_blast_knocks_solids_off_the_pediment_whole() {
+        let def = small_temple();
+        let lay = TempleLayout::from_def(&def);
+        let gable = def.solids_gable(&lay, &MATERIALS);
+        let before_it = Point3::new(0.0, 0.4, lay.gable_front() + 0.8);
+        let bodies = bodies_after_a_grenade(gable, before_it);
+        assert!(bodies >= 2, "nothing came off the pediment");
+    }
+
+    /// The roof's panels never crack, and still lose what stands on them.
+    #[test]
+    fn a_blast_knocks_the_nearest_palmettes_off_the_roof() {
+        let def = small_temple();
+        let lay = TempleLayout::from_def(&def);
+        let roof = def.roof(&lay, &MATERIALS, 1.0);
+        let end = lay.half_l + lay.gable_front();
+        let by_the_crown = Point3::new(0.0, lay.pediment_h + 0.6, end + 0.8);
+        let bodies = bodies_after_a_grenade(roof, by_the_crown);
+        let palmettes = panel(&lay, 1.0).len() - 1;
+        assert!(bodies >= 2, "the crown stayed on");
+        assert!(bodies <= palmettes, "the far ones came off too");
     }
 }
