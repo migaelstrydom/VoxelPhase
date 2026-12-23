@@ -157,37 +157,27 @@ mod scenarios {
     use rayon::prelude::*;
 
     use super::*;
-    use crate::model::Mesh;
     use crate::shape::measure::deviation_between;
 
     #[test]
     fn every_look_is_cheaper_at_each_level_and_strays_no_farther_than_it_says() {
         all().par_iter().for_each(|(name, sculpture)| {
             let sculpted = sculpture.sculpt();
-            let by_part = |level: usize| -> Vec<Mesh> {
-                let mut parts: Vec<Mesh> = Vec::new();
-                for (part, slot, mesh) in sculpted.meshes_at(level) {
-                    assert!(!mesh.indices.is_empty(), "{name}: {slot:?} of part {part} is empty at level {level}");
-                    if parts.len() <= part {
-                        parts.resize_with(part + 1, Mesh::default);
-                    }
-                    parts[part].append(mesh.clone());
-                }
-                parts
+            let triangles = |level: usize| -> usize {
+                sculpted.meshes_at(level).map(|(_, _, mesh)| mesh.indices.len()).sum()
             };
-            let finest = by_part(0);
-            let triangles = |parts: &[Mesh]| parts.iter().map(|m| m.indices.len()).sum::<usize>();
-            let mut last = triangles(&finest);
+            for (part, slot, mesh) in sculpted.meshes_at(0) {
+                assert!(!mesh.indices.is_empty(), "{name}: {slot:?} of part {part} is empty");
+            }
             for level in 1..sculpted.levels() {
-                let parts = by_part(level);
-                assert!(triangles(&parts) < last, "{name}: level {level} is no cheaper");
-                last = triangles(&parts);
+                assert!(triangles(level) < triangles(level - 1), "{name}: level {level} is no cheaper");
                 let declared = sculpted.deviation(level);
-                for (index, (part, fine)) in parts.iter().zip(&finest).enumerate() {
-                    let measured = deviation_between(part, fine, declared * 2.0 + 1e-3);
+                for ((part, slot, mesh), (_, _, fine)) in sculpted.meshes_at(level).zip(sculpted.meshes_at(0)) {
+                    assert!(!mesh.indices.is_empty(), "{name}: {slot:?} of part {part} is empty at level {level}");
+                    let measured = deviation_between(mesh, fine, declared * 2.0 + 1e-3);
                     assert!(
                         measured <= declared * 1.001 + 1e-6,
-                        "{name}: part {index} at level {level} strays {measured} m, declared {declared} m"
+                        "{name}: {slot:?} of part {part} at level {level} strays {measured} m, declared {declared} m"
                     );
                 }
             }

@@ -144,9 +144,14 @@ impl Sculpture {
                 .collect()
         });
         let finest = joined(&simplified, own_finest.as_ref());
-        let finest_whole: Vec<MeasuredAgainst> = finest
+        let finest_measured: Vec<Vec<MeasuredAgainst>> = finest
             .par_iter()
-            .map(|meshes| MeasuredAgainst::new(&whole(meshes)))
+            .map(|meshes| {
+                meshes
+                    .par_iter()
+                    .map(|(_, mesh)| MeasuredAgainst::new(mesh))
+                    .collect()
+            })
             .collect();
         let mut kept = triangles(&finest);
         let mut deviation = 0.0f32;
@@ -184,7 +189,7 @@ impl Sculpture {
                 break;
             }
             kept = count;
-            deviation = deviation.max(self.measured(&meshes, &finest_whole));
+            deviation = deviation.max(self.measured(&meshes, &finest_measured));
             levels.push(self.level(meshes, deviation));
         }
         Sculpted {
@@ -207,15 +212,22 @@ impl Sculpture {
         Level { parts, deviation }
     }
 
-    /// How far `meshes`, one part's each, stray from `finest`, each part
-    /// whole, in the model's frame, m.
-    fn measured(&self, meshes: &[Slots], finest: &[MeasuredAgainst]) -> f32 {
+    /// How far `meshes`, one part's each, stray from `finest`, in the
+    /// model's frame, m: each slot from itself, not from whatever lies
+    /// nearest. A gilt line smeared over the wall behind it is close to the
+    /// wall everywhere, and far from the line.
+    fn measured(&self, meshes: &[Slots], finest: &[Vec<MeasuredAgainst>]) -> f32 {
         self.parts
             .par_iter()
             .zip(meshes)
             .zip(finest)
             .map(|((part, meshes), finest)| {
-                part.transform.scale.abs().max() * finest.deviation_of(&whole(meshes))
+                let strays = meshes
+                    .par_iter()
+                    .zip(finest)
+                    .map(|((_, mesh), finest)| finest.deviation_of(mesh))
+                    .reduce(|| 0.0, f32::max);
+                part.transform.scale.abs().max() * strays
             })
             .reduce(|| 0.0, f32::max)
     }
@@ -303,15 +315,6 @@ fn joined(simplified: &[Slots], own: Option<&Vec<Slots>>) -> Vec<Slots> {
         }
     }
     joined
-}
-
-/// Every slot's mesh of a part as one.
-fn whole(meshes: &[(Slot, Mesh)]) -> Mesh {
-    let mut whole = Mesh::default();
-    for (_, mesh) in meshes {
-        whole.append(mesh.clone());
-    }
-    whole
 }
 
 /// How many triangles `parts` have between them.
@@ -516,7 +519,7 @@ mod tests {
     use crate::fit::{gauge, Drawn, Triangles};
     use crate::rendering::colour::Colour;
     use crate::sculpture::{ContactShade, Part};
-    use crate::shape::{Ellipsoid, Ovoid, Sweep};
+    use crate::shape::{Block, Ellipsoid, Ovoid, Sweep};
 
     const BODY: Slot = Slot(0);
     const HORN: Slot = Slot(1);
@@ -560,6 +563,43 @@ mod tests {
             assert!(triangles(level) < triangles(level - 1), "level {level}");
             assert!(sculpted.deviation(level) >= sculpted.deviation(level - 1));
         }
+    }
+
+    /// A thin ring on a wall in another slot, smeared into a triangle across
+    /// the wall: no point of it is far from the wall, and its middle is a
+    /// radius from the ring.
+    #[test]
+    fn a_line_smeared_over_a_wall_is_measured_against_itself() {
+        const POINTS: usize = 48;
+        const SIDES: usize = 8;
+        const LINE: f32 = 0.015;
+        let round = |i: usize| {
+            let (sin, cos) = (i as f32 / POINTS as f32 * std::f32::consts::TAU).sin_cos();
+            (Vector3::new(cos, sin, 0.1), LINE)
+        };
+        let ring = Sweep::closed((0..POINTS).map(round).collect())
+            .rings(1)
+            .sides(SIDES as u32);
+        let wall = Block::new(Vector3::new(2.0, 2.0, 0.1));
+        let sculpture = Sculpture::new().part(Part::new().shape(wall, BODY).shape(ring, HORN));
+
+        let finest = sculpture.sculpt().levels.remove(0).parts.remove(0).meshes;
+        let mut smeared = finest.clone();
+        let line = slot_mesh(&mut smeared, HORN);
+        let corners = [0, 1, 2].map(|k| line.vertices[k * POINTS / 3 * SIDES]);
+        *line = Mesh::new(corners.to_vec(), vec![0, 1, 2]);
+
+        let together = |slots: &Slots| {
+            let mut all = Mesh::default();
+            slots.iter().for_each(|(_, mesh)| all.append(mesh.clone()));
+            all
+        };
+        let from_anything = MeasuredAgainst::new(&together(&finest));
+        assert!(from_anything.deviation_of(&together(&smeared)) < 2.0 * LINE);
+
+        let by_slot = finest.iter().map(|(_, mesh)| MeasuredAgainst::new(mesh));
+        let strays = sculpture.measured(&[smeared], &[by_slot.collect()]);
+        assert!(strays > 0.9, "it says it strays {strays} m");
     }
 
     #[test]

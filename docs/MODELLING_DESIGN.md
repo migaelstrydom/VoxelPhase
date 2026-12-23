@@ -219,7 +219,9 @@ twice as far at equal triangles, which on meshes that small costs nothing.
   (only `ByDetail`) is drawn at each level as it meshes itself there, joined to
   the simplified rest. It is for what the simplifier makes worse of, said
   beside it.
-- **Deviation is measured**, at sculpt time, for the whole part.
+- **Deviation is measured**, at sculpt time, slot by slot: a slot against
+  itself, since a gilt line smeared over the wall behind it is no distance
+  from the wall.
 - A part whose simplifying would lose a whole slot (a small patch cut out
   of a larger piece) keeps the level before.
 
@@ -232,9 +234,9 @@ maker modules are private). Step 3
 writes all of these, stubs returning nothing for files not yet ported, so
 that porting a file edits only that file. From the catalogue:
 
-- **Deviation is measured again**: each part at each level must lie no
-  farther from its finest than the deviation the sculpture measured for
-  that level, and no slot of it may be empty.
+- **Deviation is measured again**: each slot of each part at each level must
+  lie no farther from its finest than the deviation the sculpture measured for
+  that level, and none may be empty.
 - **Levels get cheaper**: each level has fewer triangles than the last.
 - `visual_bench sculptures` draws every sculpture's levels side by side.
 
