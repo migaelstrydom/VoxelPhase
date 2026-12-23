@@ -190,7 +190,7 @@ MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ 
   edge, a hilltop fold) push the shape out along whichever of its face normals clears the
   whole run of the crease.
 - `corner_index`: what lies beside a face or carries on from a crease is looked up by shared
-  corners, never searched for: a 22 m roof panel on ground a barrage has churned meets several
+  corners, never searched for: a 28 m roof panel on ground a barrage has churned meets several
   thousand faces.
 - `way_out`: a face or a crease claims a depth of more than a millimetre only of a shape
   that is in the solid: the shape meets it (or comes in under it through a face that runs on

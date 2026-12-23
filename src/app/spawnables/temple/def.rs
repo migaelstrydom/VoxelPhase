@@ -4,8 +4,9 @@
 //! [`DORIC_PEDIMENT_RATIO`]. Every piece above the stylobate is an independent
 //! rigid body; the stylobate is held by the ground, a paving block at a time
 //! (`stylobate.rs`). A column, beam or gable that lands hard cracks in two
-//! (`cleave::BrittleSolid`), each half keeping its dressed surface; the roof
-//! panels never crack.
+//! (`cleave::BrittleSolid`), each half keeping its dressed surface; a roof
+//! panel, too thin to be cut as one hull, is a few slabs bonded side by side,
+//! and parts at its joints.
 
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
@@ -25,7 +26,8 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::fracture::{
-    BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher, PartGraph,
+    split_look, Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher,
+    PartGraph,
 };
 use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
@@ -60,6 +62,24 @@ const DORIC_PEDIMENT_RATIO: f32 = 0.22;
 const FRESH_MARBLE: Colour = Colour::new(1.04, 1.1, 1.18, 1.0);
 /// How far across a break one repeat of the marble's texture reaches, m.
 const BREAK_TEXTURE_SPAN: f32 = 2.0;
+
+/// The fewest slabs a roof panel is made of. Few: each is one more loose
+/// thing on the pile once the roof is down.
+const ROOF_SLABS: usize = 4;
+/// Longest a roof slab may be, in thicknesses. A hull's least is 1% of its
+/// longest side.
+const ROOF_SLAB_LENGTH: f32 = 80.0;
+/// Most columns a front may have: a wider roof's slabs would be too thin for
+/// their width to be hulls.
+const MAX_FRONT_COLUMNS: u32 = 12;
+/// How the joints of a roof panel lie, one after another and round again: how
+/// far each is from where even slabs would part, in slab lengths, and how far
+/// it runs along the ridge for each metre down the slope. Uneven, so the roof
+/// looks broken and not taken apart.
+const ROOF_JOINTS: [(f32, f32); 3] = [(-0.12, 0.17), (0.08, -0.11), (0.1, 0.21)];
+/// How far apart the slabs of a roof panel collide, m: two that touched as
+/// they came apart would hold each other where they are.
+const ROOF_JOINT_GAP: f32 = 0.01;
 
 const MAT_STONE: usize = 0;
 const MAT_MARBLE: usize = 1;
@@ -295,10 +315,10 @@ impl TempleDef {
                 .cracking(marble_breaks(marble))
                 .expect("each sample is a piece that cracks");
             let halves = rule
-                .cleave(piece.collider.shape.solid(), from, salt as u32)
+                .cleave(piece.stones[0].collider.shape.solid(), from, salt as u32)
                 .unwrap_or_default();
             MarbleSample {
-                whole: piece.look.clone(),
+                whole: piece.stones[0].look.clone(),
                 halves: halves
                     .iter()
                     .map(|half| (mesher.look(&half.hull, half.centre), half.centre))
@@ -316,6 +336,13 @@ impl Spawnable for TempleDef {
                 "a temple needs at least 2 columns on each side, got front_columns {} and \
                  side_columns {}",
                 self.front_columns, self.side_columns
+            ));
+        }
+        if self.front_columns > MAX_FRONT_COLUMNS {
+            return Err(format!(
+                "a temple's front has at most {MAX_FRONT_COLUMNS} columns, got {}: a wider roof \
+                 is too thin to break",
+                self.front_columns
             ));
         }
         Ok(())
@@ -472,7 +499,7 @@ impl TempleDef {
             let rot = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), -side * roof_angle);
 
             pieces.push((
-                MarblePiece::slab(roof_he, materials),
+                MarblePiece::roof_panel(roof_he, materials),
                 Point3::new(mid_x, mid_y, pz),
                 rot,
             ));
@@ -483,31 +510,168 @@ impl TempleDef {
 }
 
 /// A loose piece of the temple's marble, about its own centre of mass: what
-/// it collides and cracks as, and how it looks whole.
+/// it collides as, how it looks whole, and how it breaks.
 struct MarblePiece {
-    /// Its shape, which it is cut by when it cracks. `None` for a piece
-    /// that never cracks.
-    hull: Option<Arc<ConvexHull>>,
+    stones: Vec<Stone>,
+    breaking: Breaking,
+}
+
+/// One stone of a piece of marble.
+struct Stone {
+    /// Its collider, placed in the piece's frame.
     collider: ColliderDesc,
+    /// How it looks, in its collider's frame.
     look: Arc<Look>,
 }
 
-impl MarblePiece {
-    /// A squared block of `half_extents`, drawn in `materials`.
-    fn block(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Self {
+/// How a piece of marble breaks when it lands hard.
+enum Breaking {
+    /// Its one stone, of this shape, is cut in two near where it was struck.
+    Cleaves(Arc<ConvexHull>),
+    /// It comes apart at the joints between its stones, each lying between
+    /// one stone and the next.
+    Parts {
+        joints: Vec<Point3<f32>>,
+        /// How far from a joint a blow is felt at half its strength, m.
+        reach: f32,
+    },
+}
+
+/// A line across a roof panel, from its eave to its ridge, that two slabs
+/// part along.
+#[derive(Clone, Copy)]
+struct RoofJoint {
+    /// Where it crosses the panel's middle, along the ridge.
+    at: f32,
+    /// How far it runs along the ridge for each metre down the slope.
+    slant: f32,
+}
+
+impl RoofJoint {
+    /// Where it is along the ridge, `x` down the slope.
+    fn along(&self, x: f32) -> f32 {
+        self.at + self.slant * x
+    }
+
+    /// The plane it cuts the panel in: its normal and offset.
+    fn plane(&self) -> (Vector3<f32>, f32) {
+        let across = Vector3::new(-self.slant, 0.0, 1.0);
+        let length = across.norm();
+        (across / length, self.at / length)
+    }
+
+    /// The same line `by` further along the ridge.
+    fn moved(self, by: f32) -> Self {
         Self {
-            hull: Some(Arc::new(cube_hull(half_extents))),
-            ..Self::slab(half_extents, materials)
+            at: self.at + by,
+            ..self
+        }
+    }
+}
+
+/// The joints of a roof panel of `half_extents`.
+fn roof_joints(half_extents: Vector3<f32>) -> Vec<RoofJoint> {
+    let length = 2.0 * half_extents.z;
+    let longest = ROOF_SLAB_LENGTH * 2.0 * half_extents.y;
+    let slabs = ROOF_SLABS.max((length / longest).ceil() as usize);
+    let slab = length / slabs as f32;
+    (1..slabs)
+        .zip(ROOF_JOINTS.iter().cycle())
+        .map(|(joint, (off, slant))| RoofJoint {
+            at: (joint as f32 + off) * slab - half_extents.z,
+            slant: *slant,
+        })
+        .collect()
+}
+
+/// The slab of a roof panel of `half_extents` between two lines across it.
+fn roof_slab(half_extents: Vector3<f32>, from: RoofJoint, to: RoofJoint) -> ConvexHull {
+    // Numbered by the sides it is on: 1 for down the slope, 2 for the top,
+    // 4 for the far end.
+    let corner = |i: usize| {
+        let side = |bit: usize, half: f32| if i & bit == 0 { -half } else { half };
+        let x = side(1, half_extents.x);
+        let end = if i & 4 == 0 { from } else { to };
+        Vector3::new(x, side(2, half_extents.y), end.along(x))
+    };
+    let corners: Vec<_> = (0..8).map(corner).collect();
+    let faces = [
+        ([0, 2, 6, 4], 1),
+        ([1, 3, 7, 5], 0),
+        ([0, 1, 5, 4], 2),
+        ([2, 3, 7, 6], 0),
+        ([0, 1, 3, 2], 4),
+        ([4, 5, 7, 6], 0),
+    ]
+    .map(|(round, opposite_vertex)| SolidFace {
+        vertex_indices: round.to_vec(),
+        opposite_vertex,
+    });
+    build_convex_hull(&corners, &faces)
+}
+
+impl MarblePiece {
+    /// One stone of shape `hull` that cracks in two.
+    fn stone(hull: Arc<ConvexHull>, collider: ColliderDesc, look: Arc<Look>) -> Self {
+        Self {
+            stones: vec![Stone { collider, look }],
+            breaking: Breaking::Cleaves(hull),
         }
     }
 
-    /// A slab of `half_extents` that never cracks: a roof panel, far too
-    /// thin for its length to be cut as one hull.
-    fn slab(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Self {
+    /// A squared block of `half_extents`, drawn in `materials`.
+    fn block(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Self {
+        Self::stone(
+            Arc::new(cube_hull(half_extents)),
+            ColliderDesc::box_shape(half_extents).of(&MARBLE),
+            look_of(&block(half_extents), materials),
+        )
+    }
+
+    /// A roof panel of `half_extents`, its length along z: slabs side by side
+    /// along the ridge, drawn as one squared block until they part.
+    fn roof_panel(half_extents: Vector3<f32>, materials: &[MaterialId]) -> Self {
+        let breaks = marble_breaks(materials[MAT_MARBLE]);
+        let joints = roof_joints(half_extents);
+        let end = |at| RoofJoint { at, slant: 0.0 };
+        let gap = 0.5 * ROOF_JOINT_GAP;
+        let froms =
+            std::iter::once(end(-half_extents.z)).chain(joints.iter().map(|j| j.moved(gap)));
+        let tos = joints
+            .iter()
+            .map(|j| j.moved(-gap))
+            .chain([end(half_extents.z)]);
+
+        let mut rest = (*look_of(&block(half_extents), materials)).clone();
+        let mut looks = Vec::new();
+        for joint in &joints {
+            let (normal, offset) = joint.plane();
+            let (slab, further) = split_look(&rest, normal, offset, &breaks);
+            looks.push(slab);
+            rest = further;
+        }
+        looks.push(rest);
+
+        let stones = froms.zip(tos).zip(looks).map(|((from, to), look)| {
+            let slab = roof_slab(half_extents, from, to);
+            let centre = slab.centroid();
+            Stone {
+                collider: ColliderDesc::convex_hull(Arc::new(slab.translated(-centre)))
+                    .offset_translation(centre)
+                    .of(&MARBLE),
+                look: Arc::new(look.moved(-centre)),
+            }
+        });
         Self {
-            hull: None,
-            collider: ColliderDesc::box_shape(half_extents).of(&MARBLE),
-            look: look_of(&block(half_extents), materials),
+            stones: stones.collect(),
+            breaking: Breaking::Parts {
+                // About a slab, so a panel that lands on one end parts near it.
+                reach: 2.0 * half_extents.z / (joints.len() + 1) as f32,
+                joints: joints
+                    .iter()
+                    .map(|joint| Point3::new(0.0, 0.0, joint.at))
+                    .collect(),
+            },
         }
     }
 
@@ -530,11 +694,8 @@ impl MarblePiece {
             centre.y,
             flute,
         );
-        let column = Self {
-            collider: ColliderDesc::convex_hull(hull.clone()).of(&MARBLE),
-            hull: Some(hull),
-            look: look_of(&shaft, materials),
-        };
+        let collider = ColliderDesc::convex_hull(hull.clone()).of(&MARBLE);
+        let column = Self::stone(hull, collider, look_of(&shaft, materials));
         (column, centre)
     }
 
@@ -543,23 +704,23 @@ impl MarblePiece {
     fn gable(lay: &TempleLayout, materials: &[MaterialId]) -> Self {
         let (local, faces) = gable_solid(lay);
         let hull = Arc::new(build_convex_hull(&local, &faces));
-        Self {
-            collider: ColliderDesc::convex_hull(hull.clone()).of(&MARBLE),
-            hull: Some(hull),
-            look: look_of(&gable(lay), materials),
-        }
+        let collider = ColliderDesc::convex_hull(hull.clone()).of(&MARBLE);
+        Self::stone(hull, collider, look_of(&gable(lay), materials))
     }
 
-    /// How it cracks, and what makes and draws its halves when it does,
-    /// their `breaks` drawn as given. `None` for a piece that never cracks.
+    /// How its stone cracks, and what makes and draws the halves when it
+    /// does, their `breaks` drawn as given. `None` for a piece that parts at
+    /// its joints.
     fn cracking(&self, breaks: BreakFace) -> Option<(CleaveRule, CarvedPieces)> {
-        let hull = self.hull.clone()?;
+        let Breaking::Cleaves(hull) = &self.breaking else {
+            return None;
+        };
         let rule = stone_cleaving(MARBLE.physics.density * hull.compute_volume());
         let halves = CarvedPieces::new(
             vec![CarvedBlock {
-                hull,
+                hull: hull.clone(),
                 frame: Isometry3::identity(),
-                look: self.look.clone(),
+                look: self.stones[0].look.clone(),
             }],
             breaks,
             |hull| ColliderDesc::convex_hull(hull).of(&MARBLE),
@@ -567,9 +728,9 @@ impl MarblePiece {
         Some((rule, halves))
     }
 
-    /// Stand it at `pos`, turned by `rotation`: a body of its own. One that
-    /// can crack does when it lands hard, each half keeping its share of
-    /// the piece's dressed surface and showing `breaks` where it parted.
+    /// Stand it at `pos`, turned by `rotation`: a body of its own. It breaks
+    /// when it lands hard, each piece keeping its share of the dressed surface
+    /// and showing `breaks` where it parted.
     fn spawn(
         self,
         world: &mut World,
@@ -587,15 +748,44 @@ impl MarblePiece {
                 .linear_damping(0.01)
                 .angular_damping(0.005),
         );
-        let collider = physics
-            .world
-            .attach_collider(body, self.collider)
-            .expect("a piece of marble attaches to its own new body");
-        let looks = PartLooks::new([(collider, self.look)]);
+        let colliders: Vec<_> = self
+            .stones
+            .iter()
+            .map(|stone| {
+                physics
+                    .world
+                    .attach_collider(body, stone.collider.clone())
+                    .expect("a piece of marble attaches to its own new body")
+            })
+            .collect();
+        // The gaps between a panel's slabs leave its centre of mass a hair
+        // off its middle.
+        let off = physics.world.recenter_on_colliders(body);
+        let pos = pos + rotation * off;
+        let looks = self.stones.iter().map(|stone| stone.look.clone());
+        let looks = PartLooks::new(colliders.iter().copied().zip(looks));
         let model = looks
             .drawn(&physics.world, body)
             .expect("a piece of marble has something to draw");
+        let mass = physics.world.body(body).map_or(0.0, |body| body.mass());
         drop(physics);
+
+        let mut graph = PartGraph::default();
+        let parts: Vec<_> = colliders.iter().map(|c| graph.add_part([*c])).collect();
+        if let Breaking::Parts { joints, reach } = &self.breaking {
+            // A joint gives to the blow that would crack a slab.
+            let holds = stone_cleaving(mass / parts.len() as f32).threshold;
+            for (pair, joint) in parts.windows(2).zip(joints) {
+                graph.bond(Bond {
+                    a: pair[0],
+                    b: pair[1],
+                    anchor: joint - off,
+                    reach: *reach,
+                    threshold: holds,
+                    toughness: Some(holds),
+                });
+            }
+        }
 
         let entity = world
             .create_entity()
@@ -605,20 +795,13 @@ impl MarblePiece {
             .with(RigidBodyComponent(body))
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .with(looks);
+            .with(looks)
+            .with(CompoundFracture::new(graph));
         let Some((rule, halves)) = cracking else {
             return entity.build();
         };
-        // A compound of one part, which is all a block needs to crack.
-        let mut graph = PartGraph::default();
-        graph.add_part([collider]);
-        entity
-            .with(CompoundFracture::new(graph))
-            .with(BrittleSolid::new(
-                rule,
-                Cuttable::new(Arc::new(halves)).with(collider, Vector3::zeros()),
-            ))
-            .build()
+        let halves = Cuttable::new(Arc::new(halves)).with(colliders[0], Vector3::zeros());
+        entity.with(BrittleSolid::new(rule, halves)).build()
     }
 }
 
@@ -950,6 +1133,19 @@ mod tests {
     /// A fluted column of the default temple lying on its side, its lowest
     /// point `drop` metres above a floor.
     fn dropped_column(drop: f32) -> World {
+        let mut world = empty();
+        let lay = layout_for(TempleDef::default_front_columns());
+        MarblePiece::column(&lay, &MATERIALS, 0).0.spawn(
+            &mut world,
+            Point3::new(0.0, lay.col_base_r + drop, 0.0),
+            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), std::f32::consts::FRAC_PI_2),
+            marble_breaks(MARBLE_MATERIAL),
+        );
+        world
+    }
+
+    /// A world with physics and breakage and nothing in it.
+    fn empty() -> World {
         let mut world = World::new();
         breakage::register(&mut world);
         world.insert(Time::fixed(FRAME_DT));
@@ -959,15 +1155,26 @@ mod tests {
             PhysicsWorld::new(config),
             Box::new(SequentialStepper::new(FRAME_DT, 4)),
         ));
+        world
+    }
 
-        let lay = layout_for(TempleDef::default_front_columns());
-        MarblePiece::column(&lay, &MATERIALS, 0).0.spawn(
+    /// A roof panel of the default temple `drop` metres above a floor, one
+    /// end of it lower by `tilt` radians.
+    fn dropped_panel(drop: f32, tilt: f32) -> World {
+        let mut world = empty();
+        let half = Vector3::new(4.4, 0.1, 14.0);
+        MarblePiece::roof_panel(half, &MATERIALS).spawn(
             &mut world,
-            Point3::new(0.0, lay.col_base_r + drop, 0.0),
-            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), std::f32::consts::FRAC_PI_2),
+            Point3::new(0.0, half.y + half.z * tilt.sin() + drop, 0.0),
+            UnitQuaternion::from_axis_angle(&Vector3::x_axis(), tilt),
             marble_breaks(MARBLE_MATERIAL),
         );
         world
+    }
+
+    /// How many bodies there are.
+    fn bodies(world: &World) -> usize {
+        world.read_storage::<RigidBodyComponent>().join().count()
     }
 
     /// Run the game's break pipeline for `frames` frames.
@@ -1034,6 +1241,33 @@ mod tests {
         settle(&mut world, 120);
         assert_eq!(colliders(&world), 1);
         assert_eq!(drawn(&world, MARBLE_MATERIAL), 0.0, "a break is showing");
+    }
+
+    #[test]
+    fn a_roof_panel_laid_down_gently_stays_whole() {
+        let mut world = dropped_panel(0.1, 0.0);
+        settle(&mut world, 120);
+        assert_eq!(bodies(&world), 1);
+    }
+
+    /// It comes apart into its few slabs and no more, however hard it lands,
+    /// and each is drawn and collides as its share of the panel.
+    #[test]
+    fn a_roof_panel_that_falls_far_parts_into_a_few_slabs() {
+        for tilt in [0.0, 0.3] {
+            let mut world = dropped_panel(8.0, tilt);
+            assert_eq!(bodies(&world), 1);
+            let whole = drawn(&world, MARBLE_MATERIAL);
+            settle(&mut world, 180);
+            let parted = bodies(&world);
+            assert!((2..=ROOF_SLABS).contains(&parted), "{parted} pieces");
+            assert_eq!(colliders(&world), ROOF_SLABS);
+            let shown = drawn(&world, MARBLE_MATERIAL);
+            assert!(
+                (shown - whole).abs() < 0.01 * whole,
+                "{shown} m² of {whole}"
+            );
+        }
     }
 
     /// The halves share out the column's fluted face between them and show
