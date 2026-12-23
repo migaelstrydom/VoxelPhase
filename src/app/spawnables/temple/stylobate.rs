@@ -62,14 +62,14 @@ const OVER_TREAD: f32 = 0.002;
 const MOST_CORNERS: usize = 24;
 
 /// How a course cracks: under a blast of this many N·s/m², a grenade's
-/// within 2 m of its middle, into slabs small enough to drop into the crater.
-/// Smaller ones than these open the floor no more often, and a course of the
-/// rim, cracked twice over, would make so many that a pile of them is slow.
+/// within 2 m of its middle, in two. Every loose slab touches all those round
+/// it, so more or smaller ones make a pile that is slow to solve; larger ones
+/// than these span the crater, and the floor over it stays shut.
 const CRACKING: CleaveRule = CleaveRule {
     threshold: 1350.0,
-    pieces: 3,
+    pieces: 2,
     tilt: 12.0,
-    min_volume: 0.15,
+    min_volume: 0.3,
 };
 /// How many times that a knock must be, in N·s, to crack one: a column
 /// falling its own height does, and one that rocks on it does not.
@@ -702,9 +702,8 @@ mod tests {
         }
 
         /// A grenade on the floor cracks the blocks round it, and a second
-        /// drops some of the slabs into the crater, nearly wherever it is: now
-        /// and then they wedge over it. The blocks further off are where they
-        /// were.
+        /// drops some of the slabs into the crater in most places: in the rest
+        /// they wedge over it. The blocks further off are where they were.
         #[test]
         fn two_grenades_open_its_floor() {
             const TRIES: usize = 9;

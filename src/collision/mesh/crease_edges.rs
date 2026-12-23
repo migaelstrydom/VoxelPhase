@@ -19,6 +19,7 @@
 use nalgebra::{Point3, Vector3};
 use smallvec::SmallVec;
 
+use crate::collision::mesh::corner_index::CornerIndex;
 use crate::collision::mesh::seam_filter::{ContactEdge, ContactFace, FilteredPatch};
 
 /// A convex crease edge with its neighbouring face's normal.
@@ -60,42 +61,92 @@ pub struct Ridge {
     pub run: [Point3<f32>; 2],
 }
 
-/// A patch's convex creases, from both sides, gathered once so that each
-/// face's ridges are looked up among them rather than among every edge.
+/// A patch's convex creases, from both sides, gathered once and looked up by
+/// their ends: each face's ridges, and how far each crease runs on.
 ///
 /// Most edges of a patch are not ridges: under a slab on flat ground every
 /// edge is the patch's rim, and a face has none.
 pub struct PatchRidges<'a> {
-    /// The patch the creases are edges of.
-    patch: &'a FilteredPatch,
     /// Every convex crease edge, each side of a crease listed as its own
-    /// face's edge.
+    /// face's edge: the patch's, then those of its border.
     creases: SmallVec<[ConvexCrease<'a>; 8]>,
+    /// How many of `creases` are the patch's own.
+    own: usize,
+    /// `creases` by their ends.
+    by_end: CornerIndex,
 }
 
 impl<'a> PatchRidges<'a> {
     /// The convex creases of `patch`.
     pub fn of(patch: &'a FilteredPatch) -> Self {
-        let creases = patch
-            .boundary_edges
-            .iter()
-            .filter_map(|edge| {
-                let normal_b = edge.normal_b?;
-                is_convex(edge, &normal_b).then_some(ConvexCrease { edge, normal_b })
-            })
-            .collect();
-        Self { patch, creases }
+        let convex = |edge: &'a ContactEdge| {
+            let normal_b = edge.normal_b?;
+            is_convex(edge, &normal_b).then_some(ConvexCrease { edge, normal_b })
+        };
+        let mut creases: SmallVec<[ConvexCrease; 8]> =
+            patch.boundary_edges.iter().filter_map(convex).collect();
+        let own = creases.len();
+        creases.extend(patch.border.creases.iter().filter_map(convex));
+        let ends = creases.iter().enumerate();
+        let by_end =
+            CornerIndex::new(ends.flat_map(|(i, crease)| [(crease.edge.a, i), (crease.edge.b, i)]));
+        Self {
+            creases,
+            own,
+            by_end,
+        }
     }
 
     /// `face`'s convex creases.
-    pub fn of_face<'s>(&'s self, face: &'s ContactFace) -> impl Iterator<Item = Ridge> + 's {
-        self.creases
+    pub fn of_face(&self, face: &ContactFace) -> SmallVec<[Ridge; 3]> {
+        face.vertices
             .iter()
-            .filter(move |crease| owns_edge(face, crease.edge))
+            .flat_map(|corner| {
+                let from_here = self.by_end.at(corner).filter(|&i| i < self.own);
+                from_here
+                    .map(|i| &self.creases[i])
+                    .filter(move |crease| crease.edge.a == *corner)
+            })
+            .filter(|crease| owns_edge(face, crease.edge))
             .map(|crease| Ridge {
                 normal_b: crease.normal_b,
-                run: straight_run(self.patch, crease.edge),
+                run: self.straight_run(crease.edge),
             })
+            .collect()
+    }
+
+    /// The ends of the straight crease `edge` is one piece of: on through
+    /// every convex crease edge that carries on in its direction, over the
+    /// patch's border if it runs on there.
+    ///
+    /// A crease is only as long as it runs. A thin pillar's upright edge comes
+    /// in short pieces stacked into one line up the pillar, and a box skewered
+    /// on it clears no piece by moving along it: the next piece is there. A
+    /// crater's radial crease ends at the rim, and a slab lying over it clears
+    /// it by rising a few millimetres.
+    pub fn straight_run(&self, edge: &ContactEdge) -> [Point3<f32>; 2] {
+        let Some(along) = (edge.b - edge.a).try_normalize(f32::EPSILON) else {
+            return [edge.a, edge.b];
+        };
+        [self.run_on(edge.a, -along), self.run_on(edge.b, along)]
+    }
+
+    /// The far end of the crease from `end`, walking on in `direction`.
+    fn run_on(&self, mut end: Point3<f32>, direction: Vector3<f32>) -> Point3<f32> {
+        // No straight run is longer than all the creases there are.
+        for _ in 0..self.creases.len() {
+            let next = self.by_end.at(&end).find_map(|i| {
+                let edge = self.creases[i].edge;
+                let far = if end == edge.a { edge.b } else { edge.a };
+                let on = (far - end).try_normalize(f32::EPSILON)?;
+                (on.dot(&direction) > STRAIGHT_DOT).then_some(far)
+            });
+            match next {
+                Some(far) => end = far,
+                None => break,
+            }
+        }
+        end
     }
 }
 
@@ -105,46 +156,6 @@ fn owns_edge(face: &ContactFace, edge: &ContactEdge) -> bool {
     face.vertices.contains(&edge.a)
         && face.vertices.contains(&edge.b)
         && edge.normal_a.dot(&face.normal) > OWN_SIDE_DOT
-}
-
-/// The ends of the straight crease `edge` is one piece of: on through every
-/// convex crease edge that carries on in its direction.
-///
-/// A crease is only as long as it runs. A thin pillar's upright edge comes in
-/// short pieces stacked into one line up the pillar, and a box skewered on it
-/// clears no piece by moving along it: the next piece is there. A crater's
-/// radial crease ends at the rim, and a slab lying over it clears it by
-/// rising a few millimetres.
-pub fn straight_run(patch: &FilteredPatch, edge: &ContactEdge) -> [Point3<f32>; 2] {
-    let Some(along) = (edge.b - edge.a).try_normalize(f32::EPSILON) else {
-        return [edge.a, edge.b];
-    };
-    [run_on(patch, edge.a, -along), run_on(patch, edge.b, along)]
-}
-
-/// The far end of the crease from `end`, walking on in `direction`, over the
-/// patch's border if it runs on there.
-fn run_on(patch: &FilteredPatch, mut end: Point3<f32>, direction: Vector3<f32>) -> Point3<f32> {
-    let edges = || patch.boundary_edges.iter().chain(&patch.border.creases);
-    for _ in 0..edges().count() {
-        let next = edges().find_map(|edge| {
-            let far = match end {
-                at if at == edge.a => edge.b,
-                at if at == edge.b => edge.a,
-                _ => return None,
-            };
-            let convex = edge
-                .normal_b
-                .is_some_and(|normal_b| is_convex(edge, &normal_b));
-            let straight = (far - end).try_normalize(f32::EPSILON)?.dot(&direction) > STRAIGHT_DOT;
-            (convex && straight).then_some(far)
-        });
-        match next {
-            Some(far) => end = far,
-            None => break,
-        }
-    }
-    end
 }
 
 /// How nearly, as a cosine, the next crease edge must carry on in a crease's

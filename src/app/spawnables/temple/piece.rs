@@ -4,12 +4,12 @@
 //!   Stone ── a convex solid (collides) + what dresses it (drawn)
 //!     │
 //!   MarblePiece ── [ first stone ][ stone ][ stone ] ...
-//!                        └──bond────┴──bond───┘
+//!                        └──bond────┴──bond───┘      (`Hold`)
 //!        │ spawn
 //!        ▼
 //!   a body, a collider and a look a stone; a stone that cracks does when
-//!   the piece lands hard, and one bonded to the first comes off whole when
-//!   it is struck or blasted
+//!   the piece lands hard, one that stands on another comes off whole when
+//!   it is struck or blasted, and slabs side by side part at their joints
 //! ```
 
 use std::sync::{Arc, LazyLock};
@@ -17,7 +17,7 @@ use std::sync::{Arc, LazyLock};
 use nalgebra::{Isometry3, Point3, Translation3, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::def::{MARBLE, MARBLE_SLOT};
+use super::def::{marble_breaks, MARBLE, MARBLE_SLOT};
 use super::solid::Solid;
 use crate::app::spawnables::stone::stone_cleaving;
 use crate::cleave::{BrittleSolid, CleaveRule};
@@ -26,10 +26,11 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::fracture::{
-    Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher, PartGraph,
+    split_look, Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, FaceMesher,
+    PartGraph, PartId,
 };
 use crate::model::{Look, PartLooks};
-use crate::physics::{ColliderDesc, RigidBodyDesc};
+use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::ColliderSubstance;
@@ -72,6 +73,31 @@ pub(super) type Key = (Kind, Vec<i32>);
 /// The temple's pieces sculpted: temples of one size share them.
 static PIECES: LazyLock<SculptCache<Key>> = LazyLock::new(SculptCache::new);
 
+/// Where two slabs lie side by side, in their piece's frame.
+#[derive(Clone, Copy)]
+pub(super) struct Joint {
+    /// The plane between them, facing the further one.
+    pub normal: Vector3<f32>,
+    pub offset: f32,
+    /// The middle of it.
+    pub middle: Vector3<f32>,
+    /// How far from its middle a blow is felt in full, m.
+    pub reach: f32,
+}
+
+/// What holds a stone in its piece.
+#[derive(Clone, Copy)]
+enum Hold {
+    /// It is one part with the stone before it, and never comes off that:
+    /// for a stone no one hull fits.
+    Joined,
+    /// It stands on the stone of this index, and is knocked off it.
+    On(usize),
+    /// It is the rest of the stone before it, past a joint: one look, cut
+    /// there. The joint gives to the blow that would crack this stone.
+    Past(Joint),
+}
+
 /// One stone of a piece, described in the piece's frame.
 pub(super) struct Stone {
     /// What it collides as, about its centroid.
@@ -83,9 +109,8 @@ pub(super) struct Stone {
     /// The blow that cracks it in two, as a share of the one that cracks a
     /// squat block of the piece's mass. `None` for a stone that never does.
     cracks: Option<f32>,
-    /// Whether it is one part with the stone before it, and never comes off
-    /// that: for a stone no one hull fits.
-    joined: bool,
+    /// What holds it. Means nothing for a piece's first stone.
+    hold: Hold,
 }
 
 impl Stone {
@@ -98,7 +123,7 @@ impl Stone {
             centre,
             part: Part::new(),
             cracks: None,
-            joined: false,
+            hold: Hold::On(0),
         }
     }
 
@@ -121,7 +146,20 @@ impl Stone {
 
     /// One part with the stone before it in its piece.
     pub fn joined(mut self) -> Self {
-        self.joined = true;
+        self.hold = Hold::Joined;
+        self
+    }
+
+    /// Standing on stone `index` of its piece, not on the first.
+    pub fn on(mut self, index: usize) -> Self {
+        self.hold = Hold::On(index);
+        self
+    }
+
+    /// The rest of the stone before it, past `joint`: drawn as what lies
+    /// there of that stone's look.
+    pub fn past(mut self, joint: Joint) -> Self {
+        self.hold = Hold::Past(joint);
         self
     }
 
@@ -150,17 +188,40 @@ impl Stone {
     }
 }
 
-/// The sculpture of a piece of `stones`: a part a stone.
+/// The sculpture of a piece of `stones`: a part a stone, slabs side by side
+/// being one.
 pub(super) fn sculpture(stones: &[Stone]) -> Sculpture {
     stones
         .iter()
+        .filter(|stone| !matches!(stone.hold, Hold::Past(_)))
         .fold(Sculpture::new(), |all, stone| all.part(stone.part.clone()))
+}
+
+/// A look a stone, of the `sculpted` looks of `stones`: each that several
+/// slabs share cut at the joints between them.
+fn parted_looks(stones: &[Stone], sculpted: Vec<Look>, materials: &[MaterialId]) -> Vec<Look> {
+    let breaks = marble_breaks(materials[MARBLE_SLOT.0]);
+    let mut sculpted = sculpted.into_iter();
+    let mut looks: Vec<Look> = Vec::with_capacity(stones.len());
+    for (index, stone) in stones.iter().enumerate() {
+        let look = if let Hold::Past(joint) = stone.hold {
+            let before = stones[index - 1].centre;
+            let whole = looks.pop().expect("a stone lies before a joint");
+            let offset = joint.offset - joint.normal.dot(&before);
+            let (near, far) = split_look(&whole, joint.normal, offset, &breaks);
+            looks.push(near);
+            far.moved(before - stone.centre)
+        } else {
+            sculpted.next().expect("a stone has a part sculpted")
+        };
+        looks.push(look);
+    }
+    looks
 }
 
 /// A loose piece of the temple's marble.
 pub(super) struct MarblePiece {
-    /// Its stones: each after the first bonded to the first, or joined to
-    /// the one before it.
+    /// Its stones, each after the first held by one before it.
     stones: Vec<Stone>,
     /// How each looks.
     looks: Vec<Arc<Look>>,
@@ -172,11 +233,11 @@ impl MarblePiece {
     /// Of `stones`, drawn in `materials`, its sculpture kept by `key`.
     pub fn new(key: Key, stones: Vec<Stone>, materials: &[MaterialId]) -> Self {
         let sculpted = PIECES.get(key, || sculpture(&stones));
-        let looks = sculpted.looks(materials).into_iter().map(Arc::new);
+        let looks = parted_looks(&stones, sculpted.looks(materials), materials);
         let mass: f32 = stones.iter().map(Stone::mass).sum();
         let moment: Vector3<f32> = stones.iter().map(|s| s.centre * s.mass()).sum();
         Self {
-            looks: looks.collect(),
+            looks: looks.into_iter().map(Arc::new).collect(),
             centre: moment / mass,
             stones,
         }
@@ -235,6 +296,48 @@ impl MarblePiece {
             .collect()
     }
 
+    /// Its parts, of these `colliders`, one a stone, and the bonds between
+    /// them.
+    fn graph(&self, colliders: &[ColliderHandle]) -> PartGraph {
+        let mut graph = PartGraph::default();
+        // The part each stone is of.
+        let mut parts: Vec<PartId> = Vec::new();
+        while parts.len() < self.stones.len() {
+            let start = parts.len();
+            let joined = self.stones[start + 1..]
+                .iter()
+                .take_while(|stone| matches!(stone.hold, Hold::Joined))
+                .count();
+            let end = start + 1 + joined;
+            let part = graph.add_part(colliders[start..end].iter().copied());
+            parts.resize(end, part);
+            if start == 0 {
+                continue;
+            }
+            let mass = self.stones[start..end].iter().map(Stone::mass).sum();
+            let cracks = stone_cleaving(mass).threshold;
+            let (a, anchor, reach, threshold) = match self.stones[start].hold {
+                Hold::On(stone) => (parts[stone], self.offset(start), BOND_REACH, BOND_BLAST),
+                Hold::Past(joint) => (
+                    parts[start - 1],
+                    joint.middle - self.centre,
+                    joint.reach,
+                    cracks,
+                ),
+                Hold::Joined => unreachable!("a joined stone never starts a part"),
+            };
+            graph.bond(Bond {
+                a,
+                b: part,
+                anchor: anchor.into(),
+                reach,
+                threshold,
+                toughness: Some(cracks),
+            });
+        }
+        graph
+    }
+
     /// Stand it with the frame its stones were described in at `at`: a body
     /// of its own, showing `breaks` where a stone cracks.
     pub fn spawn(self, world: &mut World, at: Isometry3<f32>, breaks: BreakFace) -> Entity {
@@ -279,31 +382,7 @@ impl MarblePiece {
             return entity.build();
         }
 
-        let mut graph = PartGraph::default();
-        let mut first = None;
-        let mut next = 0;
-        while next < self.stones.len() {
-            let start = next;
-            next += 1;
-            while self.stones.get(next).is_some_and(|stone| stone.joined) {
-                next += 1;
-            }
-            let part = graph.add_part(colliders[start..next].iter().copied());
-            let Some(first) = first else {
-                first = Some(part);
-                continue;
-            };
-            let mass = self.stones[start..next].iter().map(Stone::mass).sum();
-            graph.bond(Bond {
-                a: first,
-                b: part,
-                anchor: Point3::from(self.offset(start)),
-                reach: BOND_REACH,
-                threshold: BOND_BLAST,
-                toughness: Some(stone_cleaving(mass).threshold),
-            });
-        }
-        let entity = entity.with(CompoundFracture::new(graph));
+        let entity = entity.with(CompoundFracture::new(self.graph(&colliders)));
         let Some((rule, halves)) = cracking else {
             return entity.build();
         };

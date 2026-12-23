@@ -3,8 +3,8 @@
 //! is an independent rigid body; the stylobate is held by the ground, a
 //! paving block at a time (`stylobate.rs`). A column, beam or gable that
 //! lands hard cracks in two (`cleave::BrittleSolid`), each half keeping its
-//! dressed surface; the roof panels never crack,
-//! but lose the palmettes standing on them.
+//! dressed surface; a roof panel, too thin to be cut as one hull, is a few
+//! slabs bonded side by side that part at their joints (`roof.rs`).
 
 use std::sync::Arc;
 
@@ -36,6 +36,10 @@ const TEXTURE_SIZE: u32 = 256;
 /// Marble where it has just broken, as a tint on its texture: whiter and
 /// colder than its weathered face.
 const FRESH_MARBLE: Colour = Colour::new(1.04, 1.1, 1.18, 1.0);
+
+/// Most columns a front may have: a wider roof's slabs would be too thin for
+/// their width to be hulls.
+const MAX_FRONT_COLUMNS: u32 = 12;
 
 const MAT_STONE: usize = 0;
 const MAT_MARBLE: usize = 1;
@@ -147,7 +151,7 @@ pub struct MarbleSample {
 
 /// How the marble shows where it breaks: the same stone, laid flat on the
 /// break.
-fn marble_breaks(marble: MaterialId) -> BreakFace {
+pub(super) fn marble_breaks(marble: MaterialId) -> BreakFace {
     BreakFace {
         material: marble,
         colour: FRESH_MARBLE.to_vec4(),
@@ -243,6 +247,13 @@ impl Spawnable for TempleDef {
                 "a temple needs at least 2 columns on each side, got front_columns {} and \
                  side_columns {}",
                 self.front_columns, self.side_columns
+            ));
+        }
+        if self.front_columns > MAX_FRONT_COLUMNS {
+            return Err(format!(
+                "a temple's front has at most {MAX_FRONT_COLUMNS} columns, got {}: a wider roof \
+                 is too thin to break",
+                self.front_columns
             ));
         }
         Ok(())
@@ -390,6 +401,7 @@ mod tests {
     use specs::{Join, WorldExt};
 
     use super::super::layout::ROOF_SLOPE;
+    use super::super::roof::SLABS;
     use super::*;
     use crate::app::breakage;
     use crate::components::RigidBodyComponent;
@@ -445,6 +457,26 @@ mod tests {
                 def.marble_pieces(&lay, &MATERIALS).len(),
                 columns + beams_gables_and_roof + ceiling
             );
+        }
+    }
+
+    /// A roof of any width and length is made of slabs that are hulls.
+    #[test]
+    fn a_roof_of_any_size_parts_into_slabs() {
+        for (front_columns, side_columns) in [(2, 2), (2, 40), (12, 2), (12, 3), (12, 40)] {
+            let lay = TempleLayout::from_def(&TempleDef {
+                pos: (0.0, 0.0, 0.0),
+                column_height: 5.0,
+                front_columns,
+                side_columns,
+            });
+            for side in [-1.0, 1.0] {
+                let stones = panel(&lay, side);
+                let corners = 2 * side_columns as usize - 1 + 2;
+                let ridge = if side > 0.0 { 2 } else { 0 };
+                let slabs = stones.len() - corners - ridge;
+                assert!(slabs >= SLABS.min(2 * side_columns as usize - 1));
+            }
         }
     }
 
@@ -573,6 +605,66 @@ mod tests {
         assert!(bodies_after(6.0) >= 4);
     }
 
+    /// The default temple's east roof panel, `drop` metres above a floor and
+    /// lying on its underside, one end of it lower by `tilt` radians.
+    fn dropped_panel(drop: f32, tilt: f32) -> World {
+        let mut world = empty_world();
+        let def = TempleDef {
+            pos: (0.0, 0.0, 0.0),
+            column_height: TempleDef::default_column_height(),
+            front_columns: TempleDef::default_front_columns(),
+            side_columns: TempleDef::default_side_columns(),
+        };
+        let lay = TempleLayout::from_def(&def);
+        let flat = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), ROOF_SLOPE.atan());
+        let tilted = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), tilt);
+        let underside = lay.pediment_h * ROOF_SLOPE.atan().cos();
+        let half = lay.half_l + lay.gable_front() + lay.roof_out;
+        let up = half * tilt.sin() - underside * tilt.cos() + drop;
+        def.roof(&lay, &MATERIALS, 1.0).spawn(
+            &mut world,
+            Isometry3::from_parts(Vector3::new(0.0, up, 0.0).into(), tilted * flat),
+            marble_breaks(MARBLE_MATERIAL),
+        );
+        world
+    }
+
+    /// How many bodies there are of a tonne or more, which a slab of the
+    /// default temple's roof is and a palmette is not.
+    fn heavy_bodies(world: &World) -> usize {
+        let physics = world.read_resource::<PhysicsResource>();
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        let mass = |body: &RigidBodyComponent| physics.world.body(body.0).unwrap().mass();
+        bodies.join().filter(|body| mass(body) > 1000.0).count()
+    }
+
+    #[test]
+    fn a_roof_panel_laid_down_gently_stays_whole() {
+        let mut world = dropped_panel(0.1, 0.0);
+        settle(&mut world, 120);
+        assert_eq!(world.read_storage::<RigidBodyComponent>().join().count(), 1);
+    }
+
+    /// It comes apart into its few slabs and its palmettes and no more,
+    /// however hard it lands, and each is drawn as its share of the panel.
+    #[test]
+    fn a_roof_panel_that_falls_far_parts_into_a_few_slabs() {
+        for tilt in [0.0, 0.3] {
+            let mut world = dropped_panel(8.0, tilt);
+            assert_eq!(heavy_bodies(&world), 1);
+            let (stones, whole) = (colliders(&world), drawn(&world, MARBLE_MATERIAL));
+            settle(&mut world, 180);
+            let parted = heavy_bodies(&world);
+            assert!((2..=SLABS).contains(&parted), "{parted} slabs");
+            assert_eq!(colliders(&world), stones);
+            let shown = drawn(&world, MARBLE_MATERIAL);
+            assert!(
+                (shown - whole).abs() < 0.01 * whole,
+                "{shown} m² of {whole}"
+            );
+        }
+    }
+
     #[test]
     fn a_column_laid_down_gently_stays_whole() {
         let mut world = dropped_column(0.1);
@@ -614,6 +706,7 @@ mod tests {
 mod collapse_tests {
     use specs::{Join, WorldExt};
 
+    use super::super::roof::SLABS;
     use super::*;
     use crate::app::breakage;
     use crate::components::RigidBodyComponent;
@@ -755,7 +848,7 @@ mod collapse_tests {
         assert!(bodies >= 2, "nothing came off the pediment");
     }
 
-    /// The roof's panels never crack, and still lose what stands on them.
+    /// A roof panel loses what stands on it near the blast, and no more.
     #[test]
     fn a_blast_knocks_the_nearest_palmettes_off_the_roof() {
         let def = small_temple();
@@ -764,7 +857,7 @@ mod collapse_tests {
         let end = lay.half_l + lay.gable_front();
         let by_the_crown = Point3::new(0.0, lay.pediment_h + 0.6, end + 0.8);
         let bodies = bodies_after_a_grenade(roof, by_the_crown);
-        let palmettes = panel(&lay, 1.0).len() - 1;
+        let palmettes = panel(&lay, 1.0).len() - SLABS;
         assert!(bodies >= 2, "the crown stayed on");
         assert!(bodies <= palmettes, "the far ones came off too");
     }

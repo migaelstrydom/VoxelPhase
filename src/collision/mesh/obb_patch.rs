@@ -80,7 +80,7 @@ pub fn obb_patch_manifold(
         };
 
         let normal = overlap.normal;
-        let ridges: SmallVec<[Ridge; 3]> = patch_ridges.of_face(face).collect();
+        let ridges = patch_ridges.of_face(face);
         if let Some(own) = OwnFacePush::shortest(obb, face, &ridges) {
             if own.depth + WAY_OUT_PREFERENCE < overlap.depth {
                 own.contacts_from_face(face, contact_margin, &mut all_points);
@@ -133,6 +133,7 @@ pub fn obb_patch_manifold(
         &planes,
         |u| obb.center.coords.dot(u) + obb.project_half_extent(u),
         patch,
+        &patch_ridges,
         &ways_out,
         contact_margin,
         &mut all_points,

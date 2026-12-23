@@ -33,11 +33,20 @@ impl Solid {
     /// A convex `profile` in x and y, its corners in order round it, drawn
     /// out along z from `back` to `front`.
     pub fn prism(profile: &[Vector2<f32>], back: f32, front: f32) -> Self {
+        Self::prism_between(profile, |_| back, |_| front)
+    }
+
+    /// A convex `profile` drawn out along z between two flat ends: how far
+    /// along each is, over a place in x and y.
+    pub fn prism_between(
+        profile: &[Vector2<f32>],
+        back: impl Fn(&Vector2<f32>) -> f32,
+        front: impl Fn(&Vector2<f32>) -> f32,
+    ) -> Self {
         let n = profile.len();
-        let corners = [back, front]
-            .iter()
-            .flat_map(|&z| profile.iter().map(move |p| Vector3::new(p.x, p.y, z)))
-            .collect();
+        let backs = profile.iter().map(|p| Vector3::new(p.x, p.y, back(p)));
+        let fronts = profile.iter().map(|p| Vector3::new(p.x, p.y, front(p)));
+        let corners = backs.chain(fronts).collect();
         let sides = (0..n).map(|i| vec![i, (i + 1) % n, n + (i + 1) % n, n + i]);
         let faces = [(0..n).collect(), (n..2 * n).collect()]
             .into_iter()

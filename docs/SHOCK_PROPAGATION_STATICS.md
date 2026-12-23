@@ -86,7 +86,14 @@ when:
   four-sided friction pyramid, as wrenches; membership by non-negative least squares to
   `CONE_TOLERANCE`, 2 %, or `REGROUND_TOLERANCE`, 1 %, for a body that was not grounded
   last frame, so that one on the edge of the cone does not switch every frame or two);
-- every dynamic carrier lower than it is grounded.
+- every dynamic carrier lower than it is grounded;
+- nothing immovable presses down on it (`PRESSING_DOWN`), or on anything it holds up. A
+  pile sleeps a part at a time, and a sleeper is immovable to the solve, so an awake body
+  can have the ground under it and a sleeper on top. That is a vice, not a load: the
+  sleeper pushes back as hard as it is pushed, its contact would count as a carrier that
+  holds anything, and inside the vice scaling multiplies the squeeze by about 1.12 a
+  frame. Blocks of a honeycomb wall that carry 8 N·s reached 5,000 N·s in this way, and
+  the wall burst at 14 m/s when the sleeper woke (wall seeds 189 and 955).
 
 Bodies are judged lowest first. A scaled pair whose lower body is not grounded is
 unscaled. The carriers include contacts in any direction, so an arch's voussoir counts

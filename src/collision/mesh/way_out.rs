@@ -32,9 +32,12 @@
 //! shortest way out is never refuted by another, so a shape that is in the
 //! solid is always told so by some face it meets.
 
+use std::cell::OnceCell;
+
 use nalgebra::{Point3, Vector3};
 
 use crate::collision::contact::ContactPoint;
+use crate::collision::mesh::corner_index::CornerIndex;
 use crate::collision::mesh::seam_filter::{ContactFace, COPLANAR_DOT};
 use crate::collision::mesh::solid_plane::{clip_segment, meets_polygon, SolidPlane};
 
@@ -57,6 +60,12 @@ pub struct WaysOut<'a, R> {
     reach: R,
     /// The faces of the patch.
     faces: &'a [ContactFace],
+    /// How far the shape must go to be clear of each of `faces`, along its
+    /// normal. Worked out once a claim is checked against them.
+    outs: OnceCell<Vec<f32>>,
+    /// `faces` by their corners. Worked out once a face's neighbours are
+    /// asked for.
+    by_corner: OnceCell<CornerIndex>,
 }
 
 impl<'a, R: Fn(&Vector3<f32>) -> f32> WaysOut<'a, R> {
@@ -73,6 +82,8 @@ impl<'a, R: Fn(&Vector3<f32>) -> f32> WaysOut<'a, R> {
             centre,
             reach,
             faces,
+            outs: OnceCell::new(),
+            by_corner: OnceCell::new(),
         }
     }
 
@@ -91,10 +102,9 @@ impl<'a, R: Fn(&Vector3<f32>) -> f32> WaysOut<'a, R> {
         let steep = |other: &ContactFace| {
             depth * (1.0 - face.normal.dot(&other.normal)) > WAY_OUT_PREFERENCE
         };
-        self.faces
-            .iter()
+        self.sooner_than(depth)
             .filter(|other| steep(other))
-            .any(|other| self.leaves_sooner(&face.vertices, &[face.normal], other, depth))
+            .any(|other| self.clears(&face.vertices, &[face.normal], other))
     }
 
     /// Whether the shape is not as deep in the solid as the crease from
@@ -108,9 +118,8 @@ impl<'a, R: Fn(&Vector3<f32>) -> f32> WaysOut<'a, R> {
         depth > WAY_OUT_PREFERENCE
             && (clip_segment(self.planes, ends[0], ends[1], BEHIND_EPSILON).is_none()
                 || self
-                    .faces
-                    .iter()
-                    .any(|other| self.leaves_sooner(ends, normals, other, depth)))
+                    .sooner_than(depth)
+                    .any(|other| self.clears(ends, normals, other)))
     }
 
     /// Whether `point` is in the shape.
@@ -128,7 +137,14 @@ impl<'a, R: Fn(&Vector3<f32>) -> f32> WaysOut<'a, R> {
     /// Whether the shape comes in under `face` through a face beside it that
     /// does not fall away from it.
     fn reaches_under(&self, face: &ContactFace) -> bool {
-        self.faces.iter().any(|other| {
+        let by_corner = self.by_corner.get_or_init(|| {
+            CornerIndex::new(self.faces.iter().enumerate().flat_map(|(i, face)| {
+                let corners = face.vertices.iter();
+                corners.map(move |corner| (*corner, i))
+            }))
+        });
+        let beside = face.vertices.iter().flat_map(|at| by_corner.at(at));
+        beside.map(|i| &self.faces[i]).any(|other| {
             let shared = other
                 .vertices
                 .iter()
@@ -140,23 +156,34 @@ impl<'a, R: Fn(&Vector3<f32>) -> f32> WaysOut<'a, R> {
         })
     }
 
-    /// Whether the shape clears the feature with these `corners`, on faces of
-    /// these `normals`, by going less than `depth` out through `other`.
-    fn leaves_sooner(
+    /// The faces the shape is clear of by going less than `depth` out through
+    /// them.
+    fn sooner_than(&self, depth: f32) -> impl Iterator<Item = &'a ContactFace> + '_ {
+        let outs = self.outs.get_or_init(|| {
+            let out = |face: &ContactFace| match face.vertices[..] {
+                [at, _, _, ..] => (self.reach)(&face.normal) - (self.centre - at).dot(&face.normal),
+                _ => f32::INFINITY,
+            };
+            self.faces.iter().map(out).collect()
+        });
+        self.faces
+            .iter()
+            .zip(outs)
+            .filter(move |(_, out)| *out + WAY_OUT_PREFERENCE < depth)
+            .map(|(face, _)| face)
+    }
+
+    /// Whether a shape clear of `other` is clear of the feature with these
+    /// `corners`, on faces of these `normals`.
+    fn clears(
         &self,
         corners: &[Point3<f32>],
         normals: &[Vector3<f32>],
         other: &ContactFace,
-        depth: f32,
     ) -> bool {
-        if other.vertices.len() < 3 {
-            return false;
-        }
         let at = other.vertices[0];
         let ahead = |p: &Point3<f32>| (p - at).dot(&other.normal);
-        let out = (self.reach)(&other.normal) - ahead(&self.centre);
-        out + WAY_OUT_PREFERENCE < depth
-            && corners.iter().all(|corner| ahead(corner) <= BEHIND_EPSILON)
+        corners.iter().all(|corner| ahead(corner) <= BEHIND_EPSILON)
             && normals
                 .iter()
                 .all(|normal| (other.centroid() - corners[0]).dot(normal) <= BEHIND_EPSILON)

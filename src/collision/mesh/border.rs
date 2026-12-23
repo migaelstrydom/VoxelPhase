@@ -50,7 +50,7 @@ mod tests {
     use nalgebra::{Isometry3, UnitQuaternion};
 
     use crate::collision::mesh::capsule_patch::capsule_patch_manifold;
-    use crate::collision::mesh::crease_edges::{convex_creases, straight_run};
+    use crate::collision::mesh::crease_edges::{convex_creases, PatchRidges};
     use crate::collision::mesh::obb_patch::obb_patch_manifold;
     use crate::collision::mesh::seam_filter::{filter_patch, FilteredPatch, COPLANAR_DOT};
     use crate::collision::mesh::sphere_patch::sphere_patch_manifold;
@@ -147,7 +147,7 @@ mod tests {
             let crease = convex_creases(&patch)
                 .find(|crease| crease.edge.a.y == 1.0 && crease.edge.b.y == 1.0)
                 .expect("the tile's piece of the ridge");
-            let run = straight_run(&patch, crease.edge);
+            let run = PatchRidges::of(&patch).straight_run(crease.edge);
             assert_eq!(run, [at(-1.0, 1.0, 0.0), at(end, 1.0, 0.0)]);
         }
     }

@@ -189,6 +189,9 @@ MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ 
 - `crease_edges` / `crease_contacts`: convex ridges that no face contact reaches (a post's
   edge, a hilltop fold) push the shape out along whichever of its face normals clears the
   whole run of the crease.
+- `corner_index`: what lies beside a face or carries on from a crease is looked up by shared
+  corners, never searched for: a 28 m roof panel on ground a barrage has churned meets several
+  thousand faces.
 - `way_out`: a face or a crease claims a depth of more than a millimetre only of a shape
   that is in the solid: the shape meets it (or comes in under it through a face that runs on
   to it), and leaves the solid by no shorter way through a face the solid is convex towards.
@@ -216,9 +219,14 @@ MeshPatch ──seam_filter──▶ FilteredPatch ──shape routine──▶ 
 **Between bodies** (`dynamic_contacts.rs`): per-collider world bounds, widened over the
 frame's travel for colliders in the speculative band, go through `SweepAndPrune`
 (`broadphase/`). `collision/dispatch.rs` routes each pair to an analytic or SAT routine
-(sphere/capsule/OBB combinations, `obb_obb`, `hull_obb`, `hull_hull` with per-pair SAT
-caches) and falls back to GJK/EPA with a per-pair GJK cache. Contacts are reduced to 4 by
-area (`contact_reducer.rs`).
+(sphere/capsule/OBB combinations, `obb_obb`, `hull_obb`, `hull_hull`) and falls back to
+GJK/EPA. Contacts are reduced to 4 by area (`contact_reducer.rs`).
+
+Pairs are met in parallel, a batch at a time (`PairMeeter`, `pair_contacts.rs`), and the
+batches are taken in the pairs' order, so the contacts do not depend on the threads; a pass
+of one batch stays on its own thread. Each pair starts from what `PairCaches` remembers of
+it from last frame: the axis that kept it apart, the direction GJK ended in. What the tests
+find is kept for the next frame, and a pair no pass tested is forgotten.
 
 **Speculative contacts** (`speculative.rs`): a pair that is not touching but will meet
 within the frame gets a contact generated at its predicted meeting pose and carried back,
@@ -255,7 +263,8 @@ dead instead of taking it into the spring.
   Scaling is therefore energy-free wherever those impulses are a contact solution, and
   made energy where they were not: through a contact opening, past a support's friction,
   or past its edge. `StaticsGate` scales a pair only when its lower body is in static
-  equilibrium on feasible impulses from its carriers, all the way down; `WarmStartRemap`
+  equilibrium on feasible impulses from its carriers, all the way down, and nothing
+  immovable (a sleeper, say) presses on it or on what it holds up; `WarmStartRemap`
   rescales warm starts when scales change, which otherwise pops a stack up. Derivation
   and measurements: `docs/SHOCK_PROPAGATION_STATICS.md`.
 
