@@ -6,7 +6,7 @@ use nalgebra::{Point3, UnitQuaternion};
 use crate::physics::body::RigidBody;
 use crate::physics::handle::RigidBodyHandle;
 
-/// Decides which bodies have been still long enough to sleep.
+/// Watches how long each body has been still.
 ///
 /// Still means slow, not moving, and not speeding up. Slow and moving differ:
 /// position correction moves a body out of whatever it is sunk into without
@@ -22,8 +22,6 @@ pub struct SleepTracker {
     linear_threshold_sq: f32,
     /// Squared angular speed threshold for sleep candidacy.
     angular_threshold_sq: f32,
-    /// Substeps below threshold required to qualify for sleep.
-    delay_substeps: u32,
     /// Per-body record of how long it has been still, and where it was.
     bodies: FxHashMap<Index, Stillness>,
 }
@@ -48,8 +46,8 @@ struct Stillness {
 }
 
 /// How far a body may creep, never fast enough to be seen moving, before it
-/// counts as moving all the same, m. More than it could over the substeps it
-/// takes to fall asleep.
+/// counts as moving all the same, m. More than it could over the eighth of a
+/// second a body on its own takes to fall asleep.
 const CREEP: f32 = 0.015;
 
 /// The least rise in speed (m/s) or spin (rad/s) over a substep that counts
@@ -57,19 +55,22 @@ const CREEP: f32 = 0.015;
 /// at 1 cm over), far over a resting body's rounding.
 const RISE: f32 = 1.0e-6;
 
+/// How many substeps running a body's speed must rise for it to be falling
+/// rather than at rest.
+const RISING_SUBSTEPS: u32 = 30;
+
 impl SleepTracker {
-    pub fn new(linear_threshold: f32, angular_threshold: f32, delay_substeps: u32) -> Self {
+    pub fn new(linear_threshold: f32, angular_threshold: f32) -> Self {
         Self {
             linear_threshold_sq: linear_threshold * linear_threshold,
             angular_threshold_sq: angular_threshold * angular_threshold,
-            delay_substeps,
             bodies: FxHashMap::default(),
         }
     }
 
-    /// Record the body after a substep `dt` long, and whether it has now
-    /// been still for long enough to sleep.
-    pub fn update_body(&mut self, handle: RigidBodyHandle, body: &RigidBody, dt: f32) -> bool {
+    /// Record the body after a substep `dt` long, and return how many it has
+    /// now been still for.
+    pub fn update_body(&mut self, handle: RigidBodyHandle, body: &RigidBody, dt: f32) -> u32 {
         let (position, rotation) = (body.position(), body.rotation());
         let slow = self.is_below(
             body.linear_velocity().norm_squared(),
@@ -102,13 +103,13 @@ impl SleepTracker {
         } else {
             0
         };
-        let falling = record.substeps_rising >= self.delay_substeps;
+        let falling = record.substeps_rising >= RISING_SUBSTEPS;
         record.still = slow && unmoved && !falling;
         if !record.still || (position - record.settled_at).norm() > CREEP {
             record.still = false;
             record.settled_at = position;
         }
-        record.substeps_still = if slow && unmoved && !falling {
+        record.substeps_still = if record.still {
             record.substeps_still.saturating_add(1)
         } else {
             0
@@ -117,7 +118,7 @@ impl SleepTracker {
         record.spin = spin;
         record.position = position;
         record.rotation = rotation;
-        record.substeps_still >= self.delay_substeps
+        record.substeps_still
     }
 
     /// Whether the body was moving at the last update. One not updated since it

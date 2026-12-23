@@ -372,7 +372,9 @@ velocity thresholds, **and** not moved in pose, **and** not speeding up. Pose ma
 because NGS moves bodies without giving them velocity. Speeding up matters because a body
 starting to fall from near a balance (a tall box just past its edge) stays under every
 speed threshold for seconds; a body whose speed has risen through a whole window is not
-still. Bodies long still fall asleep as a frame closes.
+still. Bodies long still fall asleep as a frame closes: an eighth of a second for one on
+its own, a second for one touching others that can move, because a pile settles in fits and
+stones asleep in a pause prop up what should have slid.
 
 A pile sleeps and wakes a part at a time. `ContactLinks` remembers who touches whom, sleepers
 included: they start no contacts, but do not move either. `Reach` says from it whom a moving

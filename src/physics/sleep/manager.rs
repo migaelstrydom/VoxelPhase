@@ -25,6 +25,12 @@ pub struct SleepManagerConfig {
     /// Physics substeps (1/240 s) a body must remain below both thresholds
     /// before sleeping.
     pub delay_substeps: u32,
+    /// The same for a body that touches others that can move. A blasted pile
+    /// settles in fits: it stands still for a good part of a second, then a
+    /// clump lets go. Asleep in the pause, its stones prop up what should have
+    /// slid; at an eighth of a second big piles slumped a quarter less than
+    /// they do with sleep off, at one second a tenth less.
+    pub pile_delay_substeps: u32,
     /// How far a moving body keeps the pile it is in awake.
     pub reach: Reach,
 }
@@ -36,6 +42,7 @@ impl Default for SleepManagerConfig {
             linear_threshold: 0.1,
             angular_threshold: 0.15,
             delay_substeps: 30,
+            pile_delay_substeps: 240,
             reach: Reach::default(),
         }
     }
@@ -46,6 +53,10 @@ pub struct SleepManager {
     enabled: bool,
     /// Tracks per-body velocity and sleep candidacy.
     sleep_tracker: SleepTracker,
+    /// Substeps a body on its own is still for before it sleeps.
+    delay_substeps: u32,
+    /// Substeps a body touching others that can move is.
+    pile_delay_substeps: u32,
     /// How far a moving body keeps the pile it is in awake.
     reach: Reach,
     /// Who touches whom, sleepers included.
@@ -68,11 +79,9 @@ impl SleepManager {
     pub fn new(config: SleepManagerConfig) -> Self {
         Self {
             enabled: config.enabled,
-            sleep_tracker: SleepTracker::new(
-                config.linear_threshold,
-                config.angular_threshold,
-                config.delay_substeps,
-            ),
+            sleep_tracker: SleepTracker::new(config.linear_threshold, config.angular_threshold),
+            delay_substeps: config.delay_substeps,
+            pile_delay_substeps: config.pile_delay_substeps,
             reach: config.reach,
             links: ContactLinks::default(),
             driven: Vec::new(),
@@ -281,10 +290,15 @@ impl SleepManager {
         let kept_awake = kept_awake(constraints);
         for (idx, body) in bodies.iter().filter(|(_, body)| body.is_dynamic()) {
             let handle = RigidBodyHandle(idx);
-            if !self.is_sleeping(handle)
-                && !kept_awake.contains(&handle)
-                && self.sleep_tracker.update_body(handle, body, dt)
-            {
+            if self.is_sleeping(handle) || kept_awake.contains(&handle) {
+                continue;
+            }
+            let delay = if self.links.of(handle).is_empty() {
+                self.delay_substeps
+            } else {
+                self.pile_delay_substeps
+            };
+            if self.sleep_tracker.update_body(handle, body, dt) >= delay {
                 self.ready.insert(handle);
             }
         }

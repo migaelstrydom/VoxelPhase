@@ -93,7 +93,11 @@ fn chipping_takes_a_bite_at_a_time_and_the_rock_stands() {
     let (whole, start) = (watch.yard.standing(), watch.yard.body_at());
     let mut bites = Vec::new();
     for _ in 0..5 {
-        let at = landing(&watch.yard, Vector3::x(), 1.0).expect("there is stone left there");
+        // Four grenades may open a hole clear through where they were aimed.
+        let at = [1.0, 0.7, 1.4]
+            .iter()
+            .find_map(|height| landing(&watch.yard, Vector3::x(), *height))
+            .expect("there is stone left there");
         let (stood, was_loose) = (watch.yard.standing(), watch.loose());
         watch.blast(at);
         for body in watch.loose() {
