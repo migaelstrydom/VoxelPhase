@@ -10,6 +10,7 @@ use ash::vk;
 use crate::core::device::ManagedDevice;
 use crate::core::error::{EngineError, EngineResult};
 use crate::rendering::shaders::ShaderManager;
+use crate::rendering::target::frame_targets::SCENE_SAMPLES;
 
 /// Graphics pipeline for sky rendering.
 ///
@@ -98,8 +99,8 @@ impl SkyPipeline {
             .front_face(vk::FrontFace::COUNTER_CLOCKWISE)
             .line_width(1.0);
 
-        let multisample = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let multisample =
+            vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(SCENE_SAMPLES);
 
         // No depth test or write - sky is always behind everything
         let depth_stencil = vk::PipelineDepthStencilStateCreateInfo::default()

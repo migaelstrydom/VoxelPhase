@@ -17,7 +17,8 @@ use crate::core::device::ManagedDevice;
 use crate::core::error::{EngineError, EngineResult, ImageOperation, VkResultExt};
 use crate::core::vulkan_context::find_memorytype_index;
 
-/// What image to make: optimal tiling, one sample, exclusive to one queue.
+/// What image to make: optimal tiling, exclusive to one queue, one sample
+/// unless it says otherwise.
 #[derive(Debug, Clone, Copy)]
 pub struct ImageSpec {
     pub image_type: vk::ImageType,
@@ -25,6 +26,7 @@ pub struct ImageSpec {
     pub extent: vk::Extent3D,
     pub mip_levels: u32,
     pub array_layers: u32,
+    pub samples: vk::SampleCountFlags,
     pub usage: vk::ImageUsageFlags,
     pub flags: vk::ImageCreateFlags,
 }
@@ -38,6 +40,7 @@ impl ImageSpec {
             extent: extent.into(),
             mip_levels: 1,
             array_layers: 1,
+            samples: vk::SampleCountFlags::TYPE_1,
             usage,
             flags: vk::ImageCreateFlags::empty(),
         }
@@ -54,6 +57,10 @@ impl ImageSpec {
 
     pub fn mip_levels(self, mip_levels: u32) -> Self {
         Self { mip_levels, ..self }
+    }
+
+    pub fn samples(self, samples: vk::SampleCountFlags) -> Self {
+        Self { samples, ..self }
     }
 
     /// `layers` array layers, made with `flags` (e.g. `CUBE_COMPATIBLE`).
@@ -86,7 +93,7 @@ impl DeviceImage {
             .extent(spec.extent)
             .mip_levels(spec.mip_levels)
             .array_layers(spec.array_layers)
-            .samples(vk::SampleCountFlags::TYPE_1)
+            .samples(spec.samples)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(spec.usage)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)

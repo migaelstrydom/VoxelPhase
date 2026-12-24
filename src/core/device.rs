@@ -7,6 +7,8 @@ use super::instance::ManagedInstance;
 
 pub struct ManagedDevice {
     pub device: Device,
+    /// Makes render passes that resolve their depth.
+    pub render_pass2: ash::khr::create_renderpass2::Device,
     pub physical_device: vk::PhysicalDevice,
     pub queue_family_indices: QueueFamilyIndices,
     pub device_memory_properties: vk::PhysicalDeviceMemoryProperties,
@@ -69,6 +71,12 @@ impl ManagedDevice {
             }
             let device_extension_names_raw = [
                 ash::khr::swapchain::NAME.as_ptr(),
+                // The scene's multisampled depth is resolved in its pass; the
+                // rest are what that extension stands on.
+                ash::khr::depth_stencil_resolve::NAME.as_ptr(),
+                ash::khr::create_renderpass2::NAME.as_ptr(),
+                ash::khr::multiview::NAME.as_ptr(),
+                ash::khr::maintenance2::NAME.as_ptr(),
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 ash::khr::portability_subset::NAME.as_ptr(),
             ];
@@ -101,6 +109,10 @@ impl ManagedDevice {
                 .instance
                 .get_physical_device_memory_properties(physical_device);
             Ok(Self {
+                render_pass2: ash::khr::create_renderpass2::Device::new(
+                    &instance.instance,
+                    &device,
+                ),
                 device,
                 physical_device,
                 queue_family_indices,

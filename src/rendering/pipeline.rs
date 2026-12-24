@@ -14,6 +14,7 @@ use crate::core::device::ManagedDevice;
 use crate::core::error::{EngineError, EngineResult};
 use crate::rendering::material::GEOMETRY_PUSH_SIZE;
 use crate::rendering::shaders::ShaderManager;
+use crate::rendering::target::frame_targets::SCENE_SAMPLES;
 use crate::rendering::vertex::Vertex;
 
 /// How the fragment colour is blended with the framebuffer.
@@ -60,6 +61,8 @@ pub struct PipelineVariantConfig {
     pub depth_write: bool,
     /// How fragment colour is combined with the framebuffer.
     pub blend_mode: BlendMode,
+    /// Samples a pixel, as its render pass has.
+    pub samples: vk::SampleCountFlags,
 }
 
 /// A vertex and fragment shader module, loaded together.
@@ -169,8 +172,8 @@ impl PipelineFactory {
             .front_face(vk::FrontFace::COUNTER_CLOCKWISE)
             .line_width(1.0);
 
-        let multisample = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let multisample =
+            vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(config.samples);
 
         let stencil_op = vk::StencilOpState {
             fail_op: vk::StencilOp::KEEP,
@@ -294,11 +297,11 @@ pub struct GraphicsPipelineConfig {
     pub shadow_sampler: vk::Sampler,
 }
 
-/// How a scene render pass finds its attachments.
+/// How a blended render pass finds its attachments.
 #[derive(Clone, Copy, Debug)]
-enum ScenePassStart {
-    /// Cleared, at the start of the frame.
-    Clear,
+enum BlendedPassStart {
+    /// As the opaque pass resolved them.
+    AfterResolve,
     /// As the refraction copy left them.
     AfterCopy,
 }
@@ -331,11 +334,13 @@ pub struct GraphicsPipeline {
     pub light_shaft: vk::Pipeline,
     /// Pipeline layout shared by all standard geometry variants.
     pub layout: vk::PipelineLayout,
-    /// Render pass for the HDR scene: opaque geometry, then blended.
+    /// Render pass for the opaque HDR scene, multisampled and resolved.
     pub renderpass: vk::RenderPass,
-    /// The scene pass again, picking up colour and depth where it left them
-    /// after the refraction copy. Compatible with `renderpass`, so every
-    /// pipeline and the framebuffer serve both.
+    /// Render pass for what is blended over it, one sample a pixel.
+    pub blended_renderpass: vk::RenderPass,
+    /// The blended pass again, picking up colour and depth where it left them
+    /// after the refraction copy. Compatible with `blended_renderpass`, so
+    /// every pipeline and the framebuffer serve both.
     pub resume_renderpass: vk::RenderPass,
     /// Render pass for transparent geometry (loads existing colour + depth read-only).
     pub transparent_renderpass: vk::RenderPass,
@@ -390,9 +395,11 @@ impl GraphicsPipeline {
         };
 
         // Create render passes
-        let renderpass = Self::create_render_pass(&device, config, ScenePassStart::Clear)?;
+        let renderpass = Self::create_opaque_render_pass(&device, config)?;
+        let blended_renderpass =
+            Self::create_blended_render_pass(&device, config, BlendedPassStart::AfterResolve)?;
         let resume_renderpass =
-            Self::create_render_pass(&device, config, ScenePassStart::AfterCopy)?;
+            Self::create_blended_render_pass(&device, config, BlendedPassStart::AfterCopy)?;
         let transparent_renderpass = Self::create_transparent_render_pass(
             &device,
             config.swapchain_format,
@@ -411,6 +418,7 @@ impl GraphicsPipeline {
                 cull_mode: vk::CullModeFlags::BACK,
                 depth_write: true,
                 blend_mode: BlendMode::Opaque,
+                samples: SCENE_SAMPLES,
             },
         )?;
 
@@ -423,6 +431,7 @@ impl GraphicsPipeline {
                 cull_mode: vk::CullModeFlags::FRONT,
                 depth_write: true,
                 blend_mode: BlendMode::Opaque,
+                samples: SCENE_SAMPLES,
             },
         )?;
 
@@ -452,22 +461,23 @@ impl GraphicsPipeline {
             cull_mode,
             depth_write: true,
             blend_mode: BlendMode::Alpha,
+            samples: vk::SampleCountFlags::TYPE_1,
         };
 
         let scene_blended_back = factory.create(
-            renderpass,
+            blended_renderpass,
             layout,
             &blended_scene_config(vk::CullModeFlags::FRONT),
         )?;
 
         let scene_blended_front = factory.create(
-            renderpass,
+            blended_renderpass,
             layout,
             &blended_scene_config(vk::CullModeFlags::BACK),
         )?;
 
         let force_field = factory.create(
-            renderpass,
+            blended_renderpass,
             layout,
             &PipelineVariantConfig {
                 program: ShaderProgram::ForceField,
@@ -475,11 +485,12 @@ impl GraphicsPipeline {
                 cull_mode: vk::CullModeFlags::NONE,
                 depth_write: false,
                 blend_mode: BlendMode::Premultiplied,
+                samples: vk::SampleCountFlags::TYPE_1,
             },
         )?;
 
         let light_shaft = factory.create(
-            renderpass,
+            blended_renderpass,
             layout,
             &PipelineVariantConfig {
                 program: ShaderProgram::LightShaft,
@@ -487,6 +498,7 @@ impl GraphicsPipeline {
                 cull_mode: vk::CullModeFlags::NONE,
                 depth_write: false,
                 blend_mode: BlendMode::Premultiplied,
+                samples: vk::SampleCountFlags::TYPE_1,
             },
         )?;
 
@@ -499,6 +511,7 @@ impl GraphicsPipeline {
                 cull_mode: vk::CullModeFlags::NONE,
                 depth_write: false,
                 blend_mode: BlendMode::Alpha,
+                samples: vk::SampleCountFlags::TYPE_1,
             },
         )?;
 
@@ -512,6 +525,7 @@ impl GraphicsPipeline {
             light_shaft,
             layout,
             renderpass,
+            blended_renderpass,
             resume_renderpass,
             transparent_renderpass,
             scene_ubo_descriptor_set_layout,
@@ -609,34 +623,124 @@ impl GraphicsPipeline {
         }
     }
 
-    /// Render pass for the HDR scene (sky, terrain, models, blended geometry,
-    /// particles, water).
+    /// Render pass for the opaque scene: the sky, terrain and models.
     ///
-    /// Writes to the offscreen HDR `ColorTarget` and depth buffer. The color
-    /// attachment transitions to `SHADER_READ_ONLY_OPTIMAL` at the end, ready to
-    /// be sampled by the post-processing resolve. Depth is stored: the
-    /// refraction copy and the passes after the resolve read it.
+    /// Drawn with [`SCENE_SAMPLES`] a pixel, and resolved as the pass ends:
+    /// colour to the samples' mean, depth to the first sample's (a mean of
+    /// depths would be of no surface). The samples themselves are not stored.
+    /// Leaves both resolved targets as the blended pass takes them.
+    fn create_opaque_render_pass(
+        device: &ManagedDevice,
+        config: &GraphicsPipelineConfig,
+    ) -> EngineResult<vk::RenderPass> {
+        let samples = |format| {
+            vk::AttachmentDescription2::default()
+                .format(format)
+                .samples(SCENE_SAMPLES)
+                .load_op(vk::AttachmentLoadOp::CLEAR)
+                .store_op(vk::AttachmentStoreOp::DONT_CARE)
+                .initial_layout(vk::ImageLayout::UNDEFINED)
+        };
+        let resolved = |format| {
+            vk::AttachmentDescription2::default()
+                .format(format)
+                .samples(vk::SampleCountFlags::TYPE_1)
+                .load_op(vk::AttachmentLoadOp::DONT_CARE)
+                .store_op(vk::AttachmentStoreOp::STORE)
+                .initial_layout(vk::ImageLayout::UNDEFINED)
+        };
+        let colour_layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
+        let depth_layout = vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        let attachments = [
+            samples(config.scene_color_format).final_layout(colour_layout),
+            samples(config.depth_format).final_layout(depth_layout),
+            resolved(config.scene_color_format)
+                .final_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
+            resolved(config.depth_format).final_layout(depth_layout),
+        ];
+        let reference = |attachment, layout, aspect| {
+            vk::AttachmentReference2::default()
+                .attachment(attachment)
+                .layout(layout)
+                .aspect_mask(aspect)
+        };
+        let colour = [reference(0, colour_layout, vk::ImageAspectFlags::COLOR)];
+        let depth = reference(1, depth_layout, vk::ImageAspectFlags::DEPTH);
+        let resolved_colour = [reference(2, colour_layout, vk::ImageAspectFlags::COLOR)];
+        let resolved_depth = reference(3, depth_layout, vk::ImageAspectFlags::DEPTH);
+        let mut depth_resolve = vk::SubpassDescriptionDepthStencilResolve::default()
+            .depth_resolve_mode(vk::ResolveModeFlags::SAMPLE_ZERO)
+            .stencil_resolve_mode(vk::ResolveModeFlags::NONE)
+            .depth_stencil_resolve_attachment(&resolved_depth);
+        let subpass = vk::SubpassDescription2::default()
+            .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
+            .color_attachments(&colour)
+            .resolve_attachments(&resolved_colour)
+            .depth_stencil_attachment(&depth)
+            .push_next(&mut depth_resolve);
+
+        // The previous frame may still be on the GPU, drawing into these same
+        // targets, copying them, or testing against the depth in its
+        // transparent pass. Both resolves, the depth's too, are colour output.
+        let written = vk::AccessFlags::COLOR_ATTACHMENT_WRITE
+            | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE;
+        let attachment_stages = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
+            | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
+            | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS;
+        let attached = written
+            | vk::AccessFlags::COLOR_ATTACHMENT_READ
+            | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ;
+        let dependencies = [
+            vk::SubpassDependency2::default()
+                .src_subpass(vk::SUBPASS_EXTERNAL)
+                .dst_subpass(0)
+                .src_stage_mask(attachment_stages | vk::PipelineStageFlags::TRANSFER)
+                .src_access_mask(written)
+                .dst_stage_mask(attachment_stages)
+                .dst_access_mask(attached),
+            vk::SubpassDependency2::default()
+                .src_subpass(0)
+                .dst_subpass(vk::SUBPASS_EXTERNAL)
+                .src_stage_mask(attachment_stages)
+                .src_access_mask(written)
+                .dst_stage_mask(attachment_stages)
+                .dst_access_mask(attached),
+        ];
+
+        let create_info = vk::RenderPassCreateInfo2::default()
+            .attachments(&attachments)
+            .subpasses(std::slice::from_ref(&subpass))
+            .dependencies(&dependencies);
+        unsafe { device.render_pass2.create_render_pass2(&create_info, None) }
+            .map_err(|e| EngineError::RenderPass(format!("opaque creation: {:?}", e)))
+    }
+
+    /// Render pass for what is blended over the opaque scene (glass, fields,
+    /// particles, water), in its resolved colour and depth.
+    ///
+    /// The colour attachment transitions to `SHADER_READ_ONLY_OPTIMAL` at the
+    /// end, ready to be sampled by the post-processing resolve. Depth is
+    /// stored: the refraction copy and the passes after the resolve read it.
     ///
     /// A frame with water ends the pass once, for the refraction copy, and
     /// resumes it with the `AfterCopy` variant, which loads both attachments
     /// from where the copy left them.
-    fn create_render_pass(
+    fn create_blended_render_pass(
         device: &ManagedDevice,
         config: &GraphicsPipelineConfig,
-        start: ScenePassStart,
+        start: BlendedPassStart,
     ) -> EngineResult<vk::RenderPass> {
-        let (load_op, colour_initial, depth_initial) = match start {
-            ScenePassStart::Clear => (
-                vk::AttachmentLoadOp::CLEAR,
-                vk::ImageLayout::UNDEFINED,
+        let (colour_initial, depth_initial) = match start {
+            BlendedPassStart::AfterResolve => (
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
                 vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             ),
-            ScenePassStart::AfterCopy => (
-                vk::AttachmentLoadOp::LOAD,
+            BlendedPassStart::AfterCopy => (
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
             ),
         };
+        let load_op = vk::AttachmentLoadOp::LOAD;
         let attachments = [
             vk::AttachmentDescription {
                 format: config.scene_color_format,
@@ -668,21 +772,17 @@ impl GraphicsPipeline {
             layout: vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         };
 
-        // The previous frame may still be on the GPU, reading the depth
-        // buffer in its transparent pass and sampling the colour target in its
-        // resolve and refraction copy. Both finish by its colour output, and the
-        // depth clear here must also wait for its depth writes.
+        // Follows the opaque pass's resolves, whose depth is written as colour
+        // output, or the refraction copy's reads of both attachments.
         let depth_stages = vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
             | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS;
-        //
-        // Resumed after the refraction copy, the same dependency must also
-        // follow the copy's reads of both attachments.
         let dependencies = [vk::SubpassDependency {
             src_subpass: vk::SUBPASS_EXTERNAL,
             src_stage_mask: vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
                 | depth_stages
                 | vk::PipelineStageFlags::TRANSFER,
-            src_access_mask: vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            src_access_mask: vk::AccessFlags::COLOR_ATTACHMENT_WRITE
+                | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
             dst_access_mask: vk::AccessFlags::COLOR_ATTACHMENT_READ
                 | vk::AccessFlags::COLOR_ATTACHMENT_WRITE
                 | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ
@@ -837,6 +937,9 @@ impl Drop for GraphicsPipeline {
             self.device
                 .device
                 .destroy_render_pass(self.renderpass, None);
+            self.device
+                .device
+                .destroy_render_pass(self.blended_renderpass, None);
             self.device
                 .device
                 .destroy_render_pass(self.resume_renderpass, None);

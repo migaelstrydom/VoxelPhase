@@ -13,7 +13,7 @@ pub struct DepthBuffer {
 }
 
 impl DepthBuffer {
-    /// The scene's depth buffer: tested and written by the scene pass,
+    /// The scene's depth buffer: the opaque pass's resolved, tested and written by the blended pass,
     /// sampled after it, and copied for the water to read.
     pub fn new(
         vulkan_context: &VulkanContext,
@@ -98,6 +98,50 @@ impl DepthBuffer {
                     );
                 }
             })
+    }
+}
+
+/// What the opaque scene is drawn into, several samples a pixel. Its pass
+/// resolves it and nothing reads it after, so on a tiled GPU the samples
+/// never leave the tile.
+pub struct MultisampledTarget {
+    pub view: ImageView,
+    pub image: DeviceImage,
+}
+
+impl MultisampledTarget {
+    pub fn colour(
+        vulkan_context: &VulkanContext,
+        extent: vk::Extent2D,
+        format: vk::Format,
+        samples: vk::SampleCountFlags,
+    ) -> EngineResult<Self> {
+        let usage =
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+        let spec = ImageSpec::new_2d(format, extent, usage).samples(samples);
+        Self::new(vulkan_context, spec, vk::ImageAspectFlags::COLOR)
+    }
+
+    pub fn depth(
+        vulkan_context: &VulkanContext,
+        extent: vk::Extent2D,
+        format: vk::Format,
+        samples: vk::SampleCountFlags,
+    ) -> EngineResult<Self> {
+        let usage = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+            | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+        let spec = ImageSpec::new_2d(format, extent, usage).samples(samples);
+        Self::new(vulkan_context, spec, vk::ImageAspectFlags::DEPTH)
+    }
+
+    fn new(
+        vulkan_context: &VulkanContext,
+        spec: ImageSpec,
+        aspect: vk::ImageAspectFlags,
+    ) -> EngineResult<Self> {
+        let image = DeviceImage::new(&vulkan_context.device, spec)?;
+        let view = image.full_view(vk::ImageViewType::TYPE_2D, aspect)?;
+        Ok(Self { view, image })
     }
 }
 

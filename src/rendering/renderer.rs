@@ -370,6 +370,7 @@ impl Renderer {
             &vulkan_context,
             output.as_ref(),
             pipeline.renderpass,
+            pipeline.blended_renderpass,
             pipeline.transparent_renderpass,
             SCENE_HDR_FORMAT,
         )?;
@@ -440,7 +441,7 @@ impl Renderer {
 
         // Create particle renderer (scene pass, interleaved with blended geometry)
         let particle_renderer =
-            ParticleRenderer::new(Arc::clone(&vulkan_context), pipeline.renderpass)?;
+            ParticleRenderer::new(Arc::clone(&vulkan_context), pipeline.blended_renderpass)?;
 
         // Create sky renderer (opaque pass)
         let sky_renderer = SkyRenderer::new(Arc::clone(&vulkan_context), pipeline.renderpass)?;
@@ -448,7 +449,7 @@ impl Renderer {
         // Create water renderer (scene pass, samples the refraction copy)
         let water_renderer = WaterRenderer::new(
             Arc::clone(&vulkan_context),
-            pipeline.renderpass,
+            pipeline.blended_renderpass,
             &targets.refraction,
         )?;
 
@@ -539,6 +540,7 @@ impl Renderer {
             &self.vulkan_context,
             self.output.as_ref(),
             self.pipeline.renderpass,
+            self.pipeline.blended_renderpass,
             self.pipeline.transparent_renderpass,
             SCENE_HDR_FORMAT,
         )?;
@@ -1506,14 +1508,16 @@ impl Renderer {
     /// far and near surfaces; splitting them by cull mode is what puts those
     /// two in order.
     ///
-    /// Water divides the blended draws in two ([`WaterDivide`]). With water
-    /// in the frame the scene pass is ended once what lies beyond the surface
-    /// is down, the scene is copied for the water to refract, and a resumed
-    /// pass draws the water and then everything this side of it:
+    /// The opaque draws are multisampled, and resolved before anything is
+    /// blended over them. Water divides the blended draws in two
+    /// ([`WaterDivide`]). With water in the frame the blended pass is ended
+    /// once what lies beyond the surface is down, the scene is copied for the
+    /// water to refract, and a resumed pass draws the water and then
+    /// everything this side of it:
     ///
     /// ```text
-    ///   opaque ─▶ blended beyond ─▶ ┊copy┊ ─▶ water ─▶ blended near
-    ///   └──────── scene pass ─────┘        └──── resumed scene pass ───┘
+    ///   opaque ─▶ ┊resolve┊ ─▶ blended beyond ─▶ ┊copy┊ ─▶ water ─▶ blended near
+    ///   └ opaque pass ────┘   └─ blended pass ─┘        └─ resumed blended pass ─┘
     /// ```
     ///
     /// A mesh through the surface is drawn in both, each time clipped to its
@@ -1545,6 +1549,19 @@ impl Renderer {
             }
         }
 
+        // The opaque scene's samples are resolved as its pass ends; what is
+        // blended goes over the resolved pixels.
+        let device = self.vulkan_context.device();
+        let blend = vk::RenderPassBeginInfo::default()
+            .render_pass(pipeline.blended_renderpass)
+            .framebuffer(self.targets.blended_framebuffer)
+            .render_area(self.targets.extent.into());
+        unsafe {
+            device.cmd_end_render_pass(cb);
+            device.cmd_begin_render_pass(cb, &blend, vk::SubpassContents::INLINE);
+        }
+        recorder.interrupted();
+
         let particles = &self.particle_renderer;
         let footprint = match self.water_footprint {
             Some(footprint) if !self.water_renderer.is_empty() => footprint,
@@ -1560,7 +1577,6 @@ impl Renderer {
             .map(|(draw, side)| (draw, side.clip_planes().0));
         self.record_blended(&mut recorder, cb, beyond, 0..particles.beyond_water_end());
 
-        let device = self.vulkan_context.device();
         unsafe {
             device.cmd_end_render_pass(cb);
         }
@@ -1575,7 +1591,7 @@ impl Renderer {
         );
         let resume = vk::RenderPassBeginInfo::default()
             .render_pass(pipeline.resume_renderpass)
-            .framebuffer(self.targets.opaque_framebuffer)
+            .framebuffer(self.targets.blended_framebuffer)
             .render_area(self.targets.extent.into());
         unsafe {
             device.cmd_begin_render_pass(cb, &resume, vk::SubpassContents::INLINE);

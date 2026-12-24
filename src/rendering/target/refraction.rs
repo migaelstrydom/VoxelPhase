@@ -2,14 +2,14 @@
 //! to refract and to measure its depth against.
 //!
 //! The water is drawn into the scene target it reads, so it cannot sample that
-//! target directly. The scene pass is ended once everything beyond the water
+//! target directly. The blended pass is ended once everything beyond the water
 //! is down, both attachments are copied here, and a pass that loads them
 //! resumes the scene:
 //!
 //! ```text
-//!   scene pass ──▶ colour, depth ─copy─▶ RefractionCopy ──sampled by──▶ water
+//!   blended pass ──▶ colour, depth ─copy─▶ RefractionCopy ──sampled by──▶ water
 //!        │                                                               │
-//!        └──────────────── resumed scene pass (loads both) ◀─────────────┘
+//!        └──────────────── resumed blended pass (loads both) ◀─────────────┘
 //! ```
 //!
 //! Only the pixels the water can read are copied (`ScreenFootprint`).
@@ -24,7 +24,7 @@ use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::target::images::{ColorTarget, DepthBuffer};
 
-/// The scene's colour and depth, copied between the halves of the scene pass.
+/// The scene's colour and depth, copied between the halves of the blended pass.
 pub struct RefractionCopy {
     colour: ColorTarget,
     depth: DepthBuffer,
@@ -52,11 +52,11 @@ impl RefractionCopy {
         self.depth.view.handle()
     }
 
-    /// Copy the scene's colour and depth within `region`, as the scene pass
+    /// Copy the scene's colour and depth within `region`, as the blended pass
     /// left them. The copies hold nothing meaningful outside it.
     ///
     /// Expects the scene colour in `SHADER_READ_ONLY_OPTIMAL` and its depth in
-    /// `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, which is how the scene pass ends,
+    /// `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, which is how the blended pass ends,
     /// and leaves both in `TRANSFER_SRC_OPTIMAL`, which is where the resumed
     /// pass picks them up. The copies are left `SHADER_READ_ONLY_OPTIMAL` for
     /// the water's fragment shader.

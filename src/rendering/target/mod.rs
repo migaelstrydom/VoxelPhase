@@ -6,7 +6,8 @@
 //! ```text
 //!   FrameTargets            FrameOutput (trait)
 //!   ────────────            ───────────────────
-//!   HDR colour target       SwapchainOutput  → window
+//!   opaque, multisampled    SwapchainOutput  → window
+//!   HDR colour target
 //!   depth buffer            OffscreenOutput  → PNG / raw pixels
 //!   refraction copy
 //!   framebuffers
@@ -26,7 +27,7 @@ pub mod swapchain;
 pub mod sync;
 
 pub use frame_targets::FrameTargets;
-pub use images::{ColorTarget, DepthBuffer};
+pub use images::{ColorTarget, DepthBuffer, MultisampledTarget};
 pub use offscreen::OffscreenOutput;
 pub use output::{AcquiredFrame, FrameOutput};
 pub use refraction::RefractionCopy;
