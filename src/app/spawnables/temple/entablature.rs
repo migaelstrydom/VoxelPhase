@@ -89,13 +89,12 @@ pub(super) fn beam(lay: &TempleLayout, run: Run) -> Vec<Stone> {
     };
     // A moulding round the same faces, flaring from flush with a layer
     // `out` to stand proud of it: a square ledge this shallow would throw a
-    // shadow too thin for the shadow map to draw whole.
-    let moulding = |bottom: f32, top: f32, out: f32, proud: f32| {
+    // shadow too thin for the shadow map to draw whole. It begins at `back`.
+    let moulding = |bottom: f32, top: f32, back: f32, out: f32, proud: f32| {
         let ends = run.half + if run.corners { out } else { 0.0 };
         let flare = if run.corners { proud } else { 0.0 };
         Solid::flared(
-            // Inside the temple it stays under the stone's plain face.
-            Vector3::new(-ends, bottom, PAINTED - depth),
+            Vector3::new(-ends, bottom, back),
             Vector3::new(ends, top, depth + out),
             Vector2::new(flare, proud),
         )
@@ -105,17 +104,23 @@ pub(super) fn beam(lay: &TempleLayout, run: Run) -> Vec<Stone> {
     let top = frieze_top + lay.cornice_h;
     let taenia = architrave * (1.0 - TAENIA);
 
+    // Inside the temple a moulding stays under the stone's plain face.
+    let inside = PAINTED - depth;
+    // A beam's plain end shows the stone, not the paint: there the band is
+    // only as thick as it is painted on the face.
+    let band = if run.corners { inside } else { depth - PAINTED };
+
     let mut wall = Stone::new(&layer(0.0, frieze_top, 0.0))
         .drawn(&layer(0.0, taenia, 0.0), Colour::WHITE)
         .drawn(&layer(taenia, architrave, -PAINTED), Colour::WHITE)
-        .drawn(&moulding(taenia, architrave, 0.0, FLARE), OCHRE)
+        .drawn(&moulding(taenia, architrave, band, 0.0, FLARE), OCHRE)
         .drawn(&layer(architrave, frieze_top, -RELIEF), Colour::WHITE)
         .cracking();
     let crown = top - CROWN * lay.cornice_h;
     let out = lay.cornice_out;
     let mut cornice = Stone::new(&layer(frieze_top, top, out))
         .drawn(&layer(frieze_top, crown, out), Colour::WHITE)
-        .drawn(&moulding(crown, top, out, FLARE), Colour::WHITE)
+        .drawn(&moulding(crown, top, inside, out, FLARE), Colour::WHITE)
         .cracking();
 
     for (face, half) in faces(lay, run) {
@@ -212,7 +217,8 @@ fn triglyph(lay: &TempleLayout) -> Vec<(Solid, Colour)> {
             // Behind the shanks, over the metopes' ground: what shows in the
             // grooves.
             slab(foot, head, -RELIEF, 2.0 * PAINTED - RELIEF),
-            slab(head, top, -RELIEF, TRIGLYPH_PROUD),
+            // In front of that ground, whose top shows with the cornice gone.
+            slab(head, top, PAINTED - RELIEF, TRIGLYPH_PROUD),
             slab(under - REGULA * foot, under, 0.0, TRIGLYPH_PROUD),
         ])
         .map(|solid| (solid, LAPIS))

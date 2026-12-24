@@ -28,7 +28,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use nalgebra::{Isometry3, Matrix3, Rotation3, UnitQuaternion, Vector2, Vector3};
 
-use super::entablature::RELIEF;
+use super::entablature::{PAINTED, RELIEF};
 use super::layout::{TempleLayout, ROOF_SLOPE};
 use super::paint::{OCHRE, PAN};
 use super::palmette::{palmette, Foot};
@@ -247,7 +247,8 @@ impl<'a> Slope<'a> {
             .collect()
     }
 
-    /// A cover down the slope, a low gable in section, `along` the ridge.
+    /// A cover down the slope, a low gable in section, `along` the ridge. Its
+    /// end stands a hair out of the pans', which are of another colour.
     fn cover(&self, along: f32) -> Solid {
         let half = COVER * self.lay.col_height;
         let section = [
@@ -258,12 +259,13 @@ impl<'a> Slope<'a> {
             Vector2::new(-half, -RELIEF),
         ];
         let frame = self.frame();
-        Solid::prism(&section, 0.0, self.length)
+        Solid::prism(&section, 0.0, self.length + PAINTED)
             .turned(frame.rotation)
             .moved(frame.translation.vector + Vector3::z() * along)
     }
 
-    /// This panel's half of the cap along the ridge.
+    /// This panel's half of the cap along the ridge, its ends out of the
+    /// pans' as a cover's is.
     fn cap(&self) -> Solid {
         let half = RIDGE_CAP * self.lay.col_height;
         let foot = self.point(half * self.lean, 0.0).xy();
@@ -275,7 +277,8 @@ impl<'a> Slope<'a> {
             foot + up * 0.4 * RELIEF,
             ridge + up * RELIEF,
         ];
-        Solid::prism(&section, -self.half, self.half)
+        let half = self.half + PAINTED;
+        Solid::prism(&section, -half, half)
     }
 
     /// The panel, tiled: its slabs, parting at `joints`, the first of which

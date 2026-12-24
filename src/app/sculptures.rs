@@ -156,11 +156,12 @@ mod tests {
 mod scenarios {
     use std::collections::HashMap;
 
+    use nalgebra::{Vector3, Vector4};
     use rayon::prelude::*;
 
     use super::*;
     use crate::model::Mesh;
-    use crate::sculpture::closed;
+    use crate::sculpture::{closed, Slot};
     use crate::shape::measure::deviation_between;
 
     /// How long the edges of `meshes`, taken together and their hairlines
@@ -223,6 +224,162 @@ mod scenarios {
             .collect();
         opened.sort();
         assert!(opened.is_empty(), "{}", opened.join("\n"));
+    }
+
+    /// One triangle of a look, with what it is drawn as.
+    struct Painted {
+        corners: [Vector3<f32>; 3],
+        normal: Vector3<f32>,
+        colour: Vector4<f32>,
+        slot: Slot,
+        part: usize,
+    }
+
+    impl Painted {
+        fn all_of(part: usize, slot: Slot, mesh: &Mesh) -> impl Iterator<Item = Self> + '_ {
+            mesh.indices.chunks_exact(3).filter_map(move |t| {
+                let of = [0, 1, 2].map(|i| &mesh.vertices[t[i] as usize]);
+                let corners = of.map(|v| v.pos);
+                let across = (corners[1] - corners[0]).cross(&(corners[2] - corners[0]));
+                Some(Self {
+                    corners,
+                    normal: across.try_normalize(1e-12)?,
+                    colour: (of[0].color + of[1].color + of[2].color) / 3.0,
+                    slot,
+                    part,
+                })
+            })
+        }
+
+        /// Its reach along `axis`.
+        fn along(&self, axis: usize) -> (f32, f32) {
+            let at = self.corners.map(|c| c[axis]);
+            (at[0].min(at[1]).min(at[2]), at[0].max(at[1]).max(at[2]))
+        }
+
+        fn looks_like(&self, other: &Self) -> bool {
+            self.slot == other.slot && (self.colour - other.colour).amax() < 0.05
+        }
+
+        /// How much of it lies in one plane with `other`, facing the same
+        /// way, m², and the middle of that.
+        fn shared_with(&self, other: &Self) -> Option<(f32, Vector3<f32>)> {
+            let apart = |c: &Vector3<f32>| (c - self.corners[0]).dot(&self.normal).abs();
+            let clear = (0..3).any(|axis| {
+                let ((low, high), (from, to)) = (self.along(axis), other.along(axis));
+                high < from - IN_PLANE || to < low - IN_PLANE
+            });
+            if clear
+                || self.normal.dot(&other.normal) < 0.999
+                || other.corners.iter().any(|c| apart(c) > IN_PLANE)
+            {
+                return None;
+            }
+            // What is left of `self` inside each side of `other`.
+            let mut left = self.corners.to_vec();
+            for i in 0..3 {
+                let from = other.corners[i];
+                let inward = other.normal.cross(&(other.corners[(i + 1) % 3] - from));
+                let inside = |c: &Vector3<f32>| (c - from).dot(&inward);
+                let mut kept = Vec::new();
+                for (j, a) in left.iter().enumerate() {
+                    let b = &left[(j + 1) % left.len()];
+                    let (da, db) = (inside(a), inside(b));
+                    if da >= 0.0 {
+                        kept.push(*a);
+                    }
+                    if (da >= 0.0) != (db >= 0.0) {
+                        kept.push(a + (b - a) * (da / (da - db)));
+                    }
+                }
+                left = kept;
+            }
+            let fan = left.windows(2).skip(1);
+            let area = fan
+                .map(|w| (w[0] - left[0]).cross(&(w[1] - left[0])).norm() / 2.0)
+                .sum();
+            (area > 0.0).then(|| (area, left.iter().sum::<Vector3<f32>>() / left.len() as f32))
+        }
+
+        /// Whether `ray` from `from` meets it: 1 from behind, -1 from in
+        /// front.
+        fn met(&self, from: &Vector3<f32>, ray: &Vector3<f32>) -> Option<i32> {
+            let toward = self.normal.dot(ray);
+            if toward.abs() < 1e-6 {
+                return None;
+            }
+            let away = (self.corners[0] - from).dot(&self.normal) / toward;
+            let at = from + ray * away;
+            let inside = (0..3).all(|i| {
+                let side = self.corners[(i + 1) % 3] - self.corners[i];
+                self.normal.dot(&side.cross(&(at - self.corners[i]))) >= 0.0
+            });
+            (away > 0.0 && inside).then_some(if toward > 0.0 { 1 } else { -1 })
+        }
+    }
+
+    /// How near two faces are to one plane for the depth buffer not to tell
+    /// them apart, m.
+    const IN_PLANE: f32 = 1e-4;
+    /// The most of two faces that may share a plane, m²: a square of 14 mm.
+    const SHARED: f32 = 2e-4;
+
+    /// Whether a face at `at`, looking along `normal`, is inside one of the
+    /// solids `faces` bound: it looks out of more of them than into.
+    fn buried<'a>(
+        faces: impl Iterator<Item = &'a Painted>,
+        at: &Vector3<f32>,
+        normal: &Vector3<f32>,
+    ) -> bool {
+        // Leaning, so as not to run along the edges between faces.
+        let ray = (normal + Vector3::new(0.013, 0.017, 0.011)).normalize();
+        let from = at + normal * (2.0 * IN_PLANE);
+        faces.filter_map(|face| face.met(&from, &ray)).sum::<i32>() > 0
+    }
+
+    /// Two faces in one plane that look unlike each other flicker: which is
+    /// drawn changes from pixel to pixel and from frame to frame. A part
+    /// is judged alone, as it is seen once what hid it is knocked away.
+    #[test]
+    fn no_two_faces_of_a_look_fight_over_a_plane() {
+        let mut fights: Vec<String> = all()
+            .par_iter()
+            .filter_map(|(name, sculpture)| {
+                let sculpted = sculpture.sculpt();
+                let mut faces: Vec<Painted> = sculpted
+                    .meshes_at(0)
+                    .flat_map(|(part, slot, mesh)| Painted::all_of(part, slot, mesh))
+                    .collect();
+                faces.sort_by(|a, b| a.along(0).0.total_cmp(&b.along(0).0));
+                let (mut shared, mut worst) = (0.0, (0.0, Vector3::zeros()));
+                for (i, face) in faces.iter().enumerate() {
+                    let end = face.along(0).1 + IN_PLANE;
+                    let near = faces[i + 1..].iter().take_while(|f| f.along(0).0 <= end);
+                    for other in near.filter(|f| f.part == face.part && !f.looks_like(face)) {
+                        let Some((area, at)) = face.shared_with(other) else {
+                            continue;
+                        };
+                        let part = faces.iter().filter(|f| f.part == face.part);
+                        if buried(part, &at, &face.normal) {
+                            continue;
+                        }
+                        shared += area;
+                        if area > worst.0 {
+                            worst = (area, at);
+                        }
+                    }
+                }
+                let at = worst.1;
+                (shared > SHARED).then(|| {
+                    format!(
+                        "{name}: {shared:.5} m², most by {:.2} {:.2} {:.2}",
+                        at.x, at.y, at.z
+                    )
+                })
+            })
+            .collect();
+        fights.sort();
+        assert!(fights.is_empty(), "{}", fights.join("\n"));
     }
 
     #[test]

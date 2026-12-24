@@ -199,6 +199,12 @@ must be drawn in another material (embers in the coals) is
   file (an `impl Shape`: its finest mesh, with a test of that mesh), or
   ask for it. Never work round it with a mesh.
 
+- **Lay two faces in one plane.** If they differ in colour or material they
+  flicker, since nothing says which is in front. This is easiest to do
+  where two solids end flush: let one stand a few millimetres out, or stop
+  short. A face another part hides counts too, for that part may be knocked
+  away. A test (`no_two_faces_of_a_look_fight_over_a_plane`) finds them.
+
 - **Make levels by hand where the simplifier does well.** Levels come from
   the simplifier. Reach for `ByDetail` (a shape's `own_levels`) only
   where its levels are measurably worse for the look, as
