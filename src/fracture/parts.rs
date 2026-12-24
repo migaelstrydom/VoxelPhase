@@ -288,14 +288,16 @@ impl PartGraph {
 
     /// Replace `part` with `pieces`, a part each. Every bond and tie of the
     /// old part goes to the inheriting new part nearest its anchor
-    /// (`tie_anchor` says where a tie's constraint holds the body), or goes
-    /// if none inherits; the bonds among the new parts are the caller's to
-    /// make. Returns the new parts' ids in the
+    /// (`tie_anchor` says where a tie's constraint holds the body), a bond
+    /// only to one that `reaches`, by its place in `pieces`, the part at the
+    /// bond's other end; one with no heir is gone. The bonds among the new
+    /// parts are the caller's to make. Returns the new parts' ids in the
     /// order given, or `None` if there is no such part.
     pub fn replace(
         &mut self,
         part: PartId,
         pieces: Vec<NewPart>,
+        reaches: impl Fn(usize, PartId) -> bool,
         tie_anchor: impl Fn(ConstraintHandle) -> Option<Point3<f32>>,
     ) -> Option<Vec<PartId>> {
         let place = self.parts.iter().position(|p| p.id == part)?;
@@ -308,17 +310,12 @@ impl PartGraph {
             .into_iter()
             .map(|piece| self.add_part(piece.colliders))
             .collect();
-        let nearest = |at: Point3<f32>| -> Option<PartId> {
-            heirs
-                .iter()
-                .zip(&ids)
-                .filter(|((_, inherits), _)| *inherits)
-                .min_by(|a, b| {
-                    (a.0 .0 - at)
-                        .norm_squared()
-                        .total_cmp(&(b.0 .0 - at).norm_squared())
-                })
-                .map(|(_, id)| *id)
+        let nearest = |at: Point3<f32>, may: &dyn Fn(usize) -> bool| -> Option<PartId> {
+            let from = |index: usize| (heirs[index].0 - at).norm_squared();
+            (0..heirs.len())
+                .filter(|&index| heirs[index].1 && may(index))
+                .min_by(|&a, &b| from(a).total_cmp(&from(b)))
+                .map(|index| ids[index])
         };
 
         let mut bonds = std::mem::take(&mut self.bonds);
@@ -326,7 +323,8 @@ impl PartGraph {
             if !bond.holds(part) {
                 return true;
             }
-            let Some(heir) = nearest(bond.anchor) else {
+            let other = if bond.a == part { bond.b } else { bond.a };
+            let Some(heir) = nearest(bond.anchor, &|index| reaches(index, other)) else {
                 return false;
             };
             if bond.a == part {
@@ -344,7 +342,7 @@ impl PartGraph {
             if tie.part != part {
                 return true;
             }
-            match tie_anchor(tie.constraint).and_then(nearest) {
+            match tie_anchor(tie.constraint).and_then(|at| nearest(at, &|_| true)) {
                 Some(heir) => {
                     tie.part = heir;
                     true
@@ -525,7 +523,12 @@ mod tests {
             piece(5, 0.9, false),
         ];
         let ids = graph
-            .replace(block, pieces, |_| Some(Point3::new(0.4, -0.5, 0.0)))
+            .replace(
+                block,
+                pieces,
+                |_, _| true,
+                |_| Some(Point3::new(0.4, -0.5, 0.0)),
+            )
             .unwrap();
 
         assert!(graph.part(block).is_none());
@@ -536,6 +539,34 @@ mod tests {
         // and the one knocked out inherits nothing, however near.
         assert_eq!(graph.groups().len(), 3);
         assert!(graph.bonds().iter().all(|bond| !bond.holds(ids[2])));
+    }
+
+    /// A piece that does not reach what the old part held cannot hold it: a
+    /// further one that does takes the bond, and with none the bond is gone.
+    #[test]
+    fn a_bond_passes_only_to_a_piece_that_reaches_its_other_part() {
+        let bonds_left = |reaching: Option<usize>| {
+            let mut graph = PartGraph::default();
+            let block = graph.add_part([collider(0)]);
+            let held = graph.add_part([collider(1)]);
+            graph.bond(bond(block, held, Point3::new(1.0, 0.0, 0.0)));
+            let pieces = [0.5, -0.5].into_iter().zip(2..).map(|(x, slot)| NewPart {
+                colliders: [collider(slot)].into_iter().collect(),
+                centre: Point3::new(x, 0.0, 0.0),
+                inherits: true,
+            });
+            let reaches = |index, other| other == held && Some(index) == reaching;
+            let ids = graph
+                .replace(block, pieces.collect(), reaches, |_| None)
+                .unwrap();
+            let heirs = graph.bonds().iter();
+            heirs
+                .map(|bond| ids.iter().position(|id| bond.holds(*id)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bonds_left(Some(0)), [Some(0)]);
+        assert_eq!(bonds_left(Some(1)), [Some(1)]);
+        assert_eq!(bonds_left(None), []);
     }
 
     /// What is measured from a body's origin stays where it is when the

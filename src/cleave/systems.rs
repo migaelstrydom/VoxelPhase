@@ -375,7 +375,7 @@ mod tests {
     use crate::collision::convex_hull::cube_hull;
     use crate::collision::{ConvexShape, SurfaceId, TriangleSurface};
     use crate::debug::DebugLines;
-    use crate::fracture::{CutPiece, PartGraph};
+    use crate::fracture::{gap, CutPiece, PartGraph};
     use crate::fracture::{FractureSystem, PieceSplits};
     use crate::model::Look;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
@@ -586,7 +586,8 @@ mod tests {
     /// A block that cleaves in the middle of a structure must not take the
     /// structure apart with it: each of its bonds goes to the wedge nearest
     /// it, or everything the block was carrying is suddenly connected to
-    /// nothing and the fracture system drops it.
+    /// nothing and the fracture system drops it. But what only the wedge
+    /// knocked out reached has nothing left to hold it.
     #[test]
     fn a_cleaved_block_still_holds_what_it_was_holding() {
         let (mut world, entity, body) = row_of_three();
@@ -605,24 +606,23 @@ mod tests {
             "the middle block never broke"
         );
 
-        // Both sides are still bonded to a wedge, and the wedges to each
-        // other bar the one the blow cut loose.
+        // The blow knocks out the wedge that fills the block's right end. The
+        // left side is still bonded to a wedge, and the wedges to each other.
         let fractures = world.read_storage::<CompoundFracture>();
-        let fracture = fractures.get(entity).expect("the row");
-        let groups = fracture.graph.groups();
-        let biggest = groups.iter().map(Vec::len).max().expect("a structure");
-        let parts = fracture.graph.parts().len();
-        assert!(
-            biggest >= parts - 1,
-            "the row fell into {groups:?} of {parts} parts"
-        );
-        let sides_held = fracture
-            .graph
+        let graph = &fractures.get(entity).expect("the row").graph;
+        let sides: Vec<&Bond> = graph
             .bonds()
             .iter()
             .filter(|bond| bond.threshold >= 1.0e9)
-            .count();
-        assert_eq!(sides_held, 2, "a side lost its hold on the cleaved block");
+            .collect();
+        assert_eq!(sides.len(), 1, "a side is held that no wedge reaches");
+        let physics = world.read_resource::<PhysicsResource>();
+        let [a, b] = [sides[0].a, sides[0].b].map(|part| graph.colliders_of(&[part]));
+        assert!(gap(&physics.world, &a, &b) < 0.02);
+        let groups = graph.groups();
+        let biggest = groups.iter().map(Vec::len).max().expect("a structure");
+        let parts = graph.parts().len();
+        assert_eq!(biggest, parts - 2, "the row fell into {groups:?}");
     }
 
     /// A block that has already cracked must not hold like one that has not.

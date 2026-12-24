@@ -414,10 +414,11 @@ mod tests {
     use crate::app::breakage;
     use crate::components::RigidBodyComponent;
     use crate::debug::DebugLines;
+    use crate::fracture::gap;
     use crate::model::PartLooks;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::stepping::{SequentialStepper, Stepper};
-    use crate::physics::{PhysicsConfig, PhysicsWorld};
+    use crate::physics::{ColliderDesc, PhysicsConfig, PhysicsWorld, RigidBodyDesc};
     use crate::systems::PhysicsResource;
     use crate::time::Time;
 
@@ -681,6 +682,65 @@ mod tests {
         assert_eq!(colliders(&world), standing);
         let shown = drawn(&world, MARBLE_MATERIAL) - capital;
         assert!(shown.abs() < 1e-3, "a break is showing: {shown} m²");
+    }
+
+    /// The bodies of the world made of stones that do not all touch: one
+    /// holds the rest across a gap.
+    fn bodies_across_a_gap(world: &World) -> usize {
+        const APART: f32 = 0.05;
+        let physics = world.read_resource::<PhysicsResource>();
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        bodies
+            .join()
+            .filter(|body| {
+                let body = physics.world.body(body.0).unwrap();
+                let mut left = body.colliders().to_vec();
+                let mut reached: Vec<_> = left.pop().into_iter().collect();
+                while let Some(next) = left
+                    .iter()
+                    .position(|stone| gap(&physics.world, &[*stone], &reached) < APART)
+                {
+                    reached.push(left.swap_remove(next));
+                }
+                !left.is_empty()
+            })
+            .count()
+    }
+
+    /// A blow near the head of a standing column knocks out the upper half
+    /// of its shaft, and the capital is not left hanging over the lower one.
+    #[test]
+    fn a_capital_does_not_hang_over_a_shaft_that_lost_its_head() {
+        let lay = layout_for(TempleDef::default_front_columns());
+        for up in [0.3, 0.75, 0.9] {
+            let mut world = empty_world();
+            let key = (Kind::Column, vec![millimetres(lay.col_height), 0]);
+            MarblePiece::new(key, column(&lay, 0), &MATERIALS).spawn(
+                &mut world,
+                Isometry3::identity(),
+                marble_breaks(MARBLE_MATERIAL),
+            );
+            let whole = colliders(&world);
+            {
+                let mut physics = world.write_resource::<PhysicsResource>();
+                let at = Point3::new(-2.0, lay.shaft_h * up, 0.0);
+                let ram = physics.world.create_body(
+                    RigidBodyDesc::dynamic()
+                        .position(at)
+                        .linear_velocity(Vector3::new(25.0, 0.0, 0.0)),
+                );
+                let block = ColliderDesc::box_shape(Vector3::repeat(0.5))
+                    .density(4.0 * MARBLE.physics.density);
+                physics.world.attach_collider(ram, block);
+            }
+            let mut broke = false;
+            for _ in 0..60 {
+                settle(&mut world, 1);
+                broke |= colliders(&world) > whole;
+                assert_eq!(bodies_across_a_gap(&world), 0, "struck {up} of the way up");
+            }
+            assert!(broke, "struck {up} of the way up, the shaft held");
+        }
     }
 
     /// The halves share out the column's fluted face between them and show

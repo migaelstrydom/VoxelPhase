@@ -619,6 +619,10 @@ Each step leaves the game working and is merged on its own.
   pieces it severs on the spot (the wedge struck, the cells under a hit)
   as not inheriting (`NewPart::inherits`), so the old part's bonds and ties
   go to the nearest piece that stays.
+- **A bond goes only to a piece that reaches what it holds**
+  (`fracture::gap`), about as closely as the old part did, and is gone if
+  none does. A body is rigid: a column's capital bonded to the lower half of
+  a shaft whose upper half was knocked out would hang in the air.
 - **Held edges are welded per cell.** A held glass sheet keeps, per weld,
   the stretch of edge it holds (`glass::HeldEdges`); crazing a welded cell
   removes its welds and welds every new cell lying along those stretches.

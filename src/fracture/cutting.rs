@@ -10,7 +10,8 @@
 //!                 │
 //!                 ▼
 //!   body: [ a ][ c ][ b1 ][ b2 ]   b's bonds and ties go to the piece
-//!                                  nearest each anchor
+//!                                  nearest each anchor, a bond only to one
+//!                                  that still reaches what it holds
 //! ```
 //!
 //! What a piece *is* — how it is meshed, in which texture frame, knowing the
@@ -25,11 +26,17 @@ use nalgebra::{Isometry3, Point3, Vector3};
 use rustc_hash::FxHashMap;
 
 use super::components::CompoundFracture;
+use super::gap::gap;
 use super::parts::{NewPart, PartId};
 use crate::collision::convex_hull::ConvexHull;
 use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyHandle};
 use crate::systems::PhysicsResource;
+
+/// How much further than the part it was cut from a piece may be from a
+/// neighbour and still be held to it, as a share of the piece's own size:
+/// cutters shrink their pieces by a hairline.
+const DRAWN_BACK: f32 = 0.02;
 
 /// How a spawnable's brittle pieces are made when they are cut: what each is
 /// made of and how it looks.
@@ -163,7 +170,9 @@ impl Cuttable {
 
 /// Replace `part` of the compound on `body` with `pieces`, a part each: its
 /// colliders and looks swapped for theirs, its bonds and ties passed to the
-/// inheriting piece nearest each anchor.
+/// inheriting piece nearest each anchor. A bond goes only to a piece that
+/// reaches the part it holds as the old one did, and is gone if none does:
+/// a body is rigid, and would carry that part across the gap.
 ///
 /// The body is not re-centred: pieces that fill the volume the part did
 /// leave its mass where it was. A new part arrives bonded only to what it
@@ -185,6 +194,20 @@ pub fn replace_part(
     if old.is_empty() || !old.iter().all(|c| on_body.contains(c)) {
         return None;
     }
+
+    // The parts bonded to it, each with how far from it.
+    let neighbours: Vec<(PartId, Vec<ColliderHandle>, f32)> = fracture
+        .graph
+        .bonds()
+        .iter()
+        .filter(|bond| bond.holds(part))
+        .map(|bond| {
+            let other = if bond.a == part { bond.b } else { bond.a };
+            let colliders = fracture.graph.colliders_of(&[other]);
+            let apart = gap(&physics.world, &old, &colliders);
+            (other, colliders, apart)
+        })
+        .collect();
 
     let world = &mut physics.world;
     let mut cut = None;
@@ -218,7 +241,21 @@ pub fn replace_part(
             .anchor_on(body)
             .map(Point3::from)
     };
-    let ids = fracture.graph.replace(part, new_parts, tie_anchor)?;
+    let reaches = |index: usize, other: PartId| {
+        let (_, collider, _) = made[index];
+        let size = world
+            .collider(collider)
+            .map_or(0.0, |c| c.shape().bounding_radius());
+        neighbours
+            .iter()
+            .find(|(neighbour, ..)| *neighbour == other)
+            .is_some_and(|(_, colliders, apart)| {
+                gap(world, &[collider], colliders) <= apart + DRAWN_BACK * size
+            })
+    };
+    let ids = fracture
+        .graph
+        .replace(part, new_parts, reaches, tie_anchor)?;
     fracture.kicks.remove(&part);
     Some(
         made.into_iter()
