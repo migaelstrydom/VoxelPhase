@@ -7,7 +7,7 @@
 //!
 //! # The surface field
 //!
-//! One texture carries two things, because terrain samples it three times (once
+//! One texture carries three things, because terrain samples it three times (once
 //! per triplanar axis) and those samples are the expensive part of drawing the
 //! largest mesh in the game. Adding a second texture for detail normals would
 //! have doubled that cost; packing them into the channels the wash was not
@@ -17,13 +17,17 @@
 //!   fbm height field h(u,v)
 //!        ├── value ─────────────▶ R    albedo wash, 0.85 … 1.0
 //!        └── central difference ─▶ GB   detail normal xy, tangent space
-//!                                  A    unused
+//!        └── value ─────────────▶ A    the height itself, 0 … 1
 //! ```
 //!
 //! Both come from the same height field on purpose: the wash is that field's
 //! low-frequency content and the detail normal is its slope, so the light and
 //! dark of a surface always agree with the bumps on it rather than being two
 //! unrelated patterns laid over each other.
+//!
+//! The height is there for turf, which reads the field at a finer scale of its
+//! own and smears it along the lie of the grass (`shader/nap.glsl`): its slope
+//! leans the strokes and its height shades them.
 //!
 //! The normal is stored at a fixed reference amplitude and scaled per fragment
 //! by the material's hardness (`shader/surface_character.glsl`), which is how
@@ -107,7 +111,7 @@ const RELIEF: f32 = 14.0;
 
 /// How the field's bytes are sampled.
 ///
-/// Linear, and not negotiable: two of the three channels are a tangent-space
+/// Linear, and not negotiable: two of the four channels are a tangent-space
 /// normal. An sRGB view would put a 2.4-power curve between what
 /// `detail_normal` computes and what the shader reads, which is not a tuning
 /// difference — it is a constant lean on every texel, because the byte that
@@ -132,11 +136,11 @@ pub fn create_surface_texture(textures: &TextureManager) -> EngineResult<Texture
             rgba.push(encode_unit(WASH_FLOOR + height * (1.0 - WASH_FLOOR)));
             rgba.push(encode_signed(normal_x));
             rgba.push(encode_signed(normal_y));
-            rgba.push(255);
+            rgba.push(encode_unit(height));
         }
     }
 
-    // A *data* texture, not a colour one. Two of its three channels are a
+    // A *data* texture, not a colour one. Two of its four channels are a
     // tangent-space normal, and an sRGB transfer function on the way in would
     // bend them through a 2.4-power curve: the byte 128 that means "no slope"
     // would arrive as 0.216, decoding to a permanent -0.57 lean on every texel

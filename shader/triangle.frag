@@ -187,13 +187,22 @@ void main() {
     float moss_cover = 0.0;
     float moss_occlusion = 1.0;
     if (sourceHas(source, SOURCE_CHARACTER_IN_TEXCOORD)) {
-        TurfGround ground = turfGround(inColor.rgb, pile, marking_pos, geometric_normal.y);
+        // Loose ground keeps the turf and moss it had: read as it stood before
+        // it broke away, whichever way it lies now.
+        bool loose = sourceHas(source, SOURCE_ALBEDO_MODEL_SPACE) && length(inModelNormal) > 0.001;
+        vec3 stood_normal = loose ? normalize(inModelNormal) : geometric_normal;
+        TurfGround ground = turfGround(texSampler, inColor.rgb, pile, marking_pos, stood_normal);
+        if (loose) {
+            ground.normal = normalize(materialModelToWorld() * ground.normal);
+        }
+        // Turf wears its nap in place of the ground's own detail.
+        normal = normalize(mix(normal, ground.normal, ground.pile));
         // Turf takes little of the field's wash: a lawn's colour is carried by
         // the light on its form, and blotches across it only make it busy.
         vec3 turf_wash = mix(albedo_wash, vec3(1.0), TURF_WASH_IGNORED * ground.pile);
         albedo = turf_wash * ground.colour;
         pile = ground.pile;
-        float steepness = zoningSteepness(geometric_normal);
+        float steepness = zoningSteepness(stood_normal);
         float patch_value = zoningPatch(albedo_wash.r);
         albedo = zonedAlbedo(albedo, character, pile, steepness, patch_value);
         pile = zonedPile(pile, steepness, patch_value);
@@ -207,12 +216,9 @@ void main() {
         float grass = min(inTexCoord.y, 0.95);
         float beside_turf = (character - grass * TURF_HARDNESS) / (1.0 - grass);
         float stone = smoothstep(WEATHERING_HARDNESS.x, WEATHERING_HARDNESS.y, beside_turf);
-        // Loose ground keeps the moss it had: read as it stood before it
-        // broke away, whichever way it lies now.
-        bool loose = sourceHas(source, SOURCE_ALBEDO_MODEL_SPACE) && length(inModelNormal) > 0.001;
         MossGround moss = mossGround(
             marking_pos,
-            loose ? normalize(inModelNormal) : geometric_normal,
+            stood_normal,
             scene.sun_direction.xyz,
             inAo,
             (1.0 - inColor.a) * stone * (1.0 - ground.pile),

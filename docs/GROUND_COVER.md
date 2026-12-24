@@ -1,6 +1,6 @@
 # Ground cover
 
-**Status: moss is built; the rest is design.** Moss turned out not to need
+**Status: moss and the lawn's nap are built; the rest is design.** Moss turned out not to need
 the machinery below (a condition map, a growth table on the GPU):
 
 - A segment lists its mossy places: `moss: [(outline, feather, density)]`
@@ -17,15 +17,23 @@ the machinery below (a condition map, a growth table on the GPU):
 
 A second growth is the time to ask which of the design below it needs.
 
-**Grass is parked** on the branch `grass-blades`: blades found by following
+**A lawn has a nap** (`shader/nap.glsl`): the terrain's surface field, read
+finer and smeared along the way the grass lies, so that it looks combed. It
+takes the place of the stone's dents, and like moss it is paint and light:
+- The comb wanders slowly over a flat lawn and runs downhill on a slope.
+- Tufts half a metre across lean apart. `NAP_STRENGTH` scales the whole look.
+- Each size of detail fades by the field's mips, so near and far have no
+  border, and a piece cut loose keeps its nap as it stood.
+- GPU cost at 1920×1200: 1.0 ms with a lawn filling most of the screen.
+
+**Standing blades are parked** on the branch `grass-blades`: blades found by following
 the eye's ray through a thin layer. It looks wrong up close and on slopes, its
 fade to the distant lawn shows as a border, and it does not turn with ground
 that a blast has moved.
 
 What came before, already on main:
 
-- The lawn has been calmed: a narrow dry/lush drift and light blades.
-- Blades fade on slopes instead of stretching.
+- The lawn has been calmed: a narrow dry/lush drift.
 - Turf stays green up gentle hills.
 
 Rolling ground (`docs/ROLLING_GROUND.md`) comes before this, because the
