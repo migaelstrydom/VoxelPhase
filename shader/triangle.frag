@@ -184,6 +184,10 @@ void main() {
     stained.roughness_weight = 0.0;
     stained.flatten = 0.0;
     stained.bump = vec3(0.0);
+    // How much of a face's gloss is left: a lawn has none, being blades and the
+    // gaps between them. What it reflects is its pile's sheen, and the gloss of
+    // a solid face on top of that bleaches its green.
+    float gloss = 1.0;
     float moss_cover = 0.0;
     float moss_occlusion = 1.0;
     if (sourceHas(source, SOURCE_CHARACTER_IN_TEXCOORD)) {
@@ -230,9 +234,12 @@ void main() {
         moss_occlusion = mix(1.0, moss.occlusion, moss_cover);
         albedo = mix(albedo * moss.shade, moss.colour, moss_cover);
         normal = normalize(mix(normal, moss.normal, moss_cover));
+        gloss = 1.0 - pile * (1.0 - moss_cover);
         pile = max(pile, moss_cover);
         stained = applyStains(inWorldPos, geometric_normal, character, albedo);
         albedo = stained.albedo;
+        // A stain lies over the blades and shines as itself.
+        gloss = mix(gloss, 1.0, stained.roughness_weight);
         normal = normalize(mix(normal, geometric_normal, stained.flatten) + stained.bump);
     }
 
@@ -272,13 +279,14 @@ void main() {
     // can let its highlight hold the pixel; an opaque surface sums them again
     // immediately and the split costs it nothing.
     LightResponse sun_response = respondToDirectional(surface, sun);
+    sun_response.specular *= gloss;
     vec3 sun_specular = sun_response.specular * sun_visibility;
 
     // The sky supplies both hemisphere irradiance and the reflection a glossy
     // or metallic surface shows. `ambient_colour` remains on top as an author's
     // fill for lifting a scene without moving the sky.
     vec3 litColor = (totalResponse(sun_response) * sun_visibility
-                     + shadeEnvironment(surface, sun.direction, reflectedRadiance(surface, sun.direction))
+                     + shadeEnvironment(surface, sun.direction, reflectedRadiance(surface, sun.direction) * gloss)
                      + shadeAmbient(surface, scene.ambient_colour.rgb, scene.bounce_colour.rgb))
                       * pileDepthShade(surface, pile)
                   + materialEmissive()
