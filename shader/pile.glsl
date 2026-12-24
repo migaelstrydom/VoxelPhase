@@ -38,7 +38,7 @@ const float PILE_SHEEN_STRENGTH = 1.0;
 const float PILE_SKY_SHEEN_STRENGTH = 0.4;
 
 /// Brightness of sunlight coming through the blades.
-const float PILE_TRANSMISSION_STRENGTH = 4.0;
+const float PILE_TRANSMISSION_STRENGTH = 1.6;
 
 /// How tightly transmission gathers around looking straight into the sun.
 const float PILE_TRANSMISSION_FOCUS = 2.0;
