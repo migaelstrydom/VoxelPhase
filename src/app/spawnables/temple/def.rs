@@ -25,6 +25,7 @@ use crate::core::error::EngineResult;
 use crate::fracture::BreakFace;
 use crate::model::Look;
 use crate::rendering::colour::Colour;
+use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{MaterialId, SurfaceFinish};
 use crate::rendering::pattern;
 use crate::rendering::substance::palette::Palette;
@@ -72,6 +73,10 @@ const RUBBLE: Substance = substance::SANDSTONE;
 /// crater and never drop into it.
 pub(super) const PAVING_STONE: Substance = MARBLE.with_coefficients(0.05, 0.6, 2400.0);
 
+/// How rough honed marble is to the light: barely. More, and in a low sun its
+/// flutes and flat floor look hammered; none, and they look moulded.
+const HONED: GrainSpec = GrainSpec::DRESSED_STONE.with_strength(0.1);
+
 /// Honed marble left out of doors: the columns, the entablature, the
 /// pediments and the roof. Warm ivory with a rose cast, veined in grey-rose,
 /// and matte: stone that has stood in the weather scatters the sky instead
@@ -94,6 +99,7 @@ pub const MARBLE: Substance = Substance {
     palette: Palette::from_base_const(Colour::new(0.9, 0.83, 0.74, 1.0), 0.08)
         .with_dark(Colour::new(0.8, 0.7, 0.63, 1.0))
         .with_accent(Colour::new(0.62, 0.52, 0.53, 1.0)),
+    grain: HONED,
     ..substance::MARBLE.with_coefficients(0.05, 0.4, 2700.0)
 };
 
