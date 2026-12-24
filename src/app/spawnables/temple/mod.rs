@@ -11,9 +11,9 @@
 //!   roof         its two panels, tiled, and the ornaments on them
 //!   palmette     the fan of petals those ornaments are
 //!   paint        the colours of its frieze, pediments and roof
-//!   piece        MarblePiece: one body of bonded Stones, and how it cracks
+//!   piece        what its loose stones are cut from (`masonry`), and its
+//!                pieces, kept
 //!   paving       Paver: a stone of the floor as it is dressed and inlaid
-//!   solid        Solid: a flat-faced shape, collided and drawn as one
 //!   stylobate    Stylobate: the stepped floor, laid in paving blocks that each
 //!                stand on a footing of their own
 //! ```
@@ -29,7 +29,6 @@ mod paving;
 mod pediment;
 mod piece;
 mod roof;
-mod solid;
 mod stylobate;
 
 pub(crate) use def::sculptures;

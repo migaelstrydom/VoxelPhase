@@ -29,6 +29,7 @@ mod icosahedron;
 mod jack;
 mod jar;
 mod jenga;
+mod masonry;
 mod menhir;
 mod metal_cube;
 mod moving_platform;

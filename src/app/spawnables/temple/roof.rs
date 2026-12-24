@@ -32,8 +32,8 @@ use super::entablature::{PAINTED, RELIEF};
 use super::layout::{TempleLayout, ROOF_SLOPE};
 use super::paint::{OCHRE, PAN};
 use super::palmette::{palmette, Foot};
-use super::piece::{Joint, Stone};
-use super::solid::Solid;
+use super::piece::bare;
+use crate::app::spawnables::masonry::{Joint, Solid, Stone};
 use crate::rendering::colour::Colour;
 
 /// Half the gap between the panels at the ridge, m: two that share a face
@@ -294,7 +294,7 @@ impl<'a> Slope<'a> {
             .chain([end(self.half)]);
         let section = self.section(RIDGE_GAP, 0.0);
         let mut slabs = backs.zip(fronts).map(|(back, front)| {
-            Stone::new(&Solid::prism_between(
+            bare(&Solid::prism_between(
                 &section,
                 |p| back.along(p.x),
                 |p| front.along(p.x),

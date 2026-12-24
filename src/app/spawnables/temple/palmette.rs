@@ -18,8 +18,8 @@ use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3};
 use super::def::MARBLE_SLOT;
 use super::entablature::RELIEF;
 use super::paint::LAPIS;
-use super::piece::{Stone, BY_THE_METRE};
-use super::solid::Solid;
+use super::piece::bare;
+use crate::app::spawnables::masonry::{Solid, Stone, BY_THE_METRE};
 use crate::model::Detail;
 use crate::rendering::colour::Colour;
 use crate::shape::{ByDetail, Ellipsoid, Faceted, Ovoid, Shape};
@@ -68,7 +68,7 @@ pub(super) fn palmette(height: f32, foot: Foot, petals: Colour, at: Isometry3<f3
     // the face.
     let behind = (RELIEF * FRAC_1_SQRT_2).min(0.6 * depth);
 
-    let stone = Stone::new(&plate(0.0)).dressed(
+    let stone = bare(&plate(0.0)).dressed(
         plate(behind).shape(BY_THE_METRE, LAPIS),
         Isometry3::identity(),
         MARBLE_SLOT,

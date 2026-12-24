@@ -22,8 +22,8 @@ use nalgebra::{UnitQuaternion, Vector2, Vector3};
 use super::entablature::{PAINTED, RELIEF};
 use super::layout::TempleLayout;
 use super::paint::{LAPIS, OCHRE};
-use super::piece::Stone;
-use super::solid::Solid;
+use super::piece::{bare, plain};
+use crate::app::spawnables::masonry::{Solid, Stone};
 use crate::rendering::colour::Colour;
 
 /// Lengths as shares of the columns' height: how deep a beam hangs under the
@@ -104,7 +104,7 @@ pub(super) fn ceiling(lay: &TempleLayout, reach: [f32; 2]) -> Vec<Stone> {
     let cut = |i: usize| (2.0 * i as f32 / hulls as f32 - 1.0) * out;
     let beam = (0..hulls).map(|i| {
         let solid = block([cut(i), cut(i + 1)], [0.0, under], [-half, half]);
-        let stone = Stone::plain(&solid).cracking_at(BENDS);
+        let stone = plain(&solid).cracking_at(BENDS);
         if i == 0 {
             stone
         } else {
@@ -128,7 +128,7 @@ pub(super) fn ceiling(lay: &TempleLayout, reach: [f32; 2]) -> Vec<Stone> {
             [back + GAP, front - GAP],
         );
         let drawn = block(x, [under + RELIEF, top], [back, front]);
-        let slab = Stone::new(&hull).drawn(&drawn, Colour::WHITE);
+        let slab = bare(&hull).drawn(&drawn, Colour::WHITE);
         let fields = [[back, -half], [half, front]];
         let coffered = fields
             .into_iter()
@@ -136,9 +136,7 @@ pub(super) fn ceiling(lay: &TempleLayout, reach: [f32; 2]) -> Vec<Stone> {
         stones.push(coffered);
         let sill = |x: [f32; 2]| {
             let solid = |gap: f32| block(x, [0.0, under], [back + gap, front - gap]);
-            Stone::new(&solid(GAP))
-                .drawn(&solid(0.0), Colour::WHITE)
-                .joined()
+            bare(&solid(GAP)).drawn(&solid(0.0), Colour::WHITE).joined()
         };
         if first {
             stones.push(sill([-out, -inside]));

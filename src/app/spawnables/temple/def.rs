@@ -17,8 +17,9 @@ use super::column::{column, FLUTES};
 use super::entablature::beam;
 use super::layout::{TempleLayout, PHI};
 use super::pediment::{figure_gable, solids_gable};
-use super::piece::{sculpture, Kind, MarblePiece, Stone, TEXTURE_SPAN};
+use super::piece::{marble_piece, Kind, MARBLE_ROCK};
 use super::roof::panel;
+use crate::app::spawnables::masonry::{sculpture, Piece, Stone};
 use crate::app::spawnables::shared::gilt::gilt;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
@@ -36,7 +37,7 @@ const TEXTURE_SIZE: u32 = 256;
 
 /// Marble where it has just broken, as a tint on its texture: whiter and
 /// colder than its weathered face.
-const FRESH_MARBLE: Colour = Colour::new(1.04, 1.1, 1.18, 1.0);
+pub(super) const FRESH_MARBLE: Colour = Colour::new(1.04, 1.1, 1.18, 1.0);
 
 /// Most columns a front may have: a wider roof's slabs would be too thin for
 /// their width to be hulls.
@@ -160,11 +161,7 @@ pub struct MarbleSample {
 /// How the marble shows where it breaks: the same stone, laid flat on the
 /// break.
 pub(super) fn marble_breaks(marble: MaterialId) -> BreakFace {
-    BreakFace {
-        material: marble,
-        colour: FRESH_MARBLE.to_vec4(),
-        texture_span: TEXTURE_SPAN,
-    }
+    MARBLE_ROCK.breaks(marble)
 }
 
 impl TempleDef {
@@ -200,51 +197,46 @@ impl TempleDef {
         (kind, [height].into_iter().chain(counts).collect())
     }
 
-    fn column(&self, lay: &TempleLayout, materials: &[MaterialId], flute: u32) -> MarblePiece {
+    fn column(&self, lay: &TempleLayout, materials: &[MaterialId], flute: u32) -> Piece {
         let key = self.key(Kind::Column, &[flute]);
-        MarblePiece::new(key, column(lay, flute), materials)
+        marble_piece(key, column(lay, flute), materials)
     }
 
-    fn end_beam(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+    fn end_beam(&self, lay: &TempleLayout, materials: &[MaterialId]) -> Piece {
         let key = self.key(Kind::EndBeam, &[self.front_columns]);
-        MarblePiece::new(key, beam(lay, lay.end_run()), materials)
+        marble_piece(key, beam(lay, lay.end_run()), materials)
     }
 
-    fn side_beam(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+    fn side_beam(&self, lay: &TempleLayout, materials: &[MaterialId]) -> Piece {
         let key = self.key(Kind::SideBeam, &[self.side_columns]);
-        MarblePiece::new(key, beam(lay, lay.side_run()), materials)
+        marble_piece(key, beam(lay, lay.side_run()), materials)
     }
 
-    fn solids_gable(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+    fn solids_gable(&self, lay: &TempleLayout, materials: &[MaterialId]) -> Piece {
         let key = self.key(Kind::SolidsGable, &[self.front_columns]);
-        MarblePiece::new(key, solids_gable(lay), materials)
+        marble_piece(key, solids_gable(lay), materials)
     }
 
-    fn figure_gable(&self, lay: &TempleLayout, materials: &[MaterialId]) -> MarblePiece {
+    fn figure_gable(&self, lay: &TempleLayout, materials: &[MaterialId]) -> Piece {
         let key = self.key(Kind::FigureGable, &[self.front_columns]);
-        MarblePiece::new(key, figure_gable(lay), materials)
+        marble_piece(key, figure_gable(lay), materials)
     }
 
     /// A length of the ceiling, reaching `reach` each way from its beam.
-    fn ceiling(
-        &self,
-        lay: &TempleLayout,
-        materials: &[MaterialId],
-        reach: [f32; 2],
-    ) -> MarblePiece {
+    fn ceiling(&self, lay: &TempleLayout, materials: &[MaterialId], reach: [f32; 2]) -> Piece {
         let [back, front] = reach.map(|reach| millimetres(reach) as u32);
         let key = self.key(Kind::Ceiling, &[self.front_columns, back, front]);
-        MarblePiece::new(key, ceiling(lay, reach), materials)
+        marble_piece(key, ceiling(lay, reach), materials)
     }
 
-    fn roof(&self, lay: &TempleLayout, materials: &[MaterialId], side: f32) -> MarblePiece {
+    fn roof(&self, lay: &TempleLayout, materials: &[MaterialId], side: f32) -> Piece {
         let kind = if side > 0.0 {
             Kind::EastRoof
         } else {
             Kind::WestRoof
         };
         let key = self.key(kind, &[self.front_columns, self.side_columns]);
-        MarblePiece::new(key, panel(lay, side), materials)
+        marble_piece(key, panel(lay, side), materials)
     }
 }
 
@@ -319,7 +311,7 @@ impl TempleDef {
         &self,
         lay: &TempleLayout,
         materials: &[MaterialId],
-    ) -> Vec<(MarblePiece, Isometry3<f32>)> {
+    ) -> Vec<(Piece, Isometry3<f32>)> {
         let (px, pz) = (self.pos.0, self.pos.2);
         // A piece described facing +z, stood at (x, y, z) from the temple's
         // middle and turned to face `degrees` round from there.
@@ -522,7 +514,7 @@ mod tests {
         let lying =
             UnitQuaternion::from_axis_angle(&Vector3::z_axis(), std::f32::consts::FRAC_PI_2);
         let at = Vector3::new(0.0, lay.col_base_r + drop, 0.0);
-        MarblePiece::new(key, column(&lay, 0), &MATERIALS).spawn(
+        marble_piece(key, column(&lay, 0), &MATERIALS).spawn(
             &mut world,
             Isometry3::from_parts(at.into(), lying),
             marble_breaks(MARBLE_MATERIAL),
@@ -715,7 +707,7 @@ mod tests {
         for up in [0.3, 0.75, 0.9] {
             let mut world = empty_world();
             let key = (Kind::Column, vec![millimetres(lay.col_height), 0]);
-            MarblePiece::new(key, column(&lay, 0), &MATERIALS).spawn(
+            marble_piece(key, column(&lay, 0), &MATERIALS).spawn(
                 &mut world,
                 Isometry3::identity(),
                 marble_breaks(MARBLE_MATERIAL),
@@ -877,7 +869,7 @@ mod collapse_tests {
     /// `piece`, its own frame lifted off the ground, after a
     /// grenade at `at` in that frame: how many bodies it is then, none of its
     /// stones broken.
-    fn bodies_after_a_grenade(piece: MarblePiece, at: Point3<f32>) -> usize {
+    fn bodies_after_a_grenade(piece: Piece, at: Point3<f32>) -> usize {
         const UP: f32 = 6.0;
         let mut world = World::new();
         breakage::register(&mut world);

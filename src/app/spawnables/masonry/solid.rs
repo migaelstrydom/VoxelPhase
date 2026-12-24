@@ -1,5 +1,5 @@
-//! A convex flat-faced solid, given once and used as both what a stone of
-//! the temple collides as and what it is drawn as.
+//! A convex flat-faced solid, given once and used as both what a stone
+//! collides as and what it is drawn as.
 
 use std::f32::consts::TAU;
 
@@ -13,7 +13,7 @@ use crate::shape::{Faceted, SurfaceUvs};
 
 /// A convex solid by its corners and the corners round each face.
 #[derive(Clone, Debug)]
-pub(super) struct Solid {
+pub struct Solid {
     corners: Vec<Vector3<f32>>,
     faces: Vec<Vec<usize>>,
 }
@@ -95,6 +95,21 @@ impl Solid {
             faces: [(0..n).collect(), (head..head + n).collect()]
                 .into_iter()
                 .chain(walls)
+                .collect(),
+        }
+    }
+
+    /// The solid between two flat rings of as many corners, `head` and
+    /// `foot`, each corner of one over its own of the other, whose sides are
+    /// flat.
+    pub fn between(head: &[Vector3<f32>], foot: &[Vector3<f32>]) -> Self {
+        let n = head.len();
+        let sides = (0..n).map(|i| vec![i, (i + 1) % n, n + (i + 1) % n, n + i]);
+        Self {
+            corners: head.iter().chain(foot).copied().collect(),
+            faces: [(0..n).collect(), (n..2 * n).collect()]
+                .into_iter()
+                .chain(sides)
                 .collect(),
         }
     }

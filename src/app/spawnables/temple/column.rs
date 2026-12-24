@@ -16,8 +16,8 @@ use super::def::{FLUTED, MARBLE_SLOT};
 use super::entablature::RELIEF;
 use super::layout::TempleLayout;
 use super::paint::OCHRE;
-use super::piece::{Stone, TEXTURE_SPAN};
-use super::solid::Solid;
+use super::piece::{bare, plain};
+use crate::app::spawnables::masonry::{Solid, Stone, TEXTURE_SPAN};
 use crate::rendering::colour::Colour;
 use crate::shape::{FlutedShaft, Lathe};
 
@@ -63,7 +63,7 @@ fn shaft(lay: &TempleLayout, flute: u32) -> Stone {
     let look = FlutedShaft::new(rings.collect(), FLUTES, depth);
     let turn = flute as f32 * TAU / FLUTES as f32;
     let turned = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), turn);
-    Stone::new(&Solid::round(&[0.0, 0.5, 1.0].map(level), FLUTES))
+    bare(&Solid::round(&[0.0, 0.5, 1.0].map(level), FLUTES))
         .dressed(
             look,
             Isometry3::from_parts(Vector3::zeros().into(), turned),
@@ -103,7 +103,7 @@ fn capital(lay: &TempleLayout) -> [Stone; 2] {
     };
     let here = Isometry3::identity();
     let hull = [(foot, neck), level(0.0), level(0.4), level(1.0)];
-    let cushion = Stone::new(&Solid::round(&hull, FLUTES))
+    let cushion = bare(&Solid::round(&hull, FLUTES))
         .dressed(
             turned(&[(foot, neck), (collar, neck)], OCHRE),
             here,
@@ -111,7 +111,7 @@ fn capital(lay: &TempleLayout) -> [Stone; 2] {
         )
         .dressed(turned(&curve, Colour::WHITE), here, MARBLE_SLOT);
     let half = lay.abacus_half;
-    let slab = Stone::plain(&Solid::block(
+    let slab = plain(&Solid::block(
         Vector3::new(-half, under, -half),
         Vector3::new(half, lay.col_height, half),
     ));

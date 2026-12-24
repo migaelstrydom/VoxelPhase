@@ -19,8 +19,8 @@ use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3};
 
 use super::layout::TempleLayout;
 use super::paint::{LAPIS, OCHRE, ROSE};
-use super::piece::Stone;
-use super::solid::Solid;
+use super::piece::bare;
+use crate::app::spawnables::masonry::{Solid, Stone};
 use crate::rendering::colour::Colour;
 
 /// The furthest carving goes into or out of a stone's collider, m.
@@ -110,7 +110,7 @@ pub(super) fn beam(lay: &TempleLayout, run: Run) -> Vec<Stone> {
     // only as thick as it is painted on the face.
     let band = if run.corners { inside } else { depth - PAINTED };
 
-    let mut wall = Stone::new(&layer(0.0, frieze_top, 0.0))
+    let mut wall = bare(&layer(0.0, frieze_top, 0.0))
         .drawn(&layer(0.0, taenia, 0.0), Colour::WHITE)
         .drawn(&layer(taenia, architrave, -PAINTED), Colour::WHITE)
         .drawn(&moulding(taenia, architrave, band, 0.0, FLARE), OCHRE)
@@ -118,7 +118,7 @@ pub(super) fn beam(lay: &TempleLayout, run: Run) -> Vec<Stone> {
         .cracking();
     let crown = top - CROWN * lay.cornice_h;
     let out = lay.cornice_out;
-    let mut cornice = Stone::new(&layer(frieze_top, top, out))
+    let mut cornice = bare(&layer(frieze_top, top, out))
         .drawn(&layer(frieze_top, crown, out), Colour::WHITE)
         .drawn(&moulding(crown, top, inside, out, FLARE), Colour::WHITE)
         .cracking();

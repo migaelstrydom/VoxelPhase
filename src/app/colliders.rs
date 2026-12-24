@@ -220,11 +220,11 @@ const BY_HAND: &[(&str, &str)] = &[
         "`build_convex_hull` itself, which the files that predate the fitter call",
     ),
     (
-        "src/app/spawnables/temple/piece.rs",
+        "src/app/spawnables/masonry/piece.rs",
         "each stone's hull is the flat-faced solid its look is dressed on; its flat bearing faces carry what stands on them",
     ),
     (
-        "src/app/spawnables/temple/solid.rs",
+        "src/app/spawnables/masonry/solid.rs",
         "the hull of a flat-faced solid is the solid it draws",
     ),
     (

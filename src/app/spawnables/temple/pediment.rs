@@ -21,8 +21,8 @@ use super::def::GILT;
 use super::entablature::PAINTED;
 use super::layout::TempleLayout;
 use super::paint::LAPIS;
-use super::piece::Stone;
-use super::solid::Solid;
+use super::piece::plain;
+use crate::app::spawnables::masonry::{Solid, Stone};
 use crate::app::spawnables::shared::gilt::GOLD;
 use crate::geometry::PlatonicSolid;
 use crate::rendering::colour::Colour;
@@ -198,7 +198,7 @@ fn gable(
 
     let solid = Solid::prism(&triangle(half, height), back, face);
     let painted = Solid::prism(&triangle(field.half, field.height), face, face + PAINTED);
-    let tympanum = Stone::plain(&solid).drawn(&painted, LAPIS).cracking();
+    let tympanum = plain(&solid).drawn(&painted, LAPIS).cracking();
     let bars = [-1.0_f32, 1.0].map(|side| {
         let profile = [
             Vector2::new(side * half, 0.0),
@@ -206,7 +206,7 @@ fn gable(
             Vector2::new(0.0, field.height),
             Vector2::new(side * field.half, 0.0),
         ];
-        Stone::plain(&Solid::prism(&profile, face, front))
+        plain(&Solid::prism(&profile, face, front))
     });
     [dressing(tympanum, field, face + PAINTED)]
         .into_iter()
@@ -235,7 +235,7 @@ pub(super) fn solids_gable(lay: &TempleLayout) -> Vec<Stone> {
             .polyhedron()
             .edges()
             .into_iter()
-            .fold(Stone::plain(solid), |stone, (a, b)| {
+            .fold(plain(solid), |stone, (a, b)| {
                 let rod = Sweep::through(vec![(corners[a], EDGE), (corners[b], EDGE)])
                     .rings(1)
                     .sides(6)
