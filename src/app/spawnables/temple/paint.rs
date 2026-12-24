@@ -15,6 +15,8 @@ pub(super) const OCHRE: Colour = Colour::new(0.95, 0.66, 0.26, 1.0);
 
 /// The floor's blocks: greyer than the columns, which stand out from it.
 pub(super) const PAVING: Colour = Colour::new(0.86, 0.88, 0.92, 1.0);
+/// The figure let into them: lapis, trodden grey.
+pub(super) const INLAY: Colour = Colour::new(0.27, 0.36, 0.54, 1.0);
 
 /// The roof's pans, a little darker than the covers between them: rain lies
 /// on them.

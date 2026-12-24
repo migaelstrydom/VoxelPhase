@@ -168,6 +168,7 @@ impl Stylobate {
                     high: Vector3::new(east, top as f32 * self.rise, south),
                     joined: [[i > 0, i < x], [j > 0, j < z]],
                     index: pavers.len(),
+                    inlaid: inside,
                 });
             }
         }

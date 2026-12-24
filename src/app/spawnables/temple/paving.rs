@@ -1,5 +1,5 @@
 //! The stones of the temple's floor as they are dressed: marble with every
-//! edge cut back, on rough footings.
+//! edge cut back, on rough footings, and Meno's figure let into the floor.
 //!
 //! ```text
 //!       ╲╱        ╲╱          joints: the cut-back edges of two blocks
@@ -12,12 +12,15 @@
 //!   └──────────────┘
 //! ```
 
-use nalgebra::{Isometry3, Vector3};
+use std::f32::consts::FRAC_PI_2;
+
+use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3};
 
 use super::def::{MARBLE_SLOT, STONE};
+use super::entablature::PAINTED;
 use super::layout::PHI;
-use super::paint::PAVING;
-use super::piece::TEXTURE_SPAN;
+use super::paint::{INLAY, PAVING};
+use super::piece::{BY_THE_METRE, TEXTURE_SPAN};
 use super::solid::Solid;
 use crate::model::Detail;
 use crate::rendering::colour::Colour;
@@ -54,6 +57,8 @@ pub(super) struct Paver {
     pub joined: [[bool; 2]; 2],
     /// Which of the floor's courses it is: each is of a stone of its own.
     pub index: usize,
+    /// Whether Meno's figure is let into its top.
+    pub inlaid: bool,
 }
 
 impl Paver {
@@ -71,6 +76,12 @@ impl Paver {
         let middle = (foot + self.high) * 0.5;
         let marble = self.marble((self.high - foot) * 0.5);
         part = part.shape_at(marble, Isometry3::from(middle), MARBLE_SLOT);
+        if self.inlaid {
+            part = part.shape(
+                self.figure().shape(BY_THE_METRE, self.shade(INLAY)),
+                MARBLE_SLOT,
+            );
+        }
         part.tint(MARBLE_SLOT, Soiled(*self))
     }
 
@@ -100,6 +111,24 @@ impl Paver {
             (low && place[axis] < self.low[axis] + DEEP)
                 || (high && place[axis] > self.high[axis] - DEEP)
         })
+    }
+
+    /// The square Socrates draws for Meno's slave: its corners at the middles
+    /// of the block's sides, it is half the block's square, and the block
+    /// twice it.
+    fn figure(&self) -> Solid {
+        let middle = (self.low + self.high) * 0.5;
+        let reach = (self.high - self.low) * 0.5 - Vector3::repeat(CUT_BACK);
+        let square = [
+            Vector2::new(reach.x, 0.0),
+            Vector2::new(0.0, reach.z),
+            Vector2::new(-reach.x, 0.0),
+            Vector2::new(0.0, -reach.z),
+        ];
+        let laid = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -FRAC_PI_2);
+        Solid::prism(&square, 0.0, PAINTED)
+            .turned(laid)
+            .moved(Vector3::new(middle.x, self.high.y, middle.z))
     }
 
     /// A number of its own from 0 to 1, far from its neighbours'.
