@@ -22,6 +22,10 @@ use crate::collision::sphere_triangle::closest_point_on_triangle;
 use crate::collision::triangle::Triangle;
 use crate::model::Mesh;
 
+/// How near a point is as good as on a mesh, in the cells it is binned in,
+/// which are about two triangles wide.
+const ON_IT: f32 = 0.05;
+
 /// The farthest any point of `a` lies from `b`, or any point of `b` from
 /// `a`, m, up to `reach`.
 pub fn deviation_between(a: &Mesh, b: &Mesh, reach: f32) -> f32 {
@@ -44,6 +48,13 @@ impl MeasuredAgainst {
     pub fn new(mesh: &Mesh) -> Self {
         let (bins, samples) = rayon::join(|| TriangleBins::new(mesh), || samples(mesh));
         Self { bins, samples }
+    }
+
+    /// The nearest of this mesh to `point`, or what is as good as on it:
+    /// which of its triangles, counted as its indices have them, and where.
+    pub fn nearest(&self, point: Vector3<f32>) -> Option<(usize, Vector3<f32>)> {
+        let on_it = self.bins.cell * ON_IT;
+        self.bins.nearest(point, f32::INFINITY, on_it).1
     }
 
     /// How far `other` strays from this mesh, m: the farthest any point of
@@ -141,13 +152,26 @@ impl TriangleBins {
         }
     }
 
-    /// How far `point` lies from the nearest triangle, up to `reach`: the
-    /// cells round its own looked in shell by shell, until the nearest
-    /// found is nearer than any farther shell could be, or no farther than
-    /// `enough`, past which the caller does not care how near it is.
+    /// How far `point` lies from the nearest triangle, up to `reach`, or
+    /// some triangle no farther than `enough`.
     fn distance(&self, point: Vector3<f32>, reach: f32, enough: f32) -> f32 {
+        self.nearest(point, reach, enough).0
+    }
+
+    /// How far `point` lies from the nearest triangle, up to `reach`, with
+    /// that triangle and where on it: the cells round its own looked in
+    /// shell by shell, until the nearest found is nearer than any farther
+    /// shell could be, or no farther than `enough`, past which the caller
+    /// does not care how near it is.
+    fn nearest(
+        &self,
+        point: Vector3<f32>,
+        reach: f32,
+        enough: f32,
+    ) -> (f32, Option<(usize, Vector3<f32>)>) {
+        let mut nearest = (reach, None);
         if self.triangles.is_empty() {
-            return reach;
+            return nearest;
         }
         let home = [0, 1, 2].map(|i| (point[i] / self.cell).floor() as i32);
         // No shell past the one that takes in every triangle.
@@ -155,17 +179,20 @@ impl TriangleBins {
         let span = ((self.high - self.low).max() + outside) / self.cell;
         // Counted in floats, as an unbounded reach is infinitely many cells.
         let last = span.min(reach / self.cell).ceil() as i32 + 1;
-        let mut nearest = reach;
         for shell in 0..=last {
             for key in shell_cells(home, shell) {
                 for &index in self.bins.get(&key).into_iter().flatten() {
                     let closest =
-                        closest_point_on_triangle(point.into(), &self.triangles[index as usize]);
-                    nearest = nearest.min((closest.coords - point).norm());
+                        closest_point_on_triangle(point.into(), &self.triangles[index as usize])
+                            .coords;
+                    let distance = (closest - point).norm();
+                    if distance < nearest.0 {
+                        nearest = (distance, Some((index as usize, closest)));
+                    }
                 }
             }
             // Anything in a farther shell is at least this far.
-            if nearest <= enough.max(shell as f32 * self.cell) {
+            if nearest.0 <= enough.max(shell as f32 * self.cell) {
                 break;
             }
         }

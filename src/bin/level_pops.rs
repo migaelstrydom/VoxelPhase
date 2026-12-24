@@ -61,18 +61,18 @@ fn run(args: &Args) -> Result<(), String> {
     }
     println!("{:<28} level  change  share    from", "look");
     for look in survey(&args.only) {
-        for pop in look.pops.iter().filter(|pop| pop.change >= args.least) {
+        for pop in look.pops.iter().filter(|pop| pop.change.most >= args.least) {
             println!(
                 "{:<28} {:>5} {:>7.1} {:>5.1}% {:>5.0} m",
                 look.name,
                 pop.level,
-                pop.change,
-                100.0 * pop.share,
+                pop.change.most,
+                100.0 * pop.change.share,
                 pop.distance
             );
             if let Some(out) = &args.out {
                 let path = out.join(format!("{}_{}.png", look.name, pop.level));
-                sheet(pop)
+                sheet(&pop.change)
                     .save(&path)
                     .map_err(|error| format!("{}: {error}", path.display()))?;
             }

@@ -6,9 +6,11 @@
 //!            ──▶ appended by slot ──▶ tinted ──▶ split
 //!   coarser: each part's slots simplified together from the level before
 //!            (`simplify`; a part kept as it was if a slot would be lost),
+//!            shaded as the finest is where its rounding is gone
+//!            (`shading`),
 //!            joined by the shapes that make their own levels,
 //!            carved at that level as the finest was ──▶ measured against
-//!            the finest
+//!            the finest ──▶ held back while the change to it shows (`seen`)
 //! ```
 
 use std::sync::Arc;
@@ -18,6 +20,8 @@ use nalgebra::{Matrix4, Point3, Vector3};
 use rayon::prelude::*;
 
 use super::describe::{Part, Placed, Sculpture, Slot};
+use super::seen::{sides, Change, Drawn};
+use super::shading::shaded_as;
 use super::simplify::simplified_together;
 use super::surfaces::CollisionSurfaces;
 use super::tally;
@@ -40,6 +44,24 @@ const MOST_KEPT: f32 = 0.75;
 /// The most levels a sculpture has, the finest included.
 const MOST_LEVELS: usize = 6;
 
+/// How much a change of level may show, as [`Change::most`] says it: less
+/// than is seen at a glance.
+const SHOWS: f32 = 8.0;
+
+/// How much farther off a level is held each time the change to it shows
+/// more than that, and how many times at most.
+const FARTHER: f32 = 1.3;
+const MOST_HELD: usize = 7;
+
+/// The sides a change of level is judged from: so many round, at each
+/// height, degrees.
+const ROUND: usize = 4;
+const HEIGHTS: [f32; 2] = [-20.0, 30.0];
+
+/// How much of a look is looked at, px across, in its middle: enough for all
+/// of most looks where their levels change.
+const ACROSS: usize = 450;
+
 /// A sculpture made at every level of detail it has.
 pub struct Sculpted {
     /// Finest first.
@@ -52,8 +74,49 @@ pub struct Sculpted {
 /// The sculpture made at one level of detail.
 struct Level {
     parts: Vec<Carved>,
-    /// How far it strays from the finest, m.
+    /// How far it strays from the finest, m, or more if the change to it
+    /// would show where that is a pixel.
     deviation: f32,
+}
+
+impl Level {
+    fn drawn(&self) -> Vec<Drawn<'_>> {
+        self.parts
+            .iter()
+            .flat_map(|part| {
+                let placed = part.transform.to_matrix();
+                part.meshes.iter().map(move |(slot, mesh)| Drawn {
+                    placed,
+                    slot: slot.0,
+                    mesh,
+                })
+            })
+            .collect()
+    }
+}
+
+/// How far `level` should be said to stray for the change to it, from the
+/// one of `finer` drawn until then, not to show: how far it does, or more,
+/// so that it is first drawn from farther off.
+fn held_back(finer: &[Level], level: &Level) -> f32 {
+    let mut strays = level.deviation;
+    let Some(before) = finer.iter().rev().find(|finer| finer.deviation < strays) else {
+        return strays;
+    };
+    let (before, after) = (before.drawn(), level.drawn());
+    // Only the sides it still shows from are looked at again from farther off.
+    let mut showing: Vec<(f32, f32)> = sides(ROUND, &HEIGHTS, 0.0).collect();
+    for _ in 0..MOST_HELD {
+        showing = showing
+            .into_par_iter()
+            .filter(|&side| Change::seen(&before, &after, side, strays, ACROSS).most > SHOWS)
+            .collect();
+        if showing.is_empty() {
+            break;
+        }
+        strays *= FARTHER;
+    }
+    strays
 }
 
 /// One part as made at a level: its transform, and a mesh per slot.
@@ -183,14 +246,18 @@ impl Sculpture {
             let own = own_coarsest.map(|coarsest| {
                 carve_all(Share::OwnLevels, detail.min(coarsest), own_spacing.as_ref())
             });
-            let meshes = joined(&simplified, own.as_ref());
+            let shaded = shaded_as_finest(&simplified, &levels[0].parts, &finest_measured);
+            let meshes = joined(&shaded, own.as_ref());
             let count = triangles(&meshes);
             if count as f32 > MOST_KEPT * kept as f32 {
                 break;
             }
             kept = count;
             deviation = deviation.max(self.measured(&meshes, &finest_measured));
-            levels.push(self.level(meshes, deviation));
+            let mut level = self.level(meshes, deviation);
+            level.deviation = held_back(&levels, &level);
+            deviation = level.deviation;
+            levels.push(level);
         }
         Sculpted {
             levels,
@@ -317,6 +384,31 @@ fn joined(simplified: &[Slots], own: Option<&Vec<Slots>>) -> Vec<Slots> {
     joined
 }
 
+/// `simplified`'s meshes, each shaded as the same slot of `finest` is. Only
+/// what is drawn is shaded so: the next level is simplified from the vertices
+/// as they were made.
+fn shaded_as_finest(
+    simplified: &[Slots],
+    finest: &[Carved],
+    measured: &[Vec<MeasuredAgainst>],
+) -> Vec<Slots> {
+    simplified
+        .par_iter()
+        .zip(finest)
+        .zip(measured)
+        .map(|((meshes, finest), measured)| {
+            meshes
+                .par_iter()
+                .zip(&finest.meshes)
+                .zip(measured)
+                .map(|(((slot, mesh), (_, finest)), measured)| {
+                    (*slot, shaded_as(mesh.clone(), finest, measured))
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// How many triangles `parts` have between them.
 fn triangles(parts: &[Slots]) -> usize {
     parts
@@ -393,7 +485,18 @@ impl Sculpted {
         self.levels.len()
     }
 
-    /// How far level `level` strays from the finest, m.
+    /// How many parts it is in.
+    pub fn parts(&self) -> usize {
+        self.levels[0].parts.len()
+    }
+
+    /// Level `level` as it is drawn to be looked at (`seen`).
+    pub fn drawn_at(&self, level: usize) -> Vec<Drawn<'_>> {
+        self.levels[level].drawn()
+    }
+
+    /// How far level `level` strays from the finest at most, m: drawn where
+    /// that is a pixel, the change to it hardly shows.
     pub fn deviation(&self, level: usize) -> f32 {
         self.levels[level].deviation
     }

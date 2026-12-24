@@ -5,20 +5,15 @@
 //!   Sculpted ──each coarser level──▶ the distance it takes over at
 //!                 │                  (its deviation is a pixel there)
 //!                 ▼
-//!   camera: both levels drawn at that size, from several sides (no GPU)
-//!                 ▼
-//!   eye:    both blurred as an eye blurs, and their colours compared ──▶ Pop
+//!   sculpture::seen: both levels drawn at that size, and compared (no GPU)
 //!                 ▼
 //!   survey: the worst side of each level of every look, the worst look first
 //!   sheet:  before, after and the difference, as a picture
 //! ```
 //!
-//! A level's deviation says how far its surface has moved, and not what is
-//! seen of it: a petal that moves a centimetre can sink behind the plate it
-//! lies on, and a groove be gone.
+//! The sculptor holds a level back until the change to it hardly shows from a
+//! few sides (`Sculpture::sculpt`); this looks from others.
 
-mod camera;
-mod eye;
 mod sheet;
 mod survey;
 

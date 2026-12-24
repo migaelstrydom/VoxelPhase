@@ -4,7 +4,8 @@
 //! which the simplifier keeps.
 //!
 //! ```text
-//!   (slot, mesh)… ──joined, slot as an attribute, poles welded──▶ simplify
+//!   (slot, mesh)… ──joined, slot as an attribute, hairlines closed,
+//!                    poles welded──▶ simplify
 //!                 ──▶ split back by slot
 //! ```
 //!
@@ -19,6 +20,7 @@ use mesh_simplify::{simplify, Options};
 use rustc_hash::FxHashMap;
 
 use super::describe::Slot;
+use super::hairlines::closed;
 use crate::model::{Look, Mesh, MeshPrimitive};
 use crate::rendering::vertex::Vertex;
 
@@ -101,7 +103,18 @@ fn reduced_together(meshes: &[&Mesh], options: Options) -> Vec<Mesh> {
         .enumerate()
         .flat_map(|(slot, mesh)| mesh.vertices.iter().map(move |v| (slot, v)))
         .collect();
-    let positions: Vec<[f32; 3]> = vertices.iter().map(|(_, v)| v.pos.into()).collect();
+    let positions = closed(&vertices.iter().map(|(_, v)| v.pos).collect::<Vec<_>>());
+    let closed: Vec<Vertex> = vertices
+        .iter()
+        .zip(&positions)
+        .map(|((_, vertex), &pos)| Vertex { pos, ..**vertex })
+        .collect();
+    let vertices: Vec<(usize, &Vertex)> = vertices
+        .iter()
+        .map(|(slot, _)| *slot)
+        .zip(&closed)
+        .collect();
+    let positions: Vec<[f32; 3]> = positions.into_iter().map(Into::into).collect();
     let attributes: Vec<f32> = vertices
         .iter()
         .flat_map(|&(slot, v)| {

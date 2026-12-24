@@ -15,8 +15,11 @@
 
 mod cache;
 mod describe;
+mod hairlines;
 pub mod pattern;
 mod sculpted;
+pub mod seen;
+mod shading;
 mod simplify;
 mod surfaces;
 mod tally;
@@ -24,6 +27,8 @@ mod tint;
 
 pub use cache::{millimetres, MadeOnce, SculptCache};
 pub use describe::{Part, Sculpture, Slot, Take};
+#[cfg(test)]
+pub(crate) use hairlines::closed;
 pub use pattern::{Clouds, SkinPattern, Spots, Veins};
 pub use sculpted::Sculpted;
 pub use simplify::flats_merged;
