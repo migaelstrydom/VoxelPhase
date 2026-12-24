@@ -204,9 +204,9 @@ impl Crater {
     /// searched over. Call before carving it.
     ///
     /// The region is sized by what the carve changes, not by its sphere. A
-    /// charge set off in the open spends its budget on the nearest rock, so its
-    /// radius can reach ten metres to take a thin cap off a wall; reading a box
-    /// that size around it costs tens of milliseconds and finds only air.
+    /// charge set off away from the rock takes only a cap off it, with a sphere
+    /// that is mostly air; reading a box that size costs far more and finds
+    /// nothing.
     pub(super) fn survey(grid: &ChunkGrid, center: Point3<f32>, radius: f32) -> Self {
         let step = grid.voxel_size();
         let cut = CutExtent::of(grid, center, radius);

@@ -8,6 +8,7 @@
 //!
 //! ```text
 //!   Blast ──▶ budget = yield x charge confinement   (how enclosed the charge is)
+//!         │                  x coupling             (how near the ground is)
 //!         └─▶ spend outward, cost = toughness x voxel volume x voxel confinement
 //!         └─▶ the radius where the budget runs out ──▶ Chunk::carve_sphere
 //! ```
@@ -28,6 +29,14 @@
 //! performs, which is what stops craters putting a step in the density field
 //! that marching cubes would read as a slope. A budget that picked out
 //! individual voxels could not carve smoothly.
+//!
+//! # Standoff
+//!
+//! Air carries little of a blast into the ground. A charge that touches the
+//! ground spends its whole budget on it; across a gap the budget falls away
+//! ([`Coupling`]), and one that goes off higher up, on top of an arch, digs
+//! nothing. Without that it would spend everything on the nearest ground
+//! however far below, and scrape a wide shallow dish out of it.
 //!
 //! # Confinement
 //!
@@ -68,6 +77,25 @@ impl ConfinementRange {
     }
 }
 
+/// How much of a charge's budget reaches the ground across the air between
+/// them: all of it, falling to none.
+#[derive(Debug, Clone, Copy)]
+pub struct Coupling {
+    /// The furthest the nearest solid sample may be for all of it to, m. A
+    /// charge touching the ground is up to a voxel from one.
+    pub full_within: f32,
+    /// How far off that sample is when none of it does, m.
+    pub none_beyond: f32,
+}
+
+impl Coupling {
+    /// The share of the budget spent on ground `distance` away.
+    pub fn at(&self, distance: f32) -> f32 {
+        let gap = self.none_beyond - self.full_within;
+        ((self.none_beyond - distance) / gap).clamp(0.0, 1.0)
+    }
+}
+
 /// Tuning for how a charge converts into removed terrain.
 #[derive(Debug, Clone, Copy)]
 pub struct BlastConfig {
@@ -78,6 +106,9 @@ pub struct BlastConfig {
     /// Hard cap on how far the cut can reach, whatever the budget affords.
     /// Keeps a charge in loose sand from excavating half a level.
     pub max_radius: f32,
+
+    /// How the budget falls as the ground gets further from the charge.
+    pub coupling: Coupling,
 
     /// How much the budget grows as the detonation point becomes enclosed.
     pub charge_confinement: ConfinementRange,
@@ -98,6 +129,10 @@ impl Default for BlastConfig {
         Self {
             charge_yield: 12.0,
             max_radius: 8.0,
+            coupling: Coupling {
+                full_within: 2.0,
+                none_beyond: 3.0,
+            },
             charge_confinement: ConfinementRange {
                 exposed: 1.0,
                 buried: 3.0,
@@ -127,6 +162,10 @@ impl BlastConfig {
         Self {
             charge_yield: f32::MAX,
             max_radius: radius,
+            coupling: Coupling {
+                full_within: radius,
+                none_beyond: 2.0 * radius,
+            },
             charge_confinement: neutral,
             voxel_confinement: neutral,
             charge_probe_radius: radius,
@@ -144,8 +183,8 @@ struct Candidate {
 
 /// Radius the charge can actually afford to cut, in grid-local units.
 ///
-/// Returns `None` when there is nothing to remove — no solid within reach, or
-/// nothing but indestructible material.
+/// Returns `None` when there is nothing to remove — no solid within reach,
+/// nothing but indestructible material, or a charge too far off to dig.
 ///
 /// Indestructible voxels are skipped rather than charged for: bedrock stops the
 /// cut reaching *it*, but does not shield the destructible rock beside it, which
@@ -157,12 +196,6 @@ pub fn effective_radius(
     config: &BlastConfig,
 ) -> Option<f32> {
     let step = grid.voxel_size();
-    let budget = config.charge_yield
-        * config.charge_confinement.at(enclosure(
-            grid,
-            lattice_points(centre, config.charge_probe_radius, step),
-        ));
-
     let volume = step.powi(3);
     let mut candidates: Vec<Candidate> = lattice_points(centre, config.max_radius, step)
         .filter_map(|sample| {
@@ -179,6 +212,17 @@ pub fn effective_radius(
         .collect();
 
     candidates.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+
+    let coupled = config.coupling.at(candidates.first()?.distance);
+    if coupled <= 0.0 {
+        return None;
+    }
+    let enclosed = enclosure(
+        grid,
+        lattice_points(centre, config.charge_probe_radius, step),
+    );
+    let budget = config.charge_yield * config.charge_confinement.at(enclosed) * coupled;
+
     // A voxel's enclosure is the expensive part, and only the voxels reached
     // before the budget runs out need it.
     let cost = |candidate: &Candidate| {
@@ -485,6 +529,27 @@ mod tests {
                     spread <= 0.5,
                     "{material:?} at {at:?}: radii at 1, 0.5, 0.25 m are {radii:?}"
                 );
+            }
+        }
+    }
+
+    /// A charge digs less the higher it goes off over the ground, and nothing
+    /// from the top of an arch, at any voxel size.
+    #[test]
+    fn a_charge_in_the_air_digs_less_and_from_high_up_nothing() {
+        let config = BlastConfig::default();
+        for step in [1.0, 0.5, 0.25] {
+            let grid = ground_at(step, VoxelMaterial::Grass, 10.0);
+            let dug = |up: f32| -> f32 {
+                let centre = Point3::new(0.0, up, 0.0);
+                let radius = effective_radius(&grid, centre, &config).unwrap_or(0.0);
+                let solid =
+                    lattice_points(centre, radius, step).filter(|p| grid.get(*p).is_solid());
+                solid.count() as f32 * step.powi(3)
+            };
+            assert!(dug(2.5) > 0.0 && dug(2.5) < 0.7 * dug(1.0), "at {step} m");
+            for up in [3.5, 4.5, 7.0] {
+                assert_eq!(dug(up), 0.0, "{up} m up, at {step} m");
             }
         }
     }

@@ -124,10 +124,11 @@ depth   = radius − distance to the nearest of them
 region  = changed grown by margin,   margin = clamp(3 · depth, 6 voxels, 32 voxels)
 ```
 
-The box is sized by what the carve changes, not by its sphere. A grenade in
-the open spends its budget on the nearest rock, so its radius can be 11 m to
-take a thin cap off a wall 11 m away. Sized from that radius, the survey read
-89³ samples of mostly air and cost 25 ms (ISSUES.md R17). For a grenade on a
+The box is sized by what the carve changes, not by its sphere. A charge off
+the ground takes a cap off it with a sphere that is mostly air, which a box
+round the sphere would read too. (A grenade digs only ground within 3 m,
+`terrain::blast`, "Standoff"; ISSUES.md R17 is from before that, when one took
+a thin cap off a wall 11 m away and its survey cost 25 ms.) For a grenade on a
 surface, depth is about the radius and the region is what it always was.
 
 The margin was the reach of the search before the race (below) grew the

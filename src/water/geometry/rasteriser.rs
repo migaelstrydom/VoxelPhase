@@ -1038,7 +1038,7 @@ mod in_a_level {
     #[test]
     fn a_ledge_blown_from_under_the_rim_raises_no_floor() {
         let level = load_level(Path::new("levels/floating_island.level.ron")).unwrap();
-        for at in [(22.0, 0.0, 21.0), (23.0, 0.0, 27.0), (25.0, -2.0, 20.0)] {
+        for at in [(22.0, 0.0, 21.0), (20.0, 0.0, 24.0), (24.0, -2.0, 21.0)] {
             let at = Point3::new(at.0, at.1, at.2);
             let mut terrain = build_terrain(&level);
             let (mut rasteriser, mut graph) = SpanRasteriser::build(&terrain);
