@@ -12,9 +12,7 @@
 //!   └──────────────┘
 //! ```
 
-use std::f32::consts::FRAC_PI_2;
-
-use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3};
+use nalgebra::{Isometry3, Vector3};
 
 use super::def::{MARBLE_SLOT, STONE};
 use super::entablature::PAINTED;
@@ -24,8 +22,8 @@ use super::piece::{BY_THE_METRE, TEXTURE_SPAN};
 use super::solid::Solid;
 use crate::model::Detail;
 use crate::rendering::colour::Colour;
-use crate::sculpture::{Part, Spot, Tint};
-use crate::shape::{BevelledBox, ByDetail, Shape, SurfaceUvs};
+use crate::sculpture::Part;
+use crate::shape::{BandedBox, ByDetail, Shape, SurfaceUvs};
 
 /// How far the edges of a block are cut back, m: a joint is twice as wide.
 /// Its course collides as the box it was cut from, whose corners stand out
@@ -34,14 +32,33 @@ use crate::shape::{BevelledBox, ByDetail, Shape, SurfaceUvs};
 const CUT_BACK: f32 = 0.017;
 /// How far across the rough stone one repeat of its texture reaches, m.
 const ROUGH_SPAN: f32 = 3.0;
-/// How much of its light the stone keeps in the depth of a joint, where dirt
-/// has gathered; none has on the edge above, and the joint shades between.
-const SOILED: f32 = 0.2;
-/// How near where two blocks meet a corner is in the depth of the joint, m.
-const DEEP: f32 = 0.002;
-/// The least a normal's greatest component is on a face square to the axes:
-/// it is 0.71 on a cut-back edge.
-const SQUARE: f32 = 0.9;
+/// How wide a band of shade a stone has along the edges where it meets
+/// another, m: dirt in a joint, and the overhang of a step.
+const BAND: f32 = 0.07;
+/// How much of its edge's light is left in the depth of a joint.
+const DEEP: f32 = 0.4;
+
+/// How much of its light a stone loses at the edge.
+struct Shade {
+    /// Where it meets the stone beside it.
+    joint: f32,
+    /// Where it lies on the course below.
+    step: f32,
+}
+
+/// Near to, and from afar, where the band makes up for the cut-back edge it
+/// is drawn without.
+const NEAR: Shade = Shade {
+    joint: 0.14,
+    step: 0.32,
+};
+const AFAR: Shade = Shade {
+    joint: 0.24,
+    step: 0.4,
+};
+
+/// How far in from its corners the inlaid figure is of its full height, m.
+const THINS: f32 = 0.04;
 /// How much lighter or darker than the rest a block may be.
 const VARIES: f32 = 0.05;
 
@@ -82,53 +99,44 @@ impl Paver {
                 MARBLE_SLOT,
             );
         }
-        part.tint(MARBLE_SLOT, Soiled(*self))
+        part
     }
 
-    /// Its marble, of `half` its size. From where its cut-back edges would be
-    /// thinner than a pixel, and their shade break up into dots, it is a
-    /// plain box.
+    /// Its marble, of `half` its size: shaded toward the stones it meets,
+    /// and its edges cut back, until that is too fine to see.
     fn marble(&self, half: Vector3<f32>) -> ByDetail {
         let (from, colour) = (self.quarried(), self.shade(PAVING));
+        let joined = self.joined;
         ByDetail::new(Detail::FINEST.coarser(), move |detail| {
-            let cut_back = if detail == Detail::FINEST {
-                CUT_BACK
-            } else {
-                0.0
-            };
-            BevelledBox::new(half, cut_back)
+            let shade = if detail == Detail::FINEST { NEAR } else { AFAR };
+            let [x, z] = joined.map(|sides| sides.map(|met| if met { shade.joint } else { 0.0 }));
+            let stone = BandedBox::new(half, BAND, [x, [shade.step, 0.0], z])
                 .uv_scale(1.0 / TEXTURE_SPAN)
                 .textured_from(from)
-                .colour(colour)
-                .mesh()
-        })
-    }
-
-    /// Whether `place` on it is where it meets the block beside it. Where it
-    /// lies on the course below, its overhang is shade enough.
-    fn meets_at(&self, place: Vector3<f32>) -> bool {
-        [0, 2].iter().zip(self.joined).any(|(&axis, [low, high])| {
-            (low && place[axis] < self.low[axis] + DEEP)
-                || (high && place[axis] > self.high[axis] - DEEP)
+                .colour(colour);
+            if detail == Detail::FINEST {
+                stone.cut_back(CUT_BACK, DEEP).mesh()
+            } else {
+                stone.mesh()
+            }
         })
     }
 
     /// The square Socrates draws for Meno's slave: its corners at the middles
     /// of the block's sides, it is half the block's square, and the block
     /// twice it.
+    ///
+    /// It thins out to its edge: a square one, lit as a wall, would be a dark
+    /// line thinner than a pixel round it.
     fn figure(&self) -> Solid {
         let middle = (self.low + self.high) * 0.5;
-        let reach = (self.high - self.low) * 0.5 - Vector3::repeat(CUT_BACK);
-        let square = [
-            Vector2::new(reach.x, 0.0),
-            Vector2::new(0.0, reach.z),
-            Vector2::new(-reach.x, 0.0),
-            Vector2::new(0.0, -reach.z),
-        ];
-        let laid = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -FRAC_PI_2);
-        Solid::prism(&square, 0.0, PAINTED)
-            .turned(laid)
-            .moved(Vector3::new(middle.x, self.high.y, middle.z))
+        let reach = (self.high - self.low) * 0.5;
+        let reach = reach.x.min(reach.z) - CUT_BACK;
+        Solid::round(&[(0.0, reach), (PAINTED, reach - THINS)], 4).moved(Vector3::new(
+            middle.x,
+            self.high.y,
+            middle.z,
+        ))
     }
 
     /// A number of its own from 0 to 1, far from its neighbours'.
@@ -146,18 +154,5 @@ impl Paver {
     fn shade(&self, colour: Colour) -> Colour {
         let light = 1.0 + VARIES * (2.0 * self.lot() - 1.0);
         Colour::new(colour.r * light, colour.g * light, colour.b * light, 1.0)
-    }
-}
-
-/// The dirt in the joints round a stone: on its cut-back edges, and not on
-/// the faces that meet, clean where a stone beside it is gone.
-struct Soiled(Paver);
-
-impl Tint for Soiled {
-    fn mark(&self, spot: &Spot) -> (Vector3<f32>, f32) {
-        let cut_back = spot.normal.amax() < SQUARE;
-        let soiled = cut_back && self.0.meets_at(spot.pos);
-        let cover = if soiled { 1.0 } else { 0.0 };
-        (Vector3::repeat(SOILED), cover)
     }
 }

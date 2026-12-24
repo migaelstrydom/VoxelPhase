@@ -23,8 +23,6 @@ pub struct BevelledBox {
     bevel: f32,
     /// Texture coordinates per metre across its faces.
     uv_scale: f32,
-    /// Where in its texture its middle is, m.
-    textured_from: Vector3<f32>,
     colour: Colour,
 }
 
@@ -36,7 +34,6 @@ impl BevelledBox {
             half,
             bevel,
             uv_scale: 1.0,
-            textured_from: Vector3::zeros(),
             colour: Colour::WHITE,
         }
     }
@@ -44,13 +41,6 @@ impl BevelledBox {
     /// With `per_metre` texture coordinates a metre across its faces.
     pub fn uv_scale(mut self, per_metre: f32) -> Self {
         self.uv_scale = per_metre;
-        self
-    }
-
-    /// Its texture read as though its middle were at `place`, in metres: boxes
-    /// of one size cut from different places in the same stone.
-    pub fn textured_from(mut self, place: Vector3<f32>) -> Self {
-        self.textured_from = place;
         self
     }
 
@@ -66,9 +56,6 @@ impl Shape for BevelledBox {
         let (mut vertices, indices) = bevelled_box(self.half, self.bevel, self.uv_scale);
         let colour = self.colour.to_vec4();
         for vertex in &mut vertices {
-            let (u_axis, v_axis) = tangent_axes(dominant_axis(vertex.normal));
-            let from = Vector2::new(self.textured_from[u_axis], self.textured_from[v_axis]);
-            vertex.tex_coords += from * self.uv_scale;
             vertex.color = colour;
         }
         Mesh::new(vertices, indices)
@@ -76,7 +63,7 @@ impl Shape for BevelledBox {
 }
 
 /// A rectangular prism of the given half-extents with every edge cut back by
-/// `bevel`; a plain box if it is 0.
+/// `bevel`.
 ///
 /// The solid is the box intersected with its twelve edge planes, which gives
 /// 24 vertices — every permutation of one coordinate at its half-extent and
@@ -119,10 +106,6 @@ fn bevelled_box(half: Vector3<f32>, bevel: f32, uv_scale: f32) -> (Vec<Vertex>, 
                 ],
             );
         }
-    }
-
-    if bevel <= 0.0 {
-        return (builder.vertices, builder.indices);
     }
 
     // Twelve bevels, one per box edge: a rectangle spanning the shared axis.
@@ -305,24 +288,6 @@ mod tests {
 
     fn mesh(half: Vector3<f32>) -> (Vec<Vertex>, Vec<u32>) {
         bevelled_box(half, half.min() * 0.14, 1.0)
-    }
-
-    #[test]
-    fn with_no_bevel_it_is_a_plain_box() {
-        let (vertices, indices) = bevelled_box(slab(), 0.0, 1.0);
-        assert_eq!(indices.len() / 3, 12);
-        assert!(vertices.iter().all(|v| v.pos.abs() == slab()));
-    }
-
-    /// Two boxes of a size show different parts of the texture.
-    #[test]
-    fn its_texture_is_read_where_it_was_cut_from() {
-        let whole = BevelledBox::new(slab(), 0.05).uv_scale(0.5);
-        let moved = whole.textured_from(Vector3::new(0.3, 0.7, 1.1)).mesh();
-        for (a, b) in whole.mesh().vertices.iter().zip(&moved.vertices) {
-            assert_eq!(a.pos, b.pos);
-            assert!((a.tex_coords - b.tex_coords).norm() > 0.1);
-        }
     }
 
     /// Six rectangles, twelve bevel rectangles and eight corner triangles:

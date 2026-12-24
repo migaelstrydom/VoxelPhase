@@ -10,7 +10,7 @@
 //!   long and thin, gathered:           Strands
 //!   a web on rays:                     Fin
 //!   a column's, cut into flutes:         FlutedDrum · FlutedShaft
-//!   flat-faced:                        Block · BevelledBox · Stepped · Faceted · HullSolid
+//!   flat-faced:                        Block · BevelledBox · BandedBox · Stepped · Faceted · HullSolid
 //!   a hull worn down:                  WornHull
 //!   modelled in lumps, skinned:        Clay
 //!   another, less what is never seen:  Trimmed
@@ -25,6 +25,7 @@
 //! (`measure`). `ByDetail` is the override, for what the simplifier makes
 //! worse of: it makes its own levels.
 
+mod banded_box;
 mod bevelled_box;
 mod by_detail;
 mod clay;
@@ -51,6 +52,7 @@ mod trimmed;
 mod warp;
 mod worn_hull;
 
+pub use banded_box::BandedBox;
 #[cfg(test)]
 pub(crate) use bevelled_box::distinct_normals;
 pub use bevelled_box::BevelledBox;

@@ -614,12 +614,12 @@ mod tests {
             .map(|primitive| primitive.mesh.indices.len() / 3)
             .sum();
         let each = triangles / courses.len();
-        assert!((44..70).contains(&each), "{each} triangles a course");
-        // Square-edged from afar.
+        assert!((60..130).contains(&each), "{each} triangles a course");
+        // From afar, square-edged boxes with their bands.
         for course in courses {
             let (far, strays) = course.look.at_level(1);
             let drawn: usize = far.iter().map(|p| p.mesh.indices.len() / 3).sum();
-            assert!(drawn <= 36, "{drawn} triangles from afar");
+            assert!(drawn <= 60, "{drawn} triangles from afar");
             assert!((0.005..0.03).contains(&strays), "{strays} m off");
         }
     }
