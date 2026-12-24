@@ -40,12 +40,12 @@ use crate::app::spawnables::{
     BrazierDef, CapsuleDef, CoralDef, CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef,
     DrumDef, FencePostDef, FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind,
     GlassSheetDef, GlazedOrbDef, GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef,
-    HouseDef, HoverSledDef, IceBoxDef, IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef,
-    JarKind, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef, OctahedronDef,
-    OutcropDef, OutcropForm, OutcropStone, OysterShellDef, PearlDef, PendulumDef, PlankBridgeDef,
-    PlankDef, PlatonicSolidDef, PlayWheelDef, PomegranateDef, Proposition, PumpDef, PyramidDef,
-    RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef, TableDef,
-    TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
+    HornedGateDef, HouseDef, HoverSledDef, IceBoxDef, IceWallDef, IcosahedronDef, IglooDef,
+    JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef,
+    OctahedronDef, OutcropDef, OutcropForm, OutcropStone, OysterShellDef, PearlDef, PendulumDef,
+    PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef, PomegranateDef, Proposition, PumpDef,
+    PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef,
+    TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
     VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
@@ -1971,6 +1971,14 @@ pub enum LevelObject {
         #[serde(default = "TrilithonDef::default_density")]
         density: f32,
     },
+    /// Horned gate: two lapis horns meeting in a pointed arch, loose masonry.
+    HornedGate {
+        pos: (f32, f32, f32),
+        #[serde(default)]
+        yaw: f32,
+        #[serde(default = "HornedGateDef::default_size")]
+        size: f32,
+    },
     /// Classical Greek Doric temple with peristyle colonnade.
     Temple {
         pos: (f32, f32, f32),
@@ -2201,6 +2209,7 @@ impl LevelObject {
             LevelObject::Jenga { base, .. } => ("Jenga", point(base)),
             LevelObject::PlankBridge { pos, .. } => ("PlankBridge", point(pos)),
             LevelObject::Trilithon { pos, .. } => ("Trilithon", point(pos)),
+            LevelObject::HornedGate { pos, .. } => ("HornedGate", point(pos)),
             LevelObject::Temple { pos, .. } => ("Temple", point(pos)),
             LevelObject::Dropped(inner) => {
                 let info = inner.describe();
@@ -2430,6 +2439,10 @@ impl LevelObject {
                 *upright_half_depth,
                 *yaw,
             ),
+            LevelObject::HornedGate { yaw, size, .. } => {
+                let (half_x, half_z) = HornedGateDef::half_footprint(*size);
+                rect(half_x, half_z, *yaw)
+            }
             LevelObject::Temple {
                 pos,
                 column_height,
@@ -2597,6 +2610,7 @@ impl LevelObject {
             | LevelObject::Tower { .. }
             | LevelObject::BoxWall { .. }
             | LevelObject::HoneycombWall { .. }
+            | LevelObject::HornedGate { .. }
             | LevelObject::Trampoline { .. }
             | LevelObject::HoverSled { .. }
             | LevelObject::Table { .. }
@@ -2856,6 +2870,10 @@ impl LevelObject {
                 *yaw += turn;
             }
             LevelObject::Trilithon { pos, yaw, .. } => {
+                p3(pos);
+                *yaw += turn;
+            }
+            LevelObject::HornedGate { pos, yaw, .. } => {
                 p3(pos);
                 *yaw += turn;
             }
@@ -3753,6 +3771,11 @@ impl LevelObject {
                 density: *density,
             }),
 
+            LevelObject::HornedGate { pos, yaw, size } => Box::new(HornedGateDef {
+                pos: *pos,
+                yaw: *yaw,
+                size: *size,
+            }),
             LevelObject::Temple {
                 pos,
                 column_height,

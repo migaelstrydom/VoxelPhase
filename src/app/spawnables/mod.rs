@@ -22,6 +22,7 @@ mod glass_sheet;
 mod glazed_orb;
 mod glowing_orb;
 mod hex_prism;
+mod horned_gate;
 mod house;
 mod hover_sled;
 mod ice;
@@ -83,6 +84,7 @@ pub use glass_sheet::GlassSheetDef;
 pub use glazed_orb::GlazedOrbDef;
 pub use glowing_orb::GlowingOrbDef;
 pub use hex_prism::{HexPrismDef, HoneycombWallDef};
+pub use horned_gate::HornedGateDef;
 pub use house::HouseDef;
 pub use hover_sled::{
     pod_anchors as hover_sled_pod_anchors, sled_parts as hover_sled_parts, HoverSledDef,

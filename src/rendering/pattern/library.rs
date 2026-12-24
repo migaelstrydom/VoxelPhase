@@ -269,6 +269,36 @@ pub const HONED_MARBLE: Pattern = Pattern {
     ],
 };
 
+/// Lapis: clouds of a second blue, a few long veins of calcite (the light
+/// slot) and flecks of pyrite (the accent) scattered through it.
+pub const LAPIS: Pattern = Pattern {
+    name: "lapis",
+    layers: &[
+        Layer::Wash {
+            scale: 2.0,
+            octaves: 3,
+            towards: Slot::Dark,
+            amount: 0.8,
+        },
+        Layer::Streak {
+            scale: 2.0,
+            octaves: 3,
+            elongation: 3.0,
+            sharpness: 14.0,
+            amount: 0.4,
+            towards: Slot::Light,
+        },
+        Layer::Patch {
+            scale: 24.0,
+            octaves: 1,
+            threshold: 0.8,
+            span: 0.1,
+            amount: 0.8,
+            towards: Slot::Accent,
+        },
+    ],
+};
+
 /// Cast aggregate: broad staining over a coarse speckle, and no veins — poured
 /// concrete has no crystal structure to crack along.
 pub const CONCRETE: Pattern = Pattern {
@@ -489,6 +519,7 @@ mod tests {
         WEATHERED_STONE,
         MARBLE,
         HONED_MARBLE,
+        LAPIS,
         CONCRETE,
         SLATE,
         ICE,

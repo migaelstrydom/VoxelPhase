@@ -68,6 +68,8 @@ Level(
                 HeavyCrate(pos: (-14.0, 0.5, -14.0), size: 0.5),
                 HexPrism(pos: (0.0, 0.5, -14.0)),
                 HoneycombWall(base: (14.0, 0.0, -14.0), columns: 2, rows: 2, radius: 0.4, half_height: 0.25),
+                // 13 m wide: off the grid, past its last row.
+                HornedGate(pos: (0.0, 0.0, 76.0)),
                 House(pos: (28.0, 1.5, -14.0), half_extents: (2.0, 1.5, 2.0)),
                 HoverSled(pos: (42.0, 0.0, -14.0), yaw: -90.0),
                 IceBox(pos: (56.0, 0.36, -14.0), half_extents: (0.35, 0.35, 0.35)),
