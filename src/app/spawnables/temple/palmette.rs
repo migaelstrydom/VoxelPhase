@@ -11,7 +11,7 @@
 //! One hull holds it: the outline round the petals' tips. The plate behind
 //! them is that outline drawn in by no more than a collider may stray.
 
-use std::f32::consts::FRAC_1_SQRT_2;
+use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
 use nalgebra::{Isometry3, UnitQuaternion, Vector2, Vector3};
 
@@ -20,8 +20,9 @@ use super::entablature::RELIEF;
 use super::paint::LAPIS;
 use super::piece::{Stone, BY_THE_METRE};
 use super::solid::Solid;
+use crate::model::Detail;
 use crate::rendering::colour::Colour;
-use crate::shape::{Ellipsoid, Ovoid};
+use crate::shape::{ByDetail, Ellipsoid, Faceted, Ovoid, Shape};
 
 /// Its petals, and how far round from upright the outermost lean, radians.
 const PETALS: usize = 7;
@@ -34,8 +35,9 @@ const HEART_R: f32 = 0.1;
 const HALF_DEPTH: f32 = 0.06;
 /// Half a petal's width, as a share of its length.
 const PETAL_WIDTH: f32 = 0.21;
-/// Segments round a petal.
+/// Segments round a petal, and sides to it from afar.
 const ROUND: u32 = 10;
+const ROUND_AFAR: usize = 8;
 
 /// Its foot: half its width, and how far below the palmette's own zero its
 /// corners toward -x and +x reach, m, where it is let into a slope.
@@ -77,7 +79,7 @@ pub(super) fn palmette(height: f32, foot: Foot, petals: Colour, at: Isometry3<f3
             radii,
             turn: UnitQuaternion::from_axis_angle(&Vector3::z_axis(), lean),
         };
-        Ovoid::new(ellipsoid, petals).segments(ROUND)
+        petal(ellipsoid, depth - behind, petals)
     };
     let boss = HEART_R * height;
     let stone = stone.dressed(
@@ -94,10 +96,88 @@ pub(super) fn palmette(height: f32, foot: Foot, petals: Colour, at: Isometry3<f3
     })
 }
 
+/// A petal, or the heart: `ellipsoid`, turned about z, whose plate's faces are
+/// `plate` out from its middle. Simplified, it would sink the centimetre into
+/// the plate that hides it, and a gold palmette turn blue; so from afar it is
+/// what stands out of the plate, as low pyramids.
+fn petal(ellipsoid: Ellipsoid, plate: f32, colour: Colour) -> ByDetail {
+    ByDetail::new(Detail::FINEST.coarser(), move |detail| {
+        if detail == Detail::FINEST {
+            Ovoid::new(ellipsoid, colour).segments(ROUND).mesh()
+        } else {
+            afar(&ellipsoid, plate).colour(colour).mesh()
+        }
+    })
+}
+
+/// The caps of `ellipsoid` that stand out of a plate whose faces are `plate`
+/// from its middle, as pyramids over as much of the plate as they cover.
+fn afar(ellipsoid: &Ellipsoid, plate: f32) -> Faceted {
+    let radii = ellipsoid.radii;
+    let step = TAU / ROUND_AFAR as f32;
+    // A polygon of the area of the ellipse it stands for.
+    let fuller = (step / step.sin()).sqrt();
+    let share = fuller * (1.0 - (plate / radii.z).powi(2)).max(0.0).sqrt();
+    let rim = |z: f32| {
+        (0..ROUND_AFAR).map(move |i| {
+            let (sin, cos) = (i as f32 * step).sin_cos();
+            Vector3::new(share * radii.x * cos, share * radii.y * sin, z)
+        })
+    };
+    let peaks = [plate, -plate].map(|z| Vector3::new(0.0, 0.0, radii.z.copysign(z)));
+    let corners = rim(plate)
+        .chain(rim(-plate))
+        .chain(peaks)
+        .map(|corner| ellipsoid.centre + ellipsoid.turn * corner)
+        .collect();
+    let n = ROUND_AFAR;
+    let faces = (0..n)
+        .map(|i| (i, (i + 1) % n))
+        .flat_map(|(i, next)| {
+            [
+                vec![i, next, 2 * n],
+                vec![n + next, n + i, 2 * n + 1],
+                vec![n + i, n + next, next, i],
+            ]
+        })
+        .collect();
+    Faceted::new(corners, faces, BY_THE_METRE)
+}
+
 /// Where petal `petal` ends on a palmette one tall: on an ellipse, so that
 /// the outline through them all is convex.
 fn tip(petal: usize) -> Vector2<f32> {
     let round = (2.0 * petal as f32 / (PETALS - 1) as f32 - 1.0) * SPREAD;
     let rise = 1.0 - HEART;
     Vector2::new(HALF_WIDTH * round.sin(), HEART + rise * round.cos())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// From afar as much of a petal stands out of the plate as near to, and
+    /// nothing of it has sunk behind it.
+    #[test]
+    fn a_petal_covers_as_much_of_its_plate_from_afar() {
+        let radii = Vector3::new(0.08, 0.3, 0.05);
+        let ellipsoid = Ellipsoid {
+            centre: Vector3::zeros(),
+            radii,
+            turn: UnitQuaternion::identity(),
+        };
+        let plate = 0.036;
+        let mesh = afar(&ellipsoid, plate).mesh();
+        let mut covered = 0.0;
+        for t in mesh.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[t[i] as usize].pos);
+            let across = (b - a).cross(&(c - a));
+            if a.z.min(b.z).min(c.z) > plate - 1e-5 {
+                assert!(across.z > 0.0, "it faces out");
+                covered += 0.5 * across.z;
+            }
+        }
+        let cap = 0.5 * TAU * radii.x * radii.y * (1.0 - (plate / radii.z).powi(2));
+        assert!((covered - cap).abs() < 0.01 * cap, "{covered} of {cap} m²");
+    }
 }
