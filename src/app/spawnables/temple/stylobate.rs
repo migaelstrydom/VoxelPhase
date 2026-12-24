@@ -2,7 +2,8 @@
 //! ground alone.
 //!
 //! ```text
-//!   Stylobate ── sculpture ──▶ one stepped solid ─┐
+//!   Stylobate ── sculpture ──▶ a dressed stone per course (`paving`) ── drawn
+//!             ── bulk ───────▶ one stepped solid ─┐
 //!             ── plan ───────▶ CutPlan ───────────┴─▶ Laid: a course of a
 //!                                                     block per tile
 //!   once a column bay: joints right through          │
@@ -22,7 +23,8 @@ use std::sync::{Arc, LazyLock};
 use nalgebra::{Isometry3, Point3, Vector2, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
-use super::def::{RUBBLE, STONE};
+use super::def::{marble_breaks, MARBLE_SLOT, PAVING_STONE, STONE};
+use super::paving::Paver;
 use crate::cleave::{BrittleSolid, CleaveRule};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
@@ -35,29 +37,23 @@ use crate::fracture::{
 use crate::held::{HeldTiles, Skin};
 use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc, RigidBodyHandle};
-use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::ColliderSubstance;
-use crate::sculpture::{flats_merged, millimetres, MadeOnce, Part, SculptCache, Sculpture};
+use crate::sculpture::{flats_merged, millimetres, MadeOnce, Part, Sculpture};
 use crate::shape::{Stepped, SurfaceUvs, Tier};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
-use crate::tiling::{CutPlan, CutTree, LookCutter, LooseTile, SurfaceCutter, TileBuilder};
+use crate::tiling::{CutPlan, CutTree, LookCutter, SurfaceCutter, TileBuilder};
 
 /// How far below the ground it is laid from it reaches, m: what the ground
 /// holds it by, and what closes the gap under it where the ground dips.
 const SUNK: f32 = 0.35;
-/// How far across it one repeat of the stone's texture reaches, m.
-const TEXTURE_SPAN: f32 = 3.0;
-/// Stone where a block has parted from the next, as a tint on its texture:
-/// paler than its weathered face.
-const FRESH: Colour = Colour::new(1.1, 1.08, 1.05, 1.0);
 /// How far above a tread the course over it is cut off, m: cut at the tread
 /// itself, the tread would go with the course above, whose hull would then
 /// reach out over it.
 const OVER_TREAD: f32 = 0.002;
-/// Most corners of a course's hull. It is a box, but its look has corners
-/// along its edges too, where the cuts met them: held to eight, a hull may
+/// Most corners of a course's hull. It is a box, but what it is wrapped round
+/// has corners along its edges too, where the cuts met them: held to eight, a hull may
 /// keep one of those and lose one of the box's.
 const MOST_CORNERS: usize = 24;
 
@@ -81,8 +77,7 @@ const BED_REACH: f32 = 1.0;
 /// What shapes a stylobate, in millimetres: the key it is kept by.
 type Key = Vec<i32>;
 
-/// Every stylobate's look, and every one laid out.
-static LOOKS: LazyLock<SculptCache<Key>> = LazyLock::new(SculptCache::new);
+/// Every stylobate laid out.
 static LAID: LazyLock<MadeOnce<Key, Laid>> = LazyLock::new(MadeOnce::new);
 
 /// A stepped stone floor, about the middle of the ground it is laid on.
@@ -133,8 +128,62 @@ impl Stylobate {
             .collect()
     }
 
-    /// It whole: one stepped solid of rough stone.
+    /// It as it is drawn: a part to each course of each block, in the order
+    /// the plan parts them.
     pub fn sculpture(&self) -> Sculpture {
+        self.pavers()
+            .iter()
+            .fold(Sculpture::new(), |floor, paver| floor.part(paver.part()))
+    }
+
+    /// The stone of each course of each block, in the order the plan parts
+    /// them.
+    fn pavers(&self) -> Vec<Paver> {
+        let [x, z] = self.joints.each_ref().map(Vec::len);
+        let mut pavers = Vec::new();
+        for (i, j) in (0..=x).flat_map(|i| (0..=z).map(move |j| (i, j))) {
+            let courses = self.courses_at(i, j);
+            for course in 0..courses {
+                let inside = courses == 1;
+                let below = self.steps as usize - 1 - course;
+                let out = if inside {
+                    0.0
+                } else {
+                    below as f32 * self.tread
+                };
+                let ([west, east], [north, south]) =
+                    (self.between(0, i, out), self.between(1, j, out));
+                let foot = if course == 0 {
+                    -SUNK
+                } else {
+                    course as f32 * self.rise
+                };
+                let top = if inside {
+                    self.steps
+                } else {
+                    course as u32 + 1
+                };
+                pavers.push(Paver {
+                    low: Vector3::new(west, foot, north),
+                    high: Vector3::new(east, top as f32 * self.rise, south),
+                    joined: [[i > 0, i < x], [j > 0, j < z]],
+                    index: pavers.len(),
+                });
+            }
+        }
+        pavers
+    }
+
+    /// Where the `index`th block along `axis` (x, then z) begins and ends, in
+    /// a course that reaches `out` past the top all round.
+    fn between(&self, axis: usize, index: usize, out: f32) -> [f32; 2] {
+        let (joints, edge) = (&self.joints[axis], self.half[axis] + out);
+        let begins = index.checked_sub(1).map_or(-edge, |before| joints[before]);
+        [begins, joints.get(index).copied().unwrap_or(edge)]
+    }
+
+    /// What it fills: one stepped solid, which it is cut from and collides as.
+    fn bulk(&self) -> Sculpture {
         let tiers = (0..self.steps)
             .map(|step| Tier {
                 half: self
@@ -143,8 +192,8 @@ impl Stylobate {
                 top: (step + 1) as f32 * self.rise,
             })
             .collect();
-        let uvs = SurfaceUvs::PerMetre(1.0 / TEXTURE_SPAN);
-        Sculpture::new().part(Part::new().shape(Stepped::new(-SUNK, tiers, uvs), STONE))
+        let solid = Stepped::new(-SUNK, tiers, SurfaceUvs::Fitted);
+        Sculpture::new().part(Part::new().shape(solid, STONE))
     }
 
     /// How many courses each block is laid in, in the order the plan parts
@@ -189,13 +238,14 @@ impl Stylobate {
 
     fn lay(&self) -> Laid {
         // A sculpture's slots stand for the materials it will be drawn in.
-        let slots = [MaterialId(STONE.0 as u32)];
-        let sculpted = LOOKS.get(self.key(), || self.sculpture());
-        let whole = sculpted.looks(&slots).swap_remove(0);
-        let surface = sculpted.collision_surface(0, Tolerance::HELD);
+        let slots = [STONE, MARBLE_SLOT].map(|slot| MaterialId(slot.0 as u32));
+        let dressed = self.sculpture().sculpt().looks(&slots);
+        let bulk = self.bulk().sculpt();
+        let whole = bulk.looks(&slots).swap_remove(0);
+        let surface = bulk.collision_surface(0, Tolerance::HELD);
         let plan = self.plan();
 
-        let breaks = &breaks(&slots);
+        let breaks = &marble_breaks(slots[MARBLE_SLOT.0]);
         let looks = plan
             .deal(&mut LookCutter { breaks }, whole)
             .into_iter()
@@ -209,10 +259,12 @@ impl Stylobate {
 
         let (loose, about): (Vec<(Look, Wrapped)>, Vec<_>) = tiles
             .into_iter()
+            .zip(dressed)
             .zip(ids)
-            .map(|(tile, id)| {
-                let LooseTile { look, hull } = tile.expect("every course has stone in it");
-                let hull = hull.expect("a course is a box");
+            .map(|((tile, look), id)| {
+                let hull = tile
+                    .and_then(|tile| tile.hull)
+                    .expect("every course is a box of stone");
                 let middle = hull.frame.translation.vector;
                 let id = id.expect("the surface is cut as the look is");
                 ((look.moved(-middle), hull), (id, Point3::from(middle)))
@@ -254,7 +306,7 @@ impl Stylobate {
         let skins = laid.blocks.iter().flatten().map(|course| &course.skin);
         let held = HeldTiles::new(laid.division.clone(), skins.zip(handles.copied()));
 
-        let breaks = breaks(materials);
+        let breaks = marble_breaks(materials[MARBLE_SLOT.0]);
         laid.blocks
             .iter()
             .zip(blocks)
@@ -293,10 +345,10 @@ fn block_body(
         let hull = &course.hull;
         let collider = course
             .skin
-            .collider(hull.hull.clone(), RUBBLE.physics.density)
+            .collider(hull.hull.clone(), PAVING_STONE.physics.density)
             .offset_translation(hull.frame.translation.vector - middle)
             .offset_rotation(hull.frame.rotation)
-            .of(&RUBBLE);
+            .of(&PAVING_STONE);
         physics
             .world
             .attach_collider(body, collider)
@@ -373,7 +425,7 @@ impl Block<'_> {
             .collect();
         let centres: Vec<_> = blocks.iter().map(|b| b.frame.translation.vector).collect();
         let pieces = CarvedPieces::new(blocks, breaks, |hull| {
-            ColliderDesc::convex_hull(hull).of(&RUBBLE)
+            ColliderDesc::convex_hull(hull).of(&PAVING_STONE)
         });
         let cuttable = self
             .colliders
@@ -452,15 +504,6 @@ impl Block<'_> {
                 .build(),
             None => entity.build(),
         }
-    }
-}
-
-/// How the stone is drawn where blocks part, in `materials`.
-fn breaks(materials: &[MaterialId]) -> BreakFace {
-    BreakFace {
-        material: materials[STONE.0],
-        colour: FRESH.to_vec4(),
-        texture_span: TEXTURE_SPAN,
     }
 }
 
@@ -550,7 +593,7 @@ mod tests {
             .collect()
     }
 
-    /// A floor is cut some twenty times each way, and every cut splits the
+    /// A floor is cut some ten times each way, and every cut splits the
     /// flat faces it crosses; its courses are drawn as the boxes they are.
     #[test]
     fn its_courses_are_drawn_in_few_triangles() {
@@ -570,7 +613,46 @@ mod tests {
             .map(|primitive| primitive.mesh.indices.len() / 3)
             .sum();
         let each = triangles / courses.len();
-        assert!((12..60).contains(&each), "{each} triangles a course");
+        assert!((44..70).contains(&each), "{each} triangles a course");
+        // Square-edged from afar.
+        for course in courses {
+            let (far, strays) = course.look.at_level(1);
+            let drawn: usize = far.iter().map(|p| p.mesh.indices.len() / 3).sum();
+            assert!(drawn <= 36, "{drawn} triangles from afar");
+            assert!((0.005..0.03).contains(&strays), "{strays} m off");
+        }
+    }
+
+    /// Each course is drawn as the stone dressed for it: it reaches as far as
+    /// the hull it collides as, less its cut-back edges, every way.
+    #[test]
+    fn its_courses_are_drawn_where_they_collide() {
+        let floor = Stylobate {
+            half: Vector2::new(3.0, 4.0),
+            steps: 3,
+            rise: 0.3,
+            tread: 0.4,
+            joints: [vec![-1.0, 1.0], vec![-2.0, 0.0, 2.0]],
+        };
+        for course in floor.laid().blocks.iter().flatten() {
+            let drawn: Vec<Vector3<f32>> = course
+                .look
+                .primitives()
+                .iter()
+                .flat_map(|primitive| primitive.mesh.vertices.iter().map(|v| v.pos))
+                .collect();
+            let turn = course.hull.frame.rotation;
+            for way in [Vector3::x(), Vector3::y(), Vector3::z()] {
+                for way in [way, -way] {
+                    let look = drawn.iter().map(|at| at.dot(&way)).fold(f32::MIN, f32::max);
+                    let hull = course.hull.hull.vertices.iter();
+                    let hull = hull
+                        .map(|at| (turn * *at).dot(&way))
+                        .fold(f32::MIN, f32::max);
+                    assert!((look - hull).abs() < 0.01, "{look} against {hull}");
+                }
+            }
+        }
     }
 
     #[test]

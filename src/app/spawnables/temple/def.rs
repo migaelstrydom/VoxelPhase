@@ -63,19 +63,21 @@ const MARBLE_SEED: u32 = 202;
 /// keeps a column's shaft from repeating its own capital's markings.
 const FLUTED_SEED: u32 = 303;
 
-/// Rough quarried stone, used for the stylobate the temple stands on.
-///
-/// Sandstone's appearance over authored physics: the friction of dry masonry.
+/// Rough quarried stone, what the floor's blocks are footed with in the
+/// ground.
+const RUBBLE: Substance = substance::SANDSTONE;
+
+/// The floor's marble: the temple's, with the friction of dry masonry.
 /// Much more, and the slabs of a cracked floor wedge in each other over a
 /// crater and never drop into it.
-pub(super) const RUBBLE: Substance = substance::SANDSTONE.with_coefficients(0.05, 0.6, 2400.0);
+pub(super) const PAVING_STONE: Substance = MARBLE.with_coefficients(0.05, 0.6, 2400.0);
 
 /// Honed marble left out of doors: the columns, the entablature, the
 /// pediments and the roof. Warm ivory with a rose cast, veined in grey-rose,
 /// and matte: stone that has stood in the weather scatters the sky instead
 /// of mirroring it, so its shaded faces stay stone-coloured.
 ///
-/// Denser and slicker than the rubble it rests on. How it grips and how it
+/// Denser and slicker than the floor it rests on. How it grips and how it
 /// shines are authored apart: the friction is the solver's, the finish the
 /// eye's.
 ///

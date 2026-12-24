@@ -1,4 +1,4 @@
-//! The temple's paint, as tints on its marble, whose veins show through: a
+//! The temple's colours, as tints on its marble, whose veins show through: a
 //! Greek temple was painted, and these are the garden's lapis and rose
 //! (`docs/VISUAL_DIRECTION.md`), faded by the weather.
 
@@ -12,6 +12,9 @@ pub(super) const ROSE: Colour = Colour::new(0.88, 0.57, 0.52, 1.0);
 /// Ochre, for gold where gilt would glitter: the band under the frieze, and
 /// the roof's palmettes, where a mirror would show only sky.
 pub(super) const OCHRE: Colour = Colour::new(0.95, 0.66, 0.26, 1.0);
+
+/// The floor's blocks: greyer than the columns, which stand out from it.
+pub(super) const PAVING: Colour = Colour::new(0.86, 0.88, 0.92, 1.0);
 
 /// The roof's pans, a little darker than the covers between them: rain lies
 /// on them.
