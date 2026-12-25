@@ -15,8 +15,9 @@ use crate::components::RigidBodyComponent;
 use crate::core::error::EngineResult;
 use crate::hanging::Hanging;
 use crate::rendering::colour::Colour;
-use crate::rendering::material::{MaterialId, SurfaceFinish};
+use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::rendering::pattern;
+use crate::rendering::reflection::Reflects;
 use crate::rendering::substance::palette::Palette;
 use crate::rendering::substance::{self, Substance};
 use crate::sculpture::{millimetres, SculptCache, Sculpture, Slot};
@@ -59,6 +60,13 @@ pub(super) const GILDED: Rock = Rock {
     slot: GILT_SLOT,
     ..LAPIS_ROCK
 };
+
+/// The gate's gilding, mirroring the sky alone. What surrounds a piece is seen
+/// from its middle, and a collar knocked loose of its drum but still in place
+/// has its middle between two stones: it would mirror only their dark ends.
+fn gate_gilt() -> Material {
+    gilt().with_reflections(Reflects::Sky)
+}
 
 /// A horned gate. Its arch spans along x before it is turned by `yaw`, so
 /// the way through it runs along z.
@@ -161,7 +169,7 @@ impl Spawnable for HornedGateDef {
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
         Ok(vec![
             ctx.patterned(&LAPIS, &pattern::LAPIS, LAPIS_SEED, TEXTURE_SIZE)?,
-            ctx.materials.register(gilt()),
+            ctx.materials.register(gate_gilt()),
         ])
     }
 
