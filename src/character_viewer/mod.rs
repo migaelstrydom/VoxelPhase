@@ -3,6 +3,7 @@
 mod contract;
 mod driver;
 mod ferry_scenarios;
+mod garden_scenarios;
 mod harm_scenarios;
 mod ledge_scenarios;
 mod outcrop_scenarios;

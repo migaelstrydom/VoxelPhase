@@ -1,4 +1,4 @@
-//! Things hung from something that can fall: a body on a ball joint, let go once what it hangs from gives way.
+//! Things hung from something that can fall: a body on a ball joint or an axle, let go once what it hangs from gives way.
 //!
 //! ```text
 //!   Hanging (on the hung body) ── hook: a collider of the body it hangs from

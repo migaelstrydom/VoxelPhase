@@ -1,10 +1,10 @@
 //! What a hung body hangs from.
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Point3, UnitVector3, Vector3};
 use specs::{Component, VecStorage};
 
 use crate::physics::{
-    ColliderHandle, ConstraintHandle, ConstraintKind, PhysicsWorld, RigidBodyHandle,
+    ColliderHandle, ConstraintHandle, ConstraintKind, PhysicsWorld, RigidBody, RigidBodyHandle,
 };
 
 /// How far its hook may be carried from where it was hung before the body
@@ -19,7 +19,7 @@ const STIRRED: f32 = 1e-3;
 /// still, m.
 const PLUMB: f32 = 0.01;
 
-/// A body hanging on a ball joint from a collider of another.
+/// A body hanging from a collider of another, on a ball joint or an axle.
 #[derive(Component)]
 #[storage(VecStorage)]
 pub struct Hanging {
@@ -43,7 +43,7 @@ struct HookMotion {
 
 impl Hanging {
     /// Hangs `body` from `hook`, a collider of `from`, by the point `at` of
-    /// the world. `None` if either is not there.
+    /// the world, to swing any way. `None` if either is not there.
     pub fn hang(
         physics: &mut PhysicsWorld,
         body: RigidBodyHandle,
@@ -51,13 +51,43 @@ impl Hanging {
         hook: ColliderHandle,
         at: Point3<f32>,
     ) -> Option<Self> {
+        Self::joined(physics, body, from, hook, at, |_, on_body| {
+            ConstraintKind::world_ball_joint(body, at, on_body, 0.0, f32::MAX)
+        })
+    }
+
+    /// Hangs `body` as [`hang`](Self::hang) does, on an axle along `axis` of
+    /// the world: it tips about that and turns no other way.
+    pub fn on_axle(
+        physics: &mut PhysicsWorld,
+        body: RigidBodyHandle,
+        from: RigidBodyHandle,
+        hook: ColliderHandle,
+        at: Point3<f32>,
+        axis: UnitVector3<f32>,
+    ) -> Option<Self> {
+        Self::joined(physics, body, from, hook, at, |hung, on_body| {
+            let turn = hung.rotation();
+            ConstraintKind::world_hinge(body, at, on_body, axis, &turn, 0.0, f32::MAX)
+        })
+    }
+
+    /// Hangs `body` on the joint `joint` makes of it and the point of it, in
+    /// its frame, that it hangs by.
+    fn joined(
+        physics: &mut PhysicsWorld,
+        body: RigidBodyHandle,
+        from: RigidBodyHandle,
+        hook: ColliderHandle,
+        at: Point3<f32>,
+        joint: impl FnOnce(&RigidBody, Vector3<f32>) -> ConstraintKind,
+    ) -> Option<Self> {
         let holder = physics.body(from)?;
         let hook_frame = physics
             .collider(hook)?
             .world_transform(holder.position(), holder.rotation());
         let hung = physics.body(body)?;
-        let on_body = hung.rotation().inverse() * (at - hung.position());
-        let joint = ConstraintKind::world_ball_joint(body, at, on_body, 0.0, f32::MAX);
+        let joint = joint(hung, hung.rotation().inverse() * (at - hung.position()));
         Some(Self {
             joint: physics.create_constraint(joint),
             from,
@@ -79,18 +109,25 @@ impl Hanging {
         let Some(joint) = physics.constraint_mut(self.joint) else {
             return false;
         };
-        let ConstraintKind::BallJoint {
-            body_b,
-            local_anchor_a,
-            anchor_velocity,
-            ..
-        } = &mut joint.kind
-        else {
-            unreachable!("a body hangs on a ball joint");
+        // An axle has no speed of its own to state: its body is carried along
+        // by the position correction alone.
+        let mut still = Vector3::zeros();
+        let (body, anchor, anchor_velocity) = match &mut joint.kind {
+            ConstraintKind::BallJoint {
+                body_b,
+                local_anchor_a,
+                anchor_velocity,
+                ..
+            } => (*body_b, local_anchor_a, anchor_velocity),
+            ConstraintKind::Hinge {
+                body_b,
+                local_anchor_a,
+                ..
+            } => (*body_b, local_anchor_a, &mut still),
+            _ => unreachable!("a body hangs on a ball joint or an axle"),
         };
-        let body = *body_b;
-        if (hook.at.coords - *local_anchor_a).norm() > STIRRED {
-            *local_anchor_a = hook.at.coords;
+        if (hook.at.coords - *anchor).norm() > STIRRED {
+            *anchor = hook.at.coords;
             *anchor_velocity = hook.velocity;
             physics.wake_body(body);
         } else {

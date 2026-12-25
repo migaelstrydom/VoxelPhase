@@ -99,6 +99,21 @@ impl Solid {
         }
     }
 
+    /// A cone of `sides` sides about +Y, its foot at the origin: `radius` to
+    /// the corners of its foot, and `height` to its point.
+    pub fn cone(radius: f32, height: f32, sides: u32) -> Self {
+        let n = sides as usize;
+        let foot = (0..n).map(|i| {
+            let (sin, cos) = (i as f32 * TAU / n as f32).sin_cos();
+            Vector3::new(radius * cos, 0.0, radius * sin)
+        });
+        let walls = (0..n).map(|i| vec![i, (i + 1) % n, n]);
+        Self {
+            corners: foot.chain([Vector3::y() * height]).collect(),
+            faces: [(0..n).collect()].into_iter().chain(walls).collect(),
+        }
+    }
+
     /// The solid between two flat rings of as many corners, `head` and
     /// `foot`, each corner of one over its own of the other, whose sides are
     /// flat.

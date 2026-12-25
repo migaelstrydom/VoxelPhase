@@ -2,6 +2,7 @@
 //! folder, and how to build one (looks as sculptures) in `README.md`.
 
 mod apple;
+mod archimedes;
 mod banana;
 mod barrel;
 mod beach_ball;
@@ -65,6 +66,7 @@ mod voussoir_arch;
 mod wall;
 
 pub use apple::{AppleDef, AppleKind};
+pub use archimedes::{ArchimedesTombDef, BalanceDef, TurnedSolid, TurnedStoneDef};
 pub use banana::BananaDef;
 pub use barrel::{BarrelDef, BARREL_RADIUS};
 pub use beach_ball::{BeachBallDef, RADIUS as BEACH_BALL_RADIUS};

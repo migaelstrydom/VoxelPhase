@@ -273,6 +273,11 @@ impl Piece {
     /// `breaks` where they parted. `None` for a piece none of whose stones
     /// crack.
     fn cracking(&self, breaks: BreakFace) -> Option<(CleaveRule, CarvedPieces)> {
+        let weakest = self
+            .stones
+            .iter()
+            .filter_map(|stone| stone.cracks)
+            .reduce(f32::min)?;
         let blocks: Vec<CarvedBlock> = (0..self.stones.len())
             .filter(|&index| self.stones[index].cracks.is_some())
             .map(|index| CarvedBlock {
@@ -281,12 +286,8 @@ impl Piece {
                 look: self.looks[index].clone(),
             })
             .collect();
-        if blocks.is_empty() {
-            return None;
-        }
         let mass: f32 = self.stones.iter().map(Stone::mass).sum();
-        let weakest = self.stones.iter().filter_map(|stone| stone.cracks);
-        let rule = stone_cleaving(mass * weakest.fold(1.0, f32::min));
+        let rule = stone_cleaving(mass * weakest);
         let substance = self.stones[0].rock.substance;
         let halves = CarvedPieces::new(blocks, breaks, move |hull| {
             ColliderDesc::convex_hull(hull).of(&substance)

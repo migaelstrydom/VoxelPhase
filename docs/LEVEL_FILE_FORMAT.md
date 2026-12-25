@@ -860,6 +860,32 @@ clear of anything dropped onto its place, and on ground level enough that
 Demo levels built on this: `thin_ice`, `wrecking_yard`, `skyway`,
 `test_arena`; every room in `levels/rooms/` ends at a brazier.
 
+## Archimedes' balance
+
+A balance big enough to load by hand, and stones to weigh on it
+(`src/app/spawnables/archimedes/`, `levels/archimedes_garden.level.ron`).
+Nothing checks for an answer: the beam lies as the loads in its pans have it.
+
+```ron
+// `pos` is the ground under the axle; the beam lies along x, turned by `yaw`
+// degrees. `lean` runs from -1 (the -x pan on the ground) to 1. A pan already
+// loaded is authored down, or the beam falls to it as soon as it wakes.
+Balance(pos: (0.0, 0.0, 14.0), lean: -1.0),
+
+// Sphere, Cone or Cylinder, `pos` the middle of its foot. All three are as
+// wide as they are high, so of one `radius` (default 0.28) the sphere and the
+// cone together weigh what the cylinder does.
+TurnedStone(pos: (-2.16, 0.06, 14.0), solid: Cylinder),
+
+// His tomb: a sphere in a cylinder, on a column.
+ArchimedesTomb(pos: (-3.0, 0.0, 32.0)),
+```
+
+A raised pan is at the player's head, so give them a bank to load it from,
+its top level for a few metres: off the crest of a slope they arrive in the
+air. A stone comes through a drop of a metre and a half, and a grenade cracks
+the cylinder and the cone.
+
 ## Integration with App::new()
 
 The change to `App::new()` is minimal. Replace the hardcoded spawn block (lines 66–99) with:

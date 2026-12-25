@@ -36,17 +36,18 @@ use crate::app::creatures::{
     TurtleDef,
 };
 use crate::app::spawnables::{
-    AppleDef, AppleKind, AshlarDef, BananaDef, BarrelDef, BeachBallDef, BoxDef, BoxWallDef,
-    BrazierDef, CapsuleDef, CoralDef, CrateDef, CypressDef, DodecahedronDef, DolosDef, DominoDef,
-    DrumDef, FencePostDef, FleshStoneDef, FountainDef, FramedWindowDef, FruitDef, FruitKind,
-    GlassSheetDef, GlazedOrbDef, GlowingOrbDef, HeavyCrateDef, HexPrismDef, HoneycombWallDef,
-    HornedGateDef, HouseDef, HoverSledDef, IceBoxDef, IceWallDef, IcosahedronDef, IglooDef,
-    JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal, MetalCubeDef, MovingPlatformDef,
-    OctahedronDef, OutcropDef, OutcropForm, OutcropStone, OysterShellDef, PearlDef, PendulumDef,
-    PlankBridgeDef, PlankDef, PlatonicSolidDef, PlayWheelDef, PomegranateDef, Proposition, PumpDef,
-    PyramidDef, RockDef, ScrollDef, SeesawDef, ShrubDef, Spawnable, StackDef, StackItemDef,
-    TableDef, TempleDef, TetrahedronDef, TimberDef, TowerDef, TrampolineDef, TreeDef, TrilithonDef,
-    VoussoirArchDef, WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
+    AppleDef, AppleKind, ArchimedesTombDef, AshlarDef, BalanceDef, BananaDef, BarrelDef,
+    BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef, CoralDef, CrateDef, CypressDef,
+    DodecahedronDef, DolosDef, DominoDef, DrumDef, FencePostDef, FleshStoneDef, FountainDef,
+    FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef,
+    HeavyCrateDef, HexPrismDef, HoneycombWallDef, HornedGateDef, HouseDef, HoverSledDef, IceBoxDef,
+    IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal,
+    MetalCubeDef, MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone,
+    OysterShellDef, PearlDef, PendulumDef, PlankBridgeDef, PlankDef, PlatonicSolidDef,
+    PlayWheelDef, PomegranateDef, Proposition, PumpDef, PyramidDef, RockDef, ScrollDef, SeesawDef,
+    ShrubDef, Spawnable, StackDef, StackItemDef, TableDef, TempleDef, TetrahedronDef, TimberDef,
+    TowerDef, TrampolineDef, TreeDef, TrilithonDef, TurnedSolid, TurnedStoneDef, VoussoirArchDef,
+    WickerDef, BARREL_RADIUS, BEACH_BALL_RADIUS,
 };
 use crate::geometry::PlatonicSolid;
 use crate::platform::{DeckSuspension, RouteLoop};
@@ -1979,6 +1980,28 @@ pub enum LevelObject {
         #[serde(default = "HornedGateDef::default_size")]
         size: f32,
     },
+    /// A balance to weigh stones in: a beam on a frame, a pan at each end.
+    Balance {
+        pos: (f32, f32, f32),
+        #[serde(default)]
+        yaw: f32,
+        #[serde(default)]
+        lean: f32,
+    },
+    /// A sphere, a cone or a cylinder of one bore, to weigh against each
+    /// other.
+    TurnedStone {
+        pos: (f32, f32, f32),
+        solid: TurnedSolid,
+        #[serde(default = "TurnedStoneDef::default_radius")]
+        radius: f32,
+    },
+    /// Archimedes' tomb: a column with a sphere in a cylinder on it.
+    ArchimedesTomb {
+        pos: (f32, f32, f32),
+        #[serde(default)]
+        yaw: f32,
+    },
     /// Classical Greek Doric temple with peristyle colonnade.
     Temple {
         pos: (f32, f32, f32),
@@ -2210,6 +2233,9 @@ impl LevelObject {
             LevelObject::PlankBridge { pos, .. } => ("PlankBridge", point(pos)),
             LevelObject::Trilithon { pos, .. } => ("Trilithon", point(pos)),
             LevelObject::HornedGate { pos, .. } => ("HornedGate", point(pos)),
+            LevelObject::Balance { pos, .. } => ("Balance", point(pos)),
+            LevelObject::TurnedStone { pos, .. } => ("TurnedStone", point(pos)),
+            LevelObject::ArchimedesTomb { pos, .. } => ("ArchimedesTomb", point(pos)),
             LevelObject::Temple { pos, .. } => ("Temple", point(pos)),
             LevelObject::Dropped(inner) => {
                 let info = inner.describe();
@@ -2439,6 +2465,15 @@ impl LevelObject {
                 *upright_half_depth,
                 *yaw,
             ),
+            LevelObject::Balance { yaw, .. } => {
+                let (half_x, half_z) = BalanceDef::half_footprint();
+                rect(half_x, half_z, *yaw)
+            }
+            LevelObject::TurnedStone { radius, .. } => Disc { radius: *radius },
+            LevelObject::ArchimedesTomb { yaw, .. } => {
+                let half = ArchimedesTombDef::half_footprint();
+                rect(half, half, *yaw)
+            }
             LevelObject::HornedGate { yaw, size, .. } => {
                 let (half_x, half_z) = HornedGateDef::half_footprint(*size);
                 rect(half_x, half_z, *yaw)
@@ -2611,6 +2646,8 @@ impl LevelObject {
             | LevelObject::BoxWall { .. }
             | LevelObject::HoneycombWall { .. }
             | LevelObject::HornedGate { .. }
+            | LevelObject::Balance { .. }
+            | LevelObject::ArchimedesTomb { .. }
             | LevelObject::Trampoline { .. }
             | LevelObject::HoverSled { .. }
             | LevelObject::Table { .. }
@@ -2625,6 +2662,7 @@ impl LevelObject {
             // about the vertical, and regular solids whose resting pose is
             // arbitrary anyway.
             LevelObject::Barrel { .. }
+            | LevelObject::TurnedStone { .. }
             | LevelObject::BeachBall { .. }
             | LevelObject::Pearl { .. }
             | LevelObject::Pomegranate { .. }
@@ -2873,7 +2911,10 @@ impl LevelObject {
                 p3(pos);
                 *yaw += turn;
             }
-            LevelObject::HornedGate { pos, yaw, .. } => {
+            LevelObject::TurnedStone { pos, .. } => p3(pos),
+            LevelObject::HornedGate { pos, yaw, .. }
+            | LevelObject::Balance { pos, yaw, .. }
+            | LevelObject::ArchimedesTomb { pos, yaw } => {
                 p3(pos);
                 *yaw += turn;
             }
@@ -3775,6 +3816,20 @@ impl LevelObject {
                 pos: *pos,
                 yaw: *yaw,
                 size: *size,
+            }),
+            LevelObject::Balance { pos, yaw, lean } => Box::new(BalanceDef {
+                pos: *pos,
+                yaw: *yaw,
+                lean: *lean,
+            }),
+            LevelObject::TurnedStone { pos, solid, radius } => Box::new(TurnedStoneDef {
+                pos: *pos,
+                solid: *solid,
+                radius: *radius,
+            }),
+            LevelObject::ArchimedesTomb { pos, yaw } => Box::new(ArchimedesTombDef {
+                pos: *pos,
+                yaw: *yaw,
             }),
             LevelObject::Temple {
                 pos,

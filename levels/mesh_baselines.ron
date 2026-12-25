@@ -45,5 +45,6 @@
         (level: "traversal_garden.level.ron", triangles: 433596, open_edges: 0),
         (level: "ferry_fish.level.ron", triangles: 148768, open_edges: 0),
         (level: "massif_garden.level.ron", triangles: 40304, open_edges: 0),
+        (level: "archimedes_garden.level.ron", triangles: 169176, open_edges: 0),
     ],
 )
