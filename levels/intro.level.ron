@@ -17,7 +17,7 @@
 //                      │  ○ plaice     │   ledge ▣ octahedron,
 //                      └───────╥───────┘   leaning stack
 //            ARRIVAL ╱ plug    ║ step, shrubs
-//          (spawn)  ╱          eggshell arch
+//          (spawn)  ╱          horned gate
 //                              CREATURE (−4): hollow, roller,
 //                              ice dome ▣ tetrahedron; giant peach
 //
@@ -203,6 +203,13 @@ Level(
                     ),
 
                     // ── Creature (south) ──────────────────────────────────
+                    // A level lawn for the threshold's gate, as high as the
+                    // roughness ever lifts the ground.
+                    Landmass(
+                        outline: [(-7.5, 73.0), (7.5, 73.0), (7.5, 79.0), (-7.5, 79.0)],
+                        shore_height: 2.4, height: 2.4, rise: 1.0, skirt: 5.0,
+                        warp: 0.0, relief: 0.0, seed: 64,
+                    ),
                     // The hollow, its floor at −2, 30 m across and 38 long,
                     // walled 4 m high: a roller in it stays in it, but for
                     // the ramp.
@@ -620,8 +627,6 @@ Level(
                     ),
 
                     // ── Creature ──────────────────────────────────────────
-                    // The threshold: an arch through the eggshell.
-                    Arch(from: (-4.5, 1.5, 76.0), to: (4.5, 1.5, 76.0), radius: 7.0, thickness: 1.4),
                     // The way down into the hollow, along its east wall.
                     Path(points: [(8.0, 2.0, 86.0), (13.0, 0.0, 94.0), (14.5, -2.0, 101.0)],
                          width: 3.2, thickness: 5.0, material: Grass),
@@ -904,6 +909,8 @@ Level(
                 Shrub(pos: (1.6, 59.5), radius: 1.2),
                 Scroll(pos: (0.0, 3.2, 62.5), proposition: Pentagon),
                 Dropped(Pomegranate(pos: (-2.4, 7.0, 48.0))),
+                // The threshold: the way through to the hollow.
+                HornedGate(pos: (0.0, 2.4, 76.0)),
 
                 // ── Water ─────────────────────────────────────────────────
                 // The fountain tower in the swim pool: the landmark.

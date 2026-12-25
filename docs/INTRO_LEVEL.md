@@ -144,7 +144,7 @@ enough to be seen from the hub.
 | **Water** | The last hop, onto the island's lip, the stream running past it | A fountain tower | A waterfall into a pool to swim in, things floating | The icosahedron under 3.5 m of water in a reservoir, its bed above the plateau, held up by its embankment: out of a swimmer's reach. Breach the bank anywhere and the moat round its foot takes the flood to the swim pool and down the stream into the lake, never over the plateau, where a sheet would spread and keep the field awake; the way to the solid opens | On the reservoir's old bed, seen once it is drained |
 | **Earth** | The crossing from the hub's west coast: a floating isle, a plank bridge to a second, then three hops up to the island's lip. A blast can take the bridge, but its 8 m gap is within a running jump | The cliff, with the dark mouth of its cave | A soft hillside to blast freely | The cube sealed in a stalactite hung from the roof of a cavern under the ridge, reached down a ramp from the mouth: blast it open, and the cube hangs where it was, in a jump's reach. (A plug is the arrival's lesson, so not repeated here) | Behind a face of earth, in a side chamber off the cavern |
 | **Blocks** | A tumbled low wall of small marble ashlars, some fallen | A jagged tower of great ashlars, each set askew on the one below; a fallen column of drums at its foot | Ruins to knock about, to show off what the physics holds (some 200 loose blocks): a colonnade of drum columns, a running-bond ashlar wall with a breach and a timber one, pyramids of hampers, teetering stacks of every kind, a coral stair, a column of timbers crowned with coral to push over (the coral shatters), flesh-stone pods to burst | The octahedron on a ledge 4.5 m up (a jump catches 3.2 m); push a 1.6 m wicker hamper to its foot and climb | On a pillar 4 m up, with a 1.2 m timber: the biggest timber the hero can still shove |
-| **Creature** | An arch through a giant cracked eggshell | An outsized fruit | A roller seen from a safe ledge before going down | The tetrahedron in a translucent fruit in the roller's hollow, walled 4 m so the roller stays in but for the ramp down. Blast the fruit open with the roller near, dodge the roller into it, or lure it up the ramp and away | In the hollow, for a second visit while the roller is elsewhere |
+| **Creature** | A horned gate of blue stone, taller than the cypresses | An outsized fruit | A roller seen from a safe ledge before going down | The tetrahedron in a translucent fruit in the roller's hollow, walled 4 m so the roller stays in but for the ramp down. Blast the fruit open with the roller near, dodge the roller into it, or lure it up the ramp and away | In the hollow, for a second visit while the roller is elsewhere |
 
 Each area also shows one more system, there to be noticed, not needed: a
 tree to snap (earth), a glass pane (blocks), a trampoline by the pool
@@ -163,8 +163,8 @@ The terrain format has heightfield landforms, basins and tunnels.
 
 Missing, or to check:
 
-- **The eggshell arch** and **an outsized fruit** as a landmark: new
-  models, or the fruit spawnable scaled up.
+- **An outsized fruit** as a landmark: a new model, or the fruit spawnable
+  scaled up.
 - **A cave sealed by a plug of earth**, with the glow leaking through: a
   tunnel and a soft plug may be enough; to check whether light passes
   through cracks.
@@ -191,8 +191,7 @@ Missing, or to check:
   overdraw on a tiled GPU; measure it early, or make it cards with gaps.
 - **Progress.** Nothing shows how many solids are left; over five solids in
   four areas that matters more than in a room.
-- **Stand-ins.** The fruit is a sealed ice dome; the eggshell is a terrain
-  arch; the steep-sided lake, dell, hollow and reservoir are short `Channel`s
+- **Stand-ins.** The fruit is a sealed ice dome; the steep-sided lake, dell, hollow and reservoir are short `Channel`s
   with wide beds, because a `Basin` only levels the inner half of its radius
   and makes a bowl.
 
