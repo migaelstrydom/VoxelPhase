@@ -4,7 +4,8 @@
 //! ```text
 //!          ╲ ◇ ╱      the horns' tips and the finial ┐
 //!           ╲─╱       the key, between their heads    ├ the crown, one piece
-//!          ╱ ☽ ╲      the crescent                    ┘
+//!           ╱▾╲       the hook under it               ┘
+//!          ╱ ☽ ╲      the crescent, swinging from the hook's point
 //!         ▟     ▙     drums, every other with a gilt collar at its foot
 //!        ▐       ▌
 //!       ▔█▔     ▔█▔   the plinths: a cap on a foot
@@ -53,6 +54,17 @@ const CRESCENT_REACH: f32 = 2.1;
 const CRESCENT_PIECES: usize = 5;
 /// Half the width of the rod it hangs by, m.
 const ROD: f32 = 0.035;
+/// The hook, a point facing down: how wide it is at the key and at its end,
+/// from its middle to its sides, and how far down it reaches, m. The rod
+/// swings clear of it to about 45°.
+const HOOK: f32 = 0.2;
+const HOOK_TIP: f32 = 0.02;
+const HOOK_DEPTH: f32 = 0.2;
+/// The gap drawn between the hook's point and the rod, and how much further
+/// short of it each stops colliding, m: with less than 4.5 cm between their
+/// colliders the two rub, and the swing dies in seconds.
+const HOOK_GAP: f32 = 0.007;
+const HOOK_CLEARANCE: f32 = 0.019;
 
 /// How each stone's lapis is shaded against its neighbours', from the
 /// plinth's foot up, so that the joints read from afar.
@@ -74,8 +86,13 @@ impl Mason {
     }
 
     fn gilded(&self, solid: Solid) -> Stone {
-        let solid = solid.scaled(self.size);
-        Stone::new(GILDED, &solid).drawn(&solid, Colour::new(GOLD.x, GOLD.y, GOLD.z, 1.0))
+        self.gilded_as(solid.clone(), solid)
+    }
+
+    /// A gilded stone colliding as `solid` and drawn as `look`.
+    fn gilded_as(&self, solid: Solid, look: Solid) -> Stone {
+        let (solid, look) = (solid.scaled(self.size), look.scaled(self.size));
+        Stone::new(GILDED, &solid).drawn(&look, Colour::new(GOLD.x, GOLD.y, GOLD.z, 1.0))
     }
 
     /// One leg of the gate, that on the +x side, a piece to each list: its
@@ -116,16 +133,9 @@ impl Mason {
         ]
     }
 
-    /// The crown: the key, and on it the horns' tips, the finial and the
-    /// crescent, each
-    /// knocked off by a blast.
+    /// The crown: the key, and on it the horns' tips, the finial and, last,
+    /// the hook the crescent hangs from, each knocked off by a blast.
     pub fn crown(&self) -> Vec<Stone> {
-        let key = key();
-        let under = key.corners().iter().map(|c| c.y).fold(f32::MAX, f32::min);
-        let rod = Solid::block(
-            Vector3::new(-ROD, CRESCENT_AT - CRESCENT, -ROD),
-            Vector3::new(ROD, under, ROD),
-        );
         let about = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), PI);
         let tips = [UnitQuaternion::identity(), about]
             .into_iter()
@@ -133,12 +143,29 @@ impl Mason {
                 let [root, point] = tip().map(|solid| solid.turned(side));
                 [self.lapis(root, 3), self.lapis(point, 3).joined()]
             });
-        [self.lapis(key, 2), self.gilded(finial())]
+        [self.lapis(key(), 2), self.gilded(finial())]
             .into_iter()
             .chain(tips)
-            .chain([self.gilded(rod)])
+            .chain([self.gilded_as(hook(HOOK_CLEARANCE), hook(0.0))])
+            .collect()
+    }
+
+    /// The crescent and the rod it hangs by, all one part.
+    pub fn crescent(&self) -> Vec<Stone> {
+        let rod = |top: f32| {
+            let foot = Vector3::new(-ROD, CRESCENT_AT - CRESCENT, -ROD);
+            Solid::block(foot, Vector3::new(ROD, top, ROD))
+        };
+        let top = hook_point().y - HOOK_GAP;
+        [self.gilded_as(rod(top - HOOK_CLEARANCE), rod(top))]
+            .into_iter()
             .chain(crescent().map(|solid| self.gilded(solid).joined()))
             .collect()
+    }
+
+    /// The point the crescent swings about.
+    pub fn pivot(&self) -> Vector3<f32> {
+        hook_point() * self.size
     }
 }
 
@@ -221,6 +248,29 @@ fn finial() -> Solid {
     solid.moved(Vector3::y() * (KEY_TOP - foot))
 }
 
+/// The height of the key's underside.
+fn under_key() -> f32 {
+    let heights = key().corners().iter().map(|c| c.y).collect::<Vec<_>>();
+    heights.into_iter().fold(f32::MAX, f32::min)
+}
+
+/// The hook's point.
+fn hook_point() -> Vector3<f32> {
+    Vector3::y() * (under_key() - HOOK_DEPTH)
+}
+
+/// The hook: a square point standing out of the key's underside, cut off
+/// `short` of its end.
+fn hook(short: f32) -> Solid {
+    let square = |half: f32, y: f32| {
+        [(-half, -half), (half, -half), (half, half), (-half, half)]
+            .map(|(x, z)| Vector3::new(x, y, z))
+    };
+    let end = hook_point().y + short;
+    let half = HOOK_TIP + (HOOK - HOOK_TIP) * short / HOOK_DEPTH;
+    Solid::between(&square(HOOK, under_key()), &square(half, end))
+}
+
 /// The crescent in convex lengths, its points up.
 fn crescent() -> impl Iterator<Item = Solid> {
     let (thick, thin) = CRESCENT_THICK;
@@ -247,9 +297,8 @@ mod tests {
     /// The horns are laid for the crown they carry.
     #[test]
     fn the_crown_is_as_big_as_the_layout_takes_it_for() {
-        let dressing: f32 = [finial()]
+        let dressing: f32 = [finial(), hook(HOOK_CLEARANCE)]
             .into_iter()
-            .chain(crescent())
             .chain(tip())
             .chain(tip())
             .map(|solid| solid.hull().compute_volume())

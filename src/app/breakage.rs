@@ -7,7 +7,8 @@
 //!   SolidCleaveSystem ─┴▶ FractureSystem ──▶ SolidShareSystem     │
 //!                                            AnchorShareSystem    │
 //!                                            PlantShareSystem     │
-//!                                            PlumbingShareSystem ─┤
+//!                                            PlumbingShareSystem  │
+//!                                            HangSystem ──────────┤
 //!                  ┌──────────────────────────────────────────────┘
 //!                  └▶ TerrainAnchorSystem ──▶ HeldTilesSystem ──▶ PartDrawSystem
 //! ```
@@ -31,6 +32,7 @@ use crate::glass::{
     BrittleSheet, BubbleBurstSystem, BubbleShareSystem, GlassBubbles, GlassCrackSystem,
     SheetShareSystem,
 };
+use crate::hanging::{HangSystem, Hanging};
 use crate::held::{HeldTiles, HeldTilesSystem};
 use crate::model::PartLooks;
 use crate::particles::ParticleEmitter;
@@ -64,6 +66,7 @@ pub fn register(world: &mut World) {
     world.register::<Foliage>();
     world.register::<Plumbing>();
     world.register::<WaterPump>();
+    world.register::<Hanging>();
     if !world.has_value::<DebrisBudget>() {
         world.insert(DebrisBudget::default());
     }
@@ -87,6 +90,7 @@ pub fn run(world: &mut World) {
     AnchorShareSystem.run_now(world);
     PlantShareSystem.run_now(world);
     PlumbingShareSystem.run_now(world);
+    HangSystem.run_now(world);
     TerrainAnchorSystem.run_now(world);
     HeldTilesSystem.run_now(world);
     PartDrawSystem.run_now(world);

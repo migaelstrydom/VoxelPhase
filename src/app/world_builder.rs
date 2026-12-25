@@ -36,6 +36,7 @@ use crate::force_field::ForceFieldVisual;
 use crate::fracture::{CompoundFracture, Debris, DebrisBudget, PieceSplits};
 use crate::glass::BrittleSheet;
 use crate::glass::GlassBubbles;
+use crate::hanging::Hanging;
 use crate::harm::Harm;
 use crate::held::HeldTiles;
 use crate::input::{GameplayActions, InputState};
@@ -164,6 +165,7 @@ impl WorldBuilder {
         world.register::<HoverSled>();
         world.register::<WaterPump>();
         world.register::<Plumbing>();
+        world.register::<Hanging>();
         world.register::<ForceFieldVisual>();
         world.register::<LightShaft>();
     }

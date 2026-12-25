@@ -26,6 +26,7 @@ pub mod force_field;
 pub mod fracture;
 pub mod geometry;
 pub mod glass;
+pub mod hanging;
 pub mod harm;
 pub mod held;
 pub mod hud;

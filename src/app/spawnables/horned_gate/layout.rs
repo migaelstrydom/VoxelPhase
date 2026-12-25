@@ -29,7 +29,7 @@ const HEAD_RADIUS: f32 = 0.6;
 const FOOT_RADIUS: f32 = 1.1;
 
 /// What the crown's stones take up, m³.
-pub(super) const CROWN: f32 = 7.7;
+pub(super) const CROWN: f32 = 7.3;
 
 /// Rounds of working out the drums' weights from the line and the line from
 /// the weights: a drum's weight hardly depends on its lean.

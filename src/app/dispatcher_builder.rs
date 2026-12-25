@@ -29,6 +29,7 @@ use crate::footing::{AnchorShareSystem, TerrainAnchorSystem};
 use crate::force_field::ForceFieldSystem;
 use crate::fracture::{DebrisCullSystem, FractureSystem};
 use crate::glass::{BubbleBurstSystem, BubbleShareSystem, GlassCrackSystem, SheetShareSystem};
+use crate::hanging::HangSystem;
 use crate::harm::HarmSystem;
 use crate::held::HeldTilesSystem;
 use crate::input::InputActionSystem;
@@ -143,6 +144,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(PlantShareSystem, "plant_share", &["fracture"])
         .with(PlumbingShareSystem, "plumbing_share", &["fracture"])
         .with(BubbleShareSystem, "bubble_share", &["fracture"])
+        // What hangs from a stone moves with it, or falls if it has gone.
+        .with(HangSystem, "hang", &["fracture"])
         // Pieces the fracture freed and the level's budget will not keep.
         .with(DebrisCullSystem, "debris_cull", &["fracture"])
         // Whatever has fallen past the bottom of the world is gone; the

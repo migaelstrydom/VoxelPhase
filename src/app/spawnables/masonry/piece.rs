@@ -49,6 +49,9 @@ const BOND_BLAST: f32 = 1350.0;
 /// How far along a bond a knock on the stone it holds is felt, m.
 const BOND_REACH: f32 = 1.0;
 
+/// The share of its speed and of its spin a loose piece loses a second.
+const DAMPING: (f32, f32) = (0.01, 0.005);
+
 /// What a stone is cut from, and how it is drawn.
 #[derive(Clone, Copy)]
 pub struct Rock {
@@ -230,6 +233,8 @@ pub struct Piece {
     looks: Vec<Arc<Look>>,
     /// Its centre of mass, in the frame its stones were described in.
     centre: Vector3<f32>,
+    /// The share of its speed and of its spin it loses a second.
+    damping: (f32, f32),
 }
 
 impl Piece {
@@ -243,7 +248,15 @@ impl Piece {
             looks: looks.into_iter().map(Arc::new).collect(),
             centre: moment / mass,
             stones,
+            damping: DAMPING,
         }
+    }
+
+    /// One that loses `share` of its speed and spin a second: for a piece
+    /// that swings.
+    pub fn damped(mut self, share: f32) -> Self {
+        self.damping = (share, share);
+        self
     }
 
     /// How its first stone looks whole, about that stone's centre.
@@ -353,8 +366,8 @@ impl Piece {
             RigidBodyDesc::dynamic()
                 .position(pos)
                 .rotation(at.rotation)
-                .linear_damping(0.01)
-                .angular_damping(0.005),
+                .linear_damping(self.damping.0)
+                .angular_damping(self.damping.1),
         );
         let colliders: Vec<_> = (0..self.stones.len())
             .map(|index| {

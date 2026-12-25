@@ -2,26 +2,32 @@
 
 use std::sync::LazyLock;
 
-use nalgebra::{Isometry3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
-use specs::{Entity, World};
+use specs::{Entity, World, WorldExt};
 
 use super::layout::{PLINTH_OUT, PLINTH_RADIUS};
 use super::stones::Mason;
 use crate::app::spawnables::masonry::{sculpture, Piece, Rock, Stone};
 use crate::app::spawnables::shared::gilt::gilt;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
+use crate::components::RigidBodyComponent;
 use crate::core::error::EngineResult;
+use crate::hanging::Hanging;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{MaterialId, SurfaceFinish};
 use crate::rendering::pattern;
 use crate::rendering::substance::palette::Palette;
 use crate::rendering::substance::{self, Substance};
 use crate::sculpture::{millimetres, SculptCache, Sculpture, Slot};
+use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 256;
 /// Fixed, so that every gate is of one quarry's stone and shares its texture.
 const LAPIS_SEED: u32 = 404;
+
+/// The share of its speed the swinging crescent loses a second.
+const SWING_DAMPING: f32 = 0.12;
 
 const LAPIS_SLOT: Slot = Slot(0);
 const GILT_SLOT: Slot = Slot(1);
@@ -87,7 +93,7 @@ impl HornedGateDef {
     }
 
     /// Its pieces, drawn in `materials`, and where the frame each is
-    /// described in stands: the two legs, then the crown.
+    /// described in stands: the two legs, then the crown and the crescent.
     fn pieces(&self, materials: &[MaterialId]) -> Vec<(Piece, Isometry3<f32>)> {
         let mason = Mason { size: self.size };
         let piece = |index: usize, stones: Vec<Stone>| {
@@ -95,20 +101,44 @@ impl HornedGateDef {
             let sculpted = PIECES.get(key, || sculpture(&stones));
             Piece::new(&sculpted, stones, materials)
         };
-        let (x, y, z) = self.pos;
-        let turned = |degrees: f32| {
-            let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), degrees.to_radians());
-            Isometry3::from_parts(Vector3::new(x, y, z).into(), turn)
-        };
         // The gate is the same turned about, so one leg serves for both.
         let legs = [0.0, 180.0].into_iter().flat_map(|about| {
             let leg = mason.leg().into_iter().enumerate();
             leg.map(move |(index, stones)| (index, stones, self.yaw + about))
         });
-        let crown = (mason.leg().len(), mason.crown(), self.yaw);
-        legs.chain([crown])
-            .map(|(index, stones, yaw)| (piece(index, stones), turned(yaw)))
-            .collect()
+        let crown = mason.leg().len();
+        legs.chain([
+            (crown, mason.crown(), self.yaw),
+            (crown + 1, mason.crescent(), self.yaw),
+        ])
+        .map(|(index, stones, yaw)| (piece(index, stones), self.turned(yaw)))
+        .collect()
+    }
+
+    /// The gate's frame turned `yaw` degrees.
+    fn turned(&self, yaw: f32) -> Isometry3<f32> {
+        let (x, y, z) = self.pos;
+        let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), yaw.to_radians());
+        Isometry3::from_parts(Vector3::new(x, y, z).into(), turn)
+    }
+
+    /// Hangs `crescent` from the hook, the last stone of `crown`.
+    fn hang(&self, world: &World, crown: Entity, crescent: Entity) {
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        let body = |entity| bodies.get(entity).expect("a piece has a body").0;
+        let (crown, hung) = (body(crown), body(crescent));
+        let pivot = self.turned(self.yaw) * Point3::from(Mason { size: self.size }.pivot());
+        let physics = &mut world.write_resource::<PhysicsResource>().world;
+        let hook = *physics
+            .body(crown)
+            .and_then(|crown| crown.colliders().last())
+            .expect("the crown has a hook");
+        let hanging = Hanging::hang(physics, hung, crown, hook, pivot)
+            .expect("the crown and the crescent are there");
+        world
+            .write_storage::<Hanging>()
+            .insert(crescent, hanging)
+            .expect("the crescent has just been made");
     }
 }
 
@@ -142,16 +172,23 @@ impl Spawnable for HornedGateDef {
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let breaks = LAPIS_ROCK.breaks(materials[LAPIS_SLOT.0]);
-        self.pieces(materials)
+        let mut pieces = self.pieces(materials);
+        let (crescent, at) = pieces.pop().expect("a gate has a crescent");
+        let mut entities: Vec<Entity> = pieces
             .into_iter()
             .map(|(piece, at)| piece.spawn(world, at, breaks))
-            .collect()
+            .collect();
+        let crown = *entities.last().expect("a gate has a crown");
+        let crescent = crescent.damped(SWING_DAMPING).spawn(world, at, breaks);
+        entities.push(crescent);
+        self.hang(world, crown, crescent);
+        entities
     }
 }
 
 /// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). A gate's pieces, of one leg
-/// and the crown.
+/// tests and bench sheet (`app::sculptures`). A gate's pieces, of one leg,
+/// the crown and the crescent.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     const NAMES: [&str; 7] = [
         "horned_gate_foot",
@@ -168,7 +205,10 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     NAMES
         .into_iter()
         .zip(leg)
-        .chain([("horned_gate_crown", mason.crown())])
+        .chain([
+            ("horned_gate_crown", mason.crown()),
+            ("horned_gate_crescent", mason.crescent()),
+        ])
         .map(|(name, stones)| (name, sculpture(&stones)))
         .collect()
 }
