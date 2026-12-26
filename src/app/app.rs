@@ -24,7 +24,7 @@ use super::debug_snapshot::LevelFile;
 use super::event_handler::{set_mouse_captured, EventHandler, EventResult};
 use super::frame::run_frame;
 use super::game_world::GameWorld;
-use super::restart::restart_level;
+use super::restart::{restart_level, RestartCause};
 use super::spawners::spawn_camera;
 
 /// Fields drop in declaration order, so the order here is load-bearing: the
@@ -154,18 +154,23 @@ impl<'a, 'b> App<'a, 'b> {
 
                 run_frame(world, dispatcher);
 
-                let restart = world.read_resource::<GameplayActions>().restart_room
-                    || world.read_resource::<LevelRestart>().requested;
-                if restart {
+                let asked = world.read_resource::<GameplayActions>().restart_room;
+                let died = world.read_resource::<LevelRestart>().requested;
+                let cause = asked
+                    .then_some(RestartCause::Asked)
+                    .or(died.then_some(RestartCause::Died));
+                if let Some(cause) = cause {
                     match load_level(level_path) {
                         Err(e) => log::warn!("Level did not load, keeping the room: {}", e),
-                        Ok(level) => match restart_level(world, dispatcher, &level, viewport) {
-                            Ok(()) => log::info!("Restarted {}", level_path.display()),
-                            Err(e) => {
-                                log::error!("Restart failed: {}", e);
-                                elwt.exit();
+                        Ok(level) => {
+                            match restart_level(world, dispatcher, &level, viewport, cause) {
+                                Ok(()) => log::info!("Restarted {}", level_path.display()),
+                                Err(e) => {
+                                    log::error!("Restart failed: {}", e);
+                                    elwt.exit();
+                                }
                             }
-                        },
+                        }
                     }
                 }
             }

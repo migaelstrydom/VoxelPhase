@@ -82,7 +82,7 @@ mass), whatever caused it, and falls into one of three bands:
 |---|---|
 | Light | Shoved; they stagger, and keep control |
 | Heavy | Knocked down: they tumble with no control, land however physics lands them, and lie there before getting up; the harder the blow, the longer they are down (two seconds at the least, five at the most) |
-| Deadly | The room restarts |
+| Deadly | The room restarts; solids the player was already safe with stay taken, unless the level says otherwise |
 
 Two thresholds price everything. What may not kill directly (creatures,
 blasts) knocks down at worst:

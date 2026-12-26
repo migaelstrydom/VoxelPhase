@@ -12,6 +12,10 @@
 //!                                             BrazierSystem ────────┘
 //!                                             lights it when reached;
 //!                                             ruins it when knocked over
+//!
+//!   the player safe again ──► KeepSolidsSystem ──► the solids kept
+//!                                                      │ a death
+//!                                        AfterDeath ───┴──► the next beginning
 //! ```
 //!
 //! [`LevelProgress`] is the single piece of state for the run: how many
@@ -21,16 +25,19 @@
 //! a burst of gold, a won level's brazier burns, a lost one lies spilled.
 //! The objective is the game's score, kept outside the room's physics
 //! (`docs/WORLD_AND_STORY.md`): taking a solid moves nothing, and arriving
-//! early does nothing. The brazier itself is an
+//! early does nothing. A death puts the level back as it began but for the
+//! solids the player was safe with ([`AfterDeath`]). The brazier itself is an
 //! ordinary heavy body, so it can be knocked over, and then the level is
 //! lost.
 
 mod brazier;
 mod goal;
 mod hover;
+mod keep;
 mod progress;
 
 pub use brazier::{Brazier, BrazierStage, BrazierSystem};
 pub use goal::{Goal, GoalSystem};
 pub use hover::{Hover, HoverSystem};
+pub use keep::{AfterDeath, KeepSolidsSystem};
 pub use progress::{LevelProgress, ProgressSystem};

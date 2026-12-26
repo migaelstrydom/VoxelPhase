@@ -31,6 +31,10 @@ icosahedron and dodecahedron. They glow and float. **All five must be
 collected to complete a level.** Then the hero reaches the level's Greek
 temple.
 
+A death puts the level back as it began, but the solids the hero had taken
+and was safe with stay taken. A level that is one connected puzzle can ask
+for a clean start instead, and one whose goal is ruined always gives one.
+
 In code (`src/objective/`, `app/spawnables/platonic_solid.rs`), a solid
 is a `Solid(pos, kind)` in a level, drawn as Leonardo drew the solids for
 Pacioli, its edges a frame: a star burning gold inside clear crystal (the

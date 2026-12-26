@@ -185,6 +185,16 @@ impl LocomotionState {
         !matches!(self, Self::Down(_))
     }
 
+    /// Whether something holds the character up and it is in control: its
+    /// feet, its hands or the water. Not in the air, where how it will land
+    /// is still to be seen, nor knocked down.
+    pub fn is_held_up(&self) -> bool {
+        match self {
+            Self::OnFoot(_) | Self::Swim(_) | Self::Ledge(_) => true,
+            Self::Hop(_) | Self::Jump(_) | Self::Fall(_) | Self::Down(_) => false,
+        }
+    }
+
     /// How firmly the body's attitude is held: rigidly, unless knocked down.
     pub fn attitude_hold(&self, config: &LocomotionConfig) -> AttitudeHold {
         match self {

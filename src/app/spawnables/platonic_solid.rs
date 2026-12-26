@@ -335,7 +335,7 @@ impl Spawnable for PlatonicSolidDef {
             .with(MaterialModulation(SurfaceModulation::emissive(
                 hover.glow(),
             )))
-            .with(Collectable::solid(REACH))
+            .with(Collectable::solid(self.kind, REACH))
             .with(PointLight::new(element.light, LIGHT_INTENSITY, LIGHT_RANGE))
             .with(
                 ParticleEmitter::new(ParticleEffectType::Motes)

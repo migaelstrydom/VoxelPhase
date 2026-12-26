@@ -28,7 +28,8 @@ pub fn world_floor(terrain: &TerrainWorld) -> f32 {
     terrain.bounds().min.y - FALL_MARGIN
 }
 
-/// Whether the level asks to begin again as it began.
+/// Whether the player has died, by a blow or a fall out of the world, and
+/// the level is to begin again.
 #[derive(Debug, Default)]
 pub struct LevelRestart {
     pub requested: bool,

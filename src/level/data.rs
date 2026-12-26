@@ -22,6 +22,7 @@ use serde::Deserialize;
 use crate::collision::AABB;
 use crate::fracture::DebrisBudget;
 use crate::meadow::MeadowConfig;
+use crate::objective::AfterDeath;
 use crate::plants::{CypressSpec, LollipopSpec};
 use crate::terrain::SegmentFrame;
 use crate::trampoline::TrampolineShape;
@@ -86,6 +87,10 @@ pub struct Level {
     /// How many pieces of each break are kept once it has been seen.
     #[serde(default)]
     pub debris: DebrisBudget,
+
+    /// What the player still has of the level's solids after a death.
+    #[serde(default)]
+    pub after_death: AfterDeath,
 
     /// What grows on the level's lawns. If omitted, they are bare turf.
     #[serde(default)]

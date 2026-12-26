@@ -327,6 +327,12 @@ Level(
         blooms: 2.0,  // flowers and berries per m², about; they grow in drifts
         seed: 0,      // which meadow of all those the ground could bear
     )),
+
+    // Optional: what a death leaves the player of the level's solids.
+    // KeepSolids (the default): those they had taken and were safe with, on
+    // their feet, swimming or hanging from a ledge. StartOver: none, for a
+    // level whose solids are paid for in ground a death would give back.
+    after_death: StartOver,
 )
 ```
 
@@ -364,6 +370,10 @@ pub struct Level {
     /// What grows on the level's lawns (`meadow::MeadowConfig`).
     #[serde(default)]
     pub meadow: Option<MeadowConfig>,
+    /// What the player still has of the solids after a death
+    /// (`objective::AfterDeath`).
+    #[serde(default)]
+    pub after_death: AfterDeath,
     /// Derived: one world frame per segment, filled in by `load_level`.
     #[serde(skip)]
     pub frames: Vec<SegmentFrame>,
@@ -713,7 +723,8 @@ underside: [
   point; keels with separate outlines are separate islands in one segment.
 - **The world ends 4 m below the level's lowest terrain** (`OutOfWorldSystem`).
   Anything that falls past it is taken out of the world, and the player
-  falling past it restarts the level, as R does.
+  falling past it dies: the level restarts, and they keep the solids
+  `after_death` leaves them, which R does not.
 
 `levels/floating_island.level.ron` is built this way.
 

@@ -36,7 +36,7 @@ use crate::input::InputActionSystem;
 use crate::light_shaft::LightShaftSystem;
 use crate::lighting::LightCollectionSystem;
 use crate::meadow::MeadowSystem;
-use crate::objective::{BrazierSystem, GoalSystem, HoverSystem, ProgressSystem};
+use crate::objective::{BrazierSystem, GoalSystem, HoverSystem, KeepSolidsSystem, ProgressSystem};
 use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
 use crate::plants::PlantShareSystem;
 use crate::platform::MovingPlatformSystem;
@@ -239,6 +239,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // The objective, in the order it is decided: the clock runs, solids
         // bob into reach and are taken, the goal reads the resulting count,
         // and the brazier answers it (or is found knocked over).
+        // What is taken is kept through a death only once the player has
+        // been judged safe with it.
+        .with(
+            KeepSolidsSystem,
+            "keep_solids",
+            &["collection", "character_control", "harm"],
+        )
         .with(ProgressSystem, "objective_progress", &["physics_sync"])
         .with(HoverSystem, "hover", &["physics_sync"])
         .with(

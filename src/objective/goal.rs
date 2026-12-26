@@ -124,6 +124,7 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
+    use crate::geometry::PlatonicSolid;
 
     fn goal() -> Goal {
         Goal::new(2.0)
@@ -155,14 +156,16 @@ mod tests {
 
     /// A world with the player standing in one goal, and a level of
     /// `solids` solids with `taken` taken.
-    fn scene(solids: u32, taken: u32, ruined: bool) -> (World, specs::Entity) {
+    fn scene(solids: u32, taken: usize, ruined: bool) -> (World, specs::Entity) {
         let mut world = World::new();
         world.register::<Player>();
         world.register::<Position>();
         world.register::<Goal>();
         let mut progress = LevelProgress::default();
         (0..solids).for_each(|_| progress.add_solid());
-        (0..taken).for_each(|_| progress.take_solid());
+        for kind in PlatonicSolid::ALL.into_iter().take(taken) {
+            progress.take_solid(kind);
+        }
         world.insert(progress);
         world
             .create_entity()

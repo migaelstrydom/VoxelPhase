@@ -221,6 +221,7 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
+    use crate::geometry::PlatonicSolid;
 
     fn world_with_brazier(lean: f32) -> (World, specs::Entity) {
         let mut world = World::new();
@@ -331,7 +332,9 @@ mod tests {
         assert_eq!(shaft_of(&world, entity), ShaftLook::NONE);
         assert_eq!(glow_of(&world, entity), 0.0);
 
-        world.write_resource::<LevelProgress>().take_solid();
+        world
+            .write_resource::<LevelProgress>()
+            .take_solid(PlatonicSolid::Cube);
         BrazierSystem.run_now(&world);
         assert_eq!(shaft_of(&world, entity), SHAFT_READY);
         assert!(glow_of(&world, entity) > 0.0);

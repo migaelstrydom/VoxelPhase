@@ -13,6 +13,7 @@ use specs::{
 
 use crate::components::Position;
 use crate::damage::Health;
+use crate::geometry::PlatonicSolid;
 use crate::objective::LevelProgress;
 use crate::particles::{Palette, ParticleEffectType, ParticleEmitter};
 use crate::player::Player;
@@ -23,8 +24,8 @@ use crate::time::Time;
 pub enum Reward {
     /// Hit points, restored to the catcher.
     Heart { value: f32 },
-    /// One of the level's Platonic solids.
-    Solid,
+    /// One of the level's Platonic solids, and which.
+    Solid(PlatonicSolid),
     /// A page of Euclid's *Elements*: kept, and never needed.
     Scroll,
 }
@@ -55,14 +56,14 @@ impl Collectable {
         }
     }
 
-    /// One of the level's solids, taken from `reach` metres.
+    /// The level's solid of `kind`, taken from `reach` metres.
     ///
     /// Armed immediately: a solid does not move, so there is no chase to
     /// spoil and nothing to gain by making the player wait.
-    pub fn solid(reach: f32) -> Self {
+    pub fn solid(kind: PlatonicSolid, reach: f32) -> Self {
         Self {
             reach,
-            reward: Reward::Solid,
+            reward: Reward::Solid(kind),
             arming_delay: 0.0,
         }
     }
@@ -149,8 +150,8 @@ impl<'a> System<'a> for CollectionSystem {
                         health.current = (health.current + value).min(health.max);
                     }
                 }
-                Reward::Solid => {
-                    progress.take_solid();
+                Reward::Solid(kind) => {
+                    progress.take_solid(kind);
                     lazy.create_entity(&entities)
                         .with(Position(at))
                         .with(glint())

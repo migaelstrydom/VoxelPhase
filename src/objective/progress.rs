@@ -2,6 +2,7 @@
 
 use specs::{Read, System, Write};
 
+use crate::geometry::PlatonicSolid;
 use crate::time::Time;
 
 /// How far through the level's objective the player is.
@@ -11,8 +12,12 @@ use crate::time::Time;
 /// shown in words: the brazier's flame is the news that the level is won.
 #[derive(Debug, Default)]
 pub struct LevelProgress {
-    /// Solids taken so far.
-    pub solids_taken: u32,
+    /// Solids taken so far, in the order they were taken.
+    solids_taken: Vec<PlatonicSolid>,
+
+    /// Those of them a death does not take back: taken, and the player safe
+    /// since (`KeepSolidsSystem`).
+    solids_kept: Vec<PlatonicSolid>,
 
     /// Solids the level spawned. Counted as each one is created, so a level
     /// that places none reports none.
@@ -46,8 +51,21 @@ impl LevelProgress {
 
     /// Record a solid taken. Solids taken after the goal still count, so a
     /// level can be finished and then cleaned out.
-    pub fn take_solid(&mut self) {
-        self.solids_taken += 1;
+    pub fn take_solid(&mut self, kind: PlatonicSolid) {
+        self.solids_taken.push(kind);
+    }
+
+    /// The player is safe with what they have taken: a death does not take
+    /// it back.
+    pub fn keep_solids(&mut self) {
+        if self.solids_kept.len() < self.solids_taken.len() {
+            self.solids_kept.clone_from(&self.solids_taken);
+        }
+    }
+
+    /// The solids a death does not take back.
+    pub fn solids_kept(&self) -> &[PlatonicSolid] {
+        &self.solids_kept
     }
 
     /// Register a scroll that has just been spawned into the level.
@@ -62,7 +80,8 @@ impl LevelProgress {
 
     /// How many of the level's solids are still to be taken.
     pub fn solids_outstanding(&self) -> u32 {
-        self.solids_total.saturating_sub(self.solids_taken)
+        self.solids_total
+            .saturating_sub(self.solids_taken.len() as u32)
     }
 
     /// Finish the level at the current elapsed time, if it is not finished
@@ -108,10 +127,10 @@ mod tests {
         let mut progress = LevelProgress::default();
         progress.add_solid();
         progress.add_solid();
-        progress.take_solid();
+        progress.take_solid(PlatonicSolid::Cube);
 
         assert_eq!(progress.solids_total, 2);
-        assert_eq!(progress.solids_taken, 1);
+        assert_eq!(progress.solids_taken, [PlatonicSolid::Cube]);
         assert_eq!(progress.solids_outstanding(), 1);
     }
 
@@ -132,8 +151,8 @@ mod tests {
     fn outstanding_solids_never_go_below_zero() {
         let mut progress = LevelProgress::default();
         progress.add_solid();
-        progress.take_solid();
-        progress.take_solid();
+        progress.take_solid(PlatonicSolid::Cube);
+        progress.take_solid(PlatonicSolid::Tetrahedron);
 
         assert_eq!(progress.solids_outstanding(), 0);
     }
