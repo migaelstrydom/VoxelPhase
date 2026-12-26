@@ -26,9 +26,9 @@
 // The way through:
 // - Hop from the quay onto a fish, 4 m out. A miss is a drop into the lake
 //   and a slip at either end of the quay to walk back up.
-// - The solid: run along the fish as the straight ends and jump. Through the
-//   dome's window, over the solid, and out by the window behind, down to the
-//   beach; the lane from there climbs back to the quay.
+// - The solid: run along the fish as the straight ends, jump, land on the
+//   rock and run on through the dome's window to the solid. Out by the window
+//   behind it is down to the beach; the lane from there climbs to the quay.
 // - Then the brazier, which comes round every 36 s: board its wagon.
 // The brazier starts just past the quay, going away, so it is seen at once
 // and is not back for half a minute.
@@ -71,8 +71,8 @@ Level(
                         shore_height: 4.0, height: 9.0, rise: 9.0, skirt: 3.0,
                         warp: 2.0, relief: 1.0, seed: 11,
                     ),
-                    // The south cliffs, which the lake cuts sheer: a tall
-                    // shoulder to the west, a saddle, a lower one east.
+                    // The east cliffs, which the lake cuts sheer: a tall
+                    // shoulder to the south, a saddle, a lower one north.
                     Landmass(
                         outline: [(14.0, 48.0), (19.0, 34.0), (20.0, 16.0), (24.0, 6.0), (40.0, 8.0),
                                   (48.0, 26.0), (40.0, 48.0)],
@@ -85,7 +85,7 @@ Level(
                         shore_height: 7.0, height: 12.0, rise: 6.0, skirt: 5.0,
                         warp: 2.0, relief: 1.5, seed: 13,
                     ),
-                    // The west end, and the east beyond the beach.
+                    // The south end, and the north beyond the beach.
                     Landmass(
                         outline: [(-16.0, 41.0), (0.0, 39.0), (14.0, 41.0), (20.0, 54.0), (0.0, 60.0), (-20.0, 54.0)],
                         shore_height: 6.0, height: 9.0, rise: 6.0, skirt: 3.0,
@@ -108,9 +108,9 @@ Level(
                     Channel(points: [(-18.0, -1.6, 27.0), (-23.0, 0.0, 27.5), (-32.0, 4.0, 28.0)], width: 4.0, bank: 1.2, warp: 0.4, seed: 24),
 
                     // The beach behind the dome, and the lane up from it.
-                    Channel(points: [(-14.0, -1.4, -55.0), (-14.0, 0.7, -61.0)], width: 9.0, bank: 1.5, warp: 0.8, seed: 25),
-                    Channel(points: [(-17.0, 0.7, -60.0), (-25.0, 1.8, -58.0), (-34.0, 2.9, -51.0), (-39.0, 4.0, -40.0)],
-                            width: 3.6, bank: 1.5, warp: 0.6, seed: 26),
+                    Channel(points: [(-14.0, -2.2, -58.0), (-14.0, 0.0, -62.5), (-14.0, 0.8, -65.0)], width: 9.0, bank: 1.5, warp: 0.8, seed: 25),
+                    Channel(points: [(-16.0, 0.7, -64.0), (-25.0, 1.8, -62.0), (-35.5, 2.9, -53.5), (-40.0, 4.0, -41.0)],
+                            width: 4.0, bank: 1.5, warp: 0.4, seed: 26),
                 ],
 
                 volumes: [
@@ -148,11 +148,13 @@ Level(
                     ),
                     // The dome's rock, a mushroom: a broad cap on a stem, so
                     // whoever falls short goes under its lip and into the
-                    // lake. Its west side is the sill the leap lands on.
+                    // lake. Its south side is the sill the leap lands on. It is
+                    // faced with sand, which gives: a body that flies into stone
+                    // at the speed of the leap is killed.
                     Massif(
                         blend: 1.5,
                         relief: Some((amplitude: 0.4, wavelength: 3.0, seed: 34)),
-                        skin: (top: [(depth: 0.4, material: Grass)], side: [(depth: 1.5, material: Limestone)], under: [(depth: 1.5, material: Rock)], core: Limestone),
+                        skin: (top: [(depth: 0.4, material: Grass)], side: [(depth: 1.5, material: Sand)], under: [(depth: 1.5, material: Sand)], core: Limestone),
                         parts: [
                             Mass(
                                 outline: (points: [(-16.6, -29.5), (-12.0, -29.5), (-10.0, -36.0), (-18.0, -36.0)], sharp: true, warp: 0.2, seed: 34),
@@ -191,7 +193,7 @@ Level(
             objects: [
                 // ── The parade ────────────────────────────────────────────
                 // Six in a lap of 160 m, 27 m apart, each at its own place
-                // in the same patrol: 15 degrees a waypoint round the ends.
+                // in the same patrol: 7.5 degrees a waypoint round the ends.
                 // In the order they pass the quay.
                 FerryFish(
                     speed: 5.0, spin_up: 1.5,
@@ -299,11 +301,13 @@ Level(
                 Dropped(Brazier(pos: (-14.0, 5.5, -6.66), radius: 2.0)),
 
                 // ── The dome ──────────────────────────────────────────────
-                // One window west, down the straight, and one east. The solid
-                // hangs between them.
-                Outcrop(pos: (-14.0, -40.5), seed: Some(5), form: Dome(holes: 3, notches: 2), scale: 5.5, yaw: 163.3,
+                // One window south, down the straight, and one north. The solid
+                // hangs between them. The rock reaches 7 m out in front of it for the
+                // leap to land on: the glass bursts for a run, but stops a body
+                // that flies into it.
+                Outcrop(pos: (-14.0, -43.6), seed: Some(5), form: Dome(holes: 3, notches: 2), scale: 3.6, yaw: 163.3,
                         stone: (colour: (0.055, 0.105, 0.25), fresh: (0.30, 0.36, 0.48), mottle: (value: 0.35, warmth: 0.1), grain: (scale: 0.4, strength: 0.7), roughness: 0.55)),
-                Solid(pos: (-14.0, 5.0, -40.5), kind: Tetrahedron),
+                Solid(pos: (-14.0, 5.0, -43.6), kind: Tetrahedron),
 
                 // ── The isle ──────────────────────────────────────────────
                 Fountain(pos: (0.0, 2.0), scale: 1.4),
@@ -318,9 +322,9 @@ Level(
                 // ── Round the bowl ────────────────────────────────────────
                 // Towers of the garden's own building against the sky: rose
                 // and lapis, two behind the dome and one over the far cliffs.
-                Outcrop(pos: (-31.0, -62.0), seed: Some(21), form: Horns(horns: 3, ring: true), scale: 3.4, yaw: 110.0,
+                Outcrop(pos: (-27.5, -67.0), seed: Some(21), form: Horns(horns: 3, ring: true), scale: 2.5, yaw: 110.0,
                         stone: (colour: (0.38, 0.21, 0.155), fresh: (0.60, 0.42, 0.34), mottle: (value: 0.4, warmth: 0.2), grain: (scale: 0.4, strength: 0.9), roughness: 0.8)),
-                Outcrop(pos: (-4.0, -67.0), seed: Some(22), form: Spires(spikes: 6), scale: 3.2, yaw: 130.0,
+                Outcrop(pos: (4.0, -70.0), seed: Some(22), form: Spires(spikes: 6), scale: 3.2, yaw: 130.0,
                         stone: (colour: (0.055, 0.105, 0.25), fresh: (0.30, 0.36, 0.48), mottle: (value: 0.35, warmth: 0.1), grain: (scale: 0.4, strength: 0.7), roughness: 0.55)),
                 Outcrop(pos: (31.0, -30.0), seed: Some(23), form: Spires(spikes: 5), scale: 3.0, yaw: 80.0,
                         stone: (colour: (0.38, 0.21, 0.155), fresh: (0.60, 0.42, 0.34), mottle: (value: 0.4, warmth: 0.2), grain: (scale: 0.4, strength: 0.9), roughness: 0.8)),
@@ -340,18 +344,18 @@ Level(
                 Cypress(pos: (-39.0, 23.0), height: 6.6, radius: 0.75), Cypress(pos: (-39.5, 11.0), height: 7.2, radius: 0.8),
                 Cypress(pos: (-40.0, 3.5), height: 6.0, radius: 0.7), Cypress(pos: (-41.0, -9.5), height: 7.0, radius: 0.8),
                 Tree(pos: (-38.0, -2.5), height: 6.4, crown_radius: 1.5, crowns: 3), Tree(pos: (-38.0, 17.0), height: 5.6, crown_radius: 1.4),
-                // The banks east of the slip, round the bay.
+                // The banks north of the slip, round the bay.
                 Shrub(pos: (-37.5, -19.0), radius: 1.2), Shrub(pos: (-39.1, -19.7), radius: 0.8), Shrub(pos: (-38.9, -17.8), radius: 0.8),
                 Shrub(pos: (-35.5, -29.0), radius: 1.0), Shrub(pos: (-35.0, -30.4), radius: 0.7),
                 Shrub(pos: (-41.0, -27.0), radius: 1.5), Shrub(pos: (-38.7, -26.0), radius: 0.9),
                 Shrub(pos: (-44.0, -35.0), radius: 1.3), Shrub(pos: (-46.2, -35.6), radius: 0.7), Shrub(pos: (-45.0, -33.1), radius: 0.9),
                 Shrub(pos: (-41.0, -47.0), radius: 1.4), Shrub(pos: (-38.4, -46.4), radius: 0.7),
-                Shrub(pos: (-20.0, -65.0), radius: 1.3), Shrub(pos: (-21.9, -65.1), radius: 0.8),
-                Shrub(pos: (-9.5, -63.5), radius: 1.1), Shrub(pos: (-11.2, -62.5), radius: 0.7), Shrub(pos: (-10.7, -64.7), radius: 0.7),
+                Shrub(pos: (-17.5, -73.0), radius: 1.3), Shrub(pos: (-19.4, -73.1), radius: 0.8),
+                Shrub(pos: (-9.0, -73.0), radius: 1.1), Shrub(pos: (-10.7, -72.0), radius: 0.7), Shrub(pos: (-10.2, -74.2), radius: 0.7),
                 Cypress(pos: (-44.0, -24.0), height: 7.4, radius: 0.8), Cypress(pos: (-45.5, -41.5), height: 6.4, radius: 0.7),
-                Cypress(pos: (-14.0, -67.0), height: 7.0, radius: 0.8), Cypress(pos: (-20.0, -68.5), height: 5.8, radius: 0.65),
+                Cypress(pos: (-13.5, -72.0), height: 7.0, radius: 0.8), Cypress(pos: (-20.0, -68.5), height: 5.8, radius: 0.65),
                 Tree(pos: (-40.5, -54.0), height: 5.6, crown_radius: 1.4, crowns: 2),
-                // Along the far cliffs' brow, and the west end.
+                // Along the far cliffs' brow, and the south end.
                 Shrub(pos: (24.0, 38.0), radius: 1.5), Shrub(pos: (22.8, 40.1), radius: 1.1),
                 Shrub(pos: (27.0, 17.0), radius: 1.2), Shrub(pos: (27.3, 19.1), radius: 0.6), Shrub(pos: (25.0, 17.6), radius: 0.9),
                 Shrub(pos: (29.5, 4.0), radius: 1.1), Shrub(pos: (31.2, 4.4), radius: 0.7), Shrub(pos: (29.8, 2.2), radius: 0.6),
@@ -378,7 +382,7 @@ Level(
                 // Pages of Euclid: one on the quay, one in the dome's shade on
                 // the beach.
                 Scroll(pos: (-26.5, 5.3, -2.0), proposition: Equilateral),
-                Scroll(pos: (-12.0, 2.0, -59.5), proposition: Circumcircle),
+                Scroll(pos: (-12.5, 2.2, -64.5), proposition: Circumcircle),
 
                 // ── To throw at ───────────────────────────────────────────
                 // On the shores beside the quay's ends, along the bank from
