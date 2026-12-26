@@ -155,6 +155,21 @@ roller is the first: something you aim.
 
 ---
 
+## A creature that throws grenades back
+
+An enemy that catches a grenade and throws it back at the player.
+
+One way to beat it: the fuse is 2.5 s from the throw and goes on burning in
+its hold, so a grenade thrown from far enough off goes off as it is caught.
+It could also be a tool, baited into throwing at what the player cannot
+reach.
+
+A grenade goes off when a blow changes its speed by 3 m/s, so a catch has to
+be a rule of its own and not a collision. No creature has working arms, so
+it might catch in its mouth, a basket or a net.
+
+---
+
 ## A soft, dissolving terrain type
 
 A soft terrain material that water dissolves: a breached channel deepens as
