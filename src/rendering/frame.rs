@@ -307,6 +307,9 @@ impl std::fmt::Debug for ManagedBuffer {
 }
 
 impl ManagedBuffer {
+    /// Make the buffer, allocate memory of the given kind for it and bind the
+    /// two. Whatever was made before a failing step is released: a caller may
+    /// ask for a kind of memory the GPU lacks, and fall back.
     pub fn new(
         device: Arc<ManagedDevice>,
         size: vk::DeviceSize,
@@ -327,6 +330,13 @@ impl ManagedBuffer {
                     size,
                     reason: format!("{:?}", e),
                 })?;
+            let mut this = Self {
+                buffer,
+                memory: vk::DeviceMemory::null(),
+                size,
+                device: Arc::clone(&device),
+                mapping: Mutex::new(None),
+            };
 
             let memory_req = device.device.get_buffer_memory_requirements(buffer);
             let memory_type_index = find_memorytype_index(
@@ -344,7 +354,7 @@ impl ManagedBuffer {
                 .allocation_size(memory_req.size)
                 .memory_type_index(memory_type_index);
 
-            let memory = device
+            this.memory = device
                 .device
                 .allocate_memory(&allocate_info, None)
                 .map_err(|e| EngineError::Buffer {
@@ -355,20 +365,14 @@ impl ManagedBuffer {
 
             device
                 .device
-                .bind_buffer_memory(buffer, memory, 0)
+                .bind_buffer_memory(buffer, this.memory, 0)
                 .map_err(|e| EngineError::Buffer {
                     operation: BufferOperation::Bind,
                     size,
                     reason: format!("{:?}", e),
                 })?;
 
-            Ok(Self {
-                buffer,
-                memory,
-                size,
-                device,
-                mapping: Mutex::new(None),
-            })
+            Ok(this)
         }
     }
 
