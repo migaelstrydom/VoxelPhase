@@ -83,11 +83,11 @@ impl VulkanContext {
             Vec::new()
         };
         extension_names.push(ash::ext::debug_utils::NAME.as_ptr());
+        // The device's multiview extension stands on this one; an instance of
+        // Vulkan 1.0 has to ask for it by name.
+        extension_names.push(ash::khr::get_physical_device_properties2::NAME.as_ptr());
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        {
-            extension_names.push(ash::khr::portability_enumeration::NAME.as_ptr());
-            extension_names.push(ash::khr::get_physical_device_properties2::NAME.as_ptr());
-        }
+        extension_names.push(ash::khr::portability_enumeration::NAME.as_ptr());
         let appinfo = vk::ApplicationInfo::default()
             .application_name(app_name)
             .application_version(0)

@@ -13,17 +13,35 @@ It is an experimental engine, not a finished game: some systems are more
 finished than others, and several have been verified through the headless tools
 below rather than played by hand.
 
-It is developed on macOS through MoltenVK. Linux and Windows have not been
-tried.
+It is developed on macOS through MoltenVK, and also runs on Linux: it has been
+played on Ubuntu 24.04 with an NVIDIA GTX 760 (driver 470, Vulkan 1.2). Windows
+has not been tried.
 
 ## Building
 
 You need:
 
 - **Rust**, stable, via [rustup](https://rustup.rs).
-- **The Vulkan SDK**, from [LunarG](https://vulkan.lunarg.com/sdk/home). The
-  build compiles the GLSL shaders with its `glslc`. On macOS it also provides
-  the Vulkan loader and MoltenVK the game runs on.
+- **glslc and the Vulkan loader.** The build compiles the GLSL shaders with
+  `glslc`. On macOS both come with the Vulkan SDK, from
+  [LunarG](https://vulkan.lunarg.com/sdk/home), and so does MoltenVK, which the
+  game runs on. On Linux they are packages, and the driver is the GPU's own.
+
+### Linux
+
+On Ubuntu 24.04:
+
+```bash
+sudo apt-get install glslc libvulkan-dev
+sudo apt-get install vulkan-validationlayers   # debug builds load it
+cargo run --release
+```
+
+On a slow machine the window stays unpainted while a big level loads (a minute
+and a half for the test arena on four 2014 cores), and the desktop may offer to
+close it. `levels/test_empty_small.level.ron` loads at once.
+
+### macOS
 
 The simplest setup is to source the SDK's environment script in the shell you
 build and run from:
