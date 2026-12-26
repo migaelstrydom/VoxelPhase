@@ -4,8 +4,8 @@
 // The way to the exit is four stepping stones, small islands a jump apart. A
 // piper on a pillar beside them lobs a grenade at the player every few
 // seconds, and what its grenades hit they take: a stone is one hit. Cross
-// before the stones are gone, or kill the piper first (it takes a couple of
-// grenades).
+// before the stones are gone, or kill the piper first (a grenade within 2 m
+// of it, or one that throws it off its pillar).
 //
 //               N (+z)
 //         ┌───────────┐

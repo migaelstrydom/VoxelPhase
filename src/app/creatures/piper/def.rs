@@ -9,7 +9,7 @@
 //!   body() ──▶ LobberBody: which parts swell, ride the bag, puff and look
 //!   spawn ──▶ a damped ball kept upright, a PosedModel in its own frame,
 //!             its cheeks a ProceduralMesh, all-round perception, a
-//!             Lobber, Health
+//!             Lobber, Harm
 //! ```
 
 use std::sync::Arc;
@@ -38,11 +38,14 @@ use crate::core::error::EngineResult;
 use crate::creature::{
     Cheeks, Gaze, Lobber, LobberBody, Puffing, Rider, Showing, Strut, Swell, Throw,
 };
-use crate::damage::{Health, Ragdoll};
+use crate::damage::Ragdoll;
+use crate::harm::{Band, Death, Harm, HarmConfig, FLESH_GIVE};
 #[cfg(test)]
 use crate::model::Model;
 use crate::model::{Bulge, MeshPrimitive, Transform};
-use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
+use crate::physics::{
+    ColliderDesc, ConstraintHandle, ConstraintKind, PhysicsWorld, RigidBodyDesc, RigidBodyHandle,
+};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Part, Sculpture};
 use crate::shape::Clay;
@@ -66,8 +69,11 @@ const RANGE: (f32, f32) = (4.0, 24.0);
 const INTERVAL: f32 = 3.5;
 const FLIGHT_TIME: f32 = 1.9;
 
-/// Hit points it can take.
-const HEALTH: f32 = 25.0;
+/// How sudden a blow bursts it, m/s: a grenade within about 2 m, or a fall
+/// of a metre or so.
+const STRENGTH: f32 = 4.5;
+/// Seconds it lies slumped before it is cleared away.
+const CORPSE_SECONDS: f32 = 4.0;
 
 /// The parts of its model, and how many there are: the bag; the legs it
 /// squats on; the head with its neck and blowpipe; the eyes; the drones;
@@ -99,6 +105,57 @@ pub struct PiperDef {
 }
 
 impl PiperDef {
+    /// The ball it collides as, its middle at `at`, and what keeps it
+    /// upright while it lives.
+    fn create_body(
+        physics: &mut PhysicsWorld,
+        at: Point3<f32>,
+    ) -> (RigidBodyHandle, ConstraintHandle) {
+        // It sits where it is put: heavy damping, so a shove rocks it and
+        // it settles.
+        let body = physics.create_body(
+            RigidBodyDesc::dynamic()
+                .position(at)
+                .linear_damping(0.4)
+                .angular_damping(0.98),
+        );
+        physics.attach_collider(
+            body,
+            ColliderDesc::sphere(RADIUS)
+                .density(DENSITY)
+                .friction(1.2)
+                .restitution(0.0)
+                .give(FLESH_GIVE),
+        );
+        // A ball rolls off down any slope, drones and all. Kept upright
+        // while it lives; let go when it bursts, so it slumps.
+        let keep_upright = physics.create_constraint(ConstraintKind::KeepUpright {
+            body,
+            target_up: UnitVector3::new_normalize(Vector3::y()),
+            compliance: 0.0,
+            max_impulse: f32::INFINITY,
+        });
+        (body, keep_upright)
+    }
+
+    /// How blows befall it: any hard enough bursts it at once, a blast's
+    /// too, since nothing knocks it down.
+    fn harm() -> Harm {
+        Harm {
+            config: HarmConfig {
+                heavy: STRENGTH,
+                deadly: STRENGTH,
+                shove_at_worst: Band::Deadly,
+                death_beat: 0.0,
+                ..HarmConfig::default()
+            },
+            death: Death::Dies {
+                lingers: CORPSE_SECONDS,
+            },
+            ..Harm::default()
+        }
+    }
+
     /// The parts of its model that show a throw coming, its cheeks blown
     /// out of its face as `cheeks`.
     fn body(cheeks: Arc<Bulge>) -> LobberBody {
@@ -259,32 +316,7 @@ impl Spawnable for PiperDef {
         let at = Point3::new(self.pos.0, ground + RADIUS, self.pos.1);
         let (body, keep_upright) = {
             let mut physics = world.write_resource::<PhysicsResource>();
-            // It sits where it is put: heavy damping, so a shove rocks it
-            // and it settles.
-            let body = physics.world.create_body(
-                RigidBodyDesc::dynamic()
-                    .position(at)
-                    .linear_damping(0.4)
-                    .angular_damping(0.98),
-            );
-            physics.world.attach_collider(
-                body,
-                ColliderDesc::sphere(RADIUS)
-                    .density(DENSITY)
-                    .friction(1.2)
-                    .restitution(0.0),
-            );
-            // A ball rolls off down any slope, drones and all. Kept
-            // upright while it lives; let go when it bursts, so it slumps.
-            let keep_upright = physics
-                .world
-                .create_constraint(ConstraintKind::KeepUpright {
-                    body,
-                    target_up: UnitVector3::new_normalize(Vector3::y()),
-                    compliance: 0.0,
-                    max_impulse: f32::INFINITY,
-                });
-            (body, keep_upright)
+            Self::create_body(&mut physics.world, at)
         };
         let cheeks = likeness::bulge(KIND, materials, head::cheeks);
         let lobber = Lobber {
@@ -315,7 +347,7 @@ impl Spawnable for PiperDef {
             .with(Renderable)
             .with(all_round(RANGE.1))
             .with(lobber)
-            .with(Health::new(HEALTH, 4.0))
+            .with(Self::harm())
             .with(Ragdoll::new(vec![keep_upright]))
             .build()]
     }
@@ -367,6 +399,11 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 mod tests {
     use super::*;
     use crate::app::creatures::piper::slots::{CHEEKS, LEGS as LEG_SLOTS};
+    use crate::debug::DebugLines;
+    use crate::explosion::Explosion;
+    use crate::harm::worst_blow;
+    use crate::physics::bench_harness::geometry::FlatQuadGeometry;
+    use crate::physics::{PhysicsConfig, PhysicsImpulse, SequentialStepper, Stepper};
     use crate::sculpture::Sculpted;
 
     /// The finest triangles of each part of `sculpted`.
@@ -455,5 +492,51 @@ mod tests {
         for eye in EYES {
             assert!((poses[eye].translation - vector(head::HEAD)).norm() < 0.15);
         }
+    }
+
+    /// Whether a piper dropped from `height` m, a grenade going off
+    /// `blast` from its middle as it is let go, bursts within `seconds`.
+    fn bursts(height: f32, blast: Option<Vector3<f32>>, seconds: f32) -> bool {
+        const DT: f32 = 1.0 / 60.0;
+        let mut physics = PhysicsWorld::new(PhysicsConfig::default());
+        // Clear of the ground's diagonal.
+        let at = Point3::new(3.0, RADIUS + height, 1.0);
+        let (body, _) = PiperDef::create_body(&mut physics, at);
+        physics.wake_body(body);
+        let ground = FlatQuadGeometry::new(50.0);
+        let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
+        let config = PiperDef::harm().config;
+        let mut blasts: Vec<PhysicsImpulse> = blast
+            .map(|offset| Explosion::new(at + offset).physics_impulse())
+            .into_iter()
+            .collect();
+        (0..(seconds / DT) as usize).any(|_| {
+            let rigid = physics.body(body).unwrap();
+            let (mass, before) = (rigid.mass(), rigid.linear_velocity());
+            stepper.step(
+                &mut physics,
+                DT,
+                &ground,
+                &blasts,
+                &[],
+                &mut DebugLines::default(),
+            );
+            blasts.clear();
+            worst_blow(&physics, body, mass, before, false, &config)
+                .is_some_and(|blow| blow.band(&config) == Band::Deadly)
+        })
+    }
+
+    #[test]
+    fn a_grenade_close_by_bursts_it_and_one_further_off_does_not() {
+        let beside = |distance: f32| Some(Vector3::new(distance, -0.3, 0.0));
+        assert!(bursts(0.0, beside(1.5), 0.5));
+        assert!(!bursts(0.0, beside(3.0), 0.5));
+    }
+
+    #[test]
+    fn a_fall_off_its_perch_bursts_it_and_settling_does_not() {
+        assert!(bursts(2.0, None, 2.0));
+        assert!(!bursts(0.3, None, 2.0));
     }
 }
