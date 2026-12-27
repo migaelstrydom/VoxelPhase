@@ -262,28 +262,29 @@ fn validate_segment(segment: &super::data::SegmentDef) -> Result<(), LevelError>
     Ok(())
 }
 
-/// Every level shipped in `levels/` and the folders under it (the puzzle
-/// rooms, the bestiary), sorted: the `*.level.ron` files, not the other RON
-/// documents beside them, such as the mesh baselines.
-#[cfg(test)]
-pub(crate) fn shipped_levels() -> Vec<std::path::PathBuf> {
-    fn gather(dir: &Path, levels: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("levels directory should be readable") {
-            let path = entry.expect("readable dir entry").path();
-            if path.is_dir() {
-                gather(&path, levels);
-            } else if path.to_string_lossy().ends_with(".level.ron") {
-                levels.push(path);
-            }
+/// Every level in `folder` and the folders under it, sorted: the
+/// `*.level.ron` files, not the other RON documents beside them, such as the
+/// mesh baselines.
+pub fn level_files(folder: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    let mut levels = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            levels.extend(level_files(&path)?);
+        } else if path.to_string_lossy().ends_with(".level.ron") {
+            levels.push(path);
         }
     }
-    let mut levels = Vec::new();
-    gather(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("levels"),
-        &mut levels,
-    );
     levels.sort();
-    levels
+    Ok(levels)
+}
+
+/// Every level shipped: those in `levels/`, the puzzle rooms and the
+/// bestiary among them.
+#[cfg(test)]
+pub(crate) fn shipped_levels() -> Vec<std::path::PathBuf> {
+    level_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("levels"))
+        .expect("levels directory should be readable")
 }
 
 #[cfg(test)]

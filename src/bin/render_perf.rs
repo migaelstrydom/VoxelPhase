@@ -25,6 +25,7 @@ use std::process::ExitCode;
 
 use nalgebra::{Point3, Vector3};
 
+use voxel_phase::baked;
 use voxel_phase::level::load_level;
 use voxel_phase::render_perf::{
     run, summary, timeline, worst_frames, write_csv, GrenadeBlast, RunConfig, DEFAULT_WINDOW,
@@ -56,6 +57,7 @@ struct Args {
 }
 
 fn main() -> ExitCode {
+    baked::open(baked::Use::Read);
     env_logger::init();
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(args) => args,

@@ -24,6 +24,7 @@ use super::drawn::Drawn;
 use super::fitter::Tolerance;
 use super::gauge::{gauge_within, Fit};
 use super::triangles::Triangles;
+use crate::baked::{self, write_triangles, Reader, Words};
 use crate::collision::{SurfaceId, Triangle, TriangleSurface};
 
 /// How many bounds the simplifier is tried at, each half the last, before
@@ -62,8 +63,20 @@ impl SurfaceReducer {
 
     /// `drawn`, a closed surface wound anticlockwise seen from outside,
     /// reduced to stray from it no further than the tolerance either way:
-    /// what is drawn itself, welded, if no reduction tried holds to it.
+    /// what is drawn itself, welded, if no reduction tried holds to it. As
+    /// kept on disk, if it is.
     pub fn reduce(&self, drawn: &[Triangle]) -> ReducedSurface {
+        baked::kept(
+            "surface",
+            |words| {
+                self.tolerance.write(words);
+                write_triangles(drawn, words);
+            },
+            || self.reduced(drawn),
+        )
+    }
+
+    fn reduced(&self, drawn: &[Triangle]) -> ReducedSurface {
         let (vertices, indices) = welded(drawn);
         let positions: Vec<[f32; 3]> = vertices.iter().map(|v| [v.x, v.y, v.z]).collect();
         let flat: Vec<u32> = indices.iter().flatten().copied().collect();
@@ -151,6 +164,22 @@ impl ReducedSurface {
     /// It as a collider's surface, made of `surface`.
     pub fn surface(&self, surface: SurfaceId) -> TriangleSurface {
         TriangleSurface::new(&self.vertices, &self.indices, surface)
+    }
+}
+
+impl Words for ReducedSurface {
+    fn write(&self, out: &mut Vec<u32>) {
+        self.vertices.write(out);
+        self.indices.write(out);
+        self.fit.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Option<Self> {
+        Some(Self {
+            vertices: Vec::read(from)?,
+            indices: Vec::read(from)?,
+            fit: Fit::read(from)?,
+        })
     }
 }
 

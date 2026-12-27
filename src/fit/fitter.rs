@@ -6,6 +6,7 @@ use nalgebra::Isometry3;
 
 use super::drawn::Drawn;
 use super::gauge::Fit;
+use crate::baked::{Reader, Words};
 use crate::collision::ConvexHull;
 use crate::physics::ColliderDesc;
 
@@ -47,6 +48,20 @@ impl Tolerance {
     }
 }
 
+impl Words for Tolerance {
+    fn write(&self, out: &mut Vec<u32>) {
+        self.proud.write(out);
+        self.sunk.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Option<Self> {
+        Some(Self {
+            proud: f32::read(from)?,
+            sunk: f32::read(from)?,
+        })
+    }
+}
+
 /// What a fitter made for a drawn surface, and how well it fits.
 #[derive(Debug, Clone)]
 pub struct Fitted {
@@ -64,6 +79,20 @@ impl Fitted {
             ColliderDesc::convex_hull(hull.clone())
                 .offset_translation(frame.translation.vector)
                 .offset_rotation(frame.rotation)
+        })
+    }
+}
+
+impl Words for Fitted {
+    fn write(&self, out: &mut Vec<u32>) {
+        self.hulls.write(out);
+        self.fit.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Option<Self> {
+        Some(Self {
+            hulls: Vec::read(from)?,
+            fit: Fit::read(from)?,
         })
     }
 }

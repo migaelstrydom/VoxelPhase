@@ -2,6 +2,7 @@ pub mod aim;
 pub mod anim_viewer;
 pub mod animation;
 pub mod app;
+pub mod baked;
 pub mod burst;
 pub mod camera;
 pub mod character;

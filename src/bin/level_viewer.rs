@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 
 use nalgebra::Point3;
 
+use voxel_phase::baked;
 use voxel_phase::core::error::{EngineError, EngineResult};
 use voxel_phase::level::load_level;
 use voxel_phase::level_viewer::{custom_shot, standard_shots, LevelViewer};
@@ -64,6 +65,7 @@ const DEFAULT_RUN: f32 = 1.0;
 
 fn main() {
     env_logger::init();
+    baked::open(baked::Use::Read);
 
     let options = match parse_args() {
         Ok(Some(options)) => options,

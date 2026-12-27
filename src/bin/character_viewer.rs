@@ -69,6 +69,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use voxel_phase::baked;
 use voxel_phase::character_viewer::{
     catalogue, check_contract, find, find_soak, report, run, soak_level, soak_scenario, traversal,
     ContractCheck, Judged, Oddity, PoseAudit, RunConfig, Scenario, SoakLevel, StrideShape, Take,
@@ -125,6 +126,7 @@ struct Soak {
 
 fn main() -> ExitCode {
     env_logger::init();
+    baked::open(baked::Use::Read);
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(Some(args)) => args,
         Ok(None) => return ExitCode::SUCCESS,

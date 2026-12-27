@@ -8,6 +8,7 @@ use rayon::prelude::*;
 use super::collided::{Collided, SurfacePoint};
 use super::drawn::Drawn;
 use super::fitter::Tolerance;
+use crate::baked::{Reader, Words};
 
 /// How far what collides strays from what is drawn, each way.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,6 +25,24 @@ pub struct Fit {
     /// The point of the drawn surface that is `sunk`; the origin if none
     /// is.
     pub worst_sunk: Point3<f32>,
+}
+
+impl Words for Fit {
+    fn write(&self, out: &mut Vec<u32>) {
+        self.proud.write(out);
+        self.sunk.write(out);
+        self.worst_proud.write(out);
+        self.worst_sunk.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Option<Self> {
+        Some(Self {
+            proud: f32::read(from)?,
+            sunk: f32::read(from)?,
+            worst_proud: Point3::read(from)?,
+            worst_sunk: Point3::read(from)?,
+        })
+    }
 }
 
 /// How well `collided` fits `drawn`, both surfaces sampled every `spacing`,

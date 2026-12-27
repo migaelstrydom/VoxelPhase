@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 use specs::{RunNow, World, WorldExt};
 
 use crate::app::spawnables::MaterialCtx;
+use crate::baked::BakedTally;
 use crate::core::error::EngineResult;
 use crate::level::data::{Level, LevelObject};
 use crate::level::drop::{body_handles, drop_onto_below, DropOutcome};
@@ -162,6 +163,7 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
         MeadowSystem.run_now(world);
         world.maintain();
     }
+    let baked = BakedTally::now();
     sculpt_looks(level);
     let start = Instant::now();
     let sculpting = SculptTally::now();
@@ -186,6 +188,14 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
         sculpted.sculpted,
         sculpted.took.as_secs_f64()
     );
+    let baked = BakedTally::now().since(baked);
+    if baked.made > 0 {
+        log::info!(
+            "Baked art: {} found, {} made now; `cargo run --release --bin bake` keeps them for the next launch",
+            baked.found,
+            baked.made
+        );
+    }
 }
 
 /// Sculpts the looks of every one of the level's objects, on as many

@@ -18,6 +18,7 @@ use super::gauge::{gauge, proud};
 use super::hull::{extremes, Corners};
 use super::lump::Lump;
 use super::shapes::Shapes;
+use crate::baked::{self, write_triangles, Words};
 use crate::collision::hull_split::Plane;
 use crate::collision::ConvexHull;
 use crate::collision::ConvexShape;
@@ -157,7 +158,23 @@ fn sunk_aim(tolerance: Tolerance) -> f32 {
 }
 
 impl Fitter for HullFitter {
+    /// As kept on disk, if it is.
     fn fit(&self, drawn: &Drawn, tolerance: Tolerance) -> Fitted {
+        baked::kept(
+            "hulls",
+            |words| {
+                self.limits.hulls.write(words);
+                self.limits.corners.write(words);
+                tolerance.write(words);
+                write_triangles(drawn.triangles(), words);
+            },
+            || self.fitted(drawn, tolerance),
+        )
+    }
+}
+
+impl HullFitter {
+    fn fitted(&self, drawn: &Drawn, tolerance: Tolerance) -> Fitted {
         let fitting = Fitting {
             drawn,
             tolerance,
@@ -454,6 +471,7 @@ fn cut_normals(out: Option<Vector3<f32>>) -> impl Iterator<Item = Vector3<f32>> 
 
 #[cfg(test)]
 mod tests {
+    use crate::baked::Reader;
     use nalgebra::UnitQuaternion;
 
     use super::*;
@@ -779,5 +797,20 @@ mod tests {
         assert!(fitted.hulls.len() > 1 && fitted.hulls.len() <= HullLimits::MOVING.hulls);
         assert!(fitted.fit.proud < 0.25 * one.fit.proud, "{:?}", fitted.fit);
         assert!(fitted.fit.sunk <= one.fit.sunk, "{:?}", fitted.fit);
+    }
+
+    /// All a hull works out for itself included, or what stands on a kept
+    /// fit would not stand as on the one made.
+    #[test]
+    fn a_fit_is_read_as_it_was_written() {
+        for drawn in [an_l(), ball(48, 24, |_, _| 1.0)] {
+            let fitted = HullFitter::default().fit(&drawn, Tolerance::STANDING);
+            let mut words = Vec::new();
+            fitted.write(&mut words);
+            let mut reader = Reader::new(&words);
+            let read = Fitted::read(&mut reader).unwrap();
+            assert!(reader.is_done());
+            assert_eq!(format!("{fitted:?}"), format!("{read:?}"));
+        }
     }
 }

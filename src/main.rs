@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use voxel_phase::app::App;
+use voxel_phase::baked;
 use voxel_phase::core::error::EngineResult;
 
 const DEFAULT_LEVEL: &str = "levels/test_arena.level.ron";
@@ -14,6 +15,7 @@ fn setup_logging() {
 
 fn main() -> EngineResult<()> {
     setup_logging();
+    baked::open(baked::Use::Read);
 
     let level_path = std::env::args()
         .nth(1)

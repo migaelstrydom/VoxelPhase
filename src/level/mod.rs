@@ -12,7 +12,7 @@ pub mod spawner;
 pub use data::*;
 pub use daylight::Daylight;
 pub use footprint::{Footprint, Support};
-pub use loader::{load_level, LevelError};
+pub use loader::{level_files, load_level, LevelError};
 pub use massif::{MassifPart, OutlineDef, ReliefDef, Skin, SlopeDef};
 pub use placement::{resolve_placements, world_anchor, PlacementError};
 pub use spawner::{

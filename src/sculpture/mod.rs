@@ -16,6 +16,7 @@
 mod cache;
 mod describe;
 mod hairlines;
+mod levels;
 pub mod pattern;
 mod sculpted;
 pub mod seen;

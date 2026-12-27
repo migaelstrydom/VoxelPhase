@@ -39,6 +39,11 @@ impl Triangle {
         }
     }
 
+    /// The unit normal it was [given](Self::facing), if it was.
+    pub fn given_normal(&self) -> Option<Vector3<f32>> {
+        self.facing
+    }
+
     /// The face normal its corners give, not normalized: twice its area long.
     pub fn normal_unnormalized(&self) -> Vector3<f32> {
         let e1 = self.v1 - self.v0;
