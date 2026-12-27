@@ -39,6 +39,15 @@ use super::skeleton::{aim, FootPose, StiltSkeleton};
 /// leaves and untuck when it comes back.
 const TUCK_RATE: f32 = 14.0;
 
+/// How far it sinks on its legs gathered to leap, as a share of its standing
+/// height, and how far it leans over them, radians.
+const GATHERED_DROP: f32 = 0.35;
+const GATHERED_BOW: f32 = 0.45;
+
+/// The same with its beak in the ground.
+const STUCK_DROP: f32 = 0.35;
+const STUCK_BOW: f32 = 1.2;
+
 /// How far under the hips a tucked foot rides, as a fraction of standing
 /// height.
 const TUCK_HEIGHT_FRACTION: f32 = 0.55;
@@ -76,6 +85,10 @@ pub struct Mood {
     /// Where a strike is, in `[-1, 1]`: negative reared back, positive
     /// thrust out. See [`crate::creature::MeleeAttack::thrust`].
     pub thrust: f32,
+    /// How far it has gathered itself down on its legs to leap, in `[0, 1]`.
+    pub gathered: f32,
+    /// How far it is bent over with its beak in the ground, in `[0, 1]`.
+    pub stuck: f32,
     /// What it is watching, if anything: its eyes turn to it.
     pub watching: Option<Point3<f32>>,
 }
@@ -254,13 +267,18 @@ impl StiltAnimator {
                 clock: self.clock,
             },
         );
-        let carried = pelvis - Vector3::y() * self.carriage.dip();
+        let lowered = GATHERED_DROP * mood.gathered + STUCK_DROP * mood.stuck;
+        let carried =
+            pelvis - Vector3::y() * (self.carriage.dip() + lowered * self.config.standing_height());
+        let bow = UnitQuaternion::from_scaled_axis(
+            Vector3::y().cross(&facing) * (STUCK_BOW * mood.stuck + GATHERED_BOW * mood.gathered),
+        );
         self.skeleton.update(
             &self.config,
             carried,
             facing,
             self.neck_pitch(self.thrust),
-            self.carriage.tilt(facing),
+            bow * self.carriage.tilt(facing),
             feet,
         );
         self.step_drape(dt);
@@ -659,6 +677,7 @@ mod tests {
             alertness: 1.0,
             thrust: 0.0,
             watching: Some(Point3::from(watching)),
+            ..Mood::default()
         };
         stand(&mut walker, 0.5, mood(near));
         let eye = eye_at(&walker);
@@ -737,6 +756,7 @@ mod tests {
             alertness: 1.0,
             thrust: 0.0,
             watching: Some(Point3::from(watching)),
+            ..Mood::default()
         };
         // The head's own side and front, and where the eye is.
         let frame = |walker: &StiltAnimator| {

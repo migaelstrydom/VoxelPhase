@@ -20,15 +20,18 @@ pub struct OnFoot {
 }
 
 impl OnFoot {
-    /// Jump pressed: a Jump, already in flight from grace. A plan's takeoff:
-    /// a Hop. Grace running out: a Fall.
+    /// Jump pressed, or a leap asked for: a Jump, already in flight from
+    /// grace. A plan's takeoff: a Hop. Grace running out: a Fall.
     pub fn tick(self, input: &LocomotionInput) -> LocomotionState {
         let (facts, requests, config) = (&input.facts, &input.requests, input.config);
+        let phase = match self.grace {
+            Some(_) => TakeoffPhase::Flight,
+            None => TakeoffPhase::launch(config.launch_window),
+        };
+        if let Some(velocity) = requests.leap {
+            return LocomotionState::Jump(Jump::leap(velocity, phase, config));
+        }
         if requests.jump {
-            let phase = match self.grace {
-                Some(_) => TakeoffPhase::Flight,
-                None => TakeoffPhase::launch(config.launch_window),
-            };
             return LocomotionState::Jump(Jump::pressed(requests, phase, config));
         }
         if let Some(takeoff) = requests.takeoff {

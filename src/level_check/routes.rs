@@ -365,7 +365,7 @@ mod tests {
     fn an_unbridged_gap_is_still_a_jump() {
         let level = two_islands("");
         assert!(
-            crossing_row(&level).contains("standing jump"),
+            crossing_row(&level).contains("jump"),
             "{}",
             crossing_row(&level)
         );
@@ -403,7 +403,7 @@ mod tests {
         );
         let row = crossing_row(&level);
         assert!(
-            row.contains("standing jump"),
+            row.contains("jump"),
             "a half-length path claimed the crossing: {row}"
         );
     }
@@ -430,7 +430,7 @@ mod tests {
         // as 34, and the crossing is a jump again.
         let clipped = crossing_row(&two_islands_bounded(DECK, 34.0));
         assert!(
-            clipped.contains("standing jump"),
+            clipped.contains("jump"),
             "a deck clipped away by its segment's bounds still claimed the crossing: {clipped}"
         );
     }

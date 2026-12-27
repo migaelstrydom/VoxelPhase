@@ -12,3 +12,4 @@ an entry goes when its fix lands. What is yet to be built is in [TODO.md](TODO.m
 - **Breaking is unpredictable.** It seems one spiky frame can snap a thing; the impact should probably be summed over time. Seen on the Banquet's peach.
 - **High CPU ms in the Cavalcade.** Needs a profile to say why.
 - **An egg walker spins where it cannot fit.** In the Banquet, chasing the player into a space too low for it (`debug_snapshots/snapshot-1798389487728`).
+- **An outcrop collides as hulls in the Banquet.** The log warns that its surface "could not be divided" (`app/spawnables/outcrop/laid`).

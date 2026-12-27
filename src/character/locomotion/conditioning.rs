@@ -68,6 +68,7 @@ impl Conditioning {
             landing: intent.landing,
             edge: intent.edge,
             drop: intent.crouch_just_pressed,
+            leap: intent.leap,
         }
     }
 

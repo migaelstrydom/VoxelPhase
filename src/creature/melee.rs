@@ -8,8 +8,9 @@
 //!                              │     to where that is, or following it if it is
 //!                              │     getting away; then a rush along its facing, or
 //!                              │     down at its target, as fast as it can drive
-//!                              │     (`sprint`); planted after a lunge; left to the
-//!                              │     brain otherwise
+//!                              │     (`sprint`), or a leap to where it will be
+//!                              │     (`leap`); planted after a lunge or a leap; left
+//!                              │     to the brain otherwise
 //!                              └─► DamageQueue: hit points off a target with
 //!                                    health that its rush would meet
 //! ```
@@ -30,7 +31,7 @@
 //!
 //! Strikers at one target take turns: none begins a blow while another is
 //! in the middle of one at it, so two rushing at one body do not meet each
-//! other there.
+//! other there. A target that is down is left to find its feet first.
 
 use nalgebra::{Point3, Vector3};
 use specs::{
@@ -57,6 +58,14 @@ use crate::time::Time;
 /// the rest of the way as it winds up.
 const CAN_SQUARE_UP: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
+/// Seconds after its target gets up before a creature begins a blow at it:
+/// long enough for it to find its feet and get clear.
+const FINDS_ITS_FEET: f32 = 1.2;
+
+/// The least speed over the ground, m/s, at which a leaping creature is on
+/// its way rather than stopped by what it met.
+const LEAST_LEAP: f32 = 1.0;
+
 /// How far into its rush, as a share of it, the striking part is thrown
 /// fully out: as its body arrives, before it drives on.
 const THROWN_OUT_BY: f32 = 0.75;
@@ -79,9 +88,18 @@ pub enum StrikePhase {
         seconds: f32,
         along: Vector3<f32>,
     },
-    /// The blow over, hit or miss. `remaining` counts down.
-    Recovering { remaining: f32 },
+    /// The blow over. `remaining` counts down. `stuck` if it was a leap that
+    /// landed on nothing: its beak is in the ground.
+    Recovering { remaining: f32, stuck: bool },
 }
+
+/// How much longer than from a blow that lands a creature takes to recover
+/// from a leap that did not, as a multiple.
+const STUCK_FOR: f32 = 1.6;
+
+/// Seconds a creature takes to pull itself out of the ground, the last of
+/// the time it is stuck.
+const PULLING_OUT: f32 = 0.35;
 
 /// A creature's close-range attack.
 #[derive(Component, Debug, Clone, Copy)]
@@ -104,6 +122,8 @@ pub struct MeleeAttack {
     /// Seconds after its rush before another blow can start.
     pub recovery: f32,
     pub phase: StrikePhase,
+    /// Seconds before it begins a blow, its target having been down.
+    pub holds_off: f32,
 }
 
 impl MeleeAttack {
@@ -117,6 +137,7 @@ impl MeleeAttack {
             windup: 0.45,
             recovery: 0.8,
             phase: StrikePhase::Ready,
+            holds_off: 0.0,
         }
     }
 
@@ -162,7 +183,30 @@ impl MeleeAttack {
             StrikePhase::Rushing {
                 elapsed, seconds, ..
             } => (2.0 * elapsed / (THROWN_OUT_BY * seconds) - 1.0).clamp(-1.0, 1.0),
-            StrikePhase::Recovering { remaining } => (remaining / self.recovery).clamp(0.0, 1.0),
+            StrikePhase::Recovering { remaining, .. } => {
+                (remaining / self.recovery).clamp(0.0, 1.0)
+            }
+        }
+    }
+
+    /// How far it has gathered itself down on its legs to leap, in `[0, 1]`.
+    pub fn gathered(&self) -> f32 {
+        match self.phase {
+            StrikePhase::Winding { elapsed } if self.rush.aim == RushAim::Leap => {
+                (elapsed / self.windup).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// How far it is bent over with its beak in the ground, in `[0, 1]`.
+    pub fn stuck(&self) -> f32 {
+        match self.phase {
+            StrikePhase::Recovering {
+                remaining,
+                stuck: true,
+            } => (remaining / PULLING_OUT).clamp(0.0, 1.0),
+            _ => 0.0,
         }
     }
 }
@@ -235,13 +279,18 @@ impl<'a> System<'a> for MeleeAttackSystem {
                 continue;
             }
             // A body already knocked down is not struck: the creature waits
-            // for it to get up, which it can then step away from.
-            let target = perception.target.filter(|target| {
-                target.visible
-                    && !states
-                        .get(target.entity)
-                        .is_some_and(|state| state.locomotion.is_down())
+            // for it to get up, and a moment longer, so that it can step away.
+            let seen = perception.target.filter(|target| target.visible);
+            let target = seen.filter(|target| {
+                !states
+                    .get(target.entity)
+                    .is_some_and(|state| state.locomotion.is_down())
             });
+            attack.holds_off = if seen.is_some() && target.is_none() {
+                FINDS_ITS_FEET
+            } else {
+                (attack.holds_off - dt).max(0.0)
+            };
             let committed = matches!(
                 brain.behaviour,
                 Behaviour::Chasing | Behaviour::Attacking { .. }
@@ -284,6 +333,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
                         rush.is_clear(&physics.world, scenery, handle, struck, centre, meeting)
                     })
             };
+            let gravity = physics.world.config().gravity.norm();
             // Whether it is near enough to facing where they meet to square
             // up to it as it winds up. A stoop is thrown at its target
             // whichever way it faces.
@@ -299,6 +349,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
             // standoff (its brain keeps it there) to get its run-up.
             let in_reach = committed
                 && !attack.is_committed()
+                && attack.holds_off <= 0.0
                 && target.is_some_and(|target| {
                     !striking
                         .iter()
@@ -332,6 +383,24 @@ impl<'a> System<'a> for MeleeAttackSystem {
             let seconds = || met.map_or_else(|| rush.seconds_across(rush.carry), |met| met.seconds);
             let (phase, thrown) = advance(*attack, committed, in_reach, along, seconds, dt);
             attack.phase = phase;
+            let takeoff = striker
+                .zip(target)
+                .filter(|_| thrown && rush.aim == RushAim::Leap)
+                .map(|((_, body), target)| {
+                    let at = met.map_or(target.position, |met| met.at);
+                    rush.takeoff(body.position(), at, gravity)
+                });
+            // A leap goes over and comes down: its line tips with it.
+            if let (StrikePhase::Rushing { along, .. }, RushAim::Leap) =
+                (&mut attack.phase, rush.aim)
+            {
+                let flying = striker.map_or_else(Vector3::zeros, |(_, body)| {
+                    takeoff.unwrap_or_else(|| body.linear_velocity())
+                });
+                if flying.xz().norm() > LEAST_LEAP {
+                    *along = flying.normalize();
+                }
+            }
             if let Some(target) = target.filter(|_| in_reach && attack.is_committed()) {
                 striking.push((entity, target.entity));
             }
@@ -347,6 +416,11 @@ impl<'a> System<'a> for MeleeAttackSystem {
                     // It throws its body along the line it threw the blow on,
                     // as fast as it can drive it, and does not turn: stepping
                     // aside is what beats it.
+                    StrikePhase::Rushing { along, .. } if rush.aim == RushAim::Leap => {
+                        intent.direction = Vector3::zeros();
+                        intent.face = level(along);
+                        intent.leap = takeoff;
+                    }
                     StrikePhase::Rushing { along, .. } => {
                         intent.direction = along;
                         intent.sprint = true;
@@ -369,15 +443,15 @@ impl<'a> System<'a> for MeleeAttackSystem {
                         intent.face = toward.map(|(toward, _)| toward);
                         intent.direction = toward
                             .filter(|&(_, distance)| {
-                                rush.aim == RushAim::Facing
+                                rush.aim != RushAim::AtTarget
                                     && meets.is_none()
                                     && distance > attack.reach
                             })
                             .map_or_else(Vector3::zeros, |(toward, _)| toward);
                     }
-                    // Nor while it recovers from a lunge. A stooper climbs back
-                    // out of its stoop as its brain takes it.
-                    StrikePhase::Recovering { .. } if rush.aim == RushAim::Facing => {
+                    // Nor while it recovers from a lunge or a leap. A stooper
+                    // climbs back out of its stoop as its brain takes it.
+                    StrikePhase::Recovering { .. } if rush.aim != RushAim::AtTarget => {
                         intent.direction = Vector3::zeros();
                         intent.face = None;
                     }
@@ -413,8 +487,10 @@ fn advance(
     seconds: impl FnOnce() -> f32,
     dt: f32,
 ) -> (StrikePhase, bool) {
+    let stuck = attack.armed && attack.rush.aim == RushAim::Leap;
     let recovering = StrikePhase::Recovering {
-        remaining: attack.recovery,
+        remaining: attack.recovery * if stuck { STUCK_FOR } else { 1.0 },
+        stuck,
     };
     match attack.phase {
         StrikePhase::Ready if committed && in_reach => {
@@ -450,10 +526,11 @@ fn advance(
             },
             false,
         ),
-        StrikePhase::Recovering { remaining } if remaining <= dt => (StrikePhase::Ready, false),
-        StrikePhase::Recovering { remaining } => (
+        StrikePhase::Recovering { remaining, .. } if remaining <= dt => (StrikePhase::Ready, false),
+        StrikePhase::Recovering { remaining, stuck } => (
             StrikePhase::Recovering {
                 remaining: remaining - dt,
+                stuck,
             },
             false,
         ),
@@ -543,7 +620,39 @@ mod tests {
 
         let (phase, thrown) = advance(attack, true, true, along, 0.1);
         assert!(!thrown);
-        assert_eq!(phase, StrikePhase::Recovering { remaining: 0.5 });
+        assert_eq!(
+            phase,
+            StrikePhase::Recovering {
+                remaining: 0.5,
+                stuck: false
+            }
+        );
+    }
+
+    /// A leap that landed on nothing leaves its beak in the ground, for longer
+    /// than one that hit takes to get over; a lunge that missed does not.
+    #[test]
+    fn a_leap_that_misses_is_stuck() {
+        let after = |aim, missed| {
+            let mut attack = an_attack();
+            attack.rush.aim = aim;
+            attack.armed = missed;
+            attack.phase = StrikePhase::Rushing {
+                elapsed: 0.2,
+                seconds: 0.2,
+                along: Vector3::z(),
+            };
+            attack.phase = advance(attack, true, true, Vector3::z(), 0.05).0;
+            attack
+        };
+        assert_eq!(after(RushAim::Leap, true).stuck(), 1.0);
+        assert_eq!(after(RushAim::Leap, false).stuck(), 0.0);
+        assert_eq!(after(RushAim::Facing, true).stuck(), 0.0);
+        let left = |attack: MeleeAttack| match attack.phase {
+            StrikePhase::Recovering { remaining, .. } => remaining,
+            phase => panic!("{phase:?}"),
+        };
+        assert!(left(after(RushAim::Leap, true)) > left(after(RushAim::Leap, false)));
     }
 
     #[test]
@@ -574,7 +683,10 @@ mod tests {
         assert_eq!(attack.lunge(facing), Some(Vector3::z() * speed));
         for phase in [
             StrikePhase::Ready,
-            StrikePhase::Recovering { remaining: 0.2 },
+            StrikePhase::Recovering {
+                remaining: 0.2,
+                stuck: false,
+            },
         ] {
             attack.phase = phase;
             assert_eq!(attack.lunge(facing), None);
@@ -601,7 +713,10 @@ mod tests {
         attack.phase = rushing(0.4);
         assert_eq!(attack.thrust(), 1.0, "and as it drives on");
 
-        attack.phase = StrikePhase::Recovering { remaining: 0.5 };
+        attack.phase = StrikePhase::Recovering {
+            remaining: 0.5,
+            stuck: false,
+        };
         assert!(attack.thrust() > 0.9, "and recovers from there");
 
         attack.phase = StrikePhase::Ready;
@@ -754,6 +869,36 @@ mod tests {
         struck_from(at, StrikePhase::Ready, LocomotionState::default())
     }
 
+    /// A striker lets its target find its feet: it begins nothing at one that
+    /// is down, nor for a while after it is up.
+    #[test]
+    fn a_target_that_was_down_is_let_find_its_feet() {
+        let (mut world, target) = target_at(Point3::new(0.0, 0.0, 0.9));
+        world.insert(Time::fixed(1.0 / 60.0));
+        let on_feet = LocomotionState::default();
+        let ready = StrikePhase::Ready;
+        let striker = striker(&mut world, Point3::origin(), 0.0, ready, target, on_feet);
+        let mut run = |locomotion| {
+            let state = CharacterState {
+                locomotion,
+                ..CharacterState::default()
+            };
+            world
+                .write_storage::<CharacterState>()
+                .insert(target.entity, state)
+                .unwrap();
+            MeleeAttackSystem.run_now(&world);
+            let attacks = world.read_storage::<MeleeAttack>();
+            attacks.get(striker).unwrap().phase
+        };
+        let down = LocomotionState::Down(Down::knocked(&on_feet, 2.0));
+        assert_eq!(run(down), ready);
+        let waited = (0..600)
+            .take_while(|_| run(LocomotionState::default()) == ready)
+            .count();
+        assert!((1..600).contains(&waited), "held off for {waited} steps");
+    }
+
     /// With its target in front, where its rush would meet it, a ready
     /// striker begins its swing and stands to throw it.
     #[test]
@@ -771,7 +916,10 @@ mod tests {
         let winding = |phase| matches!(phase, StrikePhase::Winding { .. });
         for busy in [
             StrikePhase::Winding { elapsed: 0.1 },
-            StrikePhase::Recovering { remaining: 0.1 },
+            StrikePhase::Recovering {
+                remaining: 0.1,
+                stuck: false,
+            },
         ] {
             let [phase, _] = struck_by_two([StrikePhase::Ready, busy]);
             assert_eq!(phase, StrikePhase::Ready, "beside one {busy:?}");
@@ -964,7 +1112,10 @@ mod tests {
     /// from a stoop, it goes where its brain takes it.
     #[test]
     fn after_a_lunge_a_striker_stands_and_after_a_stoop_it_flies_on() {
-        let recovering = StrikePhase::Recovering { remaining: 0.3 };
+        let recovering = StrikePhase::Recovering {
+            remaining: 0.3,
+            stuck: false,
+        };
         let (_, lunger) = struck_from(
             Point3::new(0.0, 0.0, 0.9),
             recovering,

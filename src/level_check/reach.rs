@@ -159,16 +159,16 @@ mod tests {
         };
         close(envelope.standing.apex, 2.497, "standing apex");
         close(envelope.standing.airtime, 1.427, "standing airtime");
-        close(envelope.standing.flat_range, 7.135, "standing range");
+        close(envelope.standing.flat_range, 4.995, "standing range");
 
-        // Sprint differs only in horizontal speed (5.0 * 1.6 = 8.0).
+        // Sprint differs only in horizontal speed (3.5 * 1.7 = 5.95).
         close(envelope.sprint.apex, envelope.standing.apex, "sprint apex");
-        close(envelope.sprint.flat_range, 11.417, "sprint range");
+        close(envelope.sprint.flat_range, 8.491, "sprint range");
 
-        // Long jump: 5.0 * 2.5 = 12.5 horizontal, 7.0 * 0.6 = 4.2 vertical.
+        // Long jump: 3.5 * 2.5 = 8.75 horizontal, 7.0 * 0.6 = 4.2 vertical.
         close(envelope.long.apex, 0.899, "long apex");
         close(envelope.long.airtime, 0.856, "long airtime");
-        close(envelope.long.flat_range, 10.703, "long range");
+        close(envelope.long.flat_range, 7.492, "long range");
 
         // The sprint jump out-ranges the long jump at these defaults; the long
         // jump's value is its flat arc.

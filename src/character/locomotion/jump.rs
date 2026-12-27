@@ -24,6 +24,9 @@ pub enum JumpKind {
     /// Off a ledge, out from the wall it hangs on. Releasing the key early
     /// cuts it as a jump's.
     BackJump,
+    /// A creature's pounce: off the ground at the velocity it was aimed at,
+    /// and committed to it.
+    Leap,
 }
 
 /// A jump the player pressed for. The plan has no say in its arc or its
@@ -56,6 +59,18 @@ impl Jump {
                 kind: JumpKind::Jump,
                 phase,
                 steering: AirSteering::Responsive,
+            },
+        }
+    }
+
+    /// Off the ground at `velocity`, unsteered until it is down.
+    pub fn leap(velocity: Vector3<f32>, phase: TakeoffPhase, config: &LocomotionConfig) -> Self {
+        Self {
+            kind: JumpKind::Leap,
+            phase,
+            steering: AirSteering::Locked {
+                velocity: Vector3::new(velocity.x, 0.0, velocity.z),
+                remaining: config.long_jump_air_lock_duration,
             },
         }
     }
@@ -135,6 +150,11 @@ impl Jump {
                 air_speed: Some(config.walk_speed * config.long_jump_speed_mul),
                 ..launch
             },
+            JumpKind::Leap => EntryEffects {
+                launch: requests.leap,
+                air_speed,
+                ..launch
+            },
             // Pushed off the edge, which takes the push back: the whole launch
             // is set at once, a tap's cut rise included, rather than conjured
             // as a jump with nothing under it would be.
@@ -175,11 +195,11 @@ impl Jump {
     }
 
     /// Releasing the key cuts a jump's rise, from the ground or out of the
-    /// water; a long jump is committed.
+    /// water; a long jump and a leap are committed.
     pub fn allows_cutoff(&self) -> bool {
         match self.kind {
             JumpKind::Jump | JumpKind::OutOfWater | JumpKind::BackJump => true,
-            JumpKind::LongJump => false,
+            JumpKind::LongJump | JumpKind::Leap => false,
         }
     }
 }

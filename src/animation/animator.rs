@@ -909,7 +909,7 @@ fn next_pose_state(
     });
     let jump_kind = |kind: JumpKind| match kind {
         JumpKind::Jump | JumpKind::OutOfWater | JumpKind::BackJump => AirKind::Jump,
-        JumpKind::LongJump => AirKind::LongJump,
+        JumpKind::LongJump | JumpKind::Leap => AirKind::LongJump,
     };
 
     match character.locomotion {

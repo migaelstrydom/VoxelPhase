@@ -121,6 +121,11 @@ const KEEPING_APART: f32 = 4.0;
 /// comes at another.
 const LOOK_AHEAD: f32 = 0.5;
 
+/// About how fast a creature reckons it closes on what it chases, m/s, and
+/// how far ahead at most it heads for where that is going, s.
+const CLOSES_AT: f32 = 4.5;
+const CUTS_OFF_AT_MOST: f32 = 1.2;
+
 /// Speed, m/s, below which a wanderer is making no headway.
 const STALL_SPEED: f32 = 0.05;
 
@@ -343,7 +348,20 @@ impl<'a> System<'a> for BrainSystem {
                 .map(|(_, at)| *at)
                 .collect();
             let moving = mover(entity, pos);
-            *intent = intent_for(brain, perception, moving, &others, territories.get(entity));
+            // How what it is after is going, while it sees it.
+            let going = perception
+                .target
+                .filter(|target| target.visible)
+                .and_then(|target| velocities.get(target.entity))
+                .map_or_else(Vector3::zeros, |velocity| velocity.0);
+            *intent = intent_for(
+                brain,
+                perception,
+                going,
+                moving,
+                &others,
+                territories.get(entity),
+            );
 
             total += 1;
             if !matches!(brain.behaviour, Behaviour::Idle) {
@@ -593,10 +611,11 @@ fn still_engaged(target: PerceivedTarget) -> bool {
 }
 
 /// Translate a behaviour into the intent that expresses it.
-/// `kin` is the other creatures.
+/// `going` is its target's velocity; `kin` is the other creatures.
 fn intent_for(
     brain: &Brain,
     perception: &Perception,
+    going: Vector3<f32>,
     moving: Mover,
     kin: &[Mover],
     territory: Option<&Territory>,
@@ -616,9 +635,13 @@ fn intent_for(
             .map(|t| steering::seek(me, t.position))
             .unwrap_or_else(Vector3::zeros),
 
+        // It cuts its target off rather than trailing after it.
         Behaviour::Chasing => perception
             .target
-            .map(|t| steering::seek(me, t.position))
+            .map(|t| {
+                let at = steering::cut_off(me, t.position, going, CLOSES_AT, CUTS_OFF_AT_MOST);
+                steering::seek(me, at)
+            })
             .unwrap_or_else(Vector3::zeros),
 
         Behaviour::Attacking {
@@ -845,6 +868,21 @@ mod tests {
         );
     }
 
+    /// Chasing, it heads for where its target is going, a crossing one's
+    /// path cut ahead of it and one coming on met head on.
+    #[test]
+    fn a_chaser_cuts_its_target_off() {
+        let brain = brain_in(Behaviour::Chasing);
+        let heading = |away: f32, going: Vector3<f32>| {
+            let seen = perception_of(Point3::new(0.0, 0.0, away), away, true);
+            intent_for(&brain, &seen, going, standing(), &[], None).direction
+        };
+        assert_eq!(heading(8.0, Vector3::zeros()), Vector3::z());
+        let crossing = heading(4.5, Vector3::x() * 3.0);
+        assert!((crossing.x / crossing.z - 3.0 / 4.5).abs() < 1e-4);
+        assert_eq!(heading(8.0, Vector3::z() * -6.0), Vector3::z());
+    }
+
     #[test]
     fn forgetting_the_target_entirely_returns_to_idle() {
         let brain = brain_in(Behaviour::Searching {
@@ -1029,7 +1067,7 @@ mod tests {
         let gone = lost_perception_of(Point3::new(0.0, 0.0, 0.5), 0.5, 2.0, false);
 
         assert_eq!(
-            intent_for(&brain, &gone, standing(), &[], None).direction,
+            intent_for(&brain, &gone, Vector3::zeros(), standing(), &[], None).direction,
             Vector3::zeros(),
             "seeking a point it is standing on walks the creature over it and back"
         );
@@ -1054,7 +1092,7 @@ mod tests {
         let brain = brain_in(Behaviour::Chasing);
         let seen = perception_of(Point3::new(0.0, 0.0, 10.0), 10.0, true);
 
-        let intent = intent_for(&brain, &seen, standing(), &[], None);
+        let intent = intent_for(&brain, &seen, Vector3::zeros(), standing(), &[], None);
         assert!(intent.direction.z > 0.9, "heads toward the target");
         assert!(!intent.sprint && !intent.crouch, "at plain walking speed");
     }
@@ -1068,11 +1106,18 @@ mod tests {
             remaining: 1.0,
         });
         let close = perception_of(Point3::new(0.0, 0.0, 2.0), 2.0, true);
-        let intent = intent_for(&attacking, &close, standing(), &[], None);
+        let intent = intent_for(&attacking, &close, Vector3::zeros(), standing(), &[], None);
         assert_eq!(intent.face, Some(Vector3::z()));
         assert!(intent.direction.x.abs() > 0.5, "circling: {intent:?}");
 
-        let chasing = intent_for(&brain_in(Behaviour::Chasing), &close, standing(), &[], None);
+        let chasing = intent_for(
+            &brain_in(Behaviour::Chasing),
+            &close,
+            Vector3::zeros(),
+            standing(),
+            &[],
+            None,
+        );
         assert_eq!(chasing.face, None);
     }
 
@@ -1081,7 +1126,7 @@ mod tests {
         let brain = brain_in(Behaviour::Fleeing { calm: 0.0 });
         let seen = perception_of(Point3::new(0.0, 0.0, 10.0), 10.0, true);
 
-        let intent = intent_for(&brain, &seen, standing(), &[], None);
+        let intent = intent_for(&brain, &seen, Vector3::zeros(), standing(), &[], None);
         assert!(intent.direction.z < -0.9, "heads away from the target");
         assert!(intent.sprint, "flight uses the player's own sprint channel");
     }
@@ -1091,6 +1136,7 @@ mod tests {
         let intent = intent_for(
             &brain_in(Behaviour::Idle),
             &Perception::ground_creature(20.0),
+            Vector3::zeros(),
             standing(),
             &[Mover {
                 at: Point3::new(0.5, 0.0, 0.0),
@@ -1110,6 +1156,7 @@ mod tests {
         let intent = intent_for(
             &brain_in(Behaviour::Idle),
             &Perception::ground_creature(20.0),
+            Vector3::zeros(),
             standing(),
             &[],
             Some(&territory),
@@ -1129,13 +1176,14 @@ mod tests {
         }];
 
         let spaced = brain_in(Behaviour::Chasing).keeping_apart(1.5);
-        let intent = intent_for(&spaced, &seen, standing(), &beside, None);
+        let intent = intent_for(&spaced, &seen, Vector3::zeros(), standing(), &beside, None);
         assert!(intent.direction.x < -0.3, "turns aside: {intent:?}");
         assert!(intent.direction.z > 0.0, "still on toward it: {intent:?}");
 
         let crowding = intent_for(
             &brain_in(Behaviour::Chasing),
             &seen,
+            Vector3::zeros(),
             standing(),
             &beside,
             None,

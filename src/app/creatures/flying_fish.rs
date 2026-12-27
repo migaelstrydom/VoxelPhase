@@ -93,22 +93,24 @@ const RADIUS: f32 = 0.25;
 /// Kilograms to the cubic metre.
 const DENSITY: f32 = 250.0;
 /// Level speed, m/s, and seconds to reach it.
-const SPEED: f32 = 6.5;
-const ACCEL_TIME: f32 = 0.8;
+const SPEED: f32 = 9.0;
+const ACCEL_TIME: f32 = 0.7;
 /// Height it holds over the ground, m.
 const CRUISE_HEIGHT: f32 = 6.0;
-/// The speed it stoops at, m/s: about a walker's lunge, so that its drop
-/// from its height takes over a second to watch.
-const DIVE_SPEED: f32 = 4.5;
-/// A hard shove, far beyond what its weight would give.
-const STOOP: Punch = Punch { speed: 4.0 };
+/// The speed it stoops at, m/s, and how hard it drives itself down to it,
+/// m/s²: it is on whoever runs before they are out from under it, and its
+/// drop still takes about a second to watch.
+const DIVE_SPEED: f32 = 11.0;
+const DIVE_ACCEL: f32 = 22.0;
+/// It knocks the player down, far beyond what its weight would.
+const STOOP: Punch = Punch { speed: 5.5 };
 /// How far it sees, m.
 const SIGHT: f32 = 30.0;
 /// Its bite: hit points, and the seconds before and after. Before it, it
-/// hangs where it is as long as it takes to stop from full speed; after
+/// hangs where it is, long enough to all but stop from full speed; after
 /// it, it climbs back out and circles half way round what it bit.
 const BITE: f32 = 8.0;
-const BITE_WINDUP: f32 = ACCEL_TIME;
+const BITE_WINDUP: f32 = 0.5;
 const BITE_RECOVERY: f32 = 3.0;
 /// How much wider than the tightest turn its wings make at full speed it
 /// circles what it hunts.
@@ -1001,10 +1003,10 @@ impl FlyingFishDef {
     /// Its bite: a stoop, its body dropped straight at what it bites, its
     /// wings folded, driven by `gravity` (m/s²) up to its dive speed,
     /// carried as far as `carry`.
-    fn bite(gravity: f32, carry: f32) -> Rush {
+    fn bite(carry: f32) -> Rush {
         Rush {
             speed: DIVE_SPEED,
-            grip: gravity,
+            grip: DIVE_ACCEL,
             carry,
             radius: RADIUS,
             half_height: RADIUS,
@@ -1092,9 +1094,8 @@ impl Spawnable for FlyingFishDef {
         };
         // Perched: it takes off when it is first flown.
         let at = Point3::new(self.pos.0, ground + RADIUS, self.pos.1);
-        let (body, mass, level, gravity) = {
+        let (body, mass, level) = {
             let mut physics = world.write_resource::<PhysicsResource>();
-            let gravity = -physics.world.config().gravity.y;
             let body = physics
                 .world
                 .create_body(RigidBodyDesc::dynamic().position(at).angular_damping(0.9));
@@ -1115,7 +1116,7 @@ impl Spawnable for FlyingFishDef {
                     compliance: 0.0,
                     max_impulse: f32::INFINITY,
                 });
-            (body, mass, level, gravity)
+            (body, mass, level)
         };
         let model = LOOK.model(materials);
 
@@ -1148,11 +1149,12 @@ impl Spawnable for FlyingFishDef {
                 accel_time: ACCEL_TIME,
                 cruise_height: CRUISE_HEIGHT,
                 dive_speed: DIVE_SPEED,
+                dive_accel: DIVE_ACCEL,
                 wings: Self::wing_beat(),
                 drawn: FlightPose::default(),
             })
             .with(
-                MeleeAttack::new(BITE, reach, Self::bite(gravity, carry), STOOP)
+                MeleeAttack::new(BITE, reach, Self::bite(carry), STOOP)
                     .with_timing(BITE_WINDUP, BITE_RECOVERY),
             )
             // A blast close by kills it outright, as it does an egg: nothing

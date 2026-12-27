@@ -123,11 +123,15 @@ fn hop(phase: TakeoffPhase, landing: PlannedLanding) -> LocomotionState {
         flown: 0.0,
     })
 }
+fn long_jump_speed() -> f32 {
+    let config = LocomotionConfig::player();
+    config.walk_speed * config.long_jump_speed_mul
+}
 fn jump(kind: JumpKind, phase: TakeoffPhase) -> LocomotionState {
     let steering = match kind {
         JumpKind::Jump | JumpKind::OutOfWater | JumpKind::BackJump => AirSteering::Responsive,
-        JumpKind::LongJump => AirSteering::Locked {
-            velocity: Vector3::new(12.5, 0.0, 0.0),
+        JumpKind::LongJump | JumpKind::Leap => AirSteering::Locked {
+            velocity: Vector3::x() * long_jump_speed(),
             remaining: 2.0,
         },
     };
@@ -399,6 +403,31 @@ fn a_long_jump_is_committed() {
     );
     assert_eq!(effects.air_speed, Some(speed));
     assert!(!effects.cut_rise && !state.allows_jump_cutoff());
+}
+
+/// A leap leaves the ground at the velocity it was aimed at, over a jump
+/// pressed the same frame, and holds its way over the ground until it is
+/// down.
+#[test]
+fn a_leap_goes_the_way_it_was_aimed() {
+    let config = LocomotionConfig::player();
+    let aimed = Vector3::new(5.0, 3.0, -2.0);
+    let mut frame = ground().jump();
+    frame.requests.leap = Some(aimed);
+    let (state, effects) = advance(on_foot(), frame);
+    assert_eq!(
+        state,
+        LocomotionState::Jump(Jump::leap(
+            aimed,
+            TakeoffPhase::launch(config.launch_window),
+            &config
+        ))
+    );
+    assert_eq!(effects.launch, Some(aimed));
+    assert_eq!(effects.vertical_speed, None);
+    assert!(!state.allows_jump_cutoff());
+    let (down, _) = advance(jump(JumpKind::Leap, FLIGHT), ground());
+    assert_eq!(down, on_foot());
 }
 
 /// A jump out of the water is in flight at once, at the swim jump's speed

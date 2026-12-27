@@ -32,6 +32,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use nalgebra::Vector3;
 
 use crate::anim_viewer::{Beat, Script};
+use crate::character::LocomotionConfig;
 
 use super::scenario::{CameraRig, Judged, Scenario};
 use super::{
@@ -143,7 +144,7 @@ pub fn catalogue() -> Vec<Scenario> {
             yaw: SEAWARD,
             script: Script::new()
                 .then(Beat::stand(1.0).named("tread"))
-                .then(Beat::walk(3.0).named("swim"))
+                .then(Beat::walk(3.0).named("swim").timed())
                 .then(Beat::walk(2.0).named("turn").turning(PI / 2.0))
                 .then(Beat::stand(2.0).named("tread")),
             camera: CameraRig::three_quarter().with_distance(5.0),
@@ -268,7 +269,7 @@ pub fn catalogue() -> Vec<Scenario> {
             yaw: 0.0,
             script: Script::new()
                 .then(Beat::stand(0.5).named("tread"))
-                .then(Beat::walk(5.0).named("swim").towards(Vector3::z()))
+                .then(Beat::walk(5.0).named("swim").timed().towards(Vector3::z()))
                 .then(Beat::stand(2.0).named("fall")),
             camera: CameraRig::side().with_distance(7.0).with_elevation(10.0),
             judged: Judged::Motion,
@@ -282,7 +283,7 @@ pub fn catalogue() -> Vec<Scenario> {
             yaw: SEAWARD,
             script: Script::new()
                 .then(Beat::stand(1.0).named("tread"))
-                .then(Beat::walk(5.0).named("swim").towards(Vector3::x()))
+                .then(Beat::walk(5.0).named("swim").timed().towards(Vector3::x()))
                 .then(Beat::stand(2.0)),
             camera: CameraRig::side().with_distance(6.0),
             judged: Judged::Motion,
@@ -325,7 +326,7 @@ pub fn catalogue() -> Vec<Scenario> {
             yaw: SEAWARD,
             script: Script::new()
                 .then(Beat::stand(1.0).named("tread"))
-                .then(Beat::walk(1.2).named("swim").towards(Vector3::x()))
+                .then(Beat::walk(1.2).named("swim").timed().towards(Vector3::x()))
                 .then(Beat::jump(0.6).named("jump").towards(Vector3::x()))
                 .then(Beat::walk(1.5).named("ashore").towards(Vector3::x()))
                 .then(Beat::stand(1.0)),
@@ -535,6 +536,14 @@ pub fn catalogue() -> Vec<Scenario> {
     scenarios.extend(garden_scenarios::catalogue());
     scenarios.extend(traversal_scenarios::catalogue());
     scenarios.extend(turning::catalogue());
+    let player = LocomotionConfig::player();
+    let (walk, run) = (
+        player.walk_speed,
+        player.walk_speed * player.sprint_speed_mul,
+    );
+    for scenario in &mut scenarios {
+        scenario.script = std::mem::take(&mut scenario.script).paced(walk, run);
+    }
     scenarios
 }
 

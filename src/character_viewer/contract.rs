@@ -62,7 +62,7 @@ const SHELF_X: f32 = 14.0;
 /// from the plan's.
 const SLOPE_SPEED_TOLERANCE: f32 = 0.1;
 /// How long a slope run lasts, in seconds.
-const SLOPE_RUN: f32 = 7.0;
+const SLOPE_RUN: f32 = 10.0;
 const FLAT_Z: f32 = 40.0;
 const DECK_Z: f32 = 48.0;
 /// Where the deck ends, in x.
@@ -109,7 +109,7 @@ const FACE_X: f32 = 7.0;
 /// may differ from the claimed.
 const FACE_SPEED_TOLERANCE: f32 = 0.05;
 /// How long a face run lasts, in seconds: well past the brow.
-const FACE_RUN: f32 = 4.0;
+const FACE_RUN: f32 = 5.7;
 /// How far past a face its crossing is timed to, in metres: past the brow
 /// and the speed regained after it.
 const FACE_TIMED: f32 = 5.0;

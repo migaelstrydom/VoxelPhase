@@ -28,7 +28,7 @@ use super::anatomy::{self, EyeLook};
 use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{
-    dress_sculpture, dress_worn, sculpted_legs, LegSlots, Peck, StiltWalker,
+    dress_sculpture, dress_worn, sculpted_legs, LegSlots, Peck, StiltWalker, Thrown,
 };
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
@@ -985,13 +985,14 @@ impl BellCarrierDef {
                 LOOK.model(materials),
                 dress_worn(Self::pieces()),
             )),
-            speed: 2.0,
+            speed: 2.4,
             sight_range: 16.0,
             density: DENSITY,
             turn_authority: TURN_AUTHORITY,
             peck: Some(Peck {
                 damage: 18.0,
                 lunge: RAM_LUNGE,
+                thrown: Thrown::Lunge,
                 punch: RAM,
                 windup: RAM_WINDUP,
                 recovery: RAM_RECOVERY,

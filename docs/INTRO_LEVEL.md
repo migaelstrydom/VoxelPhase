@@ -78,7 +78,7 @@ stretches that break them.
 
 ## Scale
 
-The player walks at 5 m/s. About 30 s from the hub to an area's solid, of
+The player walks at 3.5 m/s and runs at 6. About 30 s from the hub to an area's solid, of
 which about 80 m is distance; the rest comes from what is along the way.
 
 | | Size |

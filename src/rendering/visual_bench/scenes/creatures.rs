@@ -264,6 +264,7 @@ fn walker_shots(rig: StiltRigConfig, dress: &Arc<Dress>) -> Vec<SceneShot> {
         alertness: 1.0,
         thrust: 0.0,
         watching: Some(Point3::origin()),
+        ..Mood::default()
     };
     vec![
         take(
@@ -301,7 +302,7 @@ fn walker_shots(rig: StiltRigConfig, dress: &Arc<Dress>) -> Vec<SceneShot> {
             Mood {
                 alertness: 0.7,
                 thrust: 1.0,
-                watching: None,
+                ..Mood::default()
             },
             0.0,
         ),
@@ -585,6 +586,7 @@ fn row() -> SceneShot {
                     alertness: 1.0,
                     thrust: 0.0,
                     watching: Some(Point3::new(0.0, 1.6, 12.0)),
+                    ..Mood::default()
                 };
                 walker.run(SETTLE_SECONDS, 0.0, awake);
                 meshes.extend(walker.meshes(aside));

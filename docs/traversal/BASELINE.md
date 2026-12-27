@@ -3,7 +3,8 @@
 How the player crosses each station of `levels/traversal_garden.level.ron` before
 phase 1 changes how the body is held up. Measured on `d6ddf39` (2026-10-16): the
 capsule body, 0.25 m radius and 1 m tall, resting on the terrain and moved by the
-traction drive. Walk asks 5 m/s, run 8 m/s.
+traction drive. The player then walked at 5 m/s and ran at 8; they now walk at
+3.5 and run at 6.
 
 ## Reproduce
 

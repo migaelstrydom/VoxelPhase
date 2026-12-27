@@ -36,7 +36,7 @@ use super::bird_anatomy::{
 use super::likeness;
 use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
-use super::stilt_walker::{Peck, StiltWalker};
+use super::stilt_walker::{Peck, StiltWalker, Thrown};
 use crate::animation::stilts::{Carriage, Drape, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -93,14 +93,20 @@ static DRAPE_LOOK: Likeness = Likeness::new(drape_sculpture, &PAINTS);
 const DENSITY: f32 = 600.0;
 /// Rad/s². It turns slowly, so it can be circled.
 const TURN_AUTHORITY: f32 = 300.0;
-/// Seconds of rearing back before the beak comes down, and before it can
-/// again.
-const PECK_WINDUP: f32 = 0.7;
-const PECK_RECOVERY: f32 = 1.1;
-/// The speed its peck drives it at, m/s: the fastest lunge of any creature.
-const PECK_LUNGE: f32 = 6.5;
+/// Top speed, m/s: over the player's walk and under their run.
+const SPEED: f32 = 3.8;
+/// Seconds it gathers itself down on its legs before it leaps, and stands
+/// over what it hit before it can again.
+const POUNCE_WINDUP: f32 = 0.35;
+const POUNCE_RECOVERY: f32 = 1.1;
+/// How fast it goes over the ground in its leap, m/s: faster than anyone
+/// runs, though not much.
+const POUNCE_SPEED: f32 = 8.0;
+/// How far off it likes to leap from, and the furthest it does, m.
+const POUNCE_FROM: f32 = 4.5;
+const POUNCE_REACH: f32 = 6.5;
 /// It knocks the player down: the hardest blow of any that walks.
-const PECK: Punch = Punch { speed: 6.5 };
+const POUNCE: Punch = Punch { speed: 6.5 };
 
 /// Radius of each eye, m; where the left one sits in the head, the right
 /// its mirror; and how far either can turn off the way the head faces,
@@ -1659,16 +1665,20 @@ impl StalkerDef {
             at: self.pos,
             rig: Self::rig(),
             dress: likeness::dress(KIND, materials, Self::sculpt),
-            speed: 2.6,
+            speed: SPEED,
             sight_range: 32.0,
             density: DENSITY,
             turn_authority: TURN_AUTHORITY,
             peck: Some(Peck {
                 damage: 22.0,
-                lunge: PECK_LUNGE,
-                punch: PECK,
-                windup: PECK_WINDUP,
-                recovery: PECK_RECOVERY,
+                lunge: POUNCE_SPEED,
+                thrown: Thrown::Pounce {
+                    from: POUNCE_FROM,
+                    reach: POUNCE_REACH,
+                },
+                punch: POUNCE,
+                windup: POUNCE_WINDUP,
+                recovery: POUNCE_RECOVERY,
             }),
             harm: Some(HarmConfig::default()),
             shell: None,

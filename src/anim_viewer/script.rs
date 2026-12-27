@@ -33,6 +33,8 @@ pub struct Beat {
     /// Take off on the first frame of this beat as a traversal plan's hop
     /// does: `(speed, climb)` along `direction` and up, in m/s.
     pub planned_hop: Option<(f32, f32)>,
+    /// Lasts as long as it says whoever plays it ([`Script::paced`]).
+    pub timed: bool,
     /// Hold grab through this beat: pressed on its first frame unless the
     /// beat before held it too, released when a beat that does not follows.
     pub grab: bool,
@@ -52,6 +54,7 @@ impl Beat {
             aim: None,
             turn_rate: 0.0,
             planned_hop: None,
+            timed: false,
             grab: false,
         }
     }
@@ -126,6 +129,13 @@ impl Beat {
         self
     }
 
+    /// Keep this beat's seconds however fast the body walks: it swims, or
+    /// hangs from a ledge, or its load sets the pace.
+    pub fn timed(mut self) -> Self {
+        self.timed = true;
+        self
+    }
+
     pub fn towards(mut self, direction: Vector3<f32>) -> Self {
         self.direction = direction;
         self
@@ -149,6 +159,9 @@ impl Beat {
     }
 }
 
+/// The walk and the run, m/s, that scripts state their beats' seconds for.
+const WRITTEN_FOR: (f32, f32) = (5.0, 8.0);
+
 /// A whole scenario's worth of intent.
 #[derive(Clone, Debug, Default)]
 pub struct Script {
@@ -167,6 +180,27 @@ impl Script {
 
     pub fn duration(&self) -> f32 {
         self.beats.iter().map(|b| b.duration).sum()
+    }
+
+    /// This script for a body that walks at `walk` and runs at `run`, m/s:
+    /// each beat it covers ground in lasts as long as the same ground takes
+    /// it, and turns as far, as it did the body it was written for
+    /// ([`WRITTEN_FOR`]). In the air, crouched and standing, the time is what
+    /// counts, and stays.
+    pub fn paced(mut self, walk: f32, run: f32) -> Self {
+        for beat in &mut self.beats {
+            let covers_ground = beat.direction != Vector3::zeros() && !beat.jump && !beat.crouch;
+            if covers_ground && !beat.timed && beat.planned_hop.is_none() {
+                let longer = if beat.sprint {
+                    WRITTEN_FOR.1 / run
+                } else {
+                    WRITTEN_FOR.0 / walk
+                };
+                beat.duration *= longer;
+                beat.turn_rate /= longer;
+            }
+        }
+        self
     }
 
     /// The beat running at `time`, and whether this is its first frame.
@@ -188,6 +222,21 @@ impl Script {
 
 #[cfg(test)]
 mod tests {
+    /// Paced for a slower body, a beat on the ground covers the same ground
+    /// and turns as far, and a jump lasts as long as it did.
+    #[test]
+    fn a_paced_script_covers_the_same_ground() {
+        let script = Script::new()
+            .then(Beat::walk(2.0).turning(0.5))
+            .then(Beat::run(1.0))
+            .then(Beat::jump(1.2))
+            .then(Beat::walk(3.0).timed());
+        let paced = script.paced(2.5, 4.0);
+        let seconds: Vec<f32> = paced.beats.iter().map(|beat| beat.duration).collect();
+        assert_eq!(seconds, [4.0, 2.0, 1.2, 3.0]);
+        assert_eq!(paced.beats[0].turn_rate, 0.25);
+    }
+
     use super::*;
 
     #[test]

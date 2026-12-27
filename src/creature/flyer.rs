@@ -13,8 +13,7 @@
 //! this turns that into impulses on the body. Gravity pulls a flyer like
 //! anything else; what holds it up is the lift given it here every frame,
 //! so one that dies, and is no longer flown, falls with its wings as they
-//! were. Stooping, it is given none: it folds its wings and falls, and they
-//! only keep it on its line.
+//! were. Stooping, it folds its wings and drives itself down its line.
 
 use std::f32::consts::{PI, TAU};
 
@@ -204,9 +203,10 @@ pub struct Flyer {
     /// home's where that is higher, so that a cliff at its territory's edge
     /// does not lead it down and then stand in its way back.
     pub cruise_height: f32,
-    /// The speed it stoops at, m/s: gravity takes it there, and its wings
-    /// hold it there.
+    /// The speed it stoops at, m/s, and how hard it drives itself down its
+    /// line to it, m/s², gravity's part included.
     pub dive_speed: f32,
+    pub dive_accel: f32,
     /// How its wings beat, and fold.
     pub wings: WingBeat,
     /// How it is drawn now.
@@ -375,9 +375,8 @@ fn steer(
 /// The change of velocity a stooping flyer's wings make this step, `fall`
 /// being what gravity will add to it: they keep it on `line` (unit length,
 /// below level), taking off what of its velocity is across it or back up
-/// it, and leave
-/// gravity to drive it down the line until it is at its dive speed, then
-/// hold it there. They are as strong as when they hold it up and steer it.
+/// it, and drive it down the line until it is at its dive speed, then hold
+/// it there.
 fn stoop(
     flyer: &Flyer,
     line: Vector3<f32>,
@@ -386,8 +385,9 @@ fn stoop(
     dt: f32,
 ) -> Vector3<f32> {
     let falling = velocity + fall;
-    let wanted = line * falling.dot(&line).clamp(0.0, flyer.dive_speed);
-    (wanted - falling).cap_magnitude(flyer.accel() * dt + fall.norm())
+    let driven = velocity.dot(&line).max(0.0) + flyer.dive_accel * dt;
+    let wanted = line * driven.min(flyer.dive_speed);
+    (wanted - falling).cap_magnitude((flyer.accel() + flyer.dive_accel) * dt + fall.norm())
 }
 
 /// `from` moved toward `to` by no more than `by`.
@@ -444,6 +444,7 @@ mod tests {
         accel_time: 1.0,
         cruise_height: 5.0,
         dive_speed: 4.0,
+        dive_accel: 9.0,
         wings: WINGS,
         drawn: FlightPose {
             phase: 0.0,
@@ -502,7 +503,7 @@ mod tests {
     /// down it as fast as gravity takes it there, until its wings hold it
     /// at its dive speed.
     #[test]
-    fn a_stoop_falls_down_its_line_to_its_dive_speed_and_no_faster() {
+    fn a_stoop_drives_down_its_line_to_its_dive_speed_and_no_faster() {
         let fall = Vector3::new(0.0, -9.81, 0.0) / 60.0;
         let line = Vector3::new(20f32.to_radians().sin(), -20f32.to_radians().cos(), 0.0);
         let mut velocity = Vector3::new(0.0, 0.0, 1.0);
@@ -515,7 +516,10 @@ mod tests {
         };
         let (down, across) = stooping(12);
         assert!(across < 0.05, "{across} m/s across its line");
-        assert!((down - 12.0 * fall.dot(&line)).abs() < 0.05, "{down} m/s");
+        assert!(
+            (down - 12.0 * FLYER.dive_accel / 60.0).abs() < 0.05,
+            "{down} m/s"
+        );
         let (down, across) = stooping(108);
         assert!(across < 1e-3, "{across} m/s across its line");
         assert!((down - FLYER.dive_speed).abs() < 1e-3, "{down} m/s");

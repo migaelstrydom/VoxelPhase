@@ -47,7 +47,7 @@ use super::bird_anatomy::{
 use super::likeness;
 use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
-use super::stilt_walker::{Peck, StiltWalker};
+use super::stilt_walker::{Peck, StiltWalker, Thrown};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::FootPlacerConfig;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -1059,9 +1059,8 @@ pub struct PeeperDef {
     /// start embedded once the terrain around it is reshaped.
     pub pos: (f32, f32),
 
-    /// Flat-ground top speed in m/s. The player walks at 5.0 and sprints
-    /// at 8.0, so a peeper is outrunnable — it is a thing you leave
-    /// behind, not a thing you escape.
+    /// Flat-ground top speed in m/s: over the player's walk and under their
+    /// run, so that it is a thing you run from.
     #[serde(default = "PeeperDef::default_speed")]
     pub speed: f32,
     /// How far it can see. Long: being tall is the creature's advantage.
@@ -1074,7 +1073,7 @@ pub struct PeeperDef {
 
 impl PeeperDef {
     pub fn default_speed() -> f32 {
-        3.4
+        4.0
     }
     pub fn default_sight_range() -> f32 {
         28.0
@@ -1160,6 +1159,7 @@ impl PeeperDef {
             peck: Some(Peck {
                 damage: self.peck_damage,
                 lunge: PECK_LUNGE,
+                thrown: Thrown::Lunge,
                 punch: PECK,
                 windup: PECK_WINDUP,
                 recovery: PECK_RECOVERY,

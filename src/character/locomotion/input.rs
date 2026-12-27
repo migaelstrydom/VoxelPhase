@@ -85,4 +85,6 @@ pub struct Requests {
     pub edge: Option<SensedEdge>,
     /// Crouch pressed this frame: a drop, hanging.
     pub drop: bool,
+    /// The velocity to leap at this frame, m/s.
+    pub leap: Option<Vector3<f32>>,
 }

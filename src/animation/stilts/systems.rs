@@ -122,6 +122,8 @@ impl<'a> System<'a> for StiltAnimationSystem {
                     .get(entity)
                     .map_or(1.0, |brain| alertness_of(brain.behaviour)),
                 thrust: attacks.get(entity).map_or(0.0, |attack| attack.thrust()),
+                gathered: attacks.get(entity).map_or(0.0, |attack| attack.gathered()),
+                stuck: attacks.get(entity).map_or(0.0, |attack| attack.stuck()),
                 // Its eyes follow what it can see, and for a moment after.
                 watching: perceptions
                     .get(entity)

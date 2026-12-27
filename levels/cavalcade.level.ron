@@ -2,11 +2,11 @@
 // winged fish and wagons, and the player among them.
 //
 // A floating island hollowed into a bowl, a lake in it, and round the lake a
-// parade that never stops: four fish and two wagons. They go at 5 m/s, a
-// walking pace, a little less in the bends, along two straights level with the
-// banks, and dip towards the water round the ends. A run along a fish adds to
-// the fish's own speed, and that is what crosses the gap to the glazed dome:
-// 13 m/s where a run on the ground is 8.
+// parade that never stops: four fish and two wagons. They go at 5 m/s, nearly
+// the player's run, a little less in the bends, along two straights level with
+// the banks, and dip towards the water round the ends. A run along a fish adds
+// to the fish's own speed, and that is what crosses the gap to the glazed dome:
+// 11 m/s where a run on the ground is 6.
 //
 //                              west (−x)
 //        ▒▒▒▒▒▒▒▒▒▒ hill, trees ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒

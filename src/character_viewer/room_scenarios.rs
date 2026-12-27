@@ -104,7 +104,7 @@ fn e7_push() -> Scenario {
         script: Script::new()
             .then(Beat::stand(0.3))
             .then(Beat::jump(0.8).towards(NORTH).named("onto the arm"))
-            .then(Beat::walk(5.3).towards(NORTH).named("along it and shove"))
+            .then(Beat::walk(4.9).towards(NORTH).named("along it and shove"))
             .then(Beat::stand(2.0).named("watch"))
             .then(Beat::walk(3.2).towards(EAST).named("east"))
             .then(Beat::walk(0.7).towards(NORTH).named("to the exit"))
@@ -194,7 +194,13 @@ fn o3_carry() -> Scenario {
             .then(Beat::stand(0.3))
             .then(Beat::walk(0.3).towards(NORTH).named("up to it"))
             .then(Beat::stand(0.5).grabbing().named("grab"))
-            .then(Beat::walk(3.5).towards(NORTH).grabbing().named("carry"))
+            .then(
+                Beat::walk(3.5)
+                    .towards(NORTH)
+                    .grabbing()
+                    .named("carry")
+                    .timed(),
+            )
             .then(Beat::stand(0.5).named("let go"))
             .then(Beat::jump(0.7).towards(NORTH).named("on"))
             .then(Beat::stand(2.0).named("ride"))
@@ -224,7 +230,7 @@ fn b2_shimmy() -> Scenario {
             .then(Beat::stand(0.3))
             .then(Beat::jump(0.8).towards(STILL).named("jump"))
             .then(Beat::stand(1.0).named("hang"))
-            .then(Beat::walk(16.0).towards(along).named("shimmy"))
+            .then(Beat::walk(16.0).towards(along).named("shimmy").timed())
             .then(Beat::crouch_still(0.3).named("drop"))
             .then(Beat::walk(1.5).towards(along).named("to the exit"))
             .then(Beat::stand(0.5).towards(into)),

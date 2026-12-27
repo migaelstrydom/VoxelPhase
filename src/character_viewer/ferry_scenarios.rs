@@ -32,7 +32,7 @@ fn ferry_ride() -> Scenario {
             .then(Beat::walk(0.3).towards(NORTH).named("run-up"))
             .then(Beat::jump(0.7).towards(NORTH).named("board"))
             .then(Beat::stand(12.0).named("ride"))
-            .then(Beat::walk(0.3).towards(NORTH).named("run-up off"))
+            .then(Beat::walk(0.15).towards(NORTH).named("run-up off"))
             .then(Beat::jump(0.9).towards(NORTH).named("alight"))
             .then(Beat::stand(1.5).named("ashore")),
         camera: CameraRig::three_quarter()
@@ -57,7 +57,7 @@ fn ferry_tail() -> Scenario {
             .then(Beat::walk(0.3).towards(NORTH).named("run-up"))
             .then(Beat::jump(0.7).towards(NORTH).named("board"))
             .then(Beat::stand(0.6).named("land"))
-            .then(Beat::walk(0.45).towards(WEST).named("walk aft"))
+            .then(Beat::walk(0.15).towards(WEST).named("walk aft"))
             .then(Beat::stand(5.0).named("ride the tail")),
         camera: CameraRig::three_quarter()
             .with_distance(7.0)

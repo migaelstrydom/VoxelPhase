@@ -246,8 +246,8 @@ impl NaturalSteps {
 }
 
 impl Default for NaturalSteps {
-    /// The player's legs, walking to 5 m/s and sprinting above, as the
-    /// animation planned them on 2026-10-26; the game passes its own.
+    /// The player's legs, walking to 3.5 m/s and sprinting above, as the
+    /// animation plans them; the game passes its own.
     fn default() -> Self {
         Self(vec![
             NaturalStep {
@@ -287,18 +287,18 @@ impl Default for NaturalSteps {
             },
             NaturalStep {
                 speed: 4.0,
-                length: 0.666,
-                plant_ahead: 0.253,
+                length: 0.5,
+                plant_ahead: 0.19,
             },
             NaturalStep {
                 speed: 4.5,
-                length: 0.73,
-                plant_ahead: 0.277,
+                length: 0.562,
+                plant_ahead: 0.214,
             },
             NaturalStep {
                 speed: 5.0,
-                length: 0.73,
-                plant_ahead: 0.277,
+                length: 0.624,
+                plant_ahead: 0.237,
             },
             NaturalStep {
                 speed: 5.5,

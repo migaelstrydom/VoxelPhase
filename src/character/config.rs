@@ -126,8 +126,8 @@ impl LocomotionConfig {
     /// this, so changing it changes which routes a level is asserted to have.
     pub fn player() -> Self {
         Self {
-            walk_speed: 5.0,
-            sprint_speed_mul: 1.6,
+            walk_speed: 3.5,
+            sprint_speed_mul: 1.7,
             crouch_speed_mul: 0.4,
             air_steer_speed: 8.0,
             jump_speed: 7.0,

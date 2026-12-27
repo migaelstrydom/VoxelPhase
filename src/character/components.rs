@@ -134,6 +134,9 @@ pub struct CharacterIntent {
     /// The edge at the hands, from `LedgeSensorSystem`. Consumed by
     /// `CharacterControlSystem`.
     pub edge: Option<SensedEdge>,
+    /// The velocity to leap off the ground at this frame, m/s, for a brain
+    /// that aims its leap (a creature's pounce). Not steered in the air.
+    pub leap: Option<Vector3<f32>>,
 }
 
 impl Default for CharacterIntent {
@@ -156,6 +159,7 @@ impl Default for CharacterIntent {
             takeoff: None,
             landing: None,
             edge: None,
+            leap: None,
         }
     }
 }

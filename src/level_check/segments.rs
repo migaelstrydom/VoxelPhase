@@ -466,12 +466,12 @@ mod tests {
 
     #[test]
     fn a_gap_within_standing_range_is_clean() {
-        let level = two_islands(6.0);
+        let level = two_islands(4.0);
         let mut report = Report::default();
         check_connections(&level, &mut report);
         assert!(
             report.findings.is_empty(),
-            "6 m gap flagged: {:?}",
+            "4 m gap flagged: {:?}",
             report.findings
         );
     }
@@ -489,7 +489,7 @@ mod tests {
     /// Between the two ranges is a warning that names the move required.
     #[test]
     fn a_gap_past_standing_range_warns_with_the_move_needed() {
-        let level = two_islands(9.0);
+        let level = two_islands(7.0);
         let mut report = Report::default();
         check_connections(&level, &mut report);
         assert_eq!(report.error_count(), 0);

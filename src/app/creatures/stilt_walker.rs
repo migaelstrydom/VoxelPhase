@@ -112,6 +112,15 @@ pub fn dress_worn(pieces: Vec<(Worn, Part)>) -> Vec<Worn> {
     pieces.into_iter().map(|(worn, _)| worn).collect()
 }
 
+/// How a walker throws its body into its strike.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Thrown {
+    /// Along the ground, from a run-up away.
+    Lunge,
+    /// Through the air, from about `from` metres off and up to `reach`.
+    Pounce { from: f32, reach: f32 },
+}
+
 /// A walker's strike: its head thrown at what it attacks, and its body
 /// behind it ([`Rush`]).
 #[derive(Clone, Copy, Debug)]
@@ -120,8 +129,11 @@ pub struct Peck {
     pub damage: f32,
     /// The speed it lunges at, m/s: what its legs drive its body toward,
     /// along the way it faces, as it throws the blow. Their grip on the
-    /// ground decides how soon it gets there.
+    /// ground decides how soon it gets there. Pouncing, its speed over the
+    /// ground.
     pub lunge: f32,
+    /// Along the ground, or through the air.
+    pub thrown: Thrown,
     /// What its blow gives what it lands on.
     pub punch: Punch,
     /// Seconds of rearing back before it lands: the warning.
@@ -245,17 +257,28 @@ impl StiltWalker {
         // and its blow is a push; it backs off to there before it throws
         // one, and throws it from anywhere about there.
         let contact = radius + TARGET_HALF_WIDTH;
-        let rush = |speed: f32, carry: f32| Rush {
-            speed,
+        let rush = |peck: Peck, carry: f32| Rush {
+            speed: peck.lunge,
             grip: LUNGE_GRIP,
             carry,
             radius,
             half_height: clearance,
-            aim: RushAim::Facing,
+            aim: match peck.thrown {
+                Thrown::Lunge => RushAim::Facing,
+                Thrown::Pounce { .. } => RushAim::Leap,
+            },
         };
-        let run_up = self.peck.map_or(0.0, |peck| rush(peck.lunge, 0.0).run_up());
-        let standoff = contact + run_up;
-        let reach = standoff * (1.0 + REACH_PAST_STANDOFF);
+        let (standoff, reach) = match self.peck {
+            Some(Peck {
+                thrown: Thrown::Pounce { from, reach },
+                ..
+            }) => (from, reach),
+            peck => {
+                let run_up = peck.map_or(0.0, |peck| rush(peck, 0.0).run_up());
+                let standoff = contact + run_up;
+                (standoff, standoff * (1.0 + REACH_PAST_STANDOFF))
+            }
+        };
         // It keeps the room from its kin that the two of them need to turn
         // aside from each other at a walk.
         let spacing = 2.0 * radius + self.speed * self.speed / LUNGE_GRIP;
@@ -337,7 +360,7 @@ impl StiltWalker {
             .with((self.brain)(standoff).keeping_apart(spacing));
         if let Some(peck) = self.peck {
             entity = entity.with(
-                MeleeAttack::new(peck.damage, reach, rush(peck.lunge, reach), peck.punch)
+                MeleeAttack::new(peck.damage, reach, rush(peck, reach), peck.punch)
                     .with_timing(peck.windup, peck.recovery),
             );
         }

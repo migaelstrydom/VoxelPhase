@@ -32,7 +32,7 @@ use super::fish_anatomy::{
 };
 use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
-use super::stilt_walker::{Peck, StiltWalker};
+use super::stilt_walker::{Peck, StiltWalker, Thrown};
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -1165,13 +1165,14 @@ impl FishWalkerDef {
             at: self.pos,
             rig: Self::rig(),
             dress: Arc::new(Self::dressed(LOOK.model(materials))),
-            speed: 3.2,
+            speed: 4.0,
             sight_range: 22.0,
             density: DENSITY,
             turn_authority: TURN_AUTHORITY,
             peck: Some(Peck {
                 damage: 10.0,
                 lunge: BITE_LUNGE,
+                thrown: Thrown::Lunge,
                 punch: BITE,
                 windup: BITE_WINDUP,
                 recovery: BITE_RECOVERY,

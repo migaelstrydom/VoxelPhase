@@ -199,7 +199,7 @@ fn natural_lips() -> impl Iterator<Item = Scenario> {
             play(
                 station.shimmy,
                 "Ledge: hang from a natural lip and shimmy along it",
-                hang_then(&[Beat::walk(1.5).named("shimmy").towards(ALONG)]),
+                hang_then(&[Beat::walk(1.5).named("shimmy").timed().towards(ALONG)]),
             ),
             play(
                 station.jump_mantle,
@@ -263,7 +263,7 @@ pub fn catalogue() -> Vec<Scenario> {
             "ledge_shimmy",
             "Ledge: hang, then shimmy along the lip with the stick",
             0.0,
-            hang_then(&[Beat::walk(1.5).named("shimmy").towards(ALONG)]),
+            hang_then(&[Beat::walk(1.5).named("shimmy").timed().towards(ALONG)]),
         ),
         at_wall(
             "ledge_no_room",
@@ -344,7 +344,7 @@ pub fn catalogue() -> Vec<Scenario> {
             "ledge_heavy_shimmy",
             "Ledge: hang from a heavy box and shimmy along its lip to the end",
             42.0,
-            hang_then(&[Beat::walk(2.0).named("shimmy").towards(ALONG)]),
+            hang_then(&[Beat::walk(2.0).named("shimmy").timed().towards(ALONG)]),
         ),
         at_wall(
             "ledge_platform_lift",

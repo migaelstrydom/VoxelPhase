@@ -156,11 +156,9 @@ Make the egg walkers a nest.
 
 ## Enemy attacks
 
-Blows that punch and aim ahead are in (`creature::Punch`). Next, one attack
-to each creature:
+Blows that punch and aim ahead are in (`creature::Punch`), and the stalker's
+pounce. Next, one attack to each of the others:
 
-- **Stalker: pounce.** It leaps to where the player will be. Missing, its
-  beak sticks in the ground.
 - **Bell-carrier: toll.** It slams its bell down, and a ring runs out along
   the ground, shoving the player and anything loose. Jumped over.
 - **Fish-walker: drag.** It bites, hangs on, and hauls towards the water.

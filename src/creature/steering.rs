@@ -27,6 +27,28 @@ pub fn seek(from: Point3<f32>, to: Point3<f32>) -> Vector3<f32> {
     planar_direction(to - from)
 }
 
+/// Where one going at about `speed` meets a target at `to` that goes on at
+/// `velocity`: where that will be when the gap between them has closed, or
+/// `longest` seconds on if it does not close by then. One coming on is met
+/// this side of it.
+pub fn cut_off(
+    from: Point3<f32>,
+    to: Point3<f32>,
+    velocity: Vector3<f32>,
+    speed: f32,
+    longest: f32,
+) -> Point3<f32> {
+    let away = Vector3::new(to.x - from.x, 0.0, to.z - from.z);
+    let level = Vector3::new(velocity.x, 0.0, velocity.z);
+    let closing = speed - level.dot(&planar_direction(away));
+    let seconds = if closing > 0.0 {
+        (away.magnitude() / closing).min(longest)
+    } else {
+        longest
+    };
+    to + level * seconds
+}
+
 /// Head directly away from the threat.
 pub fn flee(from: Point3<f32>, threat: Point3<f32>) -> Vector3<f32> {
     -seek(from, threat)
@@ -140,6 +162,22 @@ mod tests {
         Mover {
             at: point(x, z),
             velocity: Vector3::zeros(),
+        }
+    }
+
+    /// A crossing target is cut off ahead of it, one that outruns the chaser
+    /// is chased a little ahead, and one coming on is met short of the
+    /// chaser, however fast it comes.
+    #[test]
+    fn a_target_is_cut_off_between_it_and_the_chaser() {
+        let (from, to) = (point(0.0, 0.0), point(0.0, 10.0));
+        let at = |velocity| cut_off(from, to, velocity, 5.0, 1.5);
+        assert_eq!(at(Vector3::zeros()), to);
+        assert_eq!(at(Vector3::x() * 3.0), point(4.5, 10.0));
+        assert_eq!(at(Vector3::z() * 6.0), point(0.0, 19.0));
+        for speed in [1.0, 6.0, 20.0] {
+            let met = cut_off(from, to, Vector3::z() * -speed, 5.0, 60.0);
+            assert!(met.z > 0.0 && met.z < to.z, "at {speed} m/s: {met}");
         }
     }
 

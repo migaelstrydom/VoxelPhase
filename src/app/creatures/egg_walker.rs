@@ -1,10 +1,10 @@
 //! Egg-walker — a broken eggshell on a man's bare legs. Something inside
 //! holds the break open with its fingers and looks out.
 //!
-//! The swarm. One is no trouble: it is quick, but a single blow breaks it
+//! The swarm. One is no trouble: it is quick, but it goes over at a blow
 //! and its butt only bruises. They come several at a time, keeping apart
-//! and butting at the player in turn: two shells that met at a run would
-//! break each other. `visual_bench egg_walker` shows it.
+//! and butting at the player in turn: two that met at a run would knock
+//! each other down. `visual_bench egg_walker` shows it.
 //!
 //! ```text
 //!   shell    a hollow egg, broken open at the front and cracked from the
@@ -27,7 +27,7 @@ use super::anatomy::{self, EyeLook, DIGIT_GRAIN};
 use super::look::{InFrame, Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::stilt_walker::{
-    dress_sculpture, dress_worn, sculpted_legs, LegSlots, Peck, StiltWalker,
+    dress_sculpture, dress_worn, sculpted_legs, LegSlots, Peck, StiltWalker, Thrown,
 };
 use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Worn};
 use crate::animation::{FootPlacerConfig, FootSide};
@@ -78,10 +78,10 @@ const BUTT_RECOVERY: f32 = 0.6;
 const BUTT_LUNGE: f32 = 6.0;
 /// A shove: it is light, and hunts in a pack.
 const BUTT: Punch = Punch { speed: 3.0 };
-/// How sudden a blow its shell takes before it breaks, m/s: one that would
-/// knock the player down. A blast breaks it as surely as a fall or a
-/// thrown stone does.
-const SHELL_STRENGTH: f32 = 5.0;
+/// How sudden a blow its shell takes before it breaks, m/s: a grenade's
+/// within about a metre and a half, or a fall of a storey. Less knocks it
+/// over, as it would the player.
+const SHELL_STRENGTH: f32 = 8.0;
 /// How many shards its shell breaks into, and how dense their boxes are,
 /// kg/m³.
 const SHARDS: usize = 10;
@@ -458,19 +458,19 @@ impl EggWalkerDef {
                 LOOK.model(materials),
                 dress_worn(Self::pieces()),
             )),
-            speed: 4.4,
+            speed: 4.8,
             sight_range: 18.0,
             density: DENSITY,
             turn_authority: TURN_AUTHORITY,
             peck: Some(Peck {
                 damage: 6.0,
                 lunge: BUTT_LUNGE,
+                thrown: Thrown::Lunge,
                 punch: BUTT,
                 windup: BUTT_WINDUP,
                 recovery: BUTT_RECOVERY,
             }),
             harm: Some(HarmConfig {
-                heavy: SHELL_STRENGTH,
                 deadly: SHELL_STRENGTH,
                 shove_at_worst: Band::Deadly,
                 ..HarmConfig::default()

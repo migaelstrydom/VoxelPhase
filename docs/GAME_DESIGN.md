@@ -102,9 +102,12 @@ blasts) knocks down at worst:
   not. **How it moves and what it touches are real; how hard it hits is
   authored.** A blow lands only where the bodies meet, on whatever is in the
   way, and then gives what that creature's blow is meant to give, however
-  light the creature is: an egg-walker, a peeper, a fish-walker and a flying
-  fish shove, and the player staggers, their feet sliding for a moment; a
-  stalker and a bell-carrier knock down. Running into a blow stops the
+  light the creature is: an egg-walker, a peeper and a fish-walker shove, and
+  the player staggers, their feet sliding for a moment; a flying fish, a
+  stalker and a bell-carrier knock down. The stalker's is a leap, from
+  several metres off to where the player will be: missing, its beak sticks
+  in the ground, and it can be passed. All of them, chasing, make for where
+  the player is going, and let one who was down find their feet. Running into a blow stops the
   player harder and harms them no more. A creature backs off to its run-up
   before it throws a blow. A roller circles at a distance once it is close,
   always the same way round, and charges along a line it keeps to, again
@@ -125,11 +128,10 @@ blasts) knocks down at worst:
 
 Creatures are harmed by the same law, in the same bands. A blow that would
 knock the player down knocks a walker down: it is flung, lies limp and gets
-up again. One that would kill the player kills it. An egg-walker's shell
-breaks under any blow that would knock the player down: it flies apart in
+up again. One that would kill the player kills it: an egg-walker's shell,
+which a grenade within about a metre and a half breaks, flies apart in
 shards that carry on as the shell was moving, and what was inside dies.
-Egg-walkers keep apart as they come and take turns at the player: two
-shells that met at a run would break each other.
+Egg-walkers keep apart as they come and take turns at the player.
 Only rock cracks a roller. Its husk is hard, so nothing it does to itself
 while it hunts comes near breaking it, but dropped onto rock from over four
 metres it splits in two, and the halves fall open. No fall onto soil ever

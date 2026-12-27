@@ -25,12 +25,16 @@ pub fn catalogue() -> Vec<Scenario> {
     vec![ride(), leap()]
 }
 
-/// Waits for the first fish and jumps onto it.
+/// Waits for the first fish and jumps onto it at a run: a walking jump gets
+/// there with little to spare.
 fn boarding() -> Script {
     Script::new()
         .then(Beat::stand(3.0).named("wait"))
-        .then(Beat::walk(0.15).towards(OUT).named("run-up"))
-        .then(Beat::jump(1.2).towards(OUT).named("board"))
+        .then(Beat::run(0.2).towards(OUT).named("run-up"))
+        .then(Beat {
+            sprint: true,
+            ..Beat::jump(1.05).towards(OUT).named("board")
+        })
 }
 
 /// Round the whole lap standing still, which takes some 36 s: both bends and
