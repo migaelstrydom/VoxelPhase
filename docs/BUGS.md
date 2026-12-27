@@ -7,3 +7,4 @@ an entry goes when its fix lands. What is yet to be built is in [TODO.md](TODO.m
 - **Enemies go over edges.** Nothing in `creature/brain.rs` looks for a drop. The bell-carrier should go on doing it: that is how it is beaten.
 - **The mussel's bite does nothing.** It takes hit points, which the player no longer has.
 - **Black spots on bushes.** Seen in the Cavalcade.
+- **A rare crash in the Cavalcade:** "comparison function does not correctly implement a total order", once in some thirty headless runs. Perhaps a particle at no real place (NaN), in the sort in `particles/renderer.rs`.
