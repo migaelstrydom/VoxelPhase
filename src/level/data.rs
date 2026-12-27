@@ -1021,6 +1021,9 @@ pub enum LevelObject {
         /// Radius of the sphere it collides as, m.
         #[serde(default = "FruitDef::default_radius")]
         radius: f32,
+        /// The solid shut inside it, let out where it bursts.
+        #[serde(default)]
+        holds: Option<PlatonicSolid>,
     },
     /// A giant apple: hard and crisp, it bounces where softer fruit splits,
     /// and snaps into wedges. Nothing breaks a golden one.
@@ -2999,10 +3002,16 @@ impl LevelObject {
                 radius: *radius,
             }),
 
-            LevelObject::Fruit { pos, kind, radius } => Box::new(FruitDef {
+            LevelObject::Fruit {
+                pos,
+                kind,
+                radius,
+                holds,
+            } => Box::new(FruitDef {
                 pos: *pos,
                 kind: *kind,
                 radius: *radius,
+                holds: *holds,
             }),
 
             LevelObject::GlazedOrb { pos, radius } => Box::new(GlazedOrbDef {

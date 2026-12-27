@@ -36,7 +36,9 @@ use crate::input::InputActionSystem;
 use crate::light_shaft::LightShaftSystem;
 use crate::lighting::LightCollectionSystem;
 use crate::meadow::MeadowSystem;
-use crate::objective::{BrazierSystem, GoalSystem, HoverSystem, KeepSolidsSystem, ProgressSystem};
+use crate::objective::{
+    BrazierSystem, EnclosedSystem, GoalSystem, HoverSystem, KeepSolidsSystem, ProgressSystem,
+};
 use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
 use crate::plants::PlantShareSystem;
 use crate::platform::MovingPlatformSystem;
@@ -235,7 +237,16 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         )
         // Catching happens on this frame's synced positions, so a critter
         // caught at a sprint is caught where the player saw it.
-        .with(CollectionSystem, "collection", &["physics_sync"])
+        .with(
+            EnclosedSystem,
+            "enclosed",
+            &["physics_sync", "burst", "out_of_world"],
+        )
+        .with(
+            CollectionSystem,
+            "collection",
+            &["physics_sync", "enclosed"],
+        )
         // The objective, in the order it is decided: the clock runs, solids
         // bob into reach and are taken, the goal reads the resulting count,
         // and the brazier answers it (or is found knocked over).
@@ -247,7 +258,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             &["collection", "character_control", "harm"],
         )
         .with(ProgressSystem, "objective_progress", &["physics_sync"])
-        .with(HoverSystem, "hover", &["physics_sync"])
+        .with(HoverSystem, "hover", &["physics_sync", "enclosed"])
         .with(
             GoalSystem,
             "goal",

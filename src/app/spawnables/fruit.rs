@@ -11,6 +11,10 @@
 //! over the ground nor sinks into it at rest. Its stalk and leaves touch
 //! nothing: they are soft, and the ball comes to rest with them in the air.
 //!
+//! One may hold a solid (`FruitDef::holds`), which goes with it until it
+//! bursts (`objective::Enclosed`). Size is a fruit's armour against a
+//! grenade, so a big one has to be rolled or dropped to get at it.
+//!
 //! `visual_bench fruit` shows them.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -20,15 +24,18 @@ use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::{Entity, World, WorldExt};
 
+use super::platonic_solid::PlatonicSolidDef;
 use super::shared::juicy::JuicyLooks;
 use super::shared::weighted_ball::WeightedBall;
 use super::{MaterialCtx, Spawnable};
 use crate::burst::{Burstable, Juice};
 use crate::core::error::EngineResult;
+use crate::geometry::PlatonicSolid;
 use crate::model::Model;
+use crate::objective::Enclosed;
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
-use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
+use crate::rendering::material::{Emission, Material, MaterialId, SurfaceFinish};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
 use crate::sculpture::{
@@ -65,6 +72,15 @@ const BLOOM: SurfaceFinish = SurfaceFinish {
 const DOWN: SurfaceFinish = SurfaceFinish {
     roughness: 0.9,
     metallic: 0.0,
+};
+
+/// Light come through a peach's flesh: gold turned to amber on the way,
+/// brightest where it comes straight at the eye through its middle.
+const LIT_FLESH: Emission = Emission {
+    colour: Colour::new(1.0, 0.5, 0.12, 1.0),
+    strength: 2.1,
+    rim_strength: -1.0,
+    rim_power: 0.4,
 };
 
 /// Down's microstructure: fine and soft.
@@ -127,19 +143,27 @@ pub enum FruitKind {
     Cherry,
     /// Downy rose and gold, cleft down one side, with a leaf.
     Peach,
+    /// A peach lit from within, by a solid it holds.
+    GlowingPeach,
     /// A cluster of black drupelets, a few still red, under a green calyx.
     Blackberry,
 }
 
 impl FruitKind {
     /// Every kind, for tools that show them all.
-    pub const ALL: [FruitKind; 3] = [FruitKind::Cherry, FruitKind::Peach, FruitKind::Blackberry];
+    pub const ALL: [FruitKind; 4] = [
+        FruitKind::Cherry,
+        FruitKind::Peach,
+        FruitKind::GlowingPeach,
+        FruitKind::Blackberry,
+    ];
 
     /// Its name in the sculpture catalogue, and its burst's pieces'.
     fn names(self) -> (&'static str, &'static str) {
         match self {
             FruitKind::Cherry => ("fruit_cherry", "fruit_cherry_piece"),
             FruitKind::Peach => ("fruit_peach", "fruit_peach_piece"),
+            FruitKind::GlowingPeach => ("fruit_glowing_peach", "fruit_glowing_peach_piece"),
             FruitKind::Blackberry => ("fruit_blackberry", "fruit_blackberry_piece"),
         }
     }
@@ -149,7 +173,15 @@ impl FruitKind {
         match self {
             FruitKind::Cherry => (GLOSS, GrainSpec::NONE),
             FruitKind::Blackberry => (BLOOM, GrainSpec::NONE),
-            FruitKind::Peach => (DOWN, DOWN_GRAIN),
+            FruitKind::Peach | FruitKind::GlowingPeach => (DOWN, DOWN_GRAIN),
+        }
+    }
+
+    /// The light its skin gives of itself.
+    fn emission(self) -> Emission {
+        match self {
+            FruitKind::GlowingPeach => LIT_FLESH,
+            FruitKind::Cherry | FruitKind::Peach | FruitKind::Blackberry => Emission::NONE,
         }
     }
 
@@ -183,7 +215,7 @@ impl FruitKind {
                 },
             },
             // A blush in broad soft patches, and red freckles over it.
-            FruitKind::Peach => SkinPattern {
+            FruitKind::Peach | FruitKind::GlowingPeach => SkinPattern {
                 width: PATTERN_WIDTH,
                 clouds: Clouds {
                     frequency: 2.5,
@@ -226,7 +258,7 @@ impl FruitKind {
     fn stain(self) -> StainKind {
         match self {
             FruitKind::Cherry => StainKind::Cherry,
-            FruitKind::Peach => StainKind::Peach,
+            FruitKind::Peach | FruitKind::GlowingPeach => StainKind::Peach,
             FruitKind::Blackberry => StainKind::Blackberry,
         }
     }
@@ -235,7 +267,7 @@ impl FruitKind {
     fn flesh(self) -> Vector3<f32> {
         match self {
             FruitKind::Cherry => Vector3::new(0.3, 0.012, 0.03),
-            FruitKind::Peach => Vector3::new(0.85, 0.45, 0.12),
+            FruitKind::Peach | FruitKind::GlowingPeach => Vector3::new(0.85, 0.45, 0.12),
             FruitKind::Blackberry => Vector3::new(0.1, 0.01, 0.08),
         }
     }
@@ -250,7 +282,7 @@ impl FruitKind {
     fn juice(self) -> Vector3<f32> {
         match self {
             FruitKind::Cherry => Vector3::new(0.18, 0.005, 0.015),
-            FruitKind::Peach => Vector3::new(0.45, 0.22, 0.05),
+            FruitKind::Peach | FruitKind::GlowingPeach => Vector3::new(0.45, 0.22, 0.05),
             FruitKind::Blackberry => Vector3::new(0.07, 0.006, 0.05),
         }
     }
@@ -260,6 +292,8 @@ impl FruitKind {
         match self {
             FruitKind::Cherry => Colour::new(0.36, 0.014, 0.03, 1.0),
             FruitKind::Peach => Colour::new(0.86, 0.44, 0.26, 1.0),
+            // Ripe and deep, so that most of its light is its own.
+            FruitKind::GlowingPeach => Colour::new(0.72, 0.13, 0.1, 1.0),
             FruitKind::Blackberry => Colour::new(0.035, 0.015, 0.07, 1.0),
         }
     }
@@ -279,7 +313,7 @@ impl FruitKind {
     fn mottle(self, radius: f32) -> Mottle {
         let (frequency, value, warmth) = match self {
             FruitKind::Cherry => (2.0, 0.22, 0.1),
-            FruitKind::Peach => (1.3, 0.16, 0.34),
+            FruitKind::Peach | FruitKind::GlowingPeach => (1.3, 0.16, 0.34),
             FruitKind::Blackberry => (2.5, 0.2, 0.1),
         };
         Mottle {
@@ -299,9 +333,20 @@ pub struct FruitDef {
     /// Radius of the sphere it collides as, m.
     #[serde(default = "FruitDef::default_radius")]
     pub radius: f32,
+    /// The solid shut inside it, let out where it bursts.
+    #[serde(default)]
+    pub holds: Option<PlatonicSolid>,
 }
 
 impl FruitDef {
+    /// The solid it holds, at its middle.
+    fn held(&self) -> Option<PlatonicSolidDef> {
+        self.holds.map(|kind| PlatonicSolidDef {
+            pos: self.pos,
+            kind,
+        })
+    }
+
     pub fn default_radius() -> f32 {
         0.5
     }
@@ -317,7 +362,8 @@ impl FruitDef {
         Ok(vec![
             Material::textured(texture)
                 .with_finish(finish)
-                .with_grain(grain),
+                .with_grain(grain)
+                .with_emission(kind.emission()),
             Material::coloured(Colour::WHITE).with_finish(STALK),
             Material::coloured(Colour::WHITE).with_finish(FLESH_FINISH),
         ])
@@ -341,7 +387,7 @@ impl FruitDef {
 fn sculpture(kind: FruitKind, radius: f32) -> Sculpture {
     let Shapes { skin, stalk } = match kind {
         FruitKind::Cherry => cherry(radius),
-        FruitKind::Peach => peach(radius),
+        FruitKind::Peach | FruitKind::GlowingPeach => peach(radius, kind.skin_colour()),
         FruitKind::Blackberry => blackberry(radius),
     };
     let mottle = kind.mottle(radius);
@@ -423,8 +469,7 @@ fn cherry(r: f32) -> Shapes {
 
 /// A peach: cleft down one side, dimpled at the top, with a stub of stalk
 /// and one leaf.
-fn peach(r: f32) -> Shapes {
-    let rose = FruitKind::Peach.skin_colour();
+fn peach(r: f32, rose: Colour) -> Shapes {
     let up = Vector3::y();
     let forward = Vector3::z();
     let skin = vec![
@@ -561,15 +606,20 @@ impl Spawnable for FruitDef {
         }
     }
 
+    /// Its own, then those of the solid it holds.
     fn material_count(&self) -> usize {
-        MATERIAL_COUNT
+        MATERIAL_COUNT + self.held().map_or(0, |solid| solid.material_count())
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(Self::materials(self.kind, ctx.textures)?
+        let mut ids: Vec<MaterialId> = Self::materials(self.kind, ctx.textures)?
             .into_iter()
             .map(|material| ctx.materials.register(material))
-            .collect())
+            .collect();
+        if let Some(solid) = self.held() {
+            ids.extend(solid.create_materials(ctx)?);
+        }
+        Ok(ids)
     }
 
     fn sculpt_looks(&self) {
@@ -579,9 +629,13 @@ impl Spawnable for FruitDef {
             .kind
             .juicy_looks(self.radius, &[MaterialId(0); MATERIAL_COUNT]);
         looks.pieces_sculpted(self.radius).for_each(drop);
+        if let Some(solid) = self.held() {
+            solid.sculpt_looks();
+        }
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        let (materials, solids) = materials.split_at(MATERIAL_COUNT);
         let ball = WeightedBall {
             radius: self.radius,
             surface: FLESH,
@@ -595,7 +649,16 @@ impl Spawnable for FruitDef {
         );
         let burstable = Burstable::new(Self::juice(self.kind, self.radius, materials), self.radius);
         let _ = world.write_storage::<Burstable>().insert(fruit, burstable);
-        vec![fruit]
+        let mut entities = vec![fruit];
+        if let Some(solid) = self.held() {
+            for entity in solid.spawn(world, solids) {
+                let _ = world
+                    .write_storage::<Enclosed>()
+                    .insert(entity, Enclosed { within: fruit });
+                entities.push(entity);
+            }
+        }
+        entities
     }
 }
 
@@ -622,6 +685,7 @@ mod tests {
     use super::*;
     use crate::burst::{Blow, BurstThresholds, Rind, Verdict};
     use crate::debug::DebugLines;
+    use crate::explosion::Explosion;
     use crate::fit::model_triangles;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{PhysicsWorld, SequentialStepper, Stepper};
@@ -657,6 +721,43 @@ mod tests {
             }
         }
         worst
+    }
+
+    /// What a grenade going off `offset` from the middle of a fruit of
+    /// `radius` sitting on the ground does to it.
+    fn blasted(radius: f32, offset: Vector3<f32>) -> Verdict {
+        let ball = WeightedBall {
+            radius,
+            surface: FLESH,
+            fittings: Vec::new(),
+        };
+        let mut world = PhysicsWorld::default();
+        let centre = Point3::new(3.0, radius, 1.0);
+        let (body, _) = ball.create_body(&mut world, centre);
+        world.wake_body(body);
+        let ground = FlatQuadGeometry::new(50.0);
+        SequentialStepper::new(1.0 / 240.0, 12).step(
+            &mut world,
+            FRAME,
+            &ground,
+            &[Explosion::new(centre + offset).physics_impulse()],
+            &[],
+            &mut DebugLines::default(),
+        );
+        let thresholds = BurstThresholds::default();
+        Blow::hardest(&world, body, &thresholds).map_or(Verdict::Holds, |blow| {
+            blow.verdict(&Rind::Whole, &thresholds)
+        })
+    }
+
+    /// Size is its armour: the grenade that bursts a small fruit only rolls
+    /// a great one, however close and wherever it goes off.
+    #[test]
+    fn a_grenade_bursts_a_small_fruit_and_not_a_great_one() {
+        for way in [Vector3::x(), Vector3::y(), Vector3::new(0.8, -0.6, 0.0)] {
+            assert_eq!(blasted(0.5, way * 0.65), Verdict::Bursts);
+            assert_eq!(blasted(1.5, way * 1.65), Verdict::Holds);
+        }
     }
 
     #[test]

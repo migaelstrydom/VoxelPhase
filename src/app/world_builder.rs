@@ -43,7 +43,7 @@ use crate::input::{GameplayActions, InputState};
 use crate::light_shaft::LightShaft;
 use crate::lighting::{ActiveLights, PointLight};
 use crate::model::PartLooks;
-use crate::objective::{Brazier, Goal, Hover, LevelProgress};
+use crate::objective::{Brazier, Enclosed, Goal, Hover, LevelProgress};
 use crate::particles::{ParticleConfig, ParticleEmitter, ParticlePool};
 use crate::physics::PhysicsImpulseQueue;
 use crate::plants::PlantPiece;
@@ -128,6 +128,7 @@ impl WorldBuilder {
         world.register::<SwimRig>();
         world.register::<Collectable>();
         world.register::<Hover>();
+        world.register::<Enclosed>();
         world.register::<Goal>();
         world.register::<Brazier>();
         world.register::<FollowTarget>();

@@ -470,12 +470,18 @@ pub enum LevelObject {
     BeachBall {
         pos: (f32, f32, f32),
     },
-    /// A giant garden fruit (`kind`: Cherry, Peach or Blackberry): floats,
-    /// and comes to rest stalk up.
+    /// A giant garden fruit (`kind`: Cherry, Peach, GlowingPeach or
+    /// Blackberry): floats, and comes to rest stalk up. The solid it `holds`
+    /// cannot be taken until it bursts, and is left hanging where it did; the
+    /// level begins again if it falls out of the world unburst. A
+    /// GlowingPeach is lit from within: the look for one that holds a solid.
+    /// The bigger a fruit the less a grenade does to it: at 0.5 m one close
+    /// by bursts it, at 1.5 m only a long roll or a fall does.
     Fruit {
         pos: (f32, f32, f32),
         kind: FruitKind,
         radius: f32,  // default 0.5
+        holds: Option<PlatonicSolid>,  // default None
     },
     /// A giant apple (`kind`: Red, Green or Golden): hard and crisp, it bounces
     /// where softer fruit splits, and snaps into wedges. Nothing breaks a

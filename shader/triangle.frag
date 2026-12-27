@@ -324,7 +324,7 @@ void main() {
     // so rim brightness is proportional to emitted luminance and stays
     // consistent across hues, rather than to the authored colour's magnitude.
     float rim_strength = materialRimStrength();
-    if (rim_strength > 0.0) {
+    if (rim_strength != 0.0) {
         float rim = fresnelRim(surface.normal, surface.view_dir, materialRimPower());
         litColor += materialEmissive() * rim * rim_strength;
     }

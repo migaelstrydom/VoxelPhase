@@ -31,12 +31,14 @@
 //! lost.
 
 mod brazier;
+mod enclosed;
 mod goal;
 mod hover;
 mod keep;
 mod progress;
 
 pub use brazier::{Brazier, BrazierStage, BrazierSystem};
+pub use enclosed::{Enclosed, EnclosedSystem};
 pub use goal::{Goal, GoalSystem};
 pub use hover::{Hover, HoverSystem};
 pub use keep::{AfterDeath, KeepSolidsSystem};
