@@ -10,11 +10,11 @@
 //   z −52         │  HIGH TABLE 26              │  still life
 //                 │             (P)             │  P the peach, behind its pane
 //   z −35 ┌───────┴──╱C╲──┬────═════────┬───────┘
-//         │ UPPER 18.5    │▒▒▒ seam 1 ▒▒│   brink: dug, its pane goes too
+//         │ UPPER 18.5    │▒▒▒▒▒▒▒▒▒▒▒▒▒│
 //         │        apples▐│▒▒▒▒▒▒▒▒▒▒▒▒▒│
-//   z −21 ├─╱B╲───────────┤▒▒▒ seam 2 ▒▒│▒ EAST BANK 9
-//         │               │▒▒▒▒▒▒▒▒▒▒▒▒▒│   seams 2, 3: it bursts in a trench
-//   z −10 │ LOWER 7       │▒▒▒ seam 3 °▒│   ° an old crater, an apple in it
+//   z −21 ├─╱B╲───────────┤▒▒▒ seam 1 ▒▒│▒ EAST BANK 9
+//         │               │▒▒▒▒▒▒▒▒▒▒▒▒▒│   the seams: it bursts in a trench
+//   z −10 │ LOWER 7       │▒▒▒ seam 2 °▒│   ° an old crater, an apple in it
 //         ├─plates────────┤▒▒▒▒▒▒▒▒▒▒▒▒▒├──────────┐
 //   z   0 │ LOW TABLE 0   │  the foot   │ brazier  │
 //   z   5 │      ┌────────┴─────────────┴───┐ ·    │
@@ -24,8 +24,8 @@
 //
 // The runner is slate, too hard to dig, and falls 35°: 24.5 m over 35 m. It
 // is dished to its middle, a metre in ten, so whatever goes down it keeps to
-// the middle. Its three seams are sand, 3 m deep, which a grenade digs: a
-// row of three craters across seam 2 or 3 makes a trench whose lip bursts the
+// the middle. Its two seams are sand, 3 m deep, which a grenade digs: a
+// row of three craters across either makes a trench whose lip bursts the
 // peach, and the solid is left there, a short walk from the brazier. At its
 // foot it eases out in bends no sharper than a peach can stand.
 //
@@ -33,8 +33,8 @@
 // upper terrace, the bank C, and round to the peach from beside it. Each has
 // its guests: a clutch of egg walkers on the lower terrace, a roller on a
 // plinth at the head of the bank B, to be stepped aside from as it comes down,
-// a stalker on the upper terrace and a flying fish over the high table. The apples
-// lie loose in a trough over the runner, and shoved out show where it leads.
+// a stalker and a second roller on the bank C, and a flying fish that keeps to
+// the high table. The apples lie loose in a trough over the runner, and shoved out show where it leads.
 //
 // A peach let go with nothing dug comes down in the slops and leaves the solid
 // there, with two rollers. They are a pit, 2.5 m deep, that nothing rolling
@@ -69,21 +69,14 @@ Level(
                     // Every half of it rises 0.7 m a metre northward and 0.1 m
                     // a metre away from the middle, and runs on under the
                     // other half, so no seam shows where they meet.
-                    // Seam 1, at the brink.
-                    Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
-                        Mass(outline: (points: [(-6.0, -34.0), (2.0, -34.0), (2.0, -31.0), (-6.0, -31.0)], sharp: true),
-                             top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (-6.0, -42.0), rise: 30.0)))]),
-                    Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
-                        Mass(outline: (points: [(-2.0, -34.0), (6.0, -34.0), (6.0, -31.0), (-2.0, -31.0)], sharp: true),
-                             top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (6.0, -42.0), rise: 30.0)))]),
-                    // Seam 2, half way.
+                    // Seam 1, half way.
                     Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
                         Mass(outline: (points: [(-6.0, -21.0), (2.0, -21.0), (2.0, -17.0), (-6.0, -17.0)], sharp: true),
                              top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (-6.0, -42.0), rise: 30.0)))]),
                     Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
                         Mass(outline: (points: [(-2.0, -21.0), (6.0, -21.0), (6.0, -17.0), (-2.0, -17.0)], sharp: true),
                              top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (6.0, -42.0), rise: 30.0)))]),
-                    // Seam 3, near the foot.
+                    // Seam 2, near the foot.
                     Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
                         Mass(outline: (points: [(-6.0, -11.0), (2.0, -11.0), (2.0, -7.0), (-6.0, -7.0)], sharp: true),
                              top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (-6.0, -42.0), rise: 30.0)))]),
@@ -189,6 +182,10 @@ Level(
                     Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
                         Mass(outline: (points: [(-30.8, -30.3), (-28.8, -30.3), (-28.8, -28.5), (-30.8, -28.5)], sharp: true),
                              top: 19.95, shoulder: 0.15, rim: 18.0, bottom: 15.0)]),
+                    // The plinth at the head of bank C.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-20.0, -47.0), (-18.0, -47.0), (-18.0, -45.2), (-20.0, -45.2)], sharp: true),
+                             top: 27.5, shoulder: 0.15, rim: 25.0, bottom: 23.0)]),
                     // The apples' trough: a level floor between low walls.
                     Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
                         Mass(outline: (points: [(-12.5, -25.9), (-6.7, -25.9), (-6.7, -20.5), (-12.5, -20.5)], sharp: true),
@@ -270,10 +267,12 @@ Level(
 
             objects: [
                 // ── The peach ─────────────────────────────────────────────
-                // Held by its pane alone. Any blast within a few metres of the
-                // pane shatters it; the peach's weight and a walker do not.
-                GlassSheet(pos: (0.0, 25.15, -35.2), size: (3.0, 1.4), thickness: 0.04, impact_threshold: 1000.0),
-                Dropped(Fruit(pos: (0.0, 30.0, -36.62), kind: GlowingPeach, radius: 1.5, holds: Some(Dodecahedron))),
+                // Held by its pane alone. A blast within a few metres of the
+                // pane shatters it, and so does a hard push on the peach; its
+                // weight alone and a walker do not. It stands higher than the
+                // peach's middle, so that a push cannot roll the peach over it.
+                GlassSheet(pos: (0.0, 25.55, -35.2), size: (3.0, 2.2), thickness: 0.04, impact_threshold: 1000.0),
+                Dropped(Fruit(pos: (0.0, 30.0, -36.76), kind: GlowingPeach, radius: 1.5, holds: Some(Dodecahedron))),
 
                 // ── The end ───────────────────────────────────────────────
                 Dropped(Brazier(pos: (17.0, 2.0, 0.0))),
@@ -317,7 +316,7 @@ Level(
                 Shrub(pos: (-24.0, -48.0), radius: 1.0),
                 Scroll(pos: (12.0, 27.4, -39.0), proposition: Pentagon),
                 // Over the open top, where the peach is let go.
-                FlyingFish(pos: (4.0, -47.0)),
+                FlyingFish(pos: (0.0, -45.0), territory: Some(13.0)),
 
                 // ── The spawn's tongue ────────────────────────────────────
                 Dropped(Fruit(pos: (-28.5, 3.5, 13.0), kind: Cherry, radius: 1.2)),
@@ -355,8 +354,11 @@ Level(
                 // On its plinth at the top of the bank, to come down at
                 // whoever has started up it.
                 Roller(pos: (-29.8, -29.1), sight_range: 19.0),
-                // Between the one bank and the next.
-                Stalker(pos: (-15.5, -28.0)),
+                // On the bank C: a stalker part way up, and another roller on
+                // a plinth at its head, so that the way round the one is
+                // toward the other. It sees the bank, and not as far as the peach.
+                Stalker(pos: (-16.8, -37.0)),
+                Roller(pos: (-19.0, -46.1), sight_range: 14.0),
 
                 // ── The east side ─────────────────────────────────────────
                 Dropped(GlazedOrb(pos: (-7.0, 5.0, 0.0), radius: 0.7)),
