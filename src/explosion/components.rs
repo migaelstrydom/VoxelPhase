@@ -6,6 +6,17 @@ use specs::{Component, VecStorage};
 use crate::physics::PhysicsImpulse;
 use crate::terrain::BlastConfig;
 
+/// How far a grenade's blast reaches, m, and the impulse it gives each square
+/// metre facing it at its centre, N·s/m².
+const GRENADE_REACH: f32 = 5.0;
+const GRENADE_FORCE: f32 = 2250.0;
+
+/// What a grenade's blast gives each square metre facing it `distance` m
+/// from where it goes off, N·s/m²: how hard something struck that near is.
+pub fn grenade_pressure(distance: f32) -> f32 {
+    PhysicsImpulse::radial(Point3::origin(), GRENADE_REACH, GRENADE_FORCE).pressure_at(distance)
+}
+
 /// How fast a grenade's gas moves at its centre, m/s.
 const GRENADE_GAS_SPEED: f32 = 100.0;
 
@@ -43,8 +54,8 @@ impl Explosion {
         Self {
             center,
             blast: BlastConfig::default(),
-            blast_radius: 5.0,
-            force: 2250.0,
+            blast_radius: GRENADE_REACH,
+            force: GRENADE_FORCE,
             gas_speed: GRENADE_GAS_SPEED,
             processed: false,
         }

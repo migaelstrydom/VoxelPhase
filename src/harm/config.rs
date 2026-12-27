@@ -1,4 +1,5 @@
 use super::blow::Band;
+use crate::explosion::grenade_pressure;
 use crate::physics::HARD_GIVE;
 
 /// How far a blow to a body of flesh, the player's or a creature's, squeezes
@@ -20,6 +21,15 @@ pub struct HarmConfig {
     /// it knocks the body down, and kills it only by what it throws it
     /// into, judged as any other hit.
     pub shove_at_worst: Band,
+    /// How hard a blast strikes a body, N·s/m² (`Shove::pressure`), from which
+    /// it knocks it down, however little that moves it. Judged apart from
+    /// the speed it throws the body at, which is next to nothing for a heavy
+    /// body and levels off near the centre for a light one. Unbounded for
+    /// the player.
+    pub blast_fells: f32,
+    /// How hard a blast strikes a body, N·s/m², from which it kills it.
+    /// Unbounded for the player: a blast does not kill them directly.
+    pub blast_kills: f32,
     /// The give the bands are stated for, m: the body struck against
     /// something hard. A blow spread over more is judged as the sudden one
     /// that stops as hard (`Blow::sudden`).
@@ -53,6 +63,8 @@ impl Default for HarmConfig {
             heavy: 5.0,
             deadly: 8.0,
             shove_at_worst: Band::Heavy,
+            blast_fells: f32::INFINITY,
+            blast_kills: f32::INFINITY,
             sudden_give: FLESH_GIVE + HARD_GIVE,
             brace_give: 0.1,
             least_down: 2.0,
@@ -73,6 +85,27 @@ impl HarmConfig {
             Band::Heavy
         } else {
             Band::Light
+        }
+    }
+
+    /// The band of a blast that struck as hard as `pressure`, N·s/m².
+    pub fn blast_band(&self, pressure: f32) -> Band {
+        if pressure >= self.blast_kills {
+            Band::Deadly
+        } else if pressure >= self.blast_fells {
+            Band::Heavy
+        } else {
+            Band::Light
+        }
+    }
+
+    /// These, for a body a grenade kills within `kills` m of it and knocks
+    /// down within `fells`.
+    pub fn blasted_within(self, kills: f32, fells: f32) -> Self {
+        Self {
+            blast_kills: grenade_pressure(kills),
+            blast_fells: grenade_pressure(fells),
+            ..self
         }
     }
 

@@ -604,6 +604,7 @@ impl PhysicsWorld {
                         completes: 0.0,
                         by: None,
                         judged_at_most: f32::INFINITY,
+                        pressure: blast_pressure_on(body, &self.colliders, impulse),
                     });
                     wake = true;
                 }
@@ -2379,6 +2380,26 @@ fn blast_impulse_on(
         silhouette::struck_area(body.envelope(colliders), body.rotation().inverse() * travel)
     })?;
     Some(impulse.borne_by(struck, body.mass(), body.position()))
+}
+
+/// How hard `impulse` strikes the nearest of `body`'s envelope to it, N·s/m².
+/// Zero out of its reach.
+fn blast_pressure_on(
+    body: &RigidBody,
+    colliders: &Arena<Collider>,
+    impulse: &PhysicsImpulse,
+) -> f32 {
+    let pose = Isometry3::from_parts(body.position().coords.into(), body.rotation());
+    let centre = impulse.centre();
+    let away = body
+        .envelope(colliders)
+        .into_iter()
+        .map(|part| {
+            let local = (pose * part.offset).inverse_transform_point(&centre);
+            part.shape.distance_to(local)
+        })
+        .fold(f32::INFINITY, f32::min);
+    impulse.pressure_at(away)
 }
 
 /// Where `impulse` pushes `body`: the centre of its pressure on the body's

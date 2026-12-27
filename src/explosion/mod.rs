@@ -9,6 +9,6 @@ pub mod systems;
 pub mod visuals;
 
 pub use aftermath::{Aftermath, AftermathQueue, AftermathSystem};
-pub use components::Explosion;
+pub use components::{grenade_pressure, Explosion};
 pub use systems::ExplosionSystem;
 pub use visuals::{BlastLight, BlastLightSpec, BlastLightSystem, ExplosionVisuals, Stage};

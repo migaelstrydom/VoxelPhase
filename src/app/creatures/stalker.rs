@@ -107,6 +107,9 @@ const POUNCE_FROM: f32 = 4.5;
 const POUNCE_REACH: f32 = 6.5;
 /// It knocks the player down: the hardest blow of any that walks.
 const POUNCE: Punch = Punch { speed: 6.5 };
+/// How near a grenade goes off to kill it, and to knock it down, m.
+const BLAST_KILLS: f32 = 1.0;
+const BLAST_FELLS: f32 = 2.5;
 
 /// Radius of each eye, m; where the left one sits in the head, the right
 /// its mirror; and how far either can turn off the way the head faces,
@@ -1680,7 +1683,7 @@ impl StalkerDef {
                 windup: POUNCE_WINDUP,
                 recovery: POUNCE_RECOVERY,
             }),
-            harm: Some(HarmConfig::default()),
+            harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,
             brain: Brain::hunter,
         }

@@ -86,4 +86,8 @@ pub struct Shove {
     /// The most, m/s, the blow is to be judged as, however fast the two met:
     /// what it is meant to give. Unbounded for a blast.
     pub judged_at_most: f32,
+    /// How hard a blast struck the nearest of the body, N·s to the square
+    /// metre: how close it went off, whatever the body weighs. Zero for a
+    /// strike.
+    pub pressure: f32,
 }

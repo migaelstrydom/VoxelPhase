@@ -95,6 +95,9 @@ const PECK_RECOVERY: f32 = 0.85;
 const PECK_LUNGE: f32 = 5.5;
 /// A shove.
 const PECK: Punch = Punch { speed: 3.5 };
+/// How near a grenade goes off to kill it, and to knock it down, m.
+const BLAST_KILLS: f32 = 1.0;
+const BLAST_FELLS: f32 = 2.5;
 
 /// Radius of the eye that is its head, m, and how far it can roll off the
 /// way the head faces, radians.
@@ -1164,7 +1167,7 @@ impl PeeperDef {
                 windup: PECK_WINDUP,
                 recovery: PECK_RECOVERY,
             }),
-            harm: Some(HarmConfig::default()),
+            harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,
             brain: Brain::hunter,
         }

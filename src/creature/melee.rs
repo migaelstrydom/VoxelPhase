@@ -885,7 +885,7 @@ mod tests {
         let on_feet = LocomotionState::default();
         let ready = StrikePhase::Ready;
         let striker = striker(&mut world, Point3::origin(), 0.0, ready, target, on_feet);
-        let mut run = |locomotion| {
+        let run = |locomotion| {
             let state = CharacterState {
                 locomotion,
                 ..CharacterState::default()

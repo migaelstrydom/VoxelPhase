@@ -83,6 +83,23 @@ impl PhysicsImpulse {
         Some(loading.per_area * exposed(loading.travel))
     }
 
+    /// Where it goes off.
+    pub fn centre(&self) -> Point3<f32> {
+        match *self {
+            Self::Radial { center, .. } => center,
+        }
+    }
+
+    /// What it gives each square metre facing it `distance` m from its
+    /// centre, N·s/m². Zero out of its reach.
+    pub fn pressure_at(&self, distance: f32) -> f32 {
+        match *self {
+            Self::Radial {
+                radius, strength, ..
+            } => strength * (1.0 - distance / radius).max(0.0),
+        }
+    }
+
     /// How hard the blast strikes at `point`: what each square metre facing
     /// it is given. `None` outside the area of effect.
     pub fn loading_at(&self, point: Point3<f32>) -> Option<Loading> {

@@ -34,7 +34,7 @@ use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::creature::{Brain, Cracks, Punch, Remains, Shell};
-use crate::harm::{Band, HarmConfig};
+use crate::harm::HarmConfig;
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Grime, Mottle, Part, Sculpture, Slot, Spot, Spots};
@@ -78,10 +78,12 @@ const BUTT_RECOVERY: f32 = 0.6;
 const BUTT_LUNGE: f32 = 6.0;
 /// It knocks the player down, light as it is.
 const BUTT: Punch = Punch { speed: 5.5 };
-/// How sudden a blow its shell takes before it breaks, m/s: a grenade's
-/// within a metre, or a fall of five. Less knocks it over, as it would the
-/// player.
+/// How sudden a blow its shell takes before it breaks, m/s: a fall of five
+/// metres. Less knocks it over, as it would the player.
 const SHELL_STRENGTH: f32 = 10.0;
+/// How near a grenade goes off to break its shell, and to knock it over, m.
+const BLAST_KILLS: f32 = 1.5;
+const BLAST_FELLS: f32 = 2.5;
 /// How many shards its shell breaks into, and how dense their boxes are,
 /// kg/m³.
 const SHARDS: usize = 10;
@@ -472,8 +474,7 @@ impl EggWalkerDef {
             }),
             harm: Some(HarmConfig {
                 deadly: SHELL_STRENGTH,
-                shove_at_worst: Band::Deadly,
-                ..HarmConfig::default()
+                ..HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)
             }),
             shell: Some(Shell {
                 parts: Vec::new(),

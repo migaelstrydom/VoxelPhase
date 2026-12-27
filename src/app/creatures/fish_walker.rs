@@ -98,6 +98,9 @@ const BITE_RECOVERY: f32 = 0.9;
 const BITE_LUNGE: f32 = 5.0;
 /// A hard shove, that only just leaves the player on their feet.
 const BITE: Punch = Punch { speed: 4.5 };
+/// How near a grenade goes off to kill it, and to knock it down, m.
+const BLAST_KILLS: f32 = 1.0;
+const BLAST_FELLS: f32 = 2.5;
 
 /// Side of the grid each part is skinned from, m: finest where the eye
 /// goes.
@@ -1177,7 +1180,7 @@ impl FishWalkerDef {
                 windup: BITE_WINDUP,
                 recovery: BITE_RECOVERY,
             }),
-            harm: Some(HarmConfig::default()),
+            harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,
             brain: Brain::hunter,
         }

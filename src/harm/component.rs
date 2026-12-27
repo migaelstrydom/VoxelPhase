@@ -95,6 +95,7 @@ mod tests {
             give: HarmConfig::default().sudden_give,
             braced: false,
             at_worst: Band::Deadly,
+            pressure: 0.0,
         }
     }
 

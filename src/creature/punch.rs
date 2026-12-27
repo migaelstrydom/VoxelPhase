@@ -88,6 +88,7 @@ impl Punch {
             completes: given,
             by: Some(striker),
             judged_at_most: self.speed,
+            pressure: 0.0,
         };
         Some((shove, landed))
     }

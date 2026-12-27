@@ -234,6 +234,36 @@ fn a_heavy_blow_kills_no_creature() {
     assert_eq!(dropped_and_judged(creature, heavy, 3.0), (false, None));
 }
 
+/// A blast is judged by how near it goes off, not by how it moves the body:
+/// a heavy one that hardly stirs is killed by a grenade against it, knocked
+/// down by one a little off, and left standing by one further away. One that
+/// says nothing of blasts, the player's, is never killed by one.
+#[test]
+fn a_blast_kills_a_heavy_body_by_how_near_it_goes_off() {
+    let band = |away: f32, config: HarmConfig| {
+        let mut yard = Yard::new(0.02);
+        let at = yard.world.body(yard.body).unwrap().position() + Vector3::x() * 20.0;
+        let radius = 0.5;
+        let heavy = yard
+            .world
+            .create_body(RigidBodyDesc::dynamic().position(at));
+        yard.world
+            .attach_collider(heavy, ColliderDesc::sphere(radius).density(2000.0));
+        let blast = Explosion::new(at + Vector3::x() * (radius + away));
+        yard.step(&[blast.physics_impulse()]);
+        let mass = yard.world.body(heavy).unwrap().mass();
+        let still = Vector3::zeros();
+        let blow = worst_blow(&yard.world, heavy, mass, still, true, &[], &config).unwrap();
+        assert!(blow.sudden(&config) < config.heavy, "{blow:?}");
+        blow.band(&config)
+    };
+    let creature = HarmConfig::default().blasted_within(0.5, 2.0);
+    assert_eq!(band(0.1, creature), Band::Deadly);
+    assert_eq!(band(1.0, creature), Band::Heavy);
+    assert_eq!(band(2.5, creature), Band::Light);
+    assert_eq!(band(0.1, HarmConfig::default()), Band::Light);
+}
+
 /// A light body is not hurt by what it throws itself at: the same stop, had
 /// it struck nothing, would kill it.
 #[test]
@@ -265,6 +295,7 @@ fn a_striker_is_not_harmed_by_its_own_blow() {
                     completes: 0.0,
                     by: Some(striker),
                     judged_at_most: 6.0,
+                    pressure: 0.0,
                 });
             }
             let mass = yard.world.body(striker).unwrap().mass();
@@ -350,6 +381,7 @@ fn a_collision_that_is_part_of_a_strike_is_judged_as_the_strike() {
                     completes: 10.0,
                     by: Some(ram),
                     judged_at_most: 6.0,
+                    pressure: 0.0,
                 });
             }
             let blow = worst_blow(

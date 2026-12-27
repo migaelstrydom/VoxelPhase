@@ -31,6 +31,9 @@ pub struct Blow {
     /// The worst band it can fall in, however sudden: deadly for a hit, and
     /// for a shove what the body's harm allows (`HarmConfig::shove_at_worst`).
     pub at_worst: Band,
+    /// How hard a blast struck the nearest of the body, N·s/m² (`Shove::pressure`):
+    /// zero for any other blow.
+    pub pressure: f32,
 }
 
 impl Blow {
@@ -55,6 +58,7 @@ impl Blow {
             give: hit.give + if braced { config.brace_give } else { 0.0 },
             braced,
             at_worst: Band::Deadly,
+            pressure: 0.0,
         })
     }
 
@@ -68,6 +72,7 @@ impl Blow {
             give: config.sudden_give,
             braced: false,
             at_worst: config.shove_at_worst,
+            pressure: shove.pressure,
         }
     }
 
@@ -85,9 +90,13 @@ impl Blow {
         self.delta_v * (config.sudden_give / self.give.max(MIN_GIVE)).sqrt()
     }
 
-    /// The band this blow falls in.
+    /// The band this blow falls in: by how sudden it was, or, a blast, by
+    /// how hard it struck, whichever is worse.
     pub fn band(&self, config: &HarmConfig) -> Band {
-        config.band(self.sudden(config)).min(self.at_worst)
+        config
+            .band(self.sudden(config))
+            .min(self.at_worst)
+            .max(config.blast_band(self.pressure))
     }
 }
 
@@ -210,6 +219,7 @@ mod tests {
             completes: 0.0,
             by: None,
             judged_at_most: f32::INFINITY,
+            pressure: 0.0,
         }
     }
 

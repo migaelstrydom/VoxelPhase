@@ -129,11 +129,19 @@ blasts) knocks down at worst:
 Creatures are harmed by the same law, in the same bands. A blow that would
 knock the player down knocks a walker down: it is flung, lies limp and gets
 up again. One that would kill the player kills it: an egg-walker's shell,
-which a grenade within a metre breaks, flies apart in shards that carry on
-as the shell was moving, and what was inside dies. Egg-walkers keep apart as
-they come and take turns at the player. A grenade harms by going off: one
-that only lands on a body knocks it over at worst. No creature is hurt by
-its own blow.
+breaking, flies apart in shards that carry on as the shell was moving, and
+what was inside dies. Egg-walkers keep apart as
+they come and take turns at the player. No creature is hurt by its own blow.
+
+A grenade harms a creature by going off, and by how near: within a metre it
+kills a walker, within a metre and a half it breaks an egg-walker, and
+within two and a half it knocks either down. How far the blast throws them
+does not come into it, so a heavy creature is no safer than a light one. One
+that only lands on a body knocks it over at worst.
+
+Flying fish come one at a time, never in a school: each has to be hit in
+flight, which is fun with one and a chore with several.
+
 Only rock cracks a roller. Its husk is hard, so nothing it does to itself
 while it hunts comes near breaking it, but dropped onto rock from over four
 metres it splits in two, and the halves fall open. No fall onto soil ever

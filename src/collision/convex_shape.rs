@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::{Matrix3, Vector3};
+use nalgebra::{Matrix3, Point3, Vector3};
 
 use super::solid_inertia::{box_inertia_tensor, capsule_inertia_tensor, sphere_inertia_tensor};
 use super::ConvexHull;
@@ -42,6 +42,34 @@ impl ConvexShape {
             }
             ConvexShape::Hull { hull } => hull.compute_volume(),
         }
+    }
+
+    /// How far outside it `point` is, m: zero inside. Off a hull's edges and
+    /// corners, no more than how far it is past the face it is furthest past.
+    pub fn distance_to(&self, point: Point3<f32>) -> f32 {
+        let outside = match self {
+            ConvexShape::Sphere { radius } => point.coords.norm() - radius,
+            ConvexShape::Box { half_extents } => (point.coords.abs() - half_extents)
+                .sup(&Vector3::zeros())
+                .norm(),
+            ConvexShape::Capsule {
+                half_height,
+                radius,
+            } => {
+                let reach = (half_height - radius).max(0.0);
+                let on_axis = Vector3::y() * point.y.clamp(-reach, reach);
+                (point.coords - on_axis).norm() - radius
+            }
+            ConvexShape::Hull { hull } => hull
+                .faces
+                .iter()
+                .map(|face| {
+                    let corner = hull.vertices[face.vertex_indices[0] as usize];
+                    face.normal.dot(&(point.coords - corner))
+                })
+                .fold(f32::NEG_INFINITY, f32::max),
+        };
+        outside.max(0.0)
     }
 
     /// Compute the mass from shape and density.
@@ -116,6 +144,31 @@ mod tests {
 
     use super::*;
     use crate::collision::convex_hull::cube_hull;
+
+    /// Every shape is as far from a point as its nearest face is, and no way
+    /// from one inside it.
+    #[test]
+    fn a_point_is_as_far_from_a_shape_as_from_its_nearest_face() {
+        let half_extents = Vector3::repeat(0.5);
+        let shapes = [
+            ConvexShape::Sphere { radius: 0.5 },
+            ConvexShape::Box { half_extents },
+            ConvexShape::Capsule {
+                half_height: 0.5,
+                radius: 0.2,
+            },
+            ConvexShape::Hull {
+                hull: Arc::new(cube_hull(half_extents)),
+            },
+        ];
+        for shape in &shapes {
+            assert_eq!(shape.distance_to(Point3::origin()), 0.0, "{shape:?}");
+            let above = shape.distance_to(Point3::new(0.0, 2.0, 0.0));
+            assert!((above - 1.5).abs() < 1e-5, "{shape:?}: {above}");
+        }
+        let beside = shapes[2].distance_to(Point3::new(1.0, 0.25, 0.0));
+        assert!((beside - 0.8).abs() < 1e-5, "{beside}");
+    }
 
     #[test]
     fn a_box_presents_one_face_head_on_and_more_obliquely() {
