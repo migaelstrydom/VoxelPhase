@@ -2,36 +2,45 @@
 // winged fish and wagons, and the player among them.
 //
 // A floating island hollowed into a bowl, a lake in it, and round the lake a
-// parade that never stops: four fish, a wagon with nothing on it and a wagon
-// with the brazier. They go at 5 m/s, a walking pace, a little less in the bends, along two straights
-// level with the banks and dip towards the water round the ends. A run along
-// a fish adds to the fish's own speed, and that is what crosses the gap to
-// the glazed dome: 13 m/s where a run on the ground is 8.
+// parade that never stops: four fish and two wagons. They go at 5 m/s, a
+// walking pace, a little less in the bends, along two straights level with the
+// banks, and dip towards the water round the ends. A run along a fish adds to
+// the fish's own speed, and that is what crosses the gap to the glazed dome:
+// 13 m/s where a run on the ground is 8.
 //
 //                              west (−x)
 //        ▒▒▒▒▒▒▒▒▒▒ hill, trees ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒
-//      ▒ slip │     QUAY  ☺ spawn     │ slip   lane up ▒
+//   in ☺ ▒ slip │       QUAY            │ slip   lane up ▒
 //      ▒   ~~ └───────────────────────┘ ~~       ▲     ▒
-//      ▒ ╭──▶───────── fish ─────▶──╮   → leap → (DOME ▣) beach
+//      ▒ ╭──▶───────── fish ─────▶──╮   → leap → (DOME ▣) beach ≡
 //      ▒ │   ╭──────────────────╮   │  tetrahedron in it   ▒
-//      ▒ ▲   │ ISLE  ♆ fountain │   ▼  the ends dip to +1.5 ▒
-//      ▒ │   ╰──────────────────╯   │                      ▒
+//      ▒ ▲   │ ISLE ≡ ♆      ♪  │   ▼  the ends dip to +1.5 ▒
+//      ▒ │   ╰──────────────────╯   │                      ▒ ≡
 //      ▒ ╰──◀─────────◀─────────◀───╯        ~ lake, 0 ~   ▒
-//        ▒▒▒▒▒▒▒▒▒▒▒ cliffs, cypresses ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒
+//        ▒▒▒ gorge ▒▒▒▒▒│ LANDING │▒▒▒▒▒ gorge ▒▒▒▒▒▒▒▒▒
+//                       │ BRAZIER │ out
 //                       east (+x); north (−z) is to the right
 //
 // Heights over the lake, which is at 0 and 3.5 deep: the quay, the isle, the
-// dome's rock and the decks on the straights are at 4.
+// landing, the dome's rock and the decks on the straights are at 4.
 //
-// The way through:
+// The way through, in at the southwest and out at the east:
 // - Hop from the quay onto a fish, 4 m out. A miss is a drop into the lake
 //   and a slip at either end of the quay to walk back up.
 // - The solid: run along the fish as the straight ends, jump, land on the
-//   rock and run on through the dome's window to the solid. Out by the window
-//   behind it is down to the beach; the lane from there climbs to the quay.
-// - Then the brazier, which comes round every 36 s: board its wagon.
-// The brazier starts just past the quay, going away, so it is seen at once
-// and is not back for half a minute.
+//   rock and run on through the dome's window to the solid.
+// - Out: back over the sill onto the next fish as it passes under, round the
+//   north end and up the far straight, and off onto the landing. The brazier
+//   stands in the saddle behind it, between two cypresses.
+// - Who misses that fish swims to the beach or a slip, and the west bank. A
+//   gorge on either side of the saddle keeps the rim from being a way round.
+//
+// The piper on the isle (♪) reaches the quay's north half, the leap, the
+// dome's sill and the landing's front, and not the entrance or the brazier. Its bombs go
+// to where the player was as it threw, 1.9 s before: they miss who rides and find who waits.
+//
+// Scrolls (≡), for whoever looks round: on the isle, on the beach, and on the
+// heights in the north-east.
 Level(
     name: "Cavalcade",
 
@@ -103,6 +112,13 @@ Level(
                     Channel(points: [(0.0, -3.5, 20.0), (0.0, -3.5, -20.0)], width: 42.0, bank: 1.5, warp: 0.5, seed: 21),
                     Channel(points: [(-13.5, -3.5, -35.0), (-13.5, -3.5, -43.0)], width: 34.0, bank: 1.5, warp: 0.8, seed: 22),
 
+                    // Two gorges, from the lake to the void: too wide to jump
+                    // and too steep to climb, so nobody walks round the rim
+                    // to the way out. Their beds are over the lake, which
+                    // stays in.
+                    Channel(points: [(2.0, 1.2, -44.0), (22.0, 1.2, -44.5), (38.0, -1.0, -45.0), (52.0, -5.0, -46.0)], width: 12.0, bank: 1.5, warp: 0.6, seed: 27),
+                    Channel(points: [(9.0, 1.2, 36.5), (24.0, 1.2, 37.0), (40.0, -1.0, 38.0), (54.0, -5.0, 39.0)], width: 11.0, bank: 1.5, warp: 0.6, seed: 28),
+
                     // The slips at either end of the quay.
                     Channel(points: [(-19.0, -1.6, -13.5), (-24.0, 0.0, -14.0), (-33.0, 4.0, -14.5)], width: 4.0, bank: 1.2, warp: 0.4, seed: 23),
                     Channel(points: [(-18.0, -1.6, 27.0), (-23.0, 0.0, 27.5), (-32.0, 4.0, 28.0)], width: 4.0, bank: 1.2, warp: 0.4, seed: 24),
@@ -127,6 +143,18 @@ Level(
                             ),
                         ],
                     ),
+                    // The landing, the quay's like on the far side.
+                    Massif(
+                        relief: Some((amplitude: 0.35, wavelength: 3.0, seed: 37)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.5, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(
+                                outline: (points: [(20.0, -11.0), (20.0, 5.0), (28.0, 5.0), (28.0, -11.0)], sharp: true, warp: 0.2, seed: 37),
+                                top: 4.1, shoulder: 0.3, swell: 0.2,
+                                rim: 1.5, bottom: -4.0, taper: 1.5,
+                            ),
+                        ],
+                    ),
                     // The isle, its flanks leaning in to the lake's bed, and
                     // the hollow the fountain's pool lies in.
                     Massif(
@@ -138,6 +166,11 @@ Level(
                                                    (8.2, -12.0), (8.2, 16.0), (6.0, 20.5)], sharp: true, warp: 0.5, seed: 32),
                                 top: 4.0, shoulder: 0.3, swell: 0.3,
                                 rim: 1.5, bottom: -4.0, taper: 2.5,
+                            ),
+                            // The piper's perch.
+                            Mass(
+                                outline: (points: [(-1.6, -13.4), (1.6, -13.4), (1.6, -10.4), (-1.6, -10.4)], warp: 0.2, seed: 38),
+                                top: 5.6, shoulder: 0.3, rim: 0.4, bottom: 3.0, taper: 0.4,
                             ),
                             Hollow(
                                 outline: (points: [(0.0, 7.0), (-3.6, 5.5), (-4.8, 2.0), (-3.6, -1.5), (0.0, -3.0),
@@ -278,7 +311,7 @@ Level(
                         (-5.36, 1.25, -28.93),
                     ],
                 ),
-                // The brazier's wagon, the same with a slab of stone.
+                // The other wagon, the same with a slab of stone.
                 MovingPlatform(
                     speed: 5.0, spin_up: 1.5, looping: Circuit,
                     half_extents: (1.9, 0.05, 1.9), density: 2900.0,
@@ -298,7 +331,6 @@ Level(
                     ],
                 ),
                 Box(pos: (-14.0, 3.8, -6.66), half_extents: (2.1, 0.2, 2.1), style: Stone, density: 450.0, restitution: 0.1, friction: 0.9),
-                Dropped(Brazier(pos: (-14.0, 5.5, -6.66), radius: 2.0)),
 
                 // ── The dome ──────────────────────────────────────────────
                 // One window south, down the straight, and one north. The solid
@@ -309,12 +341,17 @@ Level(
                         stone: (colour: (0.055, 0.105, 0.25), fresh: (0.30, 0.36, 0.48), mottle: (value: 0.35, warmth: 0.1), grain: (scale: 0.4, strength: 0.7), roughness: 0.55)),
                 Solid(pos: (-14.0, 5.0, -43.6), kind: Tetrahedron),
 
+                // ── The way out ───────────────────────────────────────────
+                // Between two cypresses, in the saddle of the far cliffs.
+                Dropped(Brazier(pos: (34.0, 5.5, -3.0), radius: 2.0)),
+                Cypress(pos: (31.5, -7.5), height: 6.4, radius: 0.75), Cypress(pos: (31.5, 1.5), height: 6.4, radius: 0.75),
+
                 // ── The isle ──────────────────────────────────────────────
                 Fountain(pos: (0.0, 2.0), scale: 1.4),
+                Piper(pos: (0.0, -12.0)),
 
-                // Round trees at its ends, clear of the way across.
-                Tree(pos: (4.5, -12.5), height: 4.6, crown_radius: 1.1, crowns: 2),
-                Shrub(pos: (5.6, -10.6), radius: 0.9),
+                // A round tree and shrubs at its south end, clear of the piper's sight.
+                Tree(pos: (-4.6, 16.6), height: 4.6, crown_radius: 1.1, crowns: 2),
                 Shrub(pos: (4.6, 16.5), radius: 1.1),
                 Shrub(pos: (5.8, 14.8), radius: 0.7),
                 Dropped(Fruit(pos: (3.5, 7.0, -8.0), kind: Peach, radius: 0.8)),
@@ -331,8 +368,8 @@ Level(
                 Outcrop(pos: (30.0, 26.0), seed: Some(24), form: Dome(holes: 5), scale: 2.6, yaw: -170.0),
                 Outcrop(pos: (2.0, 51.0), seed: Some(25), form: Horns(horns: 2, ring: true), scale: 2.4, yaw: 150.0,
                         stone: (colour: (0.055, 0.105, 0.25), fresh: (0.30, 0.36, 0.48), mottle: (value: 0.35, warmth: 0.1), grain: (scale: 0.4, strength: 0.7), roughness: 0.55)),
-                // A giant peach in the saddle of the far cliffs.
-                Dropped(Fruit(pos: (32.0, 12.0, -4.0), kind: Peach, radius: 2.6)),
+                // A giant peach where the way in comes down to the bank.
+                Dropped(Fruit(pos: (-34.0, 12.0, 41.0), kind: Peach, radius: 2.6)),
 
                 // Behind the quay: a clipped hedge along the hill's foot, and
                 // cypresses up it.
@@ -356,19 +393,19 @@ Level(
                 Cypress(pos: (-13.5, -72.0), height: 7.0, radius: 0.8), Cypress(pos: (-20.0, -68.5), height: 5.8, radius: 0.65),
                 Tree(pos: (-40.5, -54.0), height: 5.6, crown_radius: 1.4, crowns: 2),
                 // Along the far cliffs' brow, and the south end.
-                Shrub(pos: (24.0, 38.0), radius: 1.5), Shrub(pos: (22.8, 40.1), radius: 1.1),
+                Shrub(pos: (24.0, 47.0), radius: 1.5), Shrub(pos: (22.8, 49.1), radius: 1.1),
                 Shrub(pos: (27.0, 17.0), radius: 1.2), Shrub(pos: (27.3, 19.1), radius: 0.6), Shrub(pos: (25.0, 17.6), radius: 0.9),
                 Shrub(pos: (29.5, 4.0), radius: 1.1), Shrub(pos: (31.2, 4.4), radius: 0.7), Shrub(pos: (29.8, 2.2), radius: 0.6),
                 Shrub(pos: (29.5, -12.0), radius: 1.4), Shrub(pos: (30.4, -14.4), radius: 0.7),
                 Shrub(pos: (27.5, -21.0), radius: 1.2), Shrub(pos: (28.9, -19.3), radius: 0.6), Shrub(pos: (28.1, -19.1), radius: 0.9),
-                Shrub(pos: (25.5, -40.0), radius: 1.4), Shrub(pos: (23.9, -41.4), radius: 0.8), Shrub(pos: (27.5, -38.3), radius: 1.0),
+                Shrub(pos: (25.5, -55.0), radius: 1.4), Shrub(pos: (23.9, -56.4), radius: 0.8), Shrub(pos: (27.5, -53.9), radius: 1.0),
                 Shrub(pos: (21.0, -52.0), radius: 1.3), Shrub(pos: (22.7, -52.9), radius: 0.7),
                 Shrub(pos: (10.0, 46.0), radius: 1.3), Shrub(pos: (9.0, 47.7), radius: 0.7), Shrub(pos: (11.0, 47.8), radius: 0.8),
                 Shrub(pos: (-9.0, 46.0), radius: 1.4), Shrub(pos: (-11.2, 46.9), radius: 0.9),
                 Shrub(pos: (-30.0, 38.0), radius: 1.2), Shrub(pos: (-29.2, 35.9), radius: 0.8), Shrub(pos: (-31.6, 36.5), radius: 0.7),
-                Cypress(pos: (28.0, 34.0), height: 7.0, radius: 0.8), Cypress(pos: (31.0, 12.0), height: 6.2, radius: 0.7),
-                Cypress(pos: (33.0, -16.0), height: 7.2, radius: 0.8), Cypress(pos: (26.0, -46.0), height: 6.6, radius: 0.75),
-                Tree(pos: (30.0, 41.0), height: 6.0, crown_radius: 1.5, crowns: 3), Tree(pos: (17.0, -57.0), height: 5.4, crown_radius: 1.3),
+                Cypress(pos: (36.5, 25.0), height: 7.0, radius: 0.8), Cypress(pos: (31.0, 12.0), height: 6.2, radius: 0.7),
+                Cypress(pos: (33.0, -16.0), height: 7.2, radius: 0.8), Cypress(pos: (31.0, -54.5), height: 6.6, radius: 0.75),
+                Tree(pos: (30.0, 47.5), height: 6.0, crown_radius: 1.5, crowns: 3), Tree(pos: (17.0, -57.0), height: 5.4, crown_radius: 1.3),
                 Tree(pos: (-20.0, 47.0), height: 6.2, crown_radius: 1.5, crowns: 2),
 
                 // ── The lake ──────────────────────────────────────────────
@@ -379,9 +416,10 @@ Level(
                 Dropped(Fruit(pos: (-8.0, 3.0, 24.0), kind: Cherry, radius: 0.5)),
                 Dropped(Fruit(pos: (10.0, 3.0, -23.0), kind: Blackberry)),
 
-                // Pages of Euclid: one on the quay, one in the dome's shade on
-                // the beach.
-                Scroll(pos: (-26.5, 5.3, -2.0), proposition: Equilateral),
+                // Pages of Euclid: on the isle behind the fountain, on the
+                // beach, and on the heights in the north-east.
+                Scroll(pos: (0.0, 5.3, 13.0), proposition: Equilateral),
+                Scroll(pos: (12.0, 7.2, -66.0), proposition: Pythagoras),
                 Scroll(pos: (-12.5, 2.2, -64.5), proposition: Circumcircle),
 
                 // ── To throw at ───────────────────────────────────────────
@@ -402,7 +440,7 @@ Level(
 
     placements: [Root(segment: "bowl")],
 
-    player_spawn: (-23.0, 5.2, 17.0),
+    player_spawn: (-29.0, 5.2, 37.0),
 
     meadow: Some(()),
 
