@@ -7,6 +7,8 @@
 //!                                     the farthest of either ──▶ the deviation
 //! ```
 //!
+//! After a change to what it answers, raise `baked::VERSION`.
+//!
 //! The triangles searched are binned in a grid of cells about the size of
 //! their edges, and each sample looks outward from its own cell, shell by
 //! shell, until no farther shell could hold anything nearer: a far sample

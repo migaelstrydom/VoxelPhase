@@ -20,6 +20,9 @@
 //! interpolated. The error it reports is a quadric estimate (a mean squared
 //! distance to the planes about each point, rooted), not a bound: a caller
 //! that must know how far the result strays measures it.
+//!
+//! The game keeps what this makes on disk: after a change to what it answers,
+//! raise `baked::VERSION` there.
 
 mod collapse;
 mod quadric;

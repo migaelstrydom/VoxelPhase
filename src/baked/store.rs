@@ -75,7 +75,11 @@ static STORE: OnceLock<Store> = OnceLock::new();
 ///
 /// If it is already open.
 pub fn open(usage: Use) -> Option<&'static Path> {
-    let folder = folder()?.join(format!("v{VERSION}"));
+    let Some(folder) = folder() else {
+        log::warn!("no folder for caches: baked art is not used");
+        return None;
+    };
+    let folder = folder.join(format!("v{VERSION}"));
     assert!(
         STORE.set(Store::new(folder, usage)).is_ok(),
         "baked art is opened once"

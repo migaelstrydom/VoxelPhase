@@ -169,7 +169,8 @@ let model = sculpted.model(ids, centre_of_mass);   // Model with its levels
 - **Slots, not materials.** Shapes go into slots (`Slot`, an index into
   the spawnable's material list); ids are given only at the end, with the
   origin the model is drawn about. Sculpting, the expensive part, runs
-  once a run; a level load only remaps ids and offsets vertices.
+  once a run; a level load only remaps ids and offsets vertices. Its
+  coarser levels are kept on disk between runs (`BAKED_ART.md`).
 - **A sculpture makes every level.** (It replaced V1's `ModelRecipe`,
   now gone.) See "Levels come from the simplifier" below. Every level has
   the same parts and primitives by construction.

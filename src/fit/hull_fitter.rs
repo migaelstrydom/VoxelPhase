@@ -471,10 +471,10 @@ fn cut_normals(out: Option<Vector3<f32>>) -> impl Iterator<Item = Vector3<f32>> 
 
 #[cfg(test)]
 mod tests {
-    use crate::baked::Reader;
     use nalgebra::UnitQuaternion;
 
     use super::*;
+    use crate::baked::Reader;
     use crate::collision::convex_hull::MAX_HULL_VERTICES;
     use crate::fit::box_triangles;
 

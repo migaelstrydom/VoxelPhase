@@ -30,6 +30,10 @@
 //! ```text
 //!   ReducedSurface ──▶ Division ──cut_off (tile, plane)…──▶ surface (tile, which have left)
 //! ```
+//!
+//! Fits and reduced surfaces are kept on disk by what they were made to
+//! (`crate::baked`): after a change to how they are made, raise
+//! `baked::VERSION`.
 
 mod collided;
 mod corners;

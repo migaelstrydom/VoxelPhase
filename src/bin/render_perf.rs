@@ -57,8 +57,8 @@ struct Args {
 }
 
 fn main() -> ExitCode {
-    baked::open(baked::Use::Read);
     env_logger::init();
+    baked::open(baked::Use::Read);
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(args) => args,
         Err(message) => {

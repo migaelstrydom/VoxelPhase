@@ -150,6 +150,17 @@ example.
    and the file's own scenes (`visual_bench`, `level_viewer`) to see its
    finest level looks as it did.
 
+6. **Bake it**, once it is as you want it:
+   ```bash
+   cargo run --release --bin bake -- levels/<level>.level.ron   # every level it is in; all of them if none is named
+   ```
+   This keeps the slow steps of making it on disk, so that the game starts
+   faster (`docs/BAKED_ART.md`). Any change to a look needs it again.
+   Forgetting costs a slow launch and never draws old art. **But** if you
+   changed the code that works on what is carved (the simplifier, the
+   measuring, `sculpture/levels.rs` and what it calls, `fit/`), raise
+   `baked::VERSION` first, or the old code's results stay in use.
+
 ### The shapes
 
 | Shape | For |
