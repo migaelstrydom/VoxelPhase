@@ -27,6 +27,9 @@ pub struct Harm {
     /// A knockdown for the character to take, at least this many seconds
     /// down: set by `HarmSystem`, taken by `CharacterControlSystem`.
     pub knock: Option<f32>,
+    /// Seconds of a stagger left: counted down by `HarmSystem`, read by
+    /// `CharacterControlSystem`.
+    pub staggering: f32,
     /// Seconds left before a deadly blow ends in `death`.
     pub dying: Option<f32>,
     /// The body's velocity at the end of the last frame: what it moved into
@@ -38,7 +41,8 @@ pub struct Harm {
 }
 
 impl Harm {
-    /// Suffer `blow`: a heavy one knocks the body down, for longer the
+    /// Suffer `blow`: a light one the body was not braced for makes it
+    /// stagger, if it is sudden enough (`HarmConfig::staggers`); a heavy one knocks the body down, for longer the
     /// more sudden it was (`HarmConfig::time_down`); a deadly one too, and
     /// starts the beat before it ends in `death`. A second deadly blow does
     /// not restart the beat.
@@ -46,7 +50,12 @@ impl Harm {
         let config = self.config;
         let time_down = config.time_down(blow.sudden(&config));
         let down = match blow.band(&config) {
-            Band::Light => return,
+            Band::Light => {
+                if !blow.braced && blow.sudden(&config) >= config.staggers {
+                    self.staggering = config.stagger;
+                }
+                return;
+            }
             Band::Heavy => time_down,
             Band::Deadly => {
                 self.dying.get_or_insert(config.death_beat);
@@ -54,6 +63,11 @@ impl Harm {
             }
         };
         self.knock = Some(self.knock.map_or(down, |knock| knock.max(down)));
+    }
+
+    /// Count a stagger down by `dt`.
+    pub fn steady(&mut self, dt: f32) {
+        self.staggering = (self.staggering - dt).max(0.0);
     }
 
     /// Count the beat down by `dt`: whether it ran out this frame. A beat of
@@ -95,6 +109,32 @@ mod tests {
         harm.suffer(&blow(4.0));
         assert_eq!(harm.knock, None);
         assert_eq!(harm.dying, None);
+    }
+
+    /// A light blow that comes at the body makes it stagger for a moment,
+    /// and one it braced for, or that hardly moved it, does not.
+    #[test]
+    fn a_shove_staggers_and_a_landing_does_not() {
+        let staggering = |blow: Blow| {
+            let mut harm = Harm::default();
+            harm.suffer(&blow);
+            harm.staggering
+        };
+        let config = HarmConfig::default();
+        assert_eq!(staggering(blow(4.0)), config.stagger);
+        assert_eq!(staggering(blow(1.0)), 0.0);
+        let landing = Blow {
+            braced: true,
+            ..blow(4.0)
+        };
+        assert_eq!(staggering(landing), 0.0);
+
+        let mut harm = Harm::default();
+        harm.suffer(&blow(4.0));
+        harm.steady(0.5 * config.stagger);
+        assert!(harm.staggering > 0.0);
+        harm.steady(config.stagger);
+        assert_eq!(harm.staggering, 0.0);
     }
 
     #[test]

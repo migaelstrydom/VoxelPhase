@@ -52,7 +52,7 @@ use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Wo
 use crate::animation::FootPlacerConfig;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::creature::Brain;
+use crate::creature::{Brain, Punch};
 use crate::harm::HarmConfig;
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
@@ -91,9 +91,10 @@ const TURN_AUTHORITY: f32 = 420.0;
 /// back over the haunch is unmistakable.
 const PECK_WINDUP: f32 = 0.5;
 const PECK_RECOVERY: f32 = 0.85;
-/// The speed its peck drives it at, m/s. A little heavier than the player,
-/// it gives one in its way about 3 m/s: a shove.
+/// The speed its peck drives it at, m/s.
 const PECK_LUNGE: f32 = 5.5;
+/// A shove.
+const PECK: Punch = Punch { speed: 3.5 };
 
 /// Radius of the eye that is its head, m, and how far it can roll off the
 /// way the head faces, radians.
@@ -1159,6 +1160,7 @@ impl PeeperDef {
             peck: Some(Peck {
                 damage: self.peck_damage,
                 lunge: PECK_LUNGE,
+                punch: PECK,
                 windup: PECK_WINDUP,
                 recovery: PECK_RECOVERY,
             }),

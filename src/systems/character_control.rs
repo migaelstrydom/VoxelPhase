@@ -136,6 +136,9 @@ impl<'a> System<'a> for CharacterControlSystem {
             let is_grounded = support.is_grounded;
             let move_dir = target.direction;
             let character_body = rb.0;
+            // Staggered by a blow, the feet slide and nothing steers the
+            // body in the air: the blow carries it.
+            let staggering = harm.as_ref().is_some_and(|harm| harm.staggering > 0.0);
 
             // --- Locomotion state transition ---
             let requests = state.conditioning.requests(target, dt, config);
@@ -330,6 +333,10 @@ impl<'a> System<'a> for CharacterControlSystem {
             let left_still_ground =
                 state.conditioning.departed().surface_velocity.norm() <= STILL_GROUND;
             apply_movement_rule(drive, rule, left_still_ground);
+            if staggering {
+                drive.slack = true;
+                drive.steer_accel = None;
+            }
 
             // --- Attitude: lie over to stroke, stand up to tread or wade;
             // knocked down, lie along the heading until getting up ---

@@ -37,7 +37,7 @@ use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Wo
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::creature::Brain;
+use crate::creature::{Brain, Punch};
 use crate::harm::HarmConfig;
 use crate::model::Model;
 use crate::rendering::material::MaterialId;
@@ -94,10 +94,10 @@ const TURN_AUTHORITY: f32 = 380.0;
 /// Seconds of rearing back before it bites, and before it can again.
 const BITE_WINDUP: f32 = 0.45;
 const BITE_RECOVERY: f32 = 0.9;
-/// The speed its bite drives it at, m/s. Four times the player's weight, it
-/// gives one in its way about 4 m/s: a shove that only just leaves them on
-/// their feet.
+/// The speed its bite drives it at, m/s.
 const BITE_LUNGE: f32 = 5.0;
+/// A hard shove, that only just leaves the player on their feet.
+const BITE: Punch = Punch { speed: 4.5 };
 
 /// Side of the grid each part is skinned from, m: finest where the eye
 /// goes.
@@ -1172,6 +1172,7 @@ impl FishWalkerDef {
             peck: Some(Peck {
                 damage: 10.0,
                 lunge: BITE_LUNGE,
+                punch: BITE,
                 windup: BITE_WINDUP,
                 recovery: BITE_RECOVERY,
             }),

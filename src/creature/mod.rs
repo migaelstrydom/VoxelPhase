@@ -24,7 +24,8 @@
 //! Every creature strikes with its own body: a melee blow, its wind-up
 //! over, is a rush along the way the creature faces (`Rush`), and a roller
 //! surges at its target once it is close (`Lunge`). The blow is the two
-//! bodies meeting, which harm judges as it does any hit. None strikes a
+//! bodies meeting, which harm judges as it does any hit; a rush's gives what
+//! its `Punch` says, however light the creature is. None strikes a
 //! character that is down.
 //!
 //! A creature with a `Territory` notices nobody outside it, and goes home
@@ -43,6 +44,7 @@ mod flyer;
 mod lobber;
 mod melee;
 mod perception;
+mod punch;
 mod roller;
 mod rush;
 mod shell;
@@ -60,8 +62,9 @@ pub use lobber::{
 };
 pub use melee::{MeleeAttack, MeleeAttackSystem, StrikePhase};
 pub use perception::{PerceivedTarget, Perception, PerceptionSystem};
+pub use punch::{Punch, PunchSystem};
 pub use roller::{Drive, Lunge, LungePhase, Quarry, Roller, RollerLocomotionSystem};
-pub use rush::{Rush, RushAim};
+pub use rush::{Meeting, Rush, RushAim};
 pub use shell::{Cracks, Remains, Shell, ShellSystem};
 pub use snap_trap::{Caught, Cycle, Hinge, Moment, SnapTrap, SnapTrapSystem, TrapPart, TrapRig};
 pub use swimmer::{Swimmer, SwimmerLocomotionSystem};

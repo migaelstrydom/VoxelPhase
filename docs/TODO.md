@@ -156,7 +156,18 @@ Make the egg walkers a nest.
 
 ## Enemy attacks
 
-Bring back enemy attacks.
+Blows that punch and aim ahead are in (`creature::Punch`). Next, one attack
+to each creature:
+
+- **Stalker: pounce.** It leaps to where the player will be. Missing, its
+  beak sticks in the ground.
+- **Bell-carrier: toll.** It slams its bell down, and a ring runs out along
+  the ground, shoving the player and anything loose. Jumped over.
+- **Fish-walker: drag.** It bites, hangs on, and hauls towards the water.
+- **Mussel: hold.** It snaps shut on a leg while others close in. Shares the
+  fish-walker's grip.
+- **Egg-walkers: cut off.** Some chase while others run ahead to block.
+- **Piper: gust.** A steady wind at whoever is close, or in the air.
 
 ---
 

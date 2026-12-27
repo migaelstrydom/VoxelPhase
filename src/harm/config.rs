@@ -34,6 +34,12 @@ pub struct HarmConfig {
     /// sudden as `deadly` or more. Between the two, the time grows with how
     /// sudden the blow was (`time_down`).
     pub most_down: f32,
+    /// A sudden change of speed, m/s, from which a light blow the body was
+    /// not braced for makes it stagger.
+    pub staggers: f32,
+    /// Seconds a stagger lasts: its feet slide on the ground's own friction,
+    /// so that the blow carries it.
+    pub stagger: f32,
     /// Seconds between a deadly blow and what it ends in (`Harm::death`):
     /// the beat in which the player sees what killed them. None for a body
     /// nothing knocks down, which would go on as if alive through it.
@@ -50,6 +56,8 @@ impl Default for HarmConfig {
             brace_give: 0.1,
             least_down: 2.0,
             most_down: 5.0,
+            staggers: 2.0,
+            stagger: 0.25,
             death_beat: 1.0,
         }
     }

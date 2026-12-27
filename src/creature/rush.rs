@@ -11,6 +11,23 @@ const OVER_GROUND: f32 = 0.1;
 /// it backs off instead.
 const NEAREST_SHARE_OF_RUN_UP: f32 = 0.5;
 
+/// Half the width of what a rush is thrown at, m: the player's.
+const TARGET_RADIUS: f32 = 0.25;
+
+/// How far above or below its centre what a rush is thrown at can be met,
+/// m: half the player's height.
+const TARGET_HALF_HEIGHT: f32 = 0.5;
+
+/// The steepest ground a rush runs up or down, as rise over run: it meets
+/// what stands that much higher or lower for each metre it crosses.
+const STEEPEST: f32 = 0.8;
+
+/// The step a rush and its target are reckoned ahead in, s.
+const RECKONING: f32 = 1.0 / 60.0;
+
+/// The longest a rush is reckoned ahead, s.
+const LONGEST: f32 = 4.0;
+
 /// Seconds a striker drives on once it has crossed the gap: into what it
 /// meets.
 const FOLLOW_THROUGH: f32 = 0.1;
@@ -61,6 +78,17 @@ pub enum RushAim {
     AtTarget,
 }
 
+/// Where a rush meets a target that goes on as it goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Meeting {
+    /// Where the target's centre is then.
+    pub at: Point3<f32>,
+    /// The gap the rush crosses to it, m.
+    pub gap: f32,
+    /// Seconds the rush drives to cross it, and on into what it meets.
+    pub seconds: f32,
+}
+
 impl Rush {
     /// The gap its body needs to get up to speed from a standstill, m.
     pub fn run_up(&self) -> f32 {
@@ -103,37 +131,98 @@ impl Rush {
         }
     }
 
-    /// The first body a rush thrown now at `target` would meet, and the gap
-    /// it would cross to it: the striker's body swept `carry` along its
-    /// [`line`](Self::line). `None` if it would meet nothing, or the
-    /// scenery or a static body first.
-    pub fn meets(
+    /// How far a rush has gone `seconds` after it was thrown from `centre`
+    /// at `at`, m. A stoop gains speed only as fast as its line falls.
+    fn gone(&self, centre: Point3<f32>, at: Point3<f32>, seconds: f32) -> f32 {
+        let grip = match self.aim {
+            RushAim::Facing => self.grip,
+            RushAim::AtTarget => {
+                let line = at - centre;
+                self.grip * (-line.y / line.norm().max(1e-4)).max(0.0)
+            }
+        };
+        let getting_up = seconds.clamp(0.0, self.speed / grip.max(1e-4));
+        0.5 * grip * getting_up.powi(2) + self.speed * (seconds - getting_up).max(0.0)
+    }
+
+    /// The gap between the striker at `centre` and a target at `at`, m: laid
+    /// level for a rush along its facing. Negative where they overlap.
+    fn gap(&self, centre: Point3<f32>, at: Point3<f32>) -> f32 {
+        let across = at - centre;
+        let distance = match self.aim {
+            RushAim::Facing => across.xz().norm(),
+            RushAim::AtTarget => across.norm(),
+        };
+        distance - self.radius - TARGET_RADIUS
+    }
+
+    /// Where a rush thrown `delay` seconds from now from `centre`, whichever
+    /// way that takes it, first meets a target at `target` going on at
+    /// `velocity`. `None` if the target gets nowhere the rush carries to in
+    /// time, or is on top of the striker as it is thrown.
+    pub fn meeting(
+        &self,
+        centre: Point3<f32>,
+        target: Point3<f32>,
+        velocity: Vector3<f32>,
+        delay: f32,
+    ) -> Option<Meeting> {
+        let steps = (LONGEST / RECKONING) as usize;
+        (0..=steps)
+            .map(|step| step as f32 * RECKONING)
+            .find_map(|rushing| {
+                let at = target + velocity * (delay + rushing);
+                let gap = self.gap(centre, at);
+                (gap <= self.gone(centre, at, rushing)).then_some(Meeting {
+                    at,
+                    gap,
+                    seconds: rushing + FOLLOW_THROUGH,
+                })
+            })
+            .filter(|meeting| (0.0..=self.carry).contains(&meeting.gap))
+    }
+
+    /// Whether nothing but `target`'s body stands in a rush's way from
+    /// `centre` to `meeting`, and it meets it at its height there, on ground
+    /// no steeper than it runs on.
+    pub fn is_clear(
         &self,
         world: &PhysicsWorld,
         scenery: &dyn StaticGeometry,
         striker: RigidBodyHandle,
+        target: Option<RigidBodyHandle>,
         centre: Point3<f32>,
-        facing: Vector3<f32>,
-        target: Point3<f32>,
-    ) -> Option<(RigidBodyHandle, f32)> {
-        let (origin, direction) = self.line(centre, facing, target)?;
-        let touch = world.cast_sphere(
-            scenery,
-            &SphereCast {
-                origin,
-                direction,
-                length: self.carry,
-                radius: self.radius,
-                exclude: &[striker],
-                solid_bodies: true,
-                obstacles: CastObstacles::Everything,
-                filter: world.filter_of(striker),
-            },
-        )?;
-        let body = touch
-            .body
-            .filter(|&body| world.body(body).is_some_and(|body| body.is_dynamic()))?;
-        Some((body, touch.distance))
+        meeting: &Meeting,
+    ) -> bool {
+        let toward = Vector3::new(meeting.at.x - centre.x, 0.0, meeting.at.z - centre.z);
+        let Some((origin, direction)) = self.line(
+            centre,
+            toward.try_normalize(1e-4).unwrap_or(toward),
+            meeting.at,
+        ) else {
+            return false;
+        };
+        if self.aim == RushAim::Facing
+            && (meeting.at.y - origin.y).abs()
+                > self.radius + TARGET_HALF_HEIGHT + STEEPEST * meeting.gap
+        {
+            return false;
+        }
+        world
+            .cast_sphere(
+                scenery,
+                &SphereCast {
+                    origin,
+                    direction,
+                    length: meeting.gap,
+                    radius: self.radius,
+                    exclude: &[striker],
+                    solid_bodies: true,
+                    obstacles: CastObstacles::Everything,
+                    filter: world.filter_of(striker),
+                },
+            )
+            .map_or(true, |touch| touch.body.is_some() && touch.body == target)
     }
 }
 
@@ -180,87 +269,103 @@ mod tests {
         (world, striker, target)
     }
 
-    /// The body a rush from the striker facing +x meets, thrown at a
-    /// target at `height`.
+    const CENTRE: Point3<f32> = Point3::new(0.0, 0.6, 0.0);
+
+    /// Whether `rush`, thrown from the striker of `yard` at its ball,
+    /// standing at `at`, meets it with nothing else in the way.
     fn meets(
-        world: &PhysicsWorld,
-        striker: RigidBodyHandle,
-        height: f32,
-    ) -> Option<RigidBodyHandle> {
-        let centre = Point3::new(0.0, 0.6, 0.0);
-        let target = Point3::new(0.9, height, 0.0);
-        RUSH.meets(world, &EmptyGeometry, striker, centre, Vector3::x(), target)
-            .map(|(body, _)| body)
+        rush: Rush,
+        (world, striker, target): &(PhysicsWorld, RigidBodyHandle, RigidBodyHandle),
+        at: Point3<f32>,
+    ) -> bool {
+        rush.meeting(CENTRE, at, Vector3::zeros(), 0.0)
+            .is_some_and(|meeting| {
+                rush.is_clear(
+                    world,
+                    &EmptyGeometry,
+                    *striker,
+                    Some(*target),
+                    CENTRE,
+                    &meeting,
+                )
+            })
     }
 
-    /// A body in front of the striker, within its carry, is met across the
-    /// gap between them; one behind it, beside it or past its carry is not.
+    /// What stands within a rush's carry is met across the gap between
+    /// them, and what stands past it is not.
     #[test]
-    fn a_rush_meets_what_is_in_front_within_its_carry() {
-        let (world, striker, target) = yard(Point3::new(1.2, 0.6, 0.0));
-        let centre = Point3::new(0.0, 0.6, 0.0);
-        let met = RUSH.meets(
-            &world,
-            &EmptyGeometry,
-            striker,
-            centre,
-            Vector3::x(),
-            Point3::new(1.2, 0.6, 0.0),
-        );
-        let (body, gap) = met.expect("it meets what is in front");
-        assert_eq!(body, target);
-        assert!((gap - 0.6).abs() < 1e-3, "{gap}");
-        for at in [
-            Point3::new(-1.2, 0.5, 0.0),
-            Point3::new(0.0, 0.5, 1.2),
-            Point3::new(1.8, 0.5, 0.0),
-        ] {
-            let (world, striker, _) = yard(at);
-            assert_eq!(meets(&world, striker, 0.5), None, "{at:?}");
-        }
+    fn a_rush_meets_what_stands_within_its_carry() {
+        let at = Point3::new(1.2, 0.6, 0.0);
+        assert!(meets(RUSH, &yard(at), at));
+        let meeting = RUSH.meeting(CENTRE, at, Vector3::zeros(), 0.0).unwrap();
+        assert_eq!(meeting.at, at);
+        assert!((meeting.gap - (1.2 - 0.3 - TARGET_RADIUS)).abs() < 1e-5);
+        let past = Point3::new(1.8, 0.6, 0.0);
+        assert!(!meets(RUSH, &yard(past), past));
     }
 
-    /// A rush is swept at the height of what it strikes, as far as its
-    /// body reaches: a small thing low in front is met, though the
-    /// striker's middle would pass over it.
+    /// A target crossing its front is met where it will be, as the striker
+    /// gets there: at no gap wider than the rush has gone by then, and no
+    /// more than a step's travel narrower.
     #[test]
-    fn a_rush_is_swept_at_the_height_of_what_it_strikes() {
-        let mut world = PhysicsWorld::new(PhysicsConfig::default());
-        let striker = ball(&mut world, Point3::new(0.0, 0.6, 0.0), 0.3);
-        let low = ball(&mut world, Point3::new(0.9, 0.15, 0.0), 0.12);
-        assert_eq!(meets(&world, striker, 0.6), None, "level with its middle");
-        assert_eq!(meets(&world, striker, 0.15), Some(low));
+    fn a_rush_meets_a_target_where_it_will_be() {
+        let velocity = Vector3::z() * 8.0;
+        let delay = 0.5;
+        let from = Point3::new(1.0, 0.6, -5.5);
+        assert_eq!(RUSH.meeting(CENTRE, from, Vector3::zeros(), delay), None);
+        let meeting = RUSH.meeting(CENTRE, from, velocity, delay).unwrap();
+        let rushing = (meeting.at.z - from.z) / velocity.z - delay;
+        assert!(meeting.at.z.abs() < 0.8, "{meeting:?}");
+        assert!(rushing > 0.0 && meeting.gap <= RUSH.gone(CENTRE, meeting.at, rushing) + 1e-4);
+        assert!(meeting.gap > RUSH.gone(CENTRE, meeting.at, rushing) - 12.0 * RECKONING);
+        assert_eq!(RUSH.meeting(CENTRE, from, -velocity, delay), None);
     }
 
-    /// A stoop is swept from the striker straight at what it strikes,
-    /// whichever way it faces: a body below it and off to one side, which a
-    /// rush along its facing would pass over, is met across the gap between
-    /// them.
+    /// A rush goes at the height of what it strikes, as far as its body
+    /// reaches: a small thing low in front is met, though the striker's
+    /// middle would pass over it, and one on a ledge over its head is not.
     #[test]
-    fn a_stoop_is_swept_straight_at_what_it_strikes() {
+    fn a_rush_meets_what_its_body_reaches_the_height_of() {
+        let low = Point3::new(0.9, 0.15, 0.0);
+        assert!(meets(RUSH, &yard(low), low));
+        let downhill = Point3::new(1.2, -0.3, 0.0);
+        assert!(meets(RUSH, &yard(downhill), downhill));
+        let high = Point3::new(0.9, 2.4, 0.0);
+        assert!(!meets(RUSH, &yard(high), high));
+    }
+
+    /// A stoop goes from the striker straight at what it strikes: a body
+    /// below it and off to one side, which a rush along its facing would
+    /// pass over, is met across the gap between them.
+    #[test]
+    fn a_stoop_goes_straight_at_what_it_strikes() {
         let at = Point3::new(0.0, -2.4, 1.2);
-        let (world, striker, target) = yard(at);
-        let centre = Point3::new(0.0, 0.6, 0.0);
-        assert_eq!(
-            RUSH.meets(&world, &EmptyGeometry, striker, centre, Vector3::x(), at),
-            None
-        );
+        assert!(!meets(RUSH, &yard(at), at));
         let stoop = Rush {
             aim: RushAim::AtTarget,
             carry: 4.0,
             ..RUSH
         };
-        let met = stoop.meets(&world, &EmptyGeometry, striker, centre, Vector3::x(), at);
-        let (body, gap) = met.expect("it meets what is below it");
-        assert_eq!(body, target);
-        assert!((gap - ((at - centre).norm() - 0.6)).abs() < 1e-3, "{gap}");
+        assert!(meets(stoop, &yard(at), at));
+        let meeting = stoop.meeting(CENTRE, at, Vector3::zeros(), 0.0).unwrap();
+        let gap = (at - CENTRE).norm() - 0.3 - TARGET_RADIUS;
+        assert!((meeting.gap - gap).abs() < 1e-5, "{meeting:?}");
+        // Falling 3 m in 3.23, it has 0.93 of gravity to drive it.
+        let fall = RUSH.grip * 3.0 / 1.2_f32.hypot(3.0);
+        let seconds = RUSH.speed / fall + (gap - RUSH.speed.powi(2) / (2.0 * fall)) / RUSH.speed;
+        let reckoned = meeting.seconds - FOLLOW_THROUGH;
+        assert!(
+            (0.0..=RECKONING).contains(&(reckoned - seconds)),
+            "{meeting:?}"
+        );
     }
 
-    /// The first body in the way is the one met.
+    /// A body in the way stops a rush from being thrown.
     #[test]
-    fn a_body_in_the_way_is_met_first() {
-        let (mut world, striker, _) = yard(Point3::new(1.2, 0.6, 0.0));
-        let between = ball(&mut world, Point3::new(0.65, 0.6, 0.0), 0.1);
-        assert_eq!(meets(&world, striker, 0.6), Some(between));
+    fn a_body_in_the_way_is_in_the_way() {
+        let at = Point3::new(1.2, 0.6, 0.0);
+        let mut yard = yard(at);
+        ball(&mut yard.0, Point3::new(0.65, 0.6, 0.0), 0.1);
+        assert!(!meets(RUSH, &yard, at));
     }
 }

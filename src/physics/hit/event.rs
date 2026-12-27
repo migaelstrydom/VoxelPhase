@@ -66,7 +66,7 @@ pub struct Hit {
     pub continues: bool,
 }
 
-/// What a blast gave a body, as the step applied it.
+/// What a blast or a strike gave a body: momentum no contact carried.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shove {
     /// The body shoved.
@@ -74,7 +74,16 @@ pub struct Shove {
     /// The impulse it was given, N·s, world space: its change of velocity
     /// is this over its mass.
     pub impulse: Vector3<f32>,
-    /// Where the blast struck it: the centre of the pressure on its bulk,
-    /// which spins a body loaded harder at one end than the other.
+    /// Where it was struck: for a blast the centre of the pressure on its
+    /// bulk, which spins a body loaded harder at one end than the other.
     pub point: Point3<f32>,
+    /// The change of speed, m/s, a contact had already given it that this
+    /// adds to: the two are one blow. Zero for a blast.
+    pub completes: f32,
+    /// The body that struck it, whose contact with it is part of the blow;
+    /// `None` for a blast.
+    pub by: Option<RigidBodyHandle>,
+    /// The most, m/s, the blow is to be judged as, however fast the two met:
+    /// what it is meant to give. Unbounded for a blast.
+    pub judged_at_most: f32,
 }

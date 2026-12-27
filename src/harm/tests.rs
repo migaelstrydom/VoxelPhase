@@ -12,8 +12,8 @@ use crate::debug::{DebugLines, DebugLog};
 use crate::explosion::Explosion;
 use crate::physics::bench_harness::geometry::FlatQuadGeometry;
 use crate::physics::{
-    Atmosphere, PhysicsConfig, PhysicsImpulse, PhysicsWorld, RigidBodyHandle, SequentialStepper,
-    Stepper,
+    Atmosphere, ColliderDesc, PhysicsConfig, PhysicsImpulse, PhysicsWorld, RigidBodyDesc,
+    RigidBodyHandle, SequentialStepper, Shove, Stepper,
 };
 use crate::systems::{LevelRestart, PhysicsResource};
 use crate::time::Time;
@@ -228,4 +228,50 @@ fn a_heavy_blow_kills_no_creature() {
     let heavy = 0.5 * (HarmConfig::default().heavy + HarmConfig::default().deadly);
     let creature = Death::Dies { lingers: 6.0 };
     assert_eq!(dropped_and_judged(creature, heavy, 3.0), (false, None));
+}
+
+/// Running headlong into a striker's lunge is part of its strike, and is
+/// judged as what that is meant to be; the same collision with a body that
+/// struck nothing kills.
+#[test]
+fn a_collision_that_is_part_of_a_strike_is_judged_as_the_strike() {
+    let band = |strikes: bool| {
+        let mut yard = Yard::new(0.02);
+        let centre = yard.world.body(yard.body).unwrap().position();
+        let ram = yard.world.create_body(
+            RigidBodyDesc::dynamic()
+                .position(centre + Vector3::x() * 0.7)
+                .linear_velocity(Vector3::x() * -14.0),
+        );
+        yard.world
+            .attach_collider(ram, ColliderDesc::sphere(0.3).density(4000.0));
+        for _ in 0..20 {
+            yard.step(&[]);
+            if !yard.world.hits_on(yard.body).any(|hit| hit.involves(ram)) {
+                continue;
+            }
+            if strikes {
+                yard.world.strike(Shove {
+                    body: yard.body,
+                    impulse: Vector3::zeros(),
+                    point: centre,
+                    completes: 10.0,
+                    by: Some(ram),
+                    judged_at_most: 6.0,
+                });
+            }
+            let blow = worst_blow(
+                &yard.world,
+                yard.body,
+                yard.mass(),
+                Vector3::zeros(),
+                true,
+                &yard.config,
+            );
+            return blow.unwrap().band(&yard.config);
+        }
+        panic!("the ram never arrived");
+    };
+    assert_eq!(band(false), Band::Deadly);
+    assert_eq!(band(true), Band::Heavy);
 }

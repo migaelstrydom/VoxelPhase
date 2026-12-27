@@ -14,7 +14,8 @@ use crate::time::Time;
 
 /// The worst blow `body` took in the last step, of its hits and shoves
 /// ([`worst`]). A hit that continues a stop split across frames is the
-/// rest of a blow already judged, and is passed over. `mass` is the body's,
+/// rest of a blow already judged, and is passed over; so is one with a body
+/// that struck this one, whose strike counts it (`Shove::completes`). `mass` is the body's,
 /// `velocity` what it moved at before the step, `in_control` whether it
 /// could brace.
 pub fn worst_blow(
@@ -28,6 +29,12 @@ pub fn worst_blow(
     let hits = world
         .hits_on(body)
         .filter(|hit| !hit.continues)
+        .filter(|hit| {
+            !world
+                .shoves_on(body)
+                .filter_map(|shove| shove.by)
+                .any(|striker| hit.involves(striker))
+        })
         .filter_map(|hit| Blow::of_hit(hit, body, mass, velocity, in_control, config));
     let shoves = world
         .shoves_on(body)
@@ -65,6 +72,7 @@ impl<'a> System<'a> for HarmSystem {
         for (entity, harm, body, state) in
             (&entities, &mut harms, &bodies, (&states).maybe()).join()
         {
+            harm.steady(dt);
             if harm.beat_out(dt) {
                 match harm.death {
                     Death::RestartsRoom => restart.requested = true,

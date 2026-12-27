@@ -97,12 +97,16 @@ blasts) knocks down at worst:
   under a falling stone). A walker's peck or ram is its whole body thrown
   at the player after a wind-up, from a run-up away; a flying fish circles
   the player, hangs a moment, and drops its whole body on them from the
-  side, its wings folded. Either blow lands on whatever is in the way, as
-  hard as the creature's weight and speed make it, and pushes the creature
-  back as much as it pushes. A heavy creature shoves the player back, the stalker
-  at times off their feet; a light one barely moves them. A creature
-  squares up to what it attacks as it circles it, and backs off to its
-  run-up before it throws a blow. A roller circles at a distance once it is close,
+  side, its wings folded. It aims at where the player is going, and holds
+  its line once it is thrown: running straight on is hit, turning aside is
+  not. **How it moves and what it touches are real; how hard it hits is
+  authored.** A blow lands only where the bodies meet, on whatever is in the
+  way, and then gives what that creature's blow is meant to give, however
+  light the creature is: an egg-walker, a peeper, a fish-walker and a flying
+  fish shove, and the player staggers, their feet sliding for a moment; a
+  stalker and a bell-carrier knock down. Running into a blow stops the
+  player harder and harms them no more. A creature backs off to its run-up
+  before it throws a blow. A roller circles at a distance once it is close,
   always the same way round, and charges along a line it keeps to, again
   and again with barely a pause. Its body hits as any heavy thing does:
   running down a player who stands still knocks them down, but walking

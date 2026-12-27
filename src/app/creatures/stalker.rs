@@ -41,7 +41,7 @@ use crate::animation::stilts::{Carriage, Drape, Dress, Drive, Joint, StiltRigCon
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::creature::Brain;
+use crate::creature::{Brain, Punch};
 use crate::harm::HarmConfig;
 use crate::model::MeshPrimitive;
 use crate::rendering::material::MaterialId;
@@ -97,10 +97,10 @@ const TURN_AUTHORITY: f32 = 300.0;
 /// again.
 const PECK_WINDUP: f32 = 0.7;
 const PECK_RECOVERY: f32 = 1.1;
-/// The speed its peck drives it at, m/s: the hardest lunge of any creature.
-/// Four times the player's weight, it gives one in its way about 5.3 m/s
-/// if it gets up to speed, which knocks them down.
+/// The speed its peck drives it at, m/s: the fastest lunge of any creature.
 const PECK_LUNGE: f32 = 6.5;
+/// It knocks the player down: the hardest blow of any that walks.
+const PECK: Punch = Punch { speed: 6.5 };
 
 /// Radius of each eye, m; where the left one sits in the head, the right
 /// its mirror; and how far either can turn off the way the head faces,
@@ -1666,6 +1666,7 @@ impl StalkerDef {
             peck: Some(Peck {
                 damage: 22.0,
                 lunge: PECK_LUNGE,
+                punch: PECK,
                 windup: PECK_WINDUP,
                 recovery: PECK_RECOVERY,
             }),

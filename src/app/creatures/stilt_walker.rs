@@ -30,7 +30,7 @@ use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, ProceduralMesh, Renderable, RigidBodyComponent,
     Rotation, Velocity,
 };
-use crate::creature::{Brain, MeleeAttack, Perception, Rush, RushAim, Shell};
+use crate::creature::{Brain, MeleeAttack, Perception, Punch, Rush, RushAim, Shell};
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Death, Harm, HarmConfig};
@@ -122,6 +122,8 @@ pub struct Peck {
     /// along the way it faces, as it throws the blow. Their grip on the
     /// ground decides how soon it gets there.
     pub lunge: f32,
+    /// What its blow gives what it lands on.
+    pub punch: Punch,
     /// Seconds of rearing back before it lands: the warning.
     pub windup: f32,
     /// Seconds before it can strike again.
@@ -335,7 +337,7 @@ impl StiltWalker {
             .with((self.brain)(standoff).keeping_apart(spacing));
         if let Some(peck) = self.peck {
             entity = entity.with(
-                MeleeAttack::new(peck.damage, reach, rush(peck.lunge, reach))
+                MeleeAttack::new(peck.damage, reach, rush(peck.lunge, reach), peck.punch)
                     .with_timing(peck.windup, peck.recovery),
             );
         }

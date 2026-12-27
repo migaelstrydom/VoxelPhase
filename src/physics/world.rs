@@ -480,6 +480,20 @@ impl PhysicsWorld {
         true
     }
 
+    /// Strike a body: `shove` its impulse, which nothing pays for with an
+    /// equal one, and keep it among this frame's [`shoves`](Self::shoves),
+    /// which last until the next step.
+    ///
+    /// Returns false if it names no dynamic body.
+    pub fn strike(&mut self, shove: Shove) -> bool {
+        let dynamic = self.body(shove.body).is_some_and(|body| body.is_dynamic());
+        if dynamic {
+            self.apply_impulse_at_point(shove.body, shove.impulse, shove.point);
+            self.shoves.push(shove);
+        }
+        dynamic
+    }
+
     /// Apply an instantaneous angular impulse to one body, waking it.
     ///
     /// See [`apply_impulse`](Self::apply_impulse) for why this exists.
@@ -587,6 +601,9 @@ impl PhysicsWorld {
                         body: RigidBodyHandle(idx),
                         impulse: v,
                         point,
+                        completes: 0.0,
+                        by: None,
+                        judged_at_most: f32::INFINITY,
                     });
                     wake = true;
                 }
@@ -1959,12 +1976,13 @@ impl PhysicsWorld {
         self.hits().iter().filter(move |hit| hit.involves(body))
     }
 
-    /// What this frame's blasts gave each body, one per blast and body.
+    /// What this frame's blasts gave each body, one per blast and body, and
+    /// what it has been struck with since ([`strike`](Self::strike)).
     pub fn shoves(&self) -> &[Shove] {
         &self.shoves
     }
 
-    /// What this frame's blasts gave `body`.
+    /// What this frame's blasts and strikes gave `body`.
     pub fn shoves_on(&self, body: RigidBodyHandle) -> impl Iterator<Item = &Shove> {
         self.shoves.iter().filter(move |shove| shove.body == body)
     }

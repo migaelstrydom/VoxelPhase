@@ -12,8 +12,8 @@ use crate::character::{ContactGroundingSystem, ImmersionSystem};
 use crate::cleave::{SolidCleaveSystem, SolidShareSystem};
 use crate::creature::{
     AlertTelegraphSystem, BrainSystem, CollectionSystem, FlyerLocomotionSystem, LobberSystem,
-    MeleeAttackSystem, PerceptionSystem, RollerLocomotionSystem, ShellSystem, SnapTrapSystem,
-    SwimmerLocomotionSystem,
+    MeleeAttackSystem, PerceptionSystem, PunchSystem, RollerLocomotionSystem, ShellSystem,
+    SnapTrapSystem, SwimmerLocomotionSystem,
 };
 use crate::damage::{
     BlastDamageSystem, BurnDamageSystem, DamageApplySystem, DeathSystem, ImpactDamageSystem,
@@ -122,6 +122,9 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
                 "hover_sled",
             ],
         )
+        // What a creature's blow gives beyond the collision, added as it
+        // lands: the two are judged as one.
+        .with(PunchSystem, "punch", &["physics_sync"])
         // Brittle sheets craze under this frame's impacts first, so that a
         // hit on a pane is judged against a web of shards and not one slab.
         .with(GlassCrackSystem, "glass_crack", &["physics_sync"])
@@ -156,8 +159,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(OutOfWorldSystem, "out_of_world", &["debris_cull"])
         // The step's blows on the player, judged: a knockdown the next
         // frame's control takes, a deadly one the room's restart a beat on.
-        .with(HarmSystem, "harm", &["physics_sync"])
-        .with(BurstSystem::default(), "burst", &["physics_sync"])
+        .with(HarmSystem, "harm", &["physics_sync", "punch"])
+        .with(BurstSystem::default(), "burst", &["physics_sync", "punch"])
         // Breakable bodies drawn as their parts now stand, after everything
         // that cut, split or re-centred them this frame.
         .with(

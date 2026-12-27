@@ -1,14 +1,16 @@
 //! Harm: how hard a body was struck, the player's or a creature's, read
 //! from the physics' hits and shoves and judged in three bands: light
-//! (shoved, nothing more), heavy (knocked down, for longer the harder the
+//! (shoved, and staggered if it was no landing or bump of the body's own),
+//! heavy (knocked down, for longer the harder the
 //! blow) and deadly (knocked down, and a beat later the room restarts or the
-//! creature dies). A blast's shove is heavy at worst: it kills only by
-//! what it throws the body into. There is no health.
+//! creature dies). A shove, a blast's or a creature's punch, is heavy at
+//! worst: it kills only by what it throws the body into. There is no health.
 //! Design: `docs/GAME_DESIGN.md` *Harm*; the meter it reads:
 //! `docs/IMPACT_METER.md`.
 //!
 //! ```text
 //!   PhysicsWorld::hits_on, shoves_on ─► Blow ─► Band ─► Harm
+//!                                                        ├─ staggering ─► CharacterControlSystem ─► DriveIntent::slack
 //!                                                        ├─ knock ─► CharacterControlSystem ─► LocomotionState::Down
 //!                                                        └─ dying runs out ─► Death
 //!                                                             ├─ the player's: LevelRestart

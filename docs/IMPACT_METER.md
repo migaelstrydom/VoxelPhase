@@ -128,7 +128,7 @@ quantity measures a transmitted impact (see *Limits*).
               carried, patch, continues }                        PhysicsWorld::hits()
 
   blasts, as they are applied
-    ──▶ Shove { body, impulse, point }                  PhysicsWorld::shoves()
+    ──▶ Shove { body, impulse, point, .. }              PhysicsWorld::shoves()
 
   ImpactLedger: impulse per body and collider per frame:
     the load contacts carry, not blows                  PhysicsWorld::impacts()

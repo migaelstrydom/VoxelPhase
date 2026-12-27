@@ -357,7 +357,10 @@ DriveCommand ─┬─ support-anchored ──▶ traction targets (friction wit
   speed relative to what it pushes off, and gives a dynamic partner no more speed than
   the jumper gains: one instant impulse would otherwise fire a light partner (a
   trampoline bed) off at many times the jumper's speed.
-- Both cheats (`drive_gain` > 1 and allowances) are measured in `TractionLedger` /
+- **A strike** (`PhysicsWorld::strike`) is a one-shot impulse on a body with no equal one
+  on what struck it: a creature's blow, made up to what it is meant to give after its
+  collision (`creature::Punch`). It is kept as a `Shove`, as a blast's is.
+- The drive's two cheats (`drive_gain` > 1 and allowances) are measured in `TractionLedger` /
   `AllowanceLedger` and printed under F3.
 
 ## CCD

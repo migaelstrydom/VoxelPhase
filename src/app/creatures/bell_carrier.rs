@@ -34,7 +34,7 @@ use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Wo
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::creature::Brain;
+use crate::creature::{Brain, Punch};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot};
 use crate::shape::{Clay, Lump, Relief, Trimmed};
@@ -77,11 +77,11 @@ const TURN_AUTHORITY: f32 = 260.0;
 /// Seconds of rocking back before it rams, and before it can again.
 const RAM_WINDUP: f32 = 0.8;
 const RAM_RECOVERY: f32 = 1.2;
-/// The speed its ram drives it at, m/s. At over a tonne it gives a player
-/// in its way nearly all of that, about 3.8 m/s: a shove that leaves them
-/// on their feet. It cannot be hurt and walks at them; the danger is where
-/// it shoves them.
+/// The speed its ram drives it at, m/s. It cannot be hurt and walks at the
+/// player; the danger is where it sends them.
 const RAM_LUNGE: f32 = 4.0;
+/// It knocks the player down.
+const RAM: Punch = Punch { speed: 6.0 };
 
 /// The bell's half-width at its mouth, m.
 const BELL_RADIUS: f32 = 0.42;
@@ -992,6 +992,7 @@ impl BellCarrierDef {
             peck: Some(Peck {
                 damage: 18.0,
                 lunge: RAM_LUNGE,
+                punch: RAM,
                 windup: RAM_WINDUP,
                 recovery: RAM_RECOVERY,
             }),

@@ -4,20 +4,27 @@
 //!   Brain (Attacking) ─► MeleeAttackSystem ─► StrikePhase ─► whatever draws the creature
 //!                              │
 //!                              ├─► CharacterIntent: planted through the wind-up
-//!                              │     and, after a lunge, the recovery, and between
-//!                              │     them a rush along its facing, or down at its
-//!                              │     target, as fast as it can drive (`sprint`);
-//!                              │     left to the brain otherwise
+//!                              │     where its rush would meet its target, turning
+//!                              │     to where that is, or following it if it is
+//!                              │     getting away; then a rush along its facing, or
+//!                              │     down at its target, as fast as it can drive
+//!                              │     (`sprint`); planted after a lunge; left to the
+//!                              │     brain otherwise
 //!                              └─► DamageQueue: hit points off a target with
 //!                                    health that its rush would meet
 //! ```
 //!
+//! It aims ahead: at where its target will be once the wind-up is over and
+//! the rush has crossed to it, if it goes on as it is going. It follows a
+//! target that changes its mind through the wind-up, and no further: thrown,
+//! the blow holds its line, and turning aside is what beats it.
+//!
 //! The brain decides *that* a creature is fighting; this decides when it
 //! throws its blow. The blow itself is not this system's: it is the
 //! striker's body meeting whatever is in front of it ([`Rush`]), a hit
-//! like any other, which harm judges. So it lands as hard as the striker's
-//! weight and speed make it, on whatever is in the way, and the striker is
-//! pushed back by what it gives. Keeping the timing apart is what lets the
+//! like any other, which harm judges, and which its [`Punch`] makes up to
+//! what the creature's blow is meant to give. It lands on whatever is in
+//! the way. Keeping the timing apart is what lets the
 //! same swing sit under a peck, a headbutt or a bite: only the rig that
 //! reads [`MeleeAttack::thrust`] knows which it is.
 //!
@@ -25,16 +32,17 @@
 //! in the middle of one at it, so two rushing at one body do not meet each
 //! other there.
 
-use nalgebra::Vector3;
+use nalgebra::{Point3, Vector3};
 use specs::{
     Component, DenseVecStorage, Entities, Entity, Join, Read, ReadStorage, System, Write,
     WriteStorage,
 };
 
 use super::brain::{Behaviour, Brain};
-use super::perception::{PerceivedTarget, Perception};
-use super::rush::{Rush, RushAim};
-use crate::character::{facing_from_rotation, CharacterIntent, CharacterState};
+use super::perception::Perception;
+use super::punch::Punch;
+use super::rush::{Meeting, Rush, RushAim};
+use crate::character::{facing_from_rotation, CharacterIntent, CharacterState, LocomotionState};
 use crate::components::{RigidBodyComponent, Rotation};
 use crate::damage::{DamageKind, DamageQueue};
 use crate::debug::DebugLog;
@@ -44,10 +52,10 @@ use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
 
-/// How squarely a striker faces its target before it throws its blow, as
-/// the cosine of the angle it is off it: within 10°. Glancing, a rush
-/// meets its target with a fraction of its speed.
-const SQUARED_UP: f32 = 0.985;
+/// How nearly a striker faces where its rush would meet its target before it
+/// winds up, as the cosine of the angle it is off it: within 45°. It turns
+/// the rest of the way as it winds up.
+const CAN_SQUARE_UP: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
 /// How far into its rush, as a share of it, the striking part is thrown
 /// fully out: as its body arrives, before it drives on.
@@ -83,8 +91,13 @@ pub struct MeleeAttack {
     pub damage: f32,
     /// What it strikes with: its body, rushed along its facing.
     pub rush: Rush,
-    /// Centre-to-centre distance to its target within which it throws its
-    /// blow, if its rush would meet it.
+    /// What its blow gives what it lands on.
+    pub punch: Punch,
+    /// Whether its blow is thrown and has yet to land: it lands once
+    /// (`PunchSystem`).
+    pub armed: bool,
+    /// Level distance from its centre to where its rush would meet its
+    /// target's within which it throws its blow.
     pub reach: f32,
     /// Seconds from committing to the blow. This is the warning.
     pub windup: f32,
@@ -94,10 +107,12 @@ pub struct MeleeAttack {
 }
 
 impl MeleeAttack {
-    pub fn new(damage: f32, reach: f32, rush: Rush) -> Self {
+    pub fn new(damage: f32, reach: f32, rush: Rush, punch: Punch) -> Self {
         Self {
             damage,
             rush,
+            punch,
+            armed: false,
             reach,
             windup: 0.45,
             recovery: 0.8,
@@ -227,10 +242,28 @@ impl<'a> System<'a> for MeleeAttackSystem {
                         .get(target.entity)
                         .is_some_and(|state| state.locomotion.is_down())
             });
-            let committed = matches!(brain.behaviour, Behaviour::Attacking { .. });
+            let committed = matches!(
+                brain.behaviour,
+                Behaviour::Chasing | Behaviour::Attacking { .. }
+            );
             let striker = bodies
                 .get(entity)
                 .and_then(|rb| Some((rb.0, physics.world.body(rb.0)?)));
+            let struck = target
+                .and_then(|target| bodies.get(target.entity))
+                .map(|rb| rb.0);
+            // How its target is going: up or down with the ground it is on,
+            // and level in the air, where it soon stops rising or falling.
+            let on_foot = target
+                .and_then(|target| states.get(target.entity))
+                .is_some_and(|state| matches!(state.locomotion, LocomotionState::OnFoot(_)));
+            let going = struck
+                .and_then(|struck| physics.world.body(struck))
+                .map_or_else(Vector3::zeros, |body| {
+                    let velocity = body.linear_velocity();
+                    let climbing = if on_foot { velocity.y } else { 0.0 };
+                    Vector3::new(velocity.x, climbing, velocity.z)
+                });
             // The way it faces, level: the way a rush along its facing
             // goes. A creature with no front rushes at what it is after.
             let facing = striker.and_then(|(_, body)| {
@@ -241,68 +274,70 @@ impl<'a> System<'a> for MeleeAttackSystem {
                     .or_else(|| level(target?.position - body.position()))
             });
             let rush = attack.rush;
-            // The gap a rush thrown now would cross to its target, if it
-            // would meet it before anything else.
-            let gap = |target: PerceivedTarget| {
-                let ((handle, body), facing) = striker.zip(facing)?;
-                let (met, gap) = rush.meets(
-                    &physics.world,
-                    scenery,
-                    handle,
-                    body.position(),
-                    facing,
-                    target.position,
-                )?;
-                (Some(met) == bodies.get(target.entity).map(|rb| rb.0)).then_some(gap)
+            // Where a rush thrown `delay` from now would meet its target, if
+            // the two of them have the ground between them to themselves.
+            let meeting = |delay: f32| -> Option<Meeting> {
+                let ((handle, body), target) = striker.zip(target)?;
+                let centre = body.position();
+                rush.meeting(centre, target.position, going, delay)
+                    .filter(|meeting| {
+                        rush.is_clear(&physics.world, scenery, handle, struck, centre, meeting)
+                    })
             };
-            // Whether it faces its target squarely. A stoop is thrown at
-            // its target whichever way it faces.
-            let squared = |target: PerceivedTarget| {
-                let toward = striker.and_then(|(_, body)| level(target.position - body.position()));
+            // Whether it is near enough to facing where they meet to square
+            // up to it as it winds up. A stoop is thrown at its target
+            // whichever way it faces.
+            let can_square_up = |centre: Point3<f32>, meeting: &Meeting| {
                 rush.aim == RushAim::AtTarget
-                    || toward
+                    || level(meeting.at - centre)
                         .zip(facing)
-                        .is_some_and(|(toward, facing)| toward.dot(&facing) >= SQUARED_UP)
+                        .is_some_and(|(toward, facing)| toward.dot(&facing) >= CAN_SQUARE_UP)
             };
-            // A blow is begun only where its rush would meet its target
-            // square on, up to speed. Off it, the creature squares up to it
-            // first (its brain faces it at its target), and too near it
-            // backs off to its standoff (its brain keeps it there) to get
-            // its run-up.
+            // A blow is begun only where its rush would meet its target up to
+            // speed. Off it, the creature squares up to it first (its brain
+            // faces it at its target), and too near it backs off to its
+            // standoff (its brain keeps it there) to get its run-up.
             let in_reach = committed
                 && !attack.is_committed()
                 && target.is_some_and(|target| {
                     !striking
                         .iter()
                         .any(|&(other, at)| other != entity && at == target.entity)
-                        && target.distance <= attack.reach
-                        && squared(target)
-                        && gap(target).is_some_and(|gap| gap >= rush.nearest())
-                });
+                })
+                && striker
+                    .zip(meeting(attack.windup))
+                    .is_some_and(|((_, body), meeting)| {
+                        let centre = body.position();
+                        (meeting.at - centre).xz().norm() <= attack.reach
+                            && meeting.gap >= rush.nearest()
+                            && can_square_up(centre, &meeting)
+                    });
 
             // Thrown, it drives along its rush's line for as long as the gap
             // to its target takes to cross; at the air, along its facing as
             // far as it carries.
+            let met = matches!(attack.phase, StrikePhase::Winding { .. })
+                .then(|| meeting(0.0))
+                .flatten();
             let along = striker
                 .zip(facing)
-                .zip(target)
-                .and_then(|(((_, body), facing), target)| {
-                    rush.line(body.position(), facing, target.position)
-                })
+                .zip(
+                    met.map(|met| met.at)
+                        .or(target.map(|target| target.position)),
+                )
+                .and_then(|(((_, body), facing), at)| rush.line(body.position(), facing, at))
                 .map(|(_, along)| along)
                 .or(facing)
                 .unwrap_or_else(Vector3::zeros);
-            let seconds = || {
-                let across = target.and_then(|target| gap(target)).unwrap_or(rush.carry);
-                rush.seconds_across(across)
-            };
+            let seconds = || met.map_or_else(|| rush.seconds_across(rush.carry), |met| met.seconds);
             let (phase, thrown) = advance(*attack, committed, in_reach, along, seconds, dt);
             attack.phase = phase;
             if let Some(target) = target.filter(|_| in_reach && attack.is_committed()) {
                 striking.push((entity, target.entity));
             }
             if thrown {
-                if let Some(target) = target.filter(|&target| gap(target).is_some()) {
+                attack.armed = true;
+                if let Some(target) = target.filter(|_| met.is_some()) {
                     queue.push(target.entity, attack.damage, DamageKind::Melee);
                 }
             }
@@ -317,17 +352,28 @@ impl<'a> System<'a> for MeleeAttackSystem {
                         intent.sprint = true;
                         intent.face = None;
                     }
-                    // A swing costs the creature its feet: it neither closes nor
-                    // circles while it winds up. A stooper hangs where it is,
-                    // turned to what it will drop on.
-                    StrikePhase::Winding { .. } => {
-                        intent.direction = Vector3::zeros();
-                        intent.face = target
-                            .filter(|_| rush.aim == RushAim::AtTarget)
-                            .zip(striker)
-                            .and_then(|(target, (_, body))| {
-                                level(target.position - body.position())
-                            });
+                    // Winding up, it turns to where its rush will meet its
+                    // target, and stands: it neither closes nor circles, unless
+                    // its target is getting away, which it goes after. A stooper
+                    // hangs where it is.
+                    StrikePhase::Winding { elapsed } => {
+                        let left = (attack.windup - elapsed).max(0.0);
+                        let meets = meeting(left);
+                        let toward = target.zip(striker).and_then(|(target, (_, body))| {
+                            let at = meets.map_or(target.position + going * left, |met| met.at);
+                            Some((
+                                level(at - body.position())?,
+                                (at - body.position()).xz().norm(),
+                            ))
+                        });
+                        intent.face = toward.map(|(toward, _)| toward);
+                        intent.direction = toward
+                            .filter(|&(_, distance)| {
+                                rush.aim == RushAim::Facing
+                                    && meets.is_none()
+                                    && distance > attack.reach
+                            })
+                            .map_or_else(Vector3::zeros, |(toward, _)| toward);
                     }
                     // Nor while it recovers from a lunge. A stooper climbs back
                     // out of its stoop as its brain takes it.
@@ -416,12 +462,11 @@ fn advance(
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::Point3;
     use specs::{Builder, RunNow, World, WorldExt};
 
+    use super::super::perception::PerceivedTarget;
     use super::*;
     use crate::character::locomotion::Down;
-    use crate::character::LocomotionState;
     use crate::physics::{ColliderDesc, RigidBodyDesc, RigidBodyHandle};
 
     /// A body 0.6 m across rushing 0.8 m to 4 m/s, which it is up to after
@@ -447,7 +492,7 @@ mod tests {
     }
 
     fn an_attack() -> MeleeAttack {
-        MeleeAttack::new(10.0, 2.0, RUSH).with_timing(0.4, 0.5)
+        MeleeAttack::new(10.0, 2.0, RUSH, Punch { speed: 4.0 }).with_timing(0.4, 0.5)
     }
 
     #[test]
@@ -749,14 +794,79 @@ mod tests {
         assert_eq!(intent.direction, Vector3::x());
     }
 
-    /// With its target within its rush but off square, a ready striker
-    /// does not rush it a glancing blow, and goes where its brain takes it
-    /// (round to face it).
+    /// With its target within its rush a little off square, a ready striker
+    /// winds up, turning to it.
     #[test]
-    fn off_square_a_striker_does_not_rush_its_target() {
-        let (phase, intent) = ready_at(Point3::new(0.4, 0.0, 0.9));
-        assert_eq!(phase, StrikePhase::Ready);
-        assert_eq!(intent.direction, Vector3::x());
+    fn a_little_off_square_a_striker_turns_to_its_target_as_it_winds_up() {
+        let at = Point3::new(0.4, 0.0, 0.9);
+        let (phase, intent) = ready_at(at);
+        assert!(matches!(phase, StrikePhase::Winding { .. }), "{phase:?}");
+        assert_eq!(intent.direction, Vector3::zeros());
+        assert!((intent.face.unwrap() - at.coords.normalize()).norm() < 1e-5);
+    }
+
+    /// A striker at the origin facing +z, in `phase`, and a ball at `at`
+    /// going at `velocity`, after the system has run once.
+    fn at_one_going(
+        at: Point3<f32>,
+        velocity: Vector3<f32>,
+        phase: StrikePhase,
+    ) -> (StrikePhase, Asked) {
+        let (mut world, target) = target_at(at);
+        {
+            let body = world
+                .read_storage::<RigidBodyComponent>()
+                .get(target.entity)
+                .unwrap()
+                .0;
+            let mut physics = world.write_resource::<PhysicsResource>();
+            physics
+                .world
+                .set_body_velocity(body, velocity, Vector3::zeros());
+        }
+        let on_feet = LocomotionState::default();
+        let striker = striker(&mut world, Point3::origin(), 0.0, phase, target, on_feet);
+        MeleeAttackSystem.run_now(&world);
+        let phase = world
+            .read_storage::<MeleeAttack>()
+            .get(striker)
+            .unwrap()
+            .phase;
+        let intents = world.read_storage::<CharacterIntent>();
+        let intent = intents.get(striker).unwrap();
+        let asked = Asked {
+            direction: intent.direction,
+            sprint: intent.sprint,
+            face: intent.face,
+        };
+        (phase, asked)
+    }
+
+    /// A target about to run across its front is wound up at before it gets
+    /// there; one standing where that one is, or running away, is not.
+    #[test]
+    fn a_striker_winds_up_at_where_its_target_will_be() {
+        // The wind-up is 0.4 s and the rush some 0.2 s: at 6 m/s the ball is
+        // in front of the striker as it arrives.
+        let at = Point3::new(-3.6, 0.0, 0.95);
+        let (phase, intent) = at_one_going(at, Vector3::x() * 6.0, StrikePhase::Ready);
+        assert!(matches!(phase, StrikePhase::Winding { .. }), "{phase:?}");
+        let face = intent.face.unwrap();
+        assert!(face.z > 0.9, "it turns to where they meet: {face:?}");
+        for velocity in [Vector3::zeros(), -Vector3::x() * 6.0] {
+            let (phase, _) = at_one_going(at, velocity, StrikePhase::Ready);
+            assert_eq!(phase, StrikePhase::Ready, "at one going {velocity:?}");
+        }
+    }
+
+    /// Winding up at a target that gets away, a striker goes after it.
+    #[test]
+    fn a_striker_follows_a_target_that_gets_away_as_it_winds_up() {
+        let winding = StrikePhase::Winding { elapsed: 0.1 };
+        let away = Vector3::z() * 8.0;
+        let (phase, intent) = at_one_going(Point3::new(0.0, 0.0, 0.9), away, winding);
+        assert!(matches!(phase, StrikePhase::Winding { .. }), "{phase:?}");
+        assert!((intent.direction - Vector3::z()).norm() < 1e-5);
     }
 
     /// With its target in front but too near for its body to get up to

@@ -33,7 +33,7 @@ use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Wo
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::creature::{Brain, Cracks, Remains, Shell};
+use crate::creature::{Brain, Cracks, Punch, Remains, Shell};
 use crate::harm::{Band, HarmConfig};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
@@ -74,9 +74,10 @@ const TURN_AUTHORITY: f32 = 520.0;
 /// Seconds of rocking back before it butts, and before it can again.
 const BUTT_WINDUP: f32 = 0.3;
 const BUTT_RECOVERY: f32 = 0.6;
-/// The speed its butt drives it at, m/s. Lighter than the player, it gives
-/// one in its way under half of that, about 2.8 m/s: a shove.
+/// The speed its butt drives it at, m/s.
 const BUTT_LUNGE: f32 = 6.0;
+/// A shove: it is light, and hunts in a pack.
+const BUTT: Punch = Punch { speed: 3.0 };
 /// How sudden a blow its shell takes before it breaks, m/s: one that would
 /// knock the player down. A blast breaks it as surely as a fall or a
 /// thrown stone does.
@@ -464,6 +465,7 @@ impl EggWalkerDef {
             peck: Some(Peck {
                 damage: 6.0,
                 lunge: BUTT_LUNGE,
+                punch: BUTT,
                 windup: BUTT_WINDUP,
                 recovery: BUTT_RECOVERY,
             }),

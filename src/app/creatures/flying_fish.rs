@@ -39,7 +39,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::creature::{
-    Brain, FlightPose, Flyer, MeleeAttack, Rush, RushAim, Territory, Wing, WingBeat,
+    Brain, FlightPose, Flyer, MeleeAttack, Punch, Rush, RushAim, Territory, Wing, WingBeat,
 };
 use crate::damage::Ragdoll;
 use crate::harm::{Band, Death, Harm, HarmConfig};
@@ -98,9 +98,10 @@ const ACCEL_TIME: f32 = 0.8;
 /// Height it holds over the ground, m.
 const CRUISE_HEIGHT: f32 = 6.0;
 /// The speed it stoops at, m/s: about a walker's lunge, so that its drop
-/// from its height takes over a second to watch, and is as hard as its
-/// weight makes it at that.
+/// from its height takes over a second to watch.
 const DIVE_SPEED: f32 = 4.5;
+/// A hard shove, far beyond what its weight would give.
+const STOOP: Punch = Punch { speed: 4.0 };
 /// How far it sees, m.
 const SIGHT: f32 = 30.0;
 /// Its bite: hit points, and the seconds before and after. Before it, it
@@ -1151,7 +1152,7 @@ impl Spawnable for FlyingFishDef {
                 drawn: FlightPose::default(),
             })
             .with(
-                MeleeAttack::new(BITE, reach, Self::bite(gravity, carry))
+                MeleeAttack::new(BITE, reach, Self::bite(gravity, carry), STOOP)
                     .with_timing(BITE_WINDUP, BITE_RECOVERY),
             )
             // A blast close by kills it outright, as it does an egg: nothing

@@ -58,12 +58,13 @@ impl Blow {
         })
     }
 
-    /// The blow a `shove` (a blast's) dealt a body
-    /// weighing `mass`: all at once, as sudden as the bands are stated for,
+    /// The blow a `shove` (a blast's, a strike's) dealt a body
+    /// weighing `mass`, with the contact it completes: all at once, as
+    /// sudden as the bands are stated for, no more than it is meant to be,
     /// and no worse than `shove_at_worst`.
     pub fn of_shove(shove: &Shove, mass: f32, config: &HarmConfig) -> Self {
         Self {
-            delta_v: shove.impulse.norm() / mass,
+            delta_v: (shove.impulse.norm() / mass + shove.completes).min(shove.judged_at_most),
             give: config.sudden_give,
             braced: false,
             at_worst: config.shove_at_worst,
@@ -200,7 +201,29 @@ mod tests {
             body: body(),
             impulse: Vector3::new(speed * MASS, 0.0, 0.0),
             point: Point3::origin(),
+            completes: 0.0,
+            by: None,
+            judged_at_most: f32::INFINITY,
         }
+    }
+
+    /// A strike is judged with the contact it completes, as one blow.
+    #[test]
+    fn a_strike_and_the_contact_it_completes_are_one_blow() {
+        let config = HarmConfig::default();
+        let strike = Shove {
+            completes: 2.0,
+            ..shove(4.0)
+        };
+        let blow = Blow::of_shove(&strike, MASS, &config);
+        assert!((blow.sudden(&config) - 6.0).abs() < 1e-5);
+        assert_eq!(blow.band(&config), Band::Heavy);
+        let meant_light = Shove {
+            judged_at_most: 4.0,
+            ..strike
+        };
+        let blow = Blow::of_shove(&meant_light, MASS, &config);
+        assert_eq!(blow.band(&config), Band::Light);
     }
 
     /// A blast's shove is judged at its full change of speed, and knocks the
