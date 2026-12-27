@@ -57,11 +57,11 @@ and its lunge must look where they land.
 could not climb back from, or goes along it. It still falls when it is shoved
 or blasted off, or when the ground goes from under it.
 
-**To decide:** the bell-carrier is made to be beaten by leading it off a ledge
-or into deep water (`src/app/creatures/bell_carrier.rs`), and the fish walker
-to follow its quarry into water. If every enemy minds edges, the bell-carrier
-can only be shoved off or have its footing blown away. Room C2 strands a
-roller in a crater, so a roller must still go down into a shallow hole.
+**The bell-carrier is the exception** (decided 2026-12-27): leading it off a
+ledge or into deep water is how it is beaten
+(`src/app/creatures/bell_carrier.rs`), so it goes on walking over edges. The
+fish walker must still follow its quarry into water, and a roller must still
+go down into a shallow hole: room C2 strands one in a crater.
 
 ---
 
