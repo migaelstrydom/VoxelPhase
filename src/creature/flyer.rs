@@ -4,7 +4,8 @@
 //! ```text
 //!   CharacterIntent ──▶ level flight toward where the brain steers, or,
 //!                       below level, a stoop down that line
-//!   TerrainWorld ─────▶ cruise height over the ground beneath
+//!   TerrainWorld ─────▶ cruise height over the ground beneath, or over its
+//!                       home's (Territory), where that is higher
 //!   how hard it works ─▶ WingBeat ──poses──▶ PosedModel (its two wings)
 //! ```
 //!
@@ -22,6 +23,7 @@ use specs::{
     Component, DenseVecStorage, Entities, Join, Read, ReadStorage, System, Write, WriteStorage,
 };
 
+use super::territory::Territory;
 use crate::character::CharacterIntent;
 use crate::components::{PosedModel, RigidBodyComponent};
 use crate::damage::Dead;
@@ -198,7 +200,9 @@ pub struct Flyer {
     pub speed: f32,
     /// Seconds it takes to reach that speed from rest.
     pub accel_time: f32,
-    /// Height it holds over the ground, m.
+    /// Height it holds over the ground, m: the ground beneath it, or its
+    /// home's where that is higher, so that a cliff at its territory's edge
+    /// does not lead it down and then stand in its way back.
     pub cruise_height: f32,
     /// The speed it stoops at, m/s: gravity takes it there, and its wings
     /// hold it there.
@@ -252,11 +256,22 @@ impl<'a> System<'a> for FlyerLocomotionSystem {
         ReadStorage<'a, RigidBodyComponent>,
         WriteStorage<'a, PosedModel>,
         ReadStorage<'a, Dead>,
+        ReadStorage<'a, Territory>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (entities, time, mut physics, terrain, mut flyers, intents, bodies, mut posed, deads) =
-            data;
+        let (
+            entities,
+            time,
+            mut physics,
+            terrain,
+            mut flyers,
+            intents,
+            bodies,
+            mut posed,
+            deads,
+            territories,
+        ) = data;
         let dt = time.delta_seconds();
         if dt <= 0.0 {
             return;
@@ -290,6 +305,9 @@ impl<'a> System<'a> for FlyerLocomotionSystem {
                         .as_ref()
                         .and_then(|terrain| terrain.mesh_surface_height_at(position.x, position.z))
                         .unwrap_or(position.y - flyer.cruise_height);
+                    let ground = territories
+                        .get(entity)
+                        .map_or(ground, |territory| ground.max(territory.home.y));
                     let level = steer(
                         flyer,
                         Vector3::new(intent.direction.x, 0.0, intent.direction.z),

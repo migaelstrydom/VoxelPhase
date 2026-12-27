@@ -22,7 +22,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{
     AlertTelegraph, Brain, Collectable, Flyer, Lobber, MeleeAttack, Perception, Roller, Shell,
-    SnapTrap, Swimmer,
+    SnapTrap, Swimmer, Territory,
 };
 use crate::damage::{DamageConfig, DamageQueue, Dead, Health, LastVelocity, Ragdoll};
 use crate::debug::{DebugConfig, DebugLines, DebugLog, DebugOverlays};
@@ -113,6 +113,7 @@ impl WorldBuilder {
         world.register::<Roller>();
         world.register::<Swimmer>();
         world.register::<Flyer>();
+        world.register::<Territory>();
         world.register::<Lobber>();
         world.register::<SnapTrap>();
         world.register::<MeleeAttack>();

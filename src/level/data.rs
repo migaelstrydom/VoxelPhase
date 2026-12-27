@@ -1632,6 +1632,10 @@ pub enum LevelObject {
     FlyingFish {
         /// Position (x, z). Y is determined by terrain surface height.
         pos: (f32, f32),
+        /// How far from there it hunts, m; without one, wherever it sees
+        /// someone.
+        #[serde(default)]
+        territory: Option<f32>,
     },
     /// Mussel — a great shell lying open that snaps shut on whoever steps into it.
     /// See `src/app/creatures/`.
@@ -2204,7 +2208,7 @@ impl LevelObject {
             LevelObject::FishWalker { pos } => ("FishWalker", anchored(pos)),
             LevelObject::BellCarrier { pos } => ("BellCarrier", anchored(pos)),
             LevelObject::Piper { pos } => ("Piper", anchored(pos)),
-            LevelObject::FlyingFish { pos } => ("FlyingFish", anchored(pos)),
+            LevelObject::FlyingFish { pos, .. } => ("FlyingFish", anchored(pos)),
             LevelObject::Mussel { pos } => ("Mussel", anchored(pos)),
             LevelObject::Pendulum { pos, .. } => ("Pendulum", anchored(pos)),
             LevelObject::MovingPlatform { waypoints, .. } => (
@@ -2863,7 +2867,7 @@ impl LevelObject {
             LevelObject::FishWalker { pos } => p2(pos),
             LevelObject::BellCarrier { pos } => p2(pos),
             LevelObject::Piper { pos } => p2(pos),
-            LevelObject::FlyingFish { pos } => p2(pos),
+            LevelObject::FlyingFish { pos, .. } => p2(pos),
             LevelObject::Mussel { pos } => p2(pos),
             LevelObject::Pendulum { pos, .. } => p2(pos),
             LevelObject::MovingPlatform { waypoints, .. }
@@ -3471,7 +3475,10 @@ impl LevelObject {
             LevelObject::FishWalker { pos } => Box::new(FishWalkerDef { pos: *pos }),
             LevelObject::BellCarrier { pos } => Box::new(BellCarrierDef { pos: *pos }),
             LevelObject::Piper { pos } => Box::new(PiperDef { pos: *pos }),
-            LevelObject::FlyingFish { pos } => Box::new(FlyingFishDef { pos: *pos }),
+            LevelObject::FlyingFish { pos, territory } => Box::new(FlyingFishDef {
+                pos: *pos,
+                territory: *territory,
+            }),
             LevelObject::Mussel { pos } => Box::new(MusselDef { pos: *pos }),
             LevelObject::Peeper {
                 pos,
