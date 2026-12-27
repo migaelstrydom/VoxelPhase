@@ -1,8 +1,8 @@
 //! Egg-walker — a broken eggshell on a man's bare legs. Something inside
 //! holds the break open with its fingers and looks out.
 //!
-//! The swarm. One is no trouble: it is quick, but it goes over at a blow
-//! and its butt only bruises. They come several at a time, keeping apart
+//! The swarm. It is quick, and its butt knocks the player down, but it goes
+//! over at a blow itself. They come several at a time, keeping apart
 //! and butting at the player in turn: two that met at a run would knock
 //! each other down. `visual_bench egg_walker` shows it.
 //!
@@ -76,12 +76,12 @@ const BUTT_WINDUP: f32 = 0.3;
 const BUTT_RECOVERY: f32 = 0.6;
 /// The speed its butt drives it at, m/s.
 const BUTT_LUNGE: f32 = 6.0;
-/// A shove: it is light, and hunts in a pack.
-const BUTT: Punch = Punch { speed: 3.0 };
+/// It knocks the player down, light as it is.
+const BUTT: Punch = Punch { speed: 5.5 };
 /// How sudden a blow its shell takes before it breaks, m/s: a grenade's
-/// within about a metre and a half, or a fall of a storey. Less knocks it
-/// over, as it would the player.
-const SHELL_STRENGTH: f32 = 8.0;
+/// within a metre, or a fall of five. Less knocks it over, as it would the
+/// player.
+const SHELL_STRENGTH: f32 = 10.0;
 /// How many shards its shell breaks into, and how dense their boxes are,
 /// kg/m³.
 const SHARDS: usize = 10;

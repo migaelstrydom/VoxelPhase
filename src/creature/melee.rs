@@ -45,7 +45,7 @@ use super::punch::Punch;
 use super::rush::{Meeting, Rush, RushAim};
 use crate::character::{facing_from_rotation, CharacterIntent, CharacterState, LocomotionState};
 use crate::components::{RigidBodyComponent, Rotation};
-use crate::damage::{DamageKind, DamageQueue};
+use crate::damage::{DamageKind, DamageQueue, Dead};
 use crate::debug::DebugLog;
 use crate::physics::bench_harness::geometry::EmptyGeometry;
 use crate::physics::StaticGeometry;
@@ -229,6 +229,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
         WriteStorage<'a, CharacterIntent>,
         ReadStorage<'a, RigidBodyComponent>,
         ReadStorage<'a, CharacterState>,
+        ReadStorage<'a, Dead>,
         ReadStorage<'a, Rotation>,
         Read<'a, PhysicsResource>,
         Option<Read<'a, TerrainWorld>>,
@@ -246,6 +247,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
             mut intents,
             bodies,
             states,
+            deads,
             rotations,
             physics,
             terrain,
@@ -270,10 +272,12 @@ impl<'a> System<'a> for MeleeAttackSystem {
         for (entity, brain, perception, attack) in
             (&entities, &brains, &perceptions, &mut attacks).join()
         {
-            // A creature knocked down drops whatever blow it was throwing.
-            if states
-                .get(entity)
-                .is_some_and(|state| !state.locomotion.in_control())
+            // A creature knocked down, or dead, drops whatever blow it was
+            // throwing.
+            if deads.contains(entity)
+                || states
+                    .get(entity)
+                    .is_some_and(|state| !state.locomotion.in_control())
             {
                 attack.phase = StrikePhase::Ready;
                 continue;
@@ -511,9 +515,12 @@ fn advance(
             },
             false,
         ),
+        // A stoop ends as it lands: it climbs away from what it struck.
         StrikePhase::Rushing {
             elapsed, seconds, ..
-        } if elapsed + dt >= seconds => (recovering, false),
+        } if elapsed + dt >= seconds || (attack.rush.aim == RushAim::AtTarget && !attack.armed) => {
+            (recovering, false)
+        }
         StrikePhase::Rushing {
             elapsed,
             seconds,
@@ -1124,6 +1131,22 @@ mod tests {
         assert_eq!(lunger.direction, Vector3::zeros());
         let (_, stooper, _) = stooped_from(recovering);
         assert_eq!(stooper.direction, Vector3::x());
+    }
+
+    /// Dead, a striker drops the blow it was throwing.
+    #[test]
+    fn a_dead_striker_throws_nothing() {
+        let (mut world, target) = target_at(Point3::new(0.0, 0.0, 0.9));
+        let on_feet = LocomotionState::default();
+        let winding = StrikePhase::Winding { elapsed: 0.1 };
+        let striker = striker(&mut world, Point3::origin(), 0.0, winding, target, on_feet);
+        world
+            .write_storage::<Dead>()
+            .insert(striker, Dead::lingering(5.0))
+            .unwrap();
+        MeleeAttackSystem.run_now(&world);
+        let attacks = world.read_storage::<MeleeAttack>();
+        assert_eq!(attacks.get(striker).unwrap().phase, StrikePhase::Ready);
     }
 
     /// Knocked down, a striker throws nothing, though its rush would meet

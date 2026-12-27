@@ -13,7 +13,8 @@
 //! this turns that into impulses on the body. Gravity pulls a flyer like
 //! anything else; what holds it up is the lift given it here every frame,
 //! so one that dies, and is no longer flown, falls with its wings as they
-//! were. Stooping, it folds its wings and drives itself down its line.
+//! were. Stooping, it folds its wings and drives itself down its line, and
+//! pulls out of it over the ground, on along it, if it meets nothing first.
 
 use std::f32::consts::{PI, TAU};
 
@@ -40,6 +41,13 @@ const CLIMB_SPEED: f32 = 6.0;
 /// turns, rad/s.
 const TURN_GAIN: f32 = 5.0;
 const TURN_RATE: f32 = 4.0;
+
+/// How much of what its wings can do a flyer counts on to pull out of a
+/// stoop, as a share; how far ahead it looks for the ground, s; and the
+/// climb it makes per metre it is too low, 1/s.
+const PULLS_OUT_ON: f32 = 0.7;
+const LOOKS_AHEAD: f32 = 0.15;
+const PULLS_UP: f32 = 8.0;
 
 /// Level speed below which it hovers, m/s: it turns to where its brain would
 /// have it face, rather than the way it drifts.
@@ -207,6 +215,9 @@ pub struct Flyer {
     /// line to it, m/s², gravity's part included.
     pub dive_speed: f32,
     pub dive_accel: f32,
+    /// How high over the ground its centre is as it pulls out of a stoop, m:
+    /// its body clear of the ground, and as low as what it stoops at stands.
+    pub skims_at: f32,
     /// How its wings beat, and fold.
     pub wings: WingBeat,
     /// How it is drawn now.
@@ -230,11 +241,14 @@ impl Flyer {
 
     /// Carry how it is drawn `dt` seconds on at `velocity`: its wings on
     /// through their beat, folding while it stoops down `line` and opening
-    /// otherwise, and its body tipping nose-down along the line, or back
+    /// otherwise, and its body tipping nose-down the way it goes, or back
     /// level.
     fn draw(&mut self, velocity: Vector3<f32>, line: Option<Vector3<f32>>, dt: f32) {
         let rate = self.wings.rate(self.effort(velocity));
-        let (fold, pitch) = line.map_or((0.0, 0.0), |line| (1.0, (-line.y).asin()));
+        let (fold, pitch) = line.map_or((0.0, 0.0), |line| {
+            let going = velocity.try_normalize(HOVERING).unwrap_or(line);
+            (1.0, (-going.y).clamp(0.0, 1.0).asin())
+        });
         let drawn = &mut self.drawn;
         drawn.phase = (drawn.phase + rate * dt).rem_euclid(1.0);
         drawn.fold = toward(drawn.fold, fold, dt / FOLD_TIME);
@@ -299,7 +313,19 @@ impl<'a> System<'a> for FlyerLocomotionSystem {
 
             let fall = gravity * body.gravity_scale() * dt;
             let change = match line {
-                Some(line) => stoop(flyer, line, velocity, fall, dt),
+                Some(line) => {
+                    let ahead = position + velocity * LOOKS_AHEAD;
+                    let above = terrain
+                        .as_ref()
+                        .and_then(|terrain| {
+                            [position, ahead]
+                                .into_iter()
+                                .filter_map(|at| terrain.mesh_surface_height_at(at.x, at.z))
+                                .reduce(f32::max)
+                        })
+                        .map_or(f32::INFINITY, |ground| position.y - ground - flyer.skims_at);
+                    stoop(flyer, line, velocity, above, fall, dt)
+                }
                 None => {
                     let ground = terrain
                         .as_ref()
@@ -376,18 +402,45 @@ fn steer(
 /// being what gravity will add to it: they keep it on `line` (unit length,
 /// below level), taking off what of its velocity is across it or back up
 /// it, and drive it down the line until it is at its dive speed, then hold
-/// it there.
+/// it there. `above` metres over where it skims the ground, they turn it
+/// level in time, as fast as it was going.
 fn stoop(
     flyer: &Flyer,
     line: Vector3<f32>,
     velocity: Vector3<f32>,
+    above: f32,
     fall: Vector3<f32>,
     dt: f32,
 ) -> Vector3<f32> {
     let falling = velocity + fall;
+    let pull = flyer.accel() + flyer.dive_accel;
+    let sinks_at_most = if above > 0.0 {
+        (2.0 * PULLS_OUT_ON * pull * above).sqrt()
+    } else {
+        (PULLS_UP * above).max(-CLIMB_SPEED)
+    };
+    let line = if velocity.y <= -sinks_at_most || above <= 0.0 {
+        velocity.try_normalize(HOVERING).unwrap_or(line)
+    } else {
+        line
+    };
     let driven = velocity.dot(&line).max(0.0) + flyer.dive_accel * dt;
-    let wanted = line * driven.min(flyer.dive_speed);
-    (wanted - falling).cap_magnitude((flyer.accel() + flyer.dive_accel) * dt + fall.norm())
+    let wanted = no_steeper(line * driven.min(flyer.dive_speed), sinks_at_most);
+    (wanted - falling).cap_magnitude(pull * dt + fall.norm())
+}
+
+/// `velocity`, turned toward level, as fast, until it sinks at no more than
+/// `sinks`, m/s (climbs at least as fast as that is negative). Straight down
+/// it has no way to turn, and slows.
+fn no_steeper(velocity: Vector3<f32>, sinks: f32) -> Vector3<f32> {
+    if -velocity.y <= sinks {
+        return velocity;
+    }
+    let across = (velocity.norm_squared() - sinks * sinks).max(0.0).sqrt();
+    let level = Vector3::new(velocity.x, 0.0, velocity.z)
+        .try_normalize(1e-3)
+        .unwrap_or_else(Vector3::zeros);
+    level * across - Vector3::y() * sinks
 }
 
 /// `from` moved toward `to` by no more than `by`.
@@ -445,6 +498,7 @@ mod tests {
         cruise_height: 5.0,
         dive_speed: 4.0,
         dive_accel: 9.0,
+        skims_at: 0.5,
         wings: WINGS,
         drawn: FlightPose {
             phase: 0.0,
@@ -509,7 +563,7 @@ mod tests {
         let mut velocity = Vector3::new(0.0, 0.0, 1.0);
         let mut stooping = |frames: usize| {
             for _ in 0..frames {
-                velocity += stoop(&FLYER, line, velocity, fall, 1.0 / 60.0) + fall;
+                velocity += stoop(&FLYER, line, velocity, f32::INFINITY, fall, 1.0 / 60.0) + fall;
             }
             let down = velocity.dot(&line);
             (down, (velocity - line * down).norm())
@@ -523,6 +577,39 @@ mod tests {
         let (down, across) = stooping(108);
         assert!(across < 1e-3, "{across} m/s across its line");
         assert!((down - FLYER.dive_speed).abs() < 1e-3, "{down} m/s");
+    }
+
+    /// A stoop that meets nothing turns level over the ground, as fast as it
+    /// came down, and comes no lower than half the height it skims at.
+    #[test]
+    fn a_stoop_that_misses_skims_the_ground() {
+        let dt = 1.0 / 60.0;
+        let flyer = Flyer {
+            dive_speed: 11.0,
+            dive_accel: 22.0,
+            ..FLYER
+        };
+        let fall = Vector3::new(0.0, -9.81, 0.0) * dt;
+        for steep in [30f32, 50.0, 70.0] {
+            let line = Vector3::new(0.0, -steep.to_radians().sin(), steep.to_radians().cos());
+            let (mut velocity, mut height) = (Vector3::zeros(), 6.0);
+            let mut lowest = height;
+            for _ in 0..120 {
+                let above = height - flyer.skims_at;
+                velocity += stoop(&flyer, line, velocity, above, fall, dt) + fall;
+                height += velocity.y * dt;
+                lowest = lowest.min(height);
+            }
+            assert!(
+                lowest > 0.5 * flyer.skims_at,
+                "{steep} deg: down to {lowest} m"
+            );
+            assert!(height < 2.0 * flyer.skims_at, "{steep} deg: at {height} m");
+            assert!(
+                velocity.z > 0.9 * flyer.dive_speed,
+                "{steep} deg: {velocity}"
+            );
+        }
     }
 
     #[test]

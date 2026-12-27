@@ -1,8 +1,9 @@
 use super::blow::Band;
 use crate::physics::HARD_GIVE;
 
-/// How far a blow to the player's body squeezes it before it is stopped, m.
-/// Set on the player's capsule, so every hit on it carries it.
+/// How far a blow to a body of flesh, the player's or a creature's, squeezes
+/// it before it is stopped, m. Set on its collider, so every hit on it
+/// carries it.
 pub const FLESH_GIVE: f32 = 0.03;
 
 /// The bands harm judges blows in, and how it reads them.

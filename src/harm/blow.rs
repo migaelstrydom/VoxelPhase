@@ -71,6 +71,12 @@ impl Blow {
         }
     }
 
+    /// This blow, no worse than `band` however sudden.
+    pub fn at_worst(mut self, band: Band) -> Self {
+        self.at_worst = self.at_worst.min(band);
+        self
+    }
+
     /// The change of speed, m/s, that stops as hard over the give the bands
     /// are stated for (`HarmConfig::sudden_give`) as this one did over its
     /// own: `delta_v · √(sudden_give / give)`. The same stop spread over

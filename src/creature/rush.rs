@@ -28,13 +28,16 @@ const RECKONING: f32 = 1.0 / 60.0;
 /// The longest a rush is reckoned ahead, s.
 const LONGEST: f32 = 4.0;
 
-/// The shortest a leap lasts, s: enough to be seen as one, however near what
-/// it is thrown at is.
-const SHORTEST_LEAP: f32 = 0.45;
+/// The shortest a leap lasts, s, at a target it is all but on top of.
+const SHORTEST_LEAP: f32 = 0.05;
 
 /// Seconds a striker drives on once it has crossed the gap: into what it
 /// meets.
 const FOLLOW_THROUGH: f32 = 0.1;
+
+/// The same for a stoop, which skims on over the ground past what it missed,
+/// and strikes what steps into its way.
+const SKIMS_ON: f32 = 0.35;
 
 /// A blow struck with the whole body. Its wind-up over, the striker drives
 /// itself along a line toward `speed`, as hard as its legs or wings
@@ -97,6 +100,14 @@ pub struct Meeting {
 }
 
 impl Rush {
+    /// Seconds it drives on once it has crossed the gap.
+    fn follow_through(&self) -> f32 {
+        match self.aim {
+            RushAim::Facing | RushAim::Leap => FOLLOW_THROUGH,
+            RushAim::AtTarget => SKIMS_ON,
+        }
+    }
+
     /// The gap its body needs to get up to speed from a standstill, m.
     pub fn run_up(&self) -> f32 {
         match self.aim {
@@ -116,7 +127,7 @@ impl Rush {
         let run_up = self.run_up();
         let getting_up = (2.0 * gap.clamp(0.0, run_up) / self.grip).sqrt();
         let at_speed = (gap - run_up).max(0.0) / self.speed;
-        getting_up + at_speed + FOLLOW_THROUGH
+        getting_up + at_speed + self.follow_through()
     }
 
     /// Where a rush thrown now at `target` starts and the way it goes (unit
@@ -154,24 +165,21 @@ impl Rush {
 
     /// The velocity a leap leaves the ground at, from `centre`, to come down
     /// under `gravity` (m/s²) where a target centred at `target` stands, or
-    /// as far that way as it carries.
+    /// as far that way as it carries. It goes at its full speed however near
+    /// that is, so that it hits as hard; steeper than one in one it goes as
+    /// fast up or down as it otherwise would across.
     pub fn takeoff(&self, centre: Point3<f32>, target: Point3<f32>, gravity: f32) -> Vector3<f32> {
         let over = self.landing(target) - centre;
         let level = Vector3::new(over.x, 0.0, over.z).cap_magnitude(self.carry);
-        let seconds = (level.norm() / self.speed).max(SHORTEST_LEAP);
+        let seconds = (level.norm().max(over.y.abs()) / self.speed).max(SHORTEST_LEAP);
         let up = over.y / seconds + 0.5 * gravity * seconds;
         level / seconds + Vector3::y() * up
     }
 
-    /// How far a rush has gone `seconds` after it was thrown, m. A leap is
-    /// on its way to nothing nearer than its shortest takes it.
+    /// How far a rush has gone `seconds` after it was thrown, m.
     fn gone(&self, seconds: f32) -> f32 {
         if self.aim == RushAim::Leap {
-            return if seconds < SHORTEST_LEAP {
-                f32::NEG_INFINITY
-            } else {
-                self.speed * seconds
-            };
+            return self.speed * seconds;
         }
         let getting_up = seconds.clamp(0.0, self.speed / self.grip);
         0.5 * self.grip * getting_up.powi(2) + self.speed * (seconds - getting_up).max(0.0)
@@ -209,7 +217,7 @@ impl Rush {
                 (gap <= self.gone(rushing)).then_some(Meeting {
                     at,
                     gap,
-                    seconds: rushing + FOLLOW_THROUGH,
+                    seconds: rushing + self.follow_through(),
                 })
             })
             .filter(|meeting| (0.0..=self.carry).contains(&meeting.gap))
@@ -327,7 +335,7 @@ mod tests {
     /// A leap comes down where its target will stand, on its own feet: from
     /// where it left the ground, under gravity, its centre is over the
     /// target's place as high as it stands. One out of its carry it goes for
-    /// as far as it can, and one close by it still leaps at.
+    /// as far as it can, and one close by it leaps at as fast.
     #[test]
     fn a_leap_comes_down_where_its_target_will_be() {
         let leap = Rush {
@@ -353,7 +361,9 @@ mod tests {
         let up = leap.takeoff(CENTRE, far, gravity);
         assert!((up.x - leap.speed).abs() < 1e-4);
         let near = leap.takeoff(CENTRE, Point3::new(0.6, 0.5, 0.0), gravity);
-        assert!((near.y - 0.5 * gravity * SHORTEST_LEAP).abs() < 1e-4);
+        assert!((near.x - leap.speed).abs() < 1e-4);
+        let overhead = leap.takeoff(CENTRE, CENTRE + Vector3::y(), gravity);
+        assert!(overhead.norm() < 1.2 * leap.speed, "{overhead}");
     }
 
     /// What stands within a rush's carry is met across the gap between
@@ -415,8 +425,8 @@ mod tests {
         let meeting = stoop.meeting(CENTRE, at, Vector3::zeros(), 0.0).unwrap();
         let gap = (at - CENTRE).norm() - 0.3 - TARGET_RADIUS;
         assert!((meeting.gap - gap).abs() < 1e-5, "{meeting:?}");
-        let seconds = stoop.seconds_across(gap) - FOLLOW_THROUGH;
-        let reckoned = meeting.seconds - FOLLOW_THROUGH;
+        let seconds = stoop.seconds_across(gap) - SKIMS_ON;
+        let reckoned = meeting.seconds - SKIMS_ON;
         assert!(
             (0.0..=RECKONING).contains(&(reckoned - seconds)),
             "{meeting:?}"

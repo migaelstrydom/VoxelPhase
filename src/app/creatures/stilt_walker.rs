@@ -33,7 +33,7 @@ use crate::components::{
 use crate::creature::{Brain, MeleeAttack, Perception, Punch, Rush, RushAim, Shell};
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
-use crate::harm::{Death, Harm, HarmConfig};
+use crate::harm::{Death, Harm, HarmConfig, FLESH_GIVE};
 use crate::physics::{
     BulkShape, ColliderDesc, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
 };
@@ -297,6 +297,7 @@ impl StiltWalker {
                 ColliderDesc::capsule(clearance, radius)
                     .density(self.density)
                     .restitution(0.0)
+                    .give(FLESH_GIVE)
                     .friction_model(FrictionModel::Isotropic(0.8))
                     .bulk(stilts_and_head(&rig, clearance)),
             );

@@ -15,6 +15,7 @@ use crate::physics::{
     Atmosphere, ColliderDesc, PhysicsConfig, PhysicsImpulse, PhysicsWorld, RigidBodyDesc,
     RigidBodyHandle, SequentialStepper, Shove, Stepper,
 };
+use crate::projectile::{create_grenade_body, Grenade, GrenadeConfig};
 use crate::systems::{LevelRestart, PhysicsResource};
 use crate::time::Time;
 
@@ -78,6 +79,7 @@ impl Yard {
                 self.mass(),
                 before,
                 in_control,
+                &[],
                 &self.config,
             );
             if blow.is_some() {
@@ -139,6 +141,7 @@ fn a_blast_knocks_down_close_and_shoves_at_its_edge() {
             yard.mass(),
             Vector3::zeros(),
             true,
+            &[],
             &yard.config,
         )
         .expect("the blast's shove");
@@ -174,6 +177,7 @@ fn dropped_and_judged(death: Death, speed: f32, seconds: f32) -> (bool, Option<O
     let mut world = World::new();
     world.register::<Harm>();
     world.register::<Dead>();
+    world.register::<Grenade>();
     world.register::<RigidBodyComponent>();
     world.register::<CharacterState>();
     world.insert(Time::fixed(FRAME_DT));
@@ -230,6 +234,94 @@ fn a_heavy_blow_kills_no_creature() {
     assert_eq!(dropped_and_judged(creature, heavy, 3.0), (false, None));
 }
 
+/// A light body is not hurt by what it throws itself at: the same stop, had
+/// it struck nothing, would kill it.
+#[test]
+fn a_striker_is_not_harmed_by_its_own_blow() {
+    let blow = |strikes: bool| {
+        let mut yard = Yard::new(0.02);
+        let from = yard.world.body(yard.body).unwrap().position() + Vector3::x() * 0.8;
+        let striker = yard.world.create_body(
+            RigidBodyDesc::dynamic()
+                .position(from)
+                .linear_velocity(Vector3::x() * -14.0),
+        );
+        yard.world
+            .attach_collider(striker, ColliderDesc::sphere(0.25).density(250.0));
+        for _ in 0..20 {
+            yard.step(&[]);
+            if !yard
+                .world
+                .hits_on(yard.body)
+                .any(|hit| hit.involves(striker))
+            {
+                continue;
+            }
+            if strikes {
+                yard.world.strike(Shove {
+                    body: yard.body,
+                    impulse: Vector3::zeros(),
+                    point: from,
+                    completes: 0.0,
+                    by: Some(striker),
+                    judged_at_most: 6.0,
+                });
+            }
+            let mass = yard.world.body(striker).unwrap().mass();
+            let velocity = Vector3::x() * -14.0;
+            return worst_blow(
+                &yard.world,
+                striker,
+                mass,
+                velocity,
+                false,
+                &[],
+                &yard.config,
+            )
+            .map(|blow| blow.band(&yard.config));
+        }
+        panic!("the striker never arrived");
+    };
+    assert_eq!(blow(false), Some(Band::Deadly));
+    assert_eq!(blow(true), None);
+}
+
+/// A grenade thrown into a body as heavy as itself knocks it down and does
+/// not kill it, where the same blow from anything else does.
+#[test]
+fn a_grenade_does_not_kill_by_landing_on_a_body() {
+    let band = |is_grenade: bool| {
+        let mut yard = Yard::new(0.02);
+        let from = yard.world.body(yard.body).unwrap().position() + Vector3::x() * 0.8;
+        let velocity = Vector3::x() * -20.0;
+        let grenade =
+            create_grenade_body(&mut yard.world, &GrenadeConfig::default(), from, velocity);
+        let thrown = [grenade];
+        for _ in 0..20 {
+            yard.step(&[]);
+            if yard
+                .world
+                .hits_on(yard.body)
+                .any(|hit| hit.involves(grenade))
+            {
+                let blow = worst_blow(
+                    &yard.world,
+                    yard.body,
+                    yard.mass(),
+                    Vector3::zeros(),
+                    true,
+                    if is_grenade { &thrown } else { &[] },
+                    &yard.config,
+                );
+                return blow.unwrap().band(&yard.config);
+            }
+        }
+        panic!("the grenade never arrived");
+    };
+    assert_eq!(band(false), Band::Deadly);
+    assert_eq!(band(true), Band::Heavy);
+}
+
 /// Running headlong into a striker's lunge is part of its strike, and is
 /// judged as what that is meant to be; the same collision with a body that
 /// struck nothing kills.
@@ -266,6 +358,7 @@ fn a_collision_that_is_part_of_a_strike_is_judged_as_the_strike() {
                 yard.mass(),
                 Vector3::zeros(),
                 true,
+                &[],
                 &yard.config,
             );
             return blow.unwrap().band(&yard.config);

@@ -42,7 +42,7 @@ use crate::creature::{
     Brain, FlightPose, Flyer, MeleeAttack, Punch, Rush, RushAim, Territory, Wing, WingBeat,
 };
 use crate::damage::Ragdoll;
-use crate::harm::{Band, Death, Harm, HarmConfig};
+use crate::harm::{Band, Death, Harm, HarmConfig, FLESH_GIVE};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Mottle, Part, Sculpture, Slot, Spots, Veins};
@@ -102,6 +102,9 @@ const CRUISE_HEIGHT: f32 = 6.0;
 /// drop still takes about a second to watch.
 const DIVE_SPEED: f32 = 11.0;
 const DIVE_ACCEL: f32 = 22.0;
+/// How high its middle is over the ground as it pulls out of a stoop that
+/// missed, m: about the player's.
+const SKIMS_AT: f32 = 0.55;
 /// It knocks the player down, far beyond what its weight would.
 const STOOP: Punch = Punch { speed: 5.5 };
 /// How far it sees, m.
@@ -1103,6 +1106,7 @@ impl Spawnable for FlyingFishDef {
                 body,
                 ColliderDesc::sphere(RADIUS)
                     .density(DENSITY)
+                    .give(FLESH_GIVE)
                     .restitution(0.0),
             );
             let mass = physics.world.body(body).map_or(1.0, |body| body.mass());
@@ -1150,6 +1154,7 @@ impl Spawnable for FlyingFishDef {
                 cruise_height: CRUISE_HEIGHT,
                 dive_speed: DIVE_SPEED,
                 dive_accel: DIVE_ACCEL,
+                skims_at: SKIMS_AT,
                 wings: Self::wing_beat(),
                 drawn: FlightPose::default(),
             })

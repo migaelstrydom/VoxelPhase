@@ -97,18 +97,18 @@ blasts) knocks down at worst:
   under a falling stone). A walker's peck or ram is its whole body thrown
   at the player after a wind-up, from a run-up away; a flying fish circles
   the player, hangs a moment, and drops its whole body on them from the
-  side, its wings folded. It aims at where the player is going, and holds
-  its line once it is thrown: running straight on is hit, turning aside is
-  not. **How it moves and what it touches are real; how hard it hits is
-  authored.** A blow lands only where the bodies meet, on whatever is in the
+  side, its wings folded; missing, it skims on over the ground and climbs
+  away. It aims at where the player is going, and holds its line once it is
+  thrown: running straight on is hit, turning aside is not. **How it moves
+  and what it touches are real; how hard it hits is authored.** A blow lands only where the bodies meet, on whatever is in the
   way, and then gives what that creature's blow is meant to give, however
-  light the creature is: an egg-walker, a peeper and a fish-walker shove, and
-  the player staggers, their feet sliding for a moment; a flying fish, a
+  light the creature is: a peeper and a fish-walker shove, and the player
+  staggers, their feet sliding for a moment; an egg-walker, a flying fish, a
   stalker and a bell-carrier knock down. The stalker's is a leap, from
   several metres off to where the player will be: missing, its beak sticks
   in the ground, and it can be passed. All of them, chasing, make for where
-  the player is going, and let one who was down find their feet. Running into a blow stops the
-  player harder and harms them no more. A creature backs off to its run-up
+  the player is going, and let one who was down find their feet. Running
+  into a blow stops the player harder and harms them no more. A creature backs off to its run-up
   before it throws a blow. A roller circles at a distance once it is close,
   always the same way round, and charges along a line it keeps to, again
   and again with barely a pause. Its body hits as any heavy thing does:
@@ -129,9 +129,11 @@ blasts) knocks down at worst:
 Creatures are harmed by the same law, in the same bands. A blow that would
 knock the player down knocks a walker down: it is flung, lies limp and gets
 up again. One that would kill the player kills it: an egg-walker's shell,
-which a grenade within about a metre and a half breaks, flies apart in
-shards that carry on as the shell was moving, and what was inside dies.
-Egg-walkers keep apart as they come and take turns at the player.
+which a grenade within a metre breaks, flies apart in shards that carry on
+as the shell was moving, and what was inside dies. Egg-walkers keep apart as
+they come and take turns at the player. A grenade harms by going off: one
+that only lands on a body knocks it over at worst. No creature is hurt by
+its own blow.
 Only rock cracks a roller. Its husk is hard, so nothing it does to itself
 while it hunts comes near breaking it, but dropped onto rock from over four
 metres it splits in two, and the halves fall open. No fall onto soil ever

@@ -522,7 +522,7 @@ mod tests {
                 &mut DebugLines::default(),
             );
             blasts.clear();
-            worst_blow(&physics, body, mass, before, false, &config)
+            worst_blow(&physics, body, mass, before, false, &[], &config)
                 .is_some_and(|blow| blow.band(&config) == Band::Deadly)
         })
     }
