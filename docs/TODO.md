@@ -1,6 +1,6 @@
 # TODO
 
-Tracked future work for Voxel Phase.
+Tracked future work for Voxel Phase. What is broken is in [BUGS.md](BUGS.md).
 
 ---
 
