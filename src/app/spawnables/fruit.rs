@@ -28,7 +28,7 @@ use super::platonic_solid::PlatonicSolidDef;
 use super::shared::juicy::JuicyLooks;
 use super::shared::weighted_ball::WeightedBall;
 use super::{MaterialCtx, Spawnable};
-use crate::burst::{Burstable, Juice};
+use crate::burst::{BurstThresholds, Burstable, Juice};
 use crate::core::error::EngineResult;
 use crate::geometry::PlatonicSolid;
 use crate::model::Model;
@@ -82,6 +82,11 @@ const LIT_FLESH: Emission = Emission {
     rim_strength: -1.0,
     rim_power: 0.4,
 };
+
+/// How hard a knock bursts a glowing peach, m/s: riper than other fruit, so
+/// that a trench stops one rolling down a slope hard enough, and a bump at
+/// the slope's foot does not.
+const RIPE_BURST: f32 = 5.8;
 
 /// Down's microstructure: fine and soft.
 const DOWN_GRAIN: GrainSpec = GrainSpec::STONE.with_scale(1.4).with_strength(0.2);
@@ -143,7 +148,8 @@ pub enum FruitKind {
     Cherry,
     /// Downy rose and gold, cleft down one side, with a leaf.
     Peach,
-    /// A peach lit from within, by a solid it holds.
+    /// A peach lit from within, by a solid it holds, and so ripe that a
+    /// lesser knock bursts it.
     GlowingPeach,
     /// A cluster of black drupelets, a few still red, under a green calyx.
     Blackberry,
@@ -254,6 +260,19 @@ impl FruitKind {
 
     /// Patches over the whole fruit, of radius `radius`: a peach's blush is
     /// this, a cherry's is only a little unevenness.
+    /// How hard a knock or a blast splits and bursts it.
+    fn thresholds(self) -> BurstThresholds {
+        match self {
+            FruitKind::GlowingPeach => BurstThresholds {
+                burst: RIPE_BURST,
+                ..BurstThresholds::default()
+            },
+            FruitKind::Cherry | FruitKind::Peach | FruitKind::Blackberry => {
+                BurstThresholds::default()
+            }
+        }
+    }
+
     /// The stain its juice leaves.
     fn stain(self) -> StainKind {
         match self {
@@ -647,7 +666,8 @@ impl Spawnable for FruitDef {
             centre,
             Self::model(self.kind, self.radius, materials),
         );
-        let burstable = Burstable::new(Self::juice(self.kind, self.radius, materials), self.radius);
+        let burstable = Burstable::new(Self::juice(self.kind, self.radius, materials), self.radius)
+            .giving_at(self.kind.thresholds());
         let _ = world.write_storage::<Burstable>().insert(fruit, burstable);
         let mut entities = vec![fruit];
         if let Some(solid) = self.held() {
@@ -683,7 +703,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::burst::{Blow, BurstThresholds, Rind, Verdict};
+    use crate::burst::{Blow, Rind, Verdict};
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
     use crate::fit::model_triangles;

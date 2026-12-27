@@ -74,7 +74,14 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
+    use crate::creature::{Collectable, CollectionSystem};
+    use crate::damage::Health;
+    use crate::geometry::PlatonicSolid;
     use crate::level::{build_segments, resolve_placements, Level};
+    use crate::objective::LevelProgress;
+    use crate::particles::ParticleEmitter;
+    use crate::player::Player;
+    use crate::time::Time;
 
     /// A solid inside a body, the two made apart.
     fn scene() -> (World, Entity, Entity) {
@@ -136,6 +143,41 @@ mod tests {
         assert_eq!(anchor(&world, solid), there);
         assert!(!world.read_storage::<Enclosed>().contains(solid));
         assert!(!world.read_resource::<LevelRestart>().requested);
+    }
+
+    /// A player pressed up against a small fruit is within reach of the
+    /// solid in it, and has it only once the fruit is gone.
+    #[test]
+    fn it_is_taken_only_once_it_is_out() {
+        let (mut world, body, solid) = scene();
+        world.register::<Player>();
+        world.register::<Collectable>();
+        world.register::<Health>();
+        world.register::<ParticleEmitter>();
+        world.insert(Time::default());
+        world.insert(LevelProgress::default());
+        let _ = world
+            .write_storage::<Collectable>()
+            .insert(solid, Collectable::solid(PlatonicSolid::Cube, 1.0));
+        let _ = world
+            .write_storage::<Position>()
+            .insert(solid, Position(Vector3::zeros()));
+        world
+            .create_entity()
+            .with(Player)
+            .with(Position(Vector3::new(0.8, 0.0, 0.0)))
+            .build();
+
+        EnclosedSystem.run_now(&world);
+        CollectionSystem.run_now(&world);
+        world.maintain();
+        assert!(world.is_alive(solid));
+
+        world.delete_entity(body).unwrap();
+        EnclosedSystem.run_now(&world);
+        CollectionSystem.run_now(&world);
+        world.maintain();
+        assert!(!world.is_alive(solid));
     }
 
     #[test]
