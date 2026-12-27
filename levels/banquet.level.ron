@@ -354,10 +354,11 @@ Level(
                 // On its plinth at the top of the bank, to come down at
                 // whoever has started up it.
                 Roller(pos: (-29.8, -29.1), sight_range: 19.0),
-                // On the bank C: a stalker part way up, and another roller on
-                // a plinth at its head, so that the way round the one is
-                // toward the other. It sees the bank, and not as far as the peach.
-                Stalker(pos: (-16.8, -37.0)),
+                // At the head of the bank C: a stalker, far enough up that who
+                // comes round the corner at its foot runs into its lunge, and
+                // another roller behind it on a plinth. The roller sees the
+                // bank, and not as far as the peach.
+                Stalker(pos: (-18.0, -44.0)),
                 Roller(pos: (-19.0, -46.1), sight_range: 14.0),
 
                 // ── The east side ─────────────────────────────────────────
