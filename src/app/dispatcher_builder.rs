@@ -37,7 +37,8 @@ use crate::light_shaft::LightShaftSystem;
 use crate::lighting::LightCollectionSystem;
 use crate::meadow::MeadowSystem;
 use crate::objective::{
-    BrazierSystem, EnclosedSystem, GoalSystem, HoverSystem, KeepSolidsSystem, ProgressSystem,
+    AttendantSystem, BrazierSystem, EnclosedSystem, GoalSystem, HoverSystem, KeepSolidsSystem,
+    ProgressSystem,
 };
 use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
 use crate::plants::PlantShareSystem;
@@ -242,6 +243,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             "enclosed",
             &["physics_sync", "burst", "out_of_world"],
         )
+        .with(AttendantSystem, "attendant", &["enclosed"])
         .with(
             CollectionSystem,
             "collection",
@@ -394,8 +396,9 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(
             ParticleSpawnSystem,
             "particle_spawn",
-            // Grenade visuals set their trail's spawn rate for the frame.
-            &["explosion", "grenade_visuals"],
+            // Grenade visuals set their trail's spawn rate for the frame, and
+            // attendants shed theirs from where they have moved to.
+            &["explosion", "grenade_visuals", "attendant"],
         )
         .with(ParticleUpdateSystem, "particle_update", &["particle_spawn"])
         // Force fields read the step's suspensions, throw up their kick-up

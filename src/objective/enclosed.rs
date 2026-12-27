@@ -1,22 +1,31 @@
 //! A solid shut inside a body, as in a giant fruit: it goes where the body
-//! goes, cannot be taken, and is left hanging where the body came apart.
+//! goes, cannot be taken, and is left hanging where the body came apart, no
+//! higher over the ground than a hand reaches.
 //!
 //! ```text
 //!   the body there ───▶ the solid's Hover anchor follows it
-//!   burst ────────────▶ out: the solid hovers where that was
+//!   burst ────────────▶ out: the solid hovers where that was, or under it
 //!   out of the world ─▶ LevelRestart: nobody can reach it there
 //! ```
 
+use nalgebra::Vector3;
 use specs::{
     Component, DenseVecStorage, Entities, Entity, Join, Read, ReadStorage, System, Write,
     WriteStorage,
 };
 
 use crate::components::Position;
+use crate::sensing::ProbeTarget;
 use crate::systems::{world_floor, LevelRestart};
 use crate::terrain::TerrainWorld;
 
 use super::hover::Hover;
+
+/// The highest a thing let out hangs over the ground, m: walked into, it is
+/// taken.
+const LET_OUT_HEIGHT: f32 = 0.9;
+/// How far down the ground is looked for, m. Further, it hangs where it is.
+const GROUND_WITHIN: f32 = 4.0;
 
 /// Worn by a collectable shut inside a body, for as long as it is.
 #[derive(Component, Clone, Copy, Debug)]
@@ -56,6 +65,13 @@ impl<'a> System<'a> for EnclosedSystem {
                 Some(position) => hover.anchor = position.0,
                 None => {
                     out.push(entity);
+                    let ground = terrain.as_deref().and_then(|terrain| {
+                        terrain.raycast(hover.anchor.into(), -Vector3::y(), GROUND_WITHIN)
+                    });
+                    if let Some(ground) = ground {
+                        let highest = ground.point.y + LET_OUT_HEIGHT;
+                        hover.anchor.y = hover.anchor.y.min(highest);
+                    }
                     if floor.is_some_and(|floor| hover.anchor.y < floor) {
                         restart.requested = true;
                     }
@@ -70,7 +86,7 @@ impl<'a> System<'a> for EnclosedSystem {
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::{UnitQuaternion, Vector3};
+    use nalgebra::UnitQuaternion;
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
@@ -143,6 +159,22 @@ mod tests {
         assert_eq!(anchor(&world, solid), there);
         assert!(!world.read_storage::<Enclosed>().contains(solid));
         assert!(!world.read_resource::<LevelRestart>().requested);
+    }
+
+    /// Out of a big fruit's middle, or over a drop with no ground near.
+    #[test]
+    fn let_out_high_over_the_ground_it_hangs_where_it_can_be_reached() {
+        for (burst, left) in [(1.8, LET_OUT_HEIGHT), (0.4, 0.4), (9.0, 9.0)] {
+            let (mut world, body, solid) = scene();
+            world.insert(terrain());
+            let there = Vector3::new(8.2, burst, 8.2);
+            world.write_storage::<Position>().get_mut(body).unwrap().0 = there;
+            EnclosedSystem.run_now(&world);
+            world.delete_entity(body).unwrap();
+            EnclosedSystem.run_now(&world);
+            let height = anchor(&world, solid).y;
+            assert!((height - left).abs() < 0.05, "from {burst} m to {height} m");
+        }
     }
 
     /// A player pressed up against a small fruit is within reach of the

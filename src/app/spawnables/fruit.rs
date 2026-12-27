@@ -12,7 +12,8 @@
 //! nothing: they are soft, and the ball comes to rest with them in the air.
 //!
 //! One may hold a solid (`FruitDef::holds`), which goes with it until it
-//! bursts (`objective::Enclosed`). Size is a fruit's armour against a
+//! bursts (`objective::Enclosed`), and sparks circle it until then
+//! (`objective::Attendant`). Size is a fruit's armour against a
 //! grenade, so a big one has to be rolled or dropped to get at it.
 //!
 //! `visual_bench fruit` shows them.
@@ -32,7 +33,7 @@ use crate::burst::{BurstThresholds, Burstable, Juice};
 use crate::core::error::EngineResult;
 use crate::geometry::PlatonicSolid;
 use crate::model::Model;
-use crate::objective::Enclosed;
+use crate::objective::{Attendant, Enclosed};
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::material::{Emission, Material, MaterialId, SurfaceFinish};
@@ -84,9 +85,9 @@ const LIT_FLESH: Emission = Emission {
 };
 
 /// How hard a knock bursts a glowing peach, m/s: riper than other fruit, so
-/// that a trench stops one rolling down a slope hard enough, and a bump at
-/// the slope's foot does not.
-const RIPE_BURST: f32 = 5.8;
+/// that a trench stops one rolling down a slope hard enough, and a bend in
+/// the slope does not.
+const RIPE_BURST: f32 = 4.5;
 
 /// Down's microstructure: fine and soft.
 const DOWN_GRAIN: GrainSpec = GrainSpec::STONE.with_scale(1.4).with_strength(0.2);
@@ -676,6 +677,7 @@ impl Spawnable for FruitDef {
                     .write_storage::<Enclosed>()
                     .insert(entity, Enclosed { within: fruit });
                 entities.push(entity);
+                entities.extend(Attendant::circling(world, entity, self.radius));
             }
         }
         entities

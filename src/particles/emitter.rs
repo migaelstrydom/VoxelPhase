@@ -35,6 +35,8 @@ pub enum ParticleEffectType {
     Leaves,
     /// Motes of light winking in and out about a Platonic solid.
     Motes,
+    /// Glints trailed by a spark circling something enchanted.
+    Sparkle,
     /// Juice flung from a burst fruit, drawn in its emitter's palette.
     Juice,
 }

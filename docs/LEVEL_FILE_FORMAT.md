@@ -472,10 +472,11 @@ pub enum LevelObject {
     },
     /// A giant garden fruit (`kind`: Cherry, Peach, GlowingPeach or
     /// Blackberry): floats, and comes to rest stalk up. The solid it `holds`
-    /// cannot be taken until it bursts, and is left hanging where it did; the
-    /// level begins again if it falls out of the world unburst. A
-    /// GlowingPeach is lit from within, the look for one that holds a solid,
-    /// and riper: a knock of 5.8 m/s bursts it, where others take 8.
+    /// cannot be taken until it bursts, and is left hanging where it did, in
+    /// reach of the ground; until then sparks circle the fruit. The level
+    /// begins again if it falls out of the world unburst. A GlowingPeach is
+    /// lit from within, the look for one that holds a solid, and riper: a
+    /// knock of 4.5 m/s bursts it, where others take 8.
     /// The bigger a fruit the less a grenade does to it: at 0.5 m one close
     /// by bursts it, at 1.5 m only a long roll or a fall does.
     Fruit {

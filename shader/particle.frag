@@ -8,7 +8,7 @@ layout(location = 0) in vec4 fragColor;
 layout(location = 1) in float fragLife;   // 0 = just born, 1 = about to die
 layout(location = 2) in vec2 fragUV;
 layout(location = 3) in vec4 fragShape;   // (rotation, additive, billow, seed)
-layout(location = 4) in vec2 fragForm;    // (silhouette: 0 disc, 1 leaf; flutter)
+layout(location = 4) in vec2 fragForm;    // (silhouette: 0 disc, 1 leaf, 2 glint; flutter)
 
 layout(location = 0) out vec4 outColor;
 
@@ -49,6 +49,15 @@ float leafMask(vec2 p, out float rib) {
     float across = abs(p.x);
     rib = 1.0 - smoothstep(0.0, 0.05, across);
     return 1.0 - smoothstep(halfWidth - 0.06, halfWidth, across);
+}
+
+// A four-pointed star along the mask's axes, thinning to its tips, about a
+// soft round heart.
+float glintMask(vec2 p) {
+    vec2 a = sqrt(abs(p));
+    float star = 1.0 - smoothstep(0.55, 1.0, a.x + a.y);
+    float heart = 1.0 - smoothstep(0.0, 0.42, length(p));
+    return max(star, heart);
 }
 
 float hash21(vec2 p) {
@@ -100,10 +109,12 @@ void main() {
     p.x /= mix(1.0, max(abs(tumble), EDGE_ON), flutter);
 
     // Soft circular falloff — the shape every particle starts from — or a
-    // leaf, with its midrib and underside.
+    // leaf, with its midrib and underside, or a glint.
     float disc = 1.0 - smoothstep(0.25, 1.0, length(p));
     vec3 tint = vec3(1.0);
-    if (silhouette > 0.5) {
+    if (silhouette > 1.5) {
+        disc = glintMask(p);
+    } else if (silhouette > 0.5) {
         float rib;
         disc = leafMask(p, rib);
         tint *= mix(1.0, MIDRIB_SHADE, rib);

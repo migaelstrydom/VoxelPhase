@@ -30,6 +30,7 @@
 //! ordinary heavy body, so it can be knocked over, and then the level is
 //! lost.
 
+mod attendant;
 mod brazier;
 mod enclosed;
 mod goal;
@@ -37,6 +38,7 @@ mod hover;
 mod keep;
 mod progress;
 
+pub use attendant::{Attendant, AttendantSystem};
 pub use brazier::{Brazier, BrazierStage, BrazierSystem};
 pub use enclosed::{Enclosed, EnclosedSystem};
 pub use goal::{Goal, GoalSystem};
