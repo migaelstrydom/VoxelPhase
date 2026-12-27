@@ -416,6 +416,23 @@ Level(
                 Dropped(Fruit(pos: (-8.0, 3.0, 24.0), kind: Cherry, radius: 0.5)),
                 Dropped(Fruit(pos: (10.0, 3.0, -23.0), kind: Blackberry)),
 
+                // ── The banks' keepers ────────────────────────────────────
+                // Each walks at whoever it sees, over an edge if need be. So
+                // those by the water are the ones at home in it, and the
+                // rest stand back from it.
+                // On the quay, where the player waits for a ride.
+                FishWalker(pos: (-29.5, 4.0)), FishWalker(pos: (-27.0, -5.0)),
+                // On the landing: a bell in the way of the brazier, to go
+                // round or to lead off the edge, and eggs beside the way, too far
+                // back to see who only rides past.
+                BellCarrier(pos: (28.5, -3.5)),
+                EggWalker(pos: (33.5, -9.0)), EggWalker(pos: (35.5, -10.0)), EggWalker(pos: (35.8, -7.6)),
+                // On the beach by its scroll, and on the bank its lane comes up to.
+                FishWalker(pos: (-17.0, -64.8)),
+                EggWalker(pos: (-39.0, -37.0)), EggWalker(pos: (-41.5, -39.0)), EggWalker(pos: (-38.5, -40.5)),
+                // By the scroll on the heights in the north-east.
+                Stalker(pos: (14.5, -69.0)),
+
                 // Pages of Euclid: on the isle behind the fountain, on the
                 // beach, and on the heights in the north-east.
                 Scroll(pos: (0.0, 5.3, 13.0), proposition: Equilateral),
