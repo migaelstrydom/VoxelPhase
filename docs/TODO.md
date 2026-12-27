@@ -148,6 +148,18 @@ player.
 
 ---
 
+## A nest for the egg walkers
+
+Make the egg walkers a nest.
+
+---
+
+## Enemy attacks
+
+Bring back enemy attacks.
+
+---
+
 ## Creatures as tools
 
 Creatures the player lures, rides or knocks into place to solve a room. The
