@@ -1,13 +1,15 @@
 // The Banquet: its first area, the runner. A garden laid for giants, and a
 // peach three metres across at the top of a stone slope with the open sky at
-// its foot. A pane of glass is all that holds it.
+// its foot. A pane of glass is all that holds it, and it holds the level's
+// solid: it shows by its glow, and no grenade will burst a thing that size.
+// It has to be let go, and stopped hard.
 //
 //      x −32        −16      −7    0    7      18
 //                 ┌─────────────────────────────┐         north (−z)
 //   z −52         │  HIGH TABLE 26              │  still life
 //                 │             (P)             │  P the peach, behind its pane
 //   z −35 ┌───────┴──╱C╲──┬────═════────┬───────┘
-//         │ UPPER 18.5    │▒▒▒ seam 1 ▒▒│   brink: the peach stops, cracked
+//         │ UPPER 18.5    │▒▒▒ seam 1 ▒▒│   brink: dug, its pane goes too
 //         │        apples▐│▒▒▒▒▒▒▒▒▒▒▒▒▒│
 //   z −21 ├─╱B╲───────────┤▒▒▒ seam 2 ▒▒│▒ EAST BANK 9
 //         │               │▒▒▒▒▒▒▒▒▒▒▒▒▒│   seams 2, 3: it bursts in a trench
@@ -17,20 +19,20 @@
 //   z   5 │      ┌────────┴─────────────┴───┐ ·    │
 //         │      │                            ·
 //   z  24 │  ☺   │     (( SLOPS −10 ))       ·  saucers
-//         └──────┘       dodecahedron     · ·
+//         └──────┘    it lands here       · ·
 //
 // The runner is slate, too hard to dig, and falls 35°: 24.5 m over 35 m. It
 // is dished to its middle, a metre in ten, so whatever goes down it keeps to
 // the middle. Its three seams are sand, 3 m deep, which a grenade digs: a
-// row of three craters makes a trench whose slate lip bursts the peach at
-// seam 2; at seam 3 it comes faster, and wants two rows.
+// row of three craters across seam 2 or 3 makes a trench whose lip bursts the
+// peach, and the solid is left there, a short walk from the brazier.
 //
 // The way up is the west side: plates, the lower terrace, the bank B, the
 // upper terrace, the bank C, and round to the peach from beside it. The apples
 // lie loose in a trough over the runner, and shoved out show where it leads.
 //
-// The solid lies on the slops, where a peach let go comes down. The saucers
-// lead there and back, 2 m a step; then the brazier.
+// A peach let go with nothing dug comes down on the slops and leaves the solid
+// there. The saucers lead there and back, 2 m a step; then the brazier.
 Level(
     name: "The Banquet",
 
@@ -237,10 +239,9 @@ Level(
                 // Held by its pane alone. Any blast within a few metres of the
                 // pane shatters it; the peach's weight and a walker do not.
                 GlassSheet(pos: (0.0, 25.15, -35.2), size: (3.0, 1.4), thickness: 0.04, impact_threshold: 1000.0),
-                Dropped(Fruit(pos: (0.0, 30.0, -36.62), kind: Peach, radius: 1.5)),
+                Dropped(Fruit(pos: (0.0, 30.0, -36.62), kind: GlowingPeach, radius: 1.5, holds: Some(Dodecahedron))),
 
-                // ── The solid, and the end ────────────────────────────────
-                Solid(pos: (0.0, -9.3, 17.0), kind: Dodecahedron),
+                // ── The end ───────────────────────────────────────────────
                 Dropped(Brazier(pos: (17.0, 2.0, 0.0))),
 
                 // In the old crater.
