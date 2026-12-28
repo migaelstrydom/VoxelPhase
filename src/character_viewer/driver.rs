@@ -42,6 +42,7 @@ use crate::terrain::TerrainWorld;
 use crate::traversal::{carriers, PathFrame, PhysicsCaster, TraversalPlanState};
 use crate::water::WaterWorld;
 
+use super::cues;
 use super::objective::Standing;
 use super::pilot::Pilot;
 use super::record::{tilt_degrees, FootRecord, FrameRecord, Take, Tile};
@@ -123,7 +124,9 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     let mut body = body_position(&harness, character);
     let mut surface = None;
 
-    while let Some((intent, beat)) = pilot.intent(time, dt) {
+    while let Some((intent, beat)) = pilot.intent(time, dt, |beat, cue| {
+        cues::given(harness.world(), character, beat, cue)
+    }) {
         let asked_speed = asked_speed(&harness, character, &intent);
         drive(&mut harness, character, intent);
         let (eye, look) = scenario.camera.frame(body, surface);
@@ -146,8 +149,10 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
         body = record.body;
         surface = record.level;
 
-        if next_tile < tile_times.len() && time + 0.5 * dt >= tile_times[next_tile] {
-            next_tile += 1;
+        let script_time = pilot.script_time(time) + 0.5 * dt;
+        let due = tile_times.partition_point(|&tile| tile <= script_time);
+        if next_tile < due {
+            next_tile = due;
             tiles.push(Tile {
                 caption: caption(&record),
                 image: harness.snapshot()?,
@@ -170,7 +175,7 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     })
 }
 
-/// Times at which to film a tile.
+/// Script times at which to film a tile; those a cue skips past make one.
 fn tile_times(duration: f32, config: &RunConfig) -> Vec<f32> {
     if config.tiles == 0 {
         return Vec::new();

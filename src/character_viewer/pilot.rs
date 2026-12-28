@@ -3,7 +3,7 @@
 
 use nalgebra::Vector3;
 
-use crate::anim_viewer::{Beat, Script};
+use crate::anim_viewer::{Beat, Cue, Script};
 use crate::character::{CharacterIntent, PlannedTakeoff};
 
 /// Turns a script into one `CharacterIntent` per frame.
@@ -11,11 +11,21 @@ use crate::character::{CharacterIntent, PlannedTakeoff};
 /// It fills exactly what `PlayerInputSystem` fills, edges included, so the
 /// character is driven through the same seam a creature's brain uses and the
 /// systems downstream cannot tell it from a player.
+///
+/// A beat that waits for a [`Cue`] is cut short when it comes, and the rest of
+/// the script moves up:
+///
+/// ```text
+///   run time     ├── throw ──┤── wait ─┤── walk ──┤
+///   script time  ├── throw ──┤── wait ─┼ skipped ─┤── walk ──┤
+/// ```
 pub struct Pilot<'a> {
     script: &'a Script,
     /// Accumulated rotation of a turning beat's direction, in radians.
     turn: f32,
     previous: Option<&'a Beat>,
+    /// Script time the cues so far have cut out, s.
+    skipped: f32,
 }
 
 impl<'a> Pilot<'a> {
@@ -24,13 +34,32 @@ impl<'a> Pilot<'a> {
             script,
             turn: 0.0,
             previous: None,
+            skipped: 0.0,
         }
     }
 
+    /// How far into the script the run is at `time`, s.
+    pub fn script_time(&self, time: f32) -> f32 {
+        time + self.skipped
+    }
+
     /// The intent for the frame at `time`, and the beat it belongs to. `None`
-    /// once the script has run out.
-    pub fn intent(&mut self, time: f32, dt: f32) -> Option<(CharacterIntent, &'a Beat)> {
-        let (beat, first_frame) = self.script.at(time, dt)?;
+    /// once the script has run out. `given` says whether a beat's cue has
+    /// come; a beat runs for a frame at least, so that what it presses is
+    /// pressed.
+    pub fn intent(
+        &mut self,
+        time: f32,
+        dt: f32,
+        given: impl Fn(&Beat, Cue) -> bool,
+    ) -> Option<(CharacterIntent, &'a Beat)> {
+        let (mut beat, _) = self.script.at(self.script_time(time), dt)?;
+        let begun = self.begun(beat);
+        if begun && beat.until.is_some_and(|cue| given(beat, cue)) {
+            self.skipped += self.script.left(self.script_time(time));
+            beat = self.script.at(self.script_time(time), dt)?.0;
+        }
+        let first_frame = !self.begun(beat);
         self.turn += beat.turn_rate * dt;
         let was_crouching = self.previous.map_or(false, |b| b.crouch);
         let was_jumping = self.previous.map_or(false, |b| b.jump);
@@ -65,6 +94,12 @@ impl<'a> Pilot<'a> {
         };
         Some((intent, beat))
     }
+
+    /// Whether `beat` is the one the frame before belonged to.
+    fn begun(&self, beat: &Beat) -> bool {
+        self.previous
+            .is_some_and(|previous| std::ptr::eq(previous, beat))
+    }
 }
 
 /// Rotate a horizontal direction about +y.
@@ -75,4 +110,57 @@ fn rotate_y(direction: Vector3<f32>, angle: f32) -> Vector3<f32> {
         direction.y,
         -direction.x * sin + direction.z * cos,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::Point3;
+
+    use super::*;
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// The beats a script that waits five seconds at most, then throws, runs
+    /// through if its cue comes at `cue_at`, with how many frames each had and
+    /// how many of them pressed throw.
+    fn played(cue_at: f32) -> Vec<(&'static str, usize, usize)> {
+        let cue = Cue::AsFarAs(Point3::origin());
+        let script = Script::new()
+            .then(Beat::stand(1.0).named("before"))
+            .then(Beat::stand(5.0).named("wait").until(cue))
+            .then(Beat::stand(1.0).named("throw").throwing());
+        let mut pilot = Pilot::new(&script);
+        let mut beats: Vec<(&'static str, usize, usize)> = Vec::new();
+        for frame in 0.. {
+            let time = frame as f32 * DT;
+            let Some((intent, beat)) = pilot.intent(time, DT, |_, _| time >= cue_at) else {
+                break;
+            };
+            if beats.last().map_or(true, |last| last.0 != beat.label) {
+                beats.push((beat.label, 0, 0));
+            }
+            let last = beats.last_mut().expect("a beat was just pushed");
+            last.1 += 1;
+            last.2 += usize::from(intent.throw);
+        }
+        beats
+    }
+
+    #[test]
+    fn a_beat_waits_for_its_cue_and_no_longer_than_its_duration() {
+        for (cue_at, waited) in [(0.0, 0.0), (3.0, 2.0), (99.0, 5.0)] {
+            let beats = played(cue_at);
+            let labels: Vec<&str> = beats.iter().map(|beat| beat.0).collect();
+            assert_eq!(labels, ["before", "wait", "throw"], "cue at {cue_at} s");
+            let expected = [1.0, waited, 1.0];
+            for ((label, frames, _), seconds) in beats.iter().zip(expected) {
+                let ran = *frames as f32 * DT;
+                assert!(
+                    (ran - seconds).abs() < 2.5 * DT,
+                    "cue at {cue_at} s: {label} ran {ran} s"
+                );
+            }
+            assert_eq!(beats[2].2, 1, "it throws once");
+        }
+    }
 }

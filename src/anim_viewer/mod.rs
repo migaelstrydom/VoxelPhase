@@ -18,6 +18,6 @@ pub use ground::{Drop, Flat, Ground, GroundArea, Ledge, Slope, SlopeOnset, Stair
 pub use metrics::{analyse, analyse_take, Check, FootMetrics, GaitMetrics, Verdict};
 pub use report::{report, summary_line, write_csv};
 pub use scenarios::{catalogue, find, select, Scenario};
-pub use script::{Beat, Script};
+pub use script::{Beat, Cue, Script};
 pub use support::{Carried, SupportMotion};
 pub use take::{CapturedMesh, FootSample, FrameSample, Side, Take, TimingSample};

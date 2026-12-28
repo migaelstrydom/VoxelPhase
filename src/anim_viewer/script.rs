@@ -9,9 +9,25 @@
 //! Transitions are not a beat type. A transition is what happens *between* two
 //! beats, and the animator sees the same edge it would see from a keyboard.
 
-use nalgebra::Vector3;
+use nalgebra::{Point3, Vector3};
 
-/// One steady intent, held for `duration`.
+/// What a beat may wait for, so that a script keeps time with a level whose
+/// platforms run to their own.
+#[derive(Clone, Copy, Debug)]
+pub enum Cue {
+    /// A moving platform bound for `stop`, a waypoint of its route, has `away`
+    /// metres still to go. A beat that begins later than that waits for it to
+    /// come round again.
+    PlatformDue { stop: Point3<f32>, away: f32 },
+    /// The level's solids have all been taken.
+    SolidsTaken,
+    /// The character has come as far as this place, along the way the beat
+    /// sends it.
+    AsFarAs(Point3<f32>),
+}
+
+/// One steady intent, held for `duration`, or until its cue if it has one and
+/// that comes sooner.
 #[derive(Clone, Debug)]
 pub struct Beat {
     /// Appears in the report and on filmstrip captions. Keep it one word.
@@ -38,6 +54,9 @@ pub struct Beat {
     /// Hold grab through this beat: pressed on its first frame unless the
     /// beat before held it too, released when a beat that does not follows.
     pub grab: bool,
+    /// Ends the beat when it comes, `duration` being the longest it waits. It
+    /// takes a level to give one: only the character_viewer's pilot looks.
+    pub until: Option<Cue>,
 }
 
 impl Beat {
@@ -56,6 +75,7 @@ impl Beat {
             planned_hop: None,
             timed: false,
             grab: false,
+            until: None,
         }
     }
 
@@ -133,6 +153,12 @@ impl Beat {
     /// hangs from a ledge, or its load sets the pace.
     pub fn timed(mut self) -> Self {
         self.timed = true;
+        self
+    }
+
+    /// End this beat on `cue`, and at its duration if that never comes.
+    pub fn until(mut self, cue: Cue) -> Self {
+        self.until = Some(cue);
         self
     }
 
@@ -217,6 +243,18 @@ impl Script {
             start = end;
         }
         None
+    }
+
+    /// How long the beat running at `time` has still to run, s.
+    pub fn left(&self, time: f32) -> f32 {
+        let mut end = 0.0;
+        for beat in &self.beats {
+            end += beat.duration;
+            if time < end {
+                return end - time;
+            }
+        }
+        0.0
     }
 }
 
