@@ -24,7 +24,7 @@ What the player can do:
 | Verb | What it does |
 |---|---|
 | Move | Walk, jump, grab and climb ledges, swim |
-| Blast | Throw a grenade. It digs soft ground, breaks what is breakable, and shoves loose things |
+| Blast | Throw a grenade. It digs soft ground, breaks what is breakable, and shoves loose things. The player carries five on their belt, and one comes back every ten seconds |
 | Push | Shove a loose object by walking into it or blasting beside it |
 | Carry | Grab a loose object, which holds it to the player until let go |
 | Ride | Stand on something that moves: a platform, a raft, a sled, a trampoline |
@@ -62,11 +62,15 @@ What the world does back:
    after a fall, a falling pillar, a blast, a roller) harms them by how hard
    it hits, and by nothing else (see *Harm*).
 
-What is scarce, and so what a puzzle spends:
+What a puzzle spends:
 
 - **Height:** once a ledge is gone or a pool is drained, it stays that way.
 - **Water:** one reservoir fills one thing.
-- **Blast:** a room gives a few grenades.
+- **Blast:** grenades are not scarce. They come back, so given time the
+  player can blast anything, and a room never relies on their running out
+  (the refill is there to stop spamming). What a blast spends is something
+  else: what stood on the ground it took, the water behind it, a fragile
+  thing beside it, or time, where time presses.
 - **Lifters:** few, and each can be in one place.
 - **Safety:** ground a creature is crossing is not ground the player can use.
 
@@ -249,6 +253,10 @@ against.
 - **A fall lands roughly.** What comes down may crack, tilt or roll. Give it
   a generous place to land, not an exact one. Whether it cracks or drops
   clean is a matter of style, set by how the rubble planner splits pieces.
+- **Grenades never run out.** Whatever a few grenades can do, the player will
+  do, if only by waiting for more. A way round by blasting has to cost what
+  the room needs whole, or lead nowhere; a creature near by makes the wait
+  itself cost something.
 - **Every wall is a staircase.** A crater near the top of a wall is a
   foothold, so a wall the player must not climb is one no crater brings in
   reach, or one that leads nowhere. W1's first exit sat past the hollow, and
@@ -331,20 +339,21 @@ against.
 
 Each idea is filed under what the player mainly manipulates, and tagged with
 anything else it leans on. Kind is **T** (teaches a rule alone), **X** (tests
-it with a complication) or **C** (combines clusters). Spends is the scarce
-thing the puzzle turns on.
+it with a complication) or **C** (combines clusters). Spends is what the
+puzzle turns on using up; **Blast** there means that a blast is the means, not
+that grenades are short.
 
 ### Earth
 
 | # | Idea | Kind | Also | Spends |
 |---|---|---|---|---|
-| E1 | A dirt bank blocks the path, with grenades lying in front of it. Blast through. **Prototyped:** `e1_blast_through`: the bank stands across a strip of island, past both edges. Played: works; very basic. | T | | Blast |
-| E2 | A thin bank and a hillside. A grenade opens the bank and only dents the hill: digging costs blast by the metre. **Prototyped:** `e2_thin_bank`, a plugged notch in a cliff. Played: works, and a plug is a good way to hide a goal. | T | | Blast |
+| E1 | A dirt bank blocks the path. Blast through. **Prototyped:** `e1_blast_through`: the bank stands across a strip of island, past both edges. Played: works; very basic. | T | | Blast |
+| E2 | A thin bank and a hillside. A grenade opens the bank and only dents the hill: digging costs grenades by the metre, and so time. **Prototyped:** `e2_thin_bank`, a plugged notch in a cliff. Played: works, and a plug is a good way to hide a goal. | T | | Blast |
 | E3 | The exit is on a ledge too high to grab. A slab stands beside it on thin legs, as high and as out of reach. Blow the legs and it comes down as a step. **Prototyped:** `levels/rooms/e3_rubble_ramp.level.ron`. | X | | Height |
-| E4 | Three grenades, four banks. One bank hides nothing; read the room before spending. | X | | Blast |
+| E4 | Three grenades, four banks. One bank hides nothing; read the room before spending. **Needs a rethink:** grenades come back, so all four can be blasted. | X | | Blast |
 | E5 | The only path up is an earth stair beside a tempting bank. Blasting the bank drops the stair: the room teaches that a blast can cost height. **Prototyped:** `e5_bank_and_stair`: the bank is the stair's first step, and the stair is rock, so a crater in it is no foothold. Played: nothing tempts a blast at the bank, and the crater stair climbs the cliff beside it. Wants something that draws the throw (a stationary creature on the bank) and a landing that hangs free. | X | | Height |
 | E6 | The island is thin under the path and thick under the hill. A tunnel has to follow the thick ground or it opens onto the sky. **Prototyped:** `e6_through_the_hill`. Played: the tunnel went through without holing a 2 m floor; the floor is now 1 m. | X | | Height |
-| E9 | The exit is on a lower island, straight below. Find where to dig through so the fall ends on it. A hole is a one-way door. **Prototyped:** `e9_one_way_down`: three grenades, each into the last crater, go through 2.5 m of earth. Played: works, but free grenades make the guess cheap. Wants limited grenades, or ground that shatters at the first blast (glass), so the player must stand right before throwing. | X | Body | Height |
+| E9 | The exit is on a lower island, straight below. Find where to dig through so the fall ends on it. A hole is a one-way door. **Prototyped:** `e9_one_way_down`: three grenades, each into the last crater, go through 2.5 m of earth. Played: works, but a wrong guess costs only another few grenades. Wants ground that shatters at the first blast (glass), so the player must stand right before throwing. | X | Body | Height |
 | E7 | A stack of boxes blocks an earth ledge that is the only way on. A grenade would take the ledge too: carry them off, or topple them from the side. **Prototyped:** `e7_crates_on_the_corner`: the ledge is a walkway hanging from its corner, and the crates stand on the corner. Played: works; the player blasted first and the walkway dropped, as meant. | X | Objects | Height |
 | E8 | A tree stands by a gap. Dig under the roots on the far side and it falls across as a bridge; dig the near side and it falls away. Not buildable yet: a lollipop tree's trunk is 0.07 m thick, and a menhir tall enough to span a gap past a running jump is anchored 3 m down and rolls once down. | X | Objects | Blast |
 
@@ -394,9 +403,9 @@ thing the puzzle turns on.
 |---|---|---|---|---|
 | C1 | A roller in a pen, seen through a gap, with a soft wall between it and the exit. Stand behind the wall. | T | | Safety |
 | C2 | A roller patrols the hollow the player must cross. Crater its path and it is stranded in the hole. **Prototyped:** `c2_roller_in_the_hollow`: the hollow's sides are open to the sky, so a hit throws the player off. Played: too easy to run past the roller in a 16 m hollow; now 5 m wide and 18 m long. | C | Earth | Blast |
-| C3 | The same hollow with no grenades and a pool above it. Flood it. | C | Water | Water |
+| C3 | The same hollow with a pool above it. Flood it. **Needs a rethink:** it rested on having no grenades; with them, cratering the roller's path (C2) works here too. | C | Water | Water |
 | C4 | A bell-carrier follows, slowly. Lead it onto a float, a seesaw or a weak earth bridge: it is the heaviest thing in the room. **Prototyped:** `c4_bell_on_the_bridge`: it stands on the only bridge; shove it off, dig it out, or draw it off and go round. Played: a blast on the bridge dropped the far island as rubble, since nothing holds a floating island up but the bridge; and the carrier is jumped over. Wants islands that hold without the bridge, and a carrier that fills the way (a low roof, a narrow ledge). | C | Objects | Safety |
-| C5 | A piper on a rock and no grenades anywhere. Stand where its throw should land. | C | Earth | Safety |
+| C5 | A piper on a rock and no grenades anywhere. Stand where its throw should land. **Needs a rethink:** the player always has grenades, so the piper's bomb has to land where theirs cannot. | C | Earth | Safety |
 | C6 | A mussel beside a path a stalker walks. Draw the stalker across it. **Prototyped:** `c6_mussel_and_stalker`. Played: the mussel is jumped over. Wants a mussel that fills the way, under a low roof. | X | | Safety |
 | C8 | A roller cannot be led to a far bank the player cannot reach. Dig a groove that carries it there once it is rolling. | C | Earth | Blast |
 | C9 | A bell-carrier and a seesaw: lead it onto the low end and whatever sits on the other is thrown. | C | Objects | Safety |
@@ -505,7 +514,7 @@ buildable:
   linked basin.** Bodies do not hold back the water field, and rubble is too
   little to raise a level.
 - **E4, F2–F7, O4–O9, M5, W5–W10, B3, B4, C1, C3, C5, C7–C9.** Variations on
-  what the prototyped rooms showed, or waiting on limited grenades, death
+  what the prototyped rooms showed, or waiting on a rethink (E4, C3, C5), death
   and respawn, or diving.
 
 ## Order
@@ -536,7 +545,7 @@ each hard one:
 | 9 | O1 | Rest; pushing |
 | 10 | O2 | First combination: water lifts an object |
 | 11 | C1 | First creature, behind a wall |
-| 12 | C3 | Finale: water against a roller |
+| 12 | C3 | Finale: water against a roller (C3 needs a rethink first) |
 
 ## What has to be built
 
@@ -546,7 +555,6 @@ each hard one:
 | Impact bands | *Harm*: shoves, knockdowns and deaths judged by the player's change in velocity | Not started |
 | Knocked-down state | *Harm*: a heavy hit tumbles the player out of control | Not started |
 | Room reset at a shrine | Every room, since actions are irreversible | R rebuilds the room from its file; no shrine |
-| Grenades as a limited pickup | E4 and the Blast economy | Grenades are free |
 | Room exit | Every room | A `Goal` object exists; its trigger reaches 3 m below it, to rework |
 | A level with no ground | Sky rooms built only of floating pieces, so no route has terrain beside it to sculpt | Every terrain has a base height; islands are volumes over it |
 | Ground that shatters | E9: a surface (glass) that breaks at the first blast, so a guess costs the room | Not started |

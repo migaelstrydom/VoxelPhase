@@ -102,14 +102,6 @@ Creatures that tunnel through terrain.
 
 ---
 
-## Grenade scarcity
-
-How scarce grenades should be. `GAME_DESIGN.md` has a room give a few; one
-alternative is to replenish them automatically, one a minute up to a cap
-(say 5).
-
----
-
 ## More natural terrain primitives
 
 The terrain primitives look geometric. Levels want forms that read as natural

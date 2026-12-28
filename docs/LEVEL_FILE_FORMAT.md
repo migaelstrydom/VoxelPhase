@@ -21,9 +21,9 @@ A catalogue of level concepts that play to the engine's strengths: destructible 
 
 ### Destruction-Based Puzzles
 
-- **Blow Your Own Path**: Solid terrain walls blocking progress — figure out which spots to grenade to create footholds or tunnels. Limited grenade supply forces planning.
+- **Blow Your Own Path**: Solid terrain walls blocking progress — figure out which spots to grenade to create footholds or tunnels. A careless blast takes the ground a foothold needed.
 - **Structural Collapse**: A terrain bridge supports a platform you need to reach. Grenade the right support pillar so it tips toward you rather than falling into the void.
-- **Buried Treasure**: Hidden passages behind destructible walls of varying depth. Soft voxels hint at the right path; wasting grenades on hard rock leaves you stuck.
+- **Buried Treasure**: Hidden passages behind destructible walls of varying depth. Soft voxels hint at the right path; hard rock takes many times the grenades.
 
 ### Physics Playground
 
