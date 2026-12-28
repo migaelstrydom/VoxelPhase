@@ -32,8 +32,8 @@
 //! ```
 //!
 //! Fits and reduced surfaces are kept on disk by what they were made to
-//! (`crate::baked`): after a change to how they are made, raise
-//! `baked::VERSION`.
+//! (`crate::baked`): a change to how they are made needs `baked::VERSION`
+//! raised.
 
 mod collided;
 mod corners;

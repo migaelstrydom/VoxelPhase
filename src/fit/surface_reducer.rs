@@ -18,13 +18,14 @@
 use mesh_simplify::{simplify_to_errors, Mesh, Options};
 use nalgebra::Point3;
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 
 use super::corners::compacted;
 use super::drawn::Drawn;
 use super::fitter::Tolerance;
 use super::gauge::{gauge_within, Fit};
 use super::triangles::Triangles;
-use crate::baked::{self, write_triangles, Reader, Words};
+use crate::baked;
 use crate::collision::{SurfaceId, Triangle, TriangleSurface};
 
 /// How many bounds the simplifier is tried at, each half the last, before
@@ -39,14 +40,14 @@ const WELD: f32 = 1e-5;
 
 /// Reduces drawn surfaces to collide as their triangles, within a
 /// tolerance.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct SurfaceReducer {
     /// How far the reduced surface may stray from what is drawn, each way.
     tolerance: Tolerance,
 }
 
 /// A drawn surface reduced, and how far it was measured to stray.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReducedSurface {
     /// The corners the triangles use, each once.
     vertices: Vec<Point3<f32>>,
@@ -66,17 +67,10 @@ impl SurfaceReducer {
     /// what is drawn itself, welded, if no reduction tried holds to it. As
     /// kept on disk, if it is.
     pub fn reduce(&self, drawn: &[Triangle]) -> ReducedSurface {
-        baked::kept(
-            "surface",
-            |words| {
-                self.tolerance.write(words);
-                write_triangles(drawn, words);
-            },
-            || self.reduced(drawn),
-        )
+        baked::kept("surface", &(self, drawn), || self.reduce_afresh(drawn))
     }
 
-    fn reduced(&self, drawn: &[Triangle]) -> ReducedSurface {
+    fn reduce_afresh(&self, drawn: &[Triangle]) -> ReducedSurface {
         let (vertices, indices) = welded(drawn);
         let positions: Vec<[f32; 3]> = vertices.iter().map(|v| [v.x, v.y, v.z]).collect();
         let flat: Vec<u32> = indices.iter().flatten().copied().collect();
@@ -167,22 +161,6 @@ impl ReducedSurface {
     }
 }
 
-impl Words for ReducedSurface {
-    fn write(&self, out: &mut Vec<u32>) {
-        self.vertices.write(out);
-        self.indices.write(out);
-        self.fit.write(out);
-    }
-
-    fn read(from: &mut Reader) -> Option<Self> {
-        Some(Self {
-            vertices: Vec::read(from)?,
-            indices: Vec::read(from)?,
-            fit: Fit::read(from)?,
-        })
-    }
-}
-
 /// `triangles`' corners, those within [`WELD`] of one another as one, and the
 /// triangles as corners, without any that keeps fewer than three.
 fn welded(triangles: &[Triangle]) -> (Vec<Point3<f32>>, Vec<[u32; 3]>) {
@@ -238,6 +216,7 @@ fn triangles_of<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::baked::reread;
     use crate::fit::box_triangles;
 
     /// How many edges of `reduced` have no triangle across them.
@@ -268,5 +247,12 @@ mod tests {
         drawn[0].v0.x += 10.0 * WELD;
         let reduced = SurfaceReducer::new(Tolerance::HELD).reduce(&drawn);
         assert!(open_edges(&reduced) > 0);
+    }
+
+    #[test]
+    fn a_reduced_surface_is_read_as_it_was_written() {
+        let drawn = box_triangles(Point3::new(0.1, 0.2, 0.3), Point3::new(1.0, 1.1, 1.2));
+        let reduced = SurfaceReducer::new(Tolerance::HELD).reduce(&drawn);
+        assert_eq!(format!("{reduced:?}"), format!("{:?}", reread(&reduced)));
     }
 }

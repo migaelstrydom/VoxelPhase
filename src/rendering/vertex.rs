@@ -1,8 +1,9 @@
 use ash::vk;
 use nalgebra::{Vector2, Vector3, Vector4};
+use serde::{Deserialize, Serialize};
 use std::mem;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Vertex {
     pub pos: Vector3<f32>,

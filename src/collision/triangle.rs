@@ -1,6 +1,7 @@
 //! Triangle primitive for collision detection and spatial queries.
 
 use nalgebra::{Point3, Vector3};
+use serde::Serialize;
 
 use super::AABB;
 
@@ -9,7 +10,7 @@ use super::AABB;
 const LEAST_CROSS: f32 = 1e-10;
 
 /// A triangle represented by three vertices.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct Triangle {
     pub v0: Point3<f32>,
     pub v1: Point3<f32>,
@@ -37,11 +38,6 @@ impl Triangle {
             facing: Some(normal),
             ..self
         }
-    }
-
-    /// The unit normal it was [given](Self::facing), if it was.
-    pub fn given_normal(&self) -> Option<Vector3<f32>> {
-        self.facing
     }
 
     /// The face normal its corners give, not normalized: twice its area long.

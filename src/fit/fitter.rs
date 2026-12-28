@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use nalgebra::Isometry3;
+use serde::{Deserialize, Serialize};
 
 use super::drawn::Drawn;
 use super::gauge::Fit;
-use crate::baked::{Reader, Words};
 use crate::collision::ConvexHull;
 use crate::physics::ColliderDesc;
 
 /// How far colliders may stray from what is drawn, each way, m.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Tolerance {
     /// How far a collider may stand outside what is drawn.
     pub proud: f32,
@@ -48,22 +48,8 @@ impl Tolerance {
     }
 }
 
-impl Words for Tolerance {
-    fn write(&self, out: &mut Vec<u32>) {
-        self.proud.write(out);
-        self.sunk.write(out);
-    }
-
-    fn read(from: &mut Reader) -> Option<Self> {
-        Some(Self {
-            proud: f32::read(from)?,
-            sunk: f32::read(from)?,
-        })
-    }
-}
-
 /// What a fitter made for a drawn surface, and how well it fits.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fitted {
     /// The hulls, each with its frame in the frame of what was drawn.
     pub hulls: Vec<(Isometry3<f32>, Arc<ConvexHull>)>,
@@ -79,20 +65,6 @@ impl Fitted {
             ColliderDesc::convex_hull(hull.clone())
                 .offset_translation(frame.translation.vector)
                 .offset_rotation(frame.rotation)
-        })
-    }
-}
-
-impl Words for Fitted {
-    fn write(&self, out: &mut Vec<u32>) {
-        self.hulls.write(out);
-        self.fit.write(out);
-    }
-
-    fn read(from: &mut Reader) -> Option<Self> {
-        Some(Self {
-            hulls: Vec::read(from)?,
-            fit: Fit::read(from)?,
         })
     }
 }

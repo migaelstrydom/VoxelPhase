@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use nalgebra::{Isometry3, Point3, Translation3, Vector3};
+use serde::Serialize;
 
 use super::drawn::Drawn;
 use super::fitter::{Fitted, Fitter, Tolerance};
@@ -18,7 +19,7 @@ use super::gauge::{gauge, proud};
 use super::hull::{extremes, Corners};
 use super::lump::Lump;
 use super::shapes::Shapes;
-use crate::baked::{self, write_triangles, Words};
+use crate::baked;
 use crate::collision::hull_split::Plane;
 use crate::collision::ConvexHull;
 use crate::collision::ConvexShape;
@@ -44,7 +45,7 @@ const LEAST_GAIN: f32 = 0.002;
 const AS_GOOD: f32 = 0.005;
 
 /// What bounds the hulls of one fit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct HullLimits {
     /// Most hulls a fit may be: every one is tested against whatever
     /// comes near the body.
@@ -72,7 +73,7 @@ impl Default for HullLimits {
 /// stands furthest outside the drawn surface cut in two until none stands
 /// out past the tolerance or the limits run out, and hulls that fit as
 /// one joined.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct HullFitter {
     pub limits: HullLimits,
 }
@@ -160,21 +161,14 @@ fn sunk_aim(tolerance: Tolerance) -> f32 {
 impl Fitter for HullFitter {
     /// As kept on disk, if it is.
     fn fit(&self, drawn: &Drawn, tolerance: Tolerance) -> Fitted {
-        baked::kept(
-            "hulls",
-            |words| {
-                self.limits.hulls.write(words);
-                self.limits.corners.write(words);
-                tolerance.write(words);
-                write_triangles(drawn.triangles(), words);
-            },
-            || self.fitted(drawn, tolerance),
-        )
+        baked::kept("hulls", &(self, tolerance, drawn.triangles()), || {
+            self.fit_afresh(drawn, tolerance)
+        })
     }
 }
 
 impl HullFitter {
-    fn fitted(&self, drawn: &Drawn, tolerance: Tolerance) -> Fitted {
+    fn fit_afresh(&self, drawn: &Drawn, tolerance: Tolerance) -> Fitted {
         let fitting = Fitting {
             drawn,
             tolerance,
@@ -474,7 +468,7 @@ mod tests {
     use nalgebra::UnitQuaternion;
 
     use super::*;
-    use crate::baked::Reader;
+    use crate::baked::reread;
     use crate::collision::convex_hull::MAX_HULL_VERTICES;
     use crate::fit::box_triangles;
 
@@ -805,12 +799,7 @@ mod tests {
     fn a_fit_is_read_as_it_was_written() {
         for drawn in [an_l(), ball(48, 24, |_, _| 1.0)] {
             let fitted = HullFitter::default().fit(&drawn, Tolerance::STANDING);
-            let mut words = Vec::new();
-            fitted.write(&mut words);
-            let mut reader = Reader::new(&words);
-            let read = Fitted::read(&mut reader).unwrap();
-            assert!(reader.is_done());
-            assert_eq!(format!("{fitted:?}"), format!("{read:?}"));
+            assert_eq!(format!("{fitted:?}"), format!("{:?}", reread(&fitted)));
         }
     }
 }

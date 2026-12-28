@@ -4,6 +4,7 @@ use std::collections::hash_map::Entry;
 
 use nalgebra::{Matrix3, Point3, UnitQuaternion, Vector3};
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
 use super::coplanar_faces::coplanar_neighbours;
@@ -23,7 +24,7 @@ const MIN_THICKNESS_RATIO: f32 = 0.01;
 pub(super) const MIN_FACE_SHARE: f32 = 1e-6;
 
 /// A face of a convex hull.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HullFace {
     /// Indices into `ConvexHull::vertices` (CCW winding from outside).
     pub vertex_indices: SmallVec<[u16; 6]>,
@@ -56,7 +57,8 @@ pub struct HullEdgeAdj {
 /// Vertices and normals are in local space. The `ShapeView` layer handles
 /// world-space transforms. Construction validates vertex count and minimum
 /// thickness — hull generation from point clouds is out of scope.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "HullOutline", into = "HullOutline")]
 pub struct ConvexHull {
     /// Vertices of the hull in local space.
     pub vertices: Vec<Vector3<f32>>,
@@ -79,6 +81,29 @@ pub struct ConvexHull {
     /// Each face's bounding ball, in the order of `faces`: the middle of
     /// its corners, and how far the furthest corner is from it.
     face_balls: Vec<(Vector3<f32>, f32)>,
+}
+
+/// What a hull is written as: the rest is worked out from it, the same each
+/// time.
+#[derive(Serialize, Deserialize)]
+struct HullOutline {
+    vertices: Vec<Vector3<f32>>,
+    faces: Vec<HullFace>,
+}
+
+impl From<ConvexHull> for HullOutline {
+    fn from(hull: ConvexHull) -> Self {
+        Self {
+            vertices: hull.vertices,
+            faces: hull.faces,
+        }
+    }
+}
+
+impl From<HullOutline> for ConvexHull {
+    fn from(outline: HullOutline) -> Self {
+        Self::new(outline.vertices, outline.faces)
+    }
 }
 
 impl ConvexHull {

@@ -126,7 +126,7 @@ struct Soak {
 
 fn main() -> ExitCode {
     env_logger::init();
-    baked::open(baked::Use::Read);
+    baked::open(baked::Mode::Read);
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(Some(args)) => args,
         Ok(None) => return ExitCode::SUCCESS,

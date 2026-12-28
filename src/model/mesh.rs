@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use nalgebra::Vector3;
 use rustc_hash::FxHashSet;
+use serde::{Deserialize, Serialize};
 
 use crate::rendering::vertex::Vertex;
 
@@ -14,7 +15,7 @@ const WELD_GRID: f32 = 1e-5;
 
 /// Triangles over vertices, in no material: what a shape makes, before a
 /// model puts it in one.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Mesh {
     pub vertices: Vec<Vertex>,
     /// Three to a triangle, wound counter-clockwise seen from outside.

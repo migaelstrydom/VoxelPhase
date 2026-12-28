@@ -15,7 +15,7 @@ fn setup_logging() {
 
 fn main() -> EngineResult<()> {
     setup_logging();
-    baked::open(baked::Use::Read);
+    baked::open(baked::Mode::Read);
 
     let level_path = std::env::args()
         .nth(1)

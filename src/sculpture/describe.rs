@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use nalgebra::{Isometry3, Vector3};
+use serde::{Deserialize, Serialize};
 
 use super::tint::{ContactShade, Tint};
 use crate::model::Transform;
@@ -12,7 +13,7 @@ use crate::shape::Shape;
 /// A place in a look's list of materials. A sculpture is made against
 /// slots, once a run; the materials a level loaded are given for them only
 /// when a model is asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Slot(pub usize);
 
 /// Whether a triangle of a slot's mesh is taken into another slot, by

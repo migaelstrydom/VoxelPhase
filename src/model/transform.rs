@@ -1,9 +1,10 @@
 //! A part's translation, rotation and scale relative to its parent.
 
 use nalgebra::{Matrix4, UnitQuaternion, Vector3};
+use serde::{Deserialize, Serialize};
 
 /// Local transform relative to parent.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Transform {
     pub translation: Vector3<f32>,
     pub rotation: UnitQuaternion<f32>,

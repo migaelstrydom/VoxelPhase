@@ -21,13 +21,14 @@ slow steps on disk, and the game takes them from there.
 1. **After changing how something looks, run `bake`** on the levels it is in.
    Forgetting costs a slow launch and nothing else.
 2. **After changing the code that works on what is carved**, raise
-   `baked::VERSION` and run `bake`. That is `crates/mesh_simplify`,
-   `sculpture/levels.rs` and what it calls, `shape/measure.rs`, `fit/`, and
-   how a `ConvexHull` is built. Forgetting this one leaves the old code's
-   levels and fits in use. `bake --check` says whether anything kept differs
-   from what the code makes now.
+   `baked::VERSION` and run `bake`. The list of that code is on `VERSION`
+   itself (`src/baked/store.rs`). Forgetting this one leaves the old code's
+   levels and fits in use. If in doubt: bake before the change, and after it
+   `bake --check` says whether anything kept differs from what the code makes
+   now, and how much there was nothing kept to compare with.
 
-The game logs how many looks it had to make itself. `level_viewer`,
+After a level's objects are spawned, the game logs how many of their levels
+and fits it had to make itself. `level_viewer`,
 `character_viewer` and `render_perf` read what is kept too. The tools that
 judge art (`level_pops`, `visual_bench`, `level_check`, `fit_probe`) and every
 test make it afresh, so none of them passes on old work.
@@ -44,9 +45,12 @@ test make it afresh, so none of them passes on old work.
 - **The game never saves.** Filling is the tool's work, not a launch's.
 - **One folder for every worktree and session**, in the system's place for
   caches (`~/Library/Caches/voxel_phase/baked_art`, or under
-  `$XDG_CACHE_HOME` or `~/.cache`), or where `VP_BAKED_ART` says. Different art has different
-  keys, so sessions cannot disturb one another. Not in the repository, which
-  is synced between machines.
+  `$XDG_CACHE_HOME` or `~/.cache`), or where `VP_BAKED_ART` says. Different
+  art has different keys, so sessions cannot disturb one another. Not in the
+  repository, which is synced between machines.
+- **What goes in the key is derived** (serde, written by `postcard`), so a
+  field added to a fitter, a tolerance or a carving is in it from the start,
+  with no list to keep up.
 - **A file is written whole or not at all**, and carries a hash of itself. One
   that is damaged counts as not there.
 - **Nothing is pruned.** What changed looks leave behind stays until the

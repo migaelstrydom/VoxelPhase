@@ -14,17 +14,18 @@
 //!                to it shows (`seen`)
 //! ```
 //!
-//! After a change to how a level is made, here or in what this calls, raise
-//! [`baked::VERSION`](crate::baked::VERSION).
+//! A change to what it answers needs [`baked::VERSION`](crate::baked::VERSION)
+//! raised.
 
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
-use super::describe::Slot;
+use super::carving::{Carving, Slots};
 use super::seen::{sides, Change, Drawn};
 use super::shading::shaded_as;
 use super::simplify::simplified_together;
-use crate::baked::{self, Reader, Words};
-use crate::model::{Detail, Mesh, Transform};
+use crate::baked;
+use crate::model::{Detail, Transform};
 use crate::shape::measure::MeasuredAgainst;
 
 /// How many times fewer triangles each level asks of the simplifier than
@@ -37,6 +38,9 @@ const MOST_KEPT: f32 = 0.75;
 
 /// The most levels a sculpture has, the finest included.
 const MOST_LEVELS: usize = 6;
+
+/// The coarsest a level can be.
+pub(super) const COARSEST: Detail = Detail::coarsened(MOST_LEVELS as u8 - 1);
 
 /// How much a change of level may show, as [`Change::most`] says it: less
 /// than is seen at a glance.
@@ -57,8 +61,9 @@ const HEIGHTS: [f32; 2] = [-20.0, 30.0];
 const ACROSS: usize = 450;
 
 /// The sculpture made at one level of detail.
+#[derive(Serialize, Deserialize)]
 pub(super) struct Level {
-    pub(super) parts: Vec<Carved>,
+    pub(super) parts: Vec<LevelPart>,
     /// How far it strays from the finest, m, or more if the change to it
     /// would show where that is a pixel.
     pub(super) deviation: f32,
@@ -106,47 +111,19 @@ fn held_back<'a>(finer: impl DoubleEndedIterator<Item = &'a Level>, level: &Leve
 }
 
 /// One part as made at a level: its transform, and a mesh per slot.
-pub(super) struct Carved {
+#[derive(Serialize, Deserialize)]
+pub(super) struct LevelPart {
     pub(super) transform: Transform,
-    pub(super) meshes: Vec<(Slot, Mesh)>,
-}
-
-/// A part's meshes by slot, in the part's frame.
-pub(super) type Slots = Vec<(Slot, Mesh)>;
-
-/// What a sculpture's levels are made from.
-pub(super) struct Carving {
-    /// Each part's.
-    pub(super) transforms: Vec<Transform>,
-    /// Each part's shapes whose coarser levels are simplified, at their
-    /// finest.
-    pub(super) simplified: Vec<Slots>,
-    /// Each part's shapes that make their own levels, at each they make up
-    /// to [`Carving::COARSEST`], finest first. Empty if there are none.
-    pub(super) own: Vec<Vec<Slots>>,
+    pub(super) meshes: Slots,
 }
 
 impl Carving {
-    /// The coarsest a level can be.
-    pub(super) const COARSEST: Detail = Detail::coarsened(MOST_LEVELS as u8 - 1);
-
     /// Every level worth having, finest first: the coarser ones as kept on
     /// disk, if they are.
     pub(super) fn levels(&self) -> Vec<Level> {
         let finest = self.level(joined(&self.simplified, self.own.first()), 0.0);
-        let coarser = baked::kept(
-            "levels",
-            |words| self.write(words),
-            || self.coarser(&finest),
-        );
+        let coarser = baked::kept("levels", self, || self.coarser(&finest));
         std::iter::once(finest).chain(coarser).collect()
-    }
-
-    /// Adds all of it to `words`.
-    fn write(&self, words: &mut Vec<u32>) {
-        self.transforms.write(words);
-        self.simplified.write(words);
-        self.own.write(words);
     }
 
     /// The levels coarser than `finest`, for as long as one comes out worth
@@ -212,7 +189,7 @@ impl Carving {
             .transforms
             .iter()
             .zip(meshes)
-            .map(|(transform, meshes)| Carved {
+            .map(|(transform, meshes)| LevelPart {
                 transform: transform.clone(),
                 meshes,
             })
@@ -260,7 +237,7 @@ fn joined(simplified: &[Slots], own: Option<&Vec<Slots>>) -> Vec<Slots> {
 /// as they were made.
 fn shaded_as_finest(
     simplified: &[Slots],
-    finest: &[Carved],
+    finest: &[LevelPart],
     measured: &[Vec<MeasuredAgainst>],
 ) -> Vec<Slots> {
     simplified
@@ -290,50 +267,15 @@ fn all_triangles(parts: &[Slots]) -> usize {
     parts.iter().map(triangles).sum()
 }
 
-impl Words for Slot {
-    fn write(&self, out: &mut Vec<u32>) {
-        self.0.write(out);
-    }
-
-    fn read(from: &mut Reader) -> Option<Self> {
-        usize::read(from).map(Self)
-    }
-}
-
-impl Words for Carved {
-    fn write(&self, out: &mut Vec<u32>) {
-        self.transform.write(out);
-        self.meshes.write(out);
-    }
-
-    fn read(from: &mut Reader) -> Option<Self> {
-        Some(Self {
-            transform: Transform::read(from)?,
-            meshes: Vec::read(from)?,
-        })
-    }
-}
-
-impl Words for Level {
-    fn write(&self, out: &mut Vec<u32>) {
-        self.parts.write(out);
-        self.deviation.write(out);
-    }
-
-    fn read(from: &mut Reader) -> Option<Self> {
-        Some(Self {
-            parts: Vec::read(from)?,
-            deviation: f32::read(from)?,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use nalgebra::Vector3;
+    use nalgebra::{UnitQuaternion, Vector3};
 
     use super::*;
+    use crate::baked::reread;
+    use crate::model::Mesh;
     use crate::rendering::colour::Colour;
+    use crate::sculpture::Slot;
     use crate::shape::{Block, Ellipsoid, Ovoid, Shape, Sweep};
 
     /// A thin ring on a wall in another slot, smeared into a triangle across
@@ -378,23 +320,27 @@ mod tests {
         let carving = Carving {
             transforms: vec![Transform {
                 translation: Vector3::new(0.1, 0.2, 0.3),
+                rotation: UnitQuaternion::from_euler_angles(0.4, 0.5, 0.6),
                 scale: Vector3::repeat(1.5),
-                ..Transform::default()
             }],
             simplified: vec![vec![(Slot(2), ball.mesh())]],
             own: Vec::new(),
         };
         let levels = carving.levels();
         assert!(levels.len() > 2);
-        let mut written = Vec::new();
-        levels.write(&mut written);
-        let mut reader = Reader::new(&written);
-        let read = Vec::<Level>::read(&mut reader).unwrap();
-        assert!(reader.is_done());
-        assert_eq!(read[1].parts[0].meshes[0].0, Slot(2));
-        assert_eq!(read[1].deviation, levels[1].deviation);
-        let mut again = Vec::new();
-        read.write(&mut again);
-        assert_eq!(written, again);
+        let all_of = |levels: &[Level]| -> Vec<String> {
+            levels
+                .iter()
+                .flat_map(|level| level.parts.iter().map(|part| (part, level.deviation)))
+                .flat_map(|(part, deviation)| {
+                    part.meshes.iter().map(move |(slot, mesh)| {
+                        let (vertices, indices) = (&mesh.vertices, &mesh.indices);
+                        let transform = &part.transform;
+                        format!("{deviation:?} {transform:?} {slot:?} {vertices:?} {indices:?}")
+                    })
+                })
+                .collect()
+        };
+        assert!(all_of(&levels) == all_of(&reread(&levels)));
     }
 }

@@ -23,16 +23,17 @@ raw-window-handle = "0.6.2"
 winit = "0.29.15"
 specs = { version = "0.20.0", features = ["derive"] }
 rayon = "1.10"
-nalgebra = "0.32"
+nalgebra = { version = "0.32", features = ["serde-serialize"] }
 image = "0.24"
 noise = "0.9"        # Procedural noise for terrain generation
-smallvec = "1.13"    # Small inline vectors for contact points
+smallvec = { version = "1.13", features = ["serde"] }    # Small inline vectors for contact points
 fontdue = "0.9"      # Font rasterization for debug text overlay
 rand = "0.8"         # Random number generation for particles
 generational-arena = "0.2"  # Handle-based storage for physics objects
 rustc-hash = "2.1.1"
 ron = "0.8"                  # Rusty Object Notation for level files
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
+postcard = { version = "1.1", default-features = false, features = ["use-std"] }  # Baked art on disk
 
 # Scenario test suites, one per area: whole scenes simulated for seconds,
 # which `cargo test` leaves out. Unit tests always run.

@@ -157,9 +157,8 @@ example.
    This keeps the slow steps of making it on disk, so that the game starts
    faster (`docs/BAKED_ART.md`). Any change to a look needs it again.
    Forgetting costs a slow launch and never draws old art. **But** if you
-   changed the code that works on what is carved (the simplifier, the
-   measuring, `sculpture/levels.rs` and what it calls, `fit/`), raise
-   `baked::VERSION` first, or the old code's results stay in use.
+   changed the code that works on what is carved, which `baked::VERSION`
+   lists, raise that first, or the old code's results stay in use.
 
 ### The shapes
 

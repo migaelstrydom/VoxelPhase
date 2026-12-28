@@ -11,13 +11,13 @@
 //!                                                .collision_surface(part, tolerance) ──▶ triangles to collide as (kept)
 //! ```
 //!
-//! The coarser levels are kept on disk by what was carved (`crate::baked`):
-//! after a change to how they are made (`levels` and what it calls), raise
-//! `baked::VERSION`.
+//! The coarser levels are kept on disk by what was carved (`crate::baked`): a
+//! change to how they are made needs `baked::VERSION` raised.
 //!
 //! How to build a spawnable's look with one: `src/app/spawnables/README.md`.
 
 mod cache;
+mod carving;
 mod describe;
 mod hairlines;
 mod levels;

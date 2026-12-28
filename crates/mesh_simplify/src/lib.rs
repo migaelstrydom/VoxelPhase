@@ -21,8 +21,8 @@
 //! distance to the planes about each point, rooted), not a bound: a caller
 //! that must know how far the result strays measures it.
 //!
-//! The game keeps what this makes on disk: after a change to what it answers,
-//! raise `baked::VERSION` there.
+//! The game keeps what this makes on disk: a change to what it answers needs
+//! `baked::VERSION` there raised.
 
 mod collapse;
 mod quadric;

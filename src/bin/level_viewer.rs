@@ -65,7 +65,7 @@ const DEFAULT_RUN: f32 = 1.0;
 
 fn main() {
     env_logger::init();
-    baked::open(baked::Use::Read);
+    baked::open(baked::Mode::Read);
 
     let options = match parse_args() {
         Ok(Some(options)) => options,
