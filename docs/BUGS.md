@@ -11,3 +11,4 @@ an entry goes when its fix lands. What is yet to be built is in [TODO.md](TODO.m
 - **High CPU ms in the Cavalcade.** Needs a profile to say why.
 - **An outcrop collides as hulls in the Banquet.** The log warns that its surface "could not be divided" (`app/spawnables/outcrop/laid`).
 - **A blow that tips a thing reads too hard.** `physics/hit` multiplies the fastest corner's speed by the mass at the patch's centre: a jump off a mussel's rim read 3.9 m/s for a true 0.8.
+- **Archimedes' balance beam doesn't fall far enough on Linux.** The test `it_falls_when_a_column_goes` fails on Armadillo and passes on the Mac: the beam ends 1.58 m up, where the limit is 1.5.
