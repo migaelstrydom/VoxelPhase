@@ -320,7 +320,9 @@ impl<'a> System<'a> for FlyerLocomotionSystem {
                         .and_then(|terrain| {
                             [position, ahead]
                                 .into_iter()
-                                .filter_map(|at| terrain.mesh_surface_height_at(at.x, at.z))
+                                .filter_map(|at| {
+                                    terrain.mesh_surface_height_under(at.x, at.y, at.z)
+                                })
                                 .reduce(f32::max)
                         })
                         .map_or(f32::INFINITY, |ground| position.y - ground - flyer.skims_at);
@@ -329,7 +331,9 @@ impl<'a> System<'a> for FlyerLocomotionSystem {
                 None => {
                     let ground = terrain
                         .as_ref()
-                        .and_then(|terrain| terrain.mesh_surface_height_at(position.x, position.z))
+                        .and_then(|terrain| {
+                            terrain.mesh_surface_height_under(position.x, position.y, position.z)
+                        })
                         .unwrap_or(position.y - flyer.cruise_height);
                     let ground = territories
                         .get(entity)
@@ -461,7 +465,13 @@ fn wrap_angle(angle: f32) -> f32 {
 mod tests {
     use std::f32::consts::FRAC_PI_2;
 
+    use nalgebra::Point3;
+    use specs::{Builder, RunNow, World, WorldExt};
+
     use super::*;
+    use crate::level::loader::cave_level;
+    use crate::level_check::build_terrain;
+    use crate::physics::{ColliderDesc, RigidBodyDesc};
 
     /// Wings a metre long from shoulders a tenth of a metre out, hinged
     /// fore and aft with their leading edges ahead: parts 1 and 2 of a
@@ -750,5 +760,41 @@ mod tests {
         assert!((cruising - WINGS.hard_rate).abs() < 0.02);
         let ambling = beats_in_a_second(Vector3::new(0.5 * FLYER.speed, 0.0, 0.0));
         assert!(gliding < ambling && ambling < cruising);
+    }
+
+    /// Weightless and at rest at its cruising height over a cave's floor at
+    /// -14 m, it holds there: the hill's top, 9 m over it, is not its ground.
+    #[test]
+    fn it_holds_its_height_over_the_floor_of_the_cave_it_is_in() {
+        let terrain = build_terrain(&cave_level("None"));
+        let floor = terrain
+            .mesh_surface_height_near(0.3, -14.0, 0.2)
+            .expect("the cave has a floor");
+        let mut world = World::new();
+        RunNow::setup(&mut FlyerLocomotionSystem, &mut world);
+        world.insert(Time::fixed(1.0 / 60.0));
+        world.insert(terrain);
+        let body = {
+            let physics = &mut world.write_resource::<PhysicsResource>().world;
+            let at = Point3::new(0.3, floor + FLYER.cruise_height, 0.2);
+            let body =
+                physics.create_body(RigidBodyDesc::dynamic().position(at).gravity_scale(0.0));
+            physics.attach_collider(body, ColliderDesc::sphere(0.25));
+            body
+        };
+        world
+            .create_entity()
+            .with(FLYER)
+            .with(CharacterIntent::default())
+            .with(RigidBodyComponent(body))
+            .build();
+
+        for _ in 0..30 {
+            FlyerLocomotionSystem.run_now(&world);
+        }
+
+        let physics = &world.read_resource::<PhysicsResource>().world;
+        let climb = physics.body(body).unwrap().linear_velocity().y;
+        assert!(climb.abs() < 0.01, "it set off at {climb} m/s");
     }
 }

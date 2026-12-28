@@ -749,6 +749,18 @@ impl TerrainWorld {
             .min_by(|a, b| (a - y).abs().total_cmp(&(b - y).abs()))
     }
 
+    /// The height of the ground a body at `(x, y, z)` is over: in a cavern its
+    /// floor, not the hill's top. For a point inside rock, the ground on top
+    /// of that rock. `None` where nothing but void is below.
+    pub fn mesh_surface_height_under(&self, x: f32, y: f32, z: f32) -> Option<f32> {
+        let mut heights = self.mesh_surface_heights_at(x, z).into_iter();
+        if self.is_mesh_solid_at(x, y, z) {
+            heights.take_while(|height| *height > y).last()
+        } else {
+            heights.find(|height| *height <= y)
+        }
+    }
+
     /// Every mesh surface a vertical line at (x, z) passes through, facing up
     /// or down, in no particular order.
     pub fn mesh_hits_at(&self, x: f32, z: f32) -> Vec<RayHit> {
@@ -1257,6 +1269,28 @@ mod tests {
             !world.is_mesh_solid_at(4.0, top + 0.2, 4.0),
             "0.2 m above a surface at {top} is air, not rock"
         );
+    }
+
+    /// A floor at 2 m under a slab from 6 to 8 m.
+    #[test]
+    fn the_ground_under_a_point_is_the_floor_it_is_in_not_the_roof_over_it() {
+        let slab = |name: &str, low: f32, high: f32| {
+            let grid = slab_grid(1.0, Point3::new(0.0, low, 0.0), Point3::new(8.0, high, 8.0));
+            Segment::new(name, SegmentFrame::identity(), grid, Vec::new())
+        };
+        let world = TerrainWorld::from_segments_headless(vec![
+            slab("floor", 0.0, 2.0),
+            slab("roof", 6.0, 8.0),
+        ]);
+        let under = |y: f32| world.mesh_surface_height_under(4.3, y, 4.2);
+        for (y, ground) in [(9.0, 8.0), (7.0, 8.0), (5.5, 2.0), (3.0, 2.0), (1.0, 2.0)] {
+            let found = under(y).expect("there is ground there");
+            assert!(
+                (found - ground).abs() < 0.05,
+                "from {y} m the ground is at {found} m, not {ground} m"
+            );
+        }
+        assert_eq!(under(-1.0), None, "under the floor is only void");
     }
 
     /// A ray along an edge or through a vertex hits every triangle there;

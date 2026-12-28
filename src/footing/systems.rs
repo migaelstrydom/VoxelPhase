@@ -158,11 +158,19 @@ fn raise_dust(
     terrain: Option<&TerrainWorld>,
     footings: &[Footing],
 ) {
+    let Some(terrain) = terrain else {
+        return;
+    };
     for footing in footings {
+        // Its points are in the ground it stands in, which is not the highest
+        // there if it stands in a cave.
+        let Some(foot) = footing.points.first() else {
+            continue;
+        };
         let corners = footing.outline.corners();
         let apart = corners.len().div_ceil(DUST_PLACES).max(1);
         for at in corners.iter().step_by(apart) {
-            let Some(top) = terrain.and_then(|t| t.mesh_surface_height_at(at.x, at.y)) else {
+            let Some(top) = terrain.mesh_surface_height_under(at.x, foot.y, at.y) else {
                 continue;
             };
             lazy.create_entity(entities)
@@ -228,11 +236,13 @@ mod tests {
     use specs::{Entity, RunNow, World, WorldExt};
 
     use super::super::bed::{Bed, BEDDED};
+    use super::super::support::Outline;
     use super::*;
     use crate::app::breakage;
     use crate::app::world_builder::WorldBuilder;
     use crate::collision::convex_hull::cube_hull;
     use crate::fracture::{Bond, PartGraph};
+    use crate::level::loader::cave_level;
     use crate::level::{resolve_placements, Level};
     use crate::level_check::build_terrain;
     use crate::physics::{BodyType, ColliderDesc, RigidBodyDesc};
@@ -593,5 +603,40 @@ mod tests {
         );
         let pieces = bench.world.read_storage::<RigidBodyComponent>();
         assert_eq!(pieces.join().count(), 2);
+    }
+
+    /// What creaks in a cave raises dust from the cave's floor, not from the
+    /// hill over it.
+    #[test]
+    fn dust_rises_from_the_ground_a_footing_stands_in() {
+        let mut world = World::new();
+        world.register::<Position>();
+        world.register::<ParticleEmitter>();
+        let terrain = build_terrain(&cave_level("None"));
+        let foot = Point3::new(0.3, -14.3, 0.2);
+        let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+        let footing = Footing {
+            constraints: Vec::new(),
+            points: vec![foot],
+            outline: Outline::round(
+                corners.map(|(x, z)| from_above(foot + Vector3::new(x, 0.0, z))),
+            ),
+        };
+
+        raise_dust(
+            &world.entities(),
+            &world.read_resource::<LazyUpdate>(),
+            Some(&terrain),
+            &[footing],
+        );
+        world.maintain();
+
+        let positions = world.read_storage::<Position>();
+        let puffs: Vec<f32> = (&positions).join().map(|at| at.0.y).collect();
+        assert!(!puffs.is_empty(), "no dust rose");
+        assert!(
+            puffs.iter().all(|y| (y + 14.0).abs() < 0.5),
+            "dust rose at {puffs:?}, not from the floor at -14"
+        );
     }
 }
