@@ -207,6 +207,11 @@ impl ShadowRenderer {
         }
     }
 
+    /// Whether a caster within `bounds` (world space) can land in the map.
+    pub fn takes(&self, bounds: &AABB) -> bool {
+        self.enabled && reaches_light_box(&self.light_view_proj, bounds)
+    }
+
     /// Add one caster, whose mesh the geometry draw that owns it has already
     /// appended to the frame's buffers. One with `bounds` (world space) is
     /// left out when none of it can land in the map, which is aimed by then
@@ -217,8 +222,7 @@ impl ShadowRenderer {
         draw: &DrawInfo,
         bounds: Option<&AABB>,
     ) -> bool {
-        let in_map = bounds.is_none_or(|b| reaches_light_box(&self.light_view_proj, b));
-        if self.enabled && in_map {
+        if self.enabled && bounds.is_none_or(|b| self.takes(b)) {
             self.casters.push(Caster {
                 model: *model,
                 draw: *draw,

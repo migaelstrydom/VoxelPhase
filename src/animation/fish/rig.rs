@@ -302,7 +302,7 @@ pub(super) fn hashed(key: u32, salt: u32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use nalgebra::{Vector2, Vector4};
 
     use super::*;
@@ -312,7 +312,7 @@ mod tests {
 
     /// One strip of fin, rooted along Z from 0 to 4 m and reaching 0.5 m
     /// out along X, a vertex at each metre along its edge.
-    fn fin() -> RippledFin {
+    pub fn fin() -> RippledFin {
         let vertex = |x: f32, z: f32| Vertex {
             pos: Vector3::new(x, 0.0, z),
             color: Vector4::repeat(1.0),
@@ -333,7 +333,7 @@ mod tests {
         }
     }
 
-    const WAVE: FinWave = FinWave {
+    pub const WAVE: FinWave = FinWave {
         wavelength: 2.0,
         idle_rate: 0.5,
         cruise_rate: 1.5,

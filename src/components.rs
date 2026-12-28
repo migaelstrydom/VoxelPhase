@@ -98,11 +98,25 @@ impl PosedModel {
 /// that shape and drawn in the entity's frame, as a [`ModelInstance`] is. Its
 /// primitives are uploaded afresh each frame, so it is for small meshes that
 /// deform: a trampoline's bed, not a level's worth of props.
-#[derive(Component, Default)]
+#[derive(Component)]
 #[storage(VecStorage)]
 pub struct ProceduralMesh {
     /// The mesh's primitives, in the entity's own frame.
     pub primitives: Vec<MeshPrimitive>,
+    /// Whether the last frame drawn showed any of it: on screen, in the
+    /// shadow map or in a reflection. `RenderSystem` writes it, so that a
+    /// system whose shaping is dear can leave alone a mesh nobody sees.
+    /// True until a frame has been drawn.
+    pub seen: bool,
+}
+
+impl Default for ProceduralMesh {
+    fn default() -> Self {
+        Self {
+            primitives: Vec::new(),
+            seen: true,
+        }
+    }
 }
 
 #[derive(Component, Debug, Default)]

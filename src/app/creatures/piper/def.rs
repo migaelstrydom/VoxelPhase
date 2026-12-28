@@ -345,7 +345,10 @@ impl Spawnable for PiperDef {
                 poses,
                 frame: PoseFrame::Entity,
             })
-            .with(ProceduralMesh { primitives: shaped })
+            .with(ProceduralMesh {
+                primitives: shaped,
+                ..Default::default()
+            })
             .with(Renderable)
             .with(all_round(RANGE.1))
             .with(lobber)

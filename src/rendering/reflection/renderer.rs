@@ -43,7 +43,7 @@ use crate::rendering::in_flight::{FrameSlot, PerFrame};
 use crate::rendering::mesh_source::MeshBindings;
 use crate::rendering::profile::{GpuSpan, GpuTimer};
 use crate::rendering::reflection::atlas::ProbeAtlas;
-use crate::rendering::reflection::caster::ProbeCaster;
+use crate::rendering::reflection::caster::{BoundingSphere, ProbeCaster};
 use crate::rendering::reflection::config::ProbeConfig;
 use crate::rendering::reflection::face::CubeFace;
 use crate::rendering::reflection::faces::{FaceUniforms, GpuProbeFace, MAX_FACES_PER_FRAME};
@@ -191,6 +191,15 @@ impl ProbeRenderer {
     /// live to capture them.
     pub fn collecting(&self) -> bool {
         !self.pool.is_empty()
+    }
+
+    /// Whether an object within `sphere` might show in a probe this frame:
+    /// true when any live probe reaches it, whichever way that probe's faces
+    /// look.
+    pub fn reach_object(&self, sphere: &BoundingSphere) -> bool {
+        self.pool.live().any(|(_, probe)| {
+            sphere.within(&probe.centre, self.config.reach) && sphere.visible_from(&probe.centre)
+        })
     }
 
     /// Ask for a probe for `owner`, an object whose origin is at `centre`.

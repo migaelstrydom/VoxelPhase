@@ -45,7 +45,7 @@ use std::time::{Duration, Instant};
 pub struct RebuiltMeshes<'a> {
     humanoid: WriteStorage<'a, CharacterAnimator>,
     critter: WriteStorage<'a, CritterAnimator>,
-    procedural: ReadStorage<'a, ProceduralMesh>,
+    procedural: WriteStorage<'a, ProceduralMesh>,
     posed: ReadStorage<'a, PosedModel>,
 }
 
@@ -500,22 +500,24 @@ impl<'a> System<'a> for RenderSystem {
                         }
                     }
                     for (entity, procedural, pos, _renderable) in
-                        (&entities, &rebuilt.procedural, &positions, &renderables).join()
+                        (&entities, &mut rebuilt.procedural, &positions, &renderables).join()
                     {
                         let entity_matrix = Matrix4::new_translation(&pos.0)
                             * entity_rotation(entity, &orientations, &rotations);
+                        procedural.seen = false;
                         for primitive in &procedural.primitives {
-                            if let Err(e) = renderer.draw_procedural_primitive(
+                            match renderer.draw_procedural_primitive(
                                 draw_cb,
                                 primitive,
                                 &entity_matrix,
                                 &material_manager,
                                 &texture_manager,
                             ) {
-                                log::error!(
+                                Ok(seen) => procedural.seen |= seen,
+                                Err(e) => log::error!(
                                     "RenderSystem: Failed to draw a procedural mesh: {}",
                                     e
-                                );
+                                ),
                             }
                         }
                     }

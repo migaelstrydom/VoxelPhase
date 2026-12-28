@@ -1116,7 +1116,9 @@ impl Renderer {
 
     /// Draw a primitive rebuilt this frame, shaded by its own material: what
     /// `draw_model` does for a resident model's primitive, for one whose
-    /// vertices are uploaded afresh.
+    /// vertices are uploaded afresh. Returns whether anything shows it: one
+    /// out of sight of the camera, the shadow map and the probes is not
+    /// uploaded.
     pub fn draw_procedural_primitive(
         &mut self,
         cb: vk::CommandBuffer,
@@ -1124,17 +1126,34 @@ impl Renderer {
         world_transform: &Matrix4<f32>,
         material_manager: &MaterialManager,
         texture_manager: &TextureManager,
-    ) -> EngineResult<()> {
+    ) -> EngineResult<bool> {
+        if primitive.vertices.is_empty() {
+            return Ok(false);
+        }
+        let bounds = MeshBounds::of(&primitive.vertices);
+        if !self.shows(&BoundingSphere::around(&bounds, world_transform)) {
+            return Ok(false);
+        }
         let texture = material_manager.get_effective_texture(primitive.material);
         let surface = material_manager.get_surface_params(primitive.material);
-        self.draw_mesh_internal(
+        self.draw_streamed(
             cb,
             &primitive.vertices,
             &primitive.indices,
+            || bounds,
             world_transform,
             Shading::of(texture, surface, texture_manager)?,
             DrawOptions::OPAQUE,
-        )
+        )?;
+        Ok(true)
+    }
+
+    /// Whether a solid object within `sphere` might show anywhere this frame:
+    /// to the camera, in the shadow map or in a reflection.
+    fn shows(&self, sphere: &BoundingSphere) -> bool {
+        self.camera_view.contains(sphere)
+            || self.shadow.takes(&sphere.bounding_box())
+            || self.probes.reach_object(sphere)
     }
 
     /// Draw a procedural mesh (like a skeleton character or terrain chunk) using vertex colours.
@@ -1267,6 +1286,30 @@ impl Renderer {
         shading: Shading,
         options: DrawOptions,
     ) -> EngineResult<()> {
+        self.draw_streamed(
+            cb,
+            vertices,
+            indices,
+            || MeshBounds::of(vertices),
+            model,
+            shading,
+            options,
+        )
+    }
+
+    /// [`Self::draw_mesh_internal`] for a caller that knows, or can tell more
+    /// cheaply, the box round `vertices`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_streamed(
+        &mut self,
+        cb: vk::CommandBuffer,
+        vertices: &[Vertex],
+        indices: &[u32],
+        bounds: impl FnOnce() -> MeshBounds,
+        model: &Matrix4<f32>,
+        shading: Shading,
+        options: DrawOptions,
+    ) -> EngineResult<()> {
         if vertices.is_empty() || indices.is_empty() {
             return Ok(());
         }
@@ -1280,14 +1323,7 @@ impl Renderer {
             grew,
         );
 
-        self.submit_draw(
-            cb,
-            draw_info,
-            || MeshBounds::of(vertices),
-            model,
-            shading,
-            options,
-        )
+        self.submit_draw(cb, draw_info, bounds, model, shading, options)
     }
 
     /// Draw geometry already in a buffer, and hold the draw back or record

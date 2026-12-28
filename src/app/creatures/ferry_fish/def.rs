@@ -302,6 +302,7 @@ impl Spawnable for FerryFishDef {
         let rig = Self::rig(fins, muzzle, self.speed);
         let shaped = ProceduralMesh {
             primitives: rig.rest_meshes(),
+            ..Default::default()
         };
 
         vec![body
