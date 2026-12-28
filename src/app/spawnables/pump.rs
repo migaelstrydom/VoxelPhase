@@ -42,7 +42,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{millimetres, MadeOnce, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
-use crate::terrain::{GroundSpot, TerrainWorld};
+use crate::terrain::GroundSpot;
 
 /// How much of the bulb's radius its centre stands above the bed: the rest
 /// of its lower half is bedded.
@@ -362,7 +362,7 @@ mod tests {
     use crate::level_check::build_terrain;
     use crate::pump::PumpSystem;
     use crate::systems::PhysicsSyncSystem;
-    use crate::terrain::BlastConfig;
+    use crate::terrain::{BlastConfig, TerrainWorld};
     use crate::water::WaterWorld;
 
     const DT: f32 = 1.0 / 60.0;
