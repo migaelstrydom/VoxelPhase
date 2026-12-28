@@ -191,36 +191,33 @@ fn m8_borrow_a_bomb() -> Scenario {
     }
 }
 
-/// M9: the slab and the wall from home, the block from the islet, and home
-/// again to meet the solid at its dock. Its platform may have been turned by
-/// the blast and stand off the dock by a corner, so the pilot walks on until
-/// it has the solid, however far out that is.
+/// M9: the wall from home, the block from the islet, and home again to the
+/// solid at its dock. Should its platform lie short of the dock, the pilot
+/// walks on until it has the solid, however far out that is.
 fn m9_bring_it_home() -> Scenario {
     let start = (34.0, 11.2);
     Scenario {
         name: "room_m9_bring_it_home",
-        summary:
-            "Room M9: clear the lift, the wall and the block, and take the solid as it comes in",
+        summary: "Room M9: clear the wall and the block, and take the solid where it comes in",
         level: M9,
         start,
         yaw: 0.0,
         script: Script::new()
             .then(Beat::stand(0.5))
-            .then(throw(3.0, -12.7, 7.5, 18.8).named("the slab"))
             .then(throw(4.0, 0.0, 0.12, 1.0).named("the wall"))
             .then(await_platform(0.8, 34.0, 9.85, 13.6).named("wait for it"))
             .then(walk(start, (34.0, 13.6)).named("aboard"))
             .then(await_platform(1.0, 34.0, 9.85, 33.4).named("ride"))
             .then(walk((34.0, 33.4), (34.0, 35.6)).named("off"))
             .then(Beat::stand(0.6))
-            .then(throw(4.0, -19.0, 18.0, 23.6).named("the block"))
+            .then(throw(4.0, -18.0, 34.0, 23.4).named("the block"))
             .then(await_platform(0.8, 34.0, 9.85, 33.4).named("wait for it"))
             .then(walk((34.0, 35.8), (34.0, 33.2)).named("aboard"))
             .then(await_platform(1.0, 34.0, 9.85, 13.6).named("ride home"))
             .then(walk((34.0, 13.0), (34.0, 9.0)).named("ashore"))
             .then(walk((34.0, 8.8), (16.2, 8.8)).named("along the shore"))
             .then(walk((16.0, 8.8), (16.0, 11.2)).named("to the dock"))
-            .then(await_platform(1.2, 16.0, 9.85, 13.6).named("wait for the solid"))
+            .then(await_platform(0.55, 16.0, 9.75, 13.0).named("wait for the solid"))
             .then(
                 Beat::walk(DAWDLE)
                     .timed()

@@ -1,33 +1,39 @@
 // Room M9 — the solid comes to you (docs/GAME_DESIGN.md, Machines).
 //
-// The solid rides a platform of its own, far out over nothing, whose track
-// ends at the player's feet beside the brazier. Three things are in the way,
-// and each was a room of its own:
+// The solid rides a platform of its own, far out over nothing and high
+// against the sky, straight ahead as the player starts. Its track comes down
+// to the shore beside the brazier. Two things are in the way, and each was a
+// room of its own:
 // - The block it is stopped behind is out of any throw from home (M2, from
-//   further off). A throw from the ferry's end or its islet reaches it.
+//   further off). A throw from the ferry's islet reaches it.
 // - The ferry runs freely, through a wall that sweeps its rider off (M6).
 //   Open the wall over the slot first.
-// - A broad lift stands across the track, stopped under a slab (M7). Here it
-//   is to be cleared: let go it rises and falls, and the solid's platform
-//   passes under it, waiting for it if need be.
-// The wall comes before the block. The slab can be blown at any time, from
-// home or from the islet.
+// Then the solid comes home by itself, in 16 s, and waits.
 //
-// Stopped at the lift, the solid is 17 m from the islet and 21 m from home,
-// and the lift itself 12 m and 16 m: all past any jump.
+// What the numbers hold:
+// - The solid's track ends inside the shore, so that its platform comes to
+//   rest against the brink and stays there. Whoever is late finds it there.
+//   It rests a little below the shore. With its top above the shore, its
+//   edge can stop a walker; a quarter of a metre below, nobody walks back up.
+// - The block is only 2.4 m high: a hit anywhere on it clears the track, and
+//   leaves no stub that still stops the platform.
+// - A grenade gets 43 m before its fuse runs out, and by then it has fallen
+//   well below the block, 46 m from home. A steep throw over the wall from
+//   the ferry falls short of it by more than 6 m.
+// - The solid passes the islet 16 m off and the ferry 15 m, past any jump.
 //
 //               S (+z)
-//                 ◇  solid's platform             z = 61.6
-//                 ▪  block                        z = 59, 7 up to 11.5
+//                 ◇  solid's platform             z = 61.6, at 15
+//                 ▪  block                        z = 59, 12.8 up to 15.2
 //                 ┆
 //                 ┆                 ┌──────┐      z = 43
 //                 ┆                 │islet │
 //                 ┆                 └──────┘      z = 35
-//              ▭▭▭┆▭▭▭ lift, ▪ slab   ┆           z = 30
+//                 ┆                  ┆
 //                 ┆               ▓▓▓░░▓▓▓ wall   z = 23
 //                 ┆                  ▭ ferry
 //      ┌─────────────────────────────────────┐    z = 12
-//      │      ◎     ☺ spawn                  │    top at 10
+//      │      ◎    ☺ spawn                   │    top at 10
 //      └─────────────────────────────────────┘
 //   (x grows to the right; the player starts looking south, east (+x) on the left)
 Level(
@@ -63,32 +69,24 @@ Level(
                     // The islet the ferry goes to.
                     Platform(center: (36.5, 10.0, 39.0), half_extents: (3.0, 4.0), thickness: 1.0, material: Grass),
                     Platform(center: (36.5, 9.0, 39.0), half_extents: (3.0, 4.0), thickness: 2.0, material: Dirt),
-                    // The slab the lift is stopped under.
-                    Platform(center: (21.0, 11.25, 30.0), half_extents: (1.0, 1.2), thickness: 1.2, material: Dirt),
-                    // The block before the solid's platform. It has no foot to be hit: a
-                    // grenade thrown from home gets 43 m before its fuse runs out, and
-                    // lower the further it goes.
-                    Platform(center: (15.0, 11.5, 59.0), half_extents: (0.8, 0.8), thickness: 4.5, material: Dirt),
+                    // The block before the solid's platform, low enough to see the solid
+                    // over.
+                    Platform(center: (16.0, 15.2, 59.0), half_extents: (0.8, 0.8), thickness: 2.4, material: Dirt),
                 ],
             ),
 
             anchors: [],
             objects: [
-                // The solid's platform, all the way home.
+                // The solid's platform, all the way home and on into the shore, which
+                // stops it.
                 // About 800 kg a deck: a grenade nudges it rather than throwing it off
                 // its track.
                 MovingPlatform(
-                    waypoints: [(16.0, 9.85, 61.6), (16.0, 9.85, 13.6)],
+                    waypoints: [(16.0, 14.85, 61.6), (16.0, 9.75, 13.0)],
                     half_extents: (1.5, 0.15, 1.5),
                     speed: 3.0,
                     density: 300.0,
-                    carries: Some(Icosahedron),
-                ),
-                // The lift across its track.
-                MovingPlatform(
-                    waypoints: [(18.5, 9.85, 30.0), (18.5, 24.85, 30.0)],
-                    half_extents: (3.5, 0.15, 1.5),
-                    density: 300.0,
+                    carries: Some(Tetrahedron),
                 ),
                 // The ferry.
                 MovingPlatform(
@@ -108,7 +106,7 @@ Level(
 
     connections: [],
 
-    player_spawn: (20.0, 11.0, 5.0),
+    player_spawn: (17.5, 11.0, 5.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights
