@@ -50,8 +50,8 @@ use crate::plants::PlantPiece;
 use crate::platform::{FacesTravel, MovingPlatform};
 use crate::player::Player;
 use crate::projectile::{
-    Grenade, GrenadeConfig, GrenadeCooldown, GrenadeModelResource, HeldGrenade, Lifetime,
-    Projectile,
+    Grenade, GrenadeBelt, GrenadeConfig, GrenadeCooldown, GrenadeModelResource, HeldGrenade,
+    Lifetime, Projectile,
 };
 use crate::pump::{Plumbing, WaterPump};
 use crate::rendering::material::MaterialManager;
@@ -99,6 +99,7 @@ impl WorldBuilder {
         world.register::<CharacterIntent>();
         world.register::<CharacterState>();
         world.register::<Throws>();
+        world.register::<GrenadeBelt>();
         world.register::<LocomotionConfig>();
         world.register::<Grounding>();
         world.register::<Immersion>();

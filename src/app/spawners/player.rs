@@ -18,6 +18,7 @@ use crate::physics::{
     RigidBodyDesc, RigidBodyHandle, Volume,
 };
 use crate::player::Player;
+use crate::projectile::GrenadeBelt;
 use crate::sensing::{ContactCandidates, SensorSet};
 use crate::systems::PhysicsResource;
 use crate::traversal::PlansTraversal;
@@ -166,6 +167,7 @@ pub fn spawn_player(world: &mut World, initial_pos: Point3<f32>) -> Entity {
         .with(CharacterIntent::default())
         .with(CharacterState::default())
         .with(Throws::default())
+        .with(GrenadeBelt::default())
         .with(locomotion)
         .with(Grounding::default())
         .with(Immersion::default())

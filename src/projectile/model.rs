@@ -34,6 +34,10 @@ const CORE_RADIUS_FRACTION: f32 = 0.93;
 const CORE_SEGMENTS: u32 = 20;
 const CORE_RINGS: u32 = 14;
 
+/// Vertex colour of the core. Its glow comes from its material's emission; this
+/// only tints the lit surface underneath.
+const CORE_COLOUR: Colour = Colour::rgb(1.0, 0.82, 0.45);
+
 /// Material IDs for the grenade model.
 pub struct GrenadeMaterials {
     /// Dark, glossy metal of the outer shell.
@@ -46,22 +50,27 @@ pub struct GrenadeMaterials {
     pub core: MaterialId,
 }
 
-/// Build the grenade model.
-///
-/// # Arguments
-/// * `radius` - Outer radius of the grenade, matching its collider
-/// * `core_colour` - Vertex colour of the molten core. Its glow comes from the
-///   core material's emission; this only tints the lit surface underneath
-/// * `materials` - Pre-registered material IDs
-pub fn build_grenade_model(
-    radius: f32,
-    core_colour: Colour,
-    materials: &GrenadeMaterials,
-) -> Model {
-    let shell = generate_fissured_shell(&FissuredShellConfig::volcanic(radius));
-    let core_radius = radius * CORE_RADIUS_FRACTION;
+/// Build the grenade model, of outer radius `radius` to match its collider.
+pub fn build_grenade_model(radius: f32, materials: &GrenadeMaterials) -> Model {
+    Model::single_level(vec![grenade_part(
+        &FissuredShellConfig::volcanic(radius),
+        materials,
+    )])
+}
 
-    let parts = vec![ModelPart::new(vec![
+/// A grenade as it hangs on a belt, of outer radius `radius`: the same crust and
+/// core, with the one wide crack that still shows of a grenade a few pixels
+/// wide.
+pub fn belt_grenade_part(radius: f32, materials: &GrenadeMaterials) -> ModelPart {
+    grenade_part(&FissuredShellConfig::small(radius), materials)
+}
+
+/// A grenade with the crust `shell` about its centre.
+fn grenade_part(shell: &FissuredShellConfig, materials: &GrenadeMaterials) -> ModelPart {
+    let core_radius = shell.radius * CORE_RADIUS_FRACTION;
+    let shell = generate_fissured_shell(shell);
+
+    ModelPart::new(vec![
         MeshPrimitive::new(
             Mesh::new(shell.vertices.clone(), shell.crust_indices),
             materials.crust,
@@ -72,12 +81,10 @@ pub fn build_grenade_model(
         ),
         MeshPrimitive::new(
             Mesh::new(
-                generate_sphere_vertices(core_radius, CORE_SEGMENTS, CORE_RINGS, core_colour),
+                generate_sphere_vertices(core_radius, CORE_SEGMENTS, CORE_RINGS, CORE_COLOUR),
                 generate_sphere_indices(CORE_SEGMENTS, CORE_RINGS),
             ),
             materials.core,
         ),
-    ])];
-
-    Model::single_level(parts)
+    ])
 }

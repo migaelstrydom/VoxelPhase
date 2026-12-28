@@ -17,7 +17,10 @@ use specs::{Dispatcher, Entity, World};
 
 use crate::core::error::{EngineError, EngineResult};
 use crate::level::{spawn_level_objects, Level, PreparedLevel};
-use crate::projectile::{build_grenade_model, GrenadeMaterials, GrenadeModelResource};
+use crate::projectile::{
+    build_belt_model, build_grenade_model, BeltMaterials, GrenadeConfig, GrenadeMaterials,
+    GrenadeModelResource,
+};
 use crate::rendering::material::{Emission, Material, MaterialManagerBuilder, SurfaceFinish};
 use crate::rendering::renderer::Renderer;
 use crate::rendering::Colour;
@@ -58,7 +61,15 @@ impl<'a, 'b> GameWorld<'a, 'b> {
                 reason: format!("Failed to create fallback texture: {}", e),
             })?;
 
-        let grenade_materials = create_grenade_materials(&mut material_builder);
+        let belt_materials = BeltMaterials {
+            grenade: create_grenade_materials(&mut material_builder),
+            strap: material_builder.register(Material::coloured(Colour::WHITE).with_finish(
+                SurfaceFinish {
+                    roughness: 0.6,
+                    metallic: 0.0,
+                },
+            )),
+        };
 
         let PreparedLevel {
             materials: level_materials,
@@ -68,7 +79,7 @@ impl<'a, 'b> GameWorld<'a, 'b> {
 
         let material_manager = material_builder.build(fallback_white);
 
-        let grenade_model = create_grenade_model(&grenade_materials);
+        let grenade_models = create_grenade_models(&belt_materials);
 
         let mut world = WorldBuilder::new()
             .with_renderer(renderer)
@@ -76,9 +87,7 @@ impl<'a, 'b> GameWorld<'a, 'b> {
             .with_texture_manager(texture_manager)
             .with_material_manager(material_manager)
             .with_terrain(terrain_manager)
-            .with_grenade_model(GrenadeModelResource {
-                model: Some(grenade_model),
-            })
+            .with_grenade_model(grenade_models)
             .with_default_resources()
             .build()?;
 
@@ -165,15 +174,16 @@ fn create_grenade_materials(builder: &mut MaterialManagerBuilder) -> GrenadeMate
     }
 }
 
-fn create_grenade_model(grenade_materials: &GrenadeMaterials) -> Arc<crate::model::Model> {
-    use crate::projectile::GrenadeConfig;
-
-    let grenade_config = GrenadeConfig::default();
-    let grenade_model = Arc::new(build_grenade_model(
-        grenade_config.radius,
-        Colour::rgb(1.0, 0.82, 0.45),
-        grenade_materials,
-    ));
-    log::info!("Grenade model built");
-    grenade_model
+/// The grenade as it flies, and a belt of them as they are carried.
+fn create_grenade_models(materials: &BeltMaterials) -> GrenadeModelResource {
+    let config = GrenadeConfig::default();
+    let models = GrenadeModelResource {
+        model: Some(Arc::new(build_grenade_model(
+            config.radius,
+            &materials.grenade,
+        ))),
+        belt: Some(Arc::new(build_belt_model(config.belt_size, materials))),
+    };
+    log::info!("Grenade models built");
+    models
 }

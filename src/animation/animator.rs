@@ -3,7 +3,7 @@
 //! This is the single source of truth for character animation.
 //! All animation logic flows through this animator.
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use specs::{Component, VecStorage};
 
 use super::config::{CharacterRigConfig, GaitPreset};
@@ -622,6 +622,19 @@ impl CharacterAnimator {
             .try_normalize(1e-6)
             .unwrap_or_else(Vector3::y);
         (hand, forearm)
+    }
+
+    /// Where the waist is and how the torso is turned there, as drawn: what is
+    /// worn at the waist rides on it. +Y is up the spine and +Z out of the
+    /// front.
+    pub fn waist(&self) -> Isometry3<f32> {
+        let s = &self.skeleton;
+        let right = self.state.body_frame().right;
+        let up = (s.chest - s.pelvis)
+            .try_normalize(1e-6)
+            .unwrap_or_else(Vector3::y);
+        let turned = UnitQuaternion::from_basis_unchecked(&[-right, up, up.cross(&right)]);
+        Isometry3::from_parts(s.pelvis.into(), turned)
     }
 
     /// Start recording placer input, or stop and write what was kept.

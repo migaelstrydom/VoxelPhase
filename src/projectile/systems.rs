@@ -8,6 +8,7 @@ use specs::{
     WriteStorage,
 };
 
+use super::belt::GrenadeBelt;
 use super::components::{Grenade, Lifetime, Projectile};
 use super::config::GrenadeConfig;
 use super::detonation::detonating_hit;
@@ -61,10 +62,13 @@ impl<'a> System<'a> for LifetimeSystem {
     }
 }
 
-/// Resource to store the grenade model for spawning.
+/// Resource to store the grenade models for spawning.
 #[derive(Default)]
 pub struct GrenadeModelResource {
+    /// A grenade at the size it flies.
     pub model: Option<Arc<Model>>,
+    /// The grenades on a full belt, a part each.
+    pub belt: Option<Arc<Model>>,
 }
 
 /// Resource to track grenade throw cooldown.
@@ -73,10 +77,11 @@ pub struct GrenadeCooldown {
     pub remaining: f32,
 }
 
-/// System that throws grenades for any character with `Throws` asking to.
+/// System that throws grenades for any character with `Throws` asking to, out
+/// of those on its `GrenadeBelt`, which it also refills.
 ///
-/// The click commits to a throw and puts a grenade in the hand; the grenade
-/// flies once the arm has wound up (`GrenadeConfig::release_delay`), from
+/// The click commits to a throw and takes a grenade from the belt into the
+/// hand; with none left it does nothing. The grenade flies once the arm has wound up (`GrenadeConfig::release_delay`), from
 /// where the thrower is then, along where it is then aiming: the intent's aim
 /// if it has one, where the camera looks if the camera follows it, its own
 /// facing if not.
@@ -95,6 +100,7 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
         ReadStorage<'a, Rotation>,
         ReadStorage<'a, FollowTarget>,
         WriteStorage<'a, Throws>,
+        WriteStorage<'a, GrenadeBelt>,
         WriteStorage<'a, Position>,
         WriteStorage<'a, Orientation>,
         WriteStorage<'a, ModelInstance>,
@@ -115,6 +121,7 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
             rotations,
             follow_targets,
             mut throws,
+            mut belts,
             mut positions,
             mut orientations,
             mut models,
@@ -146,13 +153,21 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
 
         let mut new_props = Vec::new();
         let mut releases = Vec::new();
-        for (thrower, intent, position, rotation, throws) in
-            (&entities, &intents, &positions, &rotations, &mut throws).join()
+        for (thrower, intent, position, rotation, throws, belt) in (
+            &entities,
+            &intents,
+            &positions,
+            &rotations,
+            &mut throws,
+            &mut belts,
+        )
+            .join()
         {
+            belt.refill(time.delta_seconds(), &config);
             let (look_angle, camera_pitch) = aim_of(thrower, intent, rotation.0);
             // throw_grenade is resolved by PlayerControlSystem — only true
             // when the throw action was not consumed by a grab-throw.
-            let commit = cooldown.remaining <= 0.0 && intent.throw_grenade;
+            let commit = cooldown.remaining <= 0.0 && intent.throw_grenade && belt.take(&config);
             if commit {
                 cooldown.remaining = config.cooldown;
             }
@@ -283,7 +298,77 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
+    use crate::components::Velocity;
     use crate::physics::{ColliderDesc, RigidBodyDesc};
+
+    /// Frames a second the throwing tests run at.
+    const FRAME_RATE: f32 = 60.0;
+
+    /// A world with a character in it who asks to throw every frame.
+    fn world_with_a_thrower() -> (World, Entity) {
+        let mut world = World::new();
+        System::setup(&mut GrenadeSpawnSystem, &mut world);
+        world.register::<Grenade>();
+        world.register::<Projectile>();
+        world.register::<Lifetime>();
+        world.register::<RigidBodyComponent>();
+        world.register::<Velocity>();
+        world.insert(Time::fixed(1.0 / FRAME_RATE));
+        world.insert(GrenadeConfig::default());
+        world.insert(GrenadeModelResource {
+            model: Some(Arc::new(Model::single_level(Vec::new()))),
+            belt: None,
+        });
+        let thrower = world
+            .create_entity()
+            .with(CharacterIntent {
+                throw_grenade: true,
+                ..Default::default()
+            })
+            .with(Position(Vector3::zeros()))
+            .with(Rotation(0.0))
+            .with(Throws::default())
+            .with(GrenadeBelt::default())
+            .build();
+        (world, thrower)
+    }
+
+    /// Run the throwing for `seconds`, and count the grenades thrown since
+    /// the world began.
+    fn thrown_after(world: &mut World, seconds: f32) -> usize {
+        for _ in 0..(seconds * FRAME_RATE).round() as usize {
+            GrenadeSpawnSystem.run_now(world);
+            world.maintain();
+        }
+        world.read_storage::<Grenade>().join().count()
+    }
+
+    /// However fast the clicks come, the belt's grenades are thrown and then
+    /// only those that come back.
+    #[test]
+    fn throwing_without_pause_empties_the_belt_and_then_throws_what_comes_back() {
+        let (mut world, _) = world_with_a_thrower();
+        let config = GrenadeConfig::default();
+        let (belt, interval) = (config.belt_size as usize, config.refill_seconds);
+        assert_eq!(thrown_after(&mut world, 1.0), belt);
+        assert_eq!(thrown_after(&mut world, interval - 1.5), belt);
+        assert_eq!(thrown_after(&mut world, 1.0), belt + 1);
+        assert_eq!(thrown_after(&mut world, interval - 1.0), belt + 1);
+        assert_eq!(thrown_after(&mut world, 1.0), belt + 2);
+    }
+
+    /// A click with nothing on the belt puts nothing in the hand and swings
+    /// no arm.
+    #[test]
+    fn a_click_with_an_empty_belt_does_nothing() {
+        let (mut world, thrower) = world_with_a_thrower();
+        thrown_after(&mut world, 1.0);
+        GrenadeSpawnSystem.run_now(&world);
+        world.maintain();
+        assert_eq!(world.read_storage::<HeldGrenade>().join().count(), 0);
+        let throws = world.read_storage::<Throws>();
+        assert_eq!(throws.get(thrower).unwrap().this_frame().count(), 0);
+    }
 
     /// An entity that outlives its lifetime takes its physics body with it.
     #[test]

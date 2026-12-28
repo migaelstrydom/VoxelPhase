@@ -3,6 +3,8 @@
 //! This module provides components and systems for spawning, tracking,
 //! and handling projectiles in the game world.
 
+mod belt;
+mod belt_look;
 mod components;
 mod config;
 mod detonation;
@@ -13,6 +15,8 @@ pub mod systems;
 mod throw;
 mod visuals;
 
+pub use belt::GrenadeBelt;
+pub use belt_look::{build_belt_model, BeltMaterials, GrenadeBeltSystem};
 pub use components::{Grenade, Lifetime, Projectile};
 pub use config::GrenadeConfig;
 pub use held::{HeldGrenade, HeldGrenadeSystem};

@@ -15,7 +15,7 @@
 //! `swim_off_edge` off its ocean's south edge at z = 56, where the world
 //! ends, falling until it passes the bottom of the world and its run ends.
 //! And
-//! `air_reverse`, `jump_straight`, `jump_standing`, `run_reverse` and
+//! `air_reverse`, `belt`, `jump_straight`, `jump_standing`, `run_reverse` and
 //! `crouch_walk`, on the
 //! Traversal Garden's open ground,
 //! `hop_reverse` and `hop_jump` at its 25 cm step, `drop_reverse` off its 40 cm step, and
@@ -49,6 +49,8 @@ const TRAVERSAL_GARDEN: &str = "levels/traversal_garden.level.ron";
 
 /// Facing +x, down the beach into the sea.
 const SEAWARD: f32 = FRAC_PI_2;
+/// Across the way `belt` faces and up, so that its grenades go off far away.
+const ASIDE: Vector3<f32> = Vector3::new(0.0, 0.7, -0.7);
 
 pub fn catalogue() -> Vec<Scenario> {
     let mut scenarios = vec![
@@ -236,6 +238,32 @@ pub fn catalogue() -> Vec<Scenario> {
                 .then(Beat::stand(0.15).throwing().named("rapid"))
                 .then(Beat::stand(0.9).throwing().named("rapid")),
             camera: CameraRig::side().with_distance(3.0),
+            judged: Judged::Motion,
+        },
+        Scenario {
+            name: "belt",
+            summary: "the grenades on the belt: run, throw two, run and crouch, throw the rest, \
+                      ask for one more, and wait for one to come back",
+            level: TRAVERSAL_GARDEN,
+            start: (-12.0, -15.0),
+            yaw: SEAWARD,
+            script: Script::new()
+                .then(Beat::stand(0.5).named("full"))
+                .then(Beat::run(1.0).named("run"))
+                .then(Beat::stand(0.5).throwing_at(ASIDE).named("throw"))
+                .then(Beat::stand(0.5).throwing_at(ASIDE).named("throw"))
+                .then(Beat::run(1.0).towards(-Vector3::x()).named("run"))
+                .then(Beat::crouch_walk(1.0).named("crouch"))
+                .then(Beat::stand(0.5).throwing_at(ASIDE).named("throw"))
+                .then(Beat::stand(0.5).throwing_at(ASIDE).named("throw"))
+                .then(Beat::stand(0.5).throwing_at(ASIDE).named("throw"))
+                .then(Beat::stand(0.5).throwing_at(ASIDE).named("none left"))
+                .then(Beat::run(1.0).named("empty"))
+                .then(Beat::stand(5.5).named("wait")),
+            camera: CameraRig::side()
+                .with_azimuth(-90.0)
+                .with_elevation(25.0)
+                .with_distance(2.5),
             judged: Judged::Motion,
         },
         Scenario {

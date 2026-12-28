@@ -1,15 +1,15 @@
 //! The frame's prediction: pick a source, fly its launch, keep the landing.
 
 use nalgebra::{Point3, Vector3};
-use specs::{Join, Read, ReadExpect, ReadStorage, System, Write};
+use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, Write};
 
 use crate::camera::FollowTarget;
 use crate::character::grab::GrabConfig;
-use crate::character::{facing_from_rotation, ArmState, CharacterIntent, CharacterState};
+use crate::character::{facing_from_rotation, ArmState, CharacterIntent, CharacterState, Throws};
 use crate::components::{Position, RigidBodyComponent, Rotation};
 use crate::debug::DebugLog;
 use crate::player::Player;
-use crate::projectile::GrenadeConfig;
+use crate::projectile::{GrenadeBelt, GrenadeConfig};
 use crate::sensing::{ProbeSet, ProbeTarget};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
@@ -34,6 +34,7 @@ pub struct AimPredictionSystem {
 
 impl<'a> System<'a> for AimPredictionSystem {
     type SystemData = (
+        Entities<'a>,
         Write<'a, AimState>,
         Write<'a, DebugLog>,
         ReadExpect<'a, PhysicsResource>,
@@ -47,10 +48,13 @@ impl<'a> System<'a> for AimPredictionSystem {
         ReadStorage<'a, CharacterIntent>,
         ReadStorage<'a, RigidBodyComponent>,
         ReadStorage<'a, FollowTarget>,
+        ReadStorage<'a, Throws>,
+        ReadStorage<'a, GrenadeBelt>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
         let (
+            entities,
             mut aim,
             mut debug_log,
             physics,
@@ -64,11 +68,14 @@ impl<'a> System<'a> for AimPredictionSystem {
             intents,
             rigid_bodies,
             follow_targets,
+            throws,
+            belts,
         ) = data;
 
         aim.solution = None;
 
         let player = (
+            &entities,
             &players,
             &positions,
             &rotations,
@@ -78,7 +85,7 @@ impl<'a> System<'a> for AimPredictionSystem {
         )
             .join()
             .next();
-        let Some((_, position, rotation, state, intent, body)) = player else {
+        let Some((player, _, position, rotation, state, intent, body)) = player else {
             self.gate.reset();
             return;
         };
@@ -111,9 +118,18 @@ impl<'a> System<'a> for AimPredictionSystem {
 
         let grenade = GrenadeAim::new(&grenade_config);
         let held = HeldObjectAim::new(&grab_config);
+        // One in the hand still flies where the cursor says, though it was the
+        // last on the belt.
+        let has_grenade = belts
+            .get(player)
+            .is_some_and(|belt| belt.held(&grenade_config) > 0)
+            || throws
+                .get(player)
+                .is_some_and(|throws| !throws.strokes().is_empty());
         let source: &dyn AimSource = match state.arm {
             ArmState::Holding { .. } => &held,
-            _ => &grenade,
+            _ if has_grenade => &grenade,
+            _ => return,
         };
 
         let Some(launch) = source.launch(&ctx) else {

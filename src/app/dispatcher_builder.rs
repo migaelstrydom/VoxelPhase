@@ -45,7 +45,7 @@ use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
 use crate::plants::PlantShareSystem;
 use crate::platform::MovingPlatformSystem;
 use crate::projectile::{
-    GrenadeSpawnSystem, GrenadeVisualSystem, HeldGrenadeSystem, LifetimeSystem,
+    GrenadeBeltSystem, GrenadeSpawnSystem, GrenadeVisualSystem, HeldGrenadeSystem, LifetimeSystem,
     ProjectileDetonationSystem,
 };
 use crate::pump::{PlumbingShareSystem, PumpSystem};
@@ -314,6 +314,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         )
         // The grenade being wound up rides in the hand the animator drew.
         .with(HeldGrenadeSystem, "held_grenade", &["character_animation"])
+        // Those left on the belt ride at the waist it drew.
+        .with(GrenadeBeltSystem, "grenade_belt", &["character_animation"])
         // Grenade glow tracks velocity, so it runs after physics has synced it
         // and before lights are collected for the frame.
         .with(

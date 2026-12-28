@@ -115,6 +115,28 @@ impl FissuredShellConfig {
             plate_relief: 0.05,
         }
     }
+
+    /// The same crust for a shell seen only a few pixels wide: one crack, wide
+    /// enough to show, down the shell's -Z side and back up the other, so that
+    /// each of a row of them is a light between two dark edges.
+    pub fn small(radius: f32) -> Self {
+        /// How far the crack leans over from pole to pole.
+        const LEAN: f32 = 0.4;
+        Self {
+            segments: 32,
+            rings: 20,
+            bands: vec![FissureBand {
+                phi_freq: 1.0,
+                theta_freq: LEAN,
+                // Zero at the middle of the -Z side: phi 3/4 of a turn, theta
+                // a quarter.
+                phase: -(0.75 * TAU + LEAN * 0.25 * TAU),
+            }],
+            gap_width: 0.3,
+            ember_width: 0.45,
+            ..Self::volcanic(radius)
+        }
+    }
 }
 
 /// A generated fissured shell.

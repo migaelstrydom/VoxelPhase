@@ -32,6 +32,11 @@ pub struct GrenadeConfig {
     pub detonation_impact_speed: f32,
     /// Cooldown between throws (seconds).
     pub cooldown: f32,
+    /// How many grenades a character carries at most, and starts with.
+    pub belt_size: u32,
+    /// Seconds until a grenade comes back, while any are missing: one at a
+    /// time.
+    pub refill_seconds: f32,
     /// Seconds from the click to the grenade leaving the hand: the arm's
     /// wind-up. The aim is taken when it leaves, not on the click.
     pub release_delay: f32,
@@ -53,6 +58,8 @@ impl Default for GrenadeConfig {
             arm_delay: 0.15,
             detonation_impact_speed: 3.0,
             cooldown: 0.01,
+            belt_size: 5,
+            refill_seconds: 10.0,
             release_delay: 0.12,
             upward_offset: 0.1,
             pitch_influence: 0.5,
