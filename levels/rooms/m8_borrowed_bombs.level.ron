@@ -21,17 +21,22 @@
 // - The column's top is 5.5 m below the grass, and no spot on the island is
 //   more than 11 m from it over the brink. Raise the one or widen the other
 //   and the player can hit it themselves.
-// - The brazier stands beside the piper. A grenade that kills the piper
-//   knocks the brazier over, which loses the room: it is wanted alive.
+// - The brazier stands at the other end of the piper's island, 9 m from it,
+//   where no blast aimed at the piper reaches it. Killing the piper is never
+//   needed, and before the column is gone it leaves nobody to clear it.
+// - Whoever walks straight from the platform to the brazier is there before
+//   a bomb is; whoever stands still on the way is hit within 3 s.
 // - The exit is 16 m from the island and 5 m below it, past the longest jump.
 //
 //               S (+z)
 //                 ┌─────┐                              ┌────────┐
 //    ▭▭ platform  │brow │ grass                        │        │
 //    ▪  column    │  ×  │       ←─ ─ ─ bombs ─ ─ ─     │♪ piper  │  z = 19.8
-//    ┆            │ ☺ ▓ │                              │◎ exit   │
+//    ┆            │ ☺ ▓ │                              │        │
 //    ┆            └─────┘ 10                           │        │
 //    └┄┄┄┄┄┄┄┄┄┄┄┄┄┄▷┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄▷│ 5      │  z = 14.3
+//                                                    │   ◎ exit│  z = 11.8
+//                                                    └────────┘
 //   x = 8.5       14    21                             37.4
 //   × where to stand, ☺ spawn, ▓ the wall
 //   (x grows to the right; the player starts looking south, the piper on the left)
@@ -85,7 +90,7 @@ Level(
                     density: 300.0,
                 ),
                 Piper(pos: (38.5, 19.8)),
-                Brazier(pos: (39.1, 5.0, 18.5), radius: 2.0),
+                Brazier(pos: (43.6, 5.0, 11.8), radius: 2.0),
             ],
         ),
     ],

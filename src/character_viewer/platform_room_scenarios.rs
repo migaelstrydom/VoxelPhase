@@ -180,8 +180,7 @@ fn m8_borrow_a_bomb() -> Scenario {
             .then(await_platform(1.2, 15.5, 9.85, 14.3).named("wait for it"))
             .then(walk((16.7, 17.1), (16.0, 14.8)).named("aboard"))
             .then(await_platform(1.0, 35.7, 4.85, 14.3).named("ride"))
-            .then(walk((35.7, 14.0), (38.0, 14.9)).named("ashore"))
-            .then(walk((38.0, 14.9), (38.8, 17.6)).named("to the brazier"))
+            .then(walk((35.7, 14.2), (42.0, 12.3)).named("to the brazier"))
             .then(Beat::stand(3.0)),
         camera: CameraRig::side()
             .with_azimuth(160.0)
