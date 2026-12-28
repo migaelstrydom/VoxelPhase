@@ -39,7 +39,7 @@
 //                                                    └────────┘
 //   x = 8.5       14    21                             37.4
 //   × where to stand, ☺ spawn, ▓ the wall
-//   (x grows to the right; the player starts looking south, the piper on the left)
+//   (x grows to the right; the player starts looking east, past the wall at the piper)
 Level(
     name: "M8 Borrowed Bombs",
 
@@ -102,6 +102,7 @@ Level(
     connections: [],
 
     player_spawn: (16.4, 11.0, 17.4),
+    opening_view: (bearing: 70.0, pitch: -4.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

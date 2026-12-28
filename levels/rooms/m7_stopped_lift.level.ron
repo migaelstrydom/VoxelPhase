@@ -27,7 +27,8 @@
 //          ┌──────────────┐
 //          │   ☺ island   │ 10
 //          └──────────────┘
-//   (x grows to the right; the player starts looking south, the crag on the left)
+//   (x grows to the right; the player starts looking south and a little east,
+//   the crag on the left)
 Level(
     name: "M7 Stopped Lift",
 
@@ -93,6 +94,7 @@ Level(
     connections: [],
 
     player_spawn: (17.0, 11.0, -5.8),
+    opening_view: (bearing: 165.0, pitch: -14.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights
