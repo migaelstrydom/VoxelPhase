@@ -46,29 +46,8 @@ impl<'a> System<'a> for PlayerInputSystem {
             // Right vector is perpendicular to forward (rotate 90 degrees in XZ plane)
             let right = Vector3::new(-forward.z, 0.0, forward.x);
 
-            // Build movement direction from input actions
-            let mut move_dir = Vector3::zeros();
-
-            if actions.move_forward {
-                move_dir += forward;
-            }
-            if actions.move_backward {
-                move_dir -= forward;
-            }
-            if actions.move_left {
-                move_dir -= right;
-            }
-            if actions.move_right {
-                move_dir += right;
-            }
-
-            // Normalize diagonal movement to prevent faster diagonal speed
-            if move_dir.magnitude() > 0.001 {
-                move_dir = move_dir.normalize();
-            }
-
             // Write target state for later systems to use
-            target.direction = move_dir;
+            target.direction = forward * actions.movement.y + right * actions.movement.x;
             target.jump = actions.jump;
             target.jump_held = actions.jump_held;
             target.jump_released = actions.jump_released;

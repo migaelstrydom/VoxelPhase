@@ -9,7 +9,7 @@ use nalgebra::{Point3, Vector3};
 use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, Write, WriteStorage};
 
 /// Updates cameras that have a FollowTarget component.
-/// Handles smooth following, mouse orbit, zoom controls, and keeping clear
+/// Handles smooth following, mouse and stick orbit, zoom controls, and keeping clear
 /// of the scenery between the camera and its target.
 pub struct CameraControlSystem;
 
@@ -62,12 +62,17 @@ impl<'a> System<'a> for CameraControlSystem {
             if input.is_mouse_captured() {
                 follow.orbit_angle -= mouse_dx * config.orbit_sensitivity;
                 follow.pitch += mouse_dy * config.height_sensitivity;
-
-                // Clamp pitch to valid range
-                follow.pitch = follow.pitch.clamp(config.min_pitch, config.max_pitch);
             }
 
-            // Handle keyboard zoom
+            // A stick asks for a rate where the mouse gives a distance.
+            let turn = config.stick_turn(actions.camera_stick) * dt;
+            follow.orbit_angle -= turn.x;
+            follow.pitch -= turn.y;
+
+            // Clamp pitch to valid range
+            follow.pitch = follow.pitch.clamp(config.min_pitch, config.max_pitch);
+
+            // Handle zoom
             if actions.zoom_in {
                 follow.distance -= config.zoom_speed * dt;
             }

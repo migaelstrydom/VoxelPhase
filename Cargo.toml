@@ -35,6 +35,22 @@ ron = "0.8"                  # Rusty Object Notation for level files
 serde = { version = "1", features = ["derive", "rc"] }
 postcard = { version = "1.1", default-features = false, features = ["use-std"] }  # Baked art on disk
 
+# Apple's own reading of game controllers: it decodes a DualSense over USB and
+# Bluetooth alike.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString"] }
+objc2-game-controller = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "GCController",
+    "GCControllerAxisInput",
+    "GCControllerButtonInput",
+    "GCControllerDirectionPad",
+    "GCControllerElement",
+    "GCDevice",
+    "GCExtendedGamepad",
+    "GCPhysicalInputProfile",
+] }
+
 # Scenario test suites, one per area: whole scenes simulated for seconds,
 # which `cargo test` leaves out. Unit tests always run.
 [features]

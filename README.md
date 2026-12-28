@@ -73,17 +73,23 @@ cargo run --release                                   # levels/test_arena.level.
 cargo run --release -- levels/wrecking_yard.level.ron # any level in levels/
 ```
 
-| Input | Action |
-|---|---|
-| W A S D / arrow keys | Move |
-| Space | Jump |
-| Left Shift | Sprint |
-| Left Ctrl | Crouch |
-| Q / E | Zoom in / out |
-| Left mouse | Throw a grenade |
-| Right mouse (hold) | Grab an object |
-| Esc | Release the mouse |
-| F3 | Print the debug log (physics, render and system timings) to stdout |
+| Keyboard and mouse | Gamepad (as on a DualSense) | Action |
+|---|---|---|
+| W A S D / arrow keys | Left stick | Move; a stick part-way over walks slower |
+| Mouse | Right stick | Look |
+| Space | Cross | Jump |
+| Left Shift | L1 | Sprint |
+| Left Ctrl | R1 or circle | Crouch |
+| E / Q | D-pad up / down | Zoom in / out |
+| Left mouse | R2 | Throw a grenade, or what is held |
+| Right mouse (hold) | L2 (hold) | Aim, or grab an object |
+| R | Options | Restart the room |
+| Esc | | Release the mouse; again to quit |
+| F3 | | Print the debug log (physics, render and system timings) to stdout |
+
+Gamepads work on macOS only, by cable or Bluetooth, and can be connected while
+the game runs. To pair a DualSense, hold its create and PS buttons until the
+light flashes, then connect it in System Settings → Bluetooth.
 
 ## Tools
 
