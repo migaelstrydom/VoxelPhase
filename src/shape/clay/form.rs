@@ -14,8 +14,8 @@ const COLOUR_CARRY: f32 = 0.6;
 
 /// A lump pressed onto the form.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Pressed {
-    pub lump: Lump,
+struct Pressed {
+    lump: Lump,
     /// Its colour (linear).
     colour: Vector3<f32>,
     /// How far its join with what is already there is rounded off, m.
@@ -68,7 +68,7 @@ impl Clay {
 
     /// As a shape, skinned from a grid `detail` coarser than its grain,
     /// but shaded, and rid of specks, as at its grain: a coarser level of
-    /// it, for a shape that makes its own ([`super::ByDetail`]).
+    /// it, for a shape that makes its own ([`ByDetail`](crate::shape::ByDetail)).
     pub fn coarsened(mut self, detail: Detail) -> Self {
         self.coarser = detail;
         self
@@ -138,11 +138,8 @@ impl Clay {
         d
     }
 
-    /// The form as `region` has it, and the distances it is at there: without
-    /// the lumps, cuts and keeps that make no difference to
-    /// [`distance`](Self::distance) at any point in it, which is the same to
-    /// the last bit. Its colours are not, as every lump has a share in those.
-    pub(super) fn near(&self, region: &Region) -> (Self, Span) {
+    /// The form as `region` has it, and the distances it is at there.
+    pub(super) fn near(&self, region: &Region) -> (Nearby, Span) {
         let mut lumps: Vec<Pressed> = Vec::new();
         let mut span = Span::NOWHERE;
         for pressed in &self.lumps {
@@ -176,13 +173,13 @@ impl Clay {
                 within.push(*keep);
             }
         }
-        let near = Self {
+        let near = Nearby(Self {
             lumps,
             cuts,
             within,
             relief: self.relief.clone(),
             ..*self
-        };
+        });
         (near, span)
     }
 
@@ -223,6 +220,26 @@ impl Clay {
     pub(super) fn spacing(&self) -> f32 {
         self.grain
             .expect("clay as a shape is given a grain: Clay::grain")
+    }
+}
+
+/// A form as a region of space has it: without the lumps, cuts and keeps that
+/// make no difference to its distance at any point there, which is the same to
+/// the last bit. Its distance is all it can be asked, as the rest (its colours,
+/// its bounds) every lump has a share in.
+pub(super) struct Nearby(Clay);
+
+impl Nearby {
+    /// How far outside the form `p`, a point of the region, is; negative
+    /// inside.
+    pub fn distance(&self, p: Vector3<f32>) -> f32 {
+        self.0.distance(p)
+    }
+
+    /// The form as `region`, which lies within this one's, has it, and the
+    /// distances it is at there.
+    pub fn near(&self, region: &Region) -> (Self, Span) {
+        self.0.near(region)
     }
 }
 
@@ -268,6 +285,11 @@ pub(super) mod tests {
         .within(Lump::ball(0.5, (0.05, 0.1, 0.0)))
     }
 
+    /// `clay` with nothing left out, as all of space has it.
+    pub fn everywhere(clay: Clay) -> Nearby {
+        Nearby(clay)
+    }
+
     #[test]
     fn near_a_region_a_form_is_the_same_with_only_what_counts_there() {
         let clay = knotted();
@@ -283,7 +305,7 @@ pub(super) mod tests {
                 radius: [0.01, 0.05, 0.2][at % 3],
             };
             let (near, span) = clay.near(&region);
-            asked += near.lumps.len();
+            asked += near.0.lumps.len();
             clear += usize::from(span.solid().is_some());
             for k in 0..60 {
                 let p = region.centre + strewn(k) * (region.radius / 3.0f32.sqrt());

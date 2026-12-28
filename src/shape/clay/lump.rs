@@ -52,7 +52,7 @@ impl Lump {
     /// Everything behind the plane through `point` that faces along
     /// `facing`, for cutting a form off flat: a ball so large that its side
     /// is a plane across anything a creature is made of. Only for
-    /// [`Clay::cut`]; pressed on, it would be the whole form.
+    /// [`Clay::cut`](super::Clay::cut); pressed on, it would be the whole form.
     pub fn half_space(point: Vector3<f32>, facing: Vector3<f32>) -> Self {
         let behind = point - facing.normalize() * HALF_SPACE_RADIUS;
         Lump::Ball(Ellipsoid::ball(HALF_SPACE_RADIUS, behind))
@@ -74,8 +74,9 @@ impl Lump {
                 let (length, taper) = ((to - from).norm_squared(), (radii.0 - radii.1).powi(2));
                 if length >= NO_LENGTH && taper >= length {
                     // One end swallows the other, and it has no sides: the
-                    // distance is from either end, or not a number, which
-                    // whatever it is joined to takes for nowhere.
+                    // distance is from either end. Rounding could make it not
+                    // a number, which whatever it is joined to takes for
+                    // nowhere, so nothing is said of the most it can be.
                     let end = |at: Vector3<f32>, radius| (region.centre - at).norm() - radius;
                     let nearest = end(from, radii.0).min(end(to, radii.1));
                     (nearest - region.radius, f32::INFINITY)

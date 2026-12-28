@@ -21,8 +21,10 @@
 mod form;
 mod grid;
 mod lump;
+mod net;
 mod region;
 mod relief;
+mod samples;
 mod skin;
 
 pub use form::Clay;

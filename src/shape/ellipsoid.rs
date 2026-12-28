@@ -232,3 +232,54 @@ impl Shape for Ovoid {
         Some(self.ellipsoid.distance_outside(point))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nowhere_in_a_ball_is_an_ellipsoid_nearer_or_further_than_it_says() {
+        let shapes = [
+            (0.4, 0.4, 0.4),
+            (0.5, 0.01, 0.3),
+            (0.02, 0.6, 0.03),
+            (0.05, 0.2, 0.9),
+        ];
+        // Strewn evenly through a cube, by three irrational strides.
+        let strewn = |k: usize| {
+            Vector3::new(0.819_172_5, 0.671_043_6, 0.549_700_5)
+                .map(|stride: f32| 2.0 * (k as f32 * stride).fract() - 1.0)
+        };
+        for radii in shapes {
+            let ellipsoid = Ellipsoid::new(radii, (0.1, -0.2, 0.05))
+                .yawed(0.7)
+                .pitched(0.4);
+            for at in 0..200 {
+                let radius = [0.0, 0.01, 0.1, 0.5][at % 4];
+                // Every fifth about the middle, where the distance turns over.
+                let off = if at % 5 == 0 { 0.0 } else { 1.0 };
+                let centre = ellipsoid.centre + off * strewn(at);
+                let (low, high) = ellipsoid.distances_outside(centre, radius);
+                for k in 1..100 {
+                    // Half of them out on the ball itself.
+                    let out = if k % 2 == 0 { 1.0 } else { 0.5 };
+                    let point = centre + strewn(k).normalize() * (radius * out);
+                    let d = ellipsoid.distance_outside(point);
+                    let rounding = 1.0e-5 * (1.0 + d.abs());
+                    assert!(
+                        low - rounding <= d && d <= high + rounding,
+                        "{d} at {point:?}, not from {low} to {high}: {radii:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_distances_to_a_sphere_are_little_further_apart_than_the_ball_is_wide() {
+        let sphere = Ellipsoid::ball(0.4, Vector3::zeros());
+        let (low, high) = sphere.distances_outside(Vector3::new(1.0, 0.0, 0.0), 0.1);
+        assert!((low - 0.5).abs() < 1.0e-5, "{low}");
+        assert!((0.7..0.72).contains(&high), "{high}");
+    }
+}

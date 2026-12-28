@@ -4,7 +4,10 @@
 use nalgebra::{Vector2, Vector3, Vector4};
 use rayon::prelude::*;
 
-use super::grid::{Grid, Samples};
+use super::form::Nearby;
+use super::grid::{low_corner, Cell, Grid, BLOCK, TRACT_CELLS};
+use super::net::Net;
+use super::samples::Samples;
 use super::Clay;
 use crate::model::{Detail, Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
@@ -36,45 +39,62 @@ impl Clay {
         let (low, high) = self.bounds();
         let h = Grid::opened(high - low, detail.grain(spacing));
         let reaches = OCCLUSION_REACH.map(|cells| cells * Grid::opened(high - low, spacing));
-        let sight = reaches.into_iter().fold(0.0, f32::max);
-        let samples = Samples::of(self, Grid::over((low, high), h), sight);
-        let (net, indices) = samples.net();
+        let grid = Grid::over((low, high), h);
+        let Net { vertices, indices } = Net::through(&Samples::of(self, &grid));
+        Mesh::new(self.shaded(&vertices, &grid, reaches), indices)
+    }
 
-        // A block of the grid at a time, as all in one ask the same lumps.
-        let block = |vertex: usize| Samples::block_low(net[vertex].0);
-        let mut by_block: Vec<usize> = (0..net.len()).collect();
-        by_block.par_sort_by_key(|&vertex| block(vertex));
+    /// The skin's vertices, at `places` in the cells of `grid`, their
+    /// occlusion judged at `reaches` metres.
+    fn shaded(
+        &self,
+        places: &[(Cell, Vector3<f32>)],
+        grid: &Grid,
+        reaches: [f32; OCCLUSION_REACH.len()],
+    ) -> Vec<Vertex> {
+        let sight = reaches.into_iter().fold(0.0, f32::max);
+        let tract = |place: usize| low_corner(places[place].0, TRACT_CELLS);
+        let block = |place: usize| low_corner(places[place].0, BLOCK);
+        let shaded_block = |form: &Nearby, in_block: &[usize]| -> Vec<(usize, Vertex)> {
+            let region = grid.region_round(block(in_block[0]), BLOCK);
+            let near = |reach| form.near(&region.widened(reach)).0;
+            let shading = Shading {
+                at: near(0.0),
+                around: reaches.map(|reach| (reach, near(reach))),
+                whole: self,
+                step: 0.5 * grid.h,
+            };
+            let vertex = |&place: &usize| (place, shading.vertex(places[place].1));
+            in_block.iter().map(vertex).collect()
+        };
+
+        // A tract of the grid at a time, and a block of that, as all in one
+        // ask the same lumps.
+        let mut by_block: Vec<usize> = (0..places.len()).collect();
+        by_block.par_sort_by_key(|&place| (tract(place), block(place)));
         let mut shaded: Vec<(usize, Vertex)> = by_block
-            .par_chunk_by(|&a, &b| block(a) == block(b))
-            .flat_map_iter(|vertices| {
-                let near = |reach| samples.form_near(block(vertices[0]), reach);
-                let shading = Shading {
-                    at: near(0.0),
-                    around: reaches.map(|reach| (reach, near(reach))),
-                    whole: self,
-                    step: 0.5 * h,
-                };
-                let net = &net;
-                vertices
-                    .iter()
-                    .map(move |&vertex| (vertex, shading.vertex(net[vertex].1)))
+            .par_chunk_by(|&a, &b| tract(a) == tract(b))
+            .flat_map(|in_tract| {
+                let region = grid.region_round(tract(in_tract[0]), TRACT_CELLS);
+                let (form, _) = self.near(&region.widened(sight));
+                let blocks = in_tract.par_chunk_by(|&a, &b| block(a) == block(b));
+                blocks
+                    .flat_map_iter(|in_block| shaded_block(&form, in_block))
+                    .collect::<Vec<_>>()
             })
             .collect();
-        shaded.par_sort_unstable_by_key(|(vertex, _)| *vertex);
-        Mesh::new(
-            shaded.into_iter().map(|(_, vertex)| vertex).collect(),
-            indices,
-        )
+        shaded.par_sort_unstable_by_key(|(place, _)| *place);
+        shaded.into_iter().map(|(_, vertex)| vertex).collect()
     }
 }
 
 /// What the vertices in one place are shaded by.
 struct Shading<'a> {
     /// The form as it is where they are.
-    at: Clay,
+    at: Nearby,
     /// How far along the normal their occlusion is judged, m, and the form
     /// as far round as that.
-    around: [(f32, Clay); OCCLUSION_REACH.len()],
+    around: [(f32, Nearby); OCCLUSION_REACH.len()],
     /// All of it: every lump has a share in their colours.
     whole: &'a Clay,
     /// How far to either side of a vertex the field's slope is taken, m.
@@ -130,6 +150,7 @@ mod tests {
 
     use rustc_hash::FxHashMap;
 
+    use super::super::form::tests::{everywhere, knotted};
     use super::super::{Lump, Relief};
     use super::*;
 
@@ -195,6 +216,31 @@ mod tests {
                 vertex.ao
             );
         }
+    }
+
+    #[test]
+    fn a_skin_is_shaded_as_the_whole_form_would_shade_it() {
+        let clay = knotted();
+        let grain = 0.02;
+        let whole = Shading {
+            at: everywhere(clay.clone()),
+            around: OCCLUSION_REACH.map(|cells| (cells * grain, everywhere(clay.clone()))),
+            whole: &clay,
+            step: 0.5 * grain,
+        };
+        let mesh = clay.skinned(grain, Detail::FINEST);
+        assert!(mesh.vertices.len() > 1000);
+        let mut shaded = 0;
+        for vertex in &mesh.vertices {
+            let expected = whole.vertex(vertex.pos);
+            let bits = |v: &Vertex| {
+                let [x, y, z] = [v.normal.x, v.normal.y, v.normal.z].map(f32::to_bits);
+                (x, y, z, v.ao.to_bits())
+            };
+            assert_eq!(bits(vertex), bits(&expected), "at {:?}", vertex.pos);
+            shaded += usize::from(vertex.ao < 0.9);
+        }
+        assert!(shaded > 100, "only {shaded} vertices in any shade");
     }
 
     #[test]
