@@ -168,6 +168,38 @@ pounce. Next, one attack to each of the others:
 
 ---
 
+## A mussel that takes hold of the body
+
+Whoever jumps onto a mussel is stopped dead in the air as it shuts, their
+feet over the shell: `creature::snap_trap` pins them where they are at the
+moment of the bite, and the upper shell is only drawn, so it meets nobody.
+Instead:
+
+- **Physics.** The upper shell is a body on a hinge, which strikes the player
+  as it falls. They are then moved into place between the shells, over a few
+  frames, and held there.
+- **Animation.** The figure is drawn being caught and pulled in, then held
+  between the shells and struggling.
+
+---
+
+## A blast that shifts a mussel
+
+A grenade that dug its crater beside a mussel did not move it. It is pushed
+today, by the area it shows the blast, but it collides as its lower shell
+alone, 10 cm thick, and weighs 470 kg. By a rough sum, one 2.2 m off gives it
+0.4 m/s, which its friction (1.5) stops within a centimetre.
+
+- **With what there is:** declare the whole shell as what a blast sees
+  (`ColliderDesc::bulk`, which also sets its weight), and lower its weight and
+  friction.
+- **With the rest of [SURFACE_LOADS.md](SURFACE_LOADS.md)** (phase a is
+  built): pressure under and round the shell. As designed it reaches only 1 m,
+  where a grenade already cracks a mussel, so by itself it would not have
+  moved this one.
+
+---
+
 ## Creatures as tools
 
 Creatures the player lures, rides or knocks into place to solve a room. The
