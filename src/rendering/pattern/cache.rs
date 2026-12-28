@@ -89,6 +89,9 @@ impl TextureKey {
 #[derive(Default)]
 pub struct TextureCache {
     entries: HashMap<TextureKey, TextureHandle>,
+    /// The bakes that were carved, as they were before: one face often takes
+    /// many carvings (a letter to each block of a wall).
+    uncarved: HashMap<TextureKey, Vec<u8>>,
     hits: u32,
     misses: u32,
 }
@@ -110,9 +113,12 @@ impl TextureCache {
         spread: Spread,
     ) -> EngineResult<TextureHandle> {
         let key = TextureKey::new(pattern, palette, seed, tile_size, spread);
-        self.get_or_insert(textures, key, || {
-            Ok(pattern.bake_spread(tile_size, palette, seed, spread))
-        })
+        if let Some(existing) = self.existing(&key) {
+            return Ok(existing);
+        }
+
+        let pixels = pattern.bake_spread(tile_size, palette, seed, spread);
+        self.insert(textures, key, &pixels)
     }
 
     /// The texture for this pattern with `carving` cut into it, baked once
@@ -127,30 +133,38 @@ impl TextureCache {
         size: u32,
         carving: &dyn Carving,
     ) -> EngineResult<TextureHandle> {
-        let key = TextureKey::new(pattern, palette, seed, size, Spread::ONE).carved(carving);
-        self.get_or_insert(textures, key, || {
-            let mut pixels = pattern.bake(size, palette, seed);
-            carving.carve(&mut pixels, size)?;
-            Ok(pixels)
-        })
+        let plain = TextureKey::new(pattern, palette, seed, size, Spread::ONE);
+        let key = plain.carved(carving);
+        if let Some(existing) = self.existing(&key) {
+            return Ok(existing);
+        }
+
+        let mut pixels = self
+            .uncarved
+            .entry(plain)
+            .or_insert_with(|| pattern.bake(size, palette, seed))
+            .clone();
+        carving.carve(&mut pixels, size)?;
+        self.insert(textures, key, &pixels)
     }
 
-    /// The texture under `key`, from `bake` only if there is none yet.
-    fn get_or_insert(
+    /// The texture already made under `key`, if there is one.
+    fn existing(&mut self, key: &TextureKey) -> Option<TextureHandle> {
+        let existing = self.entries.get(key)?.clone();
+        self.hits += 1;
+        Some(existing)
+    }
+
+    /// Uploads `pixels` as the texture under `key`.
+    fn insert(
         &mut self,
         textures: &TextureManager,
         key: TextureKey,
-        bake: impl FnOnce() -> EngineResult<Vec<u8>>,
+        pixels: &[u8],
     ) -> EngineResult<TextureHandle> {
-        if let Some(existing) = self.entries.get(&key) {
-            self.hits += 1;
-            return Ok(existing.clone());
-        }
-
         self.misses += 1;
         let size = key.size_in_texels();
-        let pixels = bake()?;
-        let handle = textures.create_from_rgba(size, size, &pixels, true)?;
+        let handle = textures.create_from_rgba(size, size, pixels, true)?;
         self.entries.insert(key, handle.clone());
 
         Ok(handle)

@@ -17,12 +17,12 @@
 //!                                                               alpha = height
 //! ```
 
-use fontdue::{Font, FontSettings};
+use fontdue::Font;
 
-use crate::core::error::{EngineError, EngineResult};
+use crate::core::error::EngineResult;
 use crate::rendering::carving::Carving;
 use crate::rendering::colour::Colour;
-use crate::rendering::typeface::JETBRAINS_MONO;
+use crate::rendering::typeface::typeface;
 
 /// How tall a capital is, as a fraction of the size type is set at. The
 /// typeface's own proportion, used to centre a line on its capitals rather
@@ -115,11 +115,10 @@ impl Carving for Engraving {
 impl Engraving {
     /// How much of each texel the engraving cuts away, in `[0, 1]`.
     pub fn mask(&self, size: u32) -> EngineResult<Vec<f32>> {
-        let font = Font::from_bytes(JETBRAINS_MONO, FontSettings::default())
-            .map_err(|e| EngineError::InvalidState(format!("Failed to load font: {e}")))?;
+        let font = typeface()?;
         let mut mask = vec![0.0; (size * size) as usize];
         for line in &self.lines {
-            set_line(&font, line, size, &mut mask);
+            set_line(font, line, size, &mut mask);
         }
         Ok(mask)
     }

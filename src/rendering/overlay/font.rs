@@ -6,13 +6,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ash::vk;
-use fontdue::{Font, FontSettings};
 use nalgebra::{Vector2, Vector4};
 
 use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::texture::ManagedTexture;
-use crate::rendering::typeface::JETBRAINS_MONO;
+use crate::rendering::typeface::typeface;
 use crate::resources::transfer_service::TransferService;
 
 use super::vertex::OverlayVertex;
@@ -57,10 +56,7 @@ impl FontAtlas {
         /// empty atlas around it.
         const SOLID_BLOCK: usize = 8;
 
-        // Load font with fontdue
-        let font = Font::from_bytes(JETBRAINS_MONO, FontSettings::default()).map_err(|e| {
-            crate::core::error::EngineError::InvalidState(format!("Failed to load font: {}", e))
-        })?;
+        let font = typeface()?;
 
         // Get line metrics for proper vertical positioning
         let line_metrics = font.horizontal_line_metrics(FONT_SIZE).ok_or_else(|| {
