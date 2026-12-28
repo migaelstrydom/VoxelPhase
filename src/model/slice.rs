@@ -480,6 +480,7 @@ fn loops(rim: &[RimEdge]) -> Vec<Vec<Vector3<f32>>> {
         high = high.sup(end);
     }
     let gap = RIM_GAP * (high - low).max();
+    let starts = Starts::new(rim, low, gap);
 
     let mut used = vec![false; rim.len()];
     let mut outlines = Vec::new();
@@ -494,12 +495,9 @@ fn loops(rim: &[RimEdge]) -> Vec<Vec<Vector3<f32>>> {
         // until none starts near enough: the loop has come round, or the
         // surface was open there.
         loop {
-            let next = (0..rim.len())
-                .filter(|&edge| !used[edge])
-                .map(|edge| (edge, (rim[edge][0] - end).norm()))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .filter(|(_, apart)| *apart <= gap);
-            let Some((edge, _)) = next else { break };
+            let Some(edge) = starts.nearest(end, |edge| !used[edge]) else {
+                break;
+            };
             used[edge] = true;
             outline.push(rim[edge][0]);
             end = rim[edge][1];
@@ -512,6 +510,61 @@ fn loops(rim: &[RimEdge]) -> Vec<Vec<Vector3<f32>>> {
         }
     }
     outlines
+}
+
+/// Where a rim's edges start, found by place: a big cut leaves thousands of
+/// them, too many to ask each which is nearest at every link of a chain.
+struct Starts<'a> {
+    rim: &'a [RimEdge],
+    /// The rim's low corner, which the places are counted from.
+    low: Vector3<f32>,
+    /// How far from a point a start may be and be found, m.
+    gap: f32,
+    /// The edges that start in each place, lowest first.
+    at: FxHashMap<[i32; 3], Vec<usize>>,
+}
+
+impl<'a> Starts<'a> {
+    fn new(rim: &'a [RimEdge], low: Vector3<f32>, gap: f32) -> Self {
+        let mut starts = Self {
+            rim,
+            low,
+            gap,
+            at: FxHashMap::default(),
+        };
+        for (edge, [start, _]) in rim.iter().enumerate() {
+            let place = starts.place(*start);
+            starts.at.entry(place).or_default().push(edge);
+        }
+        starts
+    }
+
+    /// The place `point` is in: twice the gap to a side, so that two points
+    /// no further apart than that are in one place or in two that touch,
+    /// however they are rounded.
+    fn place(&self, point: Vector3<f32>) -> [i32; 3] {
+        let at = (point - self.low) / (2.0 * self.gap);
+        [at.x, at.y, at.z].map(|along| along.floor() as i32)
+    }
+
+    /// Of the edges that are `free`, the one that starts nearest `point`, if
+    /// one does within the gap: the first of any as near.
+    fn nearest(&self, point: Vector3<f32>, free: impl Fn(usize) -> bool) -> Option<usize> {
+        let [x, y, z] = self.place(point);
+        let near = [-1, 0, 1];
+        let places = near
+            .iter()
+            .flat_map(|dx| near.iter().map(move |dy| (dx, dy)))
+            .flat_map(|(dx, dy)| near.iter().map(move |dz| [x + dx, y + dy, z + dz]));
+        places
+            .filter_map(|place| self.at.get(&place))
+            .flatten()
+            .filter(|&&edge| free(edge))
+            .map(|&edge| ((self.rim[edge][0] - point).norm(), edge))
+            .filter(|(apart, _)| *apart <= self.gap)
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|(_, edge)| edge)
+    }
 }
 
 /// The area the outline `ring` of `flat` encloses: positive wound
@@ -729,6 +782,34 @@ mod tests {
 
     /// An outline that cannot be seen whole from any point inside it: a
     /// fan would spill over the notch.
+    #[test]
+    fn the_edge_found_to_start_nearest_a_point_is_the_first_of_all_as_near() {
+        // Starts strewn over a plane, crowded together and some of them
+        // twice, as cuts across earlier cuts leave them.
+        let strewn = |k: usize| {
+            let at = Vector2::new(0.754_877_7, 0.569_840_3).map(|by: f32| (k as f32 * by).fract());
+            let crowded = at.map(|along| (along * 6.0).floor() + (along * 600.0).fract() * 0.02);
+            Vector3::new(crowded.x, crowded.y, 0.0)
+        };
+        let rim: Vec<RimEdge> = (0..900).map(|k| [strewn(k % 700), strewn(k + 1)]).collect();
+        let (low, gap) = (Vector3::zeros(), 0.003);
+        let starts = Starts::new(&rim, low, gap);
+        let free = |edge: usize| edge % 3 != 0;
+        let mut found = 0;
+        for k in 0..2000 {
+            let point = strewn(k) + Vector3::new(0.001, -0.002, 0.0);
+            let nearest = (0..rim.len())
+                .filter(|&edge| free(edge))
+                .map(|edge| (edge, (rim[edge][0] - point).norm()))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .filter(|(_, apart)| *apart <= gap)
+                .map(|(edge, _)| edge);
+            assert_eq!(starts.nearest(point, free), nearest, "of {point:?}");
+            found += usize::from(nearest.is_some());
+        }
+        assert!((200..1900).contains(&found), "{found} of 2000 found one");
+    }
+
     #[test]
     fn a_cap_fills_an_outline_with_a_notch_in_it_and_no_more() {
         // A U: three sides of a square, 0.2 wide.

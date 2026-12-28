@@ -20,9 +20,9 @@ pub enum Takes<'a> {
 }
 
 /// Cuts a solid, in one of the forms it has.
-pub trait Cutter {
+pub trait Cutter: Send + Sized {
     /// A piece of the solid in that form.
-    type Piece;
+    type Piece: Send;
 
     /// Cuts `piece` along `plane`, both in the solid's frame: `piece`
     /// keeps what is left, and what was cut off is returned, if anything was.
@@ -32,9 +32,14 @@ pub trait Cutter {
         plane: &Plane,
         takes: Takes<'_>,
     ) -> Option<Self::Piece>;
+
+    /// Another to cut one piece while this cuts another; `None` if the pieces
+    /// share something, and so are cut one at a time, in order.
+    fn another(&self) -> Option<Self>;
 }
 
 /// Cuts looks, each break drawn as `breaks` draws it.
+#[derive(Clone, Copy)]
 pub struct LookCutter<'a> {
     pub breaks: &'a BreakFace,
 }
@@ -53,6 +58,10 @@ impl Cutter for LookCutter<'_> {
         }
         *piece = rest;
         Some(off)
+    }
+
+    fn another(&self) -> Option<Self> {
+        Some(*self)
     }
 }
 
@@ -95,5 +104,10 @@ impl Cutter for SurfaceCutter {
             self.closed = false;
             None
         })
+    }
+
+    /// None: every piece is a tile of the one division.
+    fn another(&self) -> Option<Self> {
+        None
     }
 }

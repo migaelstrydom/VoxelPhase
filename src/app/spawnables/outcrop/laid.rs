@@ -17,6 +17,7 @@
 use std::sync::Arc;
 
 use nalgebra::{Point3, Vector3};
+use rayon::prelude::*;
 
 use super::design::{Base, Block, Design, Hold, Limb, Matter, Piece};
 use super::shell::{Tiling, Tilings};
@@ -148,7 +149,8 @@ fn cut_tiles(
         let block = limbs.fold(block, |block, limb| clear_of(block, limb, brittle));
         Some(CutTile { look, block })
     };
-    built.into_iter().zip(&tiling.corners).map(block).collect()
+    let built = built.into_par_iter().zip(&tiling.corners);
+    built.map(block).collect()
 }
 
 /// `whole`, stone as `cutter` cuts it, with each of `limbs` of an outcrop of
@@ -317,10 +319,10 @@ impl Laid {
         let shell = design.base == Base::Shell;
         let cut_limbs: Vec<Vec<Option<CutTile>>> = tilings
             .limbs
-            .iter()
+            .par_iter()
             .zip(limbs)
             .map(|(laid, limb)| {
-                let looks = laid.tiling.plan.deal(cutter, limb);
+                let looks = laid.tiling.plan.deal(&mut LookCutter { breaks }, limb);
                 cut_tiles(&laid.tiling, looks, None, true)
             })
             .collect();

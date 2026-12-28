@@ -55,9 +55,7 @@ impl CutPlan {
     /// `whole`, the solid in one of its forms, cut by `cutter` into a piece
     /// per tile; `None` for a tile none of it fell to.
     pub fn deal<C: Cutter>(&self, cutter: &mut C, whole: C::Piece) -> Vec<Option<C::Piece>> {
-        let mut dealt = Vec::new();
-        self.cuts.deal(cutter, Some(whole), &mut dealt);
-        dealt
+        self.cuts.deal(cutter, Some(whole))
     }
 }
 
@@ -132,15 +130,15 @@ impl CutTree {
         }
     }
 
-    /// Cuts `piece` and pushes each tile's share onto `dealt`.
+    /// Cuts `piece` into each tile's share: what is behind a cut and what is
+    /// ahead of it at the same time, if `cutter` can.
     fn deal<C: Cutter>(
         &self,
         cutter: &mut C,
         mut piece: Option<C::Piece>,
-        dealt: &mut Vec<Option<C::Piece>>,
-    ) {
+    ) -> Vec<Option<C::Piece>> {
         match self {
-            Self::Tile => dealt.push(piece),
+            Self::Tile => vec![piece],
             Self::Cut {
                 plane,
                 behind,
@@ -149,8 +147,15 @@ impl CutTree {
                 let off = piece
                     .as_mut()
                     .and_then(|piece| cutter.cut(piece, plane, Takes::All));
-                behind.deal(cutter, piece, dealt);
-                ahead.deal(cutter, off, dealt);
+                let (mut dealt, rest) = match cutter.another() {
+                    Some(mut other) => rayon::join(
+                        || behind.deal(cutter, piece),
+                        || ahead.deal(&mut other, off),
+                    ),
+                    None => (behind.deal(cutter, piece), ahead.deal(cutter, off)),
+                };
+                dealt.extend(rest);
+                dealt
             }
         }
     }
@@ -178,6 +183,10 @@ mod tests {
                 *piece = (from, at.max(from));
                 (at.max(from), to)
             })
+        }
+
+        fn another(&self) -> Option<Self> {
+            Some(Self)
         }
     }
 

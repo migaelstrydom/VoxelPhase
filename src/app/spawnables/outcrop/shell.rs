@@ -264,10 +264,9 @@ impl Laying<'_> {
             };
             return (slight, Vec::new());
         }
-        let mut groups = Vec::new();
-        let cuts = self.laid(samples, &mut bounds.clone(), &mut groups);
+        let (cuts, groups) = self.laid(samples, bounds.clone());
         let corners = groups
-            .iter()
+            .par_iter()
             .map(|group| corners(&group.samples, &group.cuts))
             .collect();
         let tiling = Tiling {
@@ -278,41 +277,34 @@ impl Laying<'_> {
         (tiling, groups)
     }
 
-    /// `samples`, bounded by `cuts`, laid in tiles, each pushed onto
-    /// `groups`: the tree of cuts that did it.
-    fn laid(
-        &self,
-        samples: Vec<Sample>,
-        cuts: &mut Vec<Plane>,
-        groups: &mut Vec<Group>,
-    ) -> CutTree {
-        let split = (cuts.len() < DEEPEST && self.bridges(&samples, cuts))
+    /// `samples`, bounded by `cuts`, laid in tiles: the tree of cuts that did
+    /// it, and each tile's.
+    fn laid(&self, samples: Vec<Sample>, cuts: Vec<Plane>) -> (CutTree, Vec<Group>) {
+        let split = (cuts.len() < DEEPEST && self.bridges(&samples, &cuts))
             .then(|| best_cut(&samples))
             .flatten();
         let Some(plane) = split else {
-            groups.push(Group {
-                samples,
-                cuts: cuts.clone(),
-            });
-            return CutTree::Tile;
+            return (CutTree::Tile, vec![Group { samples, cuts }]);
         };
         let (behind, ahead): (Vec<_>, Vec<_>) = samples
             .into_iter()
             .partition(|sample| plane.distance(sample.at) <= 0.0);
-        cuts.push(plane);
-        let behind = Box::new(self.laid(behind, cuts, groups));
-        cuts.pop();
-        cuts.push(Plane {
+        let facing_back = Plane {
             normal: -plane.normal,
             offset: -plane.offset,
-        });
-        let ahead = Box::new(self.laid(ahead, cuts, groups));
-        cuts.pop();
-        CutTree::Cut {
+        };
+        let within = |cut: Plane| cuts.iter().copied().chain([cut]).collect();
+        let ((behind, mut groups), (ahead, others)) = rayon::join(
+            || self.laid(behind, within(plane)),
+            || self.laid(ahead, within(facing_back)),
+        );
+        groups.extend(others);
+        let cuts = CutTree::Cut {
             plane,
-            behind,
-            ahead,
-        }
+            behind: Box::new(behind),
+            ahead: Box::new(ahead),
+        };
+        (cuts, groups)
     }
 
     /// Whether the hull of a tile of `samples` stands off the stone

@@ -1,6 +1,7 @@
 //! What each tile is drawn as and, once loose, collides as.
 
 use nalgebra::Isometry3;
+use rayon::prelude::*;
 
 use super::cutter::draws_nothing;
 use super::plan::CutPlan;
@@ -51,7 +52,7 @@ impl TileBuilder {
         looks: Vec<Option<Look>>,
         faces: &[Plane],
     ) -> Vec<Option<LooseTile>> {
-        let tiles = plan.bounds().into_iter().zip(looks);
+        let tiles = plan.bounds().into_par_iter().zip(looks);
         tiles
             .map(|(bounds, look)| {
                 let look = look.filter(|look| !draws_nothing(look))?;
