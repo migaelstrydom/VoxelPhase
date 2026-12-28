@@ -186,6 +186,44 @@ The patterns found so far:
 | **Nothing underneath** | The ground itself is finite | An island is thin in places. A blast too many under a pool, a stack or the player's own feet sends it through to the sky. |
 | **Borrowed force** | A creature does what the player cannot | A roller will follow down a groove dug for it into a bank the player cannot reach. A bell-carrier walking onto one end of a seesaw throws what is on the other. |
 
+## From rooms to levels: themes and motifs
+
+A room is tiny. What makes many of them into a level part (the area that
+holds one solid) is that they are about the same thing.
+
+- **A theme** is the one idea a part is built on, taken through variations
+  until the solid asks for all of it. Its variations each make the player
+  think differently.
+- **A motif** is learned once and met everywhere: a way to get about, a place
+  things hide. Motifs fill the stretches between a theme's variations, so
+  that nobody learns two new things at once.
+
+The test: an idea with four or five variations that each change the thinking
+is a theme. One whose variations only get longer or harder is a motif.
+
+A theme's variations, with M2 (clear the way for a platform) as the example:
+
+| Step | What it does | M2 |
+|---|---|---|
+| Meet it | The idea, alone | One platform, one column in its way |
+| Stretch it | A consequence to think about | One track's rubble lands on another, so order matters |
+| Turn it round | The same rule, wanted the other way | Something in the way holds a platform where it is needed |
+| Press it | The same, with something against the player | A piper bombs the tracks during the ride |
+| Bring it together | All of it, on the way to the solid | One long run of platforms, in view from the start |
+
+A first sorting of the rooms:
+
+| Themes | Motifs |
+|---|---|
+| Clearing the way for platforms (M2, M4) | Lips and shimmying (B1, B2) |
+| Moving water to lift, drain and carry (W1–W4, O2) | Plugs that hide things (E2) |
+| What is broken was holding something up (E3, E7) | Riding a platform (M1) |
+| Leading creatures to where they are useful (C4, C6) | A roller on a bank |
+
+**The goal has to need the theme.** Before a part is played, try to skip it:
+straight from the start to the solid to the way out, round the edge, and with
+grenades. The Banquet and the Cavalcade could both be skipped at first.
+
 ## Authoring rules
 
 Learnt from building rooms. Each is a number or a habit a room is laid out
