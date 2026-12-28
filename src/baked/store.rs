@@ -72,6 +72,18 @@ impl BakedTally {
             differing: self.differing - earlier.differing,
         }
     }
+
+    /// Logs how much had to be made for not being kept, if any, and what
+    /// would keep it: for a launch, whose time that is.
+    pub fn log_made(self) {
+        if self.made > 0 {
+            log::info!(
+                "Baked art: {} found, {} made now; `cargo run --release --bin bake` keeps them for the next launch",
+                self.found,
+                self.made
+            );
+        }
+    }
 }
 
 /// The run's, once a program has opened it.

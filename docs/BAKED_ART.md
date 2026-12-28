@@ -27,9 +27,11 @@ slow steps on disk, and the game takes them from there.
    `bake --check` says whether anything kept differs from what the code makes
    now, and how much there was nothing kept to compare with.
 
-After a level's objects are spawned, the game logs how many of their levels
-and fits it had to make itself. `level_viewer`,
-`character_viewer` and `render_perf` read what is kept too. The tools that
+The game logs how many levels and fits it had to make itself, if any: once
+when a level is prepared (`src/level/prepared.rs`), and once when its objects
+are spawned, for the rocks and menhirs, whose looks wait for the ground they
+stand on. `level_viewer`, `character_viewer` and `render_perf` read what is
+kept too. The tools that
 judge art (`level_pops`, `visual_bench`, `level_check`, `fit_probe`) and every
 test make it afresh, so none of them passes on old work.
 
@@ -80,6 +82,12 @@ three runs each, 2026-12-28), with every picture byte-identical:
 | `cavalcade` | 21.0 s | 11.4 s | 17.6 → 8.1 s |
 
 Baking all 63 levels from nothing took 68 s there, and 128 MB.
+
+Both tables are from when the sculpting ran alone. It now runs beside the
+painting, the terrain and the water, so its time is no longer a share of the
+whole run. That took the baked `intro` from 11.5 to 9.1 s, `test_arena` from
+6.8 to 5.5 s and `cavalcade` from 11.5 to 11.2 s (medians of three, the same
+Mac and day).
 
 Reading all 239 things the intro keeps takes 0.4 s, summed over threads, and 47 MB of
 disk. All 218 sculptures read back were bit-identical to those the code before

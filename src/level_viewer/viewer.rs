@@ -8,7 +8,7 @@
 //! jump that reads as impossible, a landmark hidden behind a bench.
 //!
 //! ```text
-//!   level.ron ─load──▶ Level ─┬─LevelSetting::make──▶ materials, terrain, water
+//!   level.ron ─load──▶ Level ─┬─PreparedLevel::prepare──▶ materials, terrain, water
 //!                             │                                 │
 //!                             └──spawn_objects──▶  ECS world (models, positions)
 //!                                                               │
@@ -41,7 +41,7 @@ use crate::components::{
 };
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
-use crate::level::{spawn_objects, Level, LevelSetting};
+use crate::level::{spawn_objects, Level, PreparedLevel};
 use crate::meadow::MeadowSystem;
 use crate::pump::PumpSystem;
 use crate::rendering::colour::Colour;
@@ -102,14 +102,12 @@ impl LevelViewer {
         let resources = ResourceManager::new(Arc::clone(&vulkan_context))?;
         let texture_manager = resources.create_texture_manager(renderer.descriptor_manager())?;
 
-        // Every object's materials have to be registered while the builder is
-        // still mutable, so this comes before the manager is sealed.
         let mut material_builder = MaterialManagerBuilder::new();
-        let LevelSetting {
+        let PreparedLevel {
             materials,
             terrain,
             water,
-        } = LevelSetting::make(level, &texture_manager, &mut material_builder)?;
+        } = PreparedLevel::prepare(level, &texture_manager, &mut material_builder)?;
         let fallback_white = texture_manager
             .create_solid_colour(Colour::WHITE)
             .map_err(|e| {

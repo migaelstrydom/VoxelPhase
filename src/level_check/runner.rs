@@ -33,7 +33,7 @@ use super::water;
 
 /// Generate and mesh a level's terrain without a graphics device.
 ///
-/// As `level::LevelSetting` makes it, minus the noise texture, which is purely
+/// As `level::PreparedLevel` makes it, minus the noise texture, which is purely
 /// a rendering concern.
 pub fn build_terrain(level: &Level) -> TerrainWorld {
     let segments = build_segments(level).expect("a loaded level has resolved placements");

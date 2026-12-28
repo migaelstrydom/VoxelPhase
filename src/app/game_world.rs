@@ -16,7 +16,7 @@ use std::sync::Arc;
 use specs::{Dispatcher, Entity, World};
 
 use crate::core::error::{EngineError, EngineResult};
-use crate::level::{spawn_level_objects, Level, LevelSetting};
+use crate::level::{spawn_level_objects, Level, PreparedLevel};
 use crate::projectile::{build_grenade_model, GrenadeMaterials, GrenadeModelResource};
 use crate::rendering::material::{Emission, Material, MaterialManagerBuilder, SurfaceFinish};
 use crate::rendering::renderer::Renderer;
@@ -60,11 +60,11 @@ impl<'a, 'b> GameWorld<'a, 'b> {
 
         let grenade_materials = create_grenade_materials(&mut material_builder);
 
-        let LevelSetting {
+        let PreparedLevel {
             materials: level_materials,
             terrain: terrain_manager,
             water,
-        } = LevelSetting::make(level, &texture_manager, &mut material_builder)?;
+        } = PreparedLevel::prepare(level, &texture_manager, &mut material_builder)?;
 
         let material_manager = material_builder.build(fallback_white);
 
