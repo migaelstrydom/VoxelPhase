@@ -3,6 +3,7 @@
 
 use nalgebra::Vector3;
 
+use super::region::{Region, Span};
 use super::{Lump, Relief};
 use crate::model::Detail;
 use crate::utils::sdf::smooth_min;
@@ -24,12 +25,12 @@ pub(super) struct Pressed {
 /// A form in clay.
 #[derive(Clone, Debug)]
 pub struct Clay {
-    pub(super) lumps: Vec<Pressed>,
+    lumps: Vec<Pressed>,
     /// Lumps carved out, each with how far its edge is rounded off.
     cuts: Vec<(Lump, f32)>,
     /// Lumps the form is kept within: whatever lies outside any is gone.
     within: Vec<Lump>,
-    pub(super) relief: Vec<Relief>,
+    relief: Vec<Relief>,
     /// Thickness of the shell kept, if the form is hollow.
     shell: Option<f32>,
     /// How far the join of each lump pressed on from here is rounded off.
@@ -137,6 +138,54 @@ impl Clay {
         d
     }
 
+    /// The form as `region` has it, and the distances it is at there: without
+    /// the lumps, cuts and keeps that make no difference to
+    /// [`distance`](Self::distance) at any point in it, which is the same to
+    /// the last bit. Its colours are not, as every lump has a share in those.
+    pub(super) fn near(&self, region: &Region) -> (Self, Span) {
+        let mut lumps: Vec<Pressed> = Vec::new();
+        let mut span = Span::NOWHERE;
+        for pressed in &self.lumps {
+            let lump = pressed.lump.over(region);
+            if span.hides(lump, pressed.blend) {
+                continue;
+            }
+            if lump.hides(span, pressed.blend) {
+                lumps.clear();
+            }
+            span = span.joined(lump, pressed.blend);
+            lumps.push(*pressed);
+        }
+        span = span.widened(self.relief.iter().map(Relief::reach).sum());
+        if let Some(thickness) = self.shell {
+            span = span.hollowed(thickness);
+        }
+        let mut cuts = Vec::new();
+        for (cut, blend) in &self.cuts {
+            let (left, taken) = (span.inverted(), cut.over(region));
+            if !left.hides(taken, *blend) {
+                span = left.joined(taken, *blend).inverted();
+                cuts.push((*cut, *blend));
+            }
+        }
+        let mut within = Vec::new();
+        for keep in &self.within {
+            let kept = keep.over(region);
+            if kept.high > span.low {
+                span = span.intersected(kept);
+                within.push(*keep);
+            }
+        }
+        let near = Self {
+            lumps,
+            cuts,
+            within,
+            relief: self.relief.clone(),
+            ..*self
+        };
+        (near, span)
+    }
+
     /// The colour of the surface at `p`: each lump's, weighed by how near
     /// its own surface is.
     pub(super) fn colour(&self, p: Vector3<f32>) -> Vector3<f32> {
@@ -174,5 +223,79 @@ impl Clay {
     pub(super) fn spacing(&self) -> f32 {
         self.grain
             .expect("clay as a shape is given a grain: Clay::grain")
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::shape::Ellipsoid;
+
+    /// A form with some of everything clay can do: a string of beads, long
+    /// and flat lumps turned about, limbs, one of them all one end, relief,
+    /// a hollow, cuts and a keep.
+    pub fn knotted() -> Clay {
+        const WHITE: (f32, f32, f32) = (1.0, 1.0, 1.0);
+        let flat = Ellipsoid::new((0.3, 0.02, 0.12), (0.1, 0.2, 0.0));
+        let long = Ellipsoid::new((0.03, 0.4, 0.05), (-0.2, 0.1, 0.1));
+        let mut clay = Clay::new(0.03)
+            .add(Lump::Ball(flat.yawed(0.7).pitched(0.4)), WHITE)
+            .add(Lump::Ball(long.rolled(0.9)), WHITE)
+            .smoothing(0.0)
+            .add(
+                Lump::limb((0.0, -0.3, 0.0), (0.3, 0.1, 0.2), (0.1, 0.02)),
+                WHITE,
+            )
+            .smoothing(0.06)
+            .add(
+                Lump::limb((0.3, 0.3, 0.0), (0.31, 0.3, 0.0), (0.08, 0.02)),
+                WHITE,
+            );
+        for bead in 0..24 {
+            let round = 0.26 * bead as f32;
+            let centre = (0.45 * round.cos(), 0.02 * bead as f32, 0.45 * round.sin());
+            clay = clay.add(Lump::ball(0.05, centre), WHITE);
+        }
+        clay.relief(Relief::Folds {
+            along: Vector3::y(),
+            frequency: 9.0,
+            depth: 0.006,
+            seed: 7,
+        })
+        .hollow(0.03)
+        .cut(Lump::ball(0.1, (0.45, 0.0, 0.0)), 0.02)
+        .cut(Lump::ball(0.08, (0.0, -0.3, 0.05)), 0.0)
+        .within(Lump::ball(0.5, (0.05, 0.1, 0.0)))
+    }
+
+    #[test]
+    fn near_a_region_a_form_is_the_same_with_only_what_counts_there() {
+        let clay = knotted();
+        // Points strewn evenly through a cube, by three irrational strides.
+        let strewn = |k: usize| {
+            Vector3::new(0.819_172_5, 0.671_043_6, 0.549_700_5)
+                .map(|stride: f32| 2.0 * (k as f32 * stride).fract() - 1.0)
+        };
+        let (mut asked, mut clear) = (0, 0);
+        for at in 0..600 {
+            let region = Region {
+                centre: 0.7 * strewn(at),
+                radius: [0.01, 0.05, 0.2][at % 3],
+            };
+            let (near, span) = clay.near(&region);
+            asked += near.lumps.len();
+            clear += usize::from(span.solid().is_some());
+            for k in 0..60 {
+                let p = region.centre + strewn(k) * (region.radius / 3.0f32.sqrt());
+                let d = clay.distance(p);
+                assert_eq!(near.distance(p).to_bits(), d.to_bits(), "at {p:?}");
+                assert!(span.low <= d && d <= span.high, "{d} at {p:?}: {span:?}");
+            }
+        }
+        assert!(
+            asked < 600 * clay.lumps.len() / 2,
+            "{asked} lumps kept in all"
+        );
+        assert!(clear > 200, "only {clear} regions known to be clear");
     }
 }

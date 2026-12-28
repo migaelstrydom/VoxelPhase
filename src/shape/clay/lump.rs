@@ -2,11 +2,15 @@
 
 use nalgebra::Vector3;
 
+use super::region::{Region, Span};
 use crate::shape::Ellipsoid;
 
 /// Radius of the ball that stands for a half-space, m: its side bows less
 /// than a millimetre across half a metre.
 const HALF_SPACE_RADIUS: f32 = 50.0;
+
+/// The square of the length, m², under which a limb is a ball.
+const NO_LENGTH: f32 = 1e-12;
 
 /// One lump of clay.
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +66,29 @@ impl Lump {
         }
     }
 
+    /// The distances it is at over `region`.
+    pub(super) fn over(&self, region: &Region) -> Span {
+        let (low, high) = match *self {
+            Lump::Ball(ball) => ball.distances_outside(region.centre, region.radius),
+            Lump::Limb { from, to, radii } => {
+                let (length, taper) = ((to - from).norm_squared(), (radii.0 - radii.1).powi(2));
+                if length >= NO_LENGTH && taper >= length {
+                    // One end swallows the other, and it has no sides: the
+                    // distance is from either end, or not a number, which
+                    // whatever it is joined to takes for nowhere.
+                    let end = |at: Vector3<f32>, radius| (region.centre - at).norm() - radius;
+                    let nearest = end(from, radii.0).min(end(to, radii.1));
+                    (nearest - region.radius, f32::INFINITY)
+                } else {
+                    let middle = self.distance(region.centre);
+                    (middle - region.radius, middle + region.radius)
+                }
+            }
+        };
+        let (centre, reach) = self.bounds();
+        Span { low, high }.rounded(region.centre.norm() + region.radius + centre.norm() + reach)
+    }
+
     /// A sphere that holds it: its centre and radius.
     pub(super) fn bounds(&self) -> (Vector3<f32>, f32) {
         match *self {
@@ -78,7 +105,7 @@ impl Lump {
 fn round_cone(p: Vector3<f32>, a: Vector3<f32>, b: Vector3<f32>, r1: f32, r2: f32) -> f32 {
     let ba = b - a;
     let l2 = ba.norm_squared();
-    if l2 < 1e-12 {
+    if l2 < NO_LENGTH {
         return (p - a).norm() - r1.max(r2);
     }
     let rr = r1 - r2;

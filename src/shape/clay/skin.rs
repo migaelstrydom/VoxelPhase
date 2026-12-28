@@ -3,20 +3,13 @@
 
 use nalgebra::{Vector2, Vector3, Vector4};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 
-use super::{Clay, Relief};
+use super::grid::{Grid, Samples};
+use super::Clay;
 use crate::model::{Detail, Mesh, MeshPrimitive};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::shape::Shape;
-
-/// Cells of the coarse grid that finds where the surface is, to a side, in
-/// cells of the grid the skin is cut from.
-const COARSE: usize = 4;
-
-/// Most samples a skin's grid may hold: past this the spacing is opened up.
-const MOST_SAMPLES: usize = 60_000_000;
 
 /// Distances along the normal at which a vertex's occlusion is judged, in
 /// cells of the finest grid the form is skinned at (whatever detail it is
@@ -41,61 +34,85 @@ impl Clay {
     /// it darkens in the same places.
     fn skinned(&self, spacing: f32, detail: Detail) -> Mesh {
         let (low, high) = self.bounds();
-        let extent = high - low;
-        let cells = |h: f32| extent.map(|side| (side / h).ceil() as usize + 2 * COARSE);
-        // Opened up if the grid would be too big to hold.
-        let opened = |mut h: f32| {
-            while cells(h).iter().map(|n| n + 1).product::<usize>() > MOST_SAMPLES {
-                h *= 1.15;
-            }
-            h
-        };
-        let h = opened(detail.grain(spacing));
-        let shading_cell = opened(spacing);
-        // Whole coarse cells, with one to spare all round.
-        let dims = cells(h).map(|n| n.div_ceil(COARSE) * COARSE);
-        let origin = low - Vector3::repeat(COARSE as f32 * h);
-        let grid = Grid { origin, h, dims };
-        let samples = grid.sample(self);
-        let (positions, indices) = grid.net(&samples);
+        let h = Grid::opened(high - low, detail.grain(spacing));
+        let reaches = OCCLUSION_REACH.map(|cells| cells * Grid::opened(high - low, spacing));
+        let sight = reaches.into_iter().fold(0.0, f32::max);
+        let samples = Samples::of(self, Grid::over((low, high), h), sight);
+        let (net, indices) = samples.net();
 
-        let vertices: Vec<Vertex> = positions
-            .par_iter()
-            .map(|&pos| {
-                let step = 0.5 * h;
-                let slope = |axis: Vector3<f32>| {
-                    self.distance(pos + axis * step) - self.distance(pos - axis * step)
+        // A block of the grid at a time, as all in one ask the same lumps.
+        let block = |vertex: usize| Samples::block_low(net[vertex].0);
+        let mut by_block: Vec<usize> = (0..net.len()).collect();
+        by_block.par_sort_by_key(|&vertex| block(vertex));
+        let mut shaded: Vec<(usize, Vertex)> = by_block
+            .par_chunk_by(|&a, &b| block(a) == block(b))
+            .flat_map_iter(|vertices| {
+                let near = |reach| samples.form_near(block(vertices[0]), reach);
+                let shading = Shading {
+                    at: near(0.0),
+                    around: reaches.map(|reach| (reach, near(reach))),
+                    whole: self,
+                    step: 0.5 * h,
                 };
-                let normal = Vector3::new(
-                    slope(Vector3::x()),
-                    slope(Vector3::y()),
-                    slope(Vector3::z()),
-                )
-                .try_normalize(1e-12)
-                .unwrap_or_else(Vector3::y);
-                // Open where the field grows as fast as the distance walked
-                // out along the normal; closed in where something else is
-                // met on the way.
-                let mut closed = 0.0;
-                let mut weight = 0.0;
-                for (step, cells) in OCCLUSION_REACH.iter().enumerate() {
-                    let reach = cells * shading_cell;
-                    let w = 0.5f32.powi(step as i32);
-                    closed +=
-                        w * (1.0 - self.distance(pos + normal * reach) / reach).clamp(0.0, 1.0);
-                    weight += w;
-                }
-                let colour = self.colour(pos);
-                Vertex {
-                    pos,
-                    color: Vector4::new(colour.x, colour.y, colour.z, 1.0),
-                    tex_coords: Vector2::zeros(),
-                    normal,
-                    ao: 1.0 - (1.0 - OCCLUSION_FLOOR) * closed / weight,
-                }
+                let net = &net;
+                vertices
+                    .iter()
+                    .map(move |&vertex| (vertex, shading.vertex(net[vertex].1)))
             })
             .collect();
-        Mesh::new(vertices, indices)
+        shaded.par_sort_unstable_by_key(|(vertex, _)| *vertex);
+        Mesh::new(
+            shaded.into_iter().map(|(_, vertex)| vertex).collect(),
+            indices,
+        )
+    }
+}
+
+/// What the vertices in one place are shaded by.
+struct Shading<'a> {
+    /// The form as it is where they are.
+    at: Clay,
+    /// How far along the normal their occlusion is judged, m, and the form
+    /// as far round as that.
+    around: [(f32, Clay); OCCLUSION_REACH.len()],
+    /// All of it: every lump has a share in their colours.
+    whole: &'a Clay,
+    /// How far to either side of a vertex the field's slope is taken, m.
+    step: f32,
+}
+
+impl Shading<'_> {
+    /// The skin's vertex at `pos`.
+    fn vertex(&self, pos: Vector3<f32>) -> Vertex {
+        let slope = |axis: Vector3<f32>| {
+            self.at.distance(pos + axis * self.step) - self.at.distance(pos - axis * self.step)
+        };
+        let normal = Vector3::new(
+            slope(Vector3::x()),
+            slope(Vector3::y()),
+            slope(Vector3::z()),
+        )
+        .try_normalize(1e-12)
+        .unwrap_or_else(Vector3::y);
+        // Open where the field grows as fast as the distance walked out
+        // along the normal; closed in where something else is met on the
+        // way.
+        let mut closed = 0.0;
+        let mut weight = 0.0;
+        for (step, (reach, form)) in self.around.iter().enumerate() {
+            let w = 0.5f32.powi(step as i32);
+            let open = form.distance(pos + normal * *reach) / reach;
+            closed += w * (1.0 - open).clamp(0.0, 1.0);
+            weight += w;
+        }
+        let colour = self.whole.colour(pos);
+        Vertex {
+            pos,
+            color: Vector4::new(colour.x, colour.y, colour.z, 1.0),
+            tex_coords: Vector2::zeros(),
+            normal,
+            ao: 1.0 - (1.0 - OCCLUSION_FLOOR) * closed / weight,
+        }
     }
 }
 
@@ -107,200 +124,13 @@ impl Shape for Clay {
     }
 }
 
-/// A cell of the grid a skin is cut from, by the indices of its low corner.
-type Cell = (usize, usize, usize);
-
-/// The grid a skin is cut from.
-struct Grid {
-    /// Its low corner.
-    origin: Vector3<f32>,
-    /// The side of a cell, m.
-    h: f32,
-    /// Cells along each axis: a whole number of coarse cells.
-    dims: Vector3<usize>,
-}
-
-impl Grid {
-    fn point(&self, x: usize, y: usize, z: usize) -> Vector3<f32> {
-        self.origin + Vector3::new(x as f32, y as f32, z as f32) * self.h
-    }
-
-    /// Samples along x and y, and in a slab of constant z.
-    fn row(&self) -> usize {
-        self.dims.x + 1
-    }
-
-    fn slab(&self) -> usize {
-        self.row() * (self.dims.y + 1)
-    }
-
-    /// The form's distance at every point of the grid, exact wherever the
-    /// surface is near and merely of the right sign elsewhere.
-    fn sample(&self, clay: &Clay) -> Vec<f32> {
-        // The coarse grid first: a coarse cell can hold surface only if a
-        // corner of it is within its own diagonal of the surface.
-        let coarse = self.dims.map(|n| n / COARSE);
-        let coarse_row = coarse.x + 1;
-        let coarse_slab = coarse_row * (coarse.y + 1);
-        let stride = COARSE as f32 * self.h;
-        let coarse_samples: Vec<f32> = (0..coarse_slab * (coarse.z + 1))
-            .into_par_iter()
-            .map(|index| {
-                let (x, y, z) = (
-                    index % coarse_row,
-                    (index % coarse_slab) / coarse_row,
-                    index / coarse_slab,
-                );
-                clay.distance(self.origin + Vector3::new(x as f32, y as f32, z as f32) * stride)
-            })
-            .collect();
-        // The field changes by at most `steep` to the metre, so a corner
-        // further than this from zero has no surface in its cell.
-        let steep = 1.0 + clay.relief.iter().map(Relief::steepness).sum::<f32>();
-        let swell: f32 = clay.relief.iter().map(Relief::reach).sum();
-        let near = stride * 3.0f32.sqrt() * 1.5 * steep + swell;
-
-        let (row, slab) = (self.row(), self.slab());
-        (0..slab * (self.dims.z + 1))
-            .into_par_iter()
-            .map(|index| {
-                let (x, y, z) = (index % row, (index % slab) / row, index / slab);
-                let corner = (x / COARSE).min(coarse.x)
-                    + (y / COARSE).min(coarse.y) * coarse_row
-                    + (z / COARSE).min(coarse.z) * coarse_slab;
-                let rough = coarse_samples[corner];
-                if rough.abs() > near {
-                    rough
-                } else {
-                    clay.distance(self.point(x, y, z))
-                }
-            })
-            .collect()
-    }
-
-    /// The surface as a net: a vertex in every cell the surface crosses,
-    /// where its crossings of the cell's edges average, and a quad round
-    /// every edge of the grid it crosses.
-    fn net(&self, samples: &[f32]) -> (Vec<Vector3<f32>>, Vec<u32>) {
-        let (row, slab) = (self.row(), self.slab());
-        let at = |x: usize, y: usize, z: usize| samples[x + y * row + z * slab];
-        const CORNERS: [(usize, usize, usize); 8] = [
-            (0, 0, 0),
-            (1, 0, 0),
-            (0, 1, 0),
-            (1, 1, 0),
-            (0, 0, 1),
-            (1, 0, 1),
-            (0, 1, 1),
-            (1, 1, 1),
-        ];
-        const EDGES: [(usize, usize); 12] = [
-            (0, 1),
-            (2, 3),
-            (4, 5),
-            (6, 7),
-            (0, 2),
-            (1, 3),
-            (4, 6),
-            (5, 7),
-            (0, 4),
-            (1, 5),
-            (2, 6),
-            (3, 7),
-        ];
-
-        // Vertices, a slab of cells to a core.
-        let found: Vec<Vec<(Cell, Vector3<f32>)>> = (0..self.dims.z)
-            .into_par_iter()
-            .map(|z| {
-                let mut slab_vertices = Vec::new();
-                for y in 0..self.dims.y {
-                    for x in 0..self.dims.x {
-                        let corner = CORNERS.map(|(dx, dy, dz)| at(x + dx, y + dy, z + dz));
-                        let inside = corner.iter().filter(|d| **d < 0.0).count();
-                        if inside == 0 || inside == 8 {
-                            continue;
-                        }
-                        let (mut sum, mut crossings) = (Vector3::zeros(), 0.0);
-                        for (a, b) in EDGES {
-                            let (da, db) = (corner[a], corner[b]);
-                            if (da < 0.0) == (db < 0.0) {
-                                continue;
-                            }
-                            let t = da / (da - db);
-                            let (pa, pb) = (CORNERS[a], CORNERS[b]);
-                            let from = Vector3::new(pa.0 as f32, pa.1 as f32, pa.2 as f32);
-                            let to = Vector3::new(pb.0 as f32, pb.1 as f32, pb.2 as f32);
-                            sum += from + (to - from) * t;
-                            crossings += 1.0;
-                        }
-                        let within = sum / crossings;
-                        slab_vertices.push(((x, y, z), self.point(x, y, z) + within * self.h));
-                    }
-                }
-                slab_vertices
-            })
-            .collect();
-
-        let mut positions = Vec::new();
-        let mut vertex_of: FxHashMap<Cell, u32> = FxHashMap::default();
-        for (cell, position) in found.into_iter().flatten() {
-            vertex_of.insert(cell, positions.len() as u32);
-            positions.push(position);
-        }
-
-        // A quad round each crossed edge, joining the four cells that share
-        // it, wound to face out of the solid.
-        let mut indices = Vec::new();
-        let mut quad = |cells: [Cell; 4], flipped: bool| {
-            let Some(corners) = cells
-                .iter()
-                .map(|cell| vertex_of.get(cell).copied())
-                .collect::<Option<Vec<u32>>>()
-            else {
-                return;
-            };
-            let [a, b, c, d] = [corners[0], corners[1], corners[2], corners[3]];
-            if flipped {
-                indices.extend([a, c, b, a, d, c]);
-            } else {
-                indices.extend([a, b, c, a, c, d]);
-            }
-        };
-        for z in 1..self.dims.z {
-            for y in 1..self.dims.y {
-                for x in 1..self.dims.x {
-                    let here = at(x, y, z) < 0.0;
-                    if here != (at(x + 1, y, z) < 0.0) {
-                        quad(
-                            [(x, y - 1, z - 1), (x, y, z - 1), (x, y, z), (x, y - 1, z)],
-                            !here,
-                        );
-                    }
-                    if here != (at(x, y + 1, z) < 0.0) {
-                        quad(
-                            [(x - 1, y, z - 1), (x - 1, y, z), (x, y, z), (x, y, z - 1)],
-                            !here,
-                        );
-                    }
-                    if here != (at(x, y, z + 1) < 0.0) {
-                        quad(
-                            [(x - 1, y - 1, z), (x, y - 1, z), (x, y, z), (x - 1, y, z)],
-                            !here,
-                        );
-                    }
-                }
-            }
-        }
-        (positions, indices)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::f32::consts::PI;
 
-    use super::super::Lump;
+    use rustc_hash::FxHashMap;
+
+    use super::super::{Lump, Relief};
     use super::*;
 
     const WHITE: (f32, f32, f32) = (1.0, 1.0, 1.0);

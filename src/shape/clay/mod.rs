@@ -19,7 +19,9 @@
 //! grain comes from its material.
 
 mod form;
+mod grid;
 mod lump;
+mod region;
 mod relief;
 mod skin;
 

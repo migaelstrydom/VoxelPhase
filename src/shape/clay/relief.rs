@@ -192,28 +192,6 @@ impl Relief {
         }
     }
 
-    /// The most the raising can change over a metre, m: how much steeper
-    /// than a plain distance it can make the field.
-    pub(super) fn steepness(&self) -> f32 {
-        match *self {
-            Relief::Lumps {
-                frequency, depth, ..
-            } => depth.abs() * frequency * 2.5,
-            Relief::Folds {
-                frequency, depth, ..
-            } => depth.abs() * frequency * 12.5,
-            Relief::Scales { size, depth } => depth.abs() / size * 3.2,
-            // A ring falls away over a share of its width, and the wander
-            // crowds the rings as much again.
-            Relief::Rings { spacing, depth, .. } => {
-                depth.abs() / spacing * (1.5 / RING_FALL) * (1.0 + RING_WANDER)
-            }
-            // A free edge is a step, which no slope bounds; what it can
-            // move the surface by is already allowed for by its reach.
-            Relief::Shingles { row, depth, .. } => depth.abs() / row * 2.0,
-        }
-    }
-
     /// The furthest it moves the surface either way, m.
     pub(super) fn reach(&self) -> f32 {
         match *self {

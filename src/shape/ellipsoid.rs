@@ -99,6 +99,29 @@ impl Ellipsoid {
         (size - 1.0) / gradient.norm()
     }
 
+    /// The least and the most [`distance_outside`](Self::distance_outside)
+    /// is at any point within `radius` of `centre`, but for rounding.
+    pub fn distances_outside(&self, centre: Vector3<f32>, radius: f32) -> (f32, f32) {
+        let local = (self.turn.inverse() * (centre - self.centre)).abs();
+        // How near its middle and how far from it the points come, along
+        // each of its axes.
+        let near = local.map(|along| (along - radius).max(0.0));
+        let far = local.add_scalar(radius);
+        let scaled = |at: Vector3<f32>| at.component_div(&self.radii);
+        let (size_low, size_high) = (scaled(near).norm(), scaled(far).norm());
+        // The distance is `(size - 1) * reach`, the reach being the size over
+        // the length of the point scaled twice, and never off the radii.
+        let reach_low = size_low / scaled(scaled(far)).norm();
+        let reach_high = size_high / scaled(scaled(near)).norm();
+        let (least, most) = (self.radii.min(), self.radii.max());
+        let (reach_low, reach_high) = (reach_low.max(least), reach_high.min(most));
+        let (low, high) = (size_low - 1.0, size_high - 1.0);
+        (
+            low * if low < 0.0 { reach_high } else { reach_low },
+            high * if high < 0.0 { reach_low } else { reach_high },
+        )
+    }
+
     /// The part as a mesh in `colour` and `material`, at its finest. The
     /// colour is the vertices' — a material's own colour is not applied — so
     /// one material per finish serves every part. Its shape is baked into
