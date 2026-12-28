@@ -476,6 +476,30 @@ mod tests {
     }
 
     #[test]
+    fn a_bodys_bounds_hold_its_envelope_and_no_more() {
+        let mut world = PhysicsWorld::default();
+        // A thin broad deck, with a post declared as the thinner of its
+        // capsule and its bulk standing on it.
+        let bulk = BulkShape::solid(Volume::centred(capsule(0.5, 0.15)), 900.0);
+        let body = body_of(
+            &mut world,
+            vec![
+                ColliderDesc::box_shape(Vector3::new(2.0, 0.1, 2.0)).density(400.0),
+                ColliderDesc::capsule(0.5, 0.25)
+                    .density(400.0)
+                    .bulk(bulk)
+                    .offset_translation(Vector3::new(3.0, 0.4, 0.0)),
+            ],
+        );
+        let at = world.body(body).unwrap().position();
+        let bounds = world.envelope_bounds(body).unwrap();
+        let (lo, hi) = (bounds.min, bounds.max);
+        assert!((hi.y - lo.y - 1.0).abs() < 1e-3, "{lo} {hi}");
+        assert!((hi.x - lo.x - 5.15).abs() < 1e-3, "{lo} {hi}");
+        assert!(lo.y < at.y && at.y < hi.y);
+    }
+
+    #[test]
     fn a_hollow_sphere_weighs_its_shell_and_has_a_shells_inertia() {
         let (outer, inner, density) = (0.5f32, 0.45f32, 800.0f32);
         let shell = BulkShape::hollow(

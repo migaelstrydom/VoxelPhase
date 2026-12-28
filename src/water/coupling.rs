@@ -96,6 +96,10 @@ pub struct BodySnapshot {
     pub velocity: nalgebra::Vector3<f32>,
     /// Radius of the body's XZ footprint on the water surface.
     pub footprint_radius: f32,
+    /// World height of the body's lowest point.
+    pub underside: f32,
+    /// World height of its highest point.
+    pub top: f32,
     /// Mass of the body (kg). Used to scale wave injection — light objects
     /// create smaller disturbances, preventing feedback-driven bouncing.
     pub mass: f32,
@@ -108,6 +112,22 @@ pub struct BodySnapshot {
     /// source is the entity carrying an `Actuator` — see
     /// `docs/TRACTION_DRIVE_DESIGN.md` §7.
     pub is_self_propelled: bool,
+}
+
+impl BodySnapshot {
+    /// Height below which water reaches enough of the body for it to stir
+    /// it: its underside, but no farther below its middle than it is wide,
+    /// so that a wader makes no splash until in to the waist.
+    fn stirring_from(&self) -> f32 {
+        self.underside.max(self.position.y - self.footprint_radius)
+    }
+
+    /// Height above which water is over too much of the body for it to
+    /// break the surface: its top, but no farther above its middle than it
+    /// is wide.
+    fn stirring_to(&self) -> f32 {
+        self.top.min(self.position.y + self.footprint_radius)
+    }
 }
 
 /// Per-body persistent state for tracking submersion transitions.
@@ -212,7 +232,7 @@ impl WaveBodyCoupler {
 
             let is_submerged = sample
                 .as_ref()
-                .is_some_and(|s| body.position.y - body.footprint_radius < s.surface_level);
+                .is_some_and(|s| body.stirring_from() < s.surface_level);
 
             let prev_state = self.body_states.get(&body.id).copied();
             let was_submerged = prev_state.map_or(false, |s| s.was_submerged);
@@ -233,7 +253,7 @@ impl WaveBodyCoupler {
             // it; one moving deep under water leaves the surface alone.
             let breaks_surface = sample
                 .as_ref()
-                .is_some_and(|s| body.position.y + body.footprint_radius >= s.surface_level);
+                .is_some_and(|s| body.stirring_to() >= s.surface_level);
 
             // Wave injection scales with mass: light objects create smaller
             // disturbances, breaking the feedback loop where self-generated
@@ -363,6 +383,8 @@ mod tests {
             position: Point3::new(5.0, y, 5.0),
             velocity,
             footprint_radius: 0.5,
+            underside: y - 0.5,
+            top: y + 0.5,
             mass: 20.0,
             is_self_propelled: self_propelled,
         }
@@ -495,6 +517,49 @@ mod tests {
             coupler.update(&[], &mut ripples, &Flat);
         }
         assert!(!coupler.body_states.contains_key(&1));
+    }
+
+    #[test]
+    fn a_broad_flat_body_stirs_only_water_it_reaches() {
+        // Water at 5 m; a deck 0.2 m thick, wider than it is high above it.
+        let deck = |y: f32| BodySnapshot {
+            footprint_radius: 3.0,
+            underside: y - 0.1,
+            top: y + 0.1,
+            ..body(y, Vector3::new(5.0, -1.0, 0.0), true)
+        };
+        let stirred = |y: f32| {
+            let mut ripples = Recorder::default();
+            let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
+            for _ in 0..2 {
+                coupler.update(&[deck(y)], &mut ripples, &Flat);
+            }
+            (
+                ripples.disturbances.len(),
+                coupler.drain_wake_events().len(),
+            )
+        };
+        assert_eq!(stirred(6.0), (0, 0), "flying over it");
+        assert_eq!(stirred(4.0), (1, 0), "gliding under it, once splashed in");
+        let (disturbances, wakes) = stirred(5.0);
+        assert!(disturbances > 1 && wakes == 1, "ploughing through it");
+    }
+
+    #[test]
+    fn a_wader_splashes_only_once_in_to_the_waist() {
+        // Water at 5 m; a figure 1.8 m tall, walking down into it.
+        let wader = |y: f32| BodySnapshot {
+            footprint_radius: 0.2,
+            underside: y - 0.9,
+            top: y + 0.9,
+            ..body(y, Vector3::new(1.5, -0.6, 0.0), true)
+        };
+        let mut ripples = Recorder::default();
+        let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
+        coupler.update(&[wader(5.6)], &mut ripples, &Flat);
+        assert!(ripples.disturbances.is_empty(), "to the shins");
+        coupler.update(&[wader(5.1)], &mut ripples, &Flat);
+        assert_eq!(coupler.drain_splash_events().len(), 1, "to the waist");
     }
 
     #[test]

@@ -769,6 +769,23 @@ impl PhysicsWorld {
         })
     }
 
+    /// The world-space box round a body's envelope, where the body is now.
+    /// `None` for one with no envelope, or that does not exist.
+    pub fn envelope_bounds(&self, handle: RigidBodyHandle) -> Option<AABB> {
+        let body = self.body(handle)?;
+        self.envelope(handle)
+            .map(|part| {
+                let at = part.world_transform(body.position(), body.rotation());
+                ShapeView {
+                    center: at.translation.vector.into(),
+                    rotation: at.rotation,
+                    shape: part.shape,
+                }
+                .query_aabb(0.0)
+            })
+            .reduce(|all, part| all.merged(&part))
+    }
+
     /// How far a body's envelope reaches from its origin, m: the radius of
     /// a sphere round it.
     pub fn reach(&self, handle: RigidBodyHandle) -> f32 {

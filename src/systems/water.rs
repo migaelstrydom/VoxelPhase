@@ -289,6 +289,9 @@ fn build_body_snapshots(
             continue;
         };
         let footprint_radius = part.shape.footprint_radius();
+        let Some(bounds) = physics.world.envelope_bounds(body_comp.0) else {
+            continue;
+        };
 
         // Use the arena index raw parts to create a stable u64 ID.
         let (slot, gen) = body_comp.0.raw_parts();
@@ -299,6 +302,8 @@ fn build_body_snapshots(
             position: Point3::new(pos.0.x, pos.0.y, pos.0.z),
             velocity: vel.0,
             footprint_radius,
+            underside: bounds.min.y,
+            top: bounds.max.y,
             mass: rb.mass(),
             is_self_propelled,
         });
