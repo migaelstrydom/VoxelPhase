@@ -1,0 +1,113 @@
+// Room M8 — who can clear it for me? (docs/GAME_DESIGN.md, Machines).
+//
+// The platform to the exit is stopped by a column that stands off the
+// island's brink and well below it. No throw of the player's reaches it: a
+// throw goes no steeper than 23 degrees down, and passes over. The piper by
+// the exit throws at whoever it hears, and its bombs come down steeply. Stand
+// on the pale brow, in line with the piper and the column, step aside when it
+// throws, and the bomb goes past, over the brink and into the column.
+// The player starts behind a wall, out of the bombs' way, with time to look.
+//
+// What the numbers hold:
+// - The brow slopes down at about the angle the bombs fall at, so one aimed
+//   at a player anywhere on it clears the ground behind them. On the grass
+//   it bursts at their feet. Half a metre to either side of the line will do.
+// - The piper throws at where the player is, never where they are going, and
+//   its bombs fly 1.9 s; so whoever keeps walking is not hit, and one riding
+//   the platform is not either.
+// - The wall takes three bombs and lets the fourth through, 16 s on: time to
+//   look, to step out for one bomb, and to wait there for the platform. Its
+//   top is out of a jump's reach.
+// - The column's top is 5.5 m below the grass, and no spot on the island is
+//   more than 11 m from it over the brink. Raise the one or widen the other
+//   and the player can hit it themselves.
+// - The brazier stands beside the piper. A grenade that kills the piper
+//   knocks the brazier over, which loses the room: it is wanted alive.
+// - The exit is 16 m from the island and 5 m below it, past the longest jump.
+//
+//               N (+z)
+//                 ┌─────┐                              ┌────────┐
+//    ▭▭ platform  │brow │ grass                        │        │
+//    ▪  column    │  ×  │       ←─ ─ ─ bombs ─ ─ ─     │♪ piper  │  z = 19.8
+//    ┆            │ ☺ ▓ │                              │◎ exit   │
+//    ┆            └─────┘ 10                           │        │
+//    └┄┄┄┄┄┄┄┄┄┄┄┄┄┄▷┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄▷│ 5      │  z = 14.3
+//   x = 8.5       14    21                             37.4
+//   × where to stand, ☺ spawn, ▓ the wall
+//   (x grows to the right, as on a map; looking north the piper is on the left)
+Level(
+    name: "M8 Borrowed Bombs",
+
+    segments: [
+        (
+            name: "room",
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (0.0, -8.0, 0.0), max: (48.0, 24.0, 32.0)),
+                // Below the bounds: no ground but the islands. A fall past
+                // them begins the room again.
+                base_height: -20.0,
+                material_layers: [
+                    (depth: 0.5,   material: Grass),
+                    (depth: 3.0,   material: Dirt),
+                    (depth: 999.0, material: Rock),
+                ],
+
+                features: [],
+
+                volumes: [
+                    // The player's island. Rock under the grass, so that the piper's bombs
+                    // dent it and do not dig it away.
+                    Platform(center: (18.6, 10.0, 19.1), half_extents: (2.4, 3.1), thickness: 1.0, material: Grass),
+                    Platform(center: (18.6, 9.0, 19.1), half_extents: (2.4, 3.1), thickness: 1.5, material: Rock),
+                    // Its brow, sloping down to the brink.
+                    Staircase(from: (13.9, 8.4, 19.1), to: (16.2, 10.0, 19.1), width: 6.2, steps: 8, thickness: 1.5, material: Rock),
+                    // A wall to stand behind, on the side the bombs come from.
+                    Platform(center: (20.0, 14.4, 17.2), half_extents: (1.0, 1.2), thickness: 4.9, material: Rock),
+                    // The column.
+                    Platform(center: (8.5, 4.5, 19.8), half_extents: (0.65, 0.65), thickness: 11.0, material: Dirt),
+                    // The exit's island, with the piper.
+                    Platform(center: (41.5, 5.0, 17.0), half_extents: (4.1, 7.0), thickness: 1.0, material: Grass),
+                    Platform(center: (41.5, 4.0, 17.0), half_extents: (4.1, 7.0), thickness: 2.0, material: Dirt),
+                ],
+            ),
+
+            anchors: [],
+            objects: [
+                // South past the column, up beside the island, and down to the exit.
+                // About 800 kg a deck: a grenade nudges it rather than throwing it off
+                // its track.
+                MovingPlatform(
+                    waypoints: [(8.5, 4.0, 22.0), (8.5, 4.0, 14.3), (15.5, 9.85, 14.3), (35.7, 4.85, 14.3)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 300.0,
+                ),
+                Piper(pos: (38.5, 19.8)),
+                Brazier(pos: (39.1, 5.0, 18.5), radius: 2.0),
+            ],
+        ),
+    ],
+
+    placements: [
+        Root(segment: "room", origin: (0.0, 0.0, 0.0), yaw: 0.0),
+    ],
+
+    connections: [],
+
+    player_spawn: (16.4, 11.0, 17.4),
+
+    // Low sun in the north-west, behind a player who starts at the north
+    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // the islands' undersides cream rather than the cold sky below.
+    daylight: (
+        sun_bearing: 315.0,
+        sun_elevation: 32.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        bounce_colour: (0.2, 0.13, 0.07),
+        visibility: Some(220.0),
+    ),
+)

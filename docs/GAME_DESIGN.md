@@ -395,6 +395,10 @@ that grenades are short.
 | M3 | Two platforms out of step. Cross both by timing the change. **Prototyped:** `m3_out_of_step`. Played: plain platforming, the speeds do not matter, and a running jump reaches the pillar without the platforms. | X | Body | |
 | M4 | A platform passes under a ledge with a crate on it. Push the crate so the platform carries it where it is needed. **Prototyped:** `m4_crate_on_the_platform`: the crate starts on the near island, and the exit hangs past the far one. Played: works, but the player carried the crate across; it would have stayed on the deck. | C | Objects | Lifters |
 | M5 | The hover sled crosses water but not a rise. Lower the rise or raise the water. | C | Earth, Water | Height |
+| M6 | A platform runs freely, but earth hangs over its track so low that it sweeps the rider off. Clear the way for the rider. **Prototyped:** `m6_low_arch`: the deck threads a slot in a wall with 0.3 m over it, and one grenade over the slot opens it. | C | Earth | Blast |
+| M7 | A lift is stopped under a slab. Stopped, it is the step to a ledge with a solid; cleared, it goes up to the exit. Decide whether to clear it, and when. **Prototyped:** `m7_stopped_lift`: the slab is also the way to the solid and falls once cut; cleared too soon, the solid is a timed 7.7 m jump from the moving lift. | X | Earth | Blast, Height |
+| M8 | A column stops a platform where no throw reaches it, and a piper throws at whoever it hears. Stand where its bomb goes past into the column. **Prototyped:** `m8_borrowed_bombs`: the column stands below the brink of the player's own island, a sloping brow marks where to stand, and a wall to wait behind takes three bombs. The piper stands by the brazier, so killing it loses the room. | C | Creatures, Earth | Blast |
+| M9 | The solid rides a platform far out over the void, its track in view and blocked. The player never goes to it: they clear its way and it comes to them. **Prototyped:** `m9_solid_comes_to_you`: a block to be reached from a ferry's far end, M6's wall across the ferry, and a lift across the track stopped under a slab. | X | Earth | Blast |
 
 ### Creatures
 

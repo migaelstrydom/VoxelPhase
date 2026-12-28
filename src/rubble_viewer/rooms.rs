@@ -10,6 +10,7 @@ const E3: &str = include_str!("../../levels/rooms/e3_rubble_ramp.level.ron");
 const E5: &str = include_str!("../../levels/rooms/e5_bank_and_stair.level.ron");
 const E7: &str = include_str!("../../levels/rooms/e7_crates_on_the_corner.level.ron");
 const M2: &str = include_str!("../../levels/rooms/m2_platform_and_column.level.ron");
+const M7: &str = include_str!("../../levels/rooms/m7_stopped_lift.level.ron");
 
 /// Every room scenario, in the order `--list` prints them.
 pub fn scenarios() -> Vec<Scenario> {
@@ -19,6 +20,7 @@ pub fn scenarios() -> Vec<Scenario> {
         e5_bank(),
         e7_corner(),
         m2_column(),
+        m7_tongue(),
     ]
 }
 
@@ -108,6 +110,28 @@ fn m2_column() -> Scenario {
         expect: |run| match largest(run) {
             n if n < 8 => Ok(()),
             n => Err(format!("a fragment of {n} samples fell")),
+        },
+    }
+}
+
+/// The three grenades the player throws from their island at the slab over
+/// M7's lift, where they go off.
+fn m7_tongue() -> Scenario {
+    Scenario {
+        name: "room_m7_tongue",
+        description: "M7: what clears the lift drops the tongue that leads to the cave",
+        level: M7,
+        blasts: vec![
+            grenade(16.7, 13.0, 16.9),
+            grenade(16.75, 12.85, 16.7),
+            grenade(16.9, 13.5, 17.6),
+        ],
+        known_gap: None,
+        expect: |run| match largest(run) {
+            n if n >= 50 => Ok(()),
+            n => Err(format!(
+                "expected the tongue to fall, largest fragment {n} samples"
+            )),
         },
     }
 }

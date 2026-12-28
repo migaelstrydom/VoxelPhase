@@ -1,0 +1,97 @@
+// Room M6 — what is in MY way? (docs/GAME_DESIGN.md, Machines).
+//
+// A platform shuttles across open sky and nothing stops it: its track runs
+// through a slot in a wall of earth, and the deck threads the slot with a
+// hand's breadth to spare. Whoever stands on the deck does not. The wall
+// sweeps them off it, and there is nothing under them. The way to be cleared
+// is the rider's, not the platform's: open the earth over the slot, from the
+// shore or from the deck, and ride through.
+//
+// The body is 1 m tall however it crouches, and the slot leaves 0.3 m over
+// the deck. The wall's top is 5 m over the deck, out of reach of a jump and
+// a catch together, and its sides reach 3 m past the deck's. The sill under
+// the deck leaves no room for one who hangs from its edge, and none to stand
+// in the slot once the deck has gone through.
+//
+//               N (+z)
+//   ┌─────────────────────────────────┐
+//   │        far island, exit ◎       │  top at 10
+//   └─────────────────────────────────┘  z = 35
+//
+//             ▓▓▓▓░░░░▓▓▓▓  wall          z = 23, from 7.5 up to 15, slot at 10
+//
+//                 ▭▭▭ platform            shuttles z 13.6 → 33.4
+//   ┌─────────────────────────────────┐  z = 12
+//   │              ☺ spawn             │  top at 10
+//   └─────────────────────────────────┘
+Level(
+    name: "M6 Low Arch",
+
+    segments: [
+        (
+            name: "room",
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (0.0, -8.0, 0.0), max: (32.0, 24.0, 48.0)),
+                // Below the bounds: no ground but the islands. A fall past
+                // them begins the room again.
+                base_height: -20.0,
+                material_layers: [
+                    (depth: 0.5,   material: Grass),
+                    (depth: 3.0,   material: Dirt),
+                    (depth: 999.0, material: Rock),
+                ],
+
+                features: [],
+
+                volumes: [
+                    // The near island and the far one, 23 m apart.
+                    Platform(center: (16.0, 10.0, 7.0), half_extents: (7.0, 5.0), thickness: 1.0, material: Grass),
+                    Platform(center: (16.0, 9.0, 7.0), half_extents: (7.0, 5.0), thickness: 2.0, material: Dirt),
+                    Platform(center: (16.0, 10.0, 40.0), half_extents: (7.0, 5.0), thickness: 1.0, material: Grass),
+                    Platform(center: (16.0, 9.0, 40.0), half_extents: (7.0, 5.0), thickness: 2.0, material: Dirt),
+                    // The wall across the track: what hangs over the slot, its two
+                    // sides, and its sill.
+                    Platform(center: (16.0, 15.0, 23.0), half_extents: (4.5, 0.6), thickness: 4.7, material: Dirt),
+                    Platform(center: (12.75, 11.0, 23.0), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
+                    Platform(center: (19.25, 11.0, 23.0), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
+                    Platform(center: (16.0, 9.5, 23.0), half_extents: (4.5, 0.6), thickness: 2.0, material: Dirt),
+                ],
+            ),
+
+            anchors: [],
+            objects: [
+                // About 800 kg a deck: a grenade nudges it rather than throwing it off
+                // its track.
+                MovingPlatform(
+                    waypoints: [(16.0, 9.85, 13.6), (16.0, 9.85, 33.4)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    density: 300.0,
+                ),
+                Brazier(pos: (16.0, 10.0, 41.0), radius: 2.0),
+            ],
+        ),
+    ],
+
+    placements: [
+        Root(segment: "room", origin: (0.0, 0.0, 0.0), yaw: 0.0),
+    ],
+
+    connections: [],
+
+    player_spawn: (16.0, 11.0, 4.0),
+
+    // Low sun in the north-west, behind a player who starts at the north
+    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // the islands' undersides cream rather than the cold sky below.
+    daylight: (
+        sun_bearing: 315.0,
+        sun_elevation: 32.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        bounce_colour: (0.2, 0.13, 0.07),
+        visibility: Some(220.0),
+    ),
+)

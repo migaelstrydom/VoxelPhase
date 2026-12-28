@@ -9,6 +9,7 @@ mod harm_scenarios;
 mod ledge_scenarios;
 mod outcrop_scenarios;
 mod pilot;
+mod platform_room_scenarios;
 mod pose_audit;
 mod record;
 mod report;

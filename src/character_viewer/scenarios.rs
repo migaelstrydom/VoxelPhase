@@ -38,7 +38,8 @@ use crate::projectile::GrenadeConfig;
 use super::scenario::{CameraRig, Judged, Scenario};
 use super::{
     cavalcade_scenarios, ferry_scenarios, garden_scenarios, harm_scenarios, ledge_scenarios,
-    outcrop_scenarios, room_scenarios, shrub_scenarios, traversal_scenarios, turning,
+    outcrop_scenarios, platform_room_scenarios, room_scenarios, shrub_scenarios,
+    traversal_scenarios, turning,
 };
 
 const LEVEL: &str = "levels/swim_test.level.ron";
@@ -575,6 +576,7 @@ pub fn catalogue() -> Vec<Scenario> {
     scenarios.extend(outcrop_scenarios::catalogue());
     scenarios.extend(shrub_scenarios::catalogue());
     scenarios.extend(room_scenarios::catalogue());
+    scenarios.extend(platform_room_scenarios::catalogue());
     scenarios.extend(garden_scenarios::catalogue());
     scenarios.extend(traversal_scenarios::catalogue());
     scenarios.extend(turning::catalogue());

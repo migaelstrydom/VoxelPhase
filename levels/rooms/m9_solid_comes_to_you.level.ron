@@ -1,0 +1,125 @@
+// Room M9 — the solid comes to you (docs/GAME_DESIGN.md, Machines).
+//
+// The solid rides a platform of its own, far out over nothing, whose track
+// ends at the player's feet beside the brazier. Three things are in the way,
+// and each was a room of its own:
+// - The block it is stopped behind is out of any throw from home (M2, from
+//   further off). A throw from the ferry's end or its islet reaches it.
+// - The ferry runs freely, through a wall that sweeps its rider off (M6).
+//   Open the wall over the slot first.
+// - A broad lift stands across the track, stopped under a slab (M7). Here it
+//   is to be cleared: let go it rises and falls, and the solid's platform
+//   passes under it, waiting for it if need be.
+// The wall comes before the block. The slab can be blown at any time, from
+// home or from the islet.
+//
+// Stopped at the lift, the solid is 12 m from the islet and 16 m from home,
+// past any jump; the lift is as far.
+//
+//               N (+z)
+//                 ◇  solid's platform             z = 61.6
+//                 ▪  block                        z = 59, 7 up to 11.5
+//                 ┆
+//                 ┆                 ┌──────┐      z = 43
+//                 ┆                 │islet │
+//                 ┆                 └──────┘      z = 35
+//              ▭▭▭┆▭▭▭ lift, ▪ slab   ┆           z = 30
+//                 ┆               ▓▓▓░░▓▓▓ wall   z = 23
+//                 ┆                  ▭ ferry
+//      ┌─────────────────────────────────────┐    z = 12
+//      │      ◎     ☺ spawn                  │    top at 10
+//      └─────────────────────────────────────┘
+//   (looking north, as the player starts, east is on the left)
+Level(
+    name: "M9 The Solid Comes to You",
+
+    segments: [
+        (
+            name: "room",
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (0.0, -8.0, 0.0), max: (48.0, 32.0, 72.0)),
+                // Below the bounds: no ground but the islands. A fall past
+                // them begins the room again.
+                base_height: -20.0,
+                material_layers: [
+                    (depth: 0.5,   material: Grass),
+                    (depth: 3.0,   material: Dirt),
+                    (depth: 999.0, material: Rock),
+                ],
+
+                features: [],
+
+                volumes: [
+                    // Home, with the brazier.
+                    Platform(center: (21.5, 10.0, 7.0), half_extents: (15.5, 5.0), thickness: 1.0, material: Grass),
+                    Platform(center: (21.5, 9.0, 7.0), half_extents: (15.5, 5.0), thickness: 2.0, material: Dirt),
+                    // The wall across the ferry's track, as in M6.
+                    Platform(center: (34.0, 15.0, 23.0), half_extents: (4.5, 0.6), thickness: 4.7, material: Dirt),
+                    Platform(center: (30.75, 11.0, 23.0), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
+                    Platform(center: (37.25, 11.0, 23.0), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
+                    Platform(center: (34.0, 9.5, 23.0), half_extents: (4.5, 0.6), thickness: 2.0, material: Dirt),
+                    // The islet the ferry goes to.
+                    Platform(center: (36.5, 10.0, 39.0), half_extents: (3.0, 4.0), thickness: 1.0, material: Grass),
+                    Platform(center: (36.5, 9.0, 39.0), half_extents: (3.0, 4.0), thickness: 2.0, material: Dirt),
+                    // The slab the lift is stopped under.
+                    Platform(center: (21.0, 11.25, 30.0), half_extents: (1.0, 1.2), thickness: 1.2, material: Dirt),
+                    // The block before the solid's platform. It has no foot to be hit: a
+                    // grenade thrown from home gets 43 m before its fuse runs out, and
+                    // lower the further it goes.
+                    Platform(center: (15.0, 11.5, 59.0), half_extents: (0.8, 0.8), thickness: 4.5, material: Dirt),
+                ],
+            ),
+
+            anchors: [],
+            objects: [
+                // The solid's platform, all the way home.
+                // About 800 kg a deck: a grenade nudges it rather than throwing it off
+                // its track.
+                MovingPlatform(
+                    waypoints: [(16.0, 9.85, 61.6), (16.0, 9.85, 13.6)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 300.0,
+                    carries: Some(Icosahedron),
+                ),
+                // The lift across its track.
+                MovingPlatform(
+                    waypoints: [(18.5, 9.85, 30.0), (18.5, 24.85, 30.0)],
+                    half_extents: (3.5, 0.15, 1.5),
+                    density: 300.0,
+                ),
+                // The ferry.
+                MovingPlatform(
+                    waypoints: [(34.0, 9.85, 13.6), (34.0, 9.85, 33.4)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 300.0,
+                ),
+                Brazier(pos: (13.0, 10.0, 8.5), radius: 2.0),
+            ],
+        ),
+    ],
+
+    placements: [
+        Root(segment: "room", origin: (0.0, 0.0, 0.0), yaw: 0.0),
+    ],
+
+    connections: [],
+
+    player_spawn: (20.0, 11.0, 5.0),
+
+    // Low sun in the north-west, behind a player who starts at the north
+    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // the islands' undersides cream rather than the cold sky below.
+    daylight: (
+        sun_bearing: 315.0,
+        sun_elevation: 32.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        bounce_colour: (0.2, 0.13, 0.07),
+        visibility: Some(220.0),
+    ),
+)
