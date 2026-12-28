@@ -17,7 +17,7 @@ use crate::physics::{
     BulkShape, ColliderDesc, ConstraintHandle, ConstraintKind, FrictionModel, PhysicsWorld,
     RigidBodyDesc, RigidBodyHandle, Volume,
 };
-use crate::player::Player;
+use crate::player::{InputDriven, Player};
 use crate::projectile::GrenadeBelt;
 use crate::sensing::{ContactCandidates, SensorSet};
 use crate::systems::PhysicsResource;
@@ -162,6 +162,7 @@ pub fn spawn_player(world: &mut World, initial_pos: Point3<f32>) -> Entity {
     world
         .create_entity()
         .with(Player)
+        .with(InputDriven)
         .with(PlansTraversal)
         .with(LedgeSensor::default())
         .with(CharacterIntent::default())

@@ -48,7 +48,7 @@ use crate::particles::{ParticleConfig, ParticleEmitter, ParticlePool};
 use crate::physics::PhysicsImpulseQueue;
 use crate::plants::PlantPiece;
 use crate::platform::{FacesTravel, MovingPlatform};
-use crate::player::Player;
+use crate::player::{InputDriven, Player};
 use crate::projectile::{Grenade, GrenadeBelt, GrenadeConfig, HeldGrenade, Lifetime, Projectile};
 use crate::pump::{Plumbing, WaterPump};
 use crate::rendering::material::MaterialManager;
@@ -91,6 +91,7 @@ impl WorldBuilder {
         world.register::<Renderable>();
         world.register::<CameraComponent>();
         world.register::<Player>();
+        world.register::<InputDriven>();
         world.register::<PlansTraversal>();
         world.register::<LedgeSensor>();
         world.register::<CharacterIntent>();

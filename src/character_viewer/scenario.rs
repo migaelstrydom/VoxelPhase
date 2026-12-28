@@ -120,10 +120,8 @@ pub enum Judged {
     /// Nothing more: how the body moved.
     Motion,
     /// What it made of the level's objective: solids taken, the brazier lit
-    /// or lost. The level's creatures notice the character too, which they
-    /// do in no other run ([`StandIn`]).
-    ///
-    /// [`StandIn`]: super::stand_in::StandIn
+    /// or lost. The character is the level's `Player`, so its creatures notice
+    /// it too, which they do in no other run.
     Objective,
     /// How it got across a traversal station.
     Crossing(Station),

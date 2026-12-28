@@ -1,7 +1,7 @@
 use crate::character::CharacterIntent;
 use crate::components::{CameraComponent, Position};
 use crate::input::GameplayActions;
-use crate::player::Player;
+use crate::player::InputDriven;
 use nalgebra::Vector3;
 use specs::{Join, ReadExpect, ReadStorage, System, WriteStorage};
 
@@ -13,14 +13,14 @@ pub struct PlayerInputSystem;
 impl<'a> System<'a> for PlayerInputSystem {
     type SystemData = (
         ReadExpect<'a, GameplayActions>,
-        ReadStorage<'a, Player>,
+        ReadStorage<'a, InputDriven>,
         ReadStorage<'a, Position>,
         ReadStorage<'a, CameraComponent>,
         WriteStorage<'a, CharacterIntent>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (actions, players, positions, cameras, mut player_targets) = data;
+        let (actions, driven, positions, cameras, mut player_targets) = data;
 
         // Get camera position for calculating movement direction
         let camera = cameras.join().next();
@@ -28,7 +28,7 @@ impl<'a> System<'a> for PlayerInputSystem {
             .map(|c| c.0.position)
             .unwrap_or_else(|| nalgebra::Point3::new(0.0, 0.0, 5.0));
 
-        for (_player, pos, target) in (&players, &positions, &mut player_targets).join() {
+        for (_, pos, target) in (&driven, &positions, &mut player_targets).join() {
             // Calculate forward direction from player toward camera (XZ plane only)
             let to_camera = Vector3::new(
                 camera_pos.x - pos.0.x,
@@ -60,5 +60,43 @@ impl<'a> System<'a> for PlayerInputSystem {
             target.throw = actions.throw;
             target.throw_grenade = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use specs::{Builder, EntityBuilder, RunNow, World, WorldExt};
+
+    use super::*;
+    use crate::player::Player;
+
+    /// A player played by a script keeps the intent the script gave it.
+    #[test]
+    fn it_writes_the_intent_only_of_whom_the_input_drives() {
+        let mut world = World::new();
+        world.register::<Player>();
+        world.register::<InputDriven>();
+        world.register::<Position>();
+        world.register::<CameraComponent>();
+        world.register::<CharacterIntent>();
+        world.insert(GameplayActions {
+            jump: true,
+            ..Default::default()
+        });
+        fn player(world: &mut World) -> EntityBuilder<'_> {
+            world
+                .create_entity()
+                .with(Player)
+                .with(Position(Vector3::zeros()))
+                .with(CharacterIntent::default())
+        }
+        let driven = player(&mut world).with(InputDriven).build();
+        let scripted = player(&mut world).build();
+
+        PlayerInputSystem.run_now(&world);
+
+        let intents = world.read_storage::<CharacterIntent>();
+        assert!(intents.get(driven).unwrap().jump);
+        assert!(!intents.get(scripted).unwrap().jump);
     }
 }

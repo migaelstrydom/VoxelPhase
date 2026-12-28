@@ -3,9 +3,9 @@
 //! ```text
 //!   Scenario ─▶ GameHarness::open(level)          (the game, headless)
 //!                  │
-//!                  ├─ take the level's player: drop its `Player` marker so the
-//!                  │  keyboard no longer writes its intent, and stand it at
-//!                  │  the scenario's start
+//!                  ├─ take the level's player: drop its `InputDriven` marker,
+//!                  │  so the keyboard no longer writes its intent, and stand
+//!                  │  it at the scenario's start
 //!                  │
 //!   per frame:     ├─ Pilot ─CharacterIntent─▶ the character
 //!                  ├─ CameraRig ─▶ place the camera on the character
@@ -16,7 +16,9 @@
 //! Nothing below the intent is stood in for. The character is the player the
 //! level spawns, with its capsule, constraint, actuator and animator; physics,
 //! buoyancy and the water are the game's own, and each tile is a frame the
-//! game drew. What the tool contributes is the brain and the camera.
+//! game drew. What the tool contributes is the brain and the camera. A run
+//! judged by the level's objective is played by the level's player; in any
+//! other it is no `Player`, so that creatures leave it alone.
 
 use std::path::Path;
 
@@ -33,7 +35,7 @@ use crate::harm::{Band, Harm};
 use crate::level::load_level;
 use crate::objective::LevelProgress;
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
-use crate::player::Player;
+use crate::player::{InputDriven, Player};
 use crate::render_perf::GameHarness;
 use crate::systems::{resolve_ground_speed, LevelRestart, PhysicsResource};
 use crate::terrain::TerrainWorld;
@@ -43,7 +45,6 @@ use crate::water::WaterWorld;
 use super::pilot::Pilot;
 use super::record::{tilt_degrees, FootRecord, FrameRecord, Take, Tile};
 use super::scenario::{Judged, Scenario};
-use super::stand_in::StandIn;
 
 /// How far above the bottom sphere the floor cast under it starts, in
 /// metres: over any lip the body is still rounding.
@@ -102,7 +103,7 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     let dt = 1.0 / config.frame_rate.max(1.0);
     let mut harness = GameHarness::open(&level, config.width, config.height, dt)?;
 
-    let character = take_character(&mut harness)?;
+    let character = take_character(&mut harness, &scenario.judged)?;
     {
         let mut planning = harness.world_mut().write_resource::<TraversalPlanState>();
         planning.overlay = config.plan;
@@ -120,20 +121,15 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     let mut time = 0.0;
     let mut body = body_position(&harness, character);
     let mut surface = None;
-    let stand_in = matches!(scenario.judged, Judged::Objective)
-        .then(|| StandIn::create(harness.world_mut(), body));
 
     while let Some((intent, beat)) = pilot.intent(time, dt) {
         let asked_speed = asked_speed(&harness, character, &intent);
         drive(&mut harness, character, intent);
-        if let Some(stand_in) = &stand_in {
-            stand_in.follow(harness.world(), body);
-        }
         let (eye, look) = scenario.camera.frame(body, surface);
         harness.place_camera(eye, look);
         harness.step();
-        // Without its `Player` marker, a character that falls out of the
-        // world is taken out of it (`OutOfWorldSystem`), and its run ends.
+        // A character that is no `Player` is taken out of the world if it
+        // falls out of it (`OutOfWorldSystem`).
         if !harness.world().is_alive(character) {
             break;
         }
@@ -159,6 +155,10 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
 
         frames.push(record);
         time += dt;
+        // The game begins the level again here.
+        if harness.world().read_resource::<LevelRestart>().requested {
+            break;
+        }
     }
 
     Ok(Take {
@@ -184,10 +184,12 @@ fn tile_times(duration: f32, config: &RunConfig) -> Vec<f32> {
 
 /// The level's player, with the keyboard disconnected from it.
 ///
-/// Dropping `Player` leaves everything that makes it a character — intent,
+/// Dropping `InputDriven` leaves everything that makes it a character — intent,
 /// state, actuator, animator — and removes only the one system that writes
-/// its intent, which is what makes the pilot its brain.
-fn take_character(harness: &mut GameHarness) -> EngineResult<Entity> {
+/// its intent, which is what makes the pilot its brain. Unless the run is
+/// `judged` by the objective it is no longer the `Player` either: a run about
+/// how the body moves is not to be a fight with whatever lives there.
+fn take_character(harness: &mut GameHarness, judged: &Judged) -> EngineResult<Entity> {
     let world = harness.world_mut();
     let entity = {
         let entities = world.entities();
@@ -195,7 +197,10 @@ fn take_character(harness: &mut GameHarness) -> EngineResult<Entity> {
         (&entities, &players).join().map(|(e, _)| e).next()
     }
     .ok_or_else(|| EngineError::InvalidState("the level spawned no player".to_string()))?;
-    world.write_storage::<Player>().remove(entity);
+    world.write_storage::<InputDriven>().remove(entity);
+    if !matches!(judged, Judged::Objective) {
+        world.write_storage::<Player>().remove(entity);
+    }
     Ok(entity)
 }
 
