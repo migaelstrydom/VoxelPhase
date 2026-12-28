@@ -25,8 +25,8 @@
 //      ┆           ┆
 //    ┌─◇──── ◎ ────────┐                            far peak, 19
 //    └─────────────────┘
-//   (z grows down the page, which is south, the way the player starts looking;
-//   x grows to the right of the page, on the player's left)
+//   (z grows down the page, which is south; the player starts looking south-east;
+//   x grows to the right of the page)
 //
 // What the numbers hold:
 // - Every solid taken is kept after a death, so the solid's platform passes and
@@ -184,6 +184,8 @@ Level(
     connections: [],
 
     player_spawn: (18.4, 16.0, 10.4),
+    // Between the solid and the piper.
+    opening_view: (bearing: 145.0, pitch: -4.0),
 
     // Low sun in the north-west, behind a player who starts looking south (+z):
     // the faces they come up to are lit. A warm bounce lights the islands'
