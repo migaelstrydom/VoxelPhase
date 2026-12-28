@@ -2,13 +2,12 @@
 //! something wet and patient inside it, and a pearl.
 //!
 //! The ambush. It does nothing until someone steps between its valves, and
-//! then it shuts on them, hard, and holds shut a while before it opens
-//! again. Seen, it is walked round or blasted; it is for the path taken at
+//! then it shuts on them, hard, and holds them by the feet until they have
+//! jumped themselves free, or it tires. Seen, it is walked round or blasted; it is for the path taken at
 //! a run. `visual_bench mussel` shows it open and shut.
 //!
 //! A blow sudden enough cracks both valves (`creature::Shell`), and kills
-//! it: a grenade going off on it does, or one thrown hard onto it, but not
-//! one beside it. Its flesh is left lying where it was.
+//! it: a grenade going off on it does, but not one a step away. Its flesh is left lying where it was.
 //!
 //! ```text
 //!   part          what it is                                      moves as
@@ -44,7 +43,7 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::creature::{self, Cracks, Cycle, Hinge, Moment, Remains, SnapTrap, TrapPart, TrapRig};
-use crate::harm::{Band, Death, Harm, HarmConfig};
+use crate::harm::{Death, Harm, HarmConfig};
 use crate::model::Mesh;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
@@ -106,21 +105,22 @@ const SLAB: (f32, f32, f32) = (0.75, 0.05, 0.6);
 const DENSITY: f32 = 2600.0;
 /// Distance from its middle within which it bites, m.
 const BITE_RADIUS: f32 = 0.6;
-/// Hit points a bite takes off.
-const BITE: f32 = 30.0;
-/// How long a bite takes it: it shuts in a blink and is slow to open.
+/// How many jumps it takes to break out of it.
+const TUGS_TO_FREE: u32 = 4;
+/// How long a bite takes it: it shuts in a blink, tires of holding, and is
+/// slow to open.
 const CYCLE: Cycle = Cycle {
     slam: 0.07,
-    hold: 2.5,
+    hold: 6.0,
     creak: 2.2,
 };
 /// How far the upper valve stands open, radians.
 const GAPE: f32 = 1.0;
-/// How sudden a blow cracks it, m/s. A shell cracks at a force, and the
-/// same force moves a heavier body less: twice as thick as an egg walker's,
-/// it holds about 3.5 times the force, on ten times the weight, so it
-/// cracks at about 0.6 of the egg's 5 m/s.
-const STRENGTH: f32 = 3.0;
+/// How sudden a blow cracks it, m/s: more than anyone gives it by jumping off
+/// its rim, which presses that side down at up to 5 m/s.
+const STRENGTH: f32 = 8.0;
+/// How near a grenade goes off to crack it, m.
+const BLAST_CRACKS: f32 = 1.0;
 /// The parts of its look that are shell: each valve, with what grows on it.
 const VALVES: [usize; 2] = [0, 4];
 /// The pieces each valve breaks into.
@@ -1233,7 +1233,7 @@ impl Spawnable for MusselDef {
             );
             body
         };
-        let trap = SnapTrap::new(BITE_RADIUS, BITE, CYCLE, Self::rig());
+        let trap = SnapTrap::new(BITE_RADIUS, TUGS_TO_FREE, CYCLE, Self::rig());
         let posed = PosedModel {
             model: LOOK.model(materials),
             poses: trap.poses(),
@@ -1255,9 +1255,8 @@ impl Spawnable for MusselDef {
                 config: HarmConfig {
                     heavy: STRENGTH,
                     deadly: STRENGTH,
-                    shove_at_worst: Band::Deadly,
                     death_beat: 0.0,
-                    ..HarmConfig::default()
+                    ..HarmConfig::default().blasted_within(BLAST_CRACKS, BLAST_CRACKS)
                 },
                 death: Death::Dies {
                     lingers: CORPSE_SECONDS,

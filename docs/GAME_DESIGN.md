@@ -50,7 +50,10 @@ What the world does back:
    A blast can throw the player up too, but never safely (see *Harm*).
 6. **Creatures follow their nature, always.** A roller rolls at whoever it
    sees; a piper throws at them; a bell-carrier walks at them and cannot be
-   hurt; a mussel shuts on whatever steps in.
+   hurt; a mussel shuts on whoever steps in, and holds them until they have
+   jumped themselves free or it tires. They stop at an edge rather than
+   follow someone over it, but for the bell-carrier, which is beaten by
+   leading it off one; a roller drops off a plinth, though not off an island.
 7. **The ground is an island, and has an underside.** Rooms are floating
    islands. Dig deep enough and the hole comes out underneath: the player,
    the water and anything loose fall through it. Digging under a problem

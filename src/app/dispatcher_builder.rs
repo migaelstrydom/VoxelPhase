@@ -89,9 +89,10 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // Flying creatures, as impulses on a body gravity does not pull.
         .with(FlyerLocomotionSystem, "flyer_locomotion", &["brain"])
         // Lobbers throw at what perception found this frame, and traps bite
-        // it, in time for `damage_apply`.
+        // and hold it; the jump that breaks a trap's hold is let go in time
+        // for `character_control` to make it.
         .with(LobberSystem, "lobber", &["perception"])
-        .with(SnapTrapSystem, "snap_trap", &["perception"])
+        .with(SnapTrapSystem, "snap_trap", &["perception", "player_input"])
         // The player's way across the ground ahead, planned on the world as
         // last stepped and from the player's intent; drawn on F6, captured on
         // F7, and rewriting that intent to follow it unless F8 turns tracking

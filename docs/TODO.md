@@ -161,9 +161,8 @@ pounce. Next, one attack to each of the others:
 
 - **Bell-carrier: toll.** It slams its bell down, and a ring runs out along
   the ground, shoving the player and anything loose. Jumped over.
-- **Fish-walker: drag.** It bites, hangs on, and hauls towards the water.
-- **Mussel: hold.** It snaps shut on a leg while others close in. Shares the
-  fish-walker's grip.
+- **Fish-walker: drag.** It bites, hangs on, and hauls towards the water: the
+  mussel's hold (`creature::snap_trap`), on the move.
 - **Egg-walkers: cut off.** Some chase while others run ahead to block.
 - **Piper: gust.** A steady wind at whoever is close, or in the air.
 
