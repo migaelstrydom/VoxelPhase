@@ -37,7 +37,7 @@ pub struct LevelMaterials {
 ///
 /// Call this while `MaterialManagerBuilder` is still mutable, before
 /// `build()` finalises the material manager.
-pub fn create_level_materials(
+pub(super) fn create_level_materials(
     level: &Level,
     texture_manager: &TextureManager,
     material_builder: &mut MaterialManagerBuilder,
@@ -106,7 +106,7 @@ pub fn build_segments(level: &Level) -> Result<Vec<Segment>, PlacementError> {
 }
 
 /// Build the level's `TerrainWorld`: every segment generated, placed and meshed.
-pub fn create_level_terrain(
+pub(super) fn create_level_terrain(
     level: &Level,
     texture_manager: &TextureManager,
 ) -> EngineResult<TerrainWorld> {
@@ -154,7 +154,9 @@ pub fn spawn_level_objects(
 /// animation and control chain for something that is never stepped.
 ///
 /// Terrain-anchored objects read `TerrainWorld` out of the world as they spawn,
-/// so it has to be in place before this is called.
+/// so it has to be in place before this is called. Their looks are found made
+/// if the level's [`LevelSetting`](super::LevelSetting) was; one that is not is
+/// sculpted as its object spawns.
 pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterials) {
     if let (Some(config), Some(material)) = (level.meadow, materials.meadow) {
         // Grown at once, over the terrain as generated, so that a level
@@ -163,10 +165,8 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
         MeadowSystem.run_now(world);
         world.maintain();
     }
-    let baked = BakedTally::now();
-    sculpt_looks(level);
     let start = Instant::now();
-    let sculpting = SculptTally::now();
+    let (sculpting, baked) = (SculptTally::now(), BakedTally::now());
     let mut spawned_count = 0;
     for entry in spawn_order(level) {
         spawned_count += 1;
@@ -188,7 +188,12 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
         sculpted.sculpted,
         sculpted.took.as_secs_f64()
     );
-    let baked = BakedTally::now().since(baked);
+    log_unbaked(baked);
+}
+
+/// Says how much art has been made since `earlier` for not being baked, if any.
+fn log_unbaked(earlier: BakedTally) {
+    let baked = BakedTally::now().since(earlier);
     if baked.made > 0 {
         log::info!(
             "Baked art: {} found, {} made now; `cargo run --release --bin bake` keeps them for the next launch",
@@ -198,18 +203,23 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
     }
 }
 
-/// Sculpts the looks of every one of the level's objects, on as many
-/// threads as there are cores, so that spawning them finds them made.
+/// Sculpts the looks of every one of the level's objects, several at once, so
+/// that spawning them finds them made.
+///
+/// On fewer threads than there are cores: a sculpture hands most of its work
+/// to rayon, which fills the cores by itself, and more threads only take turns
+/// from whatever is done beside this ([`LevelSetting`](super::LevelSetting)).
 ///
 /// Plain threads, not rayon's: a sculpture waited on by one thread while
 /// another makes it must not be asked for again by the one making it, and a
 /// rayon worker waiting inside a sculpt may take up another object's.
 pub fn sculpt_looks(level: &Level) {
     let start = Instant::now();
-    let before = SculptTally::now();
+    let (before, baked) = (SculptTally::now(), BakedTally::now());
     let objects: Vec<&LevelObject> = level.objects().map(|(_, object)| object).collect();
     let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = (cores * 3 / 4).max(1);
     std::thread::scope(|scope| {
         for _ in 0..threads.min(objects.len()) {
             scope.spawn(|| {
@@ -226,6 +236,7 @@ pub fn sculpt_looks(level: &Level) {
         start.elapsed().as_secs_f64(),
         sculpted.took.as_secs_f64()
     );
+    log_unbaked(baked);
 }
 
 /// One level object, where it falls in the order objects are spawned.

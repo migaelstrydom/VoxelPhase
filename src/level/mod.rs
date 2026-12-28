@@ -7,6 +7,7 @@ pub mod footprint;
 pub mod loader;
 pub mod massif;
 pub mod placement;
+mod setting;
 pub mod spawner;
 
 pub use data::*;
@@ -15,7 +16,8 @@ pub use footprint::{Footprint, Support};
 pub use loader::{level_files, load_level, LevelError};
 pub use massif::{MassifPart, OutlineDef, ReliefDef, Skin, SlopeDef};
 pub use placement::{resolve_placements, world_anchor, PlacementError};
+pub use setting::LevelSetting;
 pub use spawner::{
-    build_segments, create_level_materials, create_level_terrain, create_level_water, sculpt_looks,
-    spawn_level_objects, spawn_object, spawn_objects, spawn_order, SpawnEntry, SpawnedObject,
+    build_segments, create_level_water, sculpt_looks, spawn_level_objects, spawn_object,
+    spawn_objects, spawn_order, SpawnEntry, SpawnedObject,
 };

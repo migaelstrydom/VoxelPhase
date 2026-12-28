@@ -8,15 +8,11 @@
 //! jump that reads as impossible, a landmark hidden behind a bench.
 //!
 //! ```text
-//!   level.ron ─load──▶ Level ─create_level_terrain──▶ TerrainWorld ─┐
-//!                       │                                           │
-//!                       ├─create_level_materials──▶ LevelMaterials  │
-//!                       │                              │            │
-//!                       │                              ▼            ▼
-//!                       ├────────spawn_objects────▶  ECS world (models, positions)
-//!                       └─create_level_water──▶ WaterWorld  │
-//!                                                        │
-//!                                       Renderer::offscreen ──▶ RgbaImage
+//!   level.ron ─load──▶ Level ─┬─LevelSetting::make──▶ materials, terrain, water
+//!                             │                                 │
+//!                             └──spawn_objects──▶  ECS world (models, positions)
+//!                                                               │
+//!                                           Renderer::offscreen ──▶ RgbaImage
 //! ```
 //!
 //! Nothing here is a stand-in. The terrain is meshed by the real generator, the
@@ -45,9 +41,7 @@ use crate::components::{
 };
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
-use crate::level::{
-    create_level_materials, create_level_terrain, create_level_water, spawn_objects, Level,
-};
+use crate::level::{spawn_objects, Level, LevelSetting};
 use crate::meadow::MeadowSystem;
 use crate::pump::PumpSystem;
 use crate::rendering::colour::Colour;
@@ -108,13 +102,14 @@ impl LevelViewer {
         let resources = ResourceManager::new(Arc::clone(&vulkan_context))?;
         let texture_manager = resources.create_texture_manager(renderer.descriptor_manager())?;
 
-        // Order matters and is not negotiable: every object's materials have to
-        // be registered while the builder is still mutable, so the terrain and
-        // the props are generated before the manager is sealed.
-        let terrain = create_level_terrain(level, &texture_manager)?;
-
+        // Every object's materials have to be registered while the builder is
+        // still mutable, so this comes before the manager is sealed.
         let mut material_builder = MaterialManagerBuilder::new();
-        let materials = create_level_materials(level, &texture_manager, &mut material_builder)?;
+        let LevelSetting {
+            materials,
+            terrain,
+            water,
+        } = LevelSetting::make(level, &texture_manager, &mut material_builder)?;
         let fallback_white = texture_manager
             .create_solid_colour(Colour::WHITE)
             .map_err(|e| {
@@ -124,7 +119,6 @@ impl LevelViewer {
 
         // Terrain-anchored objects resolve their height from the world as they
         // spawn, so it goes in first.
-        let water = create_level_water(level, &terrain);
         let mut world = WorldBuilder::new().with_default_resources().build()?;
         world.insert(terrain);
         if let Some(water) = water {
