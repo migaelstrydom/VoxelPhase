@@ -2,6 +2,7 @@
 
 mod cavalcade_scenarios;
 mod contract;
+mod crossing_scenarios;
 mod cues;
 mod driver;
 mod ferry_scenarios;

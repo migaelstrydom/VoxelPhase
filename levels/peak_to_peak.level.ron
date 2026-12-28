@@ -1,0 +1,200 @@
+// Peak to peak: a level part on one theme, clearing the way for platforms
+// (docs/GAME_DESIGN.md, Machines; its variations are rooms M2 and M6 to M9).
+//
+// From the near peak to the far one, by four platforms. A solid sets out with
+// the player on a platform of its own, 20 m to the left, and is stopped again
+// and again beside them. They clear its way as well as theirs, and it is
+// waiting at the far peak when they get there. A second solid is in a cave on
+// the way.
+//
+//    x = 0            20                  44
+//             ┆ ▪ column                            z = 2.5
+//             ┆┌─────┐                              near peak, 15: M8
+//             ┆│  ☺  │
+//             ┆└─────┘
+//             ┆                           ◇ solid   z = 30
+//            ┌─────────┐                  ▪         S1 with the piper, 10: M6
+//            └─────────┘                  ┆
+//              ▓▓░░▓▓ wall                ▪         z = 50.6, its second
+//               ┌─────┐                   ┆         S2, 10: M7
+//               └─────┘                   ┆
+//    ◇ cave ═══════▭ lift                 ┆         z = 74.6
+//               ┌─────┐                   ▪         S3, 19; the third column, z = 82
+//               └─────┘                   ┆
+//      ┌┄┄┄┄┄┄┄┄┄▪┄┆┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘         z = 104, the tracks cross
+//      ┆           ┆
+//    ┌─◇──── ◎ ────────┐                            far peak, 19
+//    └─────────────────┘
+//   (z grows down the page, which is south, the way the player starts looking;
+//   x grows to the right of the page, on the player's left)
+//
+// What the numbers hold:
+// - Every solid taken is kept after a death, so the solid's platform passes and
+//   stops out of any leap: 15 m or more from every island. Only the last ferry
+//   comes near it, and by then it stands in that ferry's way: whoever takes it
+//   there still has its way to clear.
+// - The near peak is room M8 as it was played, 5 m higher. It is the first
+//   because its column has to be out of every throw, and from any later island
+//   it would not be.
+// - S2, the lift, the slab and the cave are room M7 in a mirror, so that the
+//   tongue leads away from the solid's track.
+// - The solid's platform is four times as heavy as the ferry it stops, and so
+//   is its motor: the ferry cannot push it out of the way.
+// - Its track ends inside the far peak, which stops it: it rests there a little
+//   below the brink, as in M9.
+Level(
+    name: "Peak to Peak",
+
+    segments: [
+        (
+            name: "crossing",
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (-16.0, -8.0, -8.0), max: (56.0, 40.0, 144.0)),
+                // Below the bounds: no ground but the islands. A fall past
+                // them begins the part again.
+                base_height: -20.0,
+                material_layers: [
+                    (depth: 0.5,   material: Grass),
+                    (depth: 3.0,   material: Dirt),
+                    (depth: 999.0, material: Rock),
+                ],
+
+                features: [],
+
+                volumes: [
+                    // The near peak. Rock under the grass, so that the piper's bombs
+                    // dent it and do not dig it away.
+                    Platform(center: (20.1, 15.0, 12.6), half_extents: (3.1, 2.4), thickness: 1.0, material: Grass),
+                    Platform(center: (20.1, 14.0, 12.6), half_extents: (3.1, 2.4), thickness: 1.5, material: Rock),
+                    // Its brow, sloping down to the brink.
+                    Staircase(from: (20.1, 13.4, 7.9), to: (20.1, 15.0, 10.2), width: 6.2, steps: 8, thickness: 1.5, material: Rock),
+                    // A wall to stand behind, on the side the bombs come from.
+                    Platform(center: (18.2, 19.4, 14.0), half_extents: (1.2, 1.0), thickness: 4.9, material: Rock),
+                    // The column behind the brow, which the piper's bombs break.
+                    Platform(center: (20.8, 9.5, 2.5), half_extents: (0.65, 0.65), thickness: 11.0, material: Dirt),
+                    // The solid's first column.
+                    Platform(center: (44.0, 18.4, 32.4), half_extents: (0.6, 0.6), thickness: 9.0, material: Dirt),
+
+                    // S1, with the piper.
+                    Platform(center: (18.0, 10.0, 35.5), half_extents: (7.0, 4.1), thickness: 1.0, material: Grass),
+                    Platform(center: (18.0, 9.0, 35.5), half_extents: (7.0, 4.1), thickness: 2.0, material: Dirt),
+                    // The wall across the ferry's track: what hangs over the slot, its two
+                    // sides, and its sill.
+                    Platform(center: (20.0, 15.0, 50.6), half_extents: (4.5, 0.6), thickness: 4.7, material: Dirt),
+                    Platform(center: (16.75, 11.0, 50.6), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
+                    Platform(center: (23.25, 11.0, 50.6), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
+                    Platform(center: (20.0, 9.5, 50.6), half_extents: (4.5, 0.6), thickness: 2.0, material: Dirt),
+                    // The post across the solid's: narrow enough for one hit, and tall
+                    // enough to be hit from S1 over the solid's platform.
+                    Platform(center: (44.0, 18.4, 50.6), half_extents: (0.7, 0.6), thickness: 9.0, material: Dirt),
+
+                    // S2.
+                    Platform(center: (21.5, 10.0, 67.6), half_extents: (3.5, 5.0), thickness: 1.0, material: Grass),
+                    Platform(center: (21.5, 9.0, 67.6), half_extents: (3.5, 5.0), thickness: 2.0, material: Dirt),
+                    // The slab over the lift, the arm it hangs by, and the tongue it holds
+                    // out towards the cave.
+                    Platform(center: (19.3, 14.05, 75.3), half_extents: (0.8, 1.8), thickness: 1.5, material: Dirt),
+                    Platform(center: (19.6, 17.0, 77.2), half_extents: (1.1, 0.7), thickness: 4.5, material: Dirt),
+                    Platform(center: (12.2, 14.05, 74.6), half_extents: (7.4, 1.1), thickness: 1.5, material: Dirt),
+                    // The crag, and the cave in it: its floor, its two walls and the rock
+                    // over it.
+                    Platform(center: (-2.0, 14.0, 74.6), half_extents: (3.0, 3.5), thickness: 2.0, material: Rock),
+                    Platform(center: (-2.0, 17.5, 77.5), half_extents: (3.0, 0.6), thickness: 4.0, material: Rock),
+                    Platform(center: (-4.4, 17.5, 74.6), half_extents: (0.6, 3.5), thickness: 4.0, material: Rock),
+                    Platform(center: (-2.0, 23.0, 74.6), half_extents: (3.0, 3.5), thickness: 6.0, material: Rock),
+
+                    // S3, at the top of the lift, and the solid's third column beside it.
+                    Platform(center: (21.5, 19.0, 81.6), half_extents: (4.0, 4.8), thickness: 1.0, material: Grass),
+                    Platform(center: (21.5, 18.0, 81.6), half_extents: (4.0, 4.8), thickness: 1.5, material: Dirt),
+                    Platform(center: (44.0, 21.5, 82.0), half_extents: (0.6, 0.6), thickness: 9.0, material: Dirt),
+
+                    // The block that stops the solid's platform across the last ferry's
+                    // track, low enough to see the solid over.
+                    Platform(center: (17.4, 19.4, 104.0), half_extents: (0.8, 0.8), thickness: 2.4, material: Dirt),
+
+                    // The far peak.
+                    Platform(center: (15.0, 19.0, 130.0), half_extents: (13.0, 8.0), thickness: 1.0, material: Grass),
+                    Platform(center: (15.0, 18.0, 130.0), half_extents: (13.0, 8.0), thickness: 2.0, material: Dirt),
+                ],
+            ),
+
+            anchors: [],
+            objects: [
+                // The solid's platform.
+                MovingPlatform(
+                    waypoints: [
+                        (44.0, 16.85, 30.0),
+                        (44.0, 16.85, 56.0),
+                        (44.0, 20.0, 72.0),
+                        (44.0, 20.0, 88.0),
+                        (44.0, 18.95, 104.0),
+                        (8.0, 18.95, 104.0),
+                        (8.0, 18.75, 121.0),
+                    ],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 1200.0,
+                    carries: Some(Tetrahedron),
+                ),
+                // About 800 kg each of the player's: a grenade nudges it rather than
+                // throwing it off its track.
+                //
+                // From the near peak to S1: past the column, up beside the island, and
+                // down.
+                MovingPlatform(
+                    waypoints: [(23.0, 9.0, 2.5), (15.3, 9.0, 2.5), (15.3, 14.85, 9.5), (15.3, 9.85, 29.7)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 300.0,
+                ),
+                // From S1 to S2, through the wall.
+                MovingPlatform(
+                    waypoints: [(20.0, 9.85, 41.2), (20.0, 9.85, 61.0)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 300.0,
+                ),
+                // The lift from S2 to S3.
+                MovingPlatform(
+                    waypoints: [(20.0, 12.35, 74.6), (20.0, 18.85, 74.6)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 300.0,
+                ),
+                // From S3 to the far peak, across the solid's track.
+                MovingPlatform(
+                    waypoints: [(21.0, 18.85, 88.0), (21.0, 18.85, 120.4)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    speed: 3.0,
+                    density: 300.0,
+                ),
+                Piper(pos: (20.8, 32.5)),
+                Solid(pos: (-1.8, 15.0, 74.6), kind: Octahedron),
+                Brazier(pos: (13.0, 19.0, 127.0), radius: 2.0),
+            ],
+        ),
+    ],
+
+    placements: [
+        Root(segment: "crossing", origin: (0.0, 0.0, 0.0), yaw: 0.0),
+    ],
+
+    connections: [],
+
+    player_spawn: (18.4, 16.0, 10.4),
+
+    // Low sun in the north-west, behind a player who starts looking south (+z):
+    // the faces they come up to are lit. A warm bounce lights the islands'
+    // undersides cream rather than the cold sky below.
+    daylight: (
+        sun_bearing: 315.0,
+        sun_elevation: 32.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        bounce_colour: (0.2, 0.13, 0.07),
+        visibility: Some(220.0),
+    ),
+)

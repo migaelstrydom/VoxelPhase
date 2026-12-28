@@ -43,7 +43,7 @@ fn leg(from: (f32, f32), to: (f32, f32)) -> (Vector3<f32>, f32, Cue) {
 }
 
 /// Walk the way from `from` to `to`, `(x, z)`, until level with `to`.
-fn walk(from: (f32, f32), to: (f32, f32)) -> Beat {
+pub(super) fn walk(from: (f32, f32), to: (f32, f32)) -> Beat {
     let (way, length, end) = leg(from, to);
     let (pace, _) = player_pace();
     Beat::walk(length / pace + DAWDLE)
@@ -53,7 +53,7 @@ fn walk(from: (f32, f32), to: (f32, f32)) -> Beat {
 }
 
 /// Run the way from `from` to `to`, `(x, z)`, until level with `to`.
-fn run(from: (f32, f32), to: (f32, f32)) -> Beat {
+pub(super) fn run(from: (f32, f32), to: (f32, f32)) -> Beat {
     let (way, length, end) = leg(from, to);
     let (_, pace) = player_pace();
     Beat::run(length / pace + DAWDLE)
@@ -63,7 +63,7 @@ fn run(from: (f32, f32), to: (f32, f32)) -> Beat {
 }
 
 /// Jump towards `(x, z)`, steering that way for `seconds`.
-fn jump(seconds: f32, x: f32, z: f32) -> Beat {
+pub(super) fn jump(seconds: f32, x: f32, z: f32) -> Beat {
     Beat::jump(seconds).towards(Vector3::new(x, 0.0, z).normalize())
 }
 
@@ -74,7 +74,7 @@ fn throw(seconds: f32, x: f32, y: f32, z: f32) -> Beat {
 
 /// Stand until a platform bound for its stop at `(x, y, z)` has `away` metres
 /// still to go.
-fn await_platform(away: f32, x: f32, y: f32, z: f32) -> Beat {
+pub(super) fn await_platform(away: f32, x: f32, y: f32, z: f32) -> Beat {
     let stop = Point3::new(x, y, z);
     Beat::stand(ROUND).until(Cue::PlatformDue { stop, away })
 }
