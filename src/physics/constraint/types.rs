@@ -189,8 +189,8 @@ pub enum ConstraintKind {
     ///
     /// The honest form of a platform's motor, a thruster or a rotor — the
     /// reaction goes into the world, and the entity says so through
-    /// `ReactionAnchor::Medium`. Produces 3 linear rows (X, Y, Z) + 3 angular
-    /// rows = 6 total. Owned by `PhysicsWorld::set_body_drive`, which is the
+    /// `ReactionAnchor::Medium`. Produces 3 linear rows (X, Y, Z) + 1 that
+    /// turns it about the world's up = 4 total. Owned by `PhysicsWorld::set_body_drive`, which is the
     /// only thing that may create, update or retire one: a body carrying both
     /// this and a support drive would get twice the authority its actuator
     /// declares.
@@ -199,7 +199,8 @@ pub enum ConstraintKind {
         body: RigidBodyHandle,
         /// Target linear velocity, in world space.
         linear_target: Vector3<f32>,
-        /// Target angular velocity, in world space.
+        /// Target angular velocity, in world space. Only its part about the
+        /// world's up is driven.
         angular_target: Vector3<f32>,
         /// Linear acceleration budget, in m/s². Bounds each linear row at the
         /// impulse that changes the body's velocity by `max_accel · dt`.

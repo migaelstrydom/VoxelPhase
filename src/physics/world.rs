@@ -2592,7 +2592,7 @@ mod tests {
             &DriveCommand::medium(Vector3::y() * 2.0, Vector3::zeros(), 40.0, 0.0),
         ));
 
-        assert_eq!(medium_rows(&world, handle), 6);
+        assert_eq!(medium_rows(&world, handle), 4);
         assert!(
             !world.is_sleeping(handle),
             "a driven body must wake, or its rows are never solved"
@@ -2659,7 +2659,7 @@ mod tests {
             handle,
             &DriveCommand::medium(Vector3::y() * 2.0, Vector3::zeros(), 40.0, 0.0),
         );
-        assert_eq!(medium_rows(&world, handle), 6);
+        assert_eq!(medium_rows(&world, handle), 4);
     }
 
     #[test]

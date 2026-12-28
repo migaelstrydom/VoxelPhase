@@ -6,7 +6,7 @@ use specs::{Join, LendJoin, ReadExpect, ReadStorage, System, WriteStorage};
 use crate::components::{Orientation, Position};
 use crate::drive::{Actuator, DriveIntent};
 use crate::platform::components::MovingPlatform;
-use crate::platform::heading::FacesTravel;
+use crate::platform::heading::Turning;
 use crate::time::Time;
 
 /// Turns each platform's shuttle state into a drive command.
@@ -17,8 +17,9 @@ use crate::time::Time;
 /// survives contact with the world. A platform carrying more than its motor can
 /// argue with simply falls short of its target speed.
 ///
-/// A platform that [`FacesTravel`] also asks for a rate of turn toward the
-/// way its patrol is taking it; any other holds still about every axis.
+/// Its [`Turning`] asks for a rate of turn as well, back to its heading or
+/// round to the way its patrol is taking it; without one it is asked to hold
+/// still.
 pub struct MovingPlatformSystem;
 
 impl<'a> System<'a> for MovingPlatformSystem {
@@ -26,7 +27,7 @@ impl<'a> System<'a> for MovingPlatformSystem {
         WriteStorage<'a, MovingPlatform>,
         ReadStorage<'a, Position>,
         ReadStorage<'a, Orientation>,
-        ReadStorage<'a, FacesTravel>,
+        ReadStorage<'a, Turning>,
         WriteStorage<'a, DriveIntent>,
         ReadStorage<'a, Actuator>,
         ReadExpect<'a, Time>,

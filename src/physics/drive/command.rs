@@ -135,7 +135,9 @@ pub struct DriveCommand {
     pub anchor: ReactionAnchor,
     /// Target linear velocity, in world space.
     pub linear_target: Vector3<f32>,
-    /// Target angular velocity, in world space.
+    /// Target angular velocity, in world space. A medium anchor turns its
+    /// body about the world's up only, and leaves its tilt to whatever holds
+    /// it level.
     pub angular_target: Vector3<f32>,
     /// Linear acceleration budget, in m/s².
     pub max_accel: f32,

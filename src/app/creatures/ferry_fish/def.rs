@@ -1,7 +1,7 @@
 //! The ferry fish as a thing in a level: a powered platform that is a fish.
 //!
 //! ```text
-//!   PoweredBody (deck hull + eye balls) ── MovingPlatform ── FacesTravel
+//!   PoweredBody (deck hull + eye balls) ── MovingPlatform ── Turning
 //!     the same body, suspension and          its patrol        nose first
 //!     motor every platform has
 //!   PosedModel (body, wings, eyes) ──┐
@@ -32,7 +32,7 @@ use crate::drive::Actuator;
 use crate::model::{Jaw, MeshPrimitive, Ripple};
 
 use crate::physics::ColliderDesc;
-use crate::platform::{DeckSuspension, FacesTravel, MovingPlatform, RouteLoop, SeekMotion};
+use crate::platform::{DeckSuspension, Facing, MovingPlatform, RouteLoop, SeekMotion, Turning};
 use crate::rendering::material::MaterialId;
 use crate::rendering::physical_finish::PhysicalSurface;
 
@@ -64,10 +64,10 @@ const TURN_ACCEL: f32 = 1.2;
 
 /// How it turns to face its travel: no faster than a big fish swings round,
 /// and not at all when it is hardly moving.
-const TURNING: FacesTravel = FacesTravel {
+const TURNING: Turning = Turning {
     turn_rate: 0.55,
     stiffness: 1.6,
-    moving: 0.4,
+    toward: Facing::Travel { moving: 0.4 },
 };
 
 /// Its fins: how far the fringe, the short fringe round its head and the

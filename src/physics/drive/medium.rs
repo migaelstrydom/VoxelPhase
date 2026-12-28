@@ -4,11 +4,14 @@
 //! to, provided it says so — `ReactionAnchor::Medium` is that statement. What
 //! it expands to is ordinary constraint rows with `body_a: None`, the
 //! world-anchored form the constraint system already uses for `world_fixed`
-//! and `world_hinge`: six motor rows, three linear and three angular, each
-//! driving one world axis of the body's velocity toward the commanded target.
+//! and `world_hinge`: four motor rows, each driving one part of the body's velocity
+//! toward the commanded target: three along the world's axes, and one that
+//! turns it about the world's up. A motor does not level its body. That is an
+//! attitude constraint's to do, softly if it is a suspension, and a motor
+//! braking the same tilt would stiffen it.
 //!
 //! ```text
-//!   DriveCommand ──► expand() ──► 6 × ConstraintRow ──► PgsNgsSolver
+//!   DriveCommand ──► expand() ──► 4 × ConstraintRow ──► PgsNgsSolver
 //!        (target, authority)          (bias, bounds)
 //! ```
 //!
@@ -38,14 +41,15 @@ use crate::physics::constraint::primitives::{self, BodySide, RowParams};
 use crate::physics::constraint::types::ConstraintRow;
 use crate::physics::handle::RigidBodyHandle;
 
-/// Rows a medium anchor expands to: three linear, three angular.
+/// Rows a medium anchor expands to: three linear, one turning.
 ///
-/// The angular rows are emitted even when the commanded spin is zero, because
+/// The turning row is emitted even when the commanded spin is zero, because
 /// a zero angular target is a command to *hold still*, not the absence of a
 /// command — a platform told not to yaw is being told something. An actuator
-/// that declares no angular authority gets rows bounded at zero, which cost
-/// the solve nothing and say the same thing.
-pub const ROW_COUNT: usize = 6;
+/// that declares no angular authority gets a row bounded at zero, which costs
+/// the solve nothing and says the same thing.
+pub const ROW_COUNT: usize = LINEAR_ROWS + 1;
+const LINEAR_ROWS: usize = 3;
 
 /// Expand a medium-anchored drive into its solver rows.
 ///
@@ -77,14 +81,16 @@ pub fn expand(
         inv_inertia: body.world_inv_inertia(),
         lever_arm: Vector3::zeros(),
     };
-    let axes = [Vector3::x(), Vector3::y(), Vector3::z()];
 
     // A motor row drives `J·v + bias` to zero, so the bias is the negated
     // target. The bound is the impulse that moves this body's velocity along
     // the axis by exactly the actuator's declared acceleration times `dt`,
     // which for a row through the centre of mass is `accel · dt · m_eff`.
     let linear_authority = (max_accel * dt / inv_mass).max(0.0);
-    for (i, axis) in axes.iter().enumerate() {
+    for (i, axis) in [Vector3::x(), Vector3::y(), Vector3::z()]
+        .iter()
+        .enumerate()
+    {
         rows.push(primitives::drive_linear_axis(
             &side,
             *axis,
@@ -98,25 +104,24 @@ pub fn expand(
         ));
     }
 
-    for (i, axis) in axes.iter().enumerate() {
-        let inv_inertia_axis = (side.inv_inertia * axis).dot(axis);
-        let angular_authority = if inv_inertia_axis > 0.0 {
-            (angular_max_accel * dt / inv_inertia_axis).max(0.0)
-        } else {
-            0.0
-        };
-        rows.push(primitives::drive_angular_axis(
-            &side,
-            *axis,
-            -angular_target.dot(axis),
-            angular_authority,
-            &RowParams {
-                constraint_index,
-                row_index: 3 + i,
-                warm_impulse: warm_impulses[3 + i],
-            },
-        ));
-    }
+    let up = Vector3::y();
+    let inv_inertia_up = (side.inv_inertia * up).dot(&up);
+    let angular_authority = if inv_inertia_up > 0.0 {
+        (angular_max_accel * dt / inv_inertia_up).max(0.0)
+    } else {
+        0.0
+    };
+    rows.push(primitives::drive_angular_axis(
+        &side,
+        up,
+        -angular_target.dot(&up),
+        angular_authority,
+        &RowParams {
+            constraint_index,
+            row_index: LINEAR_ROWS,
+            warm_impulse: warm_impulses[LINEAR_ROWS],
+        },
+    ));
 
     rows
 }
@@ -166,14 +171,14 @@ mod tests {
     }
 
     #[test]
-    fn the_bias_is_the_negated_target_on_every_axis() {
+    fn the_bias_is_the_negated_target_and_no_row_tilts_the_body() {
         let mut world = PhysicsWorld::default();
         let handle = boxed_body(&mut world);
         let rows = expand_for(
             &world,
             handle,
             Vector3::new(1.0, -2.0, 3.0),
-            Vector3::new(0.0, 0.5, 0.0),
+            Vector3::new(4.0, 0.5, -4.0),
             10.0,
             10.0,
         );
@@ -183,7 +188,7 @@ mod tests {
             [rows[0].bias, rows[1].bias, rows[2].bias],
             [-1.0, 2.0, -3.0]
         );
-        assert_eq!([rows[3].bias, rows[4].bias, rows[5].bias], [0.0, -0.5, 0.0]);
+        assert_eq!(rows[3].bias, -0.5);
     }
 
     #[test]
@@ -214,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn no_declared_angular_authority_means_rows_that_cannot_act() {
+    fn no_declared_angular_authority_means_a_row_that_cannot_act() {
         let mut world = PhysicsWorld::default();
         let handle = boxed_body(&mut world);
         let rows = expand_for(&world, handle, Vector3::zeros(), Vector3::zeros(), 4.0, 0.0);

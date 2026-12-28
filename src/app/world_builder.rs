@@ -47,7 +47,7 @@ use crate::objective::{Attendant, Brazier, Carried, Enclosed, Goal, Hover, Level
 use crate::particles::{ParticleConfig, ParticleEmitter, ParticlePool};
 use crate::physics::PhysicsImpulseQueue;
 use crate::plants::PlantPiece;
-use crate::platform::{FacesTravel, MovingPlatform};
+use crate::platform::{MovingPlatform, Turning};
 use crate::player::{InputDriven, Player};
 use crate::projectile::{Grenade, GrenadeBelt, GrenadeConfig, HeldGrenade, Lifetime, Projectile};
 use crate::pump::{Plumbing, WaterPump};
@@ -142,7 +142,7 @@ impl WorldBuilder {
         world.register::<DriveIntent>();
         world.register::<BodyMotion>();
         world.register::<MovingPlatform>();
-        world.register::<FacesTravel>();
+        world.register::<Turning>();
         world.register::<Trampoline>();
         world.register::<Foliage>();
         world.register::<PlantPiece>();

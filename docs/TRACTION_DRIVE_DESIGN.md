@@ -699,9 +699,8 @@ A `ConstraintRow` is **one degree of freedom** (`bias: f32`,
 `accumulated_impulse: f32`, and `row_index` documented as "which row within the
 parent constraint" — `constraint/types.rs:352`), so a Medium anchor is **three
 rows** for a 3-vector `linear_target`, plus up to three more when the angular
-target is non-zero. `MovingPlatform` sets angular to zero today
-(`moving_platform.rs:146`), but `Actuator` declares an `angular_max_accel`, so
-the builder must handle the angular case rather than assume it away. Every other
+target is non-zero. A platform's `Turning` sets the angular target, and `Actuator` declares an `angular_max_accel`, so
+the builder handles the angular case rather than assuming it away. Every other
 constraint in the system already expands to a row set; this one is no
 exception.
 
@@ -717,13 +716,15 @@ through two new row primitives (`drive_linear_axis`, `drive_angular_axis`) that
 are the ordinary lock rows with a velocity target instead of a position error.
 Four things about the built shape go beyond the paragraphs above:
 
-- **The angular rows are unconditional.** The plan said "up to three more when
-  the angular target is non-zero"; the builder always emits six. A zero angular
+- **There is one angular row, about the world's up, and it is unconditional.**
+  The plan said "up to three more when the angular target is non-zero"; the
+  builder always emits four rows in all. Tilt is the attitude constraint's: a
+  motor braking it as well would stiffen the deck's suspension. A zero angular
   target is a command to *hold still*, not the absence of a command — it is
   what today's angular velocity drive does with the same zero — and a
   conditional row count would make the constraint's warm-impulse slots change
-  shape frame to frame. An actuator declaring no angular authority gets rows
-  bounded at zero, which say the same thing and cost the solve nothing.
+  shape frame to frame. An actuator declaring no angular authority gets a row
+  bounded at zero, which says the same thing and costs the solve nothing.
 - **The bound is the actuator's declaration converted to an impulse**, per row:
   `max_accel · dt · m_eff`, where `m_eff` is the row's own effective mass
   (`1/inv_mass` for a linear row through the centre of mass, `1/(e·I⁻¹·e)` for

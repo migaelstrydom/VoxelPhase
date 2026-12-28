@@ -75,14 +75,13 @@ pub struct DeckSuspension {
     /// up axis. 1 is the honest value; 50 is about what the player capsule
     /// uses, and reads as a deck that simply does not yaw.
     ///
-    /// Yaw is the one rotation `KeepUpright` leaves free, so nothing else
-    /// opposes it. A light deck is easy to spin — resistance goes as the deck's
-    /// mass — and a platform that has been slewed round by a passenger walking
-    /// its edge, or by a crate clipping one corner, arrives at its next
-    /// waypoint facing somewhere else. This is the dial that buys that back
-    /// without welding the deck to the world: it multiplies the yaw term of the
-    /// inertia tensor only, so the tilt ring above is untouched and the platform
-    /// still gives a little when shoved.
+    /// Yaw is the one rotation `KeepUpright` leaves free, and a deck's motor
+    /// turns it back to its heading only gently ([`super::Turning`]). A light
+    /// deck is easy to spin — resistance goes as the deck's mass — by a
+    /// passenger walking its edge, or by a crate clipping one corner. This is
+    /// the dial that has it give way less to begin with: it multiplies the yaw
+    /// term of the inertia tensor only, so the tilt ring above is untouched and
+    /// the platform still gives a little when shoved.
     #[serde(default = "DeckSuspension::default_yaw_resistance")]
     pub yaw_resistance: f32,
 }
