@@ -70,6 +70,17 @@ The intro on Armadillo (4 cores, release, `level_viewer`, two runs each):
 Baking all 61 levels from nothing took 4.5 minutes there, beside a build, and
 114 MB.
 
+On the Mac (M1 Pro, release, `level_viewer`, whole run to a picture; two or
+three runs each, 2026-12-28), with every picture byte-identical:
+
+| | Before | Baked | of which sculpting |
+|---|---|---|---|
+| `intro` | 21.3 s | 11.7 s | 13.9 → 4.5 s |
+| `test_arena` | 15.8 s | 6.4 s | 12.9 → 3.8 s |
+| `cavalcade` | 21.0 s | 11.4 s | 17.6 → 8.1 s |
+
+Baking all 63 levels from nothing took 68 s there, and 128 MB.
+
 Reading all 239 things the intro keeps takes 0.4 s, summed over threads, and 47 MB of
 disk. All 218 sculptures read back were bit-identical to those the code before
 this made.
