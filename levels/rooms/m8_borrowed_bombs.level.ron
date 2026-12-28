@@ -25,7 +25,7 @@
 //   knocks the brazier over, which loses the room: it is wanted alive.
 // - The exit is 16 m from the island and 5 m below it, past the longest jump.
 //
-//               N (+z)
+//               S (+z)
 //                 ┌─────┐                              ┌────────┐
 //    ▭▭ platform  │brow │ grass                        │        │
 //    ▪  column    │  ×  │       ←─ ─ ─ bombs ─ ─ ─     │♪ piper  │  z = 19.8
@@ -34,7 +34,7 @@
 //    └┄┄┄┄┄┄┄┄┄┄┄┄┄┄▷┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄▷│ 5      │  z = 14.3
 //   x = 8.5       14    21                             37.4
 //   × where to stand, ☺ spawn, ▓ the wall
-//   (x grows to the right, as on a map; looking north the piper is on the left)
+//   (x grows to the right; the player starts looking south, the piper on the left)
 Level(
     name: "M8 Borrowed Bombs",
 
@@ -75,7 +75,7 @@ Level(
 
             anchors: [],
             objects: [
-                // South past the column, up beside the island, and down to the exit.
+                // North past the column, up beside the island, and down to the exit.
                 // About 800 kg a deck: a grenade nudges it rather than throwing it off
                 // its track.
                 MovingPlatform(

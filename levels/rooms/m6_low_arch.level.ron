@@ -13,7 +13,7 @@
 // the deck leaves no room for one who hangs from its edge, and none to stand
 // in the slot once the deck has gone through.
 //
-//               N (+z)
+//               S (+z)
 //   ┌─────────────────────────────────┐
 //   │        far island, exit ◎       │  top at 10
 //   └─────────────────────────────────┘  z = 35
@@ -24,6 +24,7 @@
 //   ┌─────────────────────────────────┐  z = 12
 //   │              ☺ spawn             │  top at 10
 //   └─────────────────────────────────┘
+//   (x grows to the right; the player starts looking south, east (+x) on the left)
 Level(
     name: "M6 Low Arch",
 

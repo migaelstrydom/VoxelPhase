@@ -13,10 +13,10 @@
 // The wall comes before the block. The slab can be blown at any time, from
 // home or from the islet.
 //
-// Stopped at the lift, the solid is 12 m from the islet and 16 m from home,
-// past any jump; the lift is as far.
+// Stopped at the lift, the solid is 17 m from the islet and 21 m from home,
+// and the lift itself 12 m and 16 m: all past any jump.
 //
-//               N (+z)
+//               S (+z)
 //                 ◇  solid's platform             z = 61.6
 //                 ▪  block                        z = 59, 7 up to 11.5
 //                 ┆
@@ -29,7 +29,7 @@
 //      ┌─────────────────────────────────────┐    z = 12
 //      │      ◎     ☺ spawn                  │    top at 10
 //      └─────────────────────────────────────┘
-//   (looking north, as the player starts, east is on the left)
+//   (x grows to the right; the player starts looking south, east (+x) on the left)
 Level(
     name: "M9 The Solid Comes to You",
 

@@ -26,7 +26,7 @@
 //          ┌──────────────┐
 //          │   ☺ island   │ 10
 //          └──────────────┘
-//   (x grows to the right, as on a map; looking north the crag is on the left)
+//   (x grows to the right; the player starts looking south, the crag on the left)
 Level(
     name: "M7 Stopped Lift",
 
@@ -57,7 +57,7 @@ Level(
                     Platform(center: (16.7, 14.05, 18.7), half_extents: (0.8, 1.8), thickness: 1.5, material: Dirt),
                     Platform(center: (16.4, 17.0, 20.6), half_extents: (1.1, 0.7), thickness: 4.5, material: Dirt),
                     Platform(center: (18.9, 14.05, 18.0), half_extents: (2.5, 1.1), thickness: 1.5, material: Dirt),
-                    // The crag, and the cave in it, open to the west and the south: its
+                    // The crag, and the cave in it, open to the west and the north: its
                     // floor, its two walls and the rock over it.
                     Platform(center: (28.2, 14.0, 18.0), half_extents: (3.0, 3.5), thickness: 2.0, material: Rock),
                     Platform(center: (28.2, 17.5, 20.9), half_extents: (3.0, 0.6), thickness: 4.0, material: Rock),
