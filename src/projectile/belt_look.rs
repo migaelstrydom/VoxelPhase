@@ -32,9 +32,10 @@ use crate::rendering::Colour;
 use crate::shape::{Shape, Sweep};
 use crate::time::Time;
 
-/// How far to either side the centres of the outermost grenades can be, m: any
-/// further, and the arms strike them as they swing.
-const ROOM_HALF_WIDTH: f32 = 0.093;
+/// How far to either side the centres of the outermost grenades can be, as a
+/// share of the half-width of the curve they lie on: any further, and the arms
+/// strike them as they swing. It comes to 9 cm.
+const ROOM: f32 = 0.877;
 
 /// Radius of a grenade that has room to spare, m: far smaller than one in
 /// flight.
@@ -49,8 +50,9 @@ const PLACE_RISE: f32 = 1.85;
 /// How far round to its side a grenade at the edge of the room faces, radians.
 const OUTERMOST_TURN: f32 = 0.6;
 
-/// How far outside the strap the grenades' centres are, m.
-const PLACE_STAND_OFF: f32 = 0.028;
+/// How far outside the strap the grenades' centres are, in radii of a grenade:
+/// less than one, as they touch it from above and below.
+const PLACE_STAND_OFF: f32 = 0.6;
 
 /// How far up the spine from the pelvis the belt is, m: over the hips and what
 /// the thighs do below them.
@@ -94,10 +96,8 @@ pub fn build_belt_model(places: u32, materials: &BeltMaterials) -> Model {
 /// The strap, in the waist's frame.
 fn strap() -> Sweep {
     let point = |index: usize| {
-        let across = STRAP_HALF_WIDTH * (index as f32 / STRAP_POINTS as f32 * TAU).sin();
-        let ahead = STRAP_HALF_DEPTH * (index as f32 / STRAP_POINTS as f32 * TAU).cos();
-        let at = Vector3::new(across, BELT_HEIGHT, ahead - STRAP_SET_BACK);
-        (at, STRAP_RADIUS)
+        let around = index as f32 / STRAP_POINTS as f32 * TAU;
+        (strap_middle(around), STRAP_RADIUS)
     };
     Sweep::closed((0..STRAP_POINTS).map(point).collect())
         .colour(LEATHER)
@@ -105,11 +105,28 @@ fn strap() -> Sweep {
         .rings(2)
 }
 
+/// The middle of the strap `around` radians round from its front, in the waist's
+/// frame.
+fn strap_middle(around: f32) -> Vector3<f32> {
+    Vector3::new(
+        STRAP_HALF_WIDTH * around.sin(),
+        BELT_HEIGHT,
+        STRAP_HALF_DEPTH * around.cos() - STRAP_SET_BACK,
+    )
+}
+
 /// Radius of each grenade on a belt with `places` for them, m: as large as lets
 /// them all into the room across the back.
 fn grenade_radius(places: usize) -> f32 {
-    let steps_to_outermost = places.saturating_sub(1) as f32 / 2.0;
-    LARGEST_RADIUS.min(ROOM_HALF_WIDTH / (PLACE_SPACING * steps_to_outermost))
+    let radii_to_outermost = places.saturating_sub(1) as f32 / 2.0 * PLACE_SPACING;
+    // The curve they lie on widens with them. At the edge of the room,
+    // radii_to_outermost * radius
+    //     = ROOM * (STRAP_HALF_WIDTH + STRAP_RADIUS + PLACE_STAND_OFF * radius).
+    let radii_past_the_strap = radii_to_outermost - ROOM * PLACE_STAND_OFF;
+    if radii_past_the_strap <= 0.0 {
+        return LARGEST_RADIUS;
+    }
+    LARGEST_RADIUS.min(ROOM * (STRAP_HALF_WIDTH + STRAP_RADIUS) / radii_past_the_strap)
 }
 
 /// Where place `index` of `places` is in the waist's frame (+Y up the spine,
@@ -120,11 +137,12 @@ fn place(index: usize, places: usize) -> Isometry3<f32> {
     let radius = grenade_radius(places);
     let steps_from_middle = index as f32 - (places as f32 - 1.0) / 2.0;
     let to_the_right = steps_from_middle * PLACE_SPACING * radius;
-    let across = to_the_right / (STRAP_HALF_WIDTH + PLACE_STAND_OFF);
-    let behind = (STRAP_HALF_DEPTH + PLACE_STAND_OFF) * (1.0 - across * across).sqrt();
+    let off_the_strap = STRAP_RADIUS + PLACE_STAND_OFF * radius;
+    let across = to_the_right / (STRAP_HALF_WIDTH + off_the_strap);
+    let behind = (STRAP_HALF_DEPTH + off_the_strap) * (1.0 - across * across).sqrt();
     let above = if index % 2 == 0 { 0.5 } else { -0.5 } * PLACE_RISE * radius;
     let at = Vector3::new(-to_the_right, BELT_HEIGHT + above, -behind - STRAP_SET_BACK);
-    let turn = to_the_right / ROOM_HALF_WIDTH * OUTERMOST_TURN;
+    let turn = across / ROOM * OUTERMOST_TURN;
     let outward = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), turn);
     Isometry3::from_parts(at.into(), outward)
 }
@@ -202,22 +220,45 @@ impl<'a> System<'a> for GrenadeBeltDrawSystem {
 mod tests {
     use super::*;
 
+    /// As far out as a grenade's centre has been seen to clear the swinging arms,
+    /// m, in the running, throwing, swimming and climbing scenarios.
+    const ARMS_REACH_IN_TO: f32 = 0.0935;
+
     #[test]
     fn any_number_of_places_share_the_back_from_left_to_right_without_overlapping() {
         for places in 1..=30 {
+            let radius = grenade_radius(places);
             let at: Vec<Vector3<f32>> = (0..places)
                 .map(|index| place(index, places).translation.vector)
                 .collect();
             for (index, a) in at.iter().enumerate() {
                 for b in &at[index + 1..] {
                     assert!(b.x < a.x, "left to right: {a} then {b}");
-                    let gap = (b - a).norm() - 2.0 * grenade_radius(places);
+                    let gap = (b - a).norm() - 2.0 * radius;
                     assert!(gap > 0.0, "{a} and {b} of {places}");
                 }
             }
             assert!(at.iter().all(|p| p.z < 0.0), "behind the body: {at:?}");
-            assert!(at[0].x < ROOM_HALF_WIDTH + 1e-5, "clear of the arms");
+            assert!(at[0].x < ARMS_REACH_IN_TO, "clear of the arms");
             assert!((at[0].x + at[places - 1].x).abs() < 1e-5, "centred");
+        }
+    }
+
+    #[test]
+    fn every_grenade_touches_the_strap_however_many_there_are() {
+        let strap: Vec<Vector3<f32>> = (0..720)
+            .map(|step| strap_middle(step as f32 / 720.0 * TAU))
+            .collect();
+        for places in 1..=30 {
+            for index in 0..places {
+                let at = place(index, places).translation.vector;
+                let nearest = strap
+                    .iter()
+                    .map(|p| (p - at).norm())
+                    .fold(f32::MAX, f32::min);
+                let gap = nearest - STRAP_RADIUS - grenade_radius(places);
+                assert!(gap < 0.0, "place {index} of {places} floats {gap} m off");
+            }
         }
     }
 
