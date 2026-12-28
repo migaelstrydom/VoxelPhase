@@ -13,8 +13,8 @@
 // What the numbers hold:
 // - The solid's track ends inside the shore, so that its platform comes to
 //   rest against the brink and stays there. Whoever is late finds it there.
-//   It rests a little below the shore. With its top above the shore, its
-//   edge can stop a walker; a quarter of a metre below, nobody walks back up.
+//   It rests a little below the shore, so that its edge does not stand up in
+//   a walker's way. A quarter of a metre below, nobody walks back up.
 // - The block is only 2.4 m high: a hit anywhere on it clears the track, and
 //   leaves no stub that still stops the platform.
 // - A grenade gets 43 m before its fuse runs out, and by then it has fallen

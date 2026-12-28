@@ -106,10 +106,9 @@ fn m6_cut_and_ride() -> Scenario {
     }
 }
 
-/// M7: by the stopped lift and its slab to the cave and back, then four
-/// grenades from the island free the lift, the last at the stump of the slab's
-/// arm, on which it could wedge. The lift is boarded at the foot of its run,
-/// so the jump sets off while it still comes down.
+/// M7: by the stopped lift and its slab to the cave and back, then three
+/// grenades from the island free the lift. It is boarded at the foot of its
+/// run, so the jump sets off while it still comes down.
 fn m7_fetch_then_clear() -> Scenario {
     let start = (15.3, 14.5);
     Scenario {
@@ -144,7 +143,6 @@ fn m7_fetch_then_clear() -> Scenario {
             .then(throw(2.5, 2.8, 4.0, 5.8).named("cut"))
             .then(throw(2.5, 3.0, 4.0, 5.8).named("cut"))
             .then(throw(2.5, 2.6, 4.5, 5.8).named("cut"))
-            .then(throw(3.0, 2.4, 3.6, 8.9).named("cut the stump"))
             .then(walk((14.1, 11.1), (15.5, 14.2)).named("to the edge"))
             .then(await_platform(1.4, 16.0, 12.35, 18.0).named("wait for it"))
             .then(jump(0.9, 0.0, 1.0).named("aboard"))
@@ -191,8 +189,7 @@ fn m8_borrow_a_bomb() -> Scenario {
 }
 
 /// M9: the wall from home, the block from the islet, and home again to the
-/// solid at its dock. Should its platform lie short of the dock, the pilot
-/// walks on until it has the solid, however far out that is.
+/// solid at its dock, which the pilot walks out to until it has it.
 fn m9_bring_it_home() -> Scenario {
     let start = (34.0, 11.2);
     Scenario {
