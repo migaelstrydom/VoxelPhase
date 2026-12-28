@@ -1,28 +1,29 @@
 // Room M7 — should it be cleared at all? (docs/GAME_DESIGN.md, Machines).
 //
 // A lift is stopped under a slab of earth. Where it is stopped it is a step:
-// from it the player climbs onto the slab, walks out along the tongue it
+// from it the player climbs onto the slab, walks out along the long tongue it
 // holds towards a cave, and jumps in to the solid. Cleared, the lift carries
 // them up to the exit. But the slab hangs from the exit's island by an arm
 // right over the lift, so what clears the lift cuts the tongue off as well,
 // and it falls. Fetch the solid first, then clear the lift.
 //
-// Clearing it first is a mistake that can be made good: from the moving lift
-// a running jump reaches the cave, 7.7 m off, when the lift stands between
-// 1 m below the cave's floor and 3 m above it. The way back from the cave is
-// down to the first island.
+// Clearing it first loses the solid, and the room begins again with a fall.
+// The cave is 17.5 m from the lift. The longest running jump, off the lift
+// as it rises to the top of its run, comes down to where hands could still
+// catch the cave's lip after 14.1 m. From the end of the tongue it is a jump
+// of 3.8 m, there and back.
 //
 // The cave's roof goes up past what can be reached from the exit's island,
 // so nobody digs down to the solid from there.
 //
 //   from the south
 //
-//                      ┌──────────┐ ◎ exit, 19      ▓▓▓▓▓▓▓
-//                      └──────┬─┬─┘                 ▓▓▓▓▓▓▓ crag
-//                             │ │ arm               ▓▓▓▓▓▓▓
-//                             │ └────────┐          ┐
-//                             └──────────┘ tongue    ◇ solid, floor at 14
-//                          ▭▭▭▭ lift, 12.5          ▓▓▓▓▓▓▓
+//                      ┌──────────┐ ◎ exit, 19                ▓▓▓▓▓▓▓
+//                      └──────┬─┬─┘                           ▓▓▓▓▓▓▓ crag
+//                             │ │ arm                         ▓▓▓▓▓▓▓
+//                             │ └──────────────────┐          ┐
+//                             └────────────────────┘ tongue    ◇ solid, floor at 14
+//                          ▭▭▭▭ lift, 12.5                    ▓▓▓▓▓▓▓
 //          ┌──────────────┐
 //          │   ☺ island   │ 10
 //          └──────────────┘
@@ -36,7 +37,7 @@ Level(
 
             terrain: Terrain(
                 voxel_size: 0.5,
-                bounds: (min: (0.0, -8.0, 0.0), max: (36.0, 32.0, 32.0)),
+                bounds: (min: (0.0, -8.0, -8.0), max: (48.0, 32.0, 32.0)),
                 // Below the bounds: no ground but the islands. A fall past
                 // them begins the room again.
                 base_height: -20.0,
@@ -50,19 +51,19 @@ Level(
 
                 volumes: [
                     // The island the player starts on.
-                    Platform(center: (14.5, 10.0, 9.0), half_extents: (3.5, 7.0), thickness: 1.0, material: Grass),
-                    Platform(center: (14.5, 9.0, 9.0), half_extents: (3.5, 7.0), thickness: 2.0, material: Dirt),
+                    Platform(center: (14.5, 10.0, 4.5), half_extents: (3.5, 11.5), thickness: 1.0, material: Grass),
+                    Platform(center: (14.5, 9.0, 4.5), half_extents: (3.5, 11.5), thickness: 2.0, material: Dirt),
                     // The slab over the lift, the arm it hangs by, and the tongue it holds
                     // out towards the cave.
                     Platform(center: (16.7, 14.05, 18.7), half_extents: (0.8, 1.8), thickness: 1.5, material: Dirt),
                     Platform(center: (16.4, 17.0, 20.6), half_extents: (1.1, 0.7), thickness: 4.5, material: Dirt),
-                    Platform(center: (18.9, 14.05, 18.0), half_extents: (2.5, 1.1), thickness: 1.5, material: Dirt),
+                    Platform(center: (23.8, 14.05, 18.0), half_extents: (7.4, 1.1), thickness: 1.5, material: Dirt),
                     // The crag, and the cave in it, open to the west and the north: its
                     // floor, its two walls and the rock over it.
-                    Platform(center: (28.2, 14.0, 18.0), half_extents: (3.0, 3.5), thickness: 2.0, material: Rock),
-                    Platform(center: (28.2, 17.5, 20.9), half_extents: (3.0, 0.6), thickness: 4.0, material: Rock),
-                    Platform(center: (30.6, 17.5, 18.0), half_extents: (0.6, 3.5), thickness: 4.0, material: Rock),
-                    Platform(center: (28.2, 23.0, 18.0), half_extents: (3.0, 3.5), thickness: 6.0, material: Rock),
+                    Platform(center: (38.0, 14.0, 18.0), half_extents: (3.0, 3.5), thickness: 2.0, material: Rock),
+                    Platform(center: (38.0, 17.5, 20.9), half_extents: (3.0, 0.6), thickness: 4.0, material: Rock),
+                    Platform(center: (40.4, 17.5, 18.0), half_extents: (0.6, 3.5), thickness: 4.0, material: Rock),
+                    Platform(center: (38.0, 23.0, 18.0), half_extents: (3.0, 3.5), thickness: 6.0, material: Rock),
                     // The island at the top of the lift.
                     Platform(center: (12.5, 19.0, 25.0), half_extents: (5.0, 4.8), thickness: 1.0, material: Grass),
                     Platform(center: (12.5, 18.0, 25.0), half_extents: (5.0, 4.8), thickness: 1.5, material: Dirt),
@@ -79,7 +80,7 @@ Level(
                     speed: 3.0,
                     density: 300.0,
                 ),
-                Solid(pos: (28.0, 15.0, 18.0), kind: Octahedron),
+                Solid(pos: (37.8, 15.0, 18.0), kind: Octahedron),
                 Brazier(pos: (12.5, 19.0, 25.5), radius: 2.0),
             ],
         ),
@@ -91,7 +92,7 @@ Level(
 
     connections: [],
 
-    player_spawn: (16.5, 11.0, 4.0),
+    player_spawn: (17.0, 11.0, -5.8),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

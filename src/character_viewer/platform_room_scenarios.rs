@@ -127,14 +127,14 @@ fn m7_fetch_then_clear() -> Scenario {
             .then(Beat::stand(0.4))
             .then(jump(1.0, 1.0, 0.0).named("onto the slab"))
             .then(Beat::stand(0.3))
-            .then(walk((18.3, 18.35), (20.6, 18.1)))
+            .then(walk((18.3, 18.35), (30.4, 18.1)).named("along the tongue"))
             .then(jump(1.5, 1.0, 0.0).named("to the cave"))
-            .then(walk((25.8, 18.1), (27.3, 18.1)).named("take it"))
+            .then(walk((35.6, 18.1), (37.1, 18.1)).named("take it"))
             .then(Beat::stand(0.4))
-            .then(walk((27.3, 18.1), (25.9, 18.1)))
+            .then(walk((37.1, 18.1), (35.7, 18.1)))
             .then(jump(1.6, -1.0, 0.0).named("back"))
             .then(Beat::stand(0.3))
-            .then(walk((20.0, 18.1), (16.6, 18.1)).named("down to the lift"))
+            .then(walk((29.8, 18.1), (16.6, 18.1)).named("back along it"))
             .then(Beat::stand(0.4))
             .then(walk((16.4, 18.1), (15.6, 18.1)).named("down to the lift"))
             .then(Beat::stand(0.6))
@@ -146,10 +146,10 @@ fn m7_fetch_then_clear() -> Scenario {
             .then(throw(2.5, 3.0, 4.0, 5.8).named("cut"))
             .then(throw(2.5, 2.6, 4.5, 5.8).named("cut"))
             .then(throw(3.0, 2.4, 3.6, 8.9).named("cut the stump"))
-            .then(walk((14.1, 11.1), (14.9, 14.2)).named("to the edge"))
-            .then(await_platform(2.2, 16.0, 12.35, 18.0).named("wait for it"))
+            .then(walk((14.1, 11.1), (15.5, 14.2)).named("to the edge"))
+            .then(await_platform(1.4, 16.0, 12.35, 18.0).named("wait for it"))
             .then(jump(0.9, 0.0, 1.0).named("aboard"))
-            .then(walk((14.9, 16.4), (14.9, 17.4)).named("aboard"))
+            .then(walk((15.5, 16.4), (14.9, 17.4)).named("aboard"))
             .then(await_platform(0.7, 16.0, 18.85, 18.0).named("ride"))
             .then(walk((14.9, 17.4), (14.9, 21.0)).named("off"))
             .then(walk((14.9, 21.0), (12.7, 24.7)).named("to the brazier"))
@@ -157,8 +157,8 @@ fn m7_fetch_then_clear() -> Scenario {
         camera: CameraRig::side()
             .with_azimuth(15.0)
             .with_elevation(8.0)
-            .with_distance(26.0)
-            .watching(Point3::new(20.0, 14.0, 18.0)),
+            .with_distance(34.0)
+            .watching(Point3::new(25.0, 14.0, 18.0)),
         judged: Judged::Objective,
     }
 }
