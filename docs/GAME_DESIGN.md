@@ -66,11 +66,10 @@ What a puzzle spends:
 
 - **Height:** once a ledge is gone or a pool is drained, it stays that way.
 - **Water:** one reservoir fills one thing.
-- **Blast:** grenades are not scarce. They come back, so given time the
-  player can blast anything, and a room never relies on their running out
-  (the refill is there to stop spamming). What a blast spends is something
-  else: what stood on the ground it took, the water behind it, a fragile
-  thing beside it, or time, where time presses.
+- **Blast:** what stood on the ground it took, the water behind it, a fragile
+  thing beside it, or time, where time presses. Never the grenades
+  themselves: they come back (the refill is there to stop spamming), so given
+  time the player can blast anything.
 - **Lifters:** few, and each can be in one place.
 - **Safety:** ground a creature is crossing is not ground the player can use.
 
@@ -253,10 +252,10 @@ against.
 - **A fall lands roughly.** What comes down may crack, tilt or roll. Give it
   a generous place to land, not an exact one. Whether it cracks or drops
   clean is a matter of style, set by how the rubble planner splits pieces.
-- **Grenades never run out.** Whatever a few grenades can do, the player will
-  do, if only by waiting for more. A way round by blasting has to cost what
-  the room needs whole, or lead nowhere; a creature near by makes the wait
-  itself cost something.
+- **Grenades come back.** Whatever any number of grenades can do, the player
+  can do by waiting for them. A way round by blasting must destroy something
+  the room needs, or lead nowhere. A creature near by makes the wait itself
+  dangerous.
 - **Every wall is a staircase.** A crater near the top of a wall is a
   foothold, so a wall the player must not climb is one no crater brings in
   reach, or one that leads nowhere. W1's first exit sat past the hollow, and
@@ -405,7 +404,7 @@ that grenades are short.
 | C2 | A roller patrols the hollow the player must cross. Crater its path and it is stranded in the hole. **Prototyped:** `c2_roller_in_the_hollow`: the hollow's sides are open to the sky, so a hit throws the player off. Played: too easy to run past the roller in a 16 m hollow; now 5 m wide and 18 m long. | C | Earth | Blast |
 | C3 | The same hollow with a pool above it. Flood it. **Needs a rethink:** it rested on having no grenades; with them, cratering the roller's path (C2) works here too. | C | Water | Water |
 | C4 | A bell-carrier follows, slowly. Lead it onto a float, a seesaw or a weak earth bridge: it is the heaviest thing in the room. **Prototyped:** `c4_bell_on_the_bridge`: it stands on the only bridge; shove it off, dig it out, or draw it off and go round. Played: a blast on the bridge dropped the far island as rubble, since nothing holds a floating island up but the bridge; and the carrier is jumped over. Wants islands that hold without the bridge, and a carrier that fills the way (a low roof, a narrow ledge). | C | Objects | Safety |
-| C5 | A piper on a rock and no grenades anywhere. Stand where its throw should land. **Needs a rethink:** the player always has grenades, so the piper's bomb has to land where theirs cannot. | C | Earth | Safety |
+| C5 | A piper on a rock. Stand where its throw should land. **Needs a rethink:** the player has grenades of their own, so the piper's bomb has to land where theirs cannot. | C | Earth | Safety |
 | C6 | A mussel beside a path a stalker walks. Draw the stalker across it. **Prototyped:** `c6_mussel_and_stalker`. Played: the mussel is jumped over. Wants a mussel that fills the way, under a low roof. | X | | Safety |
 | C8 | A roller cannot be led to a far bank the player cannot reach. Dig a groove that carries it there once it is rolling. | C | Earth | Blast |
 | C9 | A bell-carrier and a seesaw: lead it onto the low end and whatever sits on the other is thrown. | C | Objects | Safety |
