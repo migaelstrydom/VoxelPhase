@@ -11,9 +11,9 @@ use crate::character::ledge::LedgeSensorSystem;
 use crate::character::{ContactGroundingSystem, ImmersionSystem};
 use crate::cleave::{SolidCleaveSystem, SolidShareSystem};
 use crate::creature::{
-    AlertTelegraphSystem, BrainSystem, CollectionSystem, FlyerLocomotionSystem, LobberSystem,
-    MeleeAttackSystem, PerceptionSystem, PunchSystem, RollerLocomotionSystem, ShellSystem,
-    SnapTrapSystem, SwimmerLocomotionSystem,
+    AlertTelegraphSystem, BrainSystem, CollectionSystem, EdgeSystem, FlyerLocomotionSystem,
+    LobberSystem, MeleeAttackSystem, PerceptionSystem, PunchSystem, RollerLocomotionSystem,
+    ShellSystem, SnapTrapSystem, SwimmerLocomotionSystem,
 };
 use crate::damage::{
     BlastDamageSystem, BurnDamageSystem, DamageApplySystem, DeathSystem, ImpactDamageSystem,
@@ -80,7 +80,10 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // throws is in the queue before `damage_apply` drains it.
         .with(MeleeAttackSystem, "melee_attack", &["brain"])
         .with(AlertTelegraphSystem, "alert_telegraph", &["brain"])
-        .with(RollerLocomotionSystem, "roller_locomotion", &["brain"])
+        // Where a creature means to go, its blow included, kept off edges
+        // before anything takes it there.
+        .with(EdgeSystem, "edges", &["melee_attack"])
+        .with(RollerLocomotionSystem, "roller_locomotion", &["edges"])
         // Swimming creatures likewise, as thrust through the water.
         .with(SwimmerLocomotionSystem, "swimmer_locomotion", &["brain"])
         // Flying creatures, as impulses on a body gravity does not pull.
@@ -100,7 +103,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(
             CharacterControlSystem,
             "character_control",
-            &["player_input", "brain", "traversal_plan", "ledge_sensor"],
+            &["player_input", "edges", "traversal_plan", "ledge_sensor"],
         )
         // Platform motors state their intent as a velocity, exactly as the
         // character systems do, and must land before physics_sync turns it

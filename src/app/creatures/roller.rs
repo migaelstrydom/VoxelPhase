@@ -48,7 +48,9 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::creature::{AlertTelegraph, Brain, Cracks, Lunge, Perception, Remains, Roller, Shell};
+use crate::creature::{
+    AlertTelegraph, Brain, Cracks, KeepsOffEdges, Lunge, Perception, Remains, Roller, Shell,
+};
 use crate::harm::{Band, Death, Harm, HarmConfig};
 use crate::model::{Model, Transform};
 use crate::physics::{ColliderDesc, RigidBodyDesc};
@@ -143,6 +145,14 @@ const DENSITY: f32 = 2400.0;
 /// travel — a slick roller would spin in place. Shared with `Roller::new`,
 /// which derives the traction limit on its drive torque from it.
 const FRICTION: f32 = 1.2;
+
+/// How hard it counts on braking before an edge, m/s²: turning its spin
+/// back takes it about this.
+const BRAKES: f32 = 4.0;
+
+/// How far a drop it rolls off in its way, m: off a plinth onto a bank, but
+/// not off an island.
+const TAKES_DROPS_OF: f32 = 1.8;
 
 /// Its lunge. Between 6 and 9 m of what it hunts, unless rolling away from
 /// it faster than 0.5 m/s (just past it, or backing off), it surges along
@@ -994,6 +1004,7 @@ impl Spawnable for RollerDef {
             // as a hop and a shiver instead.
             .with(AlertTelegraph::ground_creature())
             .with(brain)
+            .with(KeepsOffEdges::new(self.radius, BRAKES).taking_drops_of(TAKES_DROPS_OF))
             .with(
                 Roller::new(
                     self.radius,

@@ -40,6 +40,7 @@ use specs::{
 };
 
 use super::brain::{Behaviour, Brain};
+use super::edges::KeepsOffEdges;
 use super::perception::Perception;
 use super::punch::Punch;
 use super::rush::{Meeting, Rush, RushAim};
@@ -231,6 +232,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
         ReadStorage<'a, CharacterState>,
         ReadStorage<'a, Dead>,
         ReadStorage<'a, Rotation>,
+        ReadStorage<'a, KeepsOffEdges>,
         Read<'a, PhysicsResource>,
         Option<Read<'a, TerrainWorld>>,
         Write<'a, DamageQueue>,
@@ -249,6 +251,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
             states,
             deads,
             rotations,
+            keepers,
             physics,
             terrain,
             mut queue,
@@ -327,14 +330,30 @@ impl<'a> System<'a> for MeleeAttackSystem {
                     .or_else(|| level(target?.position - body.position()))
             });
             let rush = attack.rush;
+            // Whether the ground goes on `distance` m toward `at`, for a
+            // creature that keeps off edges: another does not ask.
+            let goes_on = |at: Point3<f32>, distance: f32| {
+                keepers
+                    .get(entity)
+                    .zip(striker)
+                    .map_or(true, |(keeper, (me, body))| {
+                        keeper.ground(&physics.world, scenery, me).goes_on(
+                            body.position(),
+                            at,
+                            distance,
+                        )
+                    })
+            };
             // Where a rush thrown `delay` from now would meet its target, if
-            // the two of them have the ground between them to themselves.
+            // the two of them have the ground between them to themselves, and
+            // it goes on all the way.
             let meeting = |delay: f32| -> Option<Meeting> {
                 let ((handle, body), target) = striker.zip(target)?;
                 let centre = body.position();
                 rush.meeting(centre, target.position, going, delay)
                     .filter(|meeting| {
                         rush.is_clear(&physics.world, scenery, handle, struck, centre, meeting)
+                            && goes_on(meeting.at, rush.ground_needed(meeting.gap))
                     })
             };
             let gravity = physics.world.config().gravity.norm();
@@ -385,7 +404,16 @@ impl<'a> System<'a> for MeleeAttackSystem {
                 .or(facing)
                 .unwrap_or_else(Vector3::zeros);
             let seconds = || met.map_or_else(|| rush.seconds_across(rush.carry), |met| met.seconds);
-            let (phase, thrown) = advance(*attack, committed, in_reach, along, seconds, dt);
+            let (mut phase, mut thrown) = advance(*attack, committed, in_reach, along, seconds, dt);
+            // Its target may have gone where it will not follow since it began.
+            if let Some(target) = target.filter(|_| thrown && met.is_none()) {
+                let away = striker.map_or(0.0, |(_, body)| {
+                    (target.position - body.position()).xz().norm()
+                });
+                if !goes_on(target.position, rush.ground_needed(away.min(rush.carry))) {
+                    (phase, thrown) = (StrikePhase::Ready, false);
+                }
+            }
             attack.phase = phase;
             let takeoff = striker
                 .zip(target)

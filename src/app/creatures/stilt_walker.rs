@@ -30,7 +30,7 @@ use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, ProceduralMesh, Renderable, RigidBodyComponent,
     Rotation, Velocity,
 };
-use crate::creature::{Brain, MeleeAttack, Perception, Punch, Rush, RushAim, Shell};
+use crate::creature::{Brain, KeepsOffEdges, MeleeAttack, Perception, Punch, Rush, RushAim, Shell};
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Death, Harm, HarmConfig, FLESH_GIVE};
@@ -50,6 +50,10 @@ const TARGET_HALF_WIDTH: f32 = 0.45;
 /// traction drive gives it on the lawn, where a bell carrier gains its
 /// 4 m/s in under a fifth of a second ([`Rush::grip`]).
 const LUNGE_GRIP: f32 = 22.0;
+
+/// How hard a walker counts on braking before an edge, m/s²: well under what
+/// its legs give it on good ground.
+const BRAKES: f32 = 8.0;
 
 /// How far past its standoff a walker still throws its blow, as a share of
 /// it: as far as its brain lets it drift while it circles.
@@ -165,6 +169,8 @@ pub struct StiltWalker {
     /// Its shell, if it wears one, which the blow that kills it breaks off
     /// in shards: the parts of its dress worn brittle.
     pub shell: Option<Shell>,
+    /// Whether it stops at an edge rather than follow someone over it.
+    pub keeps_off_edges: bool,
     /// Its wits, given the distance it holds from what it attacks.
     pub brain: fn(f32) -> Brain,
 }
@@ -368,6 +374,9 @@ impl StiltWalker {
                 MeleeAttack::new(peck.damage, reach, rush(peck, reach), peck.punch)
                     .with_timing(peck.windup, peck.recovery),
             );
+        }
+        if self.keeps_off_edges {
+            entity = entity.with(KeepsOffEdges::new(radius, BRAKES));
         }
         if let Some(config) = self.harm {
             entity = entity

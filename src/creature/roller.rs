@@ -3,11 +3,15 @@ use specs::{
     Component, DenseVecStorage, Join, LendJoin, Read, ReadStorage, System, Write, WriteStorage,
 };
 
+use super::edges::KeepsOffEdges;
 use super::perception::Perception;
 use crate::character::{CharacterIntent, CharacterState};
 use crate::components::RigidBodyComponent;
 use crate::damage::Dead;
+use crate::physics::bench_harness::geometry::EmptyGeometry;
+use crate::physics::StaticGeometry;
 use crate::systems::PhysicsResource;
+use crate::terrain::TerrainWorld;
 use crate::time::Time;
 
 /// A creature that moves by rolling rather than walking.
@@ -126,6 +130,9 @@ const SOLID_SPHERE_INERTIA: f32 = 0.4;
 /// set off rolling across its line drifts off it and misses a target that
 /// stood still.
 const LINE_HOLD: f32 = 2.0;
+
+/// How fast a roller backs off an edge, m/s.
+const BACKS_OFF_AT: f32 = 1.5;
 
 impl Roller {
     /// Torques for a roller of the given radius and mass, tuned so
@@ -250,6 +257,19 @@ impl Roller {
         drive
     }
 
+    /// How it drives to stop before an edge that lies the other way from
+    /// `back` (level, unit length): back from it, as hard as its grip
+    /// allows. A lunge is over.
+    pub fn back_off(&mut self, back: Vector3<f32>) -> Drive {
+        if let (LungePhase::Surging { .. }, Some(lunge)) = (self.lunging, self.lunge) {
+            self.lunging = LungePhase::Resting { left: lunge.rest };
+        }
+        Drive {
+            velocity: back * BACKS_OFF_AT,
+            torque: self.surge_torque,
+        }
+    }
+
     /// The angular impulse, N·m·s, that turns a roller of `mass` spinning
     /// at `spin` toward rolling at `drive.velocity`, over `dt`: about the
     /// axis that rolls toward the difference, at most `drive.torque · dt`,
@@ -302,19 +322,36 @@ impl<'a> System<'a> for RollerLocomotionSystem {
         ReadStorage<'a, Perception>,
         ReadStorage<'a, CharacterState>,
         ReadStorage<'a, Dead>,
+        ReadStorage<'a, KeepsOffEdges>,
+        Option<Read<'a, TerrainWorld>>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (time, mut physics_res, mut rollers, intents, rigid_bodies, perceptions, states, deads) =
-            data;
+        let (
+            time,
+            mut physics_res,
+            mut rollers,
+            intents,
+            rigid_bodies,
+            perceptions,
+            states,
+            deads,
+            keepers,
+            terrain,
+        ) = data;
+        let scenery: &dyn StaticGeometry = match terrain.as_deref() {
+            Some(terrain) => terrain,
+            None => &EmptyGeometry,
+        };
         let dt = time.delta_seconds();
         let level = |v: Vector3<f32>| Vector3::new(v.x, 0.0, v.z);
 
-        for (roller, intent, rb, perception, _) in (
+        for (roller, intent, rb, perception, keeper, _) in (
             &mut rollers,
             &intents,
             &rigid_bodies,
             (&perceptions).maybe(),
+            (&keepers).maybe(),
             !&deads,
         )
             .join()
@@ -331,6 +368,17 @@ impl<'a> System<'a> for RollerLocomotionSystem {
             let quarry = perception
                 .and_then(|perception| perception.target)
                 .filter(|target| target.visible)
+                // One that keeps off edges lunges at nobody across one.
+                .filter(|target| {
+                    let away = level(target.position - position).norm();
+                    keeper.map_or(true, |keeper| {
+                        keeper.ground(&physics_res.world, scenery, rb.0).goes_on(
+                            position,
+                            target.position,
+                            away,
+                        )
+                    })
+                })
                 .map(|target| Quarry {
                     offset: level(target.position - position),
                     down: states
@@ -338,7 +386,11 @@ impl<'a> System<'a> for RollerLocomotionSystem {
                         .is_some_and(|state| state.locomotion.is_down()),
                 });
             let heading = level(intent.direction).try_normalize(1e-4);
-            let Some(drive) = roller.drive(heading, quarry, position, velocity, dt) else {
+            let drive = match keeper.and_then(KeepsOffEdges::back) {
+                Some(back) => Some(roller.back_off(back)),
+                None => roller.drive(heading, quarry, position, velocity, dt),
+            };
+            let Some(drive) = drive else {
                 continue;
             };
             let impulse = roller.spin_impulse(drive, spin, mass, dt);

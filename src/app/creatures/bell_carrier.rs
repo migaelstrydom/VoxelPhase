@@ -1000,6 +1000,8 @@ impl BellCarrierDef {
             // Nothing breaks the bell.
             harm: None,
             shell: None,
+            // It is beaten by leading it off one.
+            keeps_off_edges: false,
             brain: |standoff| Brain::hunter(standoff).relentless(),
         }
     }

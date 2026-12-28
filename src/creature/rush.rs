@@ -39,6 +39,9 @@ const FOLLOW_THROUGH: f32 = 0.1;
 /// and strikes what steps into its way.
 const SKIMS_ON: f32 = 0.35;
 
+/// How far past where it lands a leap needs ground, m: it comes down moving.
+const LANDS_WITH: f32 = 1.0;
+
 /// A blow struck with the whole body. Its wind-up over, the striker drives
 /// itself along a line toward `speed`, as hard as its legs or wings
 /// drive it, across the gap to what it strikes: what it
@@ -221,6 +224,16 @@ impl Rush {
                 })
             })
             .filter(|meeting| (0.0..=self.carry).contains(&meeting.gap))
+    }
+
+    /// How far the ground must go on, m, for a rush thrown across `gap`. A
+    /// stoop needs none.
+    pub fn ground_needed(&self, gap: f32) -> f32 {
+        match self.aim {
+            RushAim::Facing => gap,
+            RushAim::AtTarget => 0.0,
+            RushAim::Leap => gap + LANDS_WITH,
+        }
     }
 
     /// Whether nothing but `target`'s body stands in a rush's way from

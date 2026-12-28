@@ -1169,6 +1169,7 @@ impl PeeperDef {
             }),
             harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,
+            keeps_off_edges: true,
             brain: Brain::hunter,
         }
     }

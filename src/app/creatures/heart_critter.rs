@@ -24,7 +24,7 @@ use crate::components::{
     Orientation, Position, Renderable, RigidBodyComponent, Rotation, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::creature::{Brain, Collectable, Perception};
+use crate::creature::{Brain, Collectable, KeepsOffEdges, Perception};
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::physics::{
     BulkShape, ColliderDesc, ConstraintKind, FrictionModel, RigidBodyDesc, Volume,
@@ -41,6 +41,9 @@ const DENSITY: f32 = 120.0;
 /// reason the chase works: a critter pivots on the spot where the player
 /// has to arc.
 const TURN_AUTHORITY: f32 = 900.0;
+
+/// How hard it counts on braking before an edge, m/s².
+const BRAKES: f32 = 8.0;
 
 /// A collectable creature that runs from the player.
 #[derive(Deserialize)]
@@ -188,6 +191,7 @@ impl Spawnable for HeartCritterDef {
             .with(BodyMotion::default())
             .with(Perception::ground_creature(self.flee_range * 1.5))
             .with(Brain::skittish(self.flee_range))
+            .with(KeepsOffEdges::new(radius, BRAKES))
             // Catchable from a body-width away: demanding an exact overlap
             // on something this size reads as broken rather than as hard.
             .with(Collectable::heart(radius + 0.5, self.reward))

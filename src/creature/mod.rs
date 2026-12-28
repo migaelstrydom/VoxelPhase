@@ -31,6 +31,10 @@
 //! A creature with a `Territory` notices nobody outside it, and goes home
 //! when it has nothing to do.
 //!
+//! A creature that `KeepsOffEdges` feels for the ground ahead and goes along
+//! an edge, or stops at it, rather than over; one without follows the
+//! player off, which is how a bell-carrier is beaten.
+//!
 //! A creature that wears a shell (`Shell`) loses it in pieces to the blow
 //! that kills it; a roller, all shell, splits in two.
 //!
@@ -40,6 +44,7 @@
 mod alert_telegraph;
 mod brain;
 mod collectable;
+mod edges;
 mod flyer;
 mod lobber;
 mod melee;
@@ -56,6 +61,7 @@ mod territory;
 pub use alert_telegraph::{AlertTelegraph, AlertTelegraphSystem};
 pub use brain::{Behaviour, Brain, BrainSystem, Temperament};
 pub use collectable::{Collectable, CollectionSystem, Reward};
+pub use edges::{EdgeSystem, KeepsOffEdges};
 pub use flyer::{FlightPose, Flyer, FlyerLocomotionSystem, Wing, WingBeat};
 pub use lobber::{
     Cheeks, Gaze, Lobber, LobberBody, LobberSystem, Puffing, Rider, Showing, Strut, Swell, Throw,

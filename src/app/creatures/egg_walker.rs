@@ -484,6 +484,7 @@ impl EggWalkerDef {
                     radius: BARE_RADIUS,
                 },
             }),
+            keeps_off_edges: true,
             brain: Brain::hunter,
         }
     }

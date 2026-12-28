@@ -21,8 +21,8 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::creature::{
-    AlertTelegraph, Brain, Collectable, Flyer, Lobber, MeleeAttack, Perception, Roller, Shell,
-    SnapTrap, Swimmer, Territory,
+    AlertTelegraph, Brain, Collectable, Flyer, KeepsOffEdges, Lobber, MeleeAttack, Perception,
+    Roller, Shell, SnapTrap, Swimmer, Territory,
 };
 use crate::damage::{DamageConfig, DamageQueue, Dead, Health, LastVelocity, Ragdoll};
 use crate::debug::{DebugConfig, DebugLines, DebugLog, DebugOverlays};
@@ -117,6 +117,7 @@ impl WorldBuilder {
         world.register::<Lobber>();
         world.register::<SnapTrap>();
         world.register::<MeleeAttack>();
+        world.register::<KeepsOffEdges>();
         world.register::<Shell>();
         // Only ever registered by `AlertTelegraphSystem`'s setup before now,
         // which meant a world built without a dispatcher panicked the moment a
