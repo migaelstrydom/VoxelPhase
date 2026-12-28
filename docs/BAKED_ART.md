@@ -94,9 +94,19 @@ disk. All 218 sculptures read back were bit-identical to those the code before
 this made.
 
 What is left of the sculpting is carving, which is made at every launch
-because the key is made from it. Most of it goes on a few big looks: five of
-the 218 take 35 of the 55 s, summed over threads and counting their waits for
-one another. Making those shapes mesh faster is the next thing to try.
+because the key is made from it. The tables above are from before it was made
+cheaper, in two ways that leave every mesh as it was:
+
+- Clay asks, at each place, only the lumps and cuts that count there, and
+  samples only near the surface (`Clay::near`, `src/shape/clay/`). Sculpting
+  every look of `intro`, one after another, went from 39 to 18 s of processor
+  time, and `cavalcade`'s from 45 to 25.5 s.
+- Outcrops are cut into their tiles on every core, and the edges round a cut
+  are found by place (`src/tiling/`, `src/model/slice.rs`). The slowest, in
+  `cavalcade`, went from 5.1 to 0.9 s.
+
+These are single runs on a busy Mac. What they take off a whole start has not
+been measured; it is less, as the sculpting runs beside the other work.
 
 ## Not built
 
