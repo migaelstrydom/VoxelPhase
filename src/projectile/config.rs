@@ -30,9 +30,8 @@ pub struct GrenadeConfig {
     /// and a light body gives way and changes it by less, so both stay below
     /// it; a direct throw at `throw_speed` clears it comfortably.
     pub detonation_impact_speed: f32,
-    /// How many grenades a character carries at most, and starts with. Seven at
-    /// the most: the belt has no room to draw more. Read for the drawing when
-    /// the level is built.
+    /// How many grenades a character carries at most, and starts with. Read
+    /// for the drawing when the level is built.
     pub belt_size: u32,
     /// Seconds until a grenade comes back, while any are missing: one at a
     /// time.

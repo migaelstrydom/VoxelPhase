@@ -33,6 +33,7 @@ use nalgebra::Vector3;
 
 use crate::anim_viewer::{Beat, Script};
 use crate::character::LocomotionConfig;
+use crate::projectile::GrenadeConfig;
 
 use super::scenario::{CameraRig, Judged, Scenario};
 use super::{
@@ -51,6 +52,32 @@ const TRAVERSAL_GARDEN: &str = "levels/traversal_garden.level.ron";
 const SEAWARD: f32 = FRAC_PI_2;
 /// Across the way `belt` faces and up, so that its grenades go off far away.
 const ASIDE: Vector3<f32> = Vector3::new(0.0, 0.7, -0.7);
+
+/// Move about with a full belt, throw until it is empty, ask for one more, and
+/// wait for one to come back, with the belt and the wait `config` gives.
+fn belt_script(config: &GrenadeConfig) -> Script {
+    const THROW_SECONDS: f32 = 0.3;
+    // Those that come back meanwhile are thrown as well, so "none left" holds of
+    // any belt thrown from faster than it refills. The bound keeps the script
+    // finite for one that is not, which never empties.
+    let back_per_throw = (THROW_SECONDS / config.refill_seconds).min(0.9);
+    let throws = (config.belt_size as f32 / (1.0 - back_per_throw)) as usize;
+    let throw = || Beat::stand(THROW_SECONDS).throwing_at(ASIDE);
+
+    let moving = Script::new()
+        .then(Beat::stand(0.5).named("full"))
+        .then(Beat::run(1.0).named("run"))
+        .then(
+            Beat::crouch_walk(1.0)
+                .towards(-Vector3::x())
+                .named("crouch"),
+        );
+    (0..throws)
+        .fold(moving, |script, _| script.then(throw().named("throw")))
+        .then(throw().named("none left"))
+        .then(Beat::run(0.5).named("empty"))
+        .then(Beat::stand(config.refill_seconds + 0.5).named("wait"))
+}
 
 pub fn catalogue() -> Vec<Scenario> {
     let mut scenarios = vec![
@@ -242,26 +269,12 @@ pub fn catalogue() -> Vec<Scenario> {
         },
         Scenario {
             name: "belt",
-            summary: "the grenades on the belt: run, throw two, run and crouch, throw the rest, \
-                      ask for one more, and wait for one to come back",
+            summary: "the grenades on the belt: run and crouch with it full, throw them all, ask \
+                      for one more, run with it empty, and wait for one to come back",
             level: TRAVERSAL_GARDEN,
             start: (-12.0, -15.0),
             yaw: SEAWARD,
-            script: Script::new()
-                .then(Beat::stand(0.5).named("full"))
-                .then(Beat::run(1.0).named("run"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("throw"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("throw"))
-                .then(Beat::run(1.0).towards(-Vector3::x()).named("run"))
-                .then(Beat::crouch_walk(1.0).named("crouch"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("throw"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("throw"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("throw"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("throw"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("throw"))
-                .then(Beat::stand(0.3).throwing_at(ASIDE).named("none left"))
-                .then(Beat::run(0.5).named("empty"))
-                .then(Beat::stand(3.0).named("wait")),
+            script: belt_script(&GrenadeConfig::default()),
             camera: CameraRig::side()
                 .with_azimuth(-90.0)
                 .with_elevation(25.0)

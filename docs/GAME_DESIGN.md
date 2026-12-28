@@ -24,7 +24,7 @@ What the player can do:
 | Verb | What it does |
 |---|---|
 | Move | Walk, jump, grab and climb ledges, swim |
-| Blast | Throw a grenade. It digs soft ground, breaks what is breakable, and shoves loose things. The player carries a beltful, and those thrown come back one at a time, every few seconds |
+| Blast | Throw a grenade. It digs soft ground, breaks what is breakable, and shoves loose things. The player carries a beltful, and those thrown come back one at a time |
 | Push | Shove a loose object by walking into it or blasting beside it |
 | Carry | Grab a loose object, which holds it to the player until let go |
 | Ride | Stand on something that moves: a platform, a raft, a sled, a trampoline |

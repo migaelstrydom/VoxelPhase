@@ -291,6 +291,15 @@ mod tests {
     /// Frames a second the throwing tests run at.
     const FRAME_RATE: f32 = 60.0;
 
+    /// A belt of four grenades, one back every 5 s.
+    fn config() -> GrenadeConfig {
+        GrenadeConfig {
+            belt_size: 4,
+            refill_seconds: 5.0,
+            ..GrenadeConfig::default()
+        }
+    }
+
     /// A world with a character in it who asks to throw every frame.
     fn world_with_a_thrower() -> (World, Entity) {
         let mut world = World::new();
@@ -301,7 +310,7 @@ mod tests {
         world.register::<RigidBodyComponent>();
         world.register::<Velocity>();
         world.insert(Time::fixed(1.0 / FRAME_RATE));
-        world.insert(GrenadeConfig::default());
+        world.insert(config());
         world.insert(GrenadeModelResource {
             model: Some(Arc::new(Model::single_level(Vec::new()))),
             belt: None,
@@ -335,13 +344,11 @@ mod tests {
     #[test]
     fn throwing_without_pause_empties_the_belt_and_then_throws_what_comes_back() {
         let (mut world, _) = world_with_a_thrower();
-        let config = GrenadeConfig::default();
-        let (belt, interval) = (config.belt_size as usize, config.refill_seconds);
-        assert_eq!(thrown_after(&mut world, 1.0), belt);
-        assert_eq!(thrown_after(&mut world, interval - 1.5), belt);
-        assert_eq!(thrown_after(&mut world, 1.0), belt + 1);
-        assert_eq!(thrown_after(&mut world, interval - 1.0), belt + 1);
-        assert_eq!(thrown_after(&mut world, 1.0), belt + 2);
+        assert_eq!(thrown_after(&mut world, 1.0), 4);
+        assert_eq!(thrown_after(&mut world, 3.5), 4);
+        assert_eq!(thrown_after(&mut world, 1.0), 5);
+        assert_eq!(thrown_after(&mut world, 4.0), 5);
+        assert_eq!(thrown_after(&mut world, 1.0), 6);
     }
 
     /// A click with nothing on the belt puts nothing in the hand and swings
