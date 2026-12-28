@@ -206,14 +206,11 @@ impl TransparentQueue {
         // Unstable: there is no meaningful tie to preserve between two draws at
         // exactly the same distance, and they cannot be ordered correctly by
         // anything this queue knows.
-        self.draws.sort_unstable_by(|a, b| {
-            b.depth_key
-                .partial_cmp(&a.depth_key)
-                // A NaN key means a degenerate transform upstream. Treating it
-                // as equal keeps the sort total rather than letting it panic
-                // on an inconsistent comparator.
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        //
+        // A total order, as a degenerate transform upstream makes a key that
+        // is not a number, and a sort may panic on one held equal to all.
+        self.draws
+            .sort_unstable_by(|a, b| b.depth_key.total_cmp(&a.depth_key));
         &self.draws
     }
 

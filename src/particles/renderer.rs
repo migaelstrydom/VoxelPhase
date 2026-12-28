@@ -151,7 +151,7 @@ impl ParticleRenderer {
         }
 
         let particles = pool.particles();
-        self.sort_far_to_near(particles, camera_pos);
+        sort_far_to_near(particles, camera_pos, &mut self.draw_order);
         self.beyond_end = partition_stable(
             &mut self.draw_order,
             &mut self.partition_scratch,
@@ -298,41 +298,44 @@ impl ParticleRenderer {
                 .cmd_draw_indexed(cb, index_count, 1, first_index, 0, 0);
         }
     }
+}
 
-    /// Fill `draw_order` with particle indices, furthest from the camera first.
-    ///
-    /// Blended particles composite in draw order, so an unsorted pool lets a
-    /// near smoke puff be drawn before a far one and darken it — visible as
-    /// patches of a cloud flickering as the camera moves. Sorting by distance
-    /// is O(n log n) on a few thousand floats, which is cheaper than any of the
-    /// alternatives that avoid the problem in the blend state.
-    ///
-    /// Distance from the camera rather than view-space depth because the same
-    /// key orders the blended geometry these draws are interleaved with; two
-    /// streams sorted by different measures of "far" cannot be merged.
-    ///
-    /// The pool is capped at [`MAX_PARTICLES`] here rather than at spawn time,
-    /// so an overfull pool drops its most distant particles — the ones covering
-    /// the fewest pixels — instead of an arbitrary slice of them.
-    fn sort_far_to_near(&mut self, particles: &[Particle], camera_pos: &Vector3<f32>) {
-        self.draw_order.clear();
-        self.draw_order.extend(
-            particles
-                .iter()
-                .enumerate()
-                .map(|(index, particle)| ((particle.position - camera_pos).norm_squared(), index)),
-        );
+/// Fill `draw_order` with particle indices, furthest from the camera first.
+///
+/// Blended particles composite in draw order, so an unsorted pool lets a
+/// near smoke puff be drawn before a far one and darken it — visible as
+/// patches of a cloud flickering as the camera moves. Sorting by distance
+/// is O(n log n) on a few thousand floats, which is cheaper than any of the
+/// alternatives that avoid the problem in the blend state.
+///
+/// Distance from the camera rather than view-space depth because the same
+/// key orders the blended geometry these draws are interleaved with; two
+/// streams sorted by different measures of "far" cannot be merged.
+///
+/// The pool is capped at [`MAX_PARTICLES`] here rather than at spawn time,
+/// so an overfull pool drops its most distant particles — the ones covering
+/// the fewest pixels — instead of an arbitrary slice of them.
+fn sort_far_to_near(
+    particles: &[Particle],
+    camera_pos: &Vector3<f32>,
+    draw_order: &mut Vec<(f32, usize)>,
+) {
+    draw_order.clear();
+    draw_order.extend(
+        particles
+            .iter()
+            .enumerate()
+            .map(|(index, particle)| ((particle.position - camera_pos).norm_squared(), index)),
+    );
 
-        // Furthest first: the largest distance is drawn before the smallest.
-        self.draw_order
-            .sort_unstable_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    // Furthest first: the largest distance is drawn before the smallest.
+    draw_order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
 
-        // Trimmed from the front, which is the far end: an overfull pool loses
-        // the particles covering the fewest pixels.
-        if self.draw_order.len() > MAX_PARTICLES {
-            let excess = self.draw_order.len() - MAX_PARTICLES;
-            self.draw_order.drain(..excess);
-        }
+    // Trimmed from the front, which is the far end: an overfull pool loses
+    // the particles covering the fewest pixels.
+    if draw_order.len() > MAX_PARTICLES {
+        let excess = draw_order.len() - MAX_PARTICLES;
+        draw_order.drain(..excess);
     }
 }
 
@@ -360,4 +363,40 @@ fn partition_stable<T: Copy>(
 /// Helper to cast a slice of f32 to bytes.
 fn bytemuck_cast_slice(slice: &[f32]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(slice.as_ptr() as *const u8, std::mem::size_of_val(slice)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn particles_are_ordered_furthest_first() {
+        let along = [3.0, -7.0, 0.5, 5.0];
+        let particles = along.map(|x| Particle {
+            position: Vector3::new(x, 0.0, 0.0),
+            ..Particle::default()
+        });
+        let mut order = Vec::new();
+        sort_far_to_near(&particles, &Vector3::zeros(), &mut order);
+        let indices: Vec<usize> = order.iter().map(|&(_, index)| index).collect();
+        assert_eq!(indices, [1, 3, 0, 2]);
+    }
+
+    /// A sort may panic when its order contradicts itself, as it does if a
+    /// distance that is not a number is held equal to every other.
+    #[test]
+    fn a_particle_at_no_real_place_does_not_stop_the_sort() {
+        let mut order = Vec::new();
+        for count in 20..200 {
+            let mut particles: Vec<Particle> = (0..count)
+                .map(|k| Particle {
+                    position: Vector3::new((k as f32 * 0.754_877_7).fract() * 40.0, 0.0, 0.0),
+                    ..Particle::default()
+                })
+                .collect();
+            particles[count / 3].position.x = f32::NAN;
+            sort_far_to_near(&particles, &Vector3::zeros(), &mut order);
+            assert_eq!(order.len(), count);
+        }
+    }
 }

@@ -438,7 +438,7 @@ where
             candidates.push((i, j, dist_sq));
         }
     }
-    candidates.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+    candidates.sort_by(|a, b| a.2.total_cmp(&b.2));
 
     for (i, j, _) in candidates {
         if result[i].is_some() || claimed[j] {

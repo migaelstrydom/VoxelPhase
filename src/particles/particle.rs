@@ -188,6 +188,15 @@ impl Particle {
         self
     }
 
+    /// Whether it is at a real place, and going to one: neither its position
+    /// nor its velocity is infinite or not a number.
+    fn is_somewhere(&self) -> bool {
+        self.position
+            .iter()
+            .chain(&self.velocity)
+            .all(|along| along.is_finite())
+    }
+
     /// Returns true if this particle has expired.
     pub fn is_dead(&self) -> bool {
         self.life <= 0.0
@@ -251,7 +260,9 @@ fn swirl(position: Vector3<f32>, time: f32) -> Vector3<f32> {
 
 /// Pool of particles for efficient memory management.
 ///
-/// Uses a fixed-size pool to avoid allocations during gameplay.
+/// Uses a fixed-size pool to avoid allocations during gameplay. Every particle
+/// in it is at a real place: one that is not cannot be drawn, or put in order
+/// with the rest, and is logged, as whatever made it is at fault.
 pub struct ParticlePool {
     particles: Vec<Particle>,
     max_particles: usize,
@@ -274,6 +285,10 @@ impl ParticlePool {
     /// If the pool is full, or its effect's [`Budget`] is spent, the oldest
     /// particle (of its effect, for a budget) is replaced.
     pub fn spawn(&mut self, particle: Particle) {
+        if !particle.is_somewhere() {
+            log::warn!("a particle spawned at no real place: {particle:?}");
+            return;
+        }
         if let Some(budget) = particle.budget {
             if self.live_of(budget.effect) >= budget.most_live {
                 let effect = Some(budget.effect);
@@ -333,8 +348,13 @@ impl ParticlePool {
             particle.update(dt, gravity);
         }
 
-        // Remove dead particles
-        self.particles.retain(|p| !p.is_dead());
+        self.particles.retain(|p| {
+            let somewhere = p.is_somewhere();
+            if !somewhere {
+                log::warn!("a particle strayed to no real place: {p:?}");
+            }
+            somewhere && !p.is_dead()
+        });
         self.live.clear();
         for particle in &self.particles {
             if let Some(budget) = particle.budget {
@@ -385,6 +405,34 @@ mod tests {
             lifetime,
             ColourRamp::default(),
         )
+    }
+
+    #[test]
+    fn a_particle_at_no_real_place_is_kept_out_of_the_pool() {
+        let mut pool = ParticlePool::new(10);
+        for (position, velocity) in [(f32::NAN, 0.0), (0.0, f32::NAN), (f32::INFINITY, 0.0)] {
+            pool.spawn(Particle {
+                position: Vector3::repeat(position),
+                velocity: Vector3::repeat(velocity),
+                ..test_particle(1.0)
+            });
+        }
+        assert!(pool.is_empty());
+    }
+
+    #[test]
+    fn a_particle_that_strays_to_no_real_place_is_dropped() {
+        let mut pool = ParticlePool::new(10);
+        pool.spawn(test_particle(5.0));
+        pool.spawn(Particle {
+            position: Vector3::repeat(f32::MAX),
+            velocity: Vector3::repeat(f32::MAX),
+            ..test_particle(5.0)
+        });
+        assert_eq!(pool.count(), 2);
+        pool.update(1.0, 0.0);
+        assert_eq!(pool.count(), 1);
+        assert!(pool.iter().all(Particle::is_somewhere));
     }
 
     #[test]
