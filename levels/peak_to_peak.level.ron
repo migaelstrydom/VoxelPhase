@@ -36,6 +36,7 @@
 // - The near peak is room M8 as it was played, 5 m higher. It is the first
 //   because its column has to be out of every throw, and from any later island
 //   it would not be.
+// - The wall there holds the bombs off for 29 s, for a look round.
 // - S2, the lift, the slab and the cave are room M7 in a mirror, so that the
 //   tongue leads away from the solid's track.
 // - The solid's platform is four times as heavy as the ferry it stops, and so
@@ -71,7 +72,10 @@ Level(
                     // Its brow, sloping down to the brink.
                     Staircase(from: (20.1, 13.4, 7.9), to: (20.1, 15.0, 10.2), width: 6.2, steps: 8, thickness: 1.5, material: Rock),
                     // A wall to stand behind, on the side the bombs come from.
-                    Platform(center: (18.2, 19.4, 14.0), half_extents: (1.2, 1.0), thickness: 4.9, material: Rock),
+                    // It fills a spur of the island, so that there is no ground further from
+                    // the column to throw at it from.
+                    Platform(center: (18.2, 19.4, 15.5), half_extents: (1.2, 2.5), thickness: 4.9, material: Rock),
+                    Platform(center: (18.2, 14.8, 16.4), half_extents: (1.2, 1.6), thickness: 1.5, material: Rock),
                     // The column behind the brow, which the piper's bombs break.
                     Platform(center: (20.8, 9.5, 2.5), half_extents: (0.65, 0.65), thickness: 11.0, material: Dirt),
                     // The solid's first column.
