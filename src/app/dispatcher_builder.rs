@@ -38,8 +38,8 @@ use crate::light_shaft::LightShaftSystem;
 use crate::lighting::LightCollectionSystem;
 use crate::meadow::MeadowSystem;
 use crate::objective::{
-    AttendantSystem, BrazierSystem, EnclosedSystem, GoalSystem, HoverSystem, KeepSolidsSystem,
-    ProgressSystem,
+    AttendantSystem, BrazierSystem, CarriedSystem, EnclosedSystem, GoalSystem, HoverSystem,
+    KeepSolidsSystem, ProgressSystem,
 };
 use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
 use crate::plants::PlantShareSystem;
@@ -253,10 +253,11 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             &["physics_sync", "burst", "out_of_world"],
         )
         .with(AttendantSystem, "attendant", &["enclosed"])
+        .with(CarriedSystem, "carried", &["physics_sync", "out_of_world"])
         .with(
             CollectionSystem,
             "collection",
-            &["physics_sync", "enclosed"],
+            &["physics_sync", "enclosed", "carried"],
         )
         // The objective, in the order it is decided: the clock runs, solids
         // bob into reach and are taken, the goal reads the resulting count,
@@ -269,7 +270,11 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             &["collection", "character_control", "harm"],
         )
         .with(ProgressSystem, "objective_progress", &["physics_sync"])
-        .with(HoverSystem, "hover", &["physics_sync", "enclosed"])
+        .with(
+            HoverSystem,
+            "hover",
+            &["physics_sync", "enclosed", "carried"],
+        )
         .with(
             GoalSystem,
             "goal",

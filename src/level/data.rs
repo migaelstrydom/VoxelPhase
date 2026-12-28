@@ -1686,6 +1686,9 @@ pub enum LevelObject {
         /// ring that follows dies away.
         #[serde(default = "MovingPlatformDef::default_suspension")]
         suspension: DeckSuspension,
+        /// The solid that rides on its deck.
+        #[serde(default)]
+        carries: Option<PlatonicSolid>,
     },
     /// FerryFish — a flatfish the size of a cart that swims through the air along
     /// a patrol, a moving platform the player rides on its back. See
@@ -3509,6 +3512,7 @@ impl LevelObject {
                 spin_up,
                 density,
                 suspension,
+                carries,
             } => Box::new(MovingPlatformDef {
                 waypoints: waypoints.clone(),
                 looping: *looping,
@@ -3517,6 +3521,7 @@ impl LevelObject {
                 spin_up: *spin_up,
                 density: *density,
                 suspension: *suspension,
+                carries: *carries,
             }),
 
             LevelObject::FerryFish {
@@ -4001,7 +4006,7 @@ mod tests {
         let authored: LevelObject = ron::from_str(
             "MovingPlatform(waypoints: [(0.0, 1.0, 0.0), (8.0, 1.0, 0.0)], \
              speed: 4.0, spin_up: 1.5, density: 500.0, half_extents: (3.0, 0.5, 1.0), \
-             suspension: (tilt_degrees: 6.0, damping: 0.2))",
+             suspension: (tilt_degrees: 6.0, damping: 0.2), carries: Some(Cube))",
         )
         .expect("MovingPlatform should parse");
 
@@ -4013,6 +4018,7 @@ mod tests {
             half_extents,
             suspension,
             looping,
+            carries,
         } = authored
         else {
             panic!("parsed as the wrong object");
@@ -4025,6 +4031,7 @@ mod tests {
         assert_eq!(looping, RouteLoop::Shuttle);
         assert_eq!(suspension.tilt_degrees, 6.0);
         assert_eq!(suspension.damping, 0.2);
+        assert_eq!(carries, Some(PlatonicSolid::Cube));
     }
 
     /// Omitting the motion falls back to `SeekMotion`'s defaults, not to a
@@ -4045,6 +4052,7 @@ mod tests {
             density,
             half_extents,
             suspension,
+            carries,
             ..
         } = authored
         else {
@@ -4058,6 +4066,7 @@ mod tests {
         assert_eq!(MovingPlatformDef::default_spin_up(), motion.tau);
         assert_eq!(MovingPlatformDef::default_speed(), motion.speed);
         assert_eq!(suspension, DeckSuspension::PLATFORM_DECK);
+        assert_eq!(carries, None);
     }
 
     use super::*;

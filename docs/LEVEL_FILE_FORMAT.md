@@ -864,6 +864,17 @@ objects carry it; `src/objective/` holds the state and the HUD.
 Solid(pos: (4.0, 1.0, -3.0), kind: Tetrahedron),
 Solid(pos: (6.0, 1.0, -4.5), kind: Cube),
 
+// A solid that rides a moving platform: it hovers 1 m over the middle of the
+// deck wherever that goes, until it is taken off it by touch. Any
+// MovingPlatform can carry one; it is one of the level's solids like the rest.
+// If the platform falls out of the world with its solid, the level restarts.
+MovingPlatform(
+    waypoints: [(0.0, 3.0, 40.0), (0.0, 3.0, 4.0)],
+    half_extents: (1.5, 0.15, 1.5),
+    density: 300.0,
+    carries: Some(Icosahedron),
+),
+
 // A bronze tripod brazier. `pos` is the ground point under the middle of
 // its feet; `radius` (default 2.0) is how close the player has to come.
 Brazier(pos: (8.0, 0.0, -8.0), radius: 2.5),

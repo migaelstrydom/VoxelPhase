@@ -18,6 +18,9 @@
 //!                                        AfterDeath ───┴──► the next beginning
 //! ```
 //!
+//! A solid hangs where it was authored, or its anchor follows a body: inside
+//! one until it bursts ([`Enclosed`]), or in the open over one ([`Carried`]).
+//!
 //! [`LevelProgress`] is the single piece of state for the run: how many
 //! solids exist, how many are taken, how long it has taken, and whether it
 //! is won or lost. It counts the scrolls (pages of Euclid's *Elements*) a
@@ -32,6 +35,7 @@
 
 mod attendant;
 mod brazier;
+mod carried;
 mod enclosed;
 mod goal;
 mod hover;
@@ -40,6 +44,7 @@ mod progress;
 
 pub use attendant::{Attendant, AttendantSystem};
 pub use brazier::{Brazier, BrazierStage, BrazierSystem};
+pub use carried::{Carried, CarriedSystem};
 pub use enclosed::{Enclosed, EnclosedSystem};
 pub use goal::{Goal, GoalSystem};
 pub use hover::{Hover, HoverSystem};

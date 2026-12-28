@@ -24,12 +24,16 @@
 //! [`PoweredBody`] is the part of that every platform shares, whatever it
 //! looks like: the body, its suspension and its motor. The striped deck here
 //! is one look on it; the ferry fish (`app::creatures`) is another.
+//!
+//! A platform may carry one of the level's solids (`MovingPlatformDef::carries`),
+//! which hovers over its deck and goes with it until it is taken.
 
 use nalgebra::{Point3, UnitQuaternion, UnitVector3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, EntityBuilder, World, WorldExt};
 
 use super::box_object::{box_model, box_sculpted, create_box_material_for_style};
+use super::platonic_solid::PlatonicSolidDef;
 use super::shared::finish::ColliderSurface;
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -37,7 +41,9 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::drive::{Actuator, BodyMotion, DriveIntent};
+use crate::geometry::PlatonicSolid;
 use crate::level::BoxStyle;
+use crate::objective::Carried;
 use crate::physics::constraint::ConstraintKind;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::platform::{DeckSuspension, MovingPlatform, RouteLoop, SeekMotion};
@@ -73,6 +79,13 @@ const PLATFORM_TEXTURE_SEED: u32 = 0;
 /// spare or the platform sags on every upward leg; the lower this is, the more
 /// a heavy load drags the patrol off its cruise speed.
 const MOTOR_MAX_ACCEL: f32 = 40.0;
+
+/// How many materials the deck itself is drawn in.
+const DECK_MATERIALS: usize = 1;
+
+/// How high over the deck a solid it carries hovers, m: breast high, so that
+/// whoever stands on the deck and walks up to it takes it.
+const CARRIED_HEIGHT: f32 = 1.0;
 
 #[derive(Deserialize)]
 pub struct MovingPlatformDef {
@@ -110,6 +123,9 @@ pub struct MovingPlatformDef {
     /// that follows dies. Omit for a deck that does not move at all.
     #[serde(default = "MovingPlatformDef::default_suspension")]
     pub suspension: DeckSuspension,
+    /// The solid that rides over the middle of its deck.
+    #[serde(default)]
+    pub carries: Option<PlatonicSolid>,
 }
 
 impl MovingPlatformDef {
@@ -136,6 +152,26 @@ impl MovingPlatformDef {
         PLATFORM_SURFACE.density
     }
 
+    /// Where the platform starts: its first waypoint.
+    fn start(&self) -> Point3<f32> {
+        let (x, y, z) = self.waypoints.first().copied().unwrap_or_default();
+        Point3::new(x, y, z)
+    }
+
+    /// How far over the platform's middle the solid it carries hovers, m.
+    fn carried_height(&self) -> f32 {
+        self.half_extents.1 + CARRIED_HEIGHT
+    }
+
+    /// The solid it carries, where the platform starts.
+    fn carried(&self) -> Option<PlatonicSolidDef> {
+        let start = self.start();
+        self.carries.map(|kind| PlatonicSolidDef {
+            pos: (start.x, start.y + self.carried_height(), start.z),
+            kind,
+        })
+    }
+
     /// The deck's material with this platform's density substituted in.
     ///
     /// Used for the collider *and* the material, so a deck heavy enough to
@@ -149,23 +185,31 @@ impl MovingPlatformDef {
 }
 
 impl Spawnable for MovingPlatformDef {
+    /// The deck's, then those of the solid it carries.
     fn material_count(&self) -> usize {
-        1
+        DECK_MATERIALS + self.carried().map_or(0, |solid| solid.material_count())
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(vec![create_box_material_for_style(
+        let mut ids = vec![create_box_material_for_style(
             BoxStyle::Warning,
             self.surface(),
             PLATFORM_TEXTURE_SEED,
             ctx.textures,
             ctx.materials,
-        )?])
+        )?];
+        if let Some(solid) = self.carried() {
+            ids.extend(solid.create_materials(ctx)?);
+        }
+        Ok(ids)
     }
 
     fn sculpt_looks(&self) {
         let (x, y, z) = self.half_extents;
         box_sculpted(Vector3::new(x, y, z));
+        if let Some(solid) = self.carried() {
+            solid.sculpt_looks();
+        }
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -174,15 +218,15 @@ impl Spawnable for MovingPlatformDef {
             .iter()
             .map(|&(x, y, z)| Vector3::new(x, y, z))
             .collect();
-        let from = waypoints.first().copied().unwrap_or_else(Vector3::zeros);
+        let (deck, solids) = materials.split_at(DECK_MATERIALS);
         let half_extents = Vector3::new(
             self.half_extents.0,
             self.half_extents.1,
             self.half_extents.2,
         );
-        let model = box_model(half_extents, materials[0]);
+        let model = box_model(half_extents, deck[0]);
         let body = PoweredBody {
-            at: Point3::from(from),
+            at: self.start(),
             facing: UnitQuaternion::identity(),
             suspension: self.suspension,
             reach: half_extents,
@@ -197,7 +241,7 @@ impl Spawnable for MovingPlatformDef {
         );
         let collider = ColliderDesc::box_shape(half_extents).with_physical_surface(self.surface());
 
-        vec![body
+        let platform = body
             .spawn(
                 world,
                 vec![collider],
@@ -206,7 +250,19 @@ impl Spawnable for MovingPlatformDef {
             )
             .with(ModelInstance::new(model))
             .with(Renderable)
-            .build()]
+            .build();
+        let mut entities = vec![platform];
+        if let Some(solid) = self.carried() {
+            for entity in solid.spawn(world, solids) {
+                let carried = Carried {
+                    by: platform,
+                    height: self.carried_height(),
+                };
+                let _ = world.write_storage::<Carried>().insert(entity, carried);
+                entities.push(entity);
+            }
+        }
+        entities
     }
 }
 
@@ -298,4 +354,73 @@ impl PoweredBody {
 /// are `box_object`'s plain box.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use specs::{Join, RunNow};
+
+    use super::*;
+    use crate::components::MaterialModulation;
+    use crate::creature::Collectable;
+    use crate::lighting::PointLight;
+    use crate::objective::{CarriedSystem, Hover, LevelProgress};
+    use crate::particles::ParticleEmitter;
+    use crate::systems::LevelRestart;
+
+    /// A world a platform and a solid can be spawned into.
+    fn world() -> World {
+        let mut world = World::new();
+        world.register::<Position>();
+        world.register::<Velocity>();
+        world.register::<Orientation>();
+        world.register::<RigidBodyComponent>();
+        world.register::<Actuator>();
+        world.register::<DriveIntent>();
+        world.register::<BodyMotion>();
+        world.register::<MovingPlatform>();
+        world.register::<ModelInstance>();
+        world.register::<Renderable>();
+        world.register::<MaterialModulation>();
+        world.register::<Collectable>();
+        world.register::<PointLight>();
+        world.register::<ParticleEmitter>();
+        world.register::<Hover>();
+        world.register::<Carried>();
+        world.insert(PhysicsResource::default());
+        world.insert(LevelProgress::default());
+        world.insert(LevelRestart::default());
+        world
+    }
+
+    /// The solid counts as one of the level's, and hovers over the deck from
+    /// the start: the first frame that carries it does not move it.
+    #[test]
+    fn a_platform_spawns_with_the_solid_it_carries_over_its_deck() {
+        let def: MovingPlatformDef = ron::from_str(
+            "(waypoints: [(3.0, 9.85, 1.0), (3.0, 9.85, 9.0)], \
+              half_extents: (1.5, 0.15, 1.5), carries: Some(Cube))",
+        )
+        .expect("the platform should parse");
+        let mut world = world();
+        let ids: Vec<MaterialId> = (0..def.material_count() as u32).map(MaterialId).collect();
+        let entities = def.spawn(&mut world, &ids);
+
+        assert_eq!(entities.len(), 2);
+        assert_eq!(
+            world.read_resource::<LevelProgress>().solids_outstanding(),
+            1
+        );
+        let over_the_deck = Vector3::new(3.0, 10.0 + CARRIED_HEIGHT, 1.0);
+        for _ in 0..2 {
+            let anchors: Vec<Vector3<f32>> = world
+                .read_storage::<Hover>()
+                .join()
+                .map(|hover| hover.anchor)
+                .collect();
+            assert_eq!(anchors.len(), 1);
+            assert!((anchors[0] - over_the_deck).norm() < 1e-4, "{anchors:?}");
+            CarriedSystem.run_now(&world);
+        }
+    }
 }
