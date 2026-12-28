@@ -101,10 +101,11 @@ pub enum Fate {
     },
     /// Became a boulder and was still moving when time ran out.
     Restless { ejected: bool },
-    /// Became a boulder and fell out of the world where there is no terrain to
-    /// fall through: past its edge, or between floating islands.
+    /// Became a boulder and fell out of the world through open air: past the
+    /// terrain's edge, or between floating islands.
     RolledOff,
-    /// Became a boulder and fell out of the world through the terrain.
+    /// Became a boulder and fell out of the world, its middle having gone
+    /// through the terrain on the way.
     Lost,
 }
 
@@ -179,6 +180,8 @@ fn settle(
     let mut lines = DebugLines::default();
     let floor_y = terrain.bounds().min.y - LOST_MARGIN;
     let mut ejected = vec![false; followed.len()];
+    let mut last: Vec<Point3<f32>> = followed.iter().map(|f| f.start).collect();
+    let mut tunnelled = vec![false; followed.len()];
     let mut fates: Vec<Option<Fate>> = vec![None; followed.len()];
     let frames = (REST_SECONDS / FRAME_SECONDS) as usize;
     for frame in 1..=frames {
@@ -203,8 +206,10 @@ fn settle(
             {
                 ejected[k] = true;
             }
+            tunnelled[k] |= goes_through(terrain, last[k], at);
+            last[k] = at;
             if at.y < floor_y {
-                fates[k] = Some(if has_ground(terrain, at.x, at.z) {
+                fates[k] = Some(if tunnelled[k] {
                     Fate::Lost
                 } else {
                     Fate::RolledOff
@@ -239,12 +244,11 @@ fn settle(
     (fates, resting)
 }
 
-/// Whether there is any terrain at all, high or low, at `(x, z)`.
-fn has_ground(terrain: &TerrainWorld, x: f32, z: f32) -> bool {
-    let bounds = terrain.bounds();
-    let top = Point3::new(x, bounds.max.y, z);
-    terrain
-        .raycast(top, -Vector3::y(), bounds.max.y - bounds.min.y)
+/// Whether the straight way from `from` to `to` meets the surface of `terrain`.
+fn goes_through(terrain: &TerrainWorld, from: Point3<f32>, to: Point3<f32>) -> bool {
+    let way = to - from;
+    way.try_normalize(f32::EPSILON)
+        .and_then(|direction| terrain.raycast(from, direction, way.norm()))
         .is_some()
 }
 
@@ -588,4 +592,69 @@ pub fn run(scenario: &Scenario) -> Result<Run, String> {
         blasts,
         open_edges: terrain.open_edge_count(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::loader::parse_level;
+    use crate::level_check::build_terrain;
+    use crate::physics::{ColliderDesc, RigidBodyDesc};
+
+    /// One island over a void, from x = -4 to 0, its top at y = 0.
+    const ISLAND: &str = r#"
+Level(
+    name: "island",
+    segments: [(
+        name: "main",
+        terrain: Terrain(
+            voxel_size: 0.5,
+            bounds: (min: (-8.0, -8.0, -8.0), max: (8.0, 8.0, 8.0)),
+            base_height: -20.0,
+            features: [],
+            volumes: [
+                Platform(center: (-2.0, 0.0, 0.0), half_extents: (2.0, 4.0), thickness: 2.0, material: Dirt),
+            ],
+        ),
+    )],
+    placements: [Root(segment: "main")],
+    player_spawn: (-2.0, 1.0, 0.0),
+)
+"#;
+
+    /// What becomes of a ball let go at `start`, moving at `velocity`, which
+    /// goes through the ground if it `tunnels`.
+    fn fate(start: Point3<f32>, velocity: Vector3<f32>, tunnels: bool) -> Fate {
+        let level = parse_level(ISLAND).expect("the level parses");
+        let mut terrain = build_terrain(&level);
+        terrain.update();
+        let mut world = PhysicsWorld::default();
+        let body = world.create_body(RigidBodyDesc {
+            ignores_static: tunnels,
+            ..RigidBodyDesc::dynamic()
+                .position(start)
+                .linear_velocity(velocity)
+        });
+        world.attach_collider(body, ColliderDesc::sphere(0.3));
+        let followed = Followed {
+            index: 0,
+            body,
+            start,
+            thrown: velocity,
+            edge_speed: 0.0,
+        };
+        let still = PhysicsImpulse::radial(start, 1.0, 0.0);
+        settle(&mut world, &[followed], still, &terrain).0[0].1
+    }
+
+    /// Both leave the world far from the island, so where they do says
+    /// nothing: only one of them went through it.
+    #[test]
+    fn a_boulder_is_lost_only_if_it_went_through_the_ground() {
+        let outward = Vector3::new(2.0, 0.0, 0.0);
+        let over_the_edge = Point3::new(-1.2, 0.5, 0.1);
+        let beside_it = Point3::new(1.0, 1.0, 0.1);
+        assert_eq!(fate(over_the_edge, outward, true), Fate::Lost);
+        assert_eq!(fate(beside_it, outward, false), Fate::RolledOff);
+    }
 }
