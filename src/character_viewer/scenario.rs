@@ -141,7 +141,8 @@ impl Judged {
         }
     }
 
-    /// The way the run sets off, if it is judged on more than its motion.
+    /// The way the run sets off, if what it is judged on has one: up to a
+    /// station, or into a turn.
     fn axis(&self) -> Option<Vector3<f32>> {
         match self {
             Judged::Motion | Judged::Objective => None,
@@ -153,16 +154,14 @@ impl Judged {
 
 impl Scenario {
     /// The scenario started `back` metres further back along the way it sets
-    /// off, if it is judged on more than its motion: the same crossing or
-    /// turn met at another phase of the frames and the stride.
-    pub fn started_back(&self, back: f32) -> Scenario {
-        let Some(axis) = self.judged.axis() else {
-            return self.clone();
-        };
+    /// off: the same crossing or turn met at another phase of the frames and
+    /// the stride. `None` if it is judged on neither, and so has no such way.
+    pub fn started_back(&self, back: f32) -> Option<Scenario> {
+        let axis = self.judged.axis()?;
         let (x, z) = self.start;
-        Scenario {
+        Some(Scenario {
             start: (x - back * axis.x, z - back * axis.z),
             ..self.clone()
-        }
+        })
     }
 }

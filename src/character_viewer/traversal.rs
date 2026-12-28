@@ -489,7 +489,7 @@ impl TraversalSpread {
 mod tests {
     use super::*;
 
-    use crate::character_viewer::FootRecord;
+    use crate::character_viewer::{FootRecord, Standing};
 
     const DT: f32 = 1.0 / 30.0;
 
@@ -513,7 +513,7 @@ mod tests {
             pose: "",
             upper: String::new(),
             harm: String::new(),
-            objective: String::new(),
+            objective: Standing::Left(0),
             body: Point3::new(x, 0.75, 0.0),
             velocity: Vector3::new(speed, vy, 0.0),
             body_pitch: 0.0,

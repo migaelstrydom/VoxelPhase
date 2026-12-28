@@ -29,8 +29,12 @@
 //! `--starts N` crosses each station N times, from starts staggered back by
 //! 0.11 m, and prints the worst crossing, how many got across and the best
 //! slowest speed: one crossing turns on where the frames and the stride fall
-//! at the station. `--back M` starts every scenario M metres further back,
-//! to follow one of those crossings frame by frame.
+//! at the station. `--back M` starts a crossing or a turning run M metres
+//! further back, to follow one of those crossings frame by frame.
+//!
+//! A scenario judged by its level's objective (the `room_*` ones that say
+//! so) ends its report with a verdict, `won at 34.2 s` or `NOT WON, 1 left`,
+//! and the tool fails if any run was not won.
 //!
 //! `turning` runs the turning runs on the garden's open ground; `--summary`
 //! prints how far the plan's path lagged the body's travel through the turn
@@ -73,7 +77,7 @@ use voxel_phase::baked;
 use voxel_phase::character_viewer::{
     catalogue, check_contract, find, find_soak, report, run, soak_level, soak_scenario, traversal,
     ContractCheck, Judged, Oddity, PoseAudit, RunConfig, Scenario, SoakLevel, StrideShape, Take,
-    TraversalSpread, TurnSummary, SOAK_LEVELS,
+    TraversalSpread, TurnSummary, Verdict, SOAK_LEVELS,
 };
 use voxel_phase::rendering::visual_bench::contact_sheet;
 
@@ -192,6 +196,7 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    let mut outcome = ExitCode::SUCCESS;
     for scenario in &args.scenarios {
         let take = match run(scenario, &args.config) {
             Ok(take) => take,
@@ -200,6 +205,9 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
+        if Verdict::of(&take).is_some_and(|verdict| !verdict.is_won()) {
+            outcome = ExitCode::FAILURE;
+        }
         print!("{}", report(&take, args.every, args.feet));
         if take.tiles.is_empty() {
             continue;
@@ -222,15 +230,18 @@ fn main() -> ExitCode {
             }
         }
     }
-    ExitCode::SUCCESS
+    outcome
 }
 
-/// `scenario` run from each of the staggered starts, `None` (and the error
-/// printed) if a run failed.
+/// `scenario` run from each of the staggered starts, all of them its own if
+/// it has no way to be started back along. `None` (and the error printed) if
+/// a run failed.
 fn runs(scenario: &Scenario, args: &Args) -> Option<Vec<Take>> {
     (0..args.starts)
         .map(|start| {
-            let staggered = scenario.started_back(start as f32 * START_STAGGER);
+            let staggered = scenario
+                .started_back(start as f32 * START_STAGGER)
+                .unwrap_or_else(|| scenario.clone());
             run(&staggered, &args.config)
                 .inspect_err(|e| eprintln!("{}: {e}", scenario.name))
                 .ok()
@@ -245,7 +256,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
     let mut every = 3;
     let mut summary = false;
     let mut starts = 1;
-    let mut back = 0.0;
+    let mut back = None;
     let mut audit = false;
     let mut feet = false;
     let mut seeds = 0..20;
@@ -273,7 +284,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
                     .collect::<Result<_, _>>()?
             }
             "--starts" => starts = parse::<usize>(&value("--starts")?)?.max(1),
-            "--back" => back = parse(&value("--back")?)?,
+            "--back" => back = Some(parse(&value("--back")?)?),
             "--plan" => config.plan = true,
             "--track" => config.track = true,
             "--tiles" => config.tiles = parse(&value("--tiles")?)?,
@@ -316,7 +327,12 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
             .ok_or(format!("no scenario '{which}' (try --list)"))?]
     };
     for scenario in &mut scenarios {
-        *scenario = scenario.started_back(back);
+        if let Some(back) = back {
+            *scenario = scenario.started_back(back).ok_or(format!(
+                "--back is for crossings and turns, and '{}' is neither",
+                scenario.name
+            ))?;
+        }
         let rig = &mut scenario.camera;
         rig.azimuth = camera.azimuth.unwrap_or(rig.azimuth);
         rig.elevation = camera.elevation.unwrap_or(rig.elevation);

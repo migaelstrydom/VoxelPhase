@@ -4,11 +4,13 @@ use std::fmt::Write;
 
 use nalgebra::Vector3;
 
+use super::objective::Verdict;
 use super::record::{FrameRecord, Take};
 use super::traversal::{summarise, TraversalSummary};
 
 /// Every state change the run went through, then a row every `every` frames,
-/// then how it crossed its station if it has one. With `feet`, each row ends
+/// then how it crossed its station if it has one, or the verdict if it is
+/// judged by the level's objective. With `feet`, each row ends
 /// with the rig's facing and each foot against the pelvis, in the rig's own
 /// frame (right, up, ahead): planted (`P`) or swinging (`s`), where it was
 /// drawn, and after `a` where the placer anchors it.
@@ -19,6 +21,7 @@ pub fn report(take: &Take, every: usize, feet: bool) -> String {
     let mut previous: Option<&FrameRecord> = None;
     for frame in &take.frames {
         if let Some(p) = previous {
+            let [stood, stands] = [p, frame].map(|f| f.objective.to_string());
             for (what, before, after) in [
                 (
                     "locomotion",
@@ -28,7 +31,7 @@ pub fn report(take: &Take, every: usize, feet: bool) -> String {
                 ("pose", p.pose, frame.pose),
                 ("upper", p.upper.as_str(), frame.upper.as_str()),
                 ("harm", p.harm.as_str(), frame.harm.as_str()),
-                ("objective", p.objective.as_str(), frame.objective.as_str()),
+                ("objective", stood.as_str(), stands.as_str()),
             ] {
                 if before != after {
                     let _ = writeln!(
@@ -83,14 +86,17 @@ pub fn report(take: &Take, every: usize, feet: bool) -> String {
         let _ = writeln!(out, "  {}", TraversalSummary::header_with_feet());
         let _ = writeln!(out, "  {}", summary.row(&take.scenario));
     }
+    if let Some(verdict) = Verdict::of(take) {
+        let _ = writeln!(out, "-- {}: {verdict}", take.scenario);
+    }
     out
 }
 
 /// How the run crossed its station, if its scenario has one.
 pub fn traversal(take: &Take) -> Option<TraversalSummary> {
-    take.station
-        .as_ref()
-        .map(|station| summarise(&take.frames, station))
+    take.judged
+        .station()
+        .map(|station| summarise(&take.frames, &station))
 }
 
 fn row(f: &FrameRecord) -> String {

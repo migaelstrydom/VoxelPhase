@@ -3,7 +3,8 @@
 use image::RgbaImage;
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
-use super::traversal::Station;
+use super::objective::Standing;
+use super::scenario::Judged;
 
 /// One frame of the character, as the game left it.
 #[derive(Clone, Debug)]
@@ -22,9 +23,8 @@ pub struct FrameRecord {
     /// What harm has befallen the character: its last blow's band and how
     /// sudden it was, m/s; `restart` once a deadly blow's beat has run out.
     pub harm: String,
-    /// How far the level's objective is: the solids still to take, `won` or
-    /// `lost`.
-    pub objective: String,
+    /// How the level's objective stands.
+    pub objective: Standing,
     /// Physics body centre.
     pub body: Point3<f32>,
     pub velocity: Vector3<f32>,
@@ -127,8 +127,8 @@ pub struct Tile {
 /// A whole run.
 pub struct Take {
     pub scenario: String,
-    /// The station the scenario crosses, if it is a traversal scenario.
-    pub station: Option<Station>,
+    /// What the scenario is judged on.
+    pub judged: Judged,
     pub frames: Vec<FrameRecord>,
     pub tiles: Vec<Tile>,
 }

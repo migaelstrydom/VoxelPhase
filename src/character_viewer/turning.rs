@@ -263,7 +263,7 @@ mod tests {
     use nalgebra::Point3;
 
     use super::*;
-    use crate::character_viewer::FootRecord;
+    use crate::character_viewer::{FootRecord, Standing};
 
     fn frame(index: usize, beat: &'static str, plan_degrees: f32, laid: bool) -> FrameRecord {
         let foot = FootRecord {
@@ -284,7 +284,7 @@ mod tests {
             pose: "",
             upper: String::new(),
             harm: String::new(),
-            objective: String::new(),
+            objective: Standing::Left(0),
             body: Point3::origin(),
             velocity: Vector3::new(5.0, 0.0, 0.0),
             body_pitch: 0.0,

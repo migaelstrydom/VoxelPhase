@@ -551,6 +551,7 @@ mod tests {
     use nalgebra::Point3;
 
     use super::*;
+    use crate::character_viewer::Standing;
 
     const DT: f32 = 1.0 / 60.0;
     const LEG: f32 = 0.5;
@@ -579,7 +580,7 @@ mod tests {
             pose: "",
             upper: String::new(),
             harm: String::new(),
-            objective: String::new(),
+            objective: Standing::Left(0),
             body: pelvis,
             velocity: Vector3::zeros(),
             body_pitch: 0.0,

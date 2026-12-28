@@ -42,6 +42,7 @@ use crate::terrain::TerrainWorld;
 use crate::traversal::{carriers, PathFrame, PhysicsCaster, TraversalPlanState};
 use crate::water::WaterWorld;
 
+use super::objective::Standing;
 use super::pilot::Pilot;
 use super::record::{tilt_degrees, FootRecord, FrameRecord, Take, Tile};
 use super::scenario::{Judged, Scenario};
@@ -163,7 +164,7 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
 
     Ok(Take {
         scenario: scenario.name.to_string(),
-        station: scenario.judged.station(),
+        judged: scenario.judged,
         frames,
         tiles,
     })
@@ -379,7 +380,7 @@ fn record(
             .map_or(animator.pose_state.tag(), |down| down.posture_tag()),
         upper: format!("{:?}", animator.upper_state.transition_key()).to_lowercase(),
         harm,
-        objective: objective_of(&world.read_resource::<LevelProgress>()),
+        objective: Standing::of(&world.read_resource::<LevelProgress>()),
         body: position,
         velocity: body.linear_velocity(),
         body_pitch: tilt_degrees(&body.rotation()),
@@ -414,17 +415,6 @@ fn record(
         leg_length: animator.config.leg_length(),
         facing: animator.state.facing,
     })
-}
-
-/// How far the level's objective is, in a word or two.
-fn objective_of(progress: &LevelProgress) -> String {
-    if progress.lost {
-        "lost".to_string()
-    } else if progress.is_complete() {
-        "won".to_string()
-    } else {
-        format!("{} left", progress.solids_outstanding())
-    }
 }
 
 /// Height the bottom sphere would rest at on the floor under `bottom`, cast

@@ -7,6 +7,7 @@ mod ferry_scenarios;
 mod garden_scenarios;
 mod harm_scenarios;
 mod ledge_scenarios;
+mod objective;
 mod outcrop_scenarios;
 mod pilot;
 mod platform_room_scenarios;
@@ -24,6 +25,7 @@ mod turning;
 
 pub use contract::{check_contract, ContractCheck};
 pub use driver::{run, RunConfig};
+pub use objective::{Standing, Verdict};
 pub use pilot::Pilot;
 pub use pose_audit::{Finding, Leg, Oddity, PoseAudit, StrideShape, Tally};
 pub use record::{FootRecord, FrameRecord, Take, Tile};
