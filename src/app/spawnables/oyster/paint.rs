@@ -5,6 +5,7 @@ use nalgebra::{Vector2, Vector3};
 use super::form::{along_layer, shown, LAYER_FALL};
 use super::outline;
 use crate::app::spawnables::shared::textures::Rgb;
+use crate::rendering::painting::paint;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_2d_periodic;
 
@@ -46,15 +47,11 @@ fn clouds(at: Vector2<f32>, across: i32, octaves: u32, salt: u32) -> f32 {
 
 /// A texture painted by `colour`, which is given each pixel's place in the
 /// texture and on the shell.
-fn painted(colour: impl Fn(Vector2<f32>, Vector2<f32>) -> Rgb) -> Vec<u8> {
-    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let at = Vector2::new(x as f32 + 0.5, y as f32 + 0.5) / SIZE as f32;
-            colour(at, (at - Vector2::repeat(0.5)) * SPAN).write_rgba(&mut pixels);
-        }
-    }
-    pixels
+fn painted(colour: impl Fn(Vector2<f32>, Vector2<f32>) -> Rgb + Sync) -> Vec<u8> {
+    paint(SIZE, SIZE, |x, y| {
+        let at = Vector2::new(x as f32 + 0.5, y as f32 + 0.5) / SIZE as f32;
+        colour(at, (at - Vector2::repeat(0.5)) * SPAN).rgba()
+    })
 }
 
 /// The outside, RGBA.

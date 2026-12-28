@@ -23,6 +23,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
 use super::limbs::{Limb, LimbKind};
+use crate::rendering::painting::paint;
 use crate::rendering::vertex::Vertex;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::{fbm_perlin_2d_periodic_xy, perlin_2d_periodic_xy};
@@ -111,7 +112,6 @@ impl BarkSpec {
     /// surface and `0` at the deepest fissure. It tiles both ways.
     pub fn texture(&self, seed: u32) -> Vec<u8> {
         let size = self.texture_size;
-        let mut pixels = Vec::with_capacity((size * size * 4) as usize);
         let field = |(fu, fv): (i32, i32), u: f32, v: f32, octaves: u32, salt: u32| {
             fbm_perlin_2d_periodic_xy(
                 u * fu as f32,
@@ -123,37 +123,34 @@ impl BarkSpec {
                 Some((fu, fv)),
             )
         };
-        for y in 0..size {
-            for x in 0..size {
-                let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
-                let streak = field(STREAKS, u, v, 3, 1);
-                let patch = field(PATCHES, u, v, 2, 2);
-                // A fissure is where a wandering ridge of noise peaks: thin,
-                // long, mostly along the limb.
-                let ridge = 1.0 - (2.0 * field(FISSURES, u, v, 2, 3) - 1.0).abs();
-                let fissure = smoothstep(0.94, 0.99, ridge);
-                // Ring marks: short dashes across the limb.
-                let ring_field = perlin_2d_periodic_xy(
-                    u * RINGS.0 as f32,
-                    v * RINGS.1 as f32,
-                    seed.wrapping_add(4),
-                    Some(RINGS),
-                );
-                let ring = smoothstep(0.78, 0.9, ring_field);
+        paint(size, size, |x, y| {
+            let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
+            let streak = field(STREAKS, u, v, 3, 1);
+            let patch = field(PATCHES, u, v, 2, 2);
+            // A fissure is where a wandering ridge of noise peaks: thin,
+            // long, mostly along the limb.
+            let ridge = 1.0 - (2.0 * field(FISSURES, u, v, 2, 3) - 1.0).abs();
+            let fissure = smoothstep(0.94, 0.99, ridge);
+            // Ring marks: short dashes across the limb.
+            let ring_field = perlin_2d_periodic_xy(
+                u * RINGS.0 as f32,
+                v * RINGS.1 as f32,
+                seed.wrapping_add(4),
+                Some(RINGS),
+            );
+            let ring = smoothstep(0.78, 0.9, ring_field);
 
-                let blush = smoothstep(0.35, 0.65, patch);
-                let fibre = 0.95 + 0.1 * streak;
-                let colour: [f32; 3] = std::array::from_fn(|c| {
-                    let base = lerp(self.pale[c], self.blush[c], blush) * fibre;
-                    let marked = lerp(base, self.fissure[c], 0.25 * ring);
-                    lerp(marked, self.fissure[c], fissure)
-                });
-                let height = 1.0 - 0.5 * fissure - 0.15 * ring - 0.1 * (1.0 - streak);
-                pixels.extend(colour.iter().map(|c| to_byte(*c)));
-                pixels.push(to_byte(height));
-            }
-        }
-        pixels
+            let blush = smoothstep(0.35, 0.65, patch);
+            let fibre = 0.95 + 0.1 * streak;
+            let colour: [f32; 3] = std::array::from_fn(|c| {
+                let base = lerp(self.pale[c], self.blush[c], blush) * fibre;
+                let marked = lerp(base, self.fissure[c], 0.25 * ring);
+                lerp(marked, self.fissure[c], fissure)
+            });
+            let height = 1.0 - 0.5 * fissure - 0.15 * ring - 0.1 * (1.0 - streak);
+            let [r, g, b] = colour;
+            [r, g, b, height].map(to_byte)
+        })
     }
 
     /// `limb` drawn as a closed tube, centred on its midpoint, `seed`

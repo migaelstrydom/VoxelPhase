@@ -6,9 +6,8 @@
 //!          └─▶ looks sculpted, on threads of their own ─▶ their caches ┘
 //! ```
 //!
-//! Sculpting asks for nothing but the level. Painting is partly serial and
-//! filling the terrain is not, so painting goes first, and the sculpting gets
-//! the cores it leaves.
+//! Sculpting asks for nothing but the level, so it runs beside the rest, all of
+//! which shares its own work out over the cores too.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -215,8 +214,7 @@ pub fn sculpt_looks(level: &Level) {
 ///
 /// Sculptures share much of their work out over rayon's threads, so these fill
 /// the cores between them. One for every core gains 2 to 3% when nothing else
-/// is running, and starves a single thread working beside them, as the
-/// painting of a level's textures does.
+/// is running, and nothing beside the rest of a level's preparing.
 fn sculpting_threads() -> usize {
     let cores = thread::available_parallelism().map_or(1, usize::from);
     (cores * 3 / 4).max(1)

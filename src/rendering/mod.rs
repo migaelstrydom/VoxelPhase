@@ -18,6 +18,7 @@ pub mod in_flight;
 pub mod material;
 pub mod mesh_source;
 pub mod overlay;
+pub mod painting;
 pub mod pattern;
 pub mod physical_finish;
 pub mod pipeline;

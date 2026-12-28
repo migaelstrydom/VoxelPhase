@@ -37,6 +37,7 @@
 //! or the freeze front — runs.
 
 use crate::core::error::EngineResult;
+use crate::rendering::painting::paint;
 use crate::resources::textures::{TextureHandle, TextureManager};
 use crate::utils::noise::fbm_perlin_2d_periodic;
 
@@ -237,20 +238,12 @@ impl Default for GrainSpec {
 /// towards zero is exactly the statement that the bumps no longer cover a
 /// pixel, and it is why grain does not sparkle on a receding surface.
 pub fn create_grain_texture(textures: &TextureManager) -> EngineResult<TextureHandle> {
-    let resolution = RESOLUTION as usize;
-    let mut rgba = Vec::with_capacity(resolution * resolution * 4);
+    let rgba = paint(RESOLUTION, RESOLUTION, |x, y| {
+        let (stone_x, stone_y) = stone_normal(x, y);
+        let (fibre_x, fibre_y) = fibre_normal(x, y);
 
-    for y in 0..RESOLUTION {
-        for x in 0..RESOLUTION {
-            let (stone_x, stone_y) = stone_normal(x, y);
-            let (fibre_x, fibre_y) = fibre_normal(x, y);
-
-            rgba.push(encode_signed(stone_x));
-            rgba.push(encode_signed(stone_y));
-            rgba.push(encode_signed(fibre_x));
-            rgba.push(encode_signed(fibre_y));
-        }
-    }
+        [stone_x, stone_y, fibre_x, fibre_y].map(encode_signed)
+    });
 
     textures.create_data_from_rgba(RESOLUTION, RESOLUTION, &rgba, true)
 }

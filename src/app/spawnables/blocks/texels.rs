@@ -5,6 +5,8 @@
 //! the deepest cut its carving declares); a cut only ever lowers it, so a
 //! carving's work and the bake's own surface combine by the deeper.
 
+use crate::rendering::painting::repaint;
+
 /// One texel of a face as a carving works it.
 pub struct Texel<'a> {
     /// Where it sits on the face, `0..1` both ways, at its middle.
@@ -12,7 +14,7 @@ pub struct Texel<'a> {
     pub v: f32,
     /// Its index in the texture, row by row.
     pub index: usize,
-    rgba: &'a mut [u8],
+    rgba: &'a mut [u8; 4],
 }
 
 impl Texel<'_> {
@@ -47,18 +49,17 @@ impl Texel<'_> {
     }
 }
 
-/// Visit every texel of a square RGBA8 texture `size` across.
-pub fn each_texel(pixels: &mut [u8], size: u32, mut work: impl FnMut(Texel)) {
+/// Visit every texel of a square RGBA8 texture `size` across, several at once.
+pub fn each_texel(pixels: &mut [u8], size: u32, work: impl Fn(Texel) + Sync) {
     let scale = 1.0 / size as f32;
-    for (index, rgba) in pixels.chunks_exact_mut(4).enumerate() {
-        let (x, y) = (index as u32 % size, index as u32 / size);
+    repaint(pixels, size, |x, y, rgba| {
         work(Texel {
             u: (x as f32 + 0.5) * scale,
             v: (y as f32 + 0.5) * scale,
-            index,
+            index: (y * size + x) as usize,
             rgba,
         });
-    }
+    });
 }
 
 pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {

@@ -361,7 +361,7 @@ in your report instead of working round it.
 
 ### Shared helpers (`shared/textures.rs`)
 
-- `Rgb` — colour struct with `scale(f32)`, `lerp(other, t)`, `write_rgba(&mut Vec<u8>)`.
+- `Rgb` — colour struct with `scale(f32)`, `lerp(other, t)`, `rgba()` (a texel for `paint`).
 - `TextureRng::new(seed)` — a texture's own source of variation. `range(lo, hi)`,
   `unit()`, `u32()`, `pick(n)`, `flip()`. Never draw from the global `rand`: a
   texture that does is a function of how many textures were baked before it, so
@@ -462,32 +462,29 @@ const TEXTURE_SIZE: u32 = 256;  // or 128 for simpler materials
 
 fn generate_my_texture(seed: u32) -> Vec<u8> {
     let size = TEXTURE_SIZE;
-    let mut pixels = Vec::with_capacity((size * size * 4) as usize);
-
     let base_colour = Rgb::new(0.5, 0.4, 0.3);
 
-    for y in 0..size {
-        for x in 0..size {
-            let u = x as f32 / size as f32;
-            let v = y as f32 / size as f32;
+    paint(size, size, |x, y| {
+        let u = x as f32 / size as f32;
+        let v = y as f32 / size as f32;
 
-            // Use fbm_2d_periodic for natural variation.
-            let noise = fbm_2d_periodic(
-                u * 6.0, v * 6.0,  // frequency
-                3,                  // octaves
-                0.5,                // persistence (amplitude falloff)
-                2.0,                // lacunarity (frequency multiplier)
-                seed,               // PRNG seed
-                Some(6),            // period (match frequency for tiling)
-            );
+        // Use fbm_2d_periodic for natural variation.
+        let noise = fbm_2d_periodic(
+            u * 6.0, v * 6.0,  // frequency
+            3,                  // octaves
+            0.5,                // persistence (amplitude falloff)
+            2.0,                // lacunarity (frequency multiplier)
+            seed,               // PRNG seed
+            Some(6),            // period (match frequency for tiling)
+        );
 
-            let colour = base_colour.scale(0.85 + noise * 0.15);
-            colour.write_rgba(&mut pixels);
-        }
-    }
-    pixels
+        base_colour.scale(0.85 + noise * 0.15).rgba()
+    })
 }
 ```
+
+`paint` (`rendering/painting.rs`) paints the rows on every core, so a texel may
+depend only on its own place: draw what varies from the seed before it.
 
 Use `seed.wrapping_add(N)` for multiple independent noise layers from the same
 base seed.

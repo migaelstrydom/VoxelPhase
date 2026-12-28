@@ -6,6 +6,7 @@ use super::form::texture_v;
 use super::kind::Style;
 use super::wall::Wall;
 use crate::app::spawnables::shared::textures::Rgb;
+use crate::rendering::painting;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_2d_periodic;
 
@@ -79,23 +80,19 @@ pub fn texture(style: &Style) -> Vec<u8> {
             })
             .collect()
     };
-    let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
-    for (y, &height) in heights.iter().enumerate() {
-        for x in 0..WIDTH {
-            let u = (x as f32 + 0.5) / WIDTH as f32;
-            let v = y as f32 / HEIGHT as f32;
-            let cloud = fbm_2d_periodic(u * 6.0, v * 6.0, 4, 0.5, 2.0, SEED, Some(6));
-            let grit = fbm_2d_periodic(u * 48.0, v * 48.0, 2, 0.5, 2.0, SEED + 1, Some(48));
-            // The noise runs from 0 to 1; about its middle, -1 to 1.
-            let (cloud, grit) = (2.0 * cloud - 1.0, 2.0 * grit - 1.0);
-            let worn = smoothstep(0.35, 0.75, cloud + 0.4 * grit);
-            let clay = fired.scale(1.0 + 0.1 * cloud + 0.06 * grit);
-            let slip = slipped.scale(1.0 + 0.25 * cloud).lerp(clay, 0.6 * worn);
-            let colour = if paint.slipped(u, height) { slip } else { clay };
-            colour.write_rgba(&mut pixels);
-        }
-    }
-    pixels
+    painting::paint(WIDTH, HEIGHT, |x, y| {
+        let u = (x as f32 + 0.5) / WIDTH as f32;
+        let v = y as f32 / HEIGHT as f32;
+        let cloud = fbm_2d_periodic(u * 6.0, v * 6.0, 4, 0.5, 2.0, SEED, Some(6));
+        let grit = fbm_2d_periodic(u * 48.0, v * 48.0, 2, 0.5, 2.0, SEED + 1, Some(48));
+        // The noise runs from 0 to 1; about its middle, -1 to 1.
+        let (cloud, grit) = (2.0 * cloud - 1.0, 2.0 * grit - 1.0);
+        let worn = smoothstep(0.35, 0.75, cloud + 0.4 * grit);
+        let clay = fired.scale(1.0 + 0.1 * cloud + 0.06 * grit);
+        let slip = slipped.scale(1.0 + 0.25 * cloud).lerp(clay, 0.6 * worn);
+        let slipped = paint.slipped(u, heights[y as usize]);
+        if slipped { slip } else { clay }.rgba()
+    })
 }
 
 impl Paint {

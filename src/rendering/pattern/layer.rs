@@ -22,6 +22,7 @@
 //! makes deliberately and everybody has to preserve.
 
 use crate::rendering::colour::Colour;
+use crate::rendering::painting::paint;
 use crate::rendering::substance::Palette;
 use crate::utils::noise::{fbm_2d_periodic, fbm_perlin_2d_periodic_xy};
 
@@ -576,80 +577,13 @@ impl Pattern {
         spread: Spread,
     ) -> Vec<u8> {
         let size = spread.texture_size(tile_size);
-        let bands = bake_bands(size);
-        let rows_per_band = size.div_ceil(bands);
-
-        // Every texel is an independent evaluation of the same pure function,
-        // so the only thing to decide is who evaluates which. Bands of rows,
-        // one thread each, concatenated in order — the result is identical to
-        // the serial bake, byte for byte, which is what lets the texture cache
-        // go on assuming a bake depends only on its key.
-        let mut strips: Vec<Vec<u8>> = std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..bands)
-                .map(|band| {
-                    let rows = (band * rows_per_band)..((band + 1) * rows_per_band).min(size);
-                    scope.spawn(move || self.bake_rows(rows, size, palette, seed, spread))
-                })
-                .collect();
-
-            workers
-                .into_iter()
-                .map(|worker| worker.join().expect("pattern bake panicked"))
-                .collect()
-        });
-
-        let mut pixels = Vec::with_capacity((size * size * 4) as usize);
-        for strip in &mut strips {
-            pixels.append(strip);
-        }
-        pixels
+        paint(size, size, |x, y| {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let (colour, height) = self.texel(u, v, palette, seed, spread);
+            [colour.r, colour.g, colour.b, height].map(byte)
+        })
     }
-
-    /// The RGBA8 rows of a bake in `rows`, as one strip.
-    fn bake_rows(
-        &self,
-        rows: std::ops::Range<u32>,
-        size: u32,
-        palette: &Palette,
-        seed: u32,
-        spread: Spread,
-    ) -> Vec<u8> {
-        let mut strip = Vec::with_capacity((rows.len() as u32 * size * 4) as usize);
-
-        for y in rows {
-            for x in 0..size {
-                let u = x as f32 / size as f32;
-                let v = y as f32 / size as f32;
-                let (colour, height) = self.texel(u, v, palette, seed, spread);
-
-                strip.push(byte(colour.r));
-                strip.push(byte(colour.g));
-                strip.push(byte(colour.b));
-                strip.push(byte(height));
-            }
-        }
-
-        strip
-    }
-}
-
-/// How many threads a bake of this size is worth splitting across.
-///
-/// Small tiles are not: a 128² tile is a couple of milliseconds, and spawning
-/// threads to share that out costs more than it saves. The bakes worth
-/// splitting are the spread ones, which are the reason this exists — a
-/// four-tile spread is sixteen times the work of the tile it replaced.
-fn bake_bands(size: u32) -> u32 {
-    const SERIAL_BELOW: u32 = 256;
-
-    if size < SERIAL_BELOW {
-        return 1;
-    }
-
-    std::thread::available_parallelism()
-        .map(|threads| threads.get() as u32)
-        .unwrap_or(1)
-        .clamp(1, size)
 }
 
 /// Periodic fractal noise at a layer's scale.
@@ -1078,11 +1012,10 @@ mod tests {
         assert_eq!(Spread::covering(f32::NAN).tiles(), 1);
     }
 
-    /// The bake is split across threads and stitched back together, so every
-    /// row has to land where it was sampled from. A band assembled out of
-    /// order is invisible in a size check and obvious on the object, and the
-    /// rows that would move are the ones late in the texture — hence a texel
-    /// from each band rather than from the first.
+    /// The bake's rows are shared out over threads, so every row has to land
+    /// where it was sampled from. One out of place is invisible in a size check
+    /// and obvious on the object, and a late row is as likely to be it as the
+    /// first — hence a texel from rows all the way down.
     #[test]
     fn a_baked_texture_holds_the_rows_it_sampled() {
         let palette = palette();

@@ -14,8 +14,8 @@
 use std::f32::consts::{PI, TAU};
 
 use nalgebra::Vector3;
-use rayon::prelude::*;
 
+use crate::rendering::painting::paint;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::fbm_perlin_3d;
 
@@ -145,28 +145,18 @@ impl SkinPattern {
     /// row from the sphere's top.
     pub fn texture(&self) -> Vec<u8> {
         let (width, height) = (self.width, self.height());
-        (0..height)
-            .into_par_iter()
-            .flat_map_iter(|row| {
-                let theta = (row as f32 + 0.5) / height as f32 * PI;
-                (0..width).flat_map(move |column| {
-                    let phi = (column as f32 + 0.5) / width as f32 * TAU;
-                    // The sphere generator's own parameterisation.
-                    let point = Vector3::new(
-                        theta.sin() * phi.cos(),
-                        theta.cos(),
-                        theta.sin() * phi.sin(),
-                    );
-                    let paint = self.multiplier(point);
-                    [
-                        srgb_byte(paint.x),
-                        srgb_byte(paint.y),
-                        srgb_byte(paint.z),
-                        255,
-                    ]
-                })
-            })
-            .collect()
+        paint(width, height, |column, row| {
+            let theta = (row as f32 + 0.5) / height as f32 * PI;
+            let phi = (column as f32 + 0.5) / width as f32 * TAU;
+            // The sphere generator's own parameterisation.
+            let point = Vector3::new(
+                theta.sin() * phi.cos(),
+                theta.cos(),
+                theta.sin() * phi.sin(),
+            );
+            let [r, g, b] = self.multiplier(point).into();
+            [srgb_byte(r), srgb_byte(g), srgb_byte(b), 255]
+        })
     }
 }
 

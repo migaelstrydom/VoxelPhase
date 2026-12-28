@@ -30,11 +30,14 @@ impl Rgb {
         )
     }
 
+    /// It as an opaque RGBA8 texel.
+    pub fn rgba(self) -> [u8; 4] {
+        let byte = |channel: f32| (channel.clamp(0.0, 1.0) * 255.0) as u8;
+        [byte(self.r), byte(self.g), byte(self.b), 255]
+    }
+
     pub fn write_rgba(self, pixels: &mut Vec<u8>) {
-        pixels.push((self.r.clamp(0.0, 1.0) * 255.0) as u8);
-        pixels.push((self.g.clamp(0.0, 1.0) * 255.0) as u8);
-        pixels.push((self.b.clamp(0.0, 1.0) * 255.0) as u8);
-        pixels.push(255);
+        pixels.extend(self.rgba());
     }
 }
 

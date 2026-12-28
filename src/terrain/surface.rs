@@ -51,6 +51,7 @@
 
 use crate::core::error::EngineResult;
 use crate::rendering::material::SurfaceParams;
+use crate::rendering::painting::paint;
 use crate::rendering::surface_source::SurfaceSource;
 use crate::rendering::triplanar::TriplanarProjection;
 use crate::resources::texture_encoding::TextureEncoding;
@@ -125,20 +126,17 @@ const FIELD_ENCODING: TextureEncoding = TextureEncoding::Linear;
 /// towards zero is exactly the statement that the bumps have shrunk below what
 /// a pixel can resolve.
 pub fn create_surface_texture(textures: &TextureManager) -> EngineResult<TextureHandle> {
-    let resolution = NOISE_RESOLUTION as usize;
-    let mut rgba = Vec::with_capacity(resolution * resolution * 4);
+    let rgba = paint(NOISE_RESOLUTION, NOISE_RESOLUTION, |x, y| {
+        let height = sample_height(x, y);
+        let (normal_x, normal_y) = detail_normal(x, y);
 
-    for y in 0..NOISE_RESOLUTION {
-        for x in 0..NOISE_RESOLUTION {
-            let height = sample_height(x, y);
-            let (normal_x, normal_y) = detail_normal(x, y);
-
-            rgba.push(encode_unit(WASH_FLOOR + height * (1.0 - WASH_FLOOR)));
-            rgba.push(encode_signed(normal_x));
-            rgba.push(encode_signed(normal_y));
-            rgba.push(encode_unit(height));
-        }
-    }
+        [
+            encode_unit(WASH_FLOOR + height * (1.0 - WASH_FLOOR)),
+            encode_signed(normal_x),
+            encode_signed(normal_y),
+            encode_unit(height),
+        ]
+    });
 
     // A *data* texture, not a colour one. Two of its four channels are a
     // tangent-space normal, and an sRGB transfer function on the way in would

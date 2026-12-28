@@ -12,6 +12,7 @@ use std::f32::consts::TAU;
 
 use super::super::shared::textures::{Rgb, TextureRng};
 use super::mesh::{FIGURE_SIZE, SHEET_HEIGHT, SHEET_WIDTH};
+use crate::rendering::painting::paint;
 use crate::utils::noise::{fbm_2d_periodic, perlin_2d_periodic_xy};
 
 /// The recto's texture, the whole open sheet: wide enough that the script's
@@ -156,27 +157,23 @@ pub fn recto_texture(seed: u32) -> Vec<u8> {
     let surface = Surface::new(rng);
     let ink = script(rng);
 
-    let mut pixels = Vec::with_capacity((RECTO_WIDTH * RECTO_HEIGHT * 4) as usize);
-    for y in 0..RECTO_HEIGHT {
-        for x in 0..RECTO_WIDTH {
-            let along = (x as f32 + 0.5) / RECTO_WIDTH as f32 * SHEET_WIDTH;
-            let down = (y as f32 + 0.5) / RECTO_HEIGHT as f32 * SHEET_HEIGHT;
-            let edge = down.min(SHEET_HEIGHT - down);
-            let sheet = KOLLESEIS.iter().filter(|&&k| along > k).count();
-            let mut papyrus = surface.at(along, down + sheet as f32 * KOLLESIS_SHIFT, edge);
-            let seam = KOLLESEIS
-                .iter()
-                .map(|&k| (along - k).abs())
-                .fold(f32::MAX, f32::min);
-            if seam < 0.5 * KOLLESIS_WIDTH {
-                let depth = 1.0 - seam / (0.5 * KOLLESIS_WIDTH);
-                papyrus = papyrus.lerp(FIBRE_DARK, KOLLESIS_SHADE * depth.sqrt());
-            }
-            let cover = ink[(y * RECTO_WIDTH + x) as usize];
-            papyrus.lerp(INK, cover).write_rgba(&mut pixels);
+    paint(RECTO_WIDTH, RECTO_HEIGHT, |x, y| {
+        let along = (x as f32 + 0.5) / RECTO_WIDTH as f32 * SHEET_WIDTH;
+        let down = (y as f32 + 0.5) / RECTO_HEIGHT as f32 * SHEET_HEIGHT;
+        let edge = down.min(SHEET_HEIGHT - down);
+        let sheet = KOLLESEIS.iter().filter(|&&k| along > k).count();
+        let mut papyrus = surface.at(along, down + sheet as f32 * KOLLESIS_SHIFT, edge);
+        let seam = KOLLESEIS
+            .iter()
+            .map(|&k| (along - k).abs())
+            .fold(f32::MAX, f32::min);
+        if seam < 0.5 * KOLLESIS_WIDTH {
+            let depth = 1.0 - seam / (0.5 * KOLLESIS_WIDTH);
+            papyrus = papyrus.lerp(FIBRE_DARK, KOLLESIS_SHADE * depth.sqrt());
         }
-    }
-    pixels
+        let cover = ink[(y * RECTO_WIDTH + x) as usize];
+        papyrus.lerp(INK, cover).rgba()
+    })
 }
 
 /// The verso: the same papyrus with its fibres running down, unwritten.
@@ -185,15 +182,11 @@ pub fn verso_texture(seed: u32) -> Vec<u8> {
     let rng = &mut TextureRng::new(seed);
     let surface = Surface::new(rng).verso();
 
-    let mut pixels = Vec::with_capacity((VERSO_SIZE * VERSO_SIZE * 4) as usize);
-    for y in 0..VERSO_SIZE {
-        for x in 0..VERSO_SIZE {
-            let across = (x as f32 + 0.5) / VERSO_SIZE as f32 * VERSO_SPAN;
-            let down = (y as f32 + 0.5) / VERSO_SIZE as f32 * VERSO_SPAN;
-            surface.at(down, across, f32::MAX).write_rgba(&mut pixels);
-        }
-    }
-    pixels
+    paint(VERSO_SIZE, VERSO_SIZE, |x, y| {
+        let across = (x as f32 + 0.5) / VERSO_SIZE as f32 * VERSO_SPAN;
+        let down = (y as f32 + 0.5) / VERSO_SIZE as f32 * VERSO_SPAN;
+        surface.at(down, across, f32::MAX).rgba()
+    })
 }
 
 /// Papyrus, as a function of where on the sheet, m: `along` the fibres and
