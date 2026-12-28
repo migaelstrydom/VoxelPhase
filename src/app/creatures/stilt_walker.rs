@@ -349,6 +349,10 @@ impl StiltWalker {
                 Actuator::character()
                     .with_non_support_grip(0.0)
                     .with_drive_gain(5.0)
+                    // It stands on two feet apart, not on the point its
+                    // capsule touches at: driving against what will not give
+                    // way, a point off its axis would whirl it round.
+                    .with_patch_radius(radius)
                     .with_allowance(Allowance::character(
                         air_steer_speed,
                         self.turn_authority,

@@ -1299,26 +1299,26 @@ fn air_steering_ramps_at_its_budget_and_no_further() {
     let rate = walker.config.air_steer_speed;
     let walk_speed = walker.config.walk_speed;
 
-    let mut after_half_a_second = 0.0;
+    let mut after_a_quarter = 0.0;
     for frame in 0..120 {
         walker.drive(&mut world);
         advance(&mut world, &geometry, &mut debug);
-        if frame == 29 {
-            after_half_a_second = linear_velocity_of(&world, walker.body).x;
+        if frame == 14 {
+            after_a_quarter = linear_velocity_of(&world, walker.body).x;
         }
     }
     let settled = linear_velocity_of(&world, walker.body).x;
 
     eprintln!(
-        "air steering: {after_half_a_second:.4} m/s after 0.5 s at {rate:.1} m/s², \
+        "air steering: {after_a_quarter:.4} m/s after 0.25 s at {rate:.1} m/s², \
          settled at {settled:.4} against a {walk_speed:.1} m/s target"
     );
 
     assert!(
-        (after_half_a_second - rate * 0.5).abs() < 0.3,
-        "air steering should ramp at its declared rate: {after_half_a_second:.4} m/s \
+        (after_a_quarter - rate * 0.25).abs() < 0.15,
+        "air steering should ramp at its declared rate: {after_a_quarter:.4} m/s \
          against {:.4}",
-        rate * 0.5
+        rate * 0.25
     );
     assert!(
         (settled - walk_speed).abs() < 0.05,
@@ -1335,7 +1335,7 @@ fn air_steering_ramps_at_its_budget_and_no_further() {
 /// what it is *not* needed for — a manifold with several contacts already
 /// yaws under its own tangential rows, at their own lever arms, which is why
 /// this scenario uses a sphere. A capsule declares nothing, has one contact,
-/// and turns with its allowance instead; that is every character in the game.
+/// and turns with its allowance instead; that is the player.
 #[test]
 fn a_declared_contact_patch_is_what_a_torsional_row_turns_on() {
     let turned = |patch_radius: f32| {
@@ -1386,6 +1386,65 @@ fn a_declared_contact_patch_is_what_a_torsional_row_turns_on() {
         undeclared.abs() < 0.05,
         "and a point contact should have nothing to turn on: {undeclared:.4} rad/s"
     );
+}
+
+/// **Specification.** A declared contact patch keeps a body that drives
+/// against what will not give way from whirling round.
+///
+/// A capsule on a slope touches it off its axis, and a tangential row asks
+/// for a speed at that point: `v + ω × r`. Held still by a wall, the body can
+/// still give it by spinning, ever faster. A creature on two stilts has a
+/// stance to resist that with, and its torsional row is that stance.
+#[test]
+fn a_declared_contact_patch_keeps_a_blocked_body_from_whirling() {
+    let whirled = |patch_radius: f32| {
+        let run = 10.0;
+        let slope: f32 = 0.6;
+        let geometry = RampGeometry::new(8.0, run, run * slope);
+        let mut world = bench_world();
+        let mut debug = DebugLines::default();
+        let (radius, z) = (0.4, 5.0);
+        let wall = world.create_body(RigidBodyDesc::static_body().position(Point3::new(
+            2.0,
+            z * slope,
+            z,
+        )));
+        world.attach_collider(wall, ColliderDesc::box_shape(Vector3::new(1.0, 3.0, 4.0)));
+        let up = (1.0 + slope * slope).sqrt();
+        let body = world.create_body(
+            RigidBodyDesc::dynamic()
+                .position(Point3::new(0.5, z * slope + 0.6 - radius + radius * up, z))
+                .gravity_scale(1.0),
+        );
+        world.attach_collider(
+            body,
+            ColliderDesc::capsule(0.6, radius)
+                .density(80.0)
+                .friction_model(FrictionModel::Isotropic(0.8)),
+        );
+        world.create_constraint(ConstraintKind::KeepAttitude {
+            body,
+            pitch: 0.0,
+            compliance: 0.0,
+            max_impulse: f32::INFINITY,
+        });
+        (0..120)
+            .map(|_| {
+                let mut command =
+                    DriveCommand::support(Vector3::x() * 6.0, Vector3::zeros(), 500.0, 500.0);
+                command.drive_gain = WALKER_DRIVE_GAIN;
+                command.patch_radius = patch_radius;
+                let _ = world.set_body_drive(body, &command);
+                advance(&mut world, &geometry, &mut debug);
+                world.body(body).unwrap().angular_velocity().y.abs()
+            })
+            .fold(0.0, f32::max)
+    };
+
+    let (point, patch) = (whirled(0.0), whirled(0.4));
+    eprintln!("driven into a wall: {point:.1} rad/s on a point, {patch:.1} on a 0.4 m patch");
+    assert!(point > 10.0, "nothing to resist: {point:.1} rad/s");
+    assert!(patch < 0.3 * point, "{patch:.1} rad/s against {point:.1}");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -9,8 +9,8 @@
 //! **The bound has a term the engine cannot supply.** Torsional friction is
 //! `μ·N·r`, where `r` is the radius of the contact patch. A `SolverContact` is
 //! a point, and the honest patch radius of a capsule on terrain is very nearly
-//! zero — so this row is inert for everything in the game unless an entity
-//! declares otherwise through `Actuator::support_patch_radius`. That is not a
+//! zero — so this row is inert unless an entity declares
+//! otherwise through `Actuator::support_patch_radius`. That is not a
 //! gap to be filled by inventing a radius: where a manifold really does have
 //! several contacts, they already resist spin through their own tangential
 //! rows at their own lever arms, and a torsional row over the same patch would
@@ -21,15 +21,10 @@
 //! See `docs/TRACTION_DRIVE_DESIGN.md` §6.2, which concludes from the same
 //! three facts that the player's ground yaw is an Allowance and not this row.
 //!
-//! **Nothing in the game declares a patch radius, and the row is kept anyway.**
-//! Stage 7's audit weighed deleting it as surface with no consumer and did not:
-//! it is R10's only literal delivery — the requirement that linear and angular
-//! authority share one formulation — it is covered end to end by
-//! `a_declared_contact_patch_is_what_a_torsional_row_turns_on`, and it is a
-//! parameter rather than a drive-aware branch. Its cost where nobody wants it
-//! is one comparison against a zero radius per contact per iteration. Deleting
-//! it would leave the requirement satisfied by argument alone, and re-deriving
-//! it for the first turntable would be strictly more work than keeping it.
+//! The stilt walkers declare one: their two feet stand apart, and the capsule
+//! standing for them touches at a point. Driven against what will not give
+//! way, a body on a point off its axis meets its target speed there by
+//! whirling round (`a_declared_contact_patch_keeps_a_blocked_body_from_whirling`).
 
 use crate::physics::pipeline::pair::{PairHeader, SolverContact};
 
