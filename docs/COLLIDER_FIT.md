@@ -564,7 +564,7 @@ pub trait Solid: Send + Sync {
 ```
 
 Only the sign is asked for, so `Clay` needs no distance bound: the sign of
-`Clay::distance` (`src/shape/clay.rs:491`) is enough. Distances come from
+`Clay::distance` (`src/shape/clay/form.rs`) is enough. Distances come from
 `Drawn`, which is exact geometry.
 
 #### `Region`: one connected lump
