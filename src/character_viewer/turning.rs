@@ -284,6 +284,7 @@ mod tests {
             pose: "",
             upper: String::new(),
             harm: String::new(),
+            objective: String::new(),
             body: Point3::origin(),
             velocity: Vector3::new(5.0, 0.0, 0.0),
             body_pitch: 0.0,

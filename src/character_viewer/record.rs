@@ -22,6 +22,9 @@ pub struct FrameRecord {
     /// What harm has befallen the character: its last blow's band and how
     /// sudden it was, m/s; `restart` once a deadly blow's beat has run out.
     pub harm: String,
+    /// How far the level's objective is: the solids still to take, `won` or
+    /// `lost`.
+    pub objective: String,
     /// Physics body centre.
     pub body: Point3<f32>,
     pub velocity: Vector3<f32>,

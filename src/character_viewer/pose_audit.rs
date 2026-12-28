@@ -579,6 +579,7 @@ mod tests {
             pose: "",
             upper: String::new(),
             harm: String::new(),
+            objective: String::new(),
             body: pelvis,
             velocity: Vector3::zeros(),
             body_pitch: 0.0,

@@ -31,6 +31,7 @@ use crate::components::{Position, RigidBodyComponent, Rotation};
 use crate::core::error::{EngineError, EngineResult};
 use crate::harm::{Band, Harm};
 use crate::level::load_level;
+use crate::objective::LevelProgress;
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
 use crate::player::Player;
 use crate::render_perf::GameHarness;
@@ -41,7 +42,8 @@ use crate::water::WaterWorld;
 
 use super::pilot::Pilot;
 use super::record::{tilt_degrees, FootRecord, FrameRecord, Take, Tile};
-use super::scenario::Scenario;
+use super::scenario::{Judged, Scenario};
+use super::stand_in::StandIn;
 
 /// How far above the bottom sphere the floor cast under it starts, in
 /// metres: over any lip the body is still rounding.
@@ -118,10 +120,15 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     let mut time = 0.0;
     let mut body = body_position(&harness, character);
     let mut surface = None;
+    let stand_in = matches!(scenario.judged, Judged::Objective)
+        .then(|| StandIn::create(harness.world_mut(), body));
 
     while let Some((intent, beat)) = pilot.intent(time, dt) {
         let asked_speed = asked_speed(&harness, character, &intent);
         drive(&mut harness, character, intent);
+        if let Some(stand_in) = &stand_in {
+            stand_in.follow(harness.world(), body);
+        }
         let (eye, look) = scenario.camera.frame(body, surface);
         harness.place_camera(eye, look);
         harness.step();
@@ -367,6 +374,7 @@ fn record(
             .map_or(animator.pose_state.tag(), |down| down.posture_tag()),
         upper: format!("{:?}", animator.upper_state.transition_key()).to_lowercase(),
         harm,
+        objective: objective_of(&world.read_resource::<LevelProgress>()),
         body: position,
         velocity: body.linear_velocity(),
         body_pitch: tilt_degrees(&body.rotation()),
@@ -401,6 +409,17 @@ fn record(
         leg_length: animator.config.leg_length(),
         facing: animator.state.facing,
     })
+}
+
+/// How far the level's objective is, in a word or two.
+fn objective_of(progress: &LevelProgress) -> String {
+    if progress.lost {
+        "lost".to_string()
+    } else if progress.is_complete() {
+        "won".to_string()
+    } else {
+        format!("{} left", progress.solids_outstanding())
+    }
 }
 
 /// Height the bottom sphere would rest at on the floor under `bottom`, cast

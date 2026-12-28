@@ -119,6 +119,12 @@ pub struct Scenario {
 pub enum Judged {
     /// Nothing more: how the body moved.
     Motion,
+    /// What it made of the level's objective: solids taken, the brazier lit
+    /// or lost. The level's creatures notice the character too, which they
+    /// do in no other run ([`StandIn`]).
+    ///
+    /// [`StandIn`]: super::stand_in::StandIn
+    Objective,
     /// How it got across a traversal station.
     Crossing(Station),
     /// How the plan kept up with a steady turn ([`TurnSummary`]), the run-up
@@ -140,7 +146,7 @@ impl Judged {
     /// The way the run sets off, if it is judged on more than its motion.
     fn axis(&self) -> Option<Vector3<f32>> {
         match self {
-            Judged::Motion => None,
+            Judged::Motion | Judged::Objective => None,
             Judged::Crossing(station) => Some(station.axis),
             Judged::Turn { axis } => Some(*axis),
         }
