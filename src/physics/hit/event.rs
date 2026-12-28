@@ -24,6 +24,11 @@ pub struct Hit {
     /// How fast the pair closed along the normal, m/s: the fastest of the
     /// patch's contacts that took impulse, before the solve that stopped it.
     pub approach: f32,
+    /// How fast the pair closed as a whole, m/s: what `effective_mass` was
+    /// stopped from. As fast as `approach` for a body landing square, on a
+    /// corner or on an edge; about half of it for a box tipping onto its base,
+    /// one edge coming down fast and the other hardly moving.
+    pub overall_approach: f32,
     /// The pair's restitution, as solved.
     pub restitution: f32,
     /// How far the pair yields before it stops, m: both sides' gives in

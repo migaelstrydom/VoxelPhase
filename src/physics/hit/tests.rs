@@ -449,3 +449,56 @@ fn a_body_held_upright_is_judged_by_what_the_blow_gave_it() {
     }
     assert!(read[1] > 1.3 * read[0], "free, then held: {read:?}");
 }
+
+/// Let a box of `half` extents go from standing on one lower edge, tilted by
+/// `degrees`, and wait for its other lower edge to slap down: what the hit
+/// says it did to the box's speed, and what the step did.
+fn slap_down(half: Vector3<f32>, degrees: f32) -> (f32, f32) {
+    let mut bench = Bench::new();
+    let tilt = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), degrees.to_radians());
+    let edge = tilt * Vector3::new(-half.x, -half.y, 0.0);
+    let body = bench.body(
+        RigidBodyDesc::dynamic()
+            .position(Point3::new(3.0, 0.0, 1.0) - edge)
+            .rotation(tilt),
+        ColliderDesc::box_shape(half)
+            .density(1000.0)
+            .friction(1.0)
+            .restitution(0.0),
+    );
+    let mass = bench.world.body(body).unwrap().mass();
+    for _ in 0..120 {
+        let before = bench.world.body(body).unwrap().linear_velocity();
+        bench.step(&[]);
+        let after = bench.world.body(body).unwrap().linear_velocity();
+        let read = bench
+            .hits_on(body)
+            .iter()
+            .map(|hit| hit.delta_v(mass))
+            .fold(0.0, f32::max);
+        if read > 0.0 {
+            return (read, (after - before).y);
+        }
+    }
+    panic!("it never slapped down");
+}
+
+/// A box tipping onto its base stops one edge that came down fast and
+/// another that hardly moved: it loses the speed of its middle, not that of
+/// the fast edge.
+#[test]
+fn a_box_tipping_flat_is_struck_no_harder_than_it_was_stopped() {
+    for (what, half) in [
+        ("a slab", Vector3::new(0.5, 0.1, 0.3)),
+        ("a cube", Vector3::new(0.25, 0.25, 0.25)),
+        ("a tall block", Vector3::new(0.4, 0.8, 0.25)),
+    ] {
+        for degrees in [8.0, 15.0] {
+            let (read, given) = slap_down(half, degrees);
+            assert!(
+                (0.75..1.15).contains(&(read / given)),
+                "{what} let go at {degrees}° read {read:.2} m/s, and was given {given:.2}"
+            );
+        }
+    }
+}

@@ -1,11 +1,12 @@
 use generational_arena::Arena;
-use nalgebra::{Point3, UnitVector3, Vector3};
+use nalgebra::{Point3, Vector3};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use super::event::Hit;
 use super::patch::Patch;
 use super::side::Side;
+use super::stop::{effective_mass, overall_approach, Meeting, Mover};
 use crate::physics::body::RigidBody;
 use crate::physics::collider::Collider;
 use crate::physics::constraint::types::Constraint;
@@ -77,7 +78,7 @@ struct Pending {
     restitution: f32,
     give: f32,
     /// Its contacts within its give of touching.
-    points: Vec<Point3<f32>>,
+    meetings: Vec<Meeting>,
     /// The normal impulse the solve passed between the pair, N·s, summed
     /// over its contacts.
     carried: f32,
@@ -145,12 +146,16 @@ impl HitRecorder {
                 .iter()
                 .map(|c| c.accumulated_normal_impulse)
                 .sum::<f32>();
-            pending.points.extend(
+            pending.meetings.extend(
                 manifold
                     .contacts
                     .iter()
                     .filter(|c| within_give(c, give, substep_dt))
-                    .map(|c| c.point),
+                    .map(|c| Meeting {
+                        point: c.point,
+                        normal: c.normal,
+                        approach: c.approach_speed,
+                    }),
             );
         }
         self.note_backing(manifolds);
@@ -195,7 +200,7 @@ impl HitRecorder {
                     normal: fastest.normal,
                     restitution: header.restitution,
                     give: header.give,
-                    points: Vec::new(),
+                    meetings: Vec::new(),
                     carried: 0.0,
                     backed: [
                         header.body_a.is_some_and(|a| self.held.contains(&a)),
@@ -286,13 +291,17 @@ fn hit_of(
     constraints: &Arena<Constraint>,
 ) -> Hit {
     let (body_a, collider_a, body_b, collider_b) = pair.key;
-    let count = pair.points.len().max(1) as f32;
+    let points: Vec<Point3<f32>> = pair.meetings.iter().map(|m| m.point).collect();
+    let count = points.len().max(1) as f32;
     let point = Point3::from(
-        pair.points
+        points
             .iter()
             .fold(Vector3::zeros(), |sum, p| sum + p.coords)
             / count,
     );
+    let [a, b] = [body_a, Some(body_b)].map(|body| Mover::of(body, bodies, constraints));
+    let mass_of = |sides| effective_mass(sides, &point, &pair.normal);
+    let mass = mass_of([a, b]);
     Hit {
         body_a,
         collider_a,
@@ -301,6 +310,13 @@ fn hit_of(
         point,
         normal: pair.normal,
         approach: pair.approach,
+        overall_approach: overall_approach(
+            [a, b],
+            &pair.meetings,
+            &pair.normal,
+            pair.approach,
+            mass,
+        ),
         restitution: pair.restitution,
         give: pair.give,
         bluntness: side_bluntness(body_a, collider_a, bodies, colliders).min(side_bluntness(
@@ -309,70 +325,13 @@ fn hit_of(
             bodies,
             colliders,
         )),
-        effective_mass: effective_mass(
-            bodies,
-            constraints,
-            [body_a, Some(body_b)],
-            &point,
-            &pair.normal,
-        ),
-        side_masses: [
-            effective_mass(bodies, constraints, [body_a, None], &point, &pair.normal),
-            effective_mass(
-                bodies,
-                constraints,
-                [Some(body_b), None],
-                &point,
-                &pair.normal,
-            ),
-        ],
+        effective_mass: mass,
+        side_masses: [mass_of([a, None]), mass_of([None, b])],
         carried: pair.carried,
         backed: pair.backed,
-        patch: Patch::spanned(&pair.points, &pair.normal),
+        patch: Patch::spanned(&points, &pair.normal),
         continues: pair.continues,
     }
-}
-
-/// The pair's mass along `normal` at `point`, kg: `1 / Σ (1/m + (r×n)·I⁻¹(r×n))`
-/// over the sides that can move. A side held rigidly upright turns only
-/// about the axis its hold leaves free, so a blow off its centre moves
-/// more of it, as the solver has it.
-fn effective_mass(
-    bodies: &Arena<RigidBody>,
-    constraints: &Arena<Constraint>,
-    sides: [Option<RigidBodyHandle>; 2],
-    point: &Point3<f32>,
-    normal: &Vector3<f32>,
-) -> f32 {
-    let inverse: f32 = sides
-        .into_iter()
-        .flatten()
-        .filter_map(|handle| Some((handle, bodies.get(handle.0)?)))
-        .filter(|(_, body)| body.is_dynamic())
-        .map(|(handle, body)| {
-            let lever = (point - body.position()).cross(normal);
-            let turning = match free_axis(constraints, handle) {
-                Some(free) => body.world_inv_inertia_turning_about(&free),
-                None => body.world_inv_inertia(),
-            };
-            body.inv_mass() + lever.dot(&(turning * lever))
-        })
-        .sum();
-    if inverse > 0.0 {
-        1.0 / inverse
-    } else {
-        f32::INFINITY
-    }
-}
-
-/// The one axis an active, rigid upright hold leaves `body` free to turn
-/// about, if one holds it.
-fn free_axis(constraints: &Arena<Constraint>, body: RigidBodyHandle) -> Option<UnitVector3<f32>> {
-    constraints
-        .iter()
-        .filter(|(_, constraint)| constraint.active)
-        .filter_map(|(_, constraint)| constraint.kind.holds_upright())
-        .find_map(|(held, free)| (held == body).then_some(free))
 }
 
 /// Bluntness of one side: its collider's, or where the contact kept no

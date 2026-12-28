@@ -32,9 +32,11 @@ impl Motion {
     }
 }
 
-/// The change of velocity the last step's hits gave `body`: each hit's
-/// impulse pushing it where it struck. A side backed against a hit passes
-/// it on and is not moved by it.
+/// The change of velocity the last step's hits gave `body` where it was
+/// stopped hardest: each hit's impulse pushing it where it struck, taken at
+/// the speed of its fastest contact. A frame toppled onto its face is stopped
+/// twice as hard at its top as at its middle, and the glass up there is what
+/// cracks. A side backed against a hit passes it on and is not moved by it.
 pub fn jolt_of(world: &PhysicsWorld, body: RigidBodyHandle) -> Motion {
     let Some(rigid) = world.body(body).filter(|b| b.mass() > 0.0) else {
         return Motion::default();
@@ -45,7 +47,7 @@ pub fn jolt_of(world: &PhysicsWorld, body: RigidBodyHandle) -> Motion {
         let Some(side) = hit.side(body).filter(|side| !side.backed()) else {
             continue;
         };
-        let impulse = side.push() * hit.impulse();
+        let impulse = side.push() * hit.impulse_at_fastest();
         if !impulse.iter().all(|x| x.is_finite()) {
             continue;
         }

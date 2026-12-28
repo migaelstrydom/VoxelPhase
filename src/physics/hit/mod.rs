@@ -6,7 +6,8 @@
 //!   solver ── approach_speed on each contact ──▶ HitRecorder, after every solve
 //!                                                  │ per pair: its fastest substep,
 //!                                                  │ the patch within its give,
-//!                                                  │ its effective mass there
+//!                                                  │ its effective mass there, and
+//!                                                  │ the speed that was stopped from
 //!                                                  ▼
 //!                                     PhysicsWorld::hits() ──▶ severity (Hit's methods,
 //!                                                              and one side's: HitSide)
@@ -18,6 +19,7 @@ mod patch;
 mod recorder;
 mod severity;
 mod side;
+mod stop;
 #[cfg(test)]
 mod tests;
 

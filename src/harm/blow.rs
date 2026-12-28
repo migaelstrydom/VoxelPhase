@@ -136,6 +136,7 @@ mod tests {
             point: Point3::origin(),
             normal: Vector3::y(),
             approach,
+            overall_approach: approach,
             restitution: 0.0,
             give: FLESH_GIVE + surface_give,
             bluntness: 0.25,

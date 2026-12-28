@@ -15,8 +15,8 @@ const MIN_GIVE: f32 = 1.0e-4;
 
 impl Hit {
     /// The change in velocity, m/s, the hit gave a side of the pair weighing
-    /// `mass` kg: `(1 + e) · approach · m_eff / m`. A body landing square on
-    /// the ground with no bounce loses exactly its approach.
+    /// `mass` kg: `(1 + e) · overall_approach · m_eff / m`. A body landing
+    /// square on the ground with no bounce loses exactly its approach.
     pub fn delta_v(&self, mass: f32) -> f32 {
         if !mass.is_finite() || mass <= 0.0 {
             return 0.0;
@@ -25,15 +25,22 @@ impl Hit {
     }
 
     /// The impulse that stopped the pair, N·s, the same on either side:
-    /// `(1 + e) · approach · m_eff`.
+    /// `(1 + e) · overall_approach · m_eff`.
     pub fn impulse(&self) -> f32 {
         self.stopping_impulse(self.effective_mass)
     }
 
+    /// The impulse, N·s, were all of the pair closing as fast as its fastest
+    /// contact. More than it took to stop ([`Hit::impulse`]) unless the pair
+    /// met square: how hard the part that came down fastest was stopped.
+    pub fn impulse_at_fastest(&self) -> f32 {
+        (1.0 + self.restitution) * self.approach * self.effective_mass
+    }
+
     /// The greatest force between the pair, N: what stops the effective
-    /// mass at a constant rate over the give.
+    /// mass at a constant rate over the [`duration`](Self::duration).
     pub fn peak_force(&self) -> f32 {
-        self.effective_mass * self.approach * self.approach / (2.0 * self.give())
+        self.effective_mass * self.overall_approach * self.approach / (2.0 * self.give())
     }
 
     /// How long the pair took to stop, s.
@@ -68,10 +75,10 @@ impl Hit {
         self.give.max(MIN_GIVE)
     }
 
-    /// The impulse that stops `mass` kg closing at the hit's approach, with
-    /// its bounce, N·s: `(1 + e) · approach · mass`.
+    /// The impulse that stops `mass` kg closing as fast as the pair did as
+    /// a whole, with its bounce, N·s: `(1 + e) · overall_approach · mass`.
     fn stopping_impulse(&self, mass: f32) -> f32 {
-        (1.0 + self.restitution) * self.approach * mass
+        (1.0 + self.restitution) * self.overall_approach * mass
     }
 }
 
@@ -144,6 +151,7 @@ mod tests {
             point: Point3::origin(),
             normal: Vector3::y(),
             approach,
+            overall_approach: approach,
             restitution: 0.0,
             give,
             bluntness: 0.01,

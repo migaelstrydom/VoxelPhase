@@ -155,6 +155,7 @@ per frame, from the substep it closed fastest in.
 | `point` | centre of the patch |
 | `normal` | towards `body_b` |
 | `approach` | closing speed along the normal, m/s: the fastest of the patch's contacts that took impulse |
+| `overall_approach` | what `effective_mass` was stopped from, m/s: the impulse that leaves none of the patch's contacts closing (`src/physics/hit/stop.rs`), over that mass, and never more than `approach` |
 | `restitution` | the pair's, as solved |
 | `give` | how far the pair yields before it stops, m: both sides' gives in series (their sum) |
 | `bluntness` | radius of the sharper side's feature, m |
@@ -175,7 +176,13 @@ per frame, from the substep it closed fastest in.
   pair's give of touching, measured across the normal. A pair's contacts
   against static geometry merge across manifolds.
 - **Effective mass** is worked out from the bodies at `point`, not taken
-  from the solver's rows, which shock propagation scales. A body held
+  from the solver's rows, which shock propagation scales. It was stopped
+  from `overall_approach`, not the fastest contact's speed: a box tipping
+  onto its base brings one edge down fast while the other hardly moves, and
+  loses the speed of its middle. Charged at the fast edge's speed, it read
+  twice the change of velocity it took. The patch's contacts cannot simply be
+  averaged: static ground is one pair, and a ball that meets a wall while it
+  stands on the floor is stopped whole. A body held
   rigidly upright (`KeepUpright`, `KeepAttitude`: a character in control
   of itself) is taken as the solver takes it: it cannot tip, so a blow
   off its centre, low on a tall body, moves all of it, where a free body
@@ -208,24 +215,24 @@ a `HitSide`: which way it was pushed, what struck it, whether it was
 backed):
 
 - **`delta_v(m)`**, the change of velocity of a side weighing m:
-  `(1 + e) · approach · m_eff / m`. A body landing square on the ground
+  `(1 + e) · overall_approach · m_eff / m`. A body landing square on the ground
   with no bounce loses exactly its approach.
-- **`impulse`**, the pair's: `(1 + e) · approach · m_eff`. **`HitSide::impulse_through`**,
+- **`impulse`**, the pair's: `(1 + e) · overall_approach · m_eff`. **`HitSide::impulse_through`**,
   what the blow drove through that side: the pair's, or for a backed side
-  the other side stopped as against a wall, `(1 + e) · approach · m_other`.
+  the other side stopped as against a wall, `(1 + e) · overall_approach · m_other`.
   A 400 kg hammer on a 66 kg block reads 355 N·s for the pair; with the
   block lying on the ground or welded, 3070 N·s go through it. What a blow
   does to a side's speed is still `delta_v`: a backed side is squeezed,
   not moved.
 - **`HitSide::impulse_owed_to_piece(m)`**, what a piece of that side
   weighing m that the hit breaks loose is owed on top of the whole's
-  motion: the stop it would have had alone, `(1 + e) · approach ·
+  motion: the stop it would have had alone, `(1 + e) · overall_approach ·
   (m ⊕ m_other)` (masses in series), less what it already carries away,
   `m · carried / m_own`, never below zero. A drum the ground stopped owes
   its halves nothing; a shard struck out of a welded pane is owed its whole
   stop. Readers kick freed pieces with it (`ContactBlow::kick_for`): a
   kick of the whole blow counts what the solve already did twice.
-- **`peak_force`**: `m_eff · approach² / (2 · give)`, what stops the pair
+- **`peak_force`**: `m_eff · overall_approach · approach / (2 · give)`, what stops the pair
   at a constant rate over its give. **`duration`**: `2 · give / approach`.
 - **`contact_area`**: a face's own; a line `length × 2·sqrt(bluntness ·
   give)`; a point `π · bluntness · give` (Hertz: contact radius² ≈ radius ×
@@ -272,7 +279,7 @@ without changing what it records.
 | Harm (the player) | the player's Δv from every hit and shove, judged by how sudden it was over the pair's give (and the limbs', braced) | moved over (`src/harm/`); being tuned in play |
 | Fracture | each collider's hardest blow, `impulse_through` it, felt at a bond over its reach (`fracture::contact_blows`, into `BondLoads`) | moved over: the frame-to-frame rise in impulse less deadbands is gone |
 | Cleave | the struck block's hardest blow, as fracture reads it | moved over: fracture's spike and the whole body's m × Δv (`BlowMeasure::Arrest`) are gone |
-| Glass | a cell's hardest blow, as fracture reads it; a frame struck jolts its cells by the velocity change its hits gave it (`glass::jolt_of`) | moved over, but for the held load (bending fatigue), which is a load and stays on the ledger (`glass/fatigue.rs`). Still judged by impulse alone: a local crack under a corner's pressure (`Hit::peak_pressure`) wants a design decision first, since small sharp things (falling shards) would then crack a pane they land on |
+| Glass | a cell's hardest blow, as fracture reads it; a frame struck jolts its cells by the velocity change its hits gave it where it was stopped hardest (`glass::jolt_of`, by `Hit::impulse_at_fastest`) | moved over, but for the held load (bending fatigue), which is a load and stays on the ledger (`glass/fatigue.rs`). Still judged by impulse alone: a local crack under a corner's pressure (`Hit::peak_pressure`) wants a design decision first, since small sharp things (falling shards) would then crack a pane they land on |
 | Creature damage | Δv of the creature's side | its own meter: speed lost frame to frame (`damage/sources.rs`) |
 
 Readers move over in the table's order, one at a time, each judged with the
