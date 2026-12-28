@@ -49,10 +49,7 @@ use crate::physics::PhysicsImpulseQueue;
 use crate::plants::PlantPiece;
 use crate::platform::{FacesTravel, MovingPlatform};
 use crate::player::Player;
-use crate::projectile::{
-    Grenade, GrenadeBelt, GrenadeConfig, GrenadeCooldown, GrenadeModelResource, HeldGrenade,
-    Lifetime, Projectile,
-};
+use crate::projectile::{Grenade, GrenadeBelt, GrenadeConfig, HeldGrenade, Lifetime, Projectile};
 use crate::pump::{Plumbing, WaterPump};
 use crate::rendering::material::MaterialManager;
 use crate::rendering::renderer::Renderer;
@@ -200,11 +197,6 @@ impl WorldBuilder {
         self
     }
 
-    pub fn with_grenade_model(mut self, grenade_model: GrenadeModelResource) -> Self {
-        self.world.insert(grenade_model);
-        self
-    }
-
     pub fn with_default_resources(mut self) -> Self {
         self.world.insert(Time::new());
         self.world.insert(InputState::new());
@@ -218,7 +210,6 @@ impl WorldBuilder {
         self.world.insert(DebugOverlays::default());
         self.world.insert(DamageConfig::default());
         self.world.insert(GrenadeConfig::default());
-        self.world.insert(GrenadeCooldown::default());
         self.world.insert(ParticleConfig::new());
         self.world.insert(ParticlePool::default());
         self.world.insert(Stains::default());

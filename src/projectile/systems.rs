@@ -67,24 +67,18 @@ impl<'a> System<'a> for LifetimeSystem {
 pub struct GrenadeModelResource {
     /// A grenade at the size it flies.
     pub model: Option<Arc<Model>>,
-    /// The grenades on a full belt, a part each.
+    /// A belt: a part for each place's grenade, then the strap.
     pub belt: Option<Arc<Model>>,
-}
-
-/// Resource to track grenade throw cooldown.
-#[derive(Default)]
-pub struct GrenadeCooldown {
-    pub remaining: f32,
 }
 
 /// System that throws grenades for any character with `Throws` asking to, out
 /// of those on its `GrenadeBelt`, which it also refills.
 ///
 /// The click commits to a throw and takes a grenade from the belt into the
-/// hand; with none left it does nothing. The grenade flies once the arm has wound up (`GrenadeConfig::release_delay`), from
-/// where the thrower is then, along where it is then aiming: the intent's aim
-/// if it has one, where the camera looks if the camera follows it, its own
-/// facing if not.
+/// hand; with none left it does nothing. The grenade flies once the arm has
+/// wound up (`GrenadeConfig::release_delay`), from where the thrower is then,
+/// along where it is then aiming: the intent's aim if it has one, where the
+/// camera looks if the camera follows it, its own facing if not.
 pub struct GrenadeSpawnSystem;
 
 impl<'a> System<'a> for GrenadeSpawnSystem {
@@ -94,7 +88,6 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
         ReadExpect<'a, GrenadeConfig>,
         ReadExpect<'a, Time>,
         Write<'a, PhysicsResource>,
-        Write<'a, GrenadeCooldown>,
         Read<'a, GrenadeModelResource>,
         ReadStorage<'a, CharacterIntent>,
         ReadStorage<'a, Rotation>,
@@ -115,7 +108,6 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
             config,
             time,
             mut physics,
-            mut cooldown,
             grenade_model,
             intents,
             rotations,
@@ -129,8 +121,6 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
             mut held,
             lazy,
         ) = data;
-
-        cooldown.remaining = (cooldown.remaining - time.delta_seconds()).max(0.0);
 
         let Some(model) = grenade_model.model.clone() else {
             return;
@@ -167,10 +157,7 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
             let (look_angle, camera_pitch) = aim_of(thrower, intent, rotation.0);
             // throw_grenade is resolved by PlayerControlSystem — only true
             // when the throw action was not consumed by a grab-throw.
-            let commit = cooldown.remaining <= 0.0 && intent.throw_grenade && belt.take(&config);
-            if commit {
-                cooldown.remaining = config.cooldown;
-            }
+            let commit = intent.throw_grenade && belt.take(&config);
             let aim = commit.then(|| Vector3::new(look_angle.sin(), 0.0, look_angle.cos()));
             let released = throws.advance(time.delta_seconds(), aim, config.release_delay);
 

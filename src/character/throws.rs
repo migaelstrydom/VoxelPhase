@@ -2,9 +2,9 @@
 //!
 //! A throw is decided on the click and leaves the hand once the arm has come
 //! over: the wind-up. Gameplay owns that moment; animation reads the strokes
-//! to swing the arm around it. Throws can overlap, since a cooldown can be
-//! shorter than a wind-up, so each stroke keeps its own clock, and they
-//! alternate hands.
+//! to swing the arm around it. Throws can overlap, since clicks can come faster
+//! than a wind-up, so each stroke keeps its own clock, and they alternate
+//! hands.
 //!
 //! A thrower faces its throw: from the click, through the release and for
 //! [`FACE_THROW_AFTER`] beyond it, `facing` asks the body to turn to the aim.

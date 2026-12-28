@@ -45,8 +45,8 @@ use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
 use crate::plants::PlantShareSystem;
 use crate::platform::MovingPlatformSystem;
 use crate::projectile::{
-    GrenadeBeltSystem, GrenadeSpawnSystem, GrenadeVisualSystem, HeldGrenadeSystem, LifetimeSystem,
-    ProjectileDetonationSystem,
+    GrenadeBeltDrawSystem, GrenadeSpawnSystem, GrenadeVisualSystem, HeldGrenadeSystem,
+    LifetimeSystem, ProjectileDetonationSystem,
 };
 use crate::pump::{PlumbingShareSystem, PumpSystem};
 use crate::rubble::{BoulderCullSystem, RubbleSpawnSystem};
@@ -315,7 +315,11 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // The grenade being wound up rides in the hand the animator drew.
         .with(HeldGrenadeSystem, "held_grenade", &["character_animation"])
         // Those left on the belt ride at the waist it drew.
-        .with(GrenadeBeltSystem, "grenade_belt", &["character_animation"])
+        .with(
+            GrenadeBeltDrawSystem,
+            "grenade_belt_draw",
+            &["character_animation"],
+        )
         // Grenade glow tracks velocity, so it runs after physics has synced it
         // and before lights are collected for the frame.
         .with(
@@ -444,7 +448,7 @@ mod tests {
     use crate::character::CharacterIntent;
     use crate::creature::{Brain, Perception, Roller, Swimmer};
     use crate::damage::Health;
-    use crate::projectile::GrenadeCooldown;
+    use crate::systems::LevelRestart;
 
     #[test]
     fn dependency_graph_is_valid() {
@@ -490,13 +494,12 @@ mod tests {
             .with_default_resources()
             .build()
             .unwrap();
-        world.write_resource::<GrenadeCooldown>().remaining = 42.0;
+        world.write_resource::<LevelRestart>().requested = true;
 
         build_dispatcher().setup(&mut world);
 
-        assert_eq!(
-            world.read_resource::<GrenadeCooldown>().remaining,
-            42.0,
+        assert!(
+            world.read_resource::<LevelRestart>().requested,
             "setup must fill gaps, not overwrite what init already configured"
         );
     }

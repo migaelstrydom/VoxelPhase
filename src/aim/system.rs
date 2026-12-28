@@ -116,20 +116,11 @@ impl<'a> System<'a> for AimPredictionSystem {
             arm: &state.arm,
         };
 
-        let grenade = GrenadeAim::new(&grenade_config);
+        let grenade = GrenadeAim::new(&grenade_config, belts.get(player), throws.get(player));
         let held = HeldObjectAim::new(&grab_config);
-        // One in the hand still flies where the cursor says, though it was the
-        // last on the belt.
-        let has_grenade = belts
-            .get(player)
-            .is_some_and(|belt| belt.held(&grenade_config) > 0)
-            || throws
-                .get(player)
-                .is_some_and(|throws| !throws.strokes().is_empty());
         let source: &dyn AimSource = match state.arm {
             ArmState::Holding { .. } => &held,
-            _ if has_grenade => &grenade,
-            _ => return,
+            _ => &grenade,
         };
 
         let Some(launch) = source.launch(&ctx) else {

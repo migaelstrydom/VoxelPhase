@@ -16,15 +16,14 @@ mod throw;
 mod visuals;
 
 pub use belt::GrenadeBelt;
-pub use belt_look::{build_belt_model, BeltMaterials, GrenadeBeltSystem};
+pub use belt_look::{build_belt_model, BeltMaterials, GrenadeBeltDrawSystem};
 pub use components::{Grenade, Lifetime, Projectile};
 pub use config::GrenadeConfig;
 pub use held::{HeldGrenade, HeldGrenadeSystem};
 pub use model::{build_grenade_model, GrenadeMaterials};
 pub use spawn::{create_grenade_body, spawn_grenade};
 pub use systems::{
-    GrenadeCooldown, GrenadeModelResource, GrenadeSpawnSystem, LifetimeSystem,
-    ProjectileDetonationSystem,
+    GrenadeModelResource, GrenadeSpawnSystem, LifetimeSystem, ProjectileDetonationSystem,
 };
 pub use throw::grenade_launch;
 pub use visuals::{GrenadeVisualSystem, GrenadeVisuals};

@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use specs::{Dispatcher, Entity, World};
+use specs::{Dispatcher, Entity, World, WorldExt};
 
 use crate::core::error::{EngineError, EngineResult};
 use crate::level::{spawn_level_objects, Level, PreparedLevel};
@@ -61,15 +61,7 @@ impl<'a, 'b> GameWorld<'a, 'b> {
                 reason: format!("Failed to create fallback texture: {}", e),
             })?;
 
-        let belt_materials = BeltMaterials {
-            grenade: create_grenade_materials(&mut material_builder),
-            strap: material_builder.register(Material::coloured(Colour::WHITE).with_finish(
-                SurfaceFinish {
-                    roughness: 0.6,
-                    metallic: 0.0,
-                },
-            )),
-        };
+        let belt_materials = create_belt_materials(&mut material_builder);
 
         let PreparedLevel {
             materials: level_materials,
@@ -79,17 +71,17 @@ impl<'a, 'b> GameWorld<'a, 'b> {
 
         let material_manager = material_builder.build(fallback_white);
 
-        let grenade_models = create_grenade_models(&belt_materials);
-
         let mut world = WorldBuilder::new()
             .with_renderer(renderer)
             .with_resource_manager(resource_manager)
             .with_texture_manager(texture_manager)
             .with_material_manager(material_manager)
             .with_terrain(terrain_manager)
-            .with_grenade_model(grenade_models)
             .with_default_resources()
             .build()?;
+        let grenade_models =
+            create_grenade_models(&world.read_resource::<GrenadeConfig>(), &belt_materials);
+        world.insert(grenade_models);
 
         // Insert the water and the wave-body coupler as optional resources
         // (WaterSystem handles the None case)
@@ -174,9 +166,25 @@ fn create_grenade_materials(builder: &mut MaterialManagerBuilder) -> GrenadeMate
     }
 }
 
+/// Register the surfaces of a belt: its grenades', and the strap's, whose colour
+/// is in its mesh.
+fn create_belt_materials(builder: &mut MaterialManagerBuilder) -> BeltMaterials {
+    BeltMaterials {
+        grenade: create_grenade_materials(builder),
+        strap: builder.register(
+            Material::coloured(Colour::WHITE).with_finish(SurfaceFinish {
+                roughness: 0.6,
+                metallic: 0.0,
+            }),
+        ),
+    }
+}
+
 /// The grenade as it flies, and a belt of them as they are carried.
-fn create_grenade_models(materials: &BeltMaterials) -> GrenadeModelResource {
-    let config = GrenadeConfig::default();
+fn create_grenade_models(
+    config: &GrenadeConfig,
+    materials: &BeltMaterials,
+) -> GrenadeModelResource {
     let models = GrenadeModelResource {
         model: Some(Arc::new(build_grenade_model(
             config.radius,

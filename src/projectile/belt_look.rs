@@ -119,12 +119,32 @@ fn next_size(size: f32, filled: bool, dt: f32) -> f32 {
     }
 }
 
+/// Pose a belt's parts (`build_belt_model`'s: a grenade for each place, then the
+/// strap) at `waist`, `dt` after they were last posed, with `count` grenades on
+/// it.
+fn pose_belt(poses: &mut [Transform], count: usize, waist: &Isometry3<f32>, dt: f32) {
+    let pose_at = |at: Isometry3<f32>, size: f32| Transform {
+        translation: at.translation.vector,
+        rotation: at.rotation,
+        scale: Vector3::repeat(size),
+    };
+    let Some((strap, grenades)) = poses.split_last_mut() else {
+        return;
+    };
+    *strap = pose_at(*waist, 1.0);
+    let places = grenades.len();
+    for (index, pose) in grenades.iter_mut().enumerate() {
+        let size = next_size(pose.scale.x, index < count, dt);
+        *pose = pose_at(waist * place(index, places), size);
+    }
+}
+
 /// Draws each character's belt as it is this frame, at the waist the animator
 /// drew. Runs after character animation, and puts the model on a character the
 /// first time it sees their belt.
-pub struct GrenadeBeltSystem;
+pub struct GrenadeBeltDrawSystem;
 
-impl<'a> System<'a> for GrenadeBeltSystem {
+impl<'a> System<'a> for GrenadeBeltDrawSystem {
     type SystemData = (
         Entities<'a>,
         ReadExpect<'a, GrenadeConfig>,
@@ -150,22 +170,10 @@ impl<'a> System<'a> for GrenadeBeltSystem {
             };
             let drawn = entry
                 .or_insert_with(|| PosedModel::at_rest(Arc::clone(model), PoseFrame::Position));
-            let waist = animator.waist();
-            let held = belt.held(&config) as usize;
-            let pose_at = |at: Isometry3<f32>, size: f32| Transform {
-                translation: at.translation.vector - position.0,
-                rotation: at.rotation,
-                scale: Vector3::repeat(size),
-            };
-            let Some((strap, grenades)) = drawn.poses.split_last_mut() else {
-                continue;
-            };
-            *strap = pose_at(waist, 1.0);
-            let places = grenades.len();
-            for (index, pose) in grenades.iter_mut().enumerate() {
-                let size = next_size(pose.scale.x, index < held, time.delta_seconds());
-                *pose = pose_at(waist * place(index, places), size);
-            }
+            let mut waist = animator.waist();
+            waist.translation.vector -= position.0;
+            let count = belt.count(&config) as usize;
+            pose_belt(&mut drawn.poses, count, &waist, time.delta_seconds());
         }
     }
 }
@@ -174,19 +182,37 @@ impl<'a> System<'a> for GrenadeBeltSystem {
 mod tests {
     use super::*;
 
+    /// The most places the row has room for, as `GrenadeConfig::belt_size` says.
+    const MOST_PLACES: usize = 7;
+
     #[test]
     fn the_places_go_across_the_back_from_left_to_right_without_overlapping() {
-        let places = GrenadeConfig::default().belt_size as usize;
-        let at: Vec<Vector3<f32>> = (0..places)
-            .map(|index| place(index, places).translation.vector)
-            .collect();
-        for (a, b) in at.iter().zip(&at[1..]) {
-            assert!(b.x < a.x, "left to right: {a} then {b}");
-            let gap = (b - a).norm() - 2.0 * GRENADE_RADIUS;
-            assert!(gap > -0.1 * GRENADE_RADIUS, "{a} and {b}");
+        for places in 1..=MOST_PLACES {
+            let at: Vec<Vector3<f32>> = (0..places)
+                .map(|index| place(index, places).translation.vector)
+                .collect();
+            for (a, b) in at.iter().zip(&at[1..]) {
+                assert!(b.x < a.x, "left to right: {a} then {b}");
+                let gap = (b - a).norm() - 2.0 * GRENADE_RADIUS;
+                assert!(gap > -0.1 * GRENADE_RADIUS, "{a} and {b} of {places}");
+            }
+            assert!(at.iter().all(|p| p.z < 0.0), "behind the body: {at:?}");
+            assert!((at[0].x + at[places - 1].x).abs() < 1e-5, "centred");
         }
-        assert!(at.iter().all(|p| p.z < 0.0), "behind the body: {at:?}");
-        assert!((at[0].x + at[places - 1].x).abs() < 1e-5, "centred");
+    }
+
+    /// Two grenades of five are drawn in the first two places, at the waist,
+    /// and the strap whatever is on it.
+    #[test]
+    fn the_first_places_are_drawn_full_and_the_rest_empty() {
+        let waist = Isometry3::translation(1.0, 2.0, 3.0);
+        let mut poses = vec![Transform::default(); 6];
+        pose_belt(&mut poses, 2, &waist, 0.01);
+        let sizes: Vec<f32> = poses.iter().map(|pose| pose.scale.x).collect();
+        assert_eq!(sizes, [1.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+        let first = (waist * place(0, 5)).translation.vector;
+        assert!((poses[0].translation - first).norm() < 1e-6);
+        assert!((poses[5].translation - waist.translation.vector).norm() < 1e-6);
     }
 
     #[test]

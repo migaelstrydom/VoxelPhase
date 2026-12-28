@@ -15,8 +15,11 @@
 //! until the grenade heats up, which `GrenadeVisualSystem` drives by scaling
 //! every material's emission at once (see `super::visuals`).
 
+use std::f32::consts::TAU;
+
 use crate::geometry::{
-    generate_fissured_shell, generate_sphere_indices, generate_sphere_vertices, FissuredShellConfig,
+    generate_fissured_shell, generate_sphere_indices, generate_sphere_vertices, FissureBand,
+    FissuredShellConfig,
 };
 use crate::model::{Mesh, MeshPrimitive, Model, ModelPart};
 use crate::rendering::colour::Colour;
@@ -61,8 +64,29 @@ pub fn build_grenade_model(radius: f32, materials: &GrenadeMaterials) -> Model {
 /// A grenade as it hangs on a belt, of outer radius `radius`: the same crust and
 /// core, with the one wide crack that still shows of a grenade a few pixels
 /// wide.
-pub fn belt_grenade_part(radius: f32, materials: &GrenadeMaterials) -> ModelPart {
-    grenade_part(&FissuredShellConfig::small(radius), materials)
+pub(super) fn belt_grenade_part(radius: f32, materials: &GrenadeMaterials) -> ModelPart {
+    grenade_part(&belt_crust(radius), materials)
+}
+
+/// The crust of a grenade on a belt: one crack down its -Z side and back up the
+/// other, so that each of a row of them is a light between two dark edges.
+fn belt_crust(radius: f32) -> FissuredShellConfig {
+    /// How far the crack leans over from pole to pole.
+    const LEAN: f32 = 0.4;
+    FissuredShellConfig {
+        segments: 32,
+        rings: 20,
+        bands: vec![FissureBand {
+            phi_freq: 1.0,
+            theta_freq: LEAN,
+            // Zero at the middle of the -Z side: phi 3/4 of a turn, theta a
+            // quarter.
+            phase: -(0.75 * TAU + LEAN * 0.25 * TAU),
+        }],
+        gap_width: 0.3,
+        ember_width: 0.45,
+        ..FissuredShellConfig::volcanic(radius)
+    }
 }
 
 /// A grenade with the crust `shell` about its centre.

@@ -3,9 +3,9 @@
 use nalgebra::{Point3, Vector3};
 
 use crate::character::grab::{self, GrabConfig};
-use crate::character::ArmState;
+use crate::character::{ArmState, Throws};
 use crate::physics::{CollisionFilter, PhysicsWorld, RigidBodyHandle};
-use crate::projectile::{grenade_launch, GrenadeConfig};
+use crate::projectile::{grenade_launch, GrenadeBelt, GrenadeConfig};
 
 use super::launch::Launch;
 
@@ -66,14 +66,36 @@ pub trait AimSource {
     fn projectile(&self, ctx: &AimContext) -> CollisionFilter;
 }
 
-/// Aiming a grenade. Always has something to throw.
+/// Aiming a grenade. Has nothing to throw once the belt is empty and the last
+/// grenade off it has left the hand.
 pub struct GrenadeAim<'a> {
     config: &'a GrenadeConfig,
+    /// The grenades the thrower carries, if it carries any.
+    belt: Option<&'a GrenadeBelt>,
+    /// The throws it has in hand, if it throws at all.
+    throws: Option<&'a Throws>,
 }
 
 impl<'a> GrenadeAim<'a> {
-    pub fn new(config: &'a GrenadeConfig) -> Self {
-        Self { config }
+    pub fn new(
+        config: &'a GrenadeConfig,
+        belt: Option<&'a GrenadeBelt>,
+        throws: Option<&'a Throws>,
+    ) -> Self {
+        Self {
+            config,
+            belt,
+            throws,
+        }
+    }
+
+    /// Whether there is a grenade to aim: one on the belt, or one in the hand,
+    /// which flies where the aim is as it leaves.
+    fn has_grenade(&self) -> bool {
+        self.belt.is_some_and(|belt| belt.count(self.config) > 0)
+            || self
+                .throws
+                .is_some_and(|throws| !throws.strokes().is_empty())
     }
 }
 
@@ -83,13 +105,15 @@ impl AimSource for GrenadeAim<'_> {
     }
 
     fn launch(&self, ctx: &AimContext) -> Option<Launch> {
-        Some(grenade_launch(
-            self.config,
-            ctx.position,
-            ctx.look_angle,
-            ctx.camera_pitch,
-            ctx.physics.config().gravity,
-        ))
+        self.has_grenade().then(|| {
+            grenade_launch(
+                self.config,
+                ctx.position,
+                ctx.look_angle,
+                ctx.camera_pitch,
+                ctx.physics.config().gravity,
+            )
+        })
     }
 
     fn projectile(&self, _ctx: &AimContext) -> CollisionFilter {
@@ -136,5 +160,53 @@ impl AimSource for HeldObjectAim<'_> {
             Some(body) => vec![ctx.thrower, body],
             None => vec![ctx.thrower],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::RigidBodyDesc;
+
+    /// Whether a thrower with `belt` and `throws` has a grenade's arc to show.
+    fn has_an_arc(belt: &GrenadeBelt, throws: &Throws) -> bool {
+        let mut physics = PhysicsWorld::default();
+        let thrower = physics.create_body(RigidBodyDesc::dynamic());
+        let ctx = AimContext {
+            physics: &physics,
+            thrower,
+            position: Point3::origin(),
+            facing: Vector3::z(),
+            look_angle: 0.0,
+            camera_pitch: 0.0,
+            arm: &ArmState::Idle,
+        };
+        GrenadeAim::new(&GrenadeConfig::default(), Some(belt), Some(throws))
+            .launch(&ctx)
+            .is_some()
+    }
+
+    fn empty_belt() -> GrenadeBelt {
+        let mut belt = GrenadeBelt::default();
+        while belt.take(&GrenadeConfig::default()) {}
+        belt
+    }
+
+    #[test]
+    fn a_stocked_belt_has_an_arc_and_an_empty_one_has_none() {
+        assert!(has_an_arc(&GrenadeBelt::default(), &Throws::default()));
+        assert!(!has_an_arc(&empty_belt(), &Throws::default()));
+    }
+
+    /// The last grenade keeps its arc until it leaves the hand.
+    #[test]
+    fn the_last_grenade_has_an_arc_while_it_is_in_the_hand() {
+        const WIND_UP: f32 = 0.1;
+        let belt = empty_belt();
+        let mut throws = Throws::default();
+        throws.advance(0.0, Some(Vector3::z()), WIND_UP);
+        assert!(has_an_arc(&belt, &throws));
+        throws.advance(WIND_UP, None, WIND_UP);
+        assert!(!has_an_arc(&belt, &throws));
     }
 }
