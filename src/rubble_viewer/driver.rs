@@ -13,7 +13,7 @@ use crate::flinders::{Flight, FlightRules, Outcome, Surroundings};
 use crate::physics::Atmosphere;
 use crate::physics::{PhysicsImpulse, PhysicsWorld, RigidBodyHandle, SequentialStepper, Stepper};
 use crate::rubble::{BoulderHulls, Cut, Plan, RubblePlanner};
-use crate::sensing::ProbeSet;
+use crate::sensing::{ProbeSet, ProbeTarget};
 use crate::terrain::{Occupancy, TerrainWorld, VoxelMaterial};
 
 /// How deep a boulder's hulls may hold air in its holes and hollows, in
@@ -101,7 +101,8 @@ pub enum Fate {
     },
     /// Became a boulder and was still moving when time ran out.
     Restless { ejected: bool },
-    /// Became a boulder and rolled off the terrain, past its edge.
+    /// Became a boulder and fell out of the world where there is no terrain to
+    /// fall through: past its edge, or between floating islands.
     RolledOff,
     /// Became a boulder and fell out of the world through the terrain.
     Lost,
@@ -176,8 +177,7 @@ fn settle(
 ) -> (Vec<(usize, Fate)>, Option<Duration>) {
     let mut stepper = SequentialStepper::new(PHYSICS_DT, MAX_SUBSTEPS);
     let mut lines = DebugLines::default();
-    let bounds = terrain.bounds();
-    let floor_y = bounds.min.y - LOST_MARGIN;
+    let floor_y = terrain.bounds().min.y - LOST_MARGIN;
     let mut ejected = vec![false; followed.len()];
     let mut fates: Vec<Option<Fate>> = vec![None; followed.len()];
     let frames = (REST_SECONDS / FRAME_SECONDS) as usize;
@@ -204,9 +204,7 @@ fn settle(
                 ejected[k] = true;
             }
             if at.y < floor_y {
-                let within =
-                    |axis: usize| (bounds.min[axis]..=bounds.max[axis]).contains(&at[axis]);
-                fates[k] = Some(if within(0) && within(2) {
+                fates[k] = Some(if has_ground(terrain, at.x, at.z) {
                     Fate::Lost
                 } else {
                     Fate::RolledOff
@@ -239,6 +237,15 @@ fn settle(
         .map(|((f, fate), ejected)| (f.index, fate.unwrap_or(Fate::Restless { ejected })))
         .collect();
     (fates, resting)
+}
+
+/// Whether there is any terrain at all, high or low, at `(x, z)`.
+fn has_ground(terrain: &TerrainWorld, x: f32, z: f32) -> bool {
+    let bounds = terrain.bounds();
+    let top = Point3::new(x, bounds.max.y, z);
+    terrain
+        .raycast(top, -Vector3::y(), bounds.max.y - bounds.min.y)
+        .is_some()
 }
 
 /// What becomes of everything `cut` holds, played out against `terrain`:
