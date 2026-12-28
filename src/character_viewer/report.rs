@@ -9,8 +9,8 @@ use super::record::{FrameRecord, Take};
 use super::traversal::{summarise, TraversalSummary};
 
 /// Every state change the run went through, then a row every `every` frames,
-/// then how it crossed its station if it has one, or the verdict if it is
-/// judged by the level's objective. With `feet`, each row ends
+/// then how it crossed its station if it has one, the cues its script waited
+/// for in vain, and the verdict if it is judged by the level's objective. With `feet`, each row ends
 /// with the rig's facing and each foot against the pelvis, in the rig's own
 /// frame (right, up, ahead): planted (`P`) or swinging (`s`), where it was
 /// drawn, and after `a` where the placer anchors it.
@@ -85,6 +85,13 @@ pub fn report(take: &Take, every: usize, feet: bool) -> String {
         let _ = writeln!(out, "-- traversal");
         let _ = writeln!(out, "  {}", TraversalSummary::header_with_feet());
         let _ = writeln!(out, "  {}", summary.row(&take.scenario));
+    }
+    for missed in &take.missed {
+        let _ = writeln!(
+            out,
+            "-- cue missed: \"{}\", {:.1} s",
+            missed.beat, missed.waited
+        );
     }
     if let Some(verdict) = Verdict::of(take) {
         let _ = writeln!(out, "-- {}: {verdict}", take.scenario);

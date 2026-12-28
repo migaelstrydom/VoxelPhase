@@ -3,10 +3,11 @@
 use nalgebra::{Point3, Vector3};
 use specs::{Entity, Join, World, WorldExt};
 
-use crate::anim_viewer::{Beat, Cue};
+use crate::anim_viewer::{Beat, Cue, Script};
 use crate::components::Position;
+use crate::core::error::{EngineError, EngineResult};
 use crate::objective::LevelProgress;
-use crate::platform::MovingPlatform;
+use crate::platform::{MovingPlatform, Route};
 
 /// How far apart two points are at most that are one stop, m.
 const SAME_STOP: f32 = 0.01;
@@ -21,9 +22,9 @@ pub(super) fn given(world: &World, character: Entity, beat: &Beat, cue: Cue) -> 
         Cue::PlatformDue { stop, away } => {
             let platforms = world.read_storage::<MovingPlatform>();
             (&platforms, &positions).join().any(|(platform, position)| {
-                let bound_for = platform.route.target_point();
-                (bound_for - stop.coords).norm() < SAME_STOP
-                    && ((position.0 - stop.coords).norm() - away).abs() <= DUE_TOLERANCE
+                let route = &platform.route;
+                is_stop(route.target_point(), stop)
+                    && (route.remaining(&position.0) - away).abs() <= DUE_TOLERANCE
             })
         }
         Cue::SolidsTaken => world.read_resource::<LevelProgress>().solids_outstanding() == 0,
@@ -31,6 +32,29 @@ pub(super) fn given(world: &World, character: Entity, beat: &Beat, cue: Cue) -> 
             .get(character)
             .is_some_and(|position| is_as_far_as(position.0, place, beat.direction)),
     }
+}
+
+/// Refuses a script that waits for a platform at a stop on no platform's
+/// route: a cue that could never come.
+pub fn check(world: &World, script: &Script) -> EngineResult<()> {
+    let platforms = world.read_storage::<MovingPlatform>();
+    let calls_at = |route: &Route, stop| route.waypoints().iter().any(|&w| is_stop(w, stop));
+    for beat in &script.beats {
+        let Some(Cue::PlatformDue { stop, .. }) = beat.until else {
+            continue;
+        };
+        if !platforms.join().any(|p| calls_at(&p.route, stop)) {
+            return Err(EngineError::InvalidState(format!(
+                "\"{}\" waits for a platform at {stop}, where none stops",
+                beat.label
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn is_stop(waypoint: Vector3<f32>, stop: Point3<f32>) -> bool {
+    (waypoint - stop.coords).norm() < SAME_STOP
 }
 
 /// Whether one at `position`, going the way `direction` points, has come level
@@ -54,32 +78,59 @@ mod tests {
         assert!(is_as_far_as(Vector3::new(15.9, 13.0, 9.0), place, west));
     }
 
+    /// A world with a character in it and a platform at `at`, on its way from
+    /// `from` to `to`.
+    fn world_with(at: Vector3<f32>, from: Vector3<f32>, to: Vector3<f32>) -> (World, Entity) {
+        let mut world = World::new();
+        world.register::<Position>();
+        world.register::<MovingPlatform>();
+        let route = MovingPlatform::new(vec![from, to], RouteLoop::Shuttle, SeekMotion::default());
+        world.create_entity().with(Position(at)).with(route).build();
+        let character = world.create_entity().with(Position(to)).build();
+        (world, character)
+    }
+
+    /// The dock and the far stop of a platform that runs along z.
+    fn stops() -> [Vector3<f32>; 2] {
+        [12.0, 30.0].map(|z| Vector3::new(0.0, 10.0, z))
+    }
+
     /// A platform is due on its way in, with that far to go: not as it leaves
     /// for its other stop, nor once there is too little time left to meet it.
     #[test]
     fn a_platform_is_due_only_on_its_way_in() {
-        let mut world = World::new();
-        world.register::<Position>();
-        world.register::<MovingPlatform>();
-        let [dock, far] = [12.0, 30.0].map(|z| Vector3::new(0.0, 10.0, z));
+        let [dock, far] = stops();
         let near_the_dock = dock + Vector3::z() * 1.5;
-        let character = world.create_entity().with(Position(dock)).build();
         let cue = Cue::PlatformDue {
             stop: dock.into(),
             away: 1.5,
         };
-        let mut comes = |at: Vector3<f32>, from: Vector3<f32>, to: Vector3<f32>| {
-            let route =
-                MovingPlatform::new(vec![from, to], RouteLoop::Shuttle, SeekMotion::default());
-            let platform = world.create_entity().with(Position(at)).with(route).build();
-            let comes = given(&world, character, &Beat::stand(1.0), cue);
-            world.delete_entity(platform).unwrap();
-            comes
+        let comes = |at, from, to| {
+            let (world, character) = world_with(at, from, to);
+            given(&world, character, &Beat::stand(1.0), cue)
         };
 
         assert!(!comes(far, far, dock), "it is on its way, but far off");
         assert!(comes(near_the_dock, far, dock));
         assert!(!comes(near_the_dock, dock, far), "it is leaving");
         assert!(!comes(dock, far, dock), "it is about to turn");
+        let knocked_aside = near_the_dock + Vector3::x() * 2.0;
+        assert!(comes(knocked_aside, far, dock), "it has as far to go");
+    }
+
+    #[test]
+    fn a_script_may_wait_only_at_a_stop_some_platform_has() {
+        let [dock, far] = stops();
+        let (world, _) = world_with(far, far, dock);
+        let waits_at = |stop: Vector3<f32>| {
+            let cue = Cue::PlatformDue {
+                stop: stop.into(),
+                away: 1.0,
+            };
+            Script::new().then(Beat::stand(9.0).named("wait for it").until(cue))
+        };
+        assert!(check(&world, &waits_at(dock)).is_ok());
+        let error = check(&world, &waits_at(dock + Vector3::y() * 0.1)).unwrap_err();
+        assert!(error.to_string().contains("wait for it"), "{error}");
     }
 }

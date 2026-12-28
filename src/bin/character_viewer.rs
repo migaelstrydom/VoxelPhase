@@ -34,7 +34,9 @@
 //!
 //! A scenario judged by its level's objective (the `room_*` ones that say
 //! so) ends its report with a verdict, `won at 34.2 s` or `NOT WON, 1 left`,
-//! and the tool fails if any run was not won.
+//! and the tool fails if any run was not won, whichever way it reports. Above
+//! it are the cues the script waited for in vain. A script that waits for a
+//! platform where none stops is refused.
 //!
 //! `turning` runs the turning runs on the garden's open ground; `--summary`
 //! prints how far the plan's path lagged the body's travel through the turn
@@ -146,6 +148,7 @@ fn main() -> ExitCode {
     if let Some(soak) = &args.soak {
         return run_soak(soak, &args.config);
     }
+    let mut all_won = true;
     if args.audit {
         println!("{}", PoseAudit::header());
         for scenario in &args.scenarios {
@@ -156,13 +159,14 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
+            all_won &= won(&take);
             let audit = PoseAudit::of(&take.frames);
             println!("{}", audit.row(scenario.name));
             if args.scenarios.len() == 1 {
                 print!("{}", audit.listing());
             }
         }
-        return ExitCode::SUCCESS;
+        return exit_code(all_won);
     }
     if args.summary {
         let (turns, crossings): (Vec<_>, Vec<_>) = args
@@ -176,6 +180,7 @@ fn main() -> ExitCode {
             let Some(takes) = runs(scenario, &args) else {
                 return ExitCode::FAILURE;
             };
+            all_won &= takes.iter().all(won);
             let summaries: Vec<_> = takes.iter().filter_map(traversal).collect();
             if let Some(spread) = TraversalSpread::of(&summaries) {
                 println!("{}", spread.row(scenario.name));
@@ -194,9 +199,8 @@ fn main() -> ExitCode {
                 .collect();
             println!("{}", TurnSummary::over(&summaries).row(scenario.name));
         }
-        return ExitCode::SUCCESS;
+        return exit_code(all_won);
     }
-    let mut outcome = ExitCode::SUCCESS;
     for scenario in &args.scenarios {
         let take = match run(scenario, &args.config) {
             Ok(take) => take,
@@ -205,9 +209,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        if Verdict::of(&take).is_some_and(|verdict| !verdict.is_won()) {
-            outcome = ExitCode::FAILURE;
-        }
+        all_won &= won(&take);
         print!("{}", report(&take, args.every, args.feet));
         if take.tiles.is_empty() {
             continue;
@@ -230,7 +232,20 @@ fn main() -> ExitCode {
             }
         }
     }
-    outcome
+    exit_code(all_won)
+}
+
+/// Whether nothing was asked of `take`'s objective, or it was won.
+fn won(take: &Take) -> bool {
+    Verdict::of(take).is_none_or(|verdict| verdict.is_won())
+}
+
+fn exit_code(success: bool) -> ExitCode {
+    if success {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// `scenario` run from each of the staggered starts, all of them its own if
@@ -427,11 +442,7 @@ fn contract(config: &RunConfig) -> ExitCode {
             for check in &checks {
                 println!("{}", check.row());
             }
-            if checks.iter().all(|check| check.holds) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
+            exit_code(checks.iter().all(|check| check.holds))
         }
         Err(error) => {
             eprintln!("contract: {error:?}");

@@ -580,15 +580,20 @@ pub fn catalogue() -> Vec<Scenario> {
     scenarios.extend(garden_scenarios::catalogue());
     scenarios.extend(traversal_scenarios::catalogue());
     scenarios.extend(turning::catalogue());
-    let player = LocomotionConfig::player();
-    let (walk, run) = (
-        player.walk_speed,
-        player.walk_speed * player.sprint_speed_mul,
-    );
+    let (walk, run) = player_pace();
     for scenario in &mut scenarios {
         scenario.script = std::mem::take(&mut scenario.script).paced(walk, run);
     }
     scenarios
+}
+
+/// The player's walk and run on level ground, m/s.
+pub(super) fn player_pace() -> (f32, f32) {
+    let player = LocomotionConfig::player();
+    (
+        player.walk_speed,
+        player.walk_speed * player.sprint_speed_mul,
+    )
 }
 
 pub fn find(name: &str) -> Option<Scenario> {

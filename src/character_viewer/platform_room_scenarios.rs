@@ -12,6 +12,7 @@ use nalgebra::{Point3, Vector3};
 use crate::anim_viewer::{Beat, Cue, Script};
 
 use super::scenario::{CameraRig, Judged, Scenario};
+use super::scenarios::player_pace;
 
 const M6: &str = "levels/rooms/m6_low_arch.level.ron";
 const M7: &str = "levels/rooms/m7_stopped_lift.level.ron";
@@ -23,10 +24,6 @@ const M9: &str = "levels/rooms/m9_solid_comes_to_you.level.ron";
 const ROUND: f32 = 40.0;
 /// The longest a walk lasts, s, over what it needs at the player's pace.
 const DAWDLE: f32 = 1.5;
-/// The player's walk and run on level ground, m/s, near enough to say how
-/// long a leg may take.
-const WALK: f32 = 3.5;
-const RUN: f32 = 6.0;
 
 pub fn catalogue() -> Vec<Scenario> {
     vec![
@@ -48,7 +45,8 @@ fn leg(from: (f32, f32), to: (f32, f32)) -> (Vector3<f32>, f32, Cue) {
 /// Walk the way from `from` to `to`, `(x, z)`, until level with `to`.
 fn walk(from: (f32, f32), to: (f32, f32)) -> Beat {
     let (way, length, end) = leg(from, to);
-    Beat::walk(length / WALK + DAWDLE)
+    let (pace, _) = player_pace();
+    Beat::walk(length / pace + DAWDLE)
         .timed()
         .towards(way)
         .until(end)
@@ -57,7 +55,8 @@ fn walk(from: (f32, f32), to: (f32, f32)) -> Beat {
 /// Run the way from `from` to `to`, `(x, z)`, until level with `to`.
 fn run(from: (f32, f32), to: (f32, f32)) -> Beat {
     let (way, length, end) = leg(from, to);
-    Beat::run(length / RUN + DAWDLE)
+    let (_, pace) = player_pace();
+    Beat::run(length / pace + DAWDLE)
         .timed()
         .towards(way)
         .until(end)

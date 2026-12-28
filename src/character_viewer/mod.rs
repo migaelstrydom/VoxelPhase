@@ -29,7 +29,7 @@ pub use driver::{run, RunConfig};
 pub use objective::{Standing, Verdict};
 pub use pilot::Pilot;
 pub use pose_audit::{Finding, Leg, Oddity, PoseAudit, StrideShape, Tally};
-pub use record::{FootRecord, FrameRecord, Take, Tile};
+pub use record::{FootRecord, FrameRecord, MissedCue, Take, Tile};
 pub use report::{report, traversal};
 pub use scenario::{CameraRig, Judged, Scenario};
 pub use scenarios::{catalogue, find};

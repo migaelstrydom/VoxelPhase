@@ -131,4 +131,14 @@ pub struct Take {
     pub judged: Judged,
     pub frames: Vec<FrameRecord>,
     pub tiles: Vec<Tile>,
+    /// The cues its script waited for in vain.
+    pub missed: Vec<MissedCue>,
+}
+
+/// A beat that waited for its cue as long as it could, and went on without.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MissedCue {
+    pub beat: &'static str,
+    /// How long it waited, s.
+    pub waited: f32,
 }

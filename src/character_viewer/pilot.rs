@@ -26,6 +26,10 @@ pub struct Pilot<'a> {
     previous: Option<&'a Beat>,
     /// Script time the cues so far have cut out, s.
     skipped: f32,
+    /// Whether the cue of the beat the frame before belonged to has come.
+    came: bool,
+    /// The beats that ran out before their cue came.
+    missed: Vec<&'a Beat>,
 }
 
 impl<'a> Pilot<'a> {
@@ -35,7 +39,15 @@ impl<'a> Pilot<'a> {
             turn: 0.0,
             previous: None,
             skipped: 0.0,
+            came: false,
+            missed: Vec::new(),
         }
+    }
+
+    /// The beats so far that waited for a cue as long as they could, and went
+    /// on without it.
+    pub fn missed(&self) -> &[&'a Beat] {
+        &self.missed
     }
 
     /// How far into the script the run is at `time`, s.
@@ -53,13 +65,24 @@ impl<'a> Pilot<'a> {
         dt: f32,
         given: impl Fn(&Beat, Cue) -> bool,
     ) -> Option<(CharacterIntent, &'a Beat)> {
-        let (mut beat, _) = self.script.at(self.script_time(time), dt)?;
-        let begun = self.begun(beat);
-        if begun && beat.until.is_some_and(|cue| given(beat, cue)) {
-            self.skipped += self.script.left(self.script_time(time));
-            beat = self.script.at(self.script_time(time), dt)?.0;
+        let mut running = self.running(time, dt);
+        if let Some(waiting) = self.previous.filter(|beat| beat.until.is_some()) {
+            if self.came {
+                // Rounding may leave it running a frame more.
+            } else if !running.is_some_and(|beat| std::ptr::eq(beat, waiting)) {
+                self.missed.push(waiting);
+            } else if waiting.until.is_some_and(|cue| given(waiting, cue)) {
+                self.came = true;
+                self.skipped += self.script.left(self.script_time(time));
+                running = self.running(time, dt);
+            }
         }
+        if running.is_none() {
+            self.previous = None;
+        }
+        let beat = running?;
         let first_frame = !self.begun(beat);
+        self.came &= !first_frame;
         self.turn += beat.turn_rate * dt;
         let was_crouching = self.previous.map_or(false, |b| b.crouch);
         let was_jumping = self.previous.map_or(false, |b| b.jump);
@@ -95,6 +118,12 @@ impl<'a> Pilot<'a> {
         Some((intent, beat))
     }
 
+    /// The beat the script has reached at `time`.
+    fn running(&self, time: f32, dt: f32) -> Option<&'a Beat> {
+        let script = self.script;
+        script.at(self.script_time(time), dt).map(|(beat, _)| beat)
+    }
+
     /// Whether `beat` is the one the frame before belonged to.
     fn begun(&self, beat: &Beat) -> bool {
         self.previous
@@ -122,8 +151,8 @@ mod tests {
 
     /// The beats a script that waits five seconds at most, then throws, runs
     /// through if its cue comes at `cue_at`, with how many frames each had and
-    /// how many of them pressed throw.
-    fn played(cue_at: f32) -> Vec<(&'static str, usize, usize)> {
+    /// how many of them pressed throw; and those that missed their cue.
+    fn played(cue_at: f32) -> (Vec<(&'static str, usize, usize)>, Vec<&'static str>) {
         let cue = Cue::AsFarAs(Point3::origin());
         let script = Script::new()
             .then(Beat::stand(1.0).named("before"))
@@ -143,13 +172,18 @@ mod tests {
             last.1 += 1;
             last.2 += usize::from(intent.throw);
         }
-        beats
+        (beats, pilot.missed().iter().map(|b| b.label).collect())
     }
 
     #[test]
     fn a_beat_waits_for_its_cue_and_no_longer_than_its_duration() {
-        for (cue_at, waited) in [(0.0, 0.0), (3.0, 2.0), (99.0, 5.0)] {
-            let beats = played(cue_at);
+        for (cue_at, waited, late) in [
+            (0.0, 0.0, vec![]),
+            (3.0, 2.0, vec![]),
+            (99.0, 5.0, vec!["wait"]),
+        ] {
+            let (beats, missed) = played(cue_at);
+            assert_eq!(missed, late, "cue at {cue_at} s");
             let labels: Vec<&str> = beats.iter().map(|beat| beat.0).collect();
             assert_eq!(labels, ["before", "wait", "throw"], "cue at {cue_at} s");
             let expected = [1.0, waited, 1.0];
@@ -161,6 +195,14 @@ mod tests {
                 );
             }
             assert_eq!(beats[2].2, 1, "it throws once");
+        }
+    }
+
+    #[test]
+    fn a_cue_that_comes_is_never_counted_as_missed() {
+        for frame in 65..340 {
+            let cue_at = frame as f32 * DT;
+            assert!(played(cue_at).1.is_empty(), "cue at {cue_at} s");
         }
     }
 }

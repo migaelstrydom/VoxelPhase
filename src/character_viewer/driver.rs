@@ -45,7 +45,7 @@ use crate::water::WaterWorld;
 use super::cues;
 use super::objective::Standing;
 use super::pilot::Pilot;
-use super::record::{tilt_degrees, FootRecord, FrameRecord, Take, Tile};
+use super::record::{tilt_degrees, FootRecord, FrameRecord, MissedCue, Take, Tile};
 use super::scenario::{Judged, Scenario};
 
 /// How far above the bottom sphere the floor cast under it starts, in
@@ -112,6 +112,7 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
         planning.tracking = config.track;
     }
     place_character(&mut harness, character, scenario)?;
+    cues::check(harness.world(), &scenario.script)?;
 
     let duration = scenario.script.duration();
     let tile_times = tile_times(duration, config);
@@ -172,6 +173,14 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
         judged: scenario.judged,
         frames,
         tiles,
+        missed: pilot
+            .missed()
+            .iter()
+            .map(|beat| MissedCue {
+                beat: beat.label,
+                waited: beat.duration,
+            })
+            .collect(),
     })
 }
 
