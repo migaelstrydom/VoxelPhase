@@ -60,6 +60,14 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
+    use crate::components::{MaterialModulation, Orientation};
+    use crate::creature::{Collectable, CollectionSystem};
+    use crate::damage::Health;
+    use crate::geometry::PlatonicSolid;
+    use crate::objective::{Enclosed, HoverSystem, LevelProgress};
+    use crate::particles::ParticleEmitter;
+    use crate::player::Player;
+    use crate::time::Time;
 
     /// A solid carried 1.5 m over the middle of a body, and the body.
     fn scene() -> (World, Entity, Entity) {
@@ -110,5 +118,54 @@ mod tests {
         world.delete_entity(solid).unwrap();
         CarriedSystem.run_now(&world);
         assert!(!world.read_resource::<LevelRestart>().requested, "taken");
+    }
+
+    /// A deck brings its solid to a player who stands still, through the
+    /// systems that move and take it in a frame of the game.
+    #[test]
+    fn it_is_taken_off_a_deck_that_brings_it_within_reach() {
+        const REACH: f32 = 1.2;
+        const STEP: f32 = 0.5;
+        let (mut world, deck, solid) = scene();
+        world.register::<Orientation>();
+        world.register::<MaterialModulation>();
+        world.register::<Enclosed>();
+        world.register::<Player>();
+        world.register::<Collectable>();
+        world.register::<Health>();
+        world.register::<ParticleEmitter>();
+        world.insert(Time::default());
+        let mut progress = LevelProgress::default();
+        progress.add_solid();
+        world.insert(progress);
+        let _ = world
+            .write_storage::<Position>()
+            .insert(solid, Position(Vector3::zeros()));
+        let _ = world
+            .write_storage::<Orientation>()
+            .insert(solid, Orientation(UnitQuaternion::identity()));
+        let _ = world
+            .write_storage::<Collectable>()
+            .insert(solid, Collectable::solid(PlatonicSolid::Cube, REACH));
+        world
+            .create_entity()
+            .with(Player)
+            .with(Position(Vector3::new(0.0, 1.5, 0.0)))
+            .build();
+
+        for steps_off in (0..10).rev() {
+            let off = steps_off as f32 * STEP;
+            world.write_storage::<Position>().get_mut(deck).unwrap().0 = Vector3::z() * off;
+            CarriedSystem.run_now(&world);
+            HoverSystem.run_now(&world);
+            CollectionSystem.run_now(&world);
+            world.maintain();
+            assert_eq!(world.is_alive(solid), off > REACH, "{off} m off");
+        }
+        assert!(world.is_alive(deck));
+        assert_eq!(
+            world.read_resource::<LevelProgress>().solids_outstanding(),
+            0
+        );
     }
 }

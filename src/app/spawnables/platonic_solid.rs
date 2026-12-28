@@ -22,7 +22,8 @@
 //! it, its rays out through every face like a monstrance's. They belong
 //! to reason, not to the garden (`docs/VISUAL_DIRECTION.md`): true
 //! proportions and crisp edges. A solid has no rigid body. It hangs where
-//! it was authored, hovers, turns and is taken by walking into it; nothing
+//! it was authored, or goes with the body it is shut in or carried on
+//! (`objective`), hovers, turns and is taken by walking into it; nothing
 //! can knock it down a slope or into a lake.
 //!
 //! `visual_bench objective` shows all five.

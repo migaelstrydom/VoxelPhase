@@ -628,7 +628,7 @@ impl Spawnable for FruitDef {
 
     /// Its own, then those of the solid it holds.
     fn material_count(&self) -> usize {
-        MATERIAL_COUNT + self.held().map_or(0, |solid| solid.material_count())
+        MATERIAL_COUNT + self.held().material_count()
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
@@ -636,9 +636,7 @@ impl Spawnable for FruitDef {
             .into_iter()
             .map(|material| ctx.materials.register(material))
             .collect();
-        if let Some(solid) = self.held() {
-            ids.extend(solid.create_materials(ctx)?);
-        }
+        ids.extend(self.held().create_materials(ctx)?);
         Ok(ids)
     }
 
@@ -649,9 +647,7 @@ impl Spawnable for FruitDef {
             .kind
             .juicy_looks(self.radius, &[MaterialId(0); MATERIAL_COUNT]);
         looks.pieces_sculpted(self.radius).for_each(drop);
-        if let Some(solid) = self.held() {
-            solid.sculpt_looks();
-        }
+        self.held().sculpt_looks();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -671,14 +667,12 @@ impl Spawnable for FruitDef {
             .giving_at(self.kind.thresholds());
         let _ = world.write_storage::<Burstable>().insert(fruit, burstable);
         let mut entities = vec![fruit];
-        if let Some(solid) = self.held() {
-            for entity in solid.spawn(world, solids) {
-                let _ = world
-                    .write_storage::<Enclosed>()
-                    .insert(entity, Enclosed { within: fruit });
-                entities.push(entity);
-                entities.extend(Attendant::circling(world, entity, self.radius));
-            }
+        for entity in self.held().spawn(world, solids) {
+            let _ = world
+                .write_storage::<Enclosed>()
+                .insert(entity, Enclosed { within: fruit });
+            entities.push(entity);
+            entities.extend(Attendant::circling(world, entity, self.radius));
         }
         entities
     }

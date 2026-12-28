@@ -182,3 +182,31 @@ pub trait Spawnable {
     /// `materials` contains exactly the IDs returned by [`create_materials`](Self::create_materials).
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity>;
 }
+
+/// What one object spawns of another it may or may not come with: nothing,
+/// from no materials, if it does not.
+impl<S: Spawnable> Spawnable for Option<S> {
+    fn validate(&self) -> Result<(), String> {
+        self.as_ref().map_or(Ok(()), S::validate)
+    }
+
+    fn material_count(&self) -> usize {
+        self.as_ref().map_or(0, S::material_count)
+    }
+
+    fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
+        self.as_ref()
+            .map_or(Ok(Vec::new()), |spawnable| spawnable.create_materials(ctx))
+    }
+
+    fn sculpt_looks(&self) {
+        if let Some(spawnable) = self {
+            spawnable.sculpt_looks();
+        }
+    }
+
+    fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
+        self.as_ref()
+            .map_or(Vec::new(), |spawnable| spawnable.spawn(world, materials))
+    }
+}

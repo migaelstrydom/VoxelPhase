@@ -1,7 +1,7 @@
 //! The idle motion that tells a collectable (a solid, a scroll) apart from
 //! a prop.
 //!
-//! A solid has no rigid body: it hangs where it was authored and cannot be
+//! A solid has no rigid body: it hangs about its anchor and cannot be
 //! knocked about, so its `Position` and `Orientation` are nobody else's to
 //! write. That makes the bob, the turn and the breathing of its glow a
 //! matter of driving them directly from a phase clock rather than of
@@ -20,7 +20,8 @@ use crate::time::Time;
 #[derive(Component, Clone, Copy, Debug)]
 #[storage(DenseVecStorage)]
 pub struct Hover {
-    /// The authored position the bob is measured from.
+    /// The position the bob is measured from: where it was authored, or where
+    /// the body it goes with has taken it.
     pub anchor: Vector3<f32>,
 
     /// How the thing is held before it turns: a cube on its corner.

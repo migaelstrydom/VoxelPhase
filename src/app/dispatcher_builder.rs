@@ -257,7 +257,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(
             CollectionSystem,
             "collection",
-            &["physics_sync", "enclosed", "carried"],
+            &["physics_sync", "enclosed"],
         )
         // The objective, in the order it is decided: the clock runs, solids
         // bob into reach and are taken, the goal reads the resulting count,

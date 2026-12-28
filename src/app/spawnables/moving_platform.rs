@@ -187,7 +187,7 @@ impl MovingPlatformDef {
 impl Spawnable for MovingPlatformDef {
     /// The deck's, then those of the solid it carries.
     fn material_count(&self) -> usize {
-        DECK_MATERIALS + self.carried().map_or(0, |solid| solid.material_count())
+        DECK_MATERIALS + self.carried().material_count()
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
@@ -198,18 +198,14 @@ impl Spawnable for MovingPlatformDef {
             ctx.textures,
             ctx.materials,
         )?];
-        if let Some(solid) = self.carried() {
-            ids.extend(solid.create_materials(ctx)?);
-        }
+        ids.extend(self.carried().create_materials(ctx)?);
         Ok(ids)
     }
 
     fn sculpt_looks(&self) {
         let (x, y, z) = self.half_extents;
         box_sculpted(Vector3::new(x, y, z));
-        if let Some(solid) = self.carried() {
-            solid.sculpt_looks();
-        }
+        self.carried().sculpt_looks();
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
@@ -252,15 +248,13 @@ impl Spawnable for MovingPlatformDef {
             .with(Renderable)
             .build();
         let mut entities = vec![platform];
-        if let Some(solid) = self.carried() {
-            for entity in solid.spawn(world, solids) {
-                let carried = Carried {
-                    by: platform,
-                    height: self.carried_height(),
-                };
-                let _ = world.write_storage::<Carried>().insert(entity, carried);
-                entities.push(entity);
-            }
+        for entity in self.carried().spawn(world, solids) {
+            let carried = Carried {
+                by: platform,
+                height: self.carried_height(),
+            };
+            let _ = world.write_storage::<Carried>().insert(entity, carried);
+            entities.push(entity);
         }
         entities
     }
