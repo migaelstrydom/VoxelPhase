@@ -83,6 +83,8 @@ fn place(level: &mut Level) -> Result<(), LevelError> {
     let (px, py, pz) = level.player_spawn;
     let spawn = frames[root].to_world(Point3::new(px, py, pz));
     level.player_spawn = (spawn.x, spawn.y, spawn.z);
+    // A yaw turns anticlockwise from above, a bearing clockwise.
+    level.opening_view.bearing -= frames[root].yaw_degrees();
 
     for (segment, frame) in level.segments.iter_mut().zip(&frames) {
         for object in &mut segment.objects {
@@ -751,7 +753,13 @@ mod tests {
         );
 
         let mut level = parse(&ron);
+        level.opening_view.bearing = 90.0;
         place(&mut level).expect("should place");
+
+        assert_eq!(
+            level.opening_view.bearing, 0.0,
+            "local east is the world's north"
+        );
 
         // One quarter turn maps local +X onto world −Z, then the origin shifts.
         let (sx, sy, sz) = level.player_spawn;

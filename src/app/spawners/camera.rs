@@ -1,13 +1,15 @@
 use specs::{Builder, Entity, World, WorldExt};
 
-use crate::camera::{CameraConfig, FollowTarget};
+use crate::camera::{CameraConfig, FollowTarget, OpeningView};
 use crate::components::CameraComponent;
 use crate::rendering::camera::Camera;
 
-/// Spawns the camera entity that follows the player.
+/// Spawns the camera entity that follows the player, looking where
+/// `opening` says.
 pub fn spawn_camera(
     world: &mut World,
     follow_target: Entity,
+    opening: OpeningView,
     window_width: u32,
     window_height: u32,
 ) -> Entity {
@@ -30,6 +32,6 @@ pub fn spawn_camera(
     world
         .create_entity()
         .with(CameraComponent(camera))
-        .with(FollowTarget::new(follow_target, default_distance))
+        .with(FollowTarget::new(follow_target, default_distance, opening))
         .build()
 }

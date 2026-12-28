@@ -123,7 +123,7 @@ future work.
 | Authored in | Field |
 |-------------|-------|
 | World       | `Root(origin:, yaw:)` — the one absolute transform in the file |
-| Root-local  | `player_spawn` |
+| Root-local  | `player_spawn`, `opening_view.bearing` |
 | Segment-local | `terrain.bounds`, all terrain features, `anchors[].pos`, all `objects` |
 
 `load_level` resolves the tree and rewrites objects and the spawn into world coordinates.
@@ -315,6 +315,13 @@ Level(
     // In the ROOT segment's local frame.
     player_spawn: (30.0, 3.0, 62.0),
 
+    // Optional, as is each field: where the camera looks as the level begins.
+    // A level that writes none opens looking north and down on the player.
+    opening_view: (
+        bearing: 180.0,                // degrees clockwise from north (−z); 180 looks south (+z)
+        pitch: -12.0,                  // how high the camera orbits; level at about -17
+    ),
+
     // Optional, as is each field: the sun and the air. A level that writes
     // none is lit as the renderer lights by default.
     daylight: (
@@ -369,6 +376,9 @@ pub struct Level {
     pub connections: Vec<Connection>,
     /// In the root segment's local frame; rewritten to world by `load_level`.
     pub player_spawn: (f32, f32, f32),
+    /// Where the camera looks as the level begins (`camera/opening_view.rs`).
+    #[serde(default)]
+    pub opening_view: OpeningView,
     #[serde(default)]
     pub water: Option<WaterConfig>,
     /// Where the sun stands, and the colour of the light and the air

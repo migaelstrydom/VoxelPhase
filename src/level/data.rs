@@ -19,6 +19,7 @@
 use nalgebra::Point3;
 use serde::Deserialize;
 
+use crate::camera::OpeningView;
 use crate::collision::AABB;
 use crate::fracture::DebrisBudget;
 use crate::meadow::MeadowConfig;
@@ -75,6 +76,11 @@ pub struct Level {
     /// Authored in the root segment's local frame; rewritten to world
     /// coordinates by `load_level`.
     pub player_spawn: (f32, f32, f32),
+
+    /// Where the camera looks as the level begins. Its bearing is authored
+    /// and rewritten as `player_spawn` is.
+    #[serde(default)]
+    pub opening_view: OpeningView,
 
     /// Water configuration. If omitted, no water system is created.
     #[serde(default)]

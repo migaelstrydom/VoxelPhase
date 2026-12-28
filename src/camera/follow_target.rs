@@ -1,6 +1,7 @@
 use specs::{Component, DenseVecStorage, Entity};
 
 use super::clearance::ClearanceState;
+use super::opening_view::OpeningView;
 
 /// Component that makes a camera follow a target entity.
 /// Attach this to a camera entity to make it follow another entity.
@@ -24,13 +25,40 @@ pub struct FollowTarget {
 }
 
 impl FollowTarget {
-    pub fn new(target: Entity, initial_distance: f32) -> Self {
+    /// Follows `target` from `initial_distance`, looking where `opening` says.
+    pub fn new(target: Entity, initial_distance: f32, opening: OpeningView) -> Self {
         Self {
             target,
-            orbit_angle: 0.0,
-            pitch: 0.25, // Start looking slightly down
+            orbit_angle: -opening.bearing.to_radians(),
+            pitch: opening.pitch.to_radians(),
             distance: initial_distance,
             clearance: ClearanceState::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::Vector3;
+    use specs::{Builder, World, WorldExt};
+
+    use super::*;
+
+    #[test]
+    fn it_looks_along_the_bearing_it_starts_on() {
+        let target = World::new().create_entity().build();
+        for (bearing, along) in [
+            (0.0, -Vector3::z()),
+            (90.0, Vector3::x()),
+            (180.0, Vector3::z()),
+        ] {
+            let opening = OpeningView {
+                bearing,
+                ..OpeningView::default()
+            };
+            let orbit = FollowTarget::new(target, 8.0, opening).orbit_angle;
+            let looks = -Vector3::new(orbit.sin(), 0.0, orbit.cos());
+            assert!((looks - along).norm() < 1e-5, "{bearing}: {looks:?}");
         }
     }
 }

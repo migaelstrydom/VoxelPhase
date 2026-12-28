@@ -79,7 +79,13 @@ pub fn restart_level<'a, 'b>(
         dispatcher: fresh_dispatcher,
         player,
     } = GameWorld::assemble(renderer, resource_manager, texture_manager, level)?;
-    spawn_camera(&mut fresh, player, viewport.0, viewport.1);
+    spawn_camera(
+        &mut fresh,
+        player,
+        level.opening_view,
+        viewport.0,
+        viewport.1,
+    );
     take_kept_solids(&mut fresh, &kept);
     if let Some(input) = input {
         fresh.insert(input);

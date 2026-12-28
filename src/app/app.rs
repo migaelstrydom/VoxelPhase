@@ -63,7 +63,13 @@ impl<'a, 'b> App<'a, 'b> {
             dispatcher,
             player,
         } = GameWorld::assemble(renderer, resource_manager, texture_manager, &level)?;
-        spawn_camera(&mut world, player, window_width, window_height);
+        spawn_camera(
+            &mut world,
+            player,
+            level.opening_view,
+            window_width,
+            window_height,
+        );
         world.insert(LevelFile(level_path.to_path_buf()));
 
         Ok(Self {
