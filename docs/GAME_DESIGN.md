@@ -214,6 +214,14 @@ A theme's variations, with M2 (clear the way for a platform) as the example:
 | Press it | The same, with something against the player | A piper bombs the tracks during the ride |
 | Bring it together | All of it, on the way to the solid | One long run of platforms, in view from the start |
 
+The first part built this way is `levels/peak_to_peak.level.ron`: M2 and M6 to
+M9 in a row, held together by a solid that travels beside the player, its way
+to be cleared as well as theirs.
+
+A room does not go into a part just anywhere. Whatever its obstacle is safe
+from in the room (a throw from below, a leap from the side) it has to be safe
+from on the way there as well.
+
 A first sorting of the rooms:
 
 | Themes | Motifs |
