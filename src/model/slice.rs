@@ -780,8 +780,6 @@ mod tests {
         assert!(gone.kept.indices.is_empty());
     }
 
-    /// An outline that cannot be seen whole from any point inside it: a
-    /// fan would spill over the notch.
     #[test]
     fn the_edge_found_to_start_nearest_a_point_is_the_first_of_all_as_near() {
         // Starts strewn over a plane, crowded together and some of them
@@ -810,6 +808,8 @@ mod tests {
         assert!((200..1900).contains(&found), "{found} of 2000 found one");
     }
 
+    /// An outline that cannot be seen whole from any point inside it: a
+    /// fan would spill over the notch.
     #[test]
     fn a_cap_fills_an_outline_with_a_notch_in_it_and_no_more() {
         // A U: three sides of a square, 0.2 wide.

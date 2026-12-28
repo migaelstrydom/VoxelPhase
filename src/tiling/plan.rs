@@ -57,6 +57,16 @@ impl CutPlan {
     pub fn deal<C: Cutter>(&self, cutter: &mut C, whole: C::Piece) -> Vec<Option<C::Piece>> {
         self.cuts.deal(cutter, Some(whole))
     }
+
+    /// [`deal`](Self::deal), on every core: for a cutter whose copies each cut
+    /// a piece as it would, and whose pieces share nothing.
+    pub fn deal_at_once<C>(&self, cutter: C, whole: C::Piece) -> Vec<Option<C::Piece>>
+    where
+        C: Cutter + Clone + Send,
+        C::Piece: Send,
+    {
+        self.cuts.deal_at_once(cutter, Some(whole))
+    }
 }
 
 impl CutTree {
@@ -105,10 +115,7 @@ impl CutTree {
                 above.push(*plane);
                 behind.bounds(above, out);
                 above.pop();
-                above.push(Plane {
-                    normal: -plane.normal,
-                    offset: -plane.offset,
-                });
+                above.push(plane.flipped());
                 ahead.bounds(above, out);
                 above.pop();
             }
@@ -130,13 +137,8 @@ impl CutTree {
         }
     }
 
-    /// Cuts `piece` into each tile's share: what is behind a cut and what is
-    /// ahead of it at the same time, if `cutter` can.
-    fn deal<C: Cutter>(
-        &self,
-        cutter: &mut C,
-        mut piece: Option<C::Piece>,
-    ) -> Vec<Option<C::Piece>> {
+    /// Cuts `piece` into each tile's share.
+    fn deal<C: Cutter>(&self, cutter: &mut C, piece: Option<C::Piece>) -> Vec<Option<C::Piece>> {
         match self {
             Self::Tile => vec![piece],
             Self::Cut {
@@ -144,16 +146,34 @@ impl CutTree {
                 behind,
                 ahead,
             } => {
-                let off = piece
-                    .as_mut()
-                    .and_then(|piece| cutter.cut(piece, plane, Takes::All));
-                let (mut dealt, rest) = match cutter.another() {
-                    Some(mut other) => rayon::join(
-                        || behind.deal(cutter, piece),
-                        || ahead.deal(&mut other, off),
-                    ),
-                    None => (behind.deal(cutter, piece), ahead.deal(cutter, off)),
-                };
+                let (left, off) = parted(cutter, piece, plane);
+                let mut dealt = behind.deal(cutter, left);
+                dealt.extend(ahead.deal(cutter, off));
+                dealt
+            }
+        }
+    }
+
+    /// [`deal`](Self::deal), what is behind a cut and what is ahead of it at
+    /// the same time.
+    fn deal_at_once<C>(&self, mut cutter: C, piece: Option<C::Piece>) -> Vec<Option<C::Piece>>
+    where
+        C: Cutter + Clone + Send,
+        C::Piece: Send,
+    {
+        match self {
+            Self::Tile => vec![piece],
+            Self::Cut {
+                plane,
+                behind,
+                ahead,
+            } => {
+                let (left, off) = parted(&mut cutter, piece, plane);
+                let other = cutter.clone();
+                let (mut dealt, rest) = rayon::join(
+                    || behind.deal_at_once(cutter, left),
+                    || ahead.deal_at_once(other, off),
+                );
                 dealt.extend(rest);
                 dealt
             }
@@ -161,11 +181,24 @@ impl CutTree {
     }
 }
 
+/// What of `piece` lies behind `plane`, and what ahead of it.
+fn parted<C: Cutter>(
+    cutter: &mut C,
+    mut piece: Option<C::Piece>,
+    plane: &Plane,
+) -> (Option<C::Piece>, Option<C::Piece>) {
+    let off = piece
+        .as_mut()
+        .and_then(|piece| cutter.cut(piece, plane, Takes::All));
+    (piece, off)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A stretch of the x axis, cut by planes across it.
+    #[derive(Clone)]
     struct Stretch;
 
     impl Cutter for Stretch {
@@ -183,10 +216,6 @@ mod tests {
                 *piece = (from, at.max(from));
                 (at.max(from), to)
             })
-        }
-
-        fn another(&self) -> Option<Self> {
-            Some(Self)
         }
     }
 
@@ -235,6 +264,18 @@ mod tests {
     fn a_tile_the_solid_does_not_reach_is_dealt_nothing() {
         let dealt = plan().deal(&mut Stretch, (0.0, 1.5));
         assert_eq!(dealt, [Some((0.0, 1.0)), Some((1.0, 1.5)), None, None]);
+    }
+
+    #[test]
+    fn dealt_at_once_each_tile_gets_what_it_would_in_order() {
+        let offsets: Vec<f32> = (1..40).map(|at| at as f32).collect();
+        let cuts = CutTree::slabs(Vector3::x(), &offsets, |_| CutTree::Tile);
+        let plan = CutPlan::new(cuts, Vec::new());
+        // Short of the last tiles, which get nothing.
+        let whole = (0.0, 30.5);
+        let in_order = plan.deal(&mut Stretch, whole);
+        assert_eq!(plan.deal_at_once(Stretch, whole), in_order);
+        assert_eq!(in_order.iter().flatten().count(), 31);
     }
 
     #[test]

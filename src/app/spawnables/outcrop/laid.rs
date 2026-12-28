@@ -305,10 +305,10 @@ impl Laid {
         breaks: &BreakFace,
     ) {
         let scale = self.scale;
-        let cutter = &mut LookCutter { breaks };
+        let mut cutter = LookCutter { breaks };
         let every: Vec<&Limb> = design.limbs.iter().collect();
         // A limb the cut did not free stays stone of the base.
-        let (base, off) = severed(cutter, look, &every, scale);
+        let (base, off) = severed(&mut cutter, look, &every, scale);
         let (freed, limbs): (Vec<&Limb>, Vec<Look>) = every
             .into_iter()
             .zip(off)
@@ -322,7 +322,7 @@ impl Laid {
             .par_iter()
             .zip(limbs)
             .map(|(laid, limb)| {
-                let looks = laid.tiling.plan.deal(&mut LookCutter { breaks }, limb);
+                let looks = laid.tiling.plan.deal_at_once(cutter, limb);
                 cut_tiles(&laid.tiling, looks, None, true)
             })
             .collect();
@@ -330,7 +330,7 @@ impl Laid {
             necks: &necks,
             tiles: cut_limbs.iter().flatten().flatten().collect(),
         };
-        let looks = tilings.base.plan.deal(cutter, base);
+        let looks = tilings.base.plan.deal_at_once(cutter, base);
         let base = cut_tiles(&tilings.base, looks, Some(&borne), shell);
         let of_base = self.lay(&tilings.base, base, Hold::Base);
         let mut part_of = of_base.clone();

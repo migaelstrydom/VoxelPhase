@@ -248,7 +248,7 @@ impl Stylobate {
 
         let breaks = &marble_breaks(slots[MARBLE_SLOT.0]);
         let looks = plan
-            .deal(&mut LookCutter { breaks }, whole)
+            .deal_at_once(LookCutter { breaks }, whole)
             .into_iter()
             .map(|look| look.as_ref().map(flats_merged))
             .collect();

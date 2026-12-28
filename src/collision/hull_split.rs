@@ -90,6 +90,14 @@ impl Plane {
         }
     }
 
+    /// The same plane, facing the other way.
+    pub fn flipped(self) -> Self {
+        Self {
+            normal: -self.normal,
+            offset: -self.offset,
+        }
+    }
+
     /// How far `point` is in front of the plane.
     pub fn distance(&self, point: Vector3<f32>) -> f32 {
         self.normal.dot(&point) - self.offset

@@ -150,11 +150,7 @@ impl Tilings {
                 rest = others;
                 // The neck bounds every tile of the limb, facing away
                 // from it.
-                let neck = Plane {
-                    normal: -limb.neck.normal,
-                    offset: -limb.neck.offset,
-                };
-                laying.tiling(own, vec![neck])
+                laying.tiling(own, vec![limb.neck.flipped()])
             })
             .collect();
         let (base, base_groups) = laying.tiling(rest, Vec::new());
@@ -289,14 +285,10 @@ impl Laying<'_> {
         let (behind, ahead): (Vec<_>, Vec<_>) = samples
             .into_iter()
             .partition(|sample| plane.distance(sample.at) <= 0.0);
-        let facing_back = Plane {
-            normal: -plane.normal,
-            offset: -plane.offset,
-        };
         let within = |cut: Plane| cuts.iter().copied().chain([cut]).collect();
         let ((behind, mut groups), (ahead, others)) = rayon::join(
             || self.laid(behind, within(plane)),
-            || self.laid(ahead, within(facing_back)),
+            || self.laid(ahead, within(plane.flipped())),
         );
         groups.extend(others);
         let cuts = CutTree::Cut {

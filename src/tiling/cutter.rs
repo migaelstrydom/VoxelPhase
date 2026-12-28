@@ -20,9 +20,9 @@ pub enum Takes<'a> {
 }
 
 /// Cuts a solid, in one of the forms it has.
-pub trait Cutter: Send + Sized {
+pub trait Cutter {
     /// A piece of the solid in that form.
-    type Piece: Send;
+    type Piece;
 
     /// Cuts `piece` along `plane`, both in the solid's frame: `piece`
     /// keeps what is left, and what was cut off is returned, if anything was.
@@ -32,10 +32,6 @@ pub trait Cutter: Send + Sized {
         plane: &Plane,
         takes: Takes<'_>,
     ) -> Option<Self::Piece>;
-
-    /// Another to cut one piece while this cuts another; `None` if the pieces
-    /// share something, and so are cut one at a time, in order.
-    fn another(&self) -> Option<Self>;
 }
 
 /// Cuts looks, each break drawn as `breaks` draws it.
@@ -59,10 +55,6 @@ impl Cutter for LookCutter<'_> {
         *piece = rest;
         Some(off)
     }
-
-    fn another(&self) -> Option<Self> {
-        Some(*self)
-    }
 }
 
 /// Whether `look` draws nothing.
@@ -70,7 +62,8 @@ pub(super) fn draws_nothing(look: &Look) -> bool {
     look.primitives().iter().all(|mesh| mesh.indices.is_empty())
 }
 
-/// Cuts a surface, a piece being a tile of its division.
+/// Cuts a surface, a piece being a tile of its division: the one division, so
+/// its cuts are made in order.
 pub struct SurfaceCutter {
     division: Division,
     /// Whether every cut so far could be walled over.
@@ -104,10 +97,5 @@ impl Cutter for SurfaceCutter {
             self.closed = false;
             None
         })
-    }
-
-    /// None: every piece is a tile of the one division.
-    fn another(&self) -> Option<Self> {
-        None
     }
 }
