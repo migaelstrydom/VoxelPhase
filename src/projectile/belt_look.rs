@@ -187,6 +187,7 @@ mod tests {
 
     #[test]
     fn the_places_go_across_the_back_from_left_to_right_without_overlapping() {
+        assert!(GrenadeConfig::default().belt_size as usize <= MOST_PLACES);
         for places in 1..=MOST_PLACES {
             let at: Vec<Vector3<f32>> = (0..places)
                 .map(|index| place(index, places).translation.vector)

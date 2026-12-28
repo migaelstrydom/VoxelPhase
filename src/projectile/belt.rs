@@ -5,7 +5,7 @@
 //!   throw ──take──▶ GrenadeBelt ◀──one every `refill_seconds`── refill
 //!                        │ count
 //!                        ├──▶ GrenadeSpawnSystem: whether a click throws
-//!                        ├──▶ AimPredictionSystem: whether there is an arc to show
+//!                        ├──▶ GrenadeAim: whether there is an arc to show
 //!                        └──▶ GrenadeBeltDrawSystem: what is drawn at the waist
 //! ```
 //!
