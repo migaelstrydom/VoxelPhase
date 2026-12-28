@@ -1,5 +1,6 @@
 //! The real game run headlessly with a scripted pilot in place of the keyboard, reporting the character's motion and animation against the water, how it crossed traversal stations and whether its legs were drawn as legs (`pose_audit`), rendered as a filmstrip; `soak` plays seeded random scripts.
 
+mod cavalcade_scenarios;
 mod contract;
 mod driver;
 mod ferry_scenarios;

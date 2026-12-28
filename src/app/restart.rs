@@ -15,12 +15,14 @@
 
 use specs::{Dispatcher, Entity, Join, World, WorldExt};
 
+use crate::components::MaterialModulation;
 use crate::core::error::{EngineError, EngineResult};
 use crate::creature::{Collectable, Reward};
 use crate::geometry::PlatonicSolid;
 use crate::input::InputState;
 use crate::level::Level;
-use crate::objective::LevelProgress;
+use crate::objective::{Enclosed, LevelProgress};
+use crate::rendering::material::SurfaceModulation;
 use crate::rendering::renderer::Renderer;
 use crate::resources::manager::ResourceManager;
 use crate::resources::textures::TextureManager;
@@ -108,10 +110,22 @@ fn take_kept_solids(world: &mut World, kept: &[PlatonicSolid]) {
     };
     for (entity, kind) in taken {
         world.write_resource::<LevelProgress>().take_solid(kind);
+        put_out(world, entity);
         // The join gave it, so it is there to delete.
         let _ = world.delete_entity(entity);
     }
     world.write_resource::<LevelProgress>().keep_solids();
+}
+
+/// Put out the glow of whatever `solid` is shut inside: it holds nothing.
+fn put_out(world: &mut World, solid: Entity) {
+    let holder = world.read_storage::<Enclosed>().get(solid).copied();
+    if let Some(Enclosed { within }) = holder {
+        let dark = MaterialModulation(SurfaceModulation::emissive(0.0));
+        let _ = world
+            .write_storage::<MaterialModulation>()
+            .insert(within, dark);
+    }
 }
 
 /// The GPU context out of a world that is about to be dropped.
@@ -144,6 +158,8 @@ mod tests {
     fn kept_solids_are_taken_from_the_level_as_it_begins() {
         let mut world = World::new();
         world.register::<Collectable>();
+        world.register::<Enclosed>();
+        world.register::<MaterialModulation>();
         let mut progress = LevelProgress::default();
         for _ in 0..2 {
             progress.add_solid();
@@ -156,10 +172,30 @@ mod tests {
         ] {
             world.create_entity().with(collectable).build();
         }
+        let holders: Vec<Entity> = {
+            let solids: Vec<Entity> = (&world.entities(), &world.read_storage::<Collectable>())
+                .join()
+                .map(|(entity, _)| entity)
+                .take(2)
+                .collect();
+            solids
+                .into_iter()
+                .map(|solid| {
+                    let within = world.create_entity().build();
+                    let _ = world
+                        .write_storage::<Enclosed>()
+                        .insert(solid, Enclosed { within });
+                    within
+                })
+                .collect()
+        };
 
         take_kept_solids(&mut world, &[PlatonicSolid::Cube]);
 
         assert_eq!(world.read_storage::<Collectable>().join().count(), 2);
+        let glows = world.read_storage::<MaterialModulation>();
+        let put_out: Vec<bool> = holders.iter().map(|&e| glows.contains(e)).collect();
+        assert_eq!(put_out, [true, false], "only what held the kept solid");
         let progress = world.read_resource::<LevelProgress>();
         assert_eq!(progress.solids_outstanding(), 1);
         assert_eq!(progress.solids_kept(), [PlatonicSolid::Cube]);

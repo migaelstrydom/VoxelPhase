@@ -15,7 +15,7 @@ mod water;
 
 pub use camera::CameraControlSystem;
 pub use character_control::{resolve_ground_speed, CharacterControlSystem};
-pub use out_of_world::{LevelRestart, OutOfWorldSystem};
+pub use out_of_world::{world_floor, LevelRestart, OutOfWorldSystem};
 pub use part_draw::PartDrawSystem;
 pub use physics_sync::{PhysicsResource, PhysicsSyncSystem};
 pub use player_input::PlayerInputSystem;

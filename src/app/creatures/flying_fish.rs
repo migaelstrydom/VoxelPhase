@@ -38,7 +38,9 @@ use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
-use crate::creature::{Brain, FlightPose, Flyer, MeleeAttack, Rush, RushAim, Wing, WingBeat};
+use crate::creature::{
+    Brain, FlightPose, Flyer, MeleeAttack, Rush, RushAim, Territory, Wing, WingBeat,
+};
 use crate::damage::Ragdoll;
 use crate::harm::{Band, Death, Harm, HarmConfig};
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
@@ -192,6 +194,9 @@ pub struct FlyingFishDef {
     /// Position (x, z). It starts perched on the ground there, and takes
     /// off as soon as the game runs.
     pub pos: (f32, f32),
+    /// How far from there its territory reaches, m; without one it hunts
+    /// whoever it sees, wherever they go.
+    pub territory: Option<f32>,
 }
 
 /// The edge of the upper jaw on `side`, `t` of the way from the corner of
@@ -1121,7 +1126,7 @@ impl Spawnable for FlyingFishDef {
         let circle = SPEED * ACCEL_TIME * CIRCLE_ROOM;
         let reach = circle * (1.0 + REACH_PAST_STANDOFF);
         let carry = reach.hypot(CRUISE_HEIGHT);
-        vec![world
+        let mut entity = world
             .create_entity()
             .with(Position(at.coords))
             .with(Velocity(Vector3::zeros()))
@@ -1163,8 +1168,14 @@ impl Spawnable for FlyingFishDef {
                 },
                 ..Harm::default()
             })
-            .with(Ragdoll::new(vec![level]))
-            .build()]
+            .with(Ragdoll::new(vec![level]));
+        if let Some(radius) = self.territory {
+            entity = entity.with(Territory {
+                home: Point3::new(self.pos.0, ground, self.pos.1),
+                radius,
+            });
+        }
+        vec![entity.build()]
     }
 }
 

@@ -22,7 +22,7 @@ use crate::components::{
 use crate::core::error::EngineResult;
 use crate::creature::{
     AlertTelegraph, Brain, Collectable, Flyer, Lobber, MeleeAttack, Perception, Roller, Shell,
-    SnapTrap, Swimmer,
+    SnapTrap, Swimmer, Territory,
 };
 use crate::damage::{DamageConfig, DamageQueue, Dead, Health, LastVelocity, Ragdoll};
 use crate::debug::{DebugConfig, DebugLines, DebugLog, DebugOverlays};
@@ -43,7 +43,7 @@ use crate::input::{GameplayActions, InputState};
 use crate::light_shaft::LightShaft;
 use crate::lighting::{ActiveLights, PointLight};
 use crate::model::PartLooks;
-use crate::objective::{Brazier, Goal, Hover, LevelProgress};
+use crate::objective::{Attendant, Brazier, Enclosed, Goal, Hover, LevelProgress};
 use crate::particles::{ParticleConfig, ParticleEmitter, ParticlePool};
 use crate::physics::PhysicsImpulseQueue;
 use crate::plants::PlantPiece;
@@ -113,6 +113,7 @@ impl WorldBuilder {
         world.register::<Roller>();
         world.register::<Swimmer>();
         world.register::<Flyer>();
+        world.register::<Territory>();
         world.register::<Lobber>();
         world.register::<SnapTrap>();
         world.register::<MeleeAttack>();
@@ -128,6 +129,8 @@ impl WorldBuilder {
         world.register::<SwimRig>();
         world.register::<Collectable>();
         world.register::<Hover>();
+        world.register::<Enclosed>();
+        world.register::<Attendant>();
         world.register::<Goal>();
         world.register::<Brazier>();
         world.register::<FollowTarget>();

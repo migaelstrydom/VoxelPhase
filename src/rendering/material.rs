@@ -77,7 +77,9 @@ pub struct Emission {
     pub strength: f32,
 
     /// Extra emissive brightening towards the silhouette, where a curved
-    /// surface turns away from the viewer. Sells a glowing volume.
+    /// surface turns away from the viewer. Sells a glowing volume. Negative,
+    /// down to -1, it dims the glow there instead: a lamp seen through flesh,
+    /// brightest in the middle.
     pub rim_strength: f32,
 
     /// Tightness of the rim falloff. Higher values confine it to the very edge.

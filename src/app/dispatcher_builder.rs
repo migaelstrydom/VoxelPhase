@@ -36,7 +36,10 @@ use crate::input::InputActionSystem;
 use crate::light_shaft::LightShaftSystem;
 use crate::lighting::LightCollectionSystem;
 use crate::meadow::MeadowSystem;
-use crate::objective::{BrazierSystem, GoalSystem, HoverSystem, KeepSolidsSystem, ProgressSystem};
+use crate::objective::{
+    AttendantSystem, BrazierSystem, EnclosedSystem, GoalSystem, HoverSystem, KeepSolidsSystem,
+    ProgressSystem,
+};
 use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
 use crate::plants::PlantShareSystem;
 use crate::platform::MovingPlatformSystem;
@@ -235,7 +238,17 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         )
         // Catching happens on this frame's synced positions, so a critter
         // caught at a sprint is caught where the player saw it.
-        .with(CollectionSystem, "collection", &["physics_sync"])
+        .with(
+            EnclosedSystem,
+            "enclosed",
+            &["physics_sync", "burst", "out_of_world"],
+        )
+        .with(AttendantSystem, "attendant", &["enclosed"])
+        .with(
+            CollectionSystem,
+            "collection",
+            &["physics_sync", "enclosed"],
+        )
         // The objective, in the order it is decided: the clock runs, solids
         // bob into reach and are taken, the goal reads the resulting count,
         // and the brazier answers it (or is found knocked over).
@@ -247,7 +260,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             &["collection", "character_control", "harm"],
         )
         .with(ProgressSystem, "objective_progress", &["physics_sync"])
-        .with(HoverSystem, "hover", &["physics_sync"])
+        .with(HoverSystem, "hover", &["physics_sync", "enclosed"])
         .with(
             GoalSystem,
             "goal",
@@ -383,8 +396,9 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(
             ParticleSpawnSystem,
             "particle_spawn",
-            // Grenade visuals set their trail's spawn rate for the frame.
-            &["explosion", "grenade_visuals"],
+            // Grenade visuals set their trail's spawn rate for the frame, and
+            // attendants shed theirs from where they have moved to.
+            &["explosion", "grenade_visuals", "attendant"],
         )
         .with(ParticleUpdateSystem, "particle_update", &["particle_spawn"])
         // Force fields read the step's suspensions, throw up their kick-up

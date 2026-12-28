@@ -27,6 +27,9 @@
 //! bodies meeting, which harm judges as it does any hit. None strikes a
 //! character that is down.
 //!
+//! A creature with a `Territory` notices nobody outside it, and goes home
+//! when it has nothing to do.
+//!
 //! A creature that wears a shell (`Shell`) loses it in pieces to the blow
 //! that kills it; a roller, all shell, splits in two.
 //!
@@ -46,6 +49,7 @@ mod shell;
 mod snap_trap;
 pub mod steering;
 mod swimmer;
+mod territory;
 
 pub use alert_telegraph::{AlertTelegraph, AlertTelegraphSystem};
 pub use brain::{Behaviour, Brain, BrainSystem, Temperament};
@@ -61,3 +65,4 @@ pub use rush::{Rush, RushAim};
 pub use shell::{Cracks, Remains, Shell, ShellSystem};
 pub use snap_trap::{Caught, Cycle, Hinge, Moment, SnapTrap, SnapTrapSystem, TrapPart, TrapRig};
 pub use swimmer::{Swimmer, SwimmerLocomotionSystem};
+pub use territory::Territory;

@@ -7,6 +7,7 @@ use specs::{
 use super::melee::MeleeAttack;
 use super::perception::{PerceivedTarget, Perception};
 use super::steering::{self, Mover};
+use super::territory::Territory;
 use crate::character::{facing_from_rotation, CharacterIntent};
 use crate::components::{Position, Rotation, Velocity};
 use crate::damage::{Dead, Health};
@@ -22,7 +23,7 @@ use crate::time::Time;
 /// searching with no last known position, say — cannot be represented.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Behaviour {
-    /// Nothing sensed. Holds still.
+    /// Nothing sensed. Holds still, or goes home if it has a territory.
     Idle,
     /// Something was sensed but the creature has not committed yet. Turns
     /// toward it and waits out `remaining` before charging, which is what
@@ -269,6 +270,7 @@ impl<'a> System<'a> for BrainSystem {
         ReadStorage<'a, MeleeAttack>,
         ReadStorage<'a, Health>,
         ReadStorage<'a, Dead>,
+        ReadStorage<'a, Territory>,
         WriteStorage<'a, Brain>,
         WriteStorage<'a, CharacterIntent>,
         Write<'a, DebugLog>,
@@ -285,6 +287,7 @@ impl<'a> System<'a> for BrainSystem {
             attacks,
             healths,
             deads,
+            territories,
             mut brains,
             mut intents,
             mut debug_log,
@@ -340,7 +343,7 @@ impl<'a> System<'a> for BrainSystem {
                 .map(|(_, at)| *at)
                 .collect();
             let moving = mover(entity, pos);
-            *intent = intent_for(brain, perception, moving, &others);
+            *intent = intent_for(brain, perception, moving, &others, territories.get(entity));
 
             total += 1;
             if !matches!(brain.behaviour, Behaviour::Idle) {
@@ -596,10 +599,13 @@ fn intent_for(
     perception: &Perception,
     moving: Mover,
     kin: &[Mover],
+    territory: Option<&Territory>,
 ) -> CharacterIntent {
     let me = moving.at;
     let direction = match brain.behaviour {
-        Behaviour::Idle => Vector3::zeros(),
+        Behaviour::Idle => {
+            territory.map_or_else(Vector3::zeros, |territory| territory.way_home(me))
+        }
 
         // Creep toward the target. `CharacterIntent` steers and faces with the
         // same vector, so standing still would also mean not turning to look —
@@ -1023,7 +1029,7 @@ mod tests {
         let gone = lost_perception_of(Point3::new(0.0, 0.0, 0.5), 0.5, 2.0, false);
 
         assert_eq!(
-            intent_for(&brain, &gone, standing(), &[]).direction,
+            intent_for(&brain, &gone, standing(), &[], None).direction,
             Vector3::zeros(),
             "seeking a point it is standing on walks the creature over it and back"
         );
@@ -1048,7 +1054,7 @@ mod tests {
         let brain = brain_in(Behaviour::Chasing);
         let seen = perception_of(Point3::new(0.0, 0.0, 10.0), 10.0, true);
 
-        let intent = intent_for(&brain, &seen, standing(), &[]);
+        let intent = intent_for(&brain, &seen, standing(), &[], None);
         assert!(intent.direction.z > 0.9, "heads toward the target");
         assert!(!intent.sprint && !intent.crouch, "at plain walking speed");
     }
@@ -1062,11 +1068,11 @@ mod tests {
             remaining: 1.0,
         });
         let close = perception_of(Point3::new(0.0, 0.0, 2.0), 2.0, true);
-        let intent = intent_for(&attacking, &close, standing(), &[]);
+        let intent = intent_for(&attacking, &close, standing(), &[], None);
         assert_eq!(intent.face, Some(Vector3::z()));
         assert!(intent.direction.x.abs() > 0.5, "circling: {intent:?}");
 
-        let chasing = intent_for(&brain_in(Behaviour::Chasing), &close, standing(), &[]);
+        let chasing = intent_for(&brain_in(Behaviour::Chasing), &close, standing(), &[], None);
         assert_eq!(chasing.face, None);
     }
 
@@ -1075,7 +1081,7 @@ mod tests {
         let brain = brain_in(Behaviour::Fleeing { calm: 0.0 });
         let seen = perception_of(Point3::new(0.0, 0.0, 10.0), 10.0, true);
 
-        let intent = intent_for(&brain, &seen, standing(), &[]);
+        let intent = intent_for(&brain, &seen, standing(), &[], None);
         assert!(intent.direction.z < -0.9, "heads away from the target");
         assert!(intent.sprint, "flight uses the player's own sprint channel");
     }
@@ -1090,8 +1096,25 @@ mod tests {
                 at: Point3::new(0.5, 0.0, 0.0),
                 velocity: Vector3::zeros(),
             }],
+            None,
         );
         assert_eq!(intent.direction, Vector3::zeros());
+    }
+
+    #[test]
+    fn an_idle_creature_with_a_territory_goes_home() {
+        let territory = Territory {
+            home: Point3::new(10.0, 0.0, 0.0),
+            radius: 8.0,
+        };
+        let intent = intent_for(
+            &brain_in(Behaviour::Idle),
+            &Perception::ground_creature(20.0),
+            standing(),
+            &[],
+            Some(&territory),
+        );
+        assert!(intent.direction.x > 0.9, "went {:?}", intent.direction);
     }
 
     /// Chasing alongside another creature, it turns aside from it before
@@ -1106,11 +1129,17 @@ mod tests {
         }];
 
         let spaced = brain_in(Behaviour::Chasing).keeping_apart(1.5);
-        let intent = intent_for(&spaced, &seen, standing(), &beside);
+        let intent = intent_for(&spaced, &seen, standing(), &beside, None);
         assert!(intent.direction.x < -0.3, "turns aside: {intent:?}");
         assert!(intent.direction.z > 0.0, "still on toward it: {intent:?}");
 
-        let crowding = intent_for(&brain_in(Behaviour::Chasing), &seen, standing(), &beside);
+        let crowding = intent_for(
+            &brain_in(Behaviour::Chasing),
+            &seen,
+            standing(),
+            &beside,
+            None,
+        );
         assert!(crowding.direction.z > 0.99, "{crowding:?}");
     }
 

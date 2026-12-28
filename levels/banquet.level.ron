@@ -1,0 +1,412 @@
+// The Banquet: its first area, the runner. A garden laid for giants, and a
+// peach three metres across at the top of a stone slope with the open sky at
+// its foot. A pane of glass is all that holds it, and it holds the level's
+// solid: it shows by its glow and the sparks about it, and no grenade will
+// burst a thing that size.
+// It has to be let go, and stopped hard.
+//
+//      x −32        −16      −7    0    7      18
+//                 ┌─────────────────────────────┐         north (−z)
+//   z −52         │  HIGH TABLE 26              │  still life
+//                 │             (P)             │  P the peach, behind its pane
+//   z −35 ┌───────┴──╱C╲──┬────═════────┬───────┘
+//         │ UPPER 18.5    │▒▒▒▒▒▒▒▒▒▒▒▒▒│
+//         │        apples▐│▒▒▒▒▒▒▒▒▒▒▒▒▒│
+//   z −21 ├─╱B╲───────────┤▒▒▒ seam 1 ▒▒│▒ EAST BANK 9
+//         │               │▒▒▒▒▒▒▒▒▒▒▒▒▒│   the seams: it bursts in a trench
+//   z −10 │ LOWER 7       │▒▒▒ seam 2 °▒│   ° an old crater, an apple in it
+//         ├─plates────────┤▒▒▒▒▒▒▒▒▒▒▒▒▒├──────────┐
+//   z   0 │ LOW TABLE 0   │  the foot   │ brazier  │
+//   z   5 │      ┌────────┴─────────────┴───┐ ·    │
+//         │      │                            ·
+//   z  24 │  ☺   │     ((SLOPS −12.5))       ·  saucers
+//         └──────┘    it lands here       · ·
+//
+// The runner is slate, too hard to dig, and falls 35°: 24.5 m over 35 m. It
+// is dished to its middle, a metre in ten, so whatever goes down it keeps to
+// the middle. Its two seams are sand, 3 m deep, which a grenade digs: a
+// row of three craters across either makes a trench whose lip bursts the
+// peach, and the solid is left there, a short walk from the brazier. At its
+// foot it eases out in bends no sharper than a peach can stand.
+//
+// The way up is the west side: plates, the lower terrace, the bank B, the
+// upper terrace, the bank C, and round to the peach from beside it. Each has
+// its guests: a clutch of egg walkers on the lower terrace, a roller on a
+// plinth at the head of the bank B, to be stepped aside from as it comes down,
+// a stalker and a second roller on the bank C, and a flying fish that keeps to
+// the high table. The apples lie loose in a trough over the runner, and shoved out show where it leads.
+//
+// A peach let go with nothing dug comes down in the slops and leaves the solid
+// there, with two rollers. They are a pit, 2.5 m deep, that nothing rolling
+// gets out of; the player does by a step in the corner nearest the saucers.
+// The saucers lead there and back, 2 m a step; then the brazier.
+Level(
+    name: "The Banquet",
+
+    segments: [
+        (
+            name: "table",
+
+            // Moss in the shade of the terraces' stone, and on the slops.
+            moss: [
+                (outline: [(-34.0, -36.0), (-8.0, -36.0), (-8.0, 12.0), (-34.0, 12.0)], feather: 4.0, density: 0.5),
+                (outline: [(8.0, -36.0), (26.0, -36.0), (26.0, 12.0), (8.0, 12.0)], feather: 4.0, density: 0.5),
+            ],
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (-44.0, -34.0, -66.0), max: (38.0, 40.0, 46.0)),
+                // Below the bounds: no ground but what the volumes make.
+                base_height: -60.0,
+                bedrock_thickness: 0.0,
+                material_layers: [(depth: 999.0, material: Limestone)],
+                features: [],
+
+                // Where two volumes meet, the first keeps its material: the
+                // sand comes before the slate it lies in.
+                volumes: [
+                    // ── The runner ────────────────────────────────────────
+                    // Every half of it rises 0.7 m a metre northward and 0.1 m
+                    // a metre away from the middle, and runs on under the
+                    // other half, so no seam shows where they meet.
+                    // Seam 1, half way.
+                    Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-6.0, -21.0), (2.0, -21.0), (2.0, -17.0), (-6.0, -17.0)], sharp: true),
+                             top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (-6.0, -42.0), rise: 30.0)))]),
+                    Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-2.0, -21.0), (6.0, -21.0), (6.0, -17.0), (-2.0, -17.0)], sharp: true),
+                             top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (6.0, -42.0), rise: 30.0)))]),
+                    // Seam 2, near the foot.
+                    Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-6.0, -11.0), (2.0, -11.0), (2.0, -7.0), (-6.0, -7.0)], sharp: true),
+                             top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (-6.0, -42.0), rise: 30.0)))]),
+                    Massif(skin: (top: [], under: [], core: Sand, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-2.0, -11.0), (6.0, -11.0), (6.0, -7.0), (-2.0, -7.0)], sharp: true),
+                             top: 0.0, rim: -3.0, bottom: -3.0, slope: Some((from: (0.0, 0.0), to: (6.0, -42.0), rise: 30.0)))]),
+                    // The slate.
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-6.5, -35.0), (2.0, -35.0), (2.0, 0.0), (-6.5, 0.0)], sharp: true),
+                             top: 0.0, rim: -4.0, bottom: -5.0, slope: Some((from: (0.0, 0.0), to: (-6.0, -42.0), rise: 30.0)))]),
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-2.0, -35.0), (6.5, -35.0), (6.5, 0.0), (-2.0, 0.0)], sharp: true),
+                             top: 0.0, rim: -4.0, bottom: -5.0, slope: Some((from: (0.0, 0.0), to: (6.0, -42.0), rise: 30.0)))]),
+                    // The apron the peach stands on: 14°, steeper than a fruit
+                    // rests on by itself.
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-6.5, -39.5), (2.0, -39.5), (2.0, -35.0), (-6.5, -35.0)], sharp: true),
+                             top: 24.5, rim: 20.5, bottom: 19.5, slope: Some((from: (0.0, -35.0), to: (-4.8, -47.0), rise: 3.48)))]),
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-2.0, -39.5), (6.5, -39.5), (6.5, -35.0), (-2.0, -35.0)], sharp: true),
+                             top: 24.5, rim: 20.5, bottom: 19.5, slope: Some((from: (0.0, -35.0), to: (4.8, -47.0), rise: 3.48)))]),
+                    // The run-out: at its foot the slope eases in three bends,
+                    // none sharp enough to burst a peach, and is still
+                    // falling 8° where it leaves the rim, so that whatever
+                    // comes down it is thrown into the slops.
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-7.5, -8.0), (2.0, -8.0), (2.0, 5.0), (-7.5, 5.0)], sharp: true),
+                             top: -2.6, rim: -3.0, bottom: -4.0, slope: Some((from: (0.0, 6.0), to: (-3.636, -14.0), rise: 11.364)))]),
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-2.0, -8.0), (7.5, -8.0), (7.5, 5.0), (-2.0, 5.0)], sharp: true),
+                             top: -2.6, rim: -3.0, bottom: -4.0, slope: Some((from: (0.0, 6.0), to: (3.636, -14.0), rise: 11.364)))]),
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-7.5, -8.0), (2.0, -8.0), (2.0, 5.0), (-7.5, 5.0)], sharp: true),
+                             top: -1.35, rim: -3.0, bottom: -4.0, slope: Some((from: (0.0, 6.0), to: (-2.5, -14.0), rise: 8.125)))]),
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-2.0, -8.0), (7.5, -8.0), (7.5, 5.0), (-2.0, 5.0)], sharp: true),
+                             top: -1.35, rim: -3.0, bottom: -4.0, slope: Some((from: (0.0, 6.0), to: (2.5, -14.0), rise: 8.125)))]),
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-7.5, -8.0), (2.0, -8.0), (2.0, 5.0), (-7.5, 5.0)], sharp: true),
+                             top: -0.25, rim: -3.0, bottom: -4.0, slope: Some((from: (0.0, 6.0), to: (-2.0, -9.0), rise: 2.29)))]),
+                    Massif(skin: (top: [], under: [], core: Slate, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-2.0, -8.0), (7.5, -8.0), (7.5, 5.0), (-2.0, 5.0)], sharp: true),
+                             top: -0.25, rim: -3.0, bottom: -4.0, slope: Some((from: (0.0, 6.0), to: (2.0, -9.0), rise: 2.29)))]),
+                    // The curbs, 1.2 m over the slate beside them.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-7.5, -35.0), (-6.0, -35.0), (-6.0, 0.5), (-7.5, 0.5)], sharp: true),
+                             top: 1.8, shoulder: 0.3, rim: -4.0, bottom: -5.0, slope: Some((from: (0.0, 0.0), to: (0.0, -42.0), rise: 29.4))),
+                        // Where the apples come through.
+                        Hollow(outline: (points: [(-9.0, -25.1), (-5.0, -25.1), (-5.0, -21.3), (-9.0, -21.3)], sharp: true), floor: 18.5)]),
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(6.0, -35.0), (7.5, -35.0), (7.5, 0.5), (6.0, 0.5)], sharp: true),
+                             top: 1.8, shoulder: 0.3, rim: -4.0, bottom: -5.0, slope: Some((from: (0.0, 0.0), to: (0.0, -42.0), rise: 29.4)))]),
+
+                    // Posts at the foot of the curbs, an orb on each.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-8.0, -1.0), (-6.0, -1.0), (-6.0, 1.0), (-8.0, 1.0)], sharp: true), top: 2.75, shoulder: 0.25, rim: -3.0, bottom: -4.0),
+                        Mass(outline: (points: [(6.0, -1.0), (8.0, -1.0), (8.0, 1.0), (6.0, 1.0)], sharp: true), top: 2.75, shoulder: 0.25, rim: -3.0, bottom: -4.0)]),
+
+                    // ── The table ─────────────────────────────────────────
+                    // What the runner lies on, its belly hung below it.
+                    Massif(
+                        relief: Some((amplitude: 1.2, wavelength: 8.0, seed: 3)),
+                        skin: (top: [(depth: 1.5, material: Limestone)], side: [(depth: 1.5, material: Limestone)]),
+                        parts: [
+                            Mass(outline: (points: [(-7.4, -40.0), (7.4, -40.0), (7.4, 3.5), (-7.4, 3.5)], sharp: true),
+                                 top: -2.5, rim: -6.0, bottom: -17.0, taper: 9.0,
+                                 slope: Some((from: (0.0, 0.0), to: (0.0, -42.0), rise: 24.0)))],
+                    ),
+                    // The low table: the west side runs south as a tongue the
+                    // whole runner is seen from; the east side holds the
+                    // brazier.
+                    Massif(
+                        blend: 2.0, fuse: 7.0,
+                        relief: Some((amplitude: 1.1, wavelength: 7.0, seed: 5)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 0.8, material: Dirt), (depth: 2.5, material: Limestone)]),
+                        parts: [
+                            Mass(outline: (points: [(-34.0, -14.0), (-7.0, -14.0), (-7.0, 5.0), (-13.0, 6.5), (-14.5, 14.0), (-13.5, 24.0), (-17.0, 31.0), (-25.0, 32.0), (-31.0, 27.0), (-32.0, 14.0), (-35.0, 4.0)], sharp: true, warp: 0.5, seed: 7),
+                                 top: 0.0, shoulder: 0.6, swell: 0.8, rim: -3.0, bottom: -13.0, taper: 9.0),
+                            Mass(outline: (points: [(7.0, -14.0), (24.0, -14.0), (27.0, -4.0), (24.0, 7.0), (16.0, 9.0), (7.0, 5.0)], sharp: true, warp: 0.5, seed: 8),
+                                 top: 0.0, shoulder: 0.6, swell: 0.8, rim: -3.0, bottom: -12.0, taper: 8.0)],
+                    ),
+                    // The west side, tier on tier, and the banks between them.
+                    Massif(
+                        relief: Some((amplitude: 0.8, wavelength: 6.0, seed: 9)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.6, material: Limestone)], waver: 0.6),
+                        parts: [
+                            // The lower terrace, 7.
+                            Mass(outline: (points: [(-34.0, -30.0), (-6.8, -30.0), (-6.8, -3.0), (-20.0, -2.6), (-33.0, -4.0)], sharp: true, warp: 0.4, seed: 11),
+                                 top: 7.0, shoulder: 0.5, swell: 0.4, rim: 3.0, bottom: -8.0, taper: 8.0),
+                            // Bank B, up to the upper terrace.
+                            Mass(outline: (points: [(-33.5, -34.0), (-26.0, -34.0), (-26.0, -8.0), (-33.5, -8.0)], sharp: true),
+                                 top: 7.0, shoulder: 0.5, rim: 3.0, bottom: -4.0,
+                                 slope: Some((from: (0.0, -9.0), to: (0.0, -28.0), rise: 11.5))),
+                            // The upper terrace, 18.5.
+                            Mass(outline: (points: [(-34.0, -46.0), (-6.8, -46.0), (-6.8, -20.5), (-16.0, -20.0), (-27.0, -21.5), (-27.0, -28.0), (-33.5, -28.0)], sharp: true, warp: 0.3, seed: 12),
+                                 top: 18.5, shoulder: 0.5, swell: 0.4, rim: 14.0, bottom: 2.0, taper: 10.0),
+                            // Bank C, up to the high table.
+                            Mass(outline: (points: [(-23.0, -47.0), (-15.0, -47.0), (-15.0, -30.0), (-23.0, -30.0)], sharp: true),
+                                 top: 18.5, shoulder: 0.5, rim: 14.0, bottom: 10.0,
+                                 slope: Some((from: (0.0, -31.0), to: (0.0, -44.0), rise: 7.5)))],
+                    ),
+                    // The plinth at the head of bank B, seen from its foot.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-30.8, -30.3), (-28.8, -30.3), (-28.8, -28.5), (-30.8, -28.5)], sharp: true),
+                             top: 19.95, shoulder: 0.15, rim: 18.0, bottom: 15.0)]),
+                    // The plinth at the head of bank C.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-20.0, -47.0), (-18.0, -47.0), (-18.0, -45.2), (-20.0, -45.2)], sharp: true),
+                             top: 27.5, shoulder: 0.15, rim: 25.0, bottom: 23.0)]),
+                    // The apples' trough: a level floor between low walls.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-12.5, -25.9), (-6.7, -25.9), (-6.7, -20.5), (-12.5, -20.5)], sharp: true),
+                             top: 19.5, shoulder: 0.3, rim: 16.0, bottom: 15.0),
+                        Hollow(outline: (points: [(-12.0, -25.1), (-5.0, -25.1), (-5.0, -21.3), (-12.0, -21.3)], sharp: true),
+                               floor: 18.5)]),
+                    // The high table, 26, on both sides of the apron.
+                    Massif(
+                        blend: 1.0, fuse: 6.0,
+                        relief: Some((amplitude: 1.2, wavelength: 8.0, seed: 13)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.6, material: Limestone)], waver: 0.6),
+                        parts: [
+                            Mass(outline: (points: [(-27.0, -44.0), (-14.0, -43.5), (-14.0, -39.5), (18.0, -39.5), (20.0, -49.0), (15.0, -56.0), (2.0, -58.5), (-14.0, -57.0), (-26.0, -53.0)], sharp: true, warp: 0.5, seed: 14),
+                                 top: 26.0, shoulder: 0.6, swell: 0.8, rim: 22.0, bottom: 10.0, taper: 9.0),
+                            Mass(outline: (points: [(-14.0, -42.0), (-6.2, -42.0), (-6.2, -34.5), (-12.0, -34.5), (-14.0, -37.0)], sharp: true),
+                                 top: 26.0, shoulder: 0.4, rim: 22.0, bottom: 14.0, taper: 6.0),
+                            Mass(outline: (points: [(6.2, -42.0), (17.0, -42.0), (15.0, -36.0), (11.0, -34.5), (6.2, -34.5)], sharp: true),
+                                 top: 26.0, shoulder: 0.4, rim: 22.0, bottom: 14.0, taper: 6.0)],
+                    ),
+                    // The east bank: two tiers of stone and turf that carry the
+                    // runner's other side.
+                    Massif(
+                        relief: Some((amplitude: 0.9, wavelength: 6.0, seed: 15)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.6, material: Limestone)], waver: 0.6),
+                        parts: [
+                            Mass(outline: (points: [(6.8, -26.0), (19.0, -25.0), (22.0, -14.0), (18.0, -7.0), (6.8, -6.0)], sharp: true, warp: 0.6, seed: 16),
+                                 top: 2.6, shoulder: 0.5, swell: 0.6, rim: 0.0, bottom: -9.0, taper: 7.0),
+                            Mass(outline: (points: [(6.8, -38.0), (17.0, -36.0), (18.0, -23.0), (14.0, -15.0), (6.8, -14.0)], sharp: true, warp: 0.6, seed: 17),
+                                 top: 9.0, shoulder: 0.5, swell: 0.6, rim: 5.0, bottom: -5.0, taper: 7.0)],
+                    ),
+                    // The plates, a stack pushed askew against the lower
+                    // terrace: 1.7 m a step.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-26.4, 2.8), (-21.6, 2.8), (-21.6, -2.2), (-26.4, -2.2)]), top: 1.75, shoulder: 0.3, rim: 1.0, bottom: -1.0)]),
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-23.6, 1.0), (-19.0, 1.0), (-19.0, -4.0), (-23.6, -4.0)]), top: 3.5, shoulder: 0.3, rim: 2.8, bottom: -1.0)]),
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-20.8, 0.4), (-16.0, 0.4), (-16.0, -4.6), (-20.8, -4.6)]), top: 5.25, shoulder: 0.3, rim: 4.5, bottom: -1.0)]),
+
+                    // ── Below the rim ─────────────────────────────────────
+                    // The slops: a great dish of limestone, its floor 2.5 m
+                    // under its rim, which keeps its rollers in, and near
+                    // enough that whatever leaves the runner lands in it.
+                    Massif(
+                        blend: 0.8,
+                        relief: Some((amplitude: 1.0, wavelength: 7.0, seed: 19)),
+                        skin: (top: [(depth: 1.0, material: Limestone)], side: [(depth: 1.5, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(0.0, 8.5), (10.0, 9.5), (13.5, 20.5), (10.0, 31.5), (0.0, 34.0), (-10.0, 31.5), (-12.5, 20.5), (-10.0, 9.5)], warp: 0.2, seed: 18),
+                                 top: -10.0, shoulder: 0.5, swell: 0.4, rim: -13.0, bottom: -21.0, taper: 9.0),
+                            Hollow(outline: (points: [(0.0, 10.0), (8.6, 11.0), (11.8, 20.5), (8.6, 30.0), (0.0, 32.3), (-8.6, 30.0), (-10.8, 20.5), (-8.6, 11.0)]),
+                                   floor: -12.5, corner: 0.6)],
+                    ),
+                    // The step out of it, on the saucers' side: 1.3 m up to
+                    // it and 1.2 m on to the rim, where nothing that rolls
+                    // can follow.
+                    Massif(skin: (top: [], under: [], core: Limestone, waver: 0.0), parts: [
+                        Mass(outline: (points: [(7.4, 24.6), (12.4, 24.0), (11.0, 28.4), (7.6, 27.6)]), top: -11.2, shoulder: 0.3, rim: -12.0, bottom: -14.0)]),
+                    // The saucers, 2 m a step between the low table and the
+                    // slops.
+                    Massif(
+                        relief: Some((amplitude: 0.5, wavelength: 4.0, seed: 21)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)]),
+                        parts: [
+                            Mass(outline: (points: [(18.6, 10.7), (23.4, 10.7), (23.4, 15.5), (18.6, 15.5)]), top: -2.0, shoulder: 0.4, swell: 0.4, rim: -3.2, bottom: -6.0, taper: 2.0),
+                            Mass(outline: (points: [(21.1, 17.1), (25.9, 17.1), (25.9, 21.9), (21.1, 21.9)]), top: -4.0, shoulder: 0.4, swell: 0.4, rim: -5.2, bottom: -8.0, taper: 2.0),
+                            Mass(outline: (points: [(19.1, 23.3), (23.9, 23.3), (23.9, 28.1), (19.1, 28.1)]), top: -6.0, shoulder: 0.4, swell: 0.4, rim: -7.2, bottom: -10.0, taper: 2.0),
+                            Mass(outline: (points: [(13.4, 26.6), (18.2, 26.6), (18.2, 31.4), (13.4, 31.4)]), top: -8.0, shoulder: 0.4, swell: 0.4, rim: -9.2, bottom: -12.0, taper: 2.0)],
+                    ),
+
+                    // The old crater in seam 3, by the curb and clear of the
+                    // peach's line.
+                    Tunnel(center: (4.3, -9.0), direction: (1.0, 0.0), length: 1.2, radius: 1.2, depth: 6.8),
+                    Tunnel(center: (4.3, -9.0), direction: (0.0, 1.0), length: 1.2, radius: 1.2, depth: 6.8),
+                ],
+            ),
+
+            anchors: [],
+
+            objects: [
+                // ── The peach ─────────────────────────────────────────────
+                // Held by its pane alone. A blast within a few metres of the
+                // pane shatters it, and so does a hard push on the peach; its
+                // weight alone and a walker do not. It stands higher than the
+                // peach's middle, so that a push cannot roll the peach over it.
+                GlassSheet(pos: (0.0, 25.55, -35.2), size: (3.0, 2.2), thickness: 0.04, impact_threshold: 1000.0),
+                Dropped(Fruit(pos: (0.0, 30.0, -36.76), kind: GlowingPeach, radius: 1.5, holds: Some(Dodecahedron))),
+
+                // ── The end ───────────────────────────────────────────────
+                Dropped(Brazier(pos: (17.0, 2.0, 0.0))),
+
+                // In the old crater.
+                Dropped(Apple(pos: (4.3, 9.0, -9.0))),
+
+                // ── The apples ────────────────────────────────────────────
+                // In a stone trough open to the runner, between its first seam
+                // and its second: nothing holds them, so a shove or a blast
+                // sends them down where the peach will go.
+                Dropped(Apple(pos: (-8.00, 22.0, -24.50), kind: Red)),
+                Dropped(Apple(pos: (-8.00, 22.0, -23.52), kind: Green)),
+                Dropped(Apple(pos: (-8.00, 22.0, -22.54), kind: Red)),
+                Dropped(Apple(pos: (-8.95, 22.0, -21.95), kind: Red)),
+                Dropped(Apple(pos: (-9.00, 22.0, -24.55), kind: Red)),
+                Dropped(Apple(pos: (-9.05, 22.0, -23.55), kind: Green)),
+                Dropped(Apple(pos: (-10.05, 22.0, -21.95), kind: Red)),
+                Dropped(Apple(pos: (-10.05, 22.0, -24.50), kind: Golden)),
+                Dropped(Apple(pos: (-10.40, 22.0, -23.45), kind: Green)),
+                Dropped(Apple(pos: (-11.10, 22.0, -22.40), kind: Red)),
+                Dropped(Jar(pos: (-9.2, 20.5, -27.6), standing: true, yaw: 40.0)),
+                Dropped(Jar(pos: (-10.4, 20.5, -27.0), kind: DarkAmphora, standing: true)),
+                Dropped(Jar(pos: (-11.8, 20.5, -27.8), kind: TransportAmphora, yaw: 25.0)),
+                Dropped(Jar(pos: (-14.2, 20.5, -22.2), kind: Pithos, standing: true)),
+
+                // ── The high table's still life ───────────────────────────
+                Dropped(Jar(pos: (-9.5, 29.0, -50.0), kind: Pithos, height: Some(2.6), standing: true)),
+                Dropped(Jar(pos: (-7.4, 29.0, -48.6), standing: true, yaw: 30.0)),
+                Dropped(Fruit(pos: (-11.6, 29.5, -47.6), kind: Cherry, radius: 1.0)),
+                Dropped(Fruit(pos: (-5.0, 29.5, -51.0), kind: Blackberry, radius: 1.1)),
+                Dropped(Pomegranate(pos: (-2.2, 29.5, -49.2), radius: 0.8)),
+                Dropped(Fruit(pos: (-0.2, 29.0, -50.6), kind: Cherry, radius: 0.7)),
+                Dropped(OysterShell(pos: (6.5, 29.0, -48.5), yaw: 20.0)),
+                Dropped(Pearl(pos: (6.5, 31.0, -48.5))),
+                Dropped(Fruit(pos: (10.6, 29.5, -46.0), kind: Peach, radius: 0.8)),
+                Outcrop(pos: (13.5, -51.0), seed: Some(41), form: Spires(spikes: 5), scale: 1.6, yaw: 20.0,
+                        stone: (colour: (0.60, 0.25, 0.23), fresh: (0.78, 0.48, 0.42))),
+                Cypress(pos: (-20.0, -53.0), height: 7.0), Cypress(pos: (-15.0, -54.5), height: 8.0),
+                Cypress(pos: (0.0, -55.5), height: 7.4), Cypress(pos: (5.5, -55.0), height: 6.4),
+                Shrub(pos: (-24.0, -48.0), radius: 1.0),
+                Scroll(pos: (12.0, 27.4, -39.0), proposition: Pentagon),
+                // Over the open top, where the peach is let go.
+                FlyingFish(pos: (0.0, -45.0), territory: Some(13.0)),
+
+                // ── The spawn's tongue ────────────────────────────────────
+                Dropped(Fruit(pos: (-28.5, 3.5, 13.0), kind: Cherry, radius: 1.2)),
+                Dropped(Fruit(pos: (-30.6, 3.5, 10.6), kind: Cherry, radius: 1.0)),
+                Dropped(Fruit(pos: (-28.0, 3.5, 9.6), kind: Blackberry, radius: 0.9)),
+                Dropped(Jar(pos: (-30.4, 3.0, 14.8), kind: Pithos, height: Some(2.0), standing: true)),
+                Dropped(OysterShell(pos: (-16.6, 3.0, 15.5), yaw: 130.0)),
+                Dropped(Pearl(pos: (-16.6, 5.0, 15.5))),
+                Outcrop(pos: (-31.0, 2.5), seed: Some(42), form: Spires(spikes: 4), scale: 1.3, yaw: 60.0,
+                        stone: (colour: (0.60, 0.25, 0.23), fresh: (0.78, 0.48, 0.42))),
+                Cypress(pos: (-29.5, 21.0), height: 6.4), Cypress(pos: (-17.5, 28.5), height: 5.6),
+                Shrub(pos: (-27.0, 26.5), radius: 1.1), Shrub(pos: (-14.6, 8.6), radius: 0.9),
+                Dropped(Pomegranate(pos: (-12.0, 3.0, 2.6), radius: 0.7)),
+                Scroll(pos: (-23.0, 6.0, -1.5), proposition: Equilateral),
+
+                // ── The lower terrace ─────────────────────────────────────
+                Tree(pos: (-12.0, -13.0), height: 6.0, crown_radius: 1.4, crowns: 3),
+                Dropped(Wicker(pos: (-10.6, 9.0, -6.0), size: 1.2, yaw: 12.0)),
+                Dropped(Wicker(pos: (-12.0, 9.0, -6.6), yaw: -20.0)),
+                Dropped(Wicker(pos: (-11.2, 10.6, -6.2), size: 0.9, yaw: 30.0)),
+                Dropped(Pomegranate(pos: (-14.2, 9.5, -6.2), radius: 0.7)),
+                Outcrop(pos: (-20.5, -11.5), seed: Some(43), form: Spires(spikes: 5), scale: 1.5, yaw: 70.0,
+                        stone: (colour: (0.11, 0.17, 0.40), fresh: (0.30, 0.38, 0.62))),
+                Shrub(pos: (-24.6, -14.0), radius: 0.9),
+
+                // A clutch that comes for whoever climbs the plates.
+                EggWalker(pos: (-24.3, -14.5)), EggWalker(pos: (-22.8, -16.5)), EggWalker(pos: (-24.4, -18.2)),
+
+                // ── The upper terrace ─────────────────────────────────────
+                Tree(pos: (-13.0, -30.5), height: 5.0, crown_radius: 1.3, crowns: 2),
+                Shrub(pos: (-23.5, -24.0), radius: 1.0),
+                Dropped(Fruit(pos: (-19.5, 21.0, -23.6), kind: Cherry, radius: 0.8)),
+                Cypress(pos: (-31.5, -31.0), height: 6.6),
+
+                // On its plinth at the top of the bank, to come down at
+                // whoever has started up it.
+                Roller(pos: (-29.8, -29.1), sight_range: 19.0),
+                // On the bank C: a stalker part way up, and another roller on
+                // a plinth at its head, so that the way round the one is
+                // toward the other. It sees the bank, and not as far as the peach.
+                Stalker(pos: (-16.8, -37.0)),
+                Roller(pos: (-19.0, -46.1), sight_range: 14.0),
+
+                // ── The east side ─────────────────────────────────────────
+                Dropped(GlazedOrb(pos: (-7.0, 5.0, 0.0), radius: 0.7)),
+                Dropped(GlazedOrb(pos: (7.0, 5.0, 0.0), radius: 0.7)),
+                Outcrop(pos: (21.0, -3.5), seed: Some(44), form: Horns(horns: 3), scale: 1.2, yaw: 200.0,
+                        stone: (colour: (0.60, 0.25, 0.23), fresh: (0.78, 0.48, 0.42))),
+                Cypress(pos: (11.0, -1.5), height: 5.6), Cypress(pos: (22.5, 3.5), height: 6.4),
+                Dropped(Jar(pos: (12.2, 3.0, 3.4), kind: DarkAmphora, standing: true)),
+                Dropped(Fruit(pos: (20.8, 3.0, 4.6), kind: Blackberry, radius: 0.7)),
+                Dropped(Fruit(pos: (13.0, 6.0, -11.0), kind: Peach, radius: 0.9)),
+                Shrub(pos: (17.5, -16.0), radius: 1.0),
+                Dropped(Pomegranate(pos: (11.5, 13.0, -20.0), radius: 1.3)),
+                Outcrop(pos: (13.0, -29.0), seed: Some(45), form: Spires(spikes: 3), scale: 1.7, yaw: 100.0,
+                        stone: (colour: (0.11, 0.17, 0.40), fresh: (0.30, 0.38, 0.62))),
+
+                // ── The slops ─────────────────────────────────────────────
+                // What has come down before.
+                Dropped(OysterShell(pos: (-6.5, -7.5, 26.0), yaw: 200.0, overturned: true)),
+                Dropped(Jar(pos: (6.8, -8.0, 24.5), kind: Pithos, yaw: 40.0)),
+                Dropped(Apple(pos: (4.6, -8.5, 28.0), kind: Green)),
+                Dropped(Apple(pos: (-3.6, -8.5, 29.0))),
+                Dropped(Fruit(pos: (-8.4, -8.0, 16.5), kind: Cherry, radius: 0.8)),
+                Dropped(Coral(pos: (8.6, -8.5, 18.0), yaw: 25.0)),
+
+                // To be dodged on the way to the solid.
+                Roller(pos: (-5.0, 23.0)), Roller(pos: (5.5, 27.0)),
+
+                // ── The saucers ───────────────────────────────────────────
+                Shrub(pos: (24.6, 20.6), radius: 0.5),
+                Dropped(Fruit(pos: (22.6, -3.5, 26.6), kind: Cherry, radius: 0.5)),
+            ],
+        ),
+    ],
+
+    placements: [Root(segment: "table")],
+
+    player_spawn: (-21.0, 1.0, 25.0),
+
+    meadow: Some(()),
+
+    daylight: (
+        sun_bearing: 215.0,
+        sun_elevation: 34.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        bounce_colour: (0.2, 0.13, 0.07),
+        visibility: Some(320.0),
+        cloud_floor: Some((height: -70.0, coverage: 0.55, land_height: -400.0)),
+    ),
+)

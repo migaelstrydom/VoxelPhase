@@ -52,7 +52,7 @@ use crate::level::{
     create_level_water, sculpt_looks, spawn_object, spawn_order, Level, ObjectPlacement,
 };
 use crate::physics::{
-    PhysicsWorld, RigidBodyHandle, SequentialStepper, Stepper, SubstepForceProvider,
+    BodyType, PhysicsWorld, RigidBodyHandle, SequentialStepper, Stepper, SubstepForceProvider,
 };
 use crate::rendering::material::MaterialId;
 use crate::sculpture::SculptTally;
@@ -270,6 +270,14 @@ impl RestTrial {
         let mut objects: Vec<_> = objects.into_iter().map(|(_, o)| o).collect();
 
         let driven = driven_bodies(&world);
+        // Nothing drives them here, so they are held where they start, under
+        // whatever rides on them.
+        for &handle in &driven {
+            world
+                .write_resource::<PhysicsResource>()
+                .world
+                .set_body_type(handle, BodyType::Static);
+        }
         for object in &mut objects {
             object.bodies.retain(|(h, _, _)| !driven.contains(h));
         }
@@ -652,6 +660,15 @@ mod tests {
         );
         let y = object_heights(&trial)[0];
         assert!((y - 0.3).abs() < 1e-4, "moved to {y:.3}");
+    }
+
+    #[test]
+    fn a_crate_riding_a_platform_is_silent() {
+        let platform = "MovingPlatform(half_extents: (2.0, 0.25, 2.0), speed: 2.0, \
+                        waypoints: [(4.0, 3.0, 4.0), (4.0, 3.0, 12.0)])";
+        let crate_on_it = "Crate(pos: (4.0, 3.75, 4.0), size: 0.5)";
+        let outcome = trial(&flat_level(&format!("{platform}, {crate_on_it}")));
+        assert!(outcome.drifts.is_empty(), "{:?}", outcome.drifts);
     }
 
     #[test]

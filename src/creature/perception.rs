@@ -1,6 +1,7 @@
 use nalgebra::{Point3, Vector3};
 use specs::{Component, DenseVecStorage, Entities, Join, Read, ReadStorage, System, WriteStorage};
 
+use super::territory::Territory;
 use crate::components::{Position, Rotation, Velocity};
 use crate::damage::Dead;
 use crate::player::Player;
@@ -97,6 +98,7 @@ impl<'a> System<'a> for PerceptionSystem {
         ReadStorage<'a, Rotation>,
         ReadStorage<'a, Velocity>,
         ReadStorage<'a, Dead>,
+        ReadStorage<'a, Territory>,
         WriteStorage<'a, Perception>,
     );
 
@@ -110,6 +112,7 @@ impl<'a> System<'a> for PerceptionSystem {
             rotations,
             velocities,
             deads,
+            territories,
             mut perceptions,
         ) = data;
         let dt = time.delta_seconds();
@@ -127,9 +130,11 @@ impl<'a> System<'a> for PerceptionSystem {
         {
             let eye = Point3::from(pos.0);
             let facing = facing_of(entity, &rotations, &velocities);
+            let territory = territories.get(entity);
 
             let perceived = candidates
                 .iter()
+                .filter(|(_, at)| territory.map_or(true, |territory| territory.covers(*at)))
                 .filter_map(|&(entity, target_pos)| {
                     let offset = Vector3::new(target_pos.x - eye.x, 0.0, target_pos.z - eye.z);
                     let distance = offset.magnitude();
@@ -263,6 +268,7 @@ mod tests {
         world.register::<Rotation>();
         world.register::<Velocity>();
         world.register::<Dead>();
+        world.register::<Territory>();
         world.register::<Perception>();
         world.insert(Time::new());
 
@@ -318,6 +324,7 @@ mod tests {
         world.register::<Rotation>();
         world.register::<Velocity>();
         world.register::<Dead>();
+        world.register::<Territory>();
         world.register::<Perception>();
         world.insert(Time::new());
 
@@ -344,6 +351,37 @@ mod tests {
             .get(creature)
             .unwrap()
             .sees_target());
+    }
+
+    #[test]
+    fn a_creature_notices_nobody_outside_its_territory() {
+        use specs::RunNow;
+
+        // The player stands 10 m off, in plain sight.
+        let sees = |radius: f32| {
+            let mut world = World::new();
+            RunNow::setup(&mut PerceptionSystem, &mut world);
+            world.insert(Time::new());
+            world
+                .create_entity()
+                .with(Player)
+                .with(Position(Vector3::new(0.0, 0.0, 10.0)))
+                .build();
+            let creature = world
+                .create_entity()
+                .with(Position(Vector3::zeros()))
+                .with(Perception::ground_creature(25.0))
+                .with(Territory {
+                    home: Point3::origin(),
+                    radius,
+                })
+                .build();
+            PerceptionSystem.run_now(&world);
+            let perceptions = world.read_storage::<Perception>();
+            perceptions.get(creature).unwrap().sees_target()
+        };
+        assert!(sees(12.0));
+        assert!(!sees(8.0));
     }
 
     #[test]

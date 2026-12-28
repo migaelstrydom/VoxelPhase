@@ -111,6 +111,8 @@ pub enum Silhouette {
     Disc,
     /// A pointed leaf with a darker midrib, paler on its underside.
     Leaf,
+    /// A four-pointed star about a small bright heart: a glint of light.
+    Glint,
 }
 
 impl Silhouette {
@@ -119,6 +121,7 @@ impl Silhouette {
         match self {
             Self::Disc => 0.0,
             Self::Leaf => 1.0,
+            Self::Glint => 2.0,
         }
     }
 }

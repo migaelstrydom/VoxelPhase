@@ -1,6 +1,6 @@
 # TODO
 
-Tracked future work for Voxel Phase.
+Tracked future work for Voxel Phase. What is broken is in [BUGS.md](BUGS.md).
 
 ---
 
@@ -145,6 +145,18 @@ dam of ice that melts and lets a lake go.
 Creatures that work the ground and what lies on it: one that builds dams (in
 the Bosch manner), one that digs nests, one that knocks rubble down onto the
 player.
+
+---
+
+## A nest for the egg walkers
+
+Make the egg walkers a nest.
+
+---
+
+## Enemy attacks
+
+Bring back enemy attacks.
 
 ---
 

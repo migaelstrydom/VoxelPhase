@@ -47,6 +47,8 @@ pub struct ParticleConfig {
     pub leaves: ParticleSpec,
     /// Motes of light about a Platonic solid.
     pub motes: ParticleSpec,
+    /// Glints trailed by a spark circling something enchanted.
+    pub sparkle: ParticleSpec,
     /// Juice flung from a burst fruit.
     pub juice: ParticleSpec,
 
@@ -74,6 +76,7 @@ impl ParticleConfig {
             ParticleEffectType::ShardGlitter => &self.shard_glitter,
             ParticleEffectType::Leaves => &self.leaves,
             ParticleEffectType::Motes => &self.motes,
+            ParticleEffectType::Sparkle => &self.sparkle,
             ParticleEffectType::Juice => &self.juice,
         }
     }
@@ -93,6 +96,7 @@ impl Default for ParticleConfig {
             shard_glitter: shard_glitter(),
             leaves: leaves(),
             motes: motes(),
+            sparkle: sparkle(),
             juice: juice(),
             gravity: 9.81,
         }
@@ -333,6 +337,38 @@ fn motes() -> ParticleSpec {
     }
 }
 
+/// Glints trailed by a spark circling something enchanted: born big and
+/// bright where the spark is, they dwindle behind it and drift down out of
+/// its path, so it draws a comet's tail that sheds stardust. Mostly drawn
+/// over what is behind them, not added to it, or they would be lost against
+/// a bright sky.
+fn sparkle() -> ParticleSpec {
+    ParticleSpec {
+        lifetime: Spread::new(0.4, 1.5),
+        size: Spread::new(0.06, 0.19),
+        speed: Spread::new(0.05, 0.7),
+        launch: LaunchPattern::Sphere,
+        spawn_radius: 0.07,
+        ramp: ColourRamp::new(&[
+            ColourStop::new(0.0, rgba(1.0, 0.97, 0.8, 1.0)),
+            ColourStop::new(0.2, rgba(1.0, 0.84, 0.35, 1.0)),
+            ColourStop::new(0.7, rgba(1.0, 0.62, 0.12, 0.95)),
+            ColourStop::new(1.0, rgba(1.0, 0.4, 0.08, 0.0)),
+        ]),
+        growth: 0.25,
+        spin: Spread::new(0.5, 3.0),
+        additive: 0.35,
+        billow: 0.0,
+        silhouette: Silhouette::Glint,
+        flutter: 0.0,
+        gravity_scale: 0.07,
+        drag: 1.2,
+        turbulence: 0.35,
+        stretch: 0.0,
+        most_live: Some(400),
+    }
+}
+
 /// The column left behind: slow, dark, swelling, and the longest-lived thing
 /// an explosion produces.
 ///
@@ -512,6 +548,7 @@ mod tests {
             ParticleEffectType::ShardGlitter,
             ParticleEffectType::Leaves,
             ParticleEffectType::Motes,
+            ParticleEffectType::Sparkle,
             ParticleEffectType::Juice,
         ] {
             let spec = config.spec(effect_type);

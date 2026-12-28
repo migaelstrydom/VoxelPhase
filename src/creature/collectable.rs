@@ -14,7 +14,7 @@ use specs::{
 use crate::components::Position;
 use crate::damage::Health;
 use crate::geometry::PlatonicSolid;
-use crate::objective::LevelProgress;
+use crate::objective::{Enclosed, LevelProgress};
 use crate::particles::{Palette, ParticleEffectType, ParticleEmitter};
 use crate::player::Player;
 use crate::time::Time;
@@ -114,14 +114,24 @@ impl<'a> System<'a> for CollectionSystem {
         ReadStorage<'a, Player>,
         ReadStorage<'a, Position>,
         WriteStorage<'a, Collectable>,
+        ReadStorage<'a, Enclosed>,
         WriteStorage<'a, Health>,
         Write<'a, LevelProgress>,
         Read<'a, LazyUpdate>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (entities, time, players, positions, mut collectables, mut healths, mut progress, lazy) =
-            data;
+        let (
+            entities,
+            time,
+            players,
+            positions,
+            mut collectables,
+            enclosed,
+            mut healths,
+            mut progress,
+            lazy,
+        ) = data;
         let dt = time.delta_seconds();
 
         let Some((player, player_position)) = (&entities, &players, &positions)
@@ -133,7 +143,10 @@ impl<'a> System<'a> for CollectionSystem {
         };
 
         let mut caught = Vec::new();
-        for (entity, position, collectable) in (&entities, &positions, &mut collectables).join() {
+        // What is still inside something cannot be taken through its skin.
+        for (entity, position, collectable, _) in
+            (&entities, &positions, &mut collectables, !&enclosed).join()
+        {
             if collectable.arming_delay > 0.0 {
                 collectable.arming_delay -= dt;
                 continue;
