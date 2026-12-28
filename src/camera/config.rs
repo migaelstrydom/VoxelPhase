@@ -1,5 +1,3 @@
-use nalgebra::Vector2;
-
 use super::clearance::CameraClearance;
 
 /// Configuration for camera behavior.
@@ -25,11 +23,7 @@ pub struct CameraConfig {
     /// Mouse sensitivity for vertical height adjustment
     pub height_sensitivity: f32,
 
-    /// How fast a stick held fully over turns the camera: around the target
-    /// and up or down (radians per second)
-    pub stick_speed: Vector2<f32>,
-
-    /// Zoom speed while a zoom button is held (units per second)
+    /// Keyboard zoom speed (units per second)
     pub zoom_speed: f32,
 
     /// Height gradient - how much the camera rises as it moves away from target
@@ -56,7 +50,6 @@ impl Default for CameraConfig {
             default_distance: 8.0,
             orbit_sensitivity: 0.003,
             height_sensitivity: 0.003,
-            stick_speed: Vector2::new(2.8, 1.8),
             zoom_speed: 5.0,
             height_gradient: 0.3,
             // Below the horizon, to look up from low; short of straight down,
@@ -66,15 +59,6 @@ impl Default for CameraConfig {
             max_pitch: std::f32::consts::FRAC_PI_2 - 0.5, // ~60 degrees
             clearance: CameraClearance::default(),
         }
-    }
-}
-
-impl CameraConfig {
-    /// The turn a stick tilted by `tilt` (at most unit length) asks for, in
-    /// radians per second. It grows as the square of the tilt, so that a
-    /// small one aims finely.
-    pub fn stick_turn(&self, tilt: Vector2<f32>) -> Vector2<f32> {
-        (tilt * tilt.norm()).component_mul(&self.stick_speed)
     }
 }
 

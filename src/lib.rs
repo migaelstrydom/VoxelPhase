@@ -25,6 +25,7 @@ pub mod foliage;
 pub mod footing;
 pub mod force_field;
 pub mod fracture;
+pub mod gamepad;
 pub mod geometry;
 pub mod glass;
 pub mod hanging;

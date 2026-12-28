@@ -1,7 +1,7 @@
 use crate::camera::{CameraConfig, FollowTarget, Scenery};
 use crate::components::{CameraComponent, Position};
 use crate::debug::DebugLog;
-use crate::input::{GameplayActions, InputState};
+use crate::input::GameplayActions;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
@@ -9,7 +9,7 @@ use nalgebra::{Point3, Vector3};
 use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, Write, WriteStorage};
 
 /// Updates cameras that have a FollowTarget component.
-/// Handles smooth following, mouse and stick orbit, zoom controls, and keeping clear
+/// Handles smooth following, mouse orbit, zoom controls, and keeping clear
 /// of the scenery between the camera and its target.
 pub struct CameraControlSystem;
 
@@ -17,7 +17,6 @@ impl<'a> System<'a> for CameraControlSystem {
     type SystemData = (
         Entities<'a>,
         ReadExpect<'a, Time>,
-        ReadExpect<'a, InputState>,
         ReadExpect<'a, GameplayActions>,
         ReadExpect<'a, CameraConfig>,
         ReadExpect<'a, PhysicsResource>,
@@ -32,7 +31,6 @@ impl<'a> System<'a> for CameraControlSystem {
         let (
             entities,
             time,
-            input,
             actions,
             config,
             physics,
@@ -55,24 +53,15 @@ impl<'a> System<'a> for CameraControlSystem {
                 }
             };
 
-            // Handle mouse input for orbit and pitch
-            let (mouse_dx, mouse_dy) = actions.camera_delta;
-
-            // Only process mouse input if mouse is captured
-            if input.is_mouse_captured() {
-                follow.orbit_angle -= mouse_dx * config.orbit_sensitivity;
-                follow.pitch += mouse_dy * config.height_sensitivity;
-            }
-
-            // A stick asks for a rate where the mouse gives a distance.
-            let turn = config.stick_turn(actions.camera_stick) * dt;
-            follow.orbit_angle -= turn.x;
-            follow.pitch -= turn.y;
+            // Orbit and pitch; the mouse gives no motion while it is not captured
+            let (look_dx, look_dy) = actions.camera_delta;
+            follow.orbit_angle -= look_dx * config.orbit_sensitivity;
+            follow.pitch += look_dy * config.height_sensitivity;
 
             // Clamp pitch to valid range
             follow.pitch = follow.pitch.clamp(config.min_pitch, config.max_pitch);
 
-            // Handle zoom
+            // Handle keyboard zoom
             if actions.zoom_in {
                 follow.distance -= config.zoom_speed * dt;
             }

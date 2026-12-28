@@ -2063,6 +2063,7 @@ dependencies = [
  "mesh_simplify",
  "nalgebra",
  "noise",
+ "objc2 0.6.5",
  "objc2-foundation",
  "objc2-game-controller",
  "postcard",

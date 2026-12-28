@@ -45,9 +45,12 @@ pub struct PadReading {
     pub buttons: HashSet<PadButton>,
 }
 
-/// The gamepad's state this frame, from one reading a frame.
+/// The gamepad's state this frame, from one reading a frame. At rest when
+/// there is none.
 #[derive(Debug, Default)]
 pub struct Gamepad {
+    /// Whether the last update brought a reading.
+    present: bool,
     left_stick: Vector2<f32>,
     right_stick: Vector2<f32>,
     /// Buttons down this frame, triggers among them.
@@ -59,7 +62,12 @@ pub struct Gamepad {
 impl Gamepad {
     /// Take this frame's reading. `None` (no gamepad, or not ours to read)
     /// lets go of everything, so what was held is reported released.
+    ///
+    /// What the first reading after none finds held was pressed for something
+    /// else (another window, the room before a restart): it is held, but not
+    /// just pressed.
     pub fn update(&mut self, reading: Option<PadReading>) {
+        let was_present = std::mem::replace(&mut self.present, reading.is_some());
         let reading = reading.unwrap_or_default();
         self.was_down = std::mem::take(&mut self.down);
         self.down = reading.buttons;
@@ -70,6 +78,9 @@ impl Gamepad {
             if trigger_down(self.was_down.contains(&trigger), pull) {
                 self.down.insert(trigger);
             }
+        }
+        if self.present && !was_present {
+            self.was_down.clone_from(&self.down);
         }
         self.left_stick = shape_stick(reading.left_stick);
         self.right_stick = shape_stick(reading.right_stick);
@@ -122,6 +133,13 @@ fn trigger_down(was_down: bool, pull: f32) -> bool {
 mod tests {
     use super::*;
 
+    /// A gamepad connected and at rest.
+    fn at_rest() -> Gamepad {
+        let mut pad = Gamepad::default();
+        pad.update(Some(PadReading::default()));
+        pad
+    }
+
     fn holding(button: PadButton) -> Option<PadReading> {
         Some(PadReading {
             buttons: HashSet::from([button]),
@@ -138,7 +156,7 @@ mod tests {
 
     #[test]
     fn a_held_button_is_just_pressed_for_one_frame() {
-        let mut pad = Gamepad::default();
+        let mut pad = at_rest();
         pad.update(holding(PadButton::South));
         assert!(pad.is_just_pressed(PadButton::South));
         pad.update(holding(PadButton::South));
@@ -149,7 +167,7 @@ mod tests {
     /// Switched off, or the window left, mid-hold.
     #[test]
     fn a_lost_gamepad_lets_go_of_what_it_held() {
-        let mut pad = Gamepad::default();
+        let mut pad = at_rest();
         pad.update(Some(PadReading {
             left_stick: Vector2::new(0.0, 1.0),
             left_trigger: 1.0,
@@ -162,9 +180,24 @@ mod tests {
         assert_eq!(pad.left_stick(), Vector2::zeros());
     }
 
+    /// Coming back to the window with a trigger pulled must not throw, nor
+    /// options held through a restart begin another.
+    #[test]
+    fn what_is_held_when_the_gamepad_comes_back_is_not_a_press() {
+        let mut pad = at_rest();
+        pad.update(None);
+        pad.update(pulling(1.0));
+        assert!(pad.is_pressed(PadButton::RightTrigger));
+        assert!(!pad.is_just_pressed(PadButton::RightTrigger));
+
+        pad.update(pulling(0.0));
+        pad.update(pulling(1.0));
+        assert!(pad.is_just_pressed(PadButton::RightTrigger));
+    }
+
     #[test]
     fn a_trigger_held_near_its_press_point_is_pressed_once() {
-        let mut pad = Gamepad::default();
+        let mut pad = at_rest();
         let presses = [0.0, 0.51, 0.48, 0.52, 0.47, 0.53]
             .into_iter()
             .filter(|&pull| {

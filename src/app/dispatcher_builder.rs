@@ -28,6 +28,7 @@ use crate::foliage::{
 use crate::footing::{AnchorShareSystem, TerrainAnchorSystem};
 use crate::force_field::ForceFieldSystem;
 use crate::fracture::{DebrisCullSystem, FractureSystem};
+use crate::gamepad::GamepadSystem;
 use crate::glass::{BubbleBurstSystem, BubbleShareSystem, GlassCrackSystem, SheetShareSystem};
 use crate::hanging::HangSystem;
 use crate::harm::HarmSystem;
@@ -66,7 +67,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
     TimedDispatcherBuilder::new()
         // === Phase 1: Input processing ===
         .with(InputActionSystem, "input_actions", &[])
-        .with(PlayerInputSystem, "player_input", &["input_actions"])
+        .with(GamepadSystem, "gamepad", &["input_actions"])
+        .with(PlayerInputSystem, "player_input", &["gamepad"])
         // Creature AI fills the same intent the keyboard does, so it belongs in
         // the input phase alongside PlayerInputSystem — both must land before
         // character_control consumes intent. Perception reads last frame's

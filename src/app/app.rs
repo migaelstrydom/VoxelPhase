@@ -13,7 +13,8 @@ use specs::{Dispatcher, World, WorldExt};
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
 use crate::debug::DebugConfig;
-use crate::input::{GamepadSource, GameplayActions, InputState};
+use crate::gamepad;
+use crate::input::GameplayActions;
 use crate::level::load_level;
 use crate::rendering::renderer::Renderer;
 use crate::resources::manager::ResourceManager;
@@ -130,7 +131,6 @@ impl<'a, 'b> App<'a, 'b> {
         let dispatcher = &mut self.dispatcher;
         let level_path = self.level_path.as_path();
         let viewport = self.viewport;
-        let mut gamepad = GamepadSource::default();
 
         let run_result = event_loop.run(|event, elwt| {
             elwt.set_control_flow(ControlFlow::Poll);
@@ -153,14 +153,7 @@ impl<'a, 'b> App<'a, 'b> {
                     frame_start.0 = show_cpu_ms.then(std::time::Instant::now);
                 }
 
-                // Only while the window is in front, as the keyboard is.
-                let reading = if window.has_focus() {
-                    gamepad.read()
-                } else {
-                    None
-                };
-                world.write_resource::<InputState>().update_gamepad(reading);
-
+                gamepad::read_into(world, window);
                 run_frame(world, dispatcher);
 
                 let asked = world.read_resource::<GameplayActions>().restart_room;

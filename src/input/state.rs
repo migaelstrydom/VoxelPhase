@@ -1,4 +1,3 @@
-use super::{Gamepad, PadReading};
 use std::collections::HashSet;
 use winit::event::{ElementState, MouseButton};
 use winit::keyboard::KeyCode;
@@ -28,10 +27,6 @@ pub struct InputState {
 
     /// Whether the mouse is captured (for relative mouse mode)
     mouse_captured: bool,
-
-    /// The gamepad, read once a frame. It plays whether or not the mouse is
-    /// captured.
-    gamepad: Gamepad,
 }
 
 impl InputState {
@@ -91,13 +86,6 @@ impl InputState {
                 }
             }
         }
-    }
-
-    /// Take the gamepad's reading for the frame about to run. `None` lets go
-    /// of everything it held: none is connected, or the window is not in
-    /// front.
-    pub fn update_gamepad(&mut self, reading: Option<PadReading>) {
-        self.gamepad.update(reading);
     }
 
     /// Drop every held key and mouse button, reporting each as released.
@@ -166,12 +154,6 @@ impl InputState {
     #[inline]
     pub fn is_mouse_button_just_released(&self, button: MouseButton) -> bool {
         self.just_released_mouse_buttons.contains(&button)
-    }
-
-    /// The gamepad's state this frame; at rest when there is none.
-    #[inline]
-    pub fn gamepad(&self) -> &Gamepad {
-        &self.gamepad
     }
 
     // === Mouse capture ===
