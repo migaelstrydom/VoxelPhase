@@ -469,7 +469,7 @@ mod tests {
     use specs::{Builder, RunNow, World, WorldExt};
 
     use super::*;
-    use crate::level::loader::cave_level;
+    use crate::level::loader::{cave_level, CAVE_FLOOR};
     use crate::level_check::build_terrain;
     use crate::physics::{ColliderDesc, RigidBodyDesc};
 
@@ -762,13 +762,13 @@ mod tests {
         assert!(gliding < ambling && ambling < cruising);
     }
 
-    /// Weightless and at rest at its cruising height over a cave's floor at
-    /// -14 m, it holds there: the hill's top, 9 m over it, is not its ground.
+    /// Weightless and at rest at its cruising height over a cave's floor, it
+    /// holds there: the hill's top, far over it, is not its ground.
     #[test]
     fn it_holds_its_height_over_the_floor_of_the_cave_it_is_in() {
         let terrain = build_terrain(&cave_level("None"));
         let floor = terrain
-            .mesh_surface_height_near(0.3, -14.0, 0.2)
+            .mesh_surface_height_near(0.3, CAVE_FLOOR, 0.2)
             .expect("the cave has a floor");
         let mut world = World::new();
         RunNow::setup(&mut FlyerLocomotionSystem, &mut world);

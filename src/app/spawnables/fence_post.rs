@@ -21,6 +21,7 @@ use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
+use super::shared::ground::named_ground;
 use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
@@ -36,7 +37,7 @@ use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Cylinder, Disc};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 256;
@@ -50,8 +51,8 @@ const BURIED_FRACTION: f32 = 1.0 / 3.0;
 
 #[derive(Deserialize)]
 pub struct FencePostDef {
-    /// Position (x, z). Y is determined by terrain surface height.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
     #[serde(default = "FencePostDef::default_half_height")]
     pub half_height: f32,
     #[serde(default = "FencePostDef::default_radius")]
@@ -118,12 +119,7 @@ impl Spawnable for FencePostDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
@@ -132,7 +128,7 @@ impl Spawnable for FencePostDef {
 
         // Body center is at the geometric center of the full post.
         let center_y = surface_y - buried_depth + self.half_height;
-        let initial_pos = Point3::new(self.pos.0, center_y, self.pos.1);
+        let initial_pos = Point3::new(self.pos.x, center_y, self.pos.z);
 
         let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));
 
@@ -159,7 +155,7 @@ impl Spawnable for FencePostDef {
 
             // Pin the bottom of the post to its buried position.
             let local_anchor = Vector3::new(0.0, -self.half_height, 0.0);
-            let world_anchor = Point3::new(self.pos.0, surface_y - buried_depth, self.pos.1);
+            let world_anchor = Point3::new(self.pos.x, surface_y - buried_depth, self.pos.z);
 
             let fixed_handle = physics.world.create_constraint(ConstraintKind::world_fixed(
                 body_handle,
@@ -174,7 +170,7 @@ impl Spawnable for FencePostDef {
         };
 
         // Check terrain slightly below the surface so the sample is inside solid voxels.
-        let anchor_check = Point3::new(self.pos.0, surface_y - 0.1, self.pos.1);
+        let anchor_check = Point3::new(self.pos.x, surface_y - 0.1, self.pos.z);
 
         vec![world
             .create_entity()

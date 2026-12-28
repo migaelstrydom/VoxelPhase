@@ -287,10 +287,18 @@ pub(crate) fn shipped_levels() -> Vec<std::path::PathBuf> {
         .expect("levels directory should be readable")
 }
 
-/// Level ground at 0 with a round cave through it from edge to edge along x,
-/// its floor at -14 and its roof at -6, and `water` in it.
+/// The heights of [`cave_level`]'s floor and roof, along its middle.
+#[cfg(test)]
+pub(crate) const CAVE_FLOOR: f32 = -14.0;
+#[cfg(test)]
+pub(crate) const CAVE_ROOF: f32 = -6.0;
+
+/// Level ground at 0 with a round cave through it from edge to edge, its
+/// middle along the x axis, and `water` in it.
 #[cfg(test)]
 pub(crate) fn cave_level(water: &str) -> Level {
+    let depth = (CAVE_FLOOR + CAVE_ROOF) / 2.0;
+    let radius = (CAVE_ROOF - CAVE_FLOOR) / 2.0;
     parse_level(&format!(
         r#"Level(
             name: "Cave",
@@ -303,7 +311,7 @@ pub(crate) fn cave_level(water: &str) -> Level {
                     features: [],
                     volumes: [Tunnel(
                         center: (0.0, 0.0), direction: (1.0, 0.0),
-                        length: 40.0, radius: 4.0, depth: -10.0,
+                        length: 40.0, radius: {radius}, depth: {depth},
                     )],
                 ),
             )],

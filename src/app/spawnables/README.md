@@ -661,21 +661,24 @@ else the heaviest.
 
 ## Terrain-anchored objects
 
-For objects pinned to the terrain surface (fence posts, menhirs, rocks, play wheels),
-use `(f32, f32)` for the position (x, z) and query the terrain for Y:
+For objects that take their height from the terrain (fence posts, menhirs, rocks, play wheels,
+plants, creatures), use a `GroundSpot` for the position. A level writes one as `(x, z)`, the
+highest ground there, or as `(x, y, z)`, the ground nearest `y`: a cave's floor.
+`shared::ground::named_ground` gives its height. Never look the height up from its `x` and `z`
+alone, which finds the hill over a cave:
 
 ```rust
-pub pos: (f32, f32),  // not (f32, f32, f32)
+pub pos: GroundSpot,
 
 // In spawn():
-let surface_y = {
-    let terrain = world.read_resource::<TerrainWorld>();
-    terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-};
-let Some(surface_y) = surface_y else {
+let Some(surface_y) = named_ground(world, self.pos) else {
     return Vec::new();
 };
 ```
+
+For the ground round it (under a rock's edge, a tree's roots) ask
+`TerrainWorld::mesh_surface_height_near` with the height found. A system that asks after
+spawning, about a body that has since moved, asks `mesh_surface_height_under`.
 
 ### Constraint setup
 

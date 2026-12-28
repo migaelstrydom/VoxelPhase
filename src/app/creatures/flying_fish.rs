@@ -31,7 +31,8 @@ use super::fish_anatomy::{
 };
 use super::look::Likeness;
 use super::palette::{self, Paint, BESTIARY};
-use super::sculpted::{all_round, ground_under, Exhibit};
+use super::sculpted::{all_round, Exhibit};
+use crate::app::spawnables::shared::ground::named_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::CharacterIntent;
 use crate::components::{
@@ -48,6 +49,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Mottle, Part, Sculpture, Slot, Spots, Veins};
 use crate::shape::{Clay, Ellipsoid, Fin, FinHole, FinPaint, FinRay, Lump, Relief};
 use crate::systems::PhysicsResource;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::scatter;
 
 /// What its body is made of, each its own slot: its trunk, the skin of
@@ -197,9 +199,9 @@ const TEETH: usize = 15;
 /// A flying fish.
 #[derive(Deserialize)]
 pub struct FlyingFishDef {
-    /// Position (x, z). It starts perched on the ground there, and takes
-    /// off as soon as the game runs.
-    pub pos: (f32, f32),
+    /// The ground it starts perched on. It takes off as soon as the game
+    /// runs.
+    pub pos: GroundSpot,
     /// How far from there its territory reaches, m; without one it hunts
     /// whoever it sees, wherever they go.
     pub territory: Option<f32>,
@@ -1092,11 +1094,11 @@ impl Spawnable for FlyingFishDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let Some(ground) = ground_under(world, self.pos) else {
+        let Some(ground) = named_ground(world, self.pos) else {
             return Vec::new();
         };
         // Perched: it takes off when it is first flown.
-        let at = Point3::new(self.pos.0, ground + RADIUS, self.pos.1);
+        let at = Point3::new(self.pos.x, ground + RADIUS, self.pos.z);
         let (body, mass, level) = {
             let mut physics = world.write_resource::<PhysicsResource>();
             let body = physics
@@ -1179,7 +1181,7 @@ impl Spawnable for FlyingFishDef {
             .with(Ragdoll::new(vec![level]));
         if let Some(radius) = self.territory {
             entity = entity.with(Territory {
-                home: Point3::new(self.pos.0, ground, self.pos.1),
+                home: Point3::new(self.pos.x, ground, self.pos.z),
                 radius,
             });
         }

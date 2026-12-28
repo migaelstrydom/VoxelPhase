@@ -144,3 +144,151 @@ pub fn spawn_object(
     let drop = object.is_dropped().then(|| drop_onto_below(world, &bodies));
     SpawnedObject { bodies, drop }
 }
+
+#[cfg(test)]
+mod tests {
+    use specs::Join;
+
+    use super::*;
+    use crate::app::world_builder::WorldBuilder;
+    use crate::components::Position;
+    use crate::footing::TerrainAnchored;
+    use crate::level::create_level_water;
+    use crate::level::loader::{cave_level, CAVE_FLOOR, CAVE_ROOF};
+    use crate::level_check::build_terrain;
+
+    /// The middle of the cave and of the hill over it, off the voxel lattice.
+    const MIDDLE: (f32, f32) = (0.3, 0.2);
+
+    /// The world of [`cave_level`], with `water` in it.
+    fn cave(water: &str) -> World {
+        let level = cave_level(water);
+        let terrain = build_terrain(&level);
+        let water = create_level_water(&level, &terrain);
+        let mut world = WorldBuilder::new()
+            .with_default_resources()
+            .build()
+            .expect("a world with no device attached builds infallibly");
+        world.insert(terrain);
+        if let Some(water) = water {
+            world.insert(water);
+        }
+        world
+    }
+
+    /// How far under the ground something standing on it may reach, m.
+    const SUNK: f32 = 2.0;
+
+    /// The heights of what `object` spawns into `world`, and of the ground
+    /// that holds it there. The world is then cleared.
+    fn heights(world: &mut World, object: &LevelObject) -> Vec<f32> {
+        let spawnable = object.to_spawnable();
+        let materials = vec![MaterialId(0); spawnable.material_count()];
+        let spawned = spawnable.spawn(world, &materials);
+        world.maintain();
+        let heights = {
+            let positions = world.read_storage::<Position>();
+            let anchored = world.read_storage::<TerrainAnchored>();
+            let footings = (&anchored).join().flat_map(|held| held.footings());
+            (&positions)
+                .join()
+                .map(|at| at.0.y)
+                .chain(footings.flat_map(|footing| footing.points.iter().map(|p| p.y)))
+                .collect()
+        };
+        world
+            .delete_entities(&spawned)
+            .expect("what was just spawned is there");
+        heights
+    }
+
+    /// Whether `kind` starts in water, and so nowhere in a dry cave.
+    fn swims(kind: &str) -> bool {
+        ["Fish", "Turtle", "Shieldback"].contains(&kind)
+    }
+
+    /// Holds that the objects `placed` gives stand in the cave when their
+    /// `pos` is its floor's, and on the hill over it when it has no height.
+    pub(super) fn stand_where_they_are_put(placed: impl Fn(&str) -> Vec<LevelObject>) {
+        let mut dry = cave("None");
+        let mut flooded = cave("Some((ocean: Some((level: -11.0))))");
+        let (x, z) = MIDDLE;
+        for object in placed(&format!("({x}, {CAVE_FLOOR}, {z})")) {
+            let kind = object.describe().kind;
+            let world = if swims(kind) { &mut flooded } else { &mut dry };
+            let heights = heights(world, &object);
+            assert!(!heights.is_empty(), "no {kind} was spawned in the cave");
+            assert!(
+                heights
+                    .iter()
+                    .all(|y| (CAVE_FLOOR - SUNK..CAVE_ROOF).contains(y)),
+                "a {kind} stands at {heights:?}, not in the cave"
+            );
+        }
+        for object in placed(&format!("({x}, {z})")) {
+            let kind = object.describe().kind;
+            let heights = heights(&mut dry, &object);
+            assert_eq!(heights.is_empty(), swims(kind), "{kind}: {heights:?}");
+            assert!(
+                heights.iter().all(|y| *y > -SUNK),
+                "a {kind} stands at {heights:?}, not on the hill"
+            );
+        }
+    }
+
+    /// Two that are grown, not sculpted, and so are quick to make.
+    #[test]
+    fn a_plant_given_a_cave_floors_height_stands_in_the_cave() {
+        stand_where_they_are_put(|pos| {
+            ["Shrub", "Tree"]
+                .map(|kind| ron::from_str(&format!("{kind}(pos: {pos})")).expect("a plant"))
+                .into()
+        });
+    }
+}
+
+/// The same of every kind, which takes sculpting them all.
+#[cfg(all(test, feature = "level_scenarios"))]
+mod cave_scenarios {
+    use super::tests::stand_where_they_are_put;
+    use crate::fit_probe::catalogue_level;
+    use crate::level::loader::parse_level;
+    use crate::level::ObjectPlacement;
+
+    /// `level`'s text with `spot` for every map position objects stand at:
+    /// every `pos` of two numbers.
+    fn with_spots(level: &str, spot: &str) -> String {
+        let mut parts = level.split("pos: (");
+        let mut moved = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            let (numbers, rest) = part.split_once(')').expect("a position closes");
+            if numbers.matches(',').count() == 1 {
+                moved += &format!("pos: {spot}{rest}");
+            } else {
+                moved += &format!("pos: ({numbers}){rest}");
+            }
+        }
+        moved
+    }
+
+    /// Of every kind the catalogue level holds, which is every kind there is
+    /// (`fit_probe::catalogue`), those that stand on the ground.
+    #[test]
+    fn every_kind_given_a_cave_floors_height_stands_in_the_cave() {
+        let catalogue = std::fs::read_to_string(catalogue_level()).expect("the catalogue is there");
+        stand_where_they_are_put(|pos| {
+            let level = parse_level(&with_spots(&catalogue, pos)).expect("the catalogue parses");
+            let spot = ron::from_str(pos).expect("a ground spot");
+            let anchored = level.segments.into_iter().flat_map(|s| s.objects);
+            anchored
+                .filter(|object| match object.describe().placement {
+                    ObjectPlacement::TerrainAnchored(at) => {
+                        assert_eq!(at, spot, "a {} was not moved", object.describe().kind);
+                        true
+                    }
+                    _ => false,
+                })
+                .collect()
+        });
+    }
+}

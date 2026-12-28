@@ -21,6 +21,7 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::anatomy::{self, LIMB_GRAIN};
 use crate::animation::stilts::{Dress, Joint, StiltAnimator, StiltRigConfig, Worn};
 use crate::animation::FootSide;
+use crate::app::spawnables::shared::ground::named_ground;
 use crate::character::locomotion::DownConfig;
 use crate::character::{
     AttitudeControl, CharacterIntent, CharacterState, Grounding, LocomotionConfig,
@@ -40,7 +41,7 @@ use crate::physics::{
 use crate::sculpture::{Part, Sculpture, Slot};
 use crate::sensing::{ContactCandidates, SensorSet};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 
 /// Half-width of the thing a walker strikes at, m: the player's, with room
 /// to spare, so that it holds station clear of them.
@@ -148,8 +149,8 @@ pub struct Peck {
 
 /// A creature on the stilt rig, ready to spawn.
 pub struct StiltWalker {
-    /// Where it stands, (x, z): its height comes from the ground there.
-    pub at: (f32, f32),
+    /// The ground it stands on.
+    pub at: GroundSpot,
     /// Its proportions.
     pub rig: StiltRigConfig,
     /// What it is seen as, in the level's materials.
@@ -230,15 +231,11 @@ impl StiltWalker {
         }
         let (air_steer_speed, jump_speed) = (locomotion.air_steer_speed, locomotion.jump_speed);
 
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.at.0, self.at.1)
-        };
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.at) else {
             return Vec::new();
         };
 
-        let initial_pos = Point3::new(self.at.0, surface_y + clearance, self.at.1);
+        let initial_pos = Point3::new(self.at.x, surface_y + clearance, self.at.z);
         let animator =
             StiltAnimator::new(rig, initial_pos, clearance, 0.0).wearing(self.dress.clone());
         // Posed as it stands, so that a level looked at without being run

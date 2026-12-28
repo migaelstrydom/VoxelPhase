@@ -37,6 +37,7 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use super::blocks::Block;
 use crate::app::spawnables::shared::finish::ColliderSurface;
+use crate::app::spawnables::shared::ground::named_ground;
 use crate::app::spawnables::shared::rose_stone::{
     self, BLUSH, GOLD, LAPIS, MATERIAL_COUNT, ROSE, STONE,
 };
@@ -62,7 +63,7 @@ use crate::sculpture::{
 };
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 
 /// The slots of its sculpture, in the order [`rose_stone::materials`]
 /// makes them: the carved stone and the gilt.
@@ -160,8 +161,8 @@ const ARM_TOUGHNESS: f32 = 1500.0;
 /// A fountain tower standing in a lake.
 #[derive(Deserialize)]
 pub struct FountainDef {
-    /// Position (x, z). It stands on the bed there.
-    pub pos: (f32, f32),
+    /// The bed it stands on.
+    pub pos: GroundSpot,
     /// Its size against the 6.4 m tower of scale 1.
     #[serde(default = "FountainDef::default_scale")]
     pub scale: f32,
@@ -185,7 +186,7 @@ impl FountainDef {
     }
 
     /// A fountain at `pos`, everything else its default.
-    pub fn at(pos: (f32, f32)) -> Self {
+    pub fn at(pos: GroundSpot) -> Self {
         Self {
             pos,
             scale: Self::default_scale(),
@@ -708,14 +709,10 @@ impl Spawnable for FountainDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let bed = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-        let Some(bed) = bed else {
+        let Some(bed) = named_ground(world, self.pos) else {
             return Vec::new();
         };
-        let foot = Point3::new(self.pos.0, bed, self.pos.1);
+        let foot = Point3::new(self.pos.x, bed, self.pos.z);
         vec![self.spawn_on(world, foot, materials)]
     }
 }
@@ -861,7 +858,7 @@ impl FountainDef {
 /// tests and bench sheet (`app::sculptures`). The tower of scale 1; any
 /// other scale is the same carving, scaled.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    let def = FountainDef::at((0.0, 0.0));
+    let def = FountainDef::at((0.0, 0.0).into());
     vec![("fountain", def.design().sculpture(def.scale))]
 }
 
@@ -912,7 +909,7 @@ mod tests {
 
     /// A tower of scale 1 standing at the origin.
     fn tower(world: &mut World) -> Entity {
-        FountainDef::at((0.0, 0.0)).spawn_on(
+        FountainDef::at((0.0, 0.0).into()).spawn_on(
             world,
             Point3::origin(),
             &[MaterialId(0); MATERIAL_COUNT],
@@ -961,7 +958,7 @@ mod tests {
     /// wedges of a block enclose between them what the block's carving did.
     #[test]
     fn the_wedges_of_a_block_enclose_all_its_carving() {
-        let def = FountainDef::at((0.0, 0.0));
+        let def = FountainDef::at((0.0, 0.0).into());
         let materials = [MaterialId(0), MaterialId(1)];
         let design = def.standing();
         let looks = def.sculpted().looks(&materials);

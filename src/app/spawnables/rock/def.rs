@@ -39,7 +39,7 @@ use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::Sculpture;
 use crate::shape::PieceHull;
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::{GroundSpot, TerrainWorld};
 
 /// Most a rock leans off upright, in degrees. Enough that a row of them does
 /// not all sit square to the sky.
@@ -57,8 +57,8 @@ const RELEASE_DEPTH: f32 = 0.5;
 
 #[derive(Deserialize)]
 pub struct RockDef {
-    /// Position (x, z). Y is determined by terrain surface height.
-    pub pos: (f32, f32),
+    /// The ground it is bedded in.
+    pub pos: GroundSpot,
     /// Length of the rock's longest side, in metres.
     #[serde(default = "RockDef::default_size")]
     pub size: f32,
@@ -147,7 +147,7 @@ impl Spawnable for RockDef {
         // Bedded from the lowest ground under it, so no edge stands clear of
         // a slope.
         let bedding = (highest - lowest) * self.bury;
-        let centre = Point3::new(self.pos.0, ground.lowest() - bedding - lowest, self.pos.1);
+        let centre = Point3::new(self.pos.x, ground.lowest() - bedding - lowest, self.pos.z);
 
         let model = weathered_model(
             &hull,
@@ -217,12 +217,12 @@ struct Ground {
 impl Ground {
     /// Sampled at the centre and at four points `radius` out from it. `None`
     /// if there is no ground at the centre.
-    fn under(terrain: &TerrainWorld, pos: (f32, f32), radius: f32) -> Option<Self> {
-        let centre = terrain.mesh_surface_height_at(pos.0, pos.1)?;
-        let mut samples = vec![Point3::new(pos.0, centre, pos.1)];
+    fn under(terrain: &TerrainWorld, pos: GroundSpot, radius: f32) -> Option<Self> {
+        let centre = pos.ground(terrain)?;
+        let mut samples = vec![Point3::new(pos.x, centre, pos.z)];
         for (dx, dz) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-            let (x, z) = (pos.0 + dx * radius, pos.1 + dz * radius);
-            if let Some(y) = terrain.mesh_surface_height_at(x, z) {
+            let (x, z) = (pos.x + dx * radius, pos.z + dz * radius);
+            if let Some(y) = terrain.mesh_surface_height_near(x, centre, z) {
                 samples.push(Point3::new(x, y, z));
             }
         }

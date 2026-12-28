@@ -41,6 +41,7 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::look::{Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
 use super::sculpted::Exhibit;
+use crate::app::spawnables::shared::ground::named_ground;
 use crate::app::spawnables::MaterialCtx;
 use crate::app::spawnables::Spawnable;
 use crate::character::CharacterIntent;
@@ -58,7 +59,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots};
 use crate::shape::{Clay, Ellipsoid, Fold, Lump, Membrane, Relief, Strands, Trimmed};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
@@ -190,7 +191,7 @@ const HEARING: f32 = 11.0;
 /// embedded once the terrain around it is reshaped.
 #[derive(Deserialize)]
 pub struct RollerDef {
-    pub pos: (f32, f32),
+    pub pos: GroundSpot,
 
     #[serde(default = "RollerDef::default_radius")]
     pub radius: f32,
@@ -919,18 +920,11 @@ impl Spawnable for RollerDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-        // No terrain beneath the authored position means the level moved and
-        // this creature's spot went with it. Dropping it silently beats
-        // spawning something that falls forever.
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
-        let initial_pos = Point3::new(self.pos.0, surface_y + self.radius, self.pos.1);
+        let initial_pos = Point3::new(self.pos.x, surface_y + self.radius, self.pos.z);
 
         let model = self.look(materials);
         let husk = Shell {
@@ -1216,7 +1210,7 @@ mod tests {
     fn a_roller_of_another_size_is_the_same_pod_scaled() {
         let sculpted = LOOK.exhibited();
         let big = RollerDef {
-            pos: (0.0, 0.0),
+            pos: (0.0, 0.0).into(),
             radius: 0.9,
             speed: RollerDef::default_speed(),
             spin_up_time: RollerDef::default_spin_up_time(),

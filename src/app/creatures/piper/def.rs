@@ -28,7 +28,8 @@ use crate::animation::FootSide;
 use crate::app::creatures::likeness;
 use crate::app::creatures::look::Likeness;
 use crate::app::creatures::palette::{self, Paint, BESTIARY};
-use crate::app::creatures::sculpted::{all_round, ground_under, Exhibit};
+use crate::app::creatures::sculpted::{all_round, Exhibit};
+use crate::app::spawnables::shared::ground::named_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, ProceduralMesh, Renderable, RigidBodyComponent,
@@ -50,6 +51,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{Part, Sculpture};
 use crate::shape::Clay;
 use crate::systems::PhysicsResource;
+use crate::terrain::GroundSpot;
 
 /// The name its cheeks are kept under.
 const KIND: &str = "piper";
@@ -100,8 +102,8 @@ const CHEEKS_TIGHT: f32 = 1.05;
 /// A piper.
 #[derive(Deserialize)]
 pub struct PiperDef {
-    /// Position (x, z). It squats on the ground there.
-    pub pos: (f32, f32),
+    /// The ground it squats on.
+    pub pos: GroundSpot,
 }
 
 impl PiperDef {
@@ -310,10 +312,10 @@ impl Spawnable for PiperDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let Some(ground) = ground_under(world, self.pos) else {
+        let Some(ground) = named_ground(world, self.pos) else {
             return Vec::new();
         };
-        let at = Point3::new(self.pos.0, ground + RADIUS, self.pos.1);
+        let at = Point3::new(self.pos.x, ground + RADIUS, self.pos.z);
         let (body, keep_upright) = {
             let mut physics = world.write_resource::<PhysicsResource>();
             Self::create_body(&mut physics.world, at)

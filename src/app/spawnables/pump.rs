@@ -26,6 +26,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::ColliderSurface;
+use super::shared::ground::named_ground;
 use super::shared::rose_stone::{self, MATERIAL_COUNT, STONE};
 use super::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -41,7 +42,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{millimetres, MadeOnce, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::{GroundSpot, TerrainWorld};
 
 /// How much of the bulb's radius its centre stands above the bed: the rest
 /// of its lower half is bedded.
@@ -77,8 +78,8 @@ type SizeKey = (i32, i32);
 /// A pump standing in a pond.
 #[derive(Deserialize)]
 pub struct PumpDef {
-    /// Position (x, z). It stands on the bed there.
-    pub pos: (f32, f32),
+    /// The bed it stands on.
+    pub pos: GroundSpot,
     /// Radius of its bulb, m.
     #[serde(default = "PumpDef::default_radius")]
     pub radius: f32,
@@ -293,14 +294,10 @@ impl Spawnable for PumpDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let bed = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-        let Some(bed) = bed else {
+        let Some(bed) = named_ground(world, self.pos) else {
             return Vec::new();
         };
-        let centre = Point3::new(self.pos.0, bed + BULB_STAND * self.radius, self.pos.1);
+        let centre = Point3::new(self.pos.x, bed + BULB_STAND * self.radius, self.pos.z);
         let fitted = self.fitted();
 
         let (body, weld, moved) = {
@@ -348,7 +345,7 @@ impl Spawnable for PumpDef {
             .with(pump)
             .with(TerrainAnchored::at(
                 vec![weld],
-                vec![Point3::new(self.pos.0, bed - 0.1, self.pos.1)],
+                vec![Point3::new(self.pos.x, bed - 0.1, self.pos.z)],
             ))
             .build()]
     }
@@ -436,7 +433,7 @@ mod tests {
 
         fn spawn_pump(&mut self, x: f32) -> Entity {
             let pump = PumpDef {
-                pos: (x, 0.0),
+                pos: (x, 0.0).into(),
                 radius: PumpDef::default_radius(),
                 height: PumpDef::default_height(),
                 rate: PumpDef::default_rate(),
@@ -581,7 +578,7 @@ mod tests {
 /// tests and bench sheet (`app::sculptures`).
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     let pump = PumpDef {
-        pos: (0.0, 0.0),
+        pos: (0.0, 0.0).into(),
         radius: PumpDef::default_radius(),
         height: PumpDef::default_height(),
         rate: PumpDef::default_rate(),

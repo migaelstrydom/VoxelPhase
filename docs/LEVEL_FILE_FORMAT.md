@@ -154,8 +154,16 @@ low sits in the ground. An object gets its height in one of three ways:
 | Placement | Written as | Height |
 |-----------|------------|--------|
 | **Authored** | `Crate(pos: (x, y, z), ..)` | Exactly as written. Right for what is meant to hang (a solid, a lamp) or to start somewhere particular. |
-| **Anchored** | `Rock(pos: (x, z))`, `Menhir`, `Pump`, `Fountain`, `FencePost`, creatures, mechanisms | The spawnable reads the terrain surface itself. |
+| **Anchored** | `Rock(pos: (x, z))`, `Menhir`, `Pump`, `Fountain`, `FencePost`, plants, creatures, mechanisms | The spawnable reads the terrain surface itself: the highest there, or with `pos: (x, y, z)` the one nearest `y`. |
 | **Dropped** | `Dropped(Crate(pos: (x, y, z), ..))` | Falls straight down from `(x, y, z)` until it touches something. |
+
+An anchored object given `(x, z)` stands on the highest ground there, which over a cave is
+the hill and beside a cliff may be an overhang's top. To stand it on a lower ground, give that
+ground's height as well: `EggWalker(pos: (12.0, -8.0, 30.0))` stands on the cave floor at
+about -8. The height only picks the ground, so it need not be exact, but it must be nearer
+that ground than any other; for something that swims it is the bed's, not the water's.
+`level_check` warns when the nearest ground is more than a metre from it. A flying fish needs
+a tall cave: it cruises 6 m over the floor and does not look for a roof.
 
 `Dropped` wraps any authored object; the loader rejects it around an anchored one or around
 another `Dropped`. What it does, in `level::drop`:
@@ -509,7 +517,7 @@ pub enum LevelObject {
     /// spouts: it makes no water, and stops when its intake is dry. Loose
     /// (its bed blasted), it pumps whichever way it lies.
     Pump {
-        pos: (f32, f32),  // (x, z): stands on the bed there
+        pos: GroundSpot,  // (x, z) or (x, y, z): stands on the bed there
         radius: f32,      // default 0.45, of its bulb
         height: f32,      // default 1.8, of its head above the bed
         rate: f32,        // default 0.4 m³/s
@@ -523,7 +531,7 @@ pub enum LevelObject {
     /// then wells out of the top of whatever whole pipe
     /// is still joined to the base.
     Fountain {
-        pos: (f32, f32),  // (x, z): stands on the bed there
+        pos: GroundSpot,  // (x, z) or (x, y, z): stands on the bed there
         scale: f32,       // default 1.0
         rate: f32,        // default 0.6 m³/s
         jet_speed: f32,   // default 4.5 m/s

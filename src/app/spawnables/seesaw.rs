@@ -12,6 +12,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
+use super::shared::ground::named_ground;
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
@@ -28,7 +29,7 @@ use crate::rendering::physical_finish::PhysicalSurface;
 use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Block, Faceted, SurfaceUvs};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 128;
@@ -42,8 +43,8 @@ const FULCRUM: Slot = Slot(0);
 
 #[derive(Deserialize)]
 pub struct SeesawDef {
-    /// Position (x, z). Y is determined by terrain surface height.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
     /// Half-length of the beam along X.
     #[serde(default = "SeesawDef::default_beam_half_length")]
     pub beam_half_length: f32,
@@ -166,7 +167,7 @@ impl SeesawDef {
     }
 
     /// A seesaw at `pos` of the level file's defaults.
-    fn default_at(pos: (f32, f32)) -> Self {
+    fn default_at(pos: GroundSpot) -> Self {
         Self {
             pos,
             beam_half_length: Self::default_beam_half_length(),
@@ -244,18 +245,13 @@ impl Spawnable for SeesawDef {
         let seat_mat = materials[1];
         let fulcrum_mat = materials[2];
 
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
         let pivot_y = surface_y + self.fulcrum_height;
         let beam_center_y = pivot_y + self.beam_half_thickness;
-        let beam_pos = Point3::new(self.pos.0, beam_center_y, self.pos.1);
+        let beam_pos = Point3::new(self.pos.x, beam_center_y, self.pos.z);
 
         let seat_he = self.seat_half_extents();
         let back_he = self.backrest_half_extents();
@@ -336,7 +332,7 @@ impl Spawnable for SeesawDef {
             (body, anchor, anchor)
         };
 
-        let anchor_check = Point3::new(self.pos.0, surface_y - 0.1, self.pos.1);
+        let anchor_check = Point3::new(self.pos.x, surface_y - 0.1, self.pos.z);
 
         let beam_entity = world
             .create_entity()
@@ -355,9 +351,9 @@ impl Spawnable for SeesawDef {
         // --- Fulcrum (separate body, fully pinned) ---
         let (fulcrum_actual_height, fulcrum_base_half, fulcrum_depth) = self.fulcrum_size();
         let fulcrum_pos = Point3::new(
-            self.pos.0,
+            self.pos.x,
             surface_y + fulcrum_actual_height * 0.5,
-            self.pos.1,
+            self.pos.z,
         );
 
         let (fulcrum_verts, fulcrum_faces) =
@@ -577,7 +573,7 @@ fn generate_painted_wood(seed: u32, paint_colour: Rgb) -> Vec<u8> {
 /// tests and bench sheet (`app::sculptures`): the tilting beam and the
 /// fulcrum of a seesaw of the default size.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    let seesaw = SeesawDef::default_at((0.0, 0.0));
+    let seesaw = SeesawDef::default_at((0.0, 0.0).into());
     let (height, base_half_x, depth) = seesaw.fulcrum_size();
     vec![
         ("seesaw_beam", seesaw.beam_sculpture()),

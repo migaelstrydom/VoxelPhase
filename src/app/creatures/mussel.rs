@@ -35,8 +35,9 @@ use specs::{Builder, Entity, World, WorldExt};
 use super::anatomy::{self, LIMB_GRAIN};
 use super::look::{Likeness, Painted};
 use super::palette::{self, Paint, BESTIARY};
-use super::sculpted::{all_round, ground_under, Exhibit};
+use super::sculpted::{all_round, Exhibit};
 use crate::animation::FootSide;
+use crate::app::spawnables::shared::ground::named_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, Renderable, RigidBodyComponent, Velocity,
@@ -50,6 +51,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Veins};
 use crate::shape::{Clay, Ellipsoid, Fold, Lump, Membrane, Relief, Shape, Strands, Trimmed};
 use crate::systems::PhysicsResource;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
@@ -187,8 +189,8 @@ const ANKLE: f32 = 0.075;
 /// A mussel.
 #[derive(Deserialize)]
 pub struct MusselDef {
-    /// Position (x, z). It lies on the ground there.
-    pub pos: (f32, f32),
+    /// The ground it lies on.
+    pub pos: GroundSpot,
 }
 
 /// Rises smoothly from 0 to 1 as `t` does.
@@ -1211,11 +1213,11 @@ impl Spawnable for MusselDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let Some(ground) = ground_under(world, self.pos) else {
+        let Some(ground) = named_ground(world, self.pos) else {
             return Vec::new();
         };
         let slab = vector(SLAB);
-        let at = Point3::new(self.pos.0, ground + slab.y, self.pos.1);
+        let at = Point3::new(self.pos.x, ground + slab.y, self.pos.z);
         let body = {
             let mut physics = world.write_resource::<PhysicsResource>();
             let body = physics.world.create_body(

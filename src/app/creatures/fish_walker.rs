@@ -43,6 +43,7 @@ use crate::model::Model;
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Mottle, Part, Sculpture, Slot, Spot, Tint};
 use crate::shape::{Clay, Ellipsoid, Fin, FinHole, FinPaint, FinRay, Lump, Relief};
+use crate::terrain::GroundSpot;
 use crate::utils::noise::scatter;
 
 /// What it is made of, each its own slot: its trunk, gills and fins; its
@@ -174,8 +175,8 @@ const FOOT_LENGTH: f32 = 0.23;
 /// A fish-walker.
 #[derive(Deserialize)]
 pub struct FishWalkerDef {
-    /// Position (x, z). It stands on the ground there.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
 }
 
 /// The point `round` radians round an arch from its front, for an arch

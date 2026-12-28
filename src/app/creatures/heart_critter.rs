@@ -17,6 +17,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use crate::animation::critter::{CritterAnimator, CritterRigConfig};
+use crate::app::spawnables::shared::ground::named_ground;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::character::{CharacterIntent, CharacterState, Grounding, LocomotionConfig};
 use crate::collision::ConvexShape;
@@ -31,7 +32,7 @@ use crate::physics::{
 };
 use crate::rendering::material::MaterialId;
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 
 /// Light: the critter is mostly fluff, and a heavy one shoulders the
 /// player around when it bolts past.
@@ -48,10 +49,10 @@ const BRAKES: f32 = 8.0;
 /// A collectable creature that runs from the player.
 #[derive(Deserialize)]
 pub struct HeartCritterDef {
-    /// Position (x, z). Y comes from the terrain surface, since a creature
-    /// authored at a hand-picked height would either hang in the air or
-    /// start embedded once the terrain around it is reshaped.
-    pub pos: (f32, f32),
+    /// The ground it stands on. Its height is the terrain's, since a creature
+    /// authored at a hand-picked one would either hang in the air or start
+    /// embedded once the terrain around it is reshaped.
+    pub pos: GroundSpot,
 
     /// Flat-ground top speed in m/s. The player walks at 5.0 and sprints
     /// at 8.0, so the default is catchable in a straight line — the
@@ -115,18 +116,11 @@ impl Spawnable for HeartCritterDef {
         let locomotion = LocomotionConfig::creature(self.speed, radius, clearance);
         let (air_steer_speed, jump_speed) = (locomotion.air_steer_speed, locomotion.jump_speed);
 
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-        // No terrain beneath the authored position means the level moved
-        // and this creature's spot went with it. Dropping it silently beats
-        // spawning something that falls forever.
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
-        let initial_pos = Point3::new(self.pos.0, surface_y + clearance, self.pos.1);
+        let initial_pos = Point3::new(self.pos.x, surface_y + clearance, self.pos.z);
         let animator = CritterAnimator::new(rig, initial_pos, clearance, 0.0);
 
         let body_handle = {

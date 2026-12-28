@@ -48,6 +48,7 @@ use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Veins};
 use crate::shape::{Clay, Ellipsoid, Lump, Relief, Scaled, Trimmed};
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
@@ -1568,8 +1569,8 @@ fn add_hand_and_beads(part: Part) -> Part {
 /// A stalker.
 #[derive(Deserialize)]
 pub struct StalkerDef {
-    /// Position (x, z). It stands on the ground there.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
 }
 
 impl StalkerDef {

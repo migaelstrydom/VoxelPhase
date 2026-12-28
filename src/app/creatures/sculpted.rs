@@ -1,14 +1,11 @@
 //! What the creatures that are one sculpted model share: how a tool is
-//! shown one, how they perceive, and the ground they are stood on.
+//! shown one, and how they perceive.
 
 use std::sync::Arc;
-
-use specs::{World, WorldExt};
 
 use crate::model::{MeshPrimitive, Model, Transform};
 
 use crate::creature::Perception;
-use crate::terrain::TerrainWorld;
 
 /// A creature that is one model, set out in one of its states for a tool
 /// to draw.
@@ -38,14 +35,6 @@ pub fn all_round(range: f32) -> Perception {
         memory_duration: 1.5,
         target: None,
     }
-}
-
-/// The height of the ground at `at` (x, z), or `None` where there is none:
-/// the level moved, and the creature's spot went with it.
-pub fn ground_under(world: &World, at: (f32, f32)) -> Option<f32> {
-    world
-        .read_resource::<TerrainWorld>()
-        .mesh_surface_height_at(at.0, at.1)
 }
 
 #[cfg(test)]

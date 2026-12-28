@@ -22,7 +22,7 @@ use std::path::Path;
 use nalgebra::Point3;
 
 use crate::level::{world_anchor, Level, ObjectPlacement, Placement, VolumeFeature};
-use crate::terrain::{outward, SegmentFrame, TerrainWorld};
+use crate::terrain::{outward, GroundSpot, SegmentFrame, TerrainWorld};
 use crate::water::geometry::Column;
 
 use super::water_plan::WaterPlan;
@@ -237,7 +237,7 @@ fn render(level: &Level, terrain: &TerrainWorld, water: &WaterPlan) -> String {
         .objects()
         .filter_map(|(_, o)| match o.describe().placement {
             ObjectPlacement::Free(p) | ObjectPlacement::Dropped(p) => Some(p.y),
-            ObjectPlacement::TerrainAnchored { .. } => None,
+            ObjectPlacement::TerrainAnchored(spot) => spot.ground(terrain),
         })
         .collect();
     let vertical = VerticalRange::fit(&field, &object_heights);
@@ -330,9 +330,10 @@ fn object_key(s: &mut String, level: &Level, top: f32) {
             ObjectPlacement::Dropped(p) => {
                 format!("({:.1}, dropped from {:.1}, {:.1})", p.x, p.y, p.z)
             }
-            ObjectPlacement::TerrainAnchored { x, z } => {
-                format!("({x:.1}, on terrain, {z:.1})")
-            }
+            ObjectPlacement::TerrainAnchored(GroundSpot { x, y, z }) => match y {
+                Some(y) => format!("({x:.1}, on terrain near {y:.1}, {z:.1})"),
+                None => format!("({x:.1}, on terrain, {z:.1})"),
+            },
         };
         let x = MARGIN + (index / rows) as f32 * column_width;
         let y = top + 18.0 + (index % rows) as f32 * KEY_ROW_HEIGHT;
@@ -1015,9 +1016,7 @@ fn elevation_view(
         let info = object.describe();
         let (x, y) = match info.placement {
             ObjectPlacement::Free(p) | ObjectPlacement::Dropped(p) => (p.x, p.y),
-            ObjectPlacement::TerrainAnchored { x, z } => {
-                (x, terrain.approx_surface_height_at(x, z).unwrap_or(0.0))
-            }
+            ObjectPlacement::TerrainAnchored(spot) => (spot.x, spot.ground(terrain).unwrap_or(0.0)),
         };
         object_marker(s, px(x), py(y), index, &info.placement, &mut labels);
     }
@@ -1081,7 +1080,7 @@ fn object_marker(
     let fill = match placement {
         ObjectPlacement::Free(_) => "#c1440e",
         ObjectPlacement::Dropped(_) => "#7a4fa8",
-        ObjectPlacement::TerrainAnchored { .. } => "#1c6ea4",
+        ObjectPlacement::TerrainAnchored(_) => "#1c6ea4",
     };
     let _ = writeln!(
         s,

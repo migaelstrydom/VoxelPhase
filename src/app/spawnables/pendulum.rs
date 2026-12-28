@@ -14,6 +14,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
+use super::shared::ground::named_ground;
 use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
 use super::{MaterialCtx, Spawnable};
@@ -30,7 +31,7 @@ use crate::rendering::physical_finish::PhysicalSurface;
 use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Block, Cylinder, Ellipsoid, Ovoid};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_2d_periodic;
 
 /// Steel, in kg/m3. The frame is the anchor the whole toy swings from.
@@ -49,8 +50,8 @@ const ROPE_SEGMENTS: u32 = 6;
 
 #[derive(Deserialize)]
 pub struct PendulumDef {
-    /// Position (x, z). Y is determined by terrain surface height.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
     /// Height of the vertical post.
     #[serde(default = "PendulumDef::default_frame_height")]
     pub frame_height: f32,
@@ -140,7 +141,7 @@ impl PendulumDef {
     }
 
     /// A pendulum at `pos` of the level file's defaults.
-    fn default_at(pos: (f32, f32)) -> Self {
+    fn default_at(pos: GroundSpot) -> Self {
         Self {
             pos,
             frame_height: Self::default_frame_height(),
@@ -242,16 +243,11 @@ impl Spawnable for PendulumDef {
         let ball_mat = materials[1];
         let rope_mat = materials[2];
 
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
-        let frame_base = Point3::new(self.pos.0, surface_y, self.pos.1);
+        let frame_base = Point3::new(self.pos.x, surface_y, self.pos.z);
         let arm_tip = self.arm_tip_world(&frame_base);
         let ball_center = Point3::new(arm_tip.x, arm_tip.y - self.rope_length, arm_tip.z);
 
@@ -304,7 +300,7 @@ impl Spawnable for PendulumDef {
             (body, constraint)
         };
 
-        let anchor_check = Point3::new(self.pos.0, surface_y - 0.1, self.pos.1);
+        let anchor_check = Point3::new(self.pos.x, surface_y - 0.1, self.pos.z);
 
         let frame_entity = world
             .create_entity()
@@ -510,7 +506,7 @@ fn generate_beach_ball_texture(seed: u32) -> Vec<u8> {
 /// tests and bench sheet (`app::sculptures`): the frame and the ball of a
 /// pendulum of the default size, hanging and let go.
 pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    let pendulum = PendulumDef::default_at((0.0, 0.0));
+    let pendulum = PendulumDef::default_at((0.0, 0.0).into());
     vec![
         ("pendulum_frame", pendulum.frame_sculpture()),
         (

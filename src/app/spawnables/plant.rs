@@ -11,6 +11,7 @@ use std::sync::Arc;
 use nalgebra::{Isometry3, Point3, Vector3};
 use specs::{Builder, Entity, World, WorldExt};
 
+use super::shared::ground::named_ground;
 use super::shared::textures::seed_from_ground;
 use super::spawnable::MaterialCtx;
 use crate::components::{
@@ -25,7 +26,7 @@ use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::resources::textures::TextureHandle;
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::{GroundSpot, TerrainWorld};
 
 /// Leaves are matte, with a faint sheen off the tops of the sprigs.
 const LEAF_FINISH: SurfaceFinish = SurfaceFinish {
@@ -78,7 +79,7 @@ pub fn bark_material(tile: TextureHandle) -> Material {
 /// there is no ground there.
 pub fn spawn_on_ground(
     world: &mut World,
-    pos: (f32, f32),
+    pos: GroundSpot,
     materials: &[MaterialId],
     grow: impl FnOnce(u32) -> Plant,
 ) -> Vec<Entity> {
@@ -88,20 +89,19 @@ pub fn spawn_on_ground(
         bark: materials[1],
     };
     let mut plant = grow(seed);
-    let ground = {
+    let Some(ground) = named_ground(world, pos) else {
+        return Vec::new();
+    };
+    {
         let terrain = world.read_resource::<TerrainWorld>();
-        let Some(ground) = terrain.mesh_surface_height_at(pos.0, pos.1) else {
-            return Vec::new();
-        };
         sink_roots(
             &mut plant,
-            |x, z| terrain.mesh_surface_height_at(pos.0 + x, pos.1 + z),
+            |x, z| terrain.mesh_surface_height_near(pos.x + x, ground, pos.z + z),
             ground,
         );
-        ground
-    };
-    let root = Isometry3::translation(pos.0, ground, pos.1);
-    let anchor = Point3::new(pos.0, ground - ANCHOR_PROBE, pos.1);
+    }
+    let root = Isometry3::translation(pos.x, ground, pos.z);
+    let anchor = Point3::new(pos.x, ground - ANCHOR_PROBE, pos.z);
     vec![spawn_plant(world, plant, root, seed, look, anchor)]
 }
 
@@ -176,6 +176,8 @@ mod tests {
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
     use crate::foliage::Foliage;
+    use crate::level::loader::{cave_level, CAVE_FLOOR};
+    use crate::level_check::build_terrain;
     use crate::model::PartLooks;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
     use crate::physics::{
@@ -309,5 +311,34 @@ mod tests {
         );
         let sagged = (standing.position() - at).norm();
         assert!(sagged < 0.02, "the tree moved {sagged:.3} m");
+    }
+
+    /// A tree on the side of a round cave, where the floor falls away towards
+    /// the middle, has every root's tip in that floor.
+    #[test]
+    fn a_trees_roots_in_a_cave_follow_its_floor() {
+        let mut world = world();
+        world.insert(build_terrain(&cave_level("None")));
+        let (x, z) = (0.3, 2.5);
+        let materials = [MaterialId(0); PLANT_MATERIALS];
+        let tree = spawn_on_ground(&mut world, (x, CAVE_FLOOR, z).into(), &materials, |seed| {
+            LollipopSpec::default().grow(seed)
+        })[0];
+
+        let terrain = world.read_resource::<TerrainWorld>();
+        let floor = |x: f32, z: f32| terrain.mesh_surface_height_near(x, CAVE_FLOOR, z).unwrap();
+        let foot = floor(x, z);
+        let pieces = world.read_storage::<PlantPiece>();
+        let limbs = &pieces.get(tree).unwrap().plant.plant.limbs.limbs;
+        let mut roots = 0;
+        for root in limbs.iter().filter(|limb| limb.kind == LimbKind::Root) {
+            let (tip, under) = (foot + root.tip.y, floor(x + root.tip.x, z + root.tip.z));
+            assert!(
+                tip < under,
+                "a root ends at {tip} m, over the floor at {under} m"
+            );
+            roots += 1;
+        }
+        assert!(roots > 0, "the tree has no roots");
     }
 }

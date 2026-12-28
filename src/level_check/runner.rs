@@ -343,6 +343,41 @@ mod tests {
         assert!(errors.is_empty(), "surface placement flagged: {errors:?}");
     }
 
+    /// An anchored object stands on the ground nearest the height it is given,
+    /// so one far from any ground is a typo, or the ground has moved. One
+    /// about right, or without a height, is silent.
+    #[test]
+    fn a_ground_height_far_from_any_ground_is_reported() {
+        let warnings = |pos: &str| -> Vec<String> {
+            findings_of(
+                &stepped_level(&format!("EggWalker(pos: {pos})")),
+                Severity::Warning,
+            )
+            .into_iter()
+            .filter(|w| w.contains("asks for the ground near"))
+            .collect()
+        };
+        let typo = warnings("(-8.0, -6.0, 4.0)");
+        assert_eq!(typo.len(), 1, "{typo:?}");
+        assert!(typo[0].contains("EggWalker"), "{typo:?}");
+        assert!(warnings("(-8.0, 0.4, 4.0)").is_empty());
+        assert!(warnings("(-8.0, 4.0)").is_empty());
+    }
+
+    /// Nothing is spawned where there is no ground, so what was to stand
+    /// there is reported, whatever holds it up once it is awake.
+    #[test]
+    fn an_anchored_object_off_the_edge_of_the_ground_is_reported() {
+        for object in [
+            "EggWalker(pos: (90.0, 0.0))",
+            "FlyingFish(pos: (90.0, 2.0, 0.0))",
+        ] {
+            let warnings = findings_of(&stepped_level(object), Severity::Warning);
+            let missing = warnings.iter().filter(|w| w.contains("no terrain beneath"));
+            assert_eq!(missing.count(), 1, "{object}: {warnings:?}");
+        }
+    }
+
     /// A flat plain with a raised half, and one object straddling the join.
     ///
     /// The step runs along `x = 0`: everything at positive x is 4 m up. An

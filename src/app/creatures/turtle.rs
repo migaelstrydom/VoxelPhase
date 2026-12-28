@@ -30,6 +30,7 @@ use crate::sculpture::{
 };
 use crate::shape::{Ellipsoid, Ovoid, Warp};
 use crate::systems::PhysicsResource;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::scatter;
 
 use super::in_water::spawn_point_in_water;
@@ -179,10 +180,11 @@ const SKIN_PATTERN: SkinPattern = SkinPattern {
     },
 };
 
-/// A turtle. Position is `(x, z)`; it starts in the water over that point.
+/// A turtle.
 #[derive(Deserialize)]
 pub struct TurtleDef {
-    pub pos: (f32, f32),
+    /// The bed of the water it starts in.
+    pub pos: GroundSpot,
     /// How close the player may come before it edges away, m.
     #[serde(default = "TurtleDef::default_flee_range")]
     pub flee_range: f32,

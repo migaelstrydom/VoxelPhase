@@ -58,6 +58,7 @@ use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
 use crate::shape::{Clay, Ellipsoid, Lathe, Lump, Relief, Trimmed};
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
@@ -1057,10 +1058,10 @@ fn add_rump(part: Part, rig: &StiltRigConfig) -> Part {
 /// A stalking creature that pecks.
 #[derive(Deserialize)]
 pub struct PeeperDef {
-    /// Position (x, z). Y comes from the terrain surface, since a creature
-    /// authored at a hand-picked height would either hang in the air or
-    /// start embedded once the terrain around it is reshaped.
-    pub pos: (f32, f32),
+    /// The ground it stands on. Its height is the terrain's, since a creature
+    /// authored at a hand-picked one would either hang in the air or start
+    /// embedded once the terrain around it is reshaped.
+    pub pos: GroundSpot,
 
     /// Flat-ground top speed in m/s: over the player's walk and under their
     /// run, so that it is a thing you run from.

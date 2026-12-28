@@ -59,7 +59,7 @@ impl VisualScene for Fountain {
     fn shots(&self, _ctx: &SceneContext) -> EngineResult<Vec<SceneShot>> {
         let materials = rose_stone_materials();
         let ids: Vec<MaterialId> = (0..materials.len() as u32).map(MaterialId).collect();
-        let tower = FountainDef::at((0.0, 0.0));
+        let tower = FountainDef::at((0.0, 0.0).into());
         let whole = tower.model(&ids);
         let shattered = tower.shattered_model(&ids, BLOW, SPREAD);
 

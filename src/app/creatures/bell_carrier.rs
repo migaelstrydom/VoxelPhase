@@ -38,6 +38,7 @@ use crate::creature::{Brain, Punch};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot};
 use crate::shape::{Clay, Lump, Relief, Trimmed};
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
@@ -328,8 +329,8 @@ impl Exposed {
 /// A bell-carrier.
 #[derive(Deserialize)]
 pub struct BellCarrierDef {
-    /// Position (x, z). It stands on the ground there.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
 }
 
 /// 0 below `low`, 1 above `high`, eased between.

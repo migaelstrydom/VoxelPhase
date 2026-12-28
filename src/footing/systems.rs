@@ -242,7 +242,7 @@ mod tests {
     use crate::app::world_builder::WorldBuilder;
     use crate::collision::convex_hull::cube_hull;
     use crate::fracture::{Bond, PartGraph};
-    use crate::level::loader::cave_level;
+    use crate::level::loader::{cave_level, CAVE_FLOOR};
     use crate::level::{resolve_placements, Level};
     use crate::level_check::build_terrain;
     use crate::physics::{BodyType, ColliderDesc, RigidBodyDesc};
@@ -613,7 +613,7 @@ mod tests {
         world.register::<Position>();
         world.register::<ParticleEmitter>();
         let terrain = build_terrain(&cave_level("None"));
-        let foot = Point3::new(0.3, -14.3, 0.2);
+        let foot = Point3::new(0.3, CAVE_FLOOR - 0.3, 0.2);
         let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
         let footing = Footing {
             constraints: Vec::new(),
@@ -635,8 +635,8 @@ mod tests {
         let puffs: Vec<f32> = (&positions).join().map(|at| at.0.y).collect();
         assert!(!puffs.is_empty(), "no dust rose");
         assert!(
-            puffs.iter().all(|y| (y + 14.0).abs() < 0.5),
-            "dust rose at {puffs:?}, not from the floor at -14"
+            puffs.iter().all(|y| (y - CAVE_FLOOR).abs() < 0.5),
+            "dust rose at {puffs:?}, not from the floor at {CAVE_FLOOR}"
         );
     }
 }

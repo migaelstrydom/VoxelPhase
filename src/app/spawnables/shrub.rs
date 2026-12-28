@@ -13,6 +13,7 @@ use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
+use super::shared::ground::named_ground;
 use super::shared::textures::seed_from_ground;
 use super::spawnable::{MaterialCtx, Spawnable};
 use crate::components::{
@@ -23,7 +24,7 @@ use crate::foliage::{Foliage, LeafCore, Rooting, ShrubSpec, SkinSpec};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 
 /// Leaves are matte, with a faint sheen off the tops of the sprigs.
 const LEAF_FINISH: SurfaceFinish = SurfaceFinish {
@@ -37,8 +38,8 @@ const ROOTED_SINK: f32 = 0.2;
 
 #[derive(Deserialize)]
 pub struct ShrubDef {
-    /// Ground point (x, z) under its middle. Y is the terrain's there.
-    pub pos: (f32, f32),
+    /// The ground under its middle.
+    pub pos: GroundSpot,
     /// Radius of the clump, in metres.
     #[serde(default = "ShrubDef::default_radius")]
     pub radius: f32,
@@ -78,11 +79,7 @@ impl Spawnable for ShrubDef {
     fn sculpt_looks(&self) {}
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let ground = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-        let Some(ground) = ground else {
+        let Some(ground) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
@@ -95,12 +92,12 @@ impl Spawnable for ShrubDef {
         let yaw = (seed % 360) as f32 * std::f32::consts::PI / 180.0;
         let core = LeafCore::default();
         let (pose, sunk) = if self.loose {
-            let pose = core.resting_pose(&shape, Point3::new(self.pos.0, ground, self.pos.1), yaw);
+            let pose = core.resting_pose(&shape, Point3::new(self.pos.x, ground, self.pos.z), yaw);
             (pose, 0.0)
         } else {
             let sunk = self.radius * ROOTED_SINK;
             let pose = Isometry3::from_parts(
-                Translation3::new(self.pos.0, ground + shape.depth_below() - sunk, self.pos.1),
+                Translation3::new(self.pos.x, ground + shape.depth_below() - sunk, self.pos.z),
                 UnitQuaternion::from_axis_angle(&Vector3::y_axis(), yaw),
             );
             (pose, sunk)

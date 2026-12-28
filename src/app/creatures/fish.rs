@@ -49,6 +49,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots, Tint};
 use crate::shape::{Ellipsoid, Fin, FinPaint, FinRay, Ovoid, Scaled, Sweep};
 use crate::systems::PhysicsResource;
+use crate::terrain::GroundSpot;
 
 /// As dense as the water, so it neither sinks nor floats: buoyancy holds it
 /// where it swims and its fins only have to move it.
@@ -593,10 +594,11 @@ fn veil_fish() -> Sculpture {
     Sculpture::new().part(part)
 }
 
-/// A fish. Position is `(x, z)`; it starts in the water over that point.
+/// A fish.
 #[derive(Deserialize)]
 pub struct FishDef {
-    pub pos: (f32, f32),
+    /// The bed of the water it starts in.
+    pub pos: GroundSpot,
     /// How close the player may come before it bolts, m.
     #[serde(default = "FishDef::default_flee_range")]
     pub flee_range: f32,
@@ -681,7 +683,7 @@ impl Spawnable for FishDef {
             clearance: CLEARANCE * self.kind().size,
             beat_rate: 4.0,
             beat_swing: 0.12,
-            beat_phase: self.pos.0 * 3.1 + self.pos.1 * 1.7,
+            beat_phase: self.pos.x * 3.1 + self.pos.z * 1.7,
             turn_rate: 4.0,
         };
         let Some(start) =

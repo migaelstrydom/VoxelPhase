@@ -49,6 +49,7 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
 use crate::shape::{Clay, Ellipsoid, Fin, FinPaint, FinRay, Lump, Ovoid, Relief, Sweep};
 use crate::systems::PhysicsResource;
+use crate::terrain::GroundSpot;
 
 /// As dense as the water: its fins hold it at the bottom, not its weight.
 const DENSITY: f32 = 1000.0;
@@ -340,11 +341,11 @@ fn stroke() -> Stroke {
     }
 }
 
-/// A shieldback. Position is `(x, z)`; it starts on the floor of the water
-/// over that point.
+/// A shieldback.
 #[derive(Deserialize)]
 pub struct ShieldbackDef {
-    pub pos: (f32, f32),
+    /// The bed it starts on, under water.
+    pub pos: GroundSpot,
     /// How close the player may come before it slips away, m.
     #[serde(default = "ShieldbackDef::default_flee_range")]
     pub flee_range: f32,
@@ -408,7 +409,7 @@ impl Spawnable for ShieldbackDef {
             clearance: CLEARANCE,
             beat_rate: 0.7,
             beat_swing: 0.03,
-            beat_phase: self.pos.0 * 0.9 + self.pos.1 * 1.7,
+            beat_phase: self.pos.x * 0.9 + self.pos.z * 1.7,
             turn_rate: TURN_RATE,
         };
         let Some(start) =

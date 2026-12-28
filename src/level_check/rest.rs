@@ -251,7 +251,9 @@ impl RestTrial {
             if let Some(problem) = spawned.drop.as_ref().and_then(DropOutcome::problem) {
                 let at = first.unwrap_or_else(|| match entry.object.describe().placement {
                     ObjectPlacement::Free(p) | ObjectPlacement::Dropped(p) => p,
-                    ObjectPlacement::TerrainAnchored { x, z } => Point3::new(x, 0.0, z),
+                    ObjectPlacement::TerrainAnchored(spot) => {
+                        Point3::new(spot.x, spot.y.unwrap_or(0.0), spot.z)
+                    }
                 });
                 drop_problems.push(format!("{} {problem}", name(at)));
             }

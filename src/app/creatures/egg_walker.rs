@@ -39,6 +39,7 @@ use crate::rendering::colour::Colour;
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Grime, Mottle, Part, Sculpture, Slot, Spot, Spots};
 use crate::shape::{Clay, Ellipsoid, Lump, Ovoid, Relief, Sweep};
+use crate::terrain::GroundSpot;
 
 /// Its slots: the shell, what is inside it, the hands and what has run
 /// from the break, the eye and its lids, and the legs.
@@ -120,8 +121,8 @@ const ICHOR: (f32, f32, f32) = (0.2, 0.035, 0.02);
 /// An egg-walker.
 #[derive(Deserialize)]
 pub struct EggWalkerDef {
-    /// Position (x, z). It stands on the ground there.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
 }
 
 impl EggWalkerDef {

@@ -7,7 +7,7 @@
 use nalgebra::Point3;
 
 use crate::level::{Footprint, Level, ObjectPlacement, Orientable, Support};
-use crate::terrain::TerrainWorld;
+use crate::terrain::{GroundSpot, TerrainWorld};
 
 use super::report::Report;
 
@@ -65,6 +65,15 @@ const ANCHORED_OVERHANG_DROP: f32 = 1.5;
 /// two of its seventeen points over the drop. A dome left on a coast a bay
 /// was cut into has four.
 const ANCHORED_OVERHANG_SHARE: f32 = 0.15;
+
+/// How far the ground an anchored object stands on may be from the height it
+/// was given before that is worth a warning, in metres.
+///
+/// The height only has to say which ground is meant, and rough ground is tens
+/// of centimetres off its authored height. A metre off, the ground has moved,
+/// or the height is a typo, and the object may stand on another ground than
+/// its author meant.
+const SPOT_HEIGHT_LIMIT: f32 = 1.0;
 
 /// How far the ground may step across an object's footprint before it is worth
 /// a warning, in metres.
@@ -129,8 +138,9 @@ pub fn check_player_spawn(level: &Level, terrain: &TerrainWorld, report: &mut Re
 
 /// Check every authored object's placement.
 ///
-/// Terrain-anchored objects are skipped: their height is resolved from the
-/// surface at spawn time, so it cannot be authored wrongly. A dropped object's
+/// A terrain-anchored object's height is resolved from the surface at spawn
+/// time, so what is checked is that there is ground about where it says, and
+/// across its footprint if it is bedded in it. A dropped object's
 /// height is derived too, and what it lands on may be another object, which
 /// the terrain cannot speak for: only where its fall starts is checked here,
 /// and the rest trial judges where it lands.
@@ -140,15 +150,23 @@ pub fn check_objects(level: &Level, terrain: &TerrainWorld, report: &mut Report)
         let (pos, dropped) = match info.placement {
             ObjectPlacement::Free(pos) => (pos, false),
             ObjectPlacement::Dropped(pos) => (pos, true),
-            ObjectPlacement::TerrainAnchored { x, z } => {
+            ObjectPlacement::TerrainAnchored(spot) => {
                 let at = format!(
-                    "{} #{} in '{}' at ({x:.1}, {z:.1})",
+                    "{} #{} in '{}' at ({:.1}, {:.1})",
                     info.kind,
                     index + 1,
                     level.segments[segment].name,
+                    spot.x,
+                    spot.z,
                 );
+                let Some(ground) = spot.ground(terrain) else {
+                    report.warn("objects", format!("{at} has no terrain beneath it"));
+                    continue;
+                };
+                check_spot_height(spot, ground, &at, report);
                 if info.support == Support::Bedded {
-                    check_anchored_footprint(terrain, (x, z), info.footprint, &at, report);
+                    let centre = Point3::new(spot.x, ground, spot.z);
+                    check_anchored_footprint(terrain, centre, info.footprint, &at, report);
                 }
                 continue;
             }
@@ -188,6 +206,26 @@ pub fn check_objects(level: &Level, terrain: &TerrainWorld, report: &mut Report)
     }
 }
 
+/// Check that an anchored object that was given a height stands, at
+/// `ground`, about there.
+///
+/// It is stood on the nearest ground, however far that is: in a cave whose
+/// floor was since dug deeper, that may be the hill over it.
+fn check_spot_height(spot: GroundSpot, ground: f32, at: &str, report: &mut Report) {
+    let Some(y) = spot.y else {
+        return;
+    };
+    if (ground - y).abs() > SPOT_HEIGHT_LIMIT {
+        report.warn(
+            "objects",
+            format!(
+                "{at} asks for the ground near {y:.1} m, and the nearest there is at \
+                 {ground:.1} m, where it will stand"
+            ),
+        );
+    }
+}
+
 /// Check that an object set into the ground stands on ground across its
 /// footprint, not only at its centre.
 ///
@@ -198,28 +236,24 @@ pub fn check_objects(level: &Level, terrain: &TerrainWorld, report: &mut Report)
 /// its centre is still on ground.
 fn check_anchored_footprint(
     terrain: &TerrainWorld,
-    (x, z): (f32, f32),
+    centre: Point3<f32>,
     footprint: Footprint,
     at: &str,
     report: &mut Report,
 ) {
-    let Some(&centre) = terrain.mesh_surface_heights_at(x, z).first() else {
-        report.warn("objects", format!("{at} has no terrain beneath it"));
-        return;
-    };
-    let step = terrain.voxel_size_at(Point3::new(x, centre, z));
+    let step = terrain.voxel_size_at(centre);
     if !footprint.spans_more_than(step) {
         return;
     }
     // Ground under the edge may stand above the centre's (a rock bedded on a
     // slope); look for it from a footprint's height up.
-    let above = centre + footprint.reach();
-    let samples = footprint.samples((x, z), step);
+    let above = centre.y + footprint.reach();
+    let samples = footprint.samples((centre.x, centre.z), step);
     let overhanging = samples
         .iter()
         .filter(|(sx, sz)| {
             surface_below(terrain, Point3::new(*sx, above, *sz))
-                .is_none_or(|h| h < centre - ANCHORED_OVERHANG_DROP)
+                .is_none_or(|h| h < centre.y - ANCHORED_OVERHANG_DROP)
         })
         .count();
     let total = samples.len();

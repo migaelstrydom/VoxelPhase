@@ -12,11 +12,12 @@ use super::spawnable::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
 use crate::plants::LollipopSpec;
 use crate::rendering::material::MaterialId;
+use crate::terrain::GroundSpot;
 
 #[derive(Deserialize)]
 pub struct TreeDef {
-    /// Ground point (x, z) the trunk grows from. Y is the terrain's there.
-    pub pos: (f32, f32),
+    /// The ground the trunk grows from.
+    pub pos: GroundSpot,
     /// Height from the ground to the top of its leaves, in metres.
     #[serde(default = "TreeDef::default_height")]
     pub height: f32,

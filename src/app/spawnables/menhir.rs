@@ -21,6 +21,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
+use super::shared::ground::named_ground;
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::textures::seed_from_ground;
 use super::stone::{weathered_model, weathered_stone, StoneTexture};
@@ -38,7 +39,7 @@ use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::Sculpture;
 use crate::shape::PieceHull;
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 
 /// Longitude segments (around the equator).
 const SEGMENTS: usize = 8;
@@ -57,8 +58,8 @@ const LIMITS: HullLimits = HullLimits {
 
 #[derive(Deserialize)]
 pub struct MenhirDef {
-    /// Position (x, z). Y is determined by terrain surface height.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
     /// Half-height of the full stone (including buried portion).
     #[serde(default = "MenhirDef::default_half_height")]
     pub half_height: f32,
@@ -117,12 +118,7 @@ impl Spawnable for MenhirDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let material = materials[0];
 
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
@@ -130,7 +126,7 @@ impl Spawnable for MenhirDef {
         let buried_depth = full_height * BURIED_FRACTION;
 
         let center_y = surface_y - buried_depth + self.half_height;
-        let initial_pos = Point3::new(self.pos.0, center_y, self.pos.1);
+        let initial_pos = Point3::new(self.pos.x, center_y, self.pos.z);
 
         let egg = EggParams {
             half_height: self.half_height,
@@ -167,7 +163,7 @@ impl Spawnable for MenhirDef {
             }
 
             let local_anchor = Vector3::new(0.0, -self.half_height, 0.0);
-            let world_anchor = Point3::new(self.pos.0, surface_y - buried_depth, self.pos.1);
+            let world_anchor = Point3::new(self.pos.x, surface_y - buried_depth, self.pos.z);
 
             let fixed_handle = physics.world.create_constraint(ConstraintKind::world_fixed(
                 body_handle,
@@ -181,7 +177,7 @@ impl Spawnable for MenhirDef {
             (body_handle, fixed_handle, fixed_handle)
         };
 
-        let anchor_check = Point3::new(self.pos.0, surface_y - 0.1, self.pos.1);
+        let anchor_check = Point3::new(self.pos.x, surface_y - 0.1, self.pos.z);
 
         vec![world
             .create_entity()

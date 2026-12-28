@@ -54,7 +54,7 @@ use crate::rendering::material::{Material, MaterialId};
 use crate::rendering::substance;
 use crate::sculpture::{millimetres, MadeOnce, SculptCache, Sculpted, Sculpture};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::{GroundSpot, TerrainWorld};
 
 /// What one outcrop's look is told apart by: its form, its scale in
 /// millimetres, its seed, and the paint of its stone.
@@ -105,8 +105,8 @@ const FOOT_SAMPLES: usize = 8;
 /// A sculpted garden rock from the catalogue.
 #[derive(Deserialize)]
 pub struct OutcropDef {
-    /// Position (x, z). It stands on the ground there.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
     /// Which form, and what is chosen of it.
     pub form: OutcropForm,
     /// Its size against the form at scale 1.
@@ -198,23 +198,23 @@ impl OutcropDef {
         }
     }
 
-    /// The height its foot is set at near `(x, z)`: the lowest ground
+    /// The height its foot is set at near its spot: the lowest ground
     /// round its footprint, so that on a slope no side of it floats. Ground
     /// that falls away from under its middle steeper than 45° is the foot of
     /// a drop it stands over, at a brink or on a spire narrower than itself.
     fn foot_height(&self, terrain: &TerrainWorld) -> Option<f32> {
-        let centre = terrain.mesh_surface_height_at(self.pos.0, self.pos.1)?;
+        let centre = self.pos.ground(terrain)?;
         let reach = FOOT_REACH * self.form.footprint() * self.scale;
         let around = (0..FOOT_SAMPLES).map(|k| {
             let azimuth = TAU * k as f32 / FOOT_SAMPLES as f32;
             (
-                self.pos.0 + reach * azimuth.cos(),
-                self.pos.1 + reach * azimuth.sin(),
+                self.pos.x + reach * azimuth.cos(),
+                self.pos.z + reach * azimuth.sin(),
             )
         });
         Some(
             around
-                .filter_map(|(x, z)| terrain.mesh_surface_height_at(x, z))
+                .filter_map(|(x, z)| terrain.mesh_surface_height_near(x, centre, z))
                 .filter(|ground| centre - ground <= reach)
                 .fold(centre, f32::min),
         )
@@ -262,7 +262,7 @@ impl Spawnable for OutcropDef {
         let Some(foot) = foot else {
             return Vec::new();
         };
-        vec![self.spawn_on(world, Point3::new(self.pos.0, foot, self.pos.1), materials)]
+        vec![self.spawn_on(world, Point3::new(self.pos.x, foot, self.pos.z), materials)]
     }
 }
 
@@ -325,7 +325,7 @@ impl OutcropDef {
         let footings = {
             let terrain = world.try_fetch::<TerrainWorld>();
             let ground = |x, z| match &terrain {
-                Some(terrain) => terrain.mesh_surface_height_at(x, z),
+                Some(terrain) => terrain.mesh_surface_height_near(x, foot.y, z),
                 None => Some(foot.y),
             };
             let least = BEDDED.min(0.5 * SUNK * self.scale);
@@ -452,6 +452,7 @@ mod tests {
     use crate::footing::{Held, Outline, TerrainAnchorSystem, ToppleRule, Verdict};
     use crate::glass::GlassBubbles;
     use crate::held::{HeldTiles, HeldTilesSystem};
+    use crate::level::loader::{cave_level, CAVE_FLOOR};
     use crate::level::{resolve_placements, Level};
     use crate::level_check::build_terrain;
     use crate::model::MeshPrimitive;
@@ -496,7 +497,7 @@ mod tests {
 
     fn spires() -> OutcropDef {
         OutcropDef {
-            pos: (0.0, 0.0),
+            pos: (0.0, 0.0).into(),
             form: OutcropForm::Spires {
                 spikes: 5,
                 style: SpireStyle::Finials,
@@ -604,7 +605,7 @@ mod tests {
 
     fn dome() -> OutcropDef {
         OutcropDef {
-            pos: (0.0, 0.0),
+            pos: (0.0, 0.0).into(),
             form: OutcropForm::Dome {
                 holes: 3,
                 notches: 1,
@@ -934,6 +935,30 @@ mod tests {
                     def.form
                 );
             }
+        }
+    }
+
+    /// In a cave only what stands in its floor holds a rock: under the hill
+    /// over it is all of the rock, up to its top.
+    #[test]
+    fn in_a_cave_it_is_held_by_the_floor() {
+        let mut world = world();
+        world.insert(build_terrain(&cave_level("None")));
+        let rock = OutcropDef {
+            pos: (0.0, CAVE_FLOOR, 0.0).into(),
+            ..dome()
+        };
+        let outcrop = rock.spawn(&mut world, &[MaterialId(0), MaterialId(1)])[0];
+        let terrain = world.read_resource::<TerrainWorld>();
+        let anchored = world.read_storage::<TerrainAnchored>();
+        let footings = anchored.get(outcrop).expect("it is held").footings();
+        assert!(!footings.is_empty(), "it stands on nothing");
+        for point in footings.iter().flat_map(|footing| &footing.points) {
+            let floor = terrain.mesh_surface_height_near(point.x, CAVE_FLOOR, point.z);
+            assert!(
+                floor.is_some_and(|floor| floor >= point.y),
+                "it is held at {point}, over the floor at {floor:?}"
+            );
         }
     }
 

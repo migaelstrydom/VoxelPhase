@@ -24,7 +24,7 @@ use crate::fracture::DebrisBudget;
 use crate::meadow::MeadowConfig;
 use crate::objective::AfterDeath;
 use crate::plants::{CypressSpec, LollipopSpec};
-use crate::terrain::SegmentFrame;
+use crate::terrain::{GroundSpot, SegmentFrame};
 use crate::trampoline::TrampolineShape;
 
 use super::daylight::Daylight;
@@ -1388,8 +1388,8 @@ pub enum LevelObject {
     /// water and throws it from spouts round its upper bulb. Its spire,
     /// bulb, column and arms break off at their necks.
     Fountain {
-        /// Position (x, z). It stands on the bed there.
-        pos: (f32, f32),
+        /// The bed it stands on.
+        pos: GroundSpot,
         /// Its size against the 6.4 m tower of scale 1.
         #[serde(default = "FountainDef::default_scale")]
         scale: f32,
@@ -1405,9 +1405,9 @@ pub enum LevelObject {
     /// breaks its spikes, horns and ring off, bites into a dome or an egg,
     /// and bursts the glass in its openings.
     Outcrop {
-        /// Position (x, z). It stands on the lowest ground round its
-        /// footprint there, its sides over any that falls away steeply.
-        pos: (f32, f32),
+        /// The ground it stands on: the lowest round its footprint there, its
+        /// sides over any that falls away steeply.
+        pos: GroundSpot,
         /// Which form, and what is chosen of it, e.g. `Spires(spikes: 5)`.
         form: OutcropForm,
         /// Its size against the form at scale 1.
@@ -1429,8 +1429,8 @@ pub enum LevelObject {
     /// A stone bulb with a standpipe, welded into the bed of a pond, that
     /// lifts the pond's water and throws it from spouts round the pipe's head.
     Pump {
-        /// Position (x, z). It stands on the bed there.
-        pos: (f32, f32),
+        /// The bed it stands on.
+        pos: GroundSpot,
         #[serde(default = "PumpDef::default_radius")]
         radius: f32,
         /// Height of the pipe's head above the bed, m.
@@ -1444,8 +1444,8 @@ pub enum LevelObject {
         jet_speed: f32,
     },
     Menhir {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "MenhirDef::default_half_height")]
         half_height: f32,
         #[serde(default = "MenhirDef::default_bottom_radius")]
@@ -1458,8 +1458,8 @@ pub enum LevelObject {
     /// Small field stone bedded in the terrain, a different shape per seed.
     /// Released when terrain is destroyed.
     Rock {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it is bedded in.
+        pos: GroundSpot,
         #[serde(default = "RockDef::default_size")]
         size: f32,
         #[serde(default)]
@@ -1473,8 +1473,8 @@ pub enum LevelObject {
     /// wade through its leaves, and a blast tears it loose. Loose, it is a
     /// clump on a light core that tumbles and stops.
     Shrub {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         /// Radius of the clump, in metres.
         #[serde(default = "ShrubDef::default_radius")]
         radius: f32,
@@ -1490,8 +1490,8 @@ pub enum LevelObject {
     /// leaves, or a fork of branches under several. Its leaves drag what
     /// passes through them as a shrub's do; a blast does not tear them off.
     Tree {
-        /// Position (x, z) of the trunk's foot. Y is the terrain's there.
-        pos: (f32, f32),
+        /// The ground the trunk grows from.
+        pos: GroundSpot,
         /// Height from the ground to the top of its leaves, in metres.
         #[serde(default = "TreeDef::default_height")]
         height: f32,
@@ -1505,8 +1505,8 @@ pub enum LevelObject {
     /// Cypress — one tall, narrow crown of leaves on a short, solid trunk.
     /// Its crown breaks off under a blast close to it, loose as a shrub.
     Cypress {
-        /// Position (x, z) of the trunk's foot. Y is the terrain's there.
-        pos: (f32, f32),
+        /// The ground the trunk grows from.
+        pos: GroundSpot,
         /// Height from the ground to the top of its leaves, in metres.
         #[serde(default = "CypressDef::default_height")]
         height: f32,
@@ -1516,8 +1516,8 @@ pub enum LevelObject {
     },
     /// Vertical post anchored to terrain. Released when terrain is destroyed.
     FencePost {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "FencePostDef::default_half_height")]
         half_height: f32,
         #[serde(default = "FencePostDef::default_radius")]
@@ -1530,8 +1530,8 @@ pub enum LevelObject {
     /// Not a prop: it carries a brain and hit points, and it will come after
     /// whoever placed it. See `src/app/creatures/`.
     Roller {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "RollerDef::default_radius")]
         radius: f32,
         #[serde(default = "RollerDef::default_speed")]
@@ -1544,8 +1544,8 @@ pub enum LevelObject {
     /// Heart critter — a small creature that runs from the player and
     /// restores hit points to whoever catches it. See `src/app/creatures/`.
     HeartCritter {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "HeartCritterDef::default_speed")]
         speed: f32,
         #[serde(default = "HeartCritterDef::default_flee_range")]
@@ -1557,16 +1557,16 @@ pub enum LevelObject {
     /// the water over its position; nothing spawns where there is none.
     /// See `src/app/creatures/`.
     Fish {
-        /// Position (x, z). Y is a share of the way down the water there.
-        pos: (f32, f32),
+        /// The bed of the water it starts in.
+        pos: GroundSpot,
         #[serde(default = "FishDef::default_flee_range")]
         flee_range: f32,
     },
     /// Turtle — a sea turtle cruising just under the surface. Starts in the
     /// water over its position. See `src/app/creatures/`.
     Turtle {
-        /// Position (x, z). Y is just under the water's surface there.
-        pos: (f32, f32),
+        /// The bed of the water it starts in.
+        pos: GroundSpot,
         #[serde(default = "TurtleDef::default_flee_range")]
         flee_range: f32,
     },
@@ -1574,8 +1574,8 @@ pub enum LevelObject {
     /// over the floor of the shallows. Starts on the floor of the water
     /// over its position. See `src/app/creatures/`.
     Shieldback {
-        /// Position (x, z). Y is the floor of the water there.
-        pos: (f32, f32),
+        /// The bed it starts on.
+        pos: GroundSpot,
         #[serde(default = "ShieldbackDef::default_flee_range")]
         flee_range: f32,
     },
@@ -1583,8 +1583,8 @@ pub enum LevelObject {
     /// notices. Fragile and killable, unlike the roller.
     /// See `src/app/creatures/`.
     Peeper {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "PeeperDef::default_speed")]
         speed: f32,
         #[serde(default = "PeeperDef::default_sight_range")]
@@ -1596,42 +1596,42 @@ pub enum LevelObject {
     /// pecks from a long way off.
     /// See `src/app/creatures/`.
     Stalker {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
     },
     /// EggWalker — a cracked eggshell on two legs: quick, weak, and meant to come
     /// several at a time.
     /// See `src/app/creatures/`.
     EggWalker {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
     },
     /// FishWalker — a fish on a man's legs that follows its quarry into water.
     /// See `src/app/creatures/`.
     FishWalker {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
     },
     /// BellCarrier — a small thing under a bronze bell that nothing can hurt; it is
     /// dealt with by where it is made to walk.
     /// See `src/app/creatures/`.
     BellCarrier {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
     },
     /// Piper — a bagpipe that squats where it is put and lobs bombs at whoever
     /// it can see.
     /// See `src/app/creatures/`.
     Piper {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
     },
     /// FlyingFish — a winged fish that holds a height over the ground and stoops on
     /// whoever is in the open.
     /// See `src/app/creatures/`.
     FlyingFish {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         /// How far from there it hunts, m; without one, wherever it sees
         /// someone.
         #[serde(default)]
@@ -1640,13 +1640,13 @@ pub enum LevelObject {
     /// Mussel — a great shell lying open that snaps shut on whoever steps into it.
     /// See `src/app/creatures/`.
     Mussel {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
     },
     /// Pendulum — terrain-anchored frame with a swinging ball.
     Pendulum {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "PendulumDef::default_frame_height")]
         frame_height: f32,
         #[serde(default = "PendulumDef::default_arm_length")]
@@ -1708,8 +1708,8 @@ pub enum LevelObject {
     },
     /// Spinning playground wheel anchored to terrain. Spins freely around Y.
     PlayWheel {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "PlayWheelDef::default_radius")]
         radius: f32,
         #[serde(default = "PlayWheelDef::default_thickness")]
@@ -1721,8 +1721,8 @@ pub enum LevelObject {
     },
     /// Seesaw — tilting beam with seats, anchored at fulcrum.
     Seesaw {
-        /// Position (x, z). Y is determined by terrain surface height.
-        pos: (f32, f32),
+        /// The ground it stands on.
+        pos: GroundSpot,
         #[serde(default = "SeesawDef::default_beam_half_length")]
         beam_half_length: f32,
         #[serde(default = "SeesawDef::default_beam_half_width")]
@@ -2067,17 +2067,17 @@ fn stack_ground_half_extents(items: &[StackItem]) -> (f32, f32) {
 /// concerned.
 ///
 /// Spawnables vary enormously in what they build, but every one of them is
-/// placed either at an explicit point or by being dropped onto the terrain.
-/// That distinction is the only thing an offline check can act on: a free
-/// object's height is authored and can therefore be wrong, whereas an anchored
-/// one's is derived and cannot.
+/// placed either at an explicit point or by being stood on the terrain. A free
+/// object's height is exactly what was authored. An anchored one's is the
+/// terrain's: a height authored for it only says which ground is meant, and is
+/// wrong when no ground is near it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ObjectPlacement {
     /// Authored at an explicit position.
     Free(Point3<f32>),
-    /// Authored in (x, z) only; the spawner resolves the height from the
-    /// terrain surface.
-    TerrainAnchored { x: f32, z: f32 },
+    /// Authored on the ground: the spawner takes the height from the terrain
+    /// surface the spot names.
+    TerrainAnchored(GroundSpot),
     /// Authored at the point its fall starts from; the spawner drops it onto
     /// whatever is below, so its height is derived rather than authored.
     Dropped(Point3<f32>),
@@ -2088,7 +2088,7 @@ impl ObjectPlacement {
     pub fn xz(&self) -> (f32, f32) {
         match self {
             ObjectPlacement::Free(p) | ObjectPlacement::Dropped(p) => (p.x, p.z),
-            ObjectPlacement::TerrainAnchored { x, z } => (*x, *z),
+            ObjectPlacement::TerrainAnchored(spot) => spot.xz(),
         }
     }
 }
@@ -2150,7 +2150,6 @@ impl LevelObject {
         use ObjectPlacement::{Free, TerrainAnchored};
 
         let point = |p: &(f32, f32, f32)| Free(Point3::new(p.0, p.1, p.2));
-        let anchored = |p: &(f32, f32)| TerrainAnchored { x: p.0, z: p.1 };
 
         let (kind, placement) = match self {
             LevelObject::Jar { pos, .. } => ("Jar", point(pos)),
@@ -2188,29 +2187,29 @@ impl LevelObject {
             LevelObject::BoxWall { base, .. } => ("BoxWall", point(base)),
             LevelObject::House { pos, .. } => ("House", point(pos)),
             LevelObject::Capsule { pos, .. } => ("Capsule", point(pos)),
-            LevelObject::Menhir { pos, .. } => ("Menhir", anchored(pos)),
-            LevelObject::Pump { pos, .. } => ("Pump", anchored(pos)),
-            LevelObject::Fountain { pos, .. } => ("Fountain", anchored(pos)),
-            LevelObject::Outcrop { pos, .. } => ("Outcrop", anchored(pos)),
-            LevelObject::Rock { pos, .. } => ("Rock", anchored(pos)),
-            LevelObject::FencePost { pos, .. } => ("FencePost", anchored(pos)),
-            LevelObject::Shrub { pos, .. } => ("Shrub", anchored(pos)),
-            LevelObject::Tree { pos, .. } => ("Tree", anchored(pos)),
-            LevelObject::Cypress { pos, .. } => ("Cypress", anchored(pos)),
-            LevelObject::Roller { pos, .. } => ("Roller", anchored(pos)),
-            LevelObject::HeartCritter { pos, .. } => ("HeartCritter", anchored(pos)),
-            LevelObject::Fish { pos, .. } => ("Fish", anchored(pos)),
-            LevelObject::Turtle { pos, .. } => ("Turtle", anchored(pos)),
-            LevelObject::Shieldback { pos, .. } => ("Shieldback", anchored(pos)),
-            LevelObject::Peeper { pos, .. } => ("Peeper", anchored(pos)),
-            LevelObject::Stalker { pos } => ("Stalker", anchored(pos)),
-            LevelObject::EggWalker { pos } => ("EggWalker", anchored(pos)),
-            LevelObject::FishWalker { pos } => ("FishWalker", anchored(pos)),
-            LevelObject::BellCarrier { pos } => ("BellCarrier", anchored(pos)),
-            LevelObject::Piper { pos } => ("Piper", anchored(pos)),
-            LevelObject::FlyingFish { pos, .. } => ("FlyingFish", anchored(pos)),
-            LevelObject::Mussel { pos } => ("Mussel", anchored(pos)),
-            LevelObject::Pendulum { pos, .. } => ("Pendulum", anchored(pos)),
+            LevelObject::Menhir { pos, .. } => ("Menhir", TerrainAnchored(*pos)),
+            LevelObject::Pump { pos, .. } => ("Pump", TerrainAnchored(*pos)),
+            LevelObject::Fountain { pos, .. } => ("Fountain", TerrainAnchored(*pos)),
+            LevelObject::Outcrop { pos, .. } => ("Outcrop", TerrainAnchored(*pos)),
+            LevelObject::Rock { pos, .. } => ("Rock", TerrainAnchored(*pos)),
+            LevelObject::FencePost { pos, .. } => ("FencePost", TerrainAnchored(*pos)),
+            LevelObject::Shrub { pos, .. } => ("Shrub", TerrainAnchored(*pos)),
+            LevelObject::Tree { pos, .. } => ("Tree", TerrainAnchored(*pos)),
+            LevelObject::Cypress { pos, .. } => ("Cypress", TerrainAnchored(*pos)),
+            LevelObject::Roller { pos, .. } => ("Roller", TerrainAnchored(*pos)),
+            LevelObject::HeartCritter { pos, .. } => ("HeartCritter", TerrainAnchored(*pos)),
+            LevelObject::Fish { pos, .. } => ("Fish", TerrainAnchored(*pos)),
+            LevelObject::Turtle { pos, .. } => ("Turtle", TerrainAnchored(*pos)),
+            LevelObject::Shieldback { pos, .. } => ("Shieldback", TerrainAnchored(*pos)),
+            LevelObject::Peeper { pos, .. } => ("Peeper", TerrainAnchored(*pos)),
+            LevelObject::Stalker { pos } => ("Stalker", TerrainAnchored(*pos)),
+            LevelObject::EggWalker { pos } => ("EggWalker", TerrainAnchored(*pos)),
+            LevelObject::FishWalker { pos } => ("FishWalker", TerrainAnchored(*pos)),
+            LevelObject::BellCarrier { pos } => ("BellCarrier", TerrainAnchored(*pos)),
+            LevelObject::Piper { pos } => ("Piper", TerrainAnchored(*pos)),
+            LevelObject::FlyingFish { pos, .. } => ("FlyingFish", TerrainAnchored(*pos)),
+            LevelObject::Mussel { pos } => ("Mussel", TerrainAnchored(*pos)),
+            LevelObject::Pendulum { pos, .. } => ("Pendulum", TerrainAnchored(*pos)),
             LevelObject::MovingPlatform { waypoints, .. } => (
                 "MovingPlatform",
                 // The deck at its spawn point, which is the first waypoint. A
@@ -2225,8 +2224,8 @@ impl LevelObject {
                 "FerryFish",
                 waypoints.first().map_or(Free(Point3::origin()), point),
             ),
-            LevelObject::PlayWheel { pos, .. } => ("PlayWheel", anchored(pos)),
-            LevelObject::Seesaw { pos, .. } => ("Seesaw", anchored(pos)),
+            LevelObject::PlayWheel { pos, .. } => ("PlayWheel", TerrainAnchored(*pos)),
+            LevelObject::Seesaw { pos, .. } => ("Seesaw", TerrainAnchored(*pos)),
             LevelObject::Tetrahedron { pos, .. } => ("Tetrahedron", point(pos)),
             LevelObject::Octahedron { pos, .. } => ("Octahedron", point(pos)),
             LevelObject::Dodecahedron { pos, .. } => ("Dodecahedron", point(pos)),
@@ -2760,13 +2759,7 @@ impl LevelObject {
             let w = frame.to_world(Point3::new(t.0, t.1, t.2));
             *t = (w.x, w.y, w.z);
         };
-        // Terrain-anchored objects carry (x, z) only; the height is resolved
-        // from the surface. A yaw about +Y never mixes y into x or z, so
-        // sending 0 through and keeping the horizontal result is exact.
-        let p2 = |t: &mut (f32, f32)| {
-            let w = frame.to_world(Point3::new(t.0, 0.0, t.1));
-            *t = (w.x, w.z);
-        };
+        let spot = |spot: &mut GroundSpot| *spot = spot.placed_in(frame);
         // The segment's own quarter turn, in the degrees the object fields use.
         let turn = frame.yaw_degrees();
         let dir = |t: &mut (f32, f32)| {
@@ -2844,40 +2837,40 @@ impl LevelObject {
             }
             LevelObject::House { pos, .. } => p3(pos),
             LevelObject::Capsule { pos, .. } => p3(pos),
-            LevelObject::Menhir { pos, .. } => p2(pos),
-            LevelObject::Pump { pos, .. } => p2(pos),
-            LevelObject::Fountain { pos, .. } => p2(pos),
+            LevelObject::Menhir { pos, .. } => spot(pos),
+            LevelObject::Pump { pos, .. } => spot(pos),
+            LevelObject::Fountain { pos, .. } => spot(pos),
             LevelObject::Outcrop { pos, yaw, .. } => {
-                p2(pos);
+                spot(pos);
                 *yaw += turn;
             }
-            LevelObject::Rock { pos, .. } => p2(pos),
-            LevelObject::FencePost { pos, .. } => p2(pos),
-            LevelObject::Shrub { pos, .. } => p2(pos),
-            LevelObject::Tree { pos, .. } => p2(pos),
-            LevelObject::Cypress { pos, .. } => p2(pos),
-            LevelObject::Roller { pos, .. } => p2(pos),
-            LevelObject::HeartCritter { pos, .. } => p2(pos),
-            LevelObject::Fish { pos, .. } => p2(pos),
-            LevelObject::Turtle { pos, .. } => p2(pos),
-            LevelObject::Shieldback { pos, .. } => p2(pos),
-            LevelObject::Peeper { pos, .. } => p2(pos),
-            LevelObject::Stalker { pos } => p2(pos),
-            LevelObject::EggWalker { pos } => p2(pos),
-            LevelObject::FishWalker { pos } => p2(pos),
-            LevelObject::BellCarrier { pos } => p2(pos),
-            LevelObject::Piper { pos } => p2(pos),
-            LevelObject::FlyingFish { pos, .. } => p2(pos),
-            LevelObject::Mussel { pos } => p2(pos),
-            LevelObject::Pendulum { pos, .. } => p2(pos),
+            LevelObject::Rock { pos, .. } => spot(pos),
+            LevelObject::FencePost { pos, .. } => spot(pos),
+            LevelObject::Shrub { pos, .. } => spot(pos),
+            LevelObject::Tree { pos, .. } => spot(pos),
+            LevelObject::Cypress { pos, .. } => spot(pos),
+            LevelObject::Roller { pos, .. } => spot(pos),
+            LevelObject::HeartCritter { pos, .. } => spot(pos),
+            LevelObject::Fish { pos, .. } => spot(pos),
+            LevelObject::Turtle { pos, .. } => spot(pos),
+            LevelObject::Shieldback { pos, .. } => spot(pos),
+            LevelObject::Peeper { pos, .. } => spot(pos),
+            LevelObject::Stalker { pos } => spot(pos),
+            LevelObject::EggWalker { pos } => spot(pos),
+            LevelObject::FishWalker { pos } => spot(pos),
+            LevelObject::BellCarrier { pos } => spot(pos),
+            LevelObject::Piper { pos } => spot(pos),
+            LevelObject::FlyingFish { pos, .. } => spot(pos),
+            LevelObject::Mussel { pos } => spot(pos),
+            LevelObject::Pendulum { pos, .. } => spot(pos),
             LevelObject::MovingPlatform { waypoints, .. }
             | LevelObject::FerryFish { waypoints, .. } => {
                 for waypoint in waypoints.iter_mut() {
                     p3(waypoint);
                 }
             }
-            LevelObject::PlayWheel { pos, .. } => p2(pos),
-            LevelObject::Seesaw { pos, .. } => p2(pos),
+            LevelObject::PlayWheel { pos, .. } => spot(pos),
+            LevelObject::Seesaw { pos, .. } => spot(pos),
             LevelObject::Tetrahedron { pos, .. } => p3(pos),
             LevelObject::Octahedron { pos, .. } => p3(pos),
             LevelObject::Dodecahedron { pos, .. } => p3(pos),

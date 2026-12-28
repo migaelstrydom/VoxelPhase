@@ -20,6 +20,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
+use super::shared::ground::named_ground;
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::shared::textures::seed_from_ground;
 use super::shared::textures::Rgb;
@@ -35,7 +36,7 @@ use crate::rendering::physical_finish::PhysicalSurface;
 use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Cylinder, Disc};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_2d_periodic;
 
 const TEXTURE_SIZE: u32 = 256;
@@ -56,8 +57,8 @@ const RIM: Slot = Slot(2);
 
 #[derive(Deserialize)]
 pub struct PlayWheelDef {
-    /// Position (x, z). Y is determined by terrain surface height.
-    pub pos: (f32, f32),
+    /// The ground it stands on.
+    pub pos: GroundSpot,
     #[serde(default = "PlayWheelDef::default_radius")]
     pub radius: f32,
     #[serde(default = "PlayWheelDef::default_thickness")]
@@ -142,18 +143,13 @@ impl Spawnable for PlayWheelDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let surface_y = {
-            let terrain = world.read_resource::<TerrainWorld>();
-            terrain.mesh_surface_height_at(self.pos.0, self.pos.1)
-        };
-
-        let Some(surface_y) = surface_y else {
+        let Some(surface_y) = named_ground(world, self.pos) else {
             return Vec::new();
         };
 
         let half_thickness = self.thickness / 2.0;
         let center_y = surface_y + self.hub_height;
-        let initial_pos = Point3::new(self.pos.0, center_y, self.pos.1);
+        let initial_pos = Point3::new(self.pos.x, center_y, self.pos.z);
 
         let model = Arc::new(self.sculpted().model(materials, Vector3::zeros()));
 
@@ -195,7 +191,7 @@ impl Spawnable for PlayWheelDef {
             (body_handle, anchor_handle, upright_handle)
         };
 
-        let anchor_check = Point3::new(self.pos.0, surface_y - 0.1, self.pos.1);
+        let anchor_check = Point3::new(self.pos.x, surface_y - 0.1, self.pos.z);
 
         vec![world
             .create_entity()

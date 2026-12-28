@@ -2,6 +2,7 @@
 //!
 //! Extracted from duplicated code across box, table, and capsule spawners.
 
+use crate::terrain::GroundSpot;
 use crate::utils::noise::fbm_2d_periodic;
 
 /// RGB colour used during texture generation.
@@ -112,10 +113,10 @@ pub fn seed_from_position(position: (f32, f32, f32), index: u32) -> u32 {
     seed
 }
 
-/// [`seed_from_position`] for the spawnables authored as a ground position,
-/// whose height the terrain decides.
-pub fn seed_from_ground(position: (f32, f32), index: u32) -> u32 {
-    seed_from_position((position.0, 0.0, position.1), index)
+/// [`seed_from_position`] for the spawnables authored on the ground, whose
+/// height the terrain decides: the height a spot names makes no difference.
+pub fn seed_from_ground(spot: GroundSpot, index: u32) -> u32 {
+    seed_from_position((spot.x, 0.0, spot.z), index)
 }
 
 /// Convert hue (0–6), saturation, value to [`Rgb`].
@@ -247,7 +248,7 @@ mod tests {
             seed_from_position((3.0, 1.5, -2.0), 1)
         );
         assert_eq!(
-            seed_from_ground((3.0, -2.0), 4),
+            seed_from_ground((3.0, -2.0).into(), 4),
             seed_from_position((3.0, 0.0, -2.0), 4)
         );
     }
