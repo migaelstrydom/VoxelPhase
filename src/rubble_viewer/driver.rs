@@ -104,8 +104,8 @@ pub enum Fate {
     /// Became a boulder and fell out of the world through open air: past the
     /// terrain's edge, or between floating islands.
     RolledOff,
-    /// Became a boulder and fell out of the world, its middle having gone
-    /// through the terrain on the way.
+    /// Became a boulder whose middle went through the terrain, whether it
+    /// then fell out of the world or came to rest on something lower.
     Lost,
 }
 
@@ -208,20 +208,19 @@ fn settle(
             }
             tunnelled[k] |= goes_through(terrain, last[k], at);
             last[k] = at;
-            if at.y < floor_y {
-                fates[k] = Some(if tunnelled[k] {
-                    Fate::Lost
-                } else {
-                    Fate::RolledOff
-                });
+            let end = if at.y < floor_y {
                 world.remove_body(f.body);
+                Fate::RolledOff
             } else if world.is_sleeping(f.body) {
-                fates[k] = Some(Fate::Rested {
+                Fate::Rested {
                     frames: frame,
                     drop: f.start.y - at.y,
                     ejected: ejected[k],
-                });
-            }
+                }
+            } else {
+                continue;
+            };
+            fates[k] = Some(if tunnelled[k] { Fate::Lost } else { end });
         }
         if fates.iter().all(Option::is_some) {
             break;
@@ -622,9 +621,13 @@ Level(
 )
 "#;
 
+    /// The top of the ledge under the island and beside it.
+    const LEDGE: f32 = -6.0;
+
     /// What becomes of a ball let go at `start`, moving at `velocity`, which
-    /// goes through the ground if it `tunnels`.
-    fn fate(start: Point3<f32>, velocity: Vector3<f32>, tunnels: bool) -> Fate {
+    /// goes through the ground if it `tunnels`. A ledge reaches under both ways
+    /// down if there `is_ledge`.
+    fn fate(start: Point3<f32>, velocity: Vector3<f32>, tunnels: bool, is_ledge: bool) -> Fate {
         let level = parse_level(ISLAND).expect("the level parses");
         let mut terrain = build_terrain(&level);
         terrain.update();
@@ -636,6 +639,11 @@ Level(
                 .linear_velocity(velocity)
         });
         world.attach_collider(body, ColliderDesc::sphere(0.3));
+        if is_ledge {
+            let under = Point3::new(0.0, LEDGE - 0.5, 0.0);
+            let ledge = world.create_body(RigidBodyDesc::static_body().position(under));
+            world.attach_collider(ledge, ColliderDesc::box_shape(Vector3::new(9.0, 0.5, 9.0)));
+        }
         let followed = Followed {
             index: 0,
             body,
@@ -654,7 +662,15 @@ Level(
         let outward = Vector3::new(2.0, 0.0, 0.0);
         let over_the_edge = Point3::new(-1.2, 0.5, 0.1);
         let beside_it = Point3::new(1.0, 1.0, 0.1);
-        assert_eq!(fate(over_the_edge, outward, true), Fate::Lost);
-        assert_eq!(fate(beside_it, outward, false), Fate::RolledOff);
+        assert_eq!(fate(over_the_edge, outward, true, false), Fate::Lost);
+        assert_eq!(fate(beside_it, outward, false, false), Fate::RolledOff);
+        // Nor does it matter where it ends: a ledge may stop either.
+        let down = Vector3::new(0.0, -1.0, 0.0);
+        assert_eq!(fate(over_the_edge, down, true, true), Fate::Lost);
+        let beside = fate(beside_it, down, false, true);
+        assert!(
+            matches!(beside, Fate::Rested { drop, .. } if drop > 5.0),
+            "{beside:?}"
+        );
     }
 }
