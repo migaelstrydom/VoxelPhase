@@ -19,8 +19,7 @@ use crate::time::Time;
 
 const DT: f32 = 1.0 / 60.0;
 
-/// A deck patrolling through open air, and what
-/// drives it in play.
+/// A deck patrolling through open air, and what drives it in play.
 struct Patrol {
     world: World,
     physics: PhysicsSyncSystem,

@@ -9,8 +9,8 @@
 //!
 //! It asks the motor for a rate of turn and nothing else, so it is as
 //! honest as the rest of the drive: a passenger on the deck is carried round
-//! by the deck, a blast that slews it is answered by turning back, and a
-//! motor with no angular authority simply never turns.
+//! by the deck, a deck slewed by a corner that caught on something is turned
+//! back, and a motor with no angular authority simply never turns.
 
 use std::f32::consts::{PI, TAU};
 

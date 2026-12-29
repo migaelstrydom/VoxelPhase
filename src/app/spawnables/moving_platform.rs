@@ -7,11 +7,10 @@
 //! ```text
 //!   MovingPlatformSystem ──► DriveIntent ──► Actuator ──► solver
 //!    (thrust at the next     (intent)       (motor, capped
-//!     waypoint, plus drag,                   acceleration)
-//!     and back to its heading)
+//!     waypoint, plus drag,                   acceleration,
+//!     and back to its heading)               both ways)
 //!   DeckSuspension ──► KeepUpright ─────► solver
-//!    (tilt, damping,     (attitude, soft or rigid)
-//!     yaw)    └────────► body inertia
+//!    (tilt, damping)     (attitude, soft or rigid)
 //! ```
 //!
 //! The motor commands speed and never position, but it commands it *toward* the
@@ -113,9 +112,15 @@ pub struct MovingPlatformDef {
     /// and so the whole of how it meets the world.
     ///
     /// At the default extents the deck is 3.2 m³, so 30 is about 96 kg: a
-    /// prop-sized thing a grenade throws several metres per second. Raise it
-    /// for a platform that ignores what it runs into — 300 is nearly a tonne,
-    /// which pushes with 38 kN and answers a point-blank grenade with 3 cm/s.
+    /// prop-sized thing a grenade sends flying. Raise it for a platform that
+    /// ignores what it runs into: 300 is nearly a tonne, which pushes with
+    /// 38 kN.
+    ///
+    /// What a grenade does to a deck 3 m square and 0.3 m thick: at 30, one
+    /// that bursts over its edge knocks it up to 10 m aside; at 300, a third of
+    /// a metre, and at 1000, 3 cm. On top of its middle it drives a deck of 300
+    /// 5 m down, and one of 1000 0.6 m. The motor has a deck of 300 or more back
+    /// on its track within 3 s.
     ///
     /// Above 3000 the derived finish starts reading as metal, which is
     /// `PhysicalSurface`'s deliberate doing rather than something to work
@@ -123,7 +128,7 @@ pub struct MovingPlatformDef {
     #[serde(default = "MovingPlatformDef::default_density")]
     pub density: f32,
     /// How far the deck tips under a player on its edge, and how fast the ring
-    /// that follows dies. Omit for a deck that does not move at all.
+    /// that follows dies. A tilt of 0 is a rigid deck.
     #[serde(default = "MovingPlatformDef::default_suspension")]
     pub suspension: DeckSuspension,
     /// The solid that rides over the middle of its deck.
