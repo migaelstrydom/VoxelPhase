@@ -2,66 +2,80 @@
 //! from it.
 //!
 //! ```text
-//!            ╱╲
-//!       ╱╲  ╱  ╲       peaks: spires, each round an axis of its own,
-//!      ╱  ╲╱    ╲ ╱╲          leaning a little, its foot sunk in the body
-//!    ╭─────────────────╮
-//!    ╰╮     Body      ╭╯  ← widest at the mountain's `at`
-//!      ╲ ╱╲     ╱╲  ╱
-//!       ╲╱  ╲  ╱  ╲╱      roots: the same turned down, if it floats
-//!            ╲╱                  (standing in a sea it has none, and its
-//!                                body goes on down under the water)
+//!           ╱|   __
+//!      ╱|  ╱ |  ╱  ╲      peaks: spires, each round an axis of its own that
+//!     ╱ | ╱  ╲ ╱ ╱╲ |     bends over to one side, broad that way and thin
+//!    ╱  ╲╱    ╳  | ╲|     across (`spire`), as the mountain's `Character` has
+//!    ╰╮     Body  ╭╯      them
+//!      ╲ ╱╲    ╱╲╱  ← widest at the mountain's `at`
+//!       ╲╱ ╲  ╱
+//!           ╲╱            roots: spires turned down, if it floats (standing in
+//!                         a sea it has none, and its body goes on down under
+//!                         the water)
 //! ```
 //!
 //! Each is one surface round an axis, cut into gullies by noise and meshed as
 //! a [`Sheet`], so its triangles lie along its outline. They pass into each
 //! other, and where they meet is a gully like the rest.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::FRAC_PI_2;
 
-use nalgebra::{Vector2, Vector3};
+use nalgebra::{Vector3, Vector4};
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::SeedableRng;
 
+use super::character::Character;
 use super::config::DistantMountain;
-use crate::shape::Sheet;
+use super::round::{gullied, heading, round_sheet};
+use super::spire::Spire;
+use crate::model::Mesh;
+use crate::rendering::colour::Colour;
+use crate::shape::{Shape, Sheet};
 use crate::utils::noise::perlin_3d;
 
 /// Quads round the body, and from its foot to its crown.
 const BODY_GRID: (u32, u32) = (44, 16);
 /// Quads round a spire, and from its foot to its tip.
-const SPIRE_GRID: (u32, u32) = (26, 14);
+const SPIRE_GRID: (u32, u32) = (26, 16);
 
+/// How wide the body is, of the mountain's radius: its spires make up the
+/// rest.
+const GIRTH: f32 = 1.0;
 /// How high the body's crown rises over its widest part, of the mountain's
 /// height.
-const CROWN: f32 = 0.3;
+const CROWN: f32 = 0.25;
 /// How far down a floating mountain's body goes, and the longest of its
 /// roots, of its radius.
-const KEEL: f32 = 0.4;
+const KEEL: f32 = 0.6;
 const ROOT: f32 = 1.35;
-/// How many roots it has.
-const ROOTS: u32 = 4;
 /// How the body rises and falls inland of its widest part: 0.5 is a dome's
 /// round, 1 a cone's straight slope.
-const SLOPE: f32 = 0.75;
+const SLOPE: f32 = 0.52;
 /// How far up and down a floating mountain's brink wanders, of its radius,
 /// and how many times it does so across one.
-const WANDER: f32 = 0.55;
+const WANDER: f32 = 0.35;
 const WANDERS: f32 = 1.3;
 /// How far under the sea a standing one's foot goes, m, and how much wider it
 /// is there.
 const FOOT: f32 = 12.0;
 const FOOT_SPREAD: f32 = 0.2;
 
-/// How deep gullies cut into a spire and into the body, of the radius there.
-const SPIRE_GULLIES: f32 = 0.3;
+/// How deep gullies cut into the body, of its radius.
 const BODY_GULLIES: f32 = 0.26;
 
-/// Step the slope of a surface is read over, of the unit square.
-const SLOPE_STEP: f32 = 1e-3;
-
-/// The turn from one spire to the next, which never lines three up.
-const GOLDEN_TURN: f32 = 0.381_966;
+/// Their stone, linear: a deep blue, which the haze pales.
+const STONE: Colour = Colour {
+    r: 0.002,
+    g: 0.085,
+    b: 0.24,
+    a: 1.0,
+};
+/// How light the stone is on the body, and at a spire's foot and tip. The haze
+/// leaves little else to tell what stands before what: a pale tip shows against
+/// the dark foot behind it.
+const BODY_TONE: f32 = 0.8;
+const FOOT_TONE: f32 = 0.35;
+const TIP_TONE: f32 = 1.9;
 
 /// What a mountain stands on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,15 +86,14 @@ pub enum Footing {
     Sea,
 }
 
-/// The surfaces of the mountain `asked` for, in a frame whose origin is its
-/// `at`.
-pub fn sheets(asked: &DistantMountain, footing: Footing) -> Vec<Sheet> {
+/// The meshes of the mountain `asked` for, in a frame whose origin is its `at`.
+pub fn meshes(asked: &DistantMountain, footing: Footing) -> Vec<Mesh> {
     let mut rng = StdRng::seed_from_u64(u64::from(asked.seed));
-    let peaks = Spire::cluster(asked.peaks, asked.height, asked.radius, &mut rng);
-    let (roots, wander) = match footing {
+    let character = Character::drawn(&mut rng);
+    let peaks = character.peaks(asked.peaks, asked.height, asked.radius, &mut rng);
+    let (roots, wander): (Vec<Spire>, f32) = match footing {
         Footing::Air => {
-            let depth = asked.radius * ROOT;
-            let roots = Spire::cluster(ROOTS, -depth, asked.radius, &mut rng);
+            let roots = Character::roots(asked.radius * ROOT, asked.radius, &mut rng);
             (roots, WANDER)
         }
         Footing::Sea => (Vec::new(), 0.0),
@@ -91,15 +104,30 @@ pub fn sheets(asked: &DistantMountain, footing: Footing) -> Vec<Sheet> {
         seed: asked.seed,
     };
     let body = Body::of(asked, footing);
-    let mut sheets = vec![round_sheet(BODY_GRID, move |turn, up| {
-        brink.bend(body.point(turn, up))
-    })];
-    sheets.extend(peaks.into_iter().chain(roots).map(|spire| {
-        round_sheet(SPIRE_GRID, move |turn, up| {
-            brink.bend(spire.point(turn, up))
-        })
+    let mut meshes = vec![painted(
+        &round_sheet(BODY_GRID, move |turn, up| brink.bend(body.point(turn, up))),
+        |_| BODY_TONE,
+    )];
+    meshes.extend(peaks.into_iter().chain(roots).map(|spire| {
+        painted(
+            &round_sheet(SPIRE_GRID, move |turn, up| {
+                brink.bend(spire.point(turn, up))
+            }),
+            |up| FOOT_TONE + (TIP_TONE - FOOT_TONE) * spire.from_foot(up),
+        )
     }));
-    sheets
+    meshes
+}
+
+/// The mesh of `sheet` in [`STONE`], `tone(up)` times as light `up` of the way
+/// from its lower end to its upper.
+fn painted(sheet: &Sheet, tone: impl Fn(f32) -> f32) -> Mesh {
+    let mut mesh = sheet.mesh();
+    for vertex in &mut mesh.vertices {
+        let tone = tone(vertex.tex_coords.y);
+        vertex.color = Vector4::new(STONE.r * tone, STONE.g * tone, STONE.b * tone, STONE.a);
+    }
+    mesh
 }
 
 /// The line round a mountain where it is widest.
@@ -136,7 +164,7 @@ struct Body {
 impl Body {
     fn of(asked: &DistantMountain, footing: Footing) -> Self {
         Self {
-            radius: asked.radius,
+            radius: asked.radius * GIRTH,
             crown: asked.height * CROWN,
             footing,
             seed: asked.seed,
@@ -166,101 +194,9 @@ impl Body {
     }
 }
 
-/// A spire: a peak, or turned down, a root.
-#[derive(Clone, Copy)]
-struct Spire {
-    /// Middle of its foot.
-    foot: Vector3<f32>,
-    /// Radius of its foot, m.
-    radius: f32,
-    /// From its foot up to its tip, m: below zero for a root.
-    height: f32,
-    /// How far its tip stands aside of its foot, m.
-    lean: Vector3<f32>,
-    seed: u32,
-}
-
-impl Spire {
-    /// `count` spires on a body of `radius`: one of the whole `height` near
-    /// its middle, and lesser ones round it.
-    fn cluster(count: u32, height: f32, radius: f32, rng: &mut StdRng) -> Vec<Self> {
-        let first = rng.gen_range(0.0..1.0);
-        (0..count)
-            .map(|nth| {
-                let turn = first + nth as f32 * GOLDEN_TURN + rng.gen_range(-0.05..0.05);
-                let (aside, share, breadth) = if nth == 0 {
-                    (rng.gen_range(0.05..0.2), 1.0, 0.7)
-                } else {
-                    let share = rng.gen_range(0.38..0.78);
-                    (rng.gen_range(0.4..0.55), share, 0.34 + 0.26 * share)
-                };
-                let foot = radius * breadth;
-                Self {
-                    foot: heading(turn) * radius * aside,
-                    radius: foot,
-                    height: height * share,
-                    lean: heading(rng.gen_range(0.0..1.0)) * foot * rng.gen_range(0.1..0.45),
-                    seed: rng.gen(),
-                }
-            })
-            .collect()
-    }
-
-    /// Where its surface is, `turn` of the way round and `up` of the way from
-    /// its lower end to its upper.
-    fn point(&self, turn: f32, up: f32) -> Vector3<f32> {
-        let along = if self.height < 0.0 { 1.0 - up } else { up };
-        let left = 1.0 - along;
-        // Blunt at the tip, and spreading to its foot.
-        let slender = 0.62 * left.powf(0.65) + 0.38 * left.powf(2.5);
-        let around = heading(turn);
-        let height = self.height * along;
-        let out =
-            self.radius * slender * gullied(around, height / self.radius, SPIRE_GULLIES, self.seed);
-        self.foot + self.lean * along * along + around * out + Vector3::y() * height
-    }
-}
-
-/// The level direction `turn` of the way round.
-fn heading(turn: f32) -> Vector3<f32> {
-    let (sin, cos) = (turn * TAU).sin_cos();
-    Vector3::new(cos, 0.0, sin)
-}
-
-/// What gullies leave of a radius of 1 towards `around`, `up` radii up: ribs
-/// standing at about 1, and gullies `depth` deep between them that run down
-/// more than round.
-fn gullied(around: Vector3<f32>, up: f32, depth: f32, seed: u32) -> f32 {
-    let rib = |across: f32, along: f32, seed: u32| {
-        let at = around * across;
-        1.0 - perlin_3d(at.x, up * along, at.z, seed).abs() * 2.0
-    };
-    let ribs = 0.75 * rib(1.1, 0.4, seed) + 0.25 * rib(2.3, 0.9, seed.wrapping_add(1));
-    1.0 - depth * (1.0 - ribs)
-}
-
-/// A surface round an axis, `point(turn, up)`, as a sheet that closes on
-/// itself.
-fn round_sheet(
-    (columns, rows): (u32, u32),
-    point: impl Fn(f32, f32) -> Vector3<f32> + Send + Sync + 'static,
-) -> Sheet {
-    Sheet::new(columns, rows, move |at: Vector2<f32>| {
-        let (turn, up) = (at.x, at.y);
-        // Read a step in from an end drawn in to a point, where there is no
-        // way round.
-        let inside = up.clamp(2.0 * SLOPE_STEP, 1.0 - 2.0 * SLOPE_STEP);
-        let round = point(turn + SLOPE_STEP, inside) - point(turn - SLOPE_STEP, inside);
-        let rise = point(turn, inside + SLOPE_STEP) - point(turn, inside - SLOPE_STEP);
-        let normal = rise.cross(&round).normalize();
-        (point(turn, up), normal)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shape::Shape;
 
     fn asked(seed: u32) -> DistantMountain {
         DistantMountain {
@@ -273,19 +209,20 @@ mod tests {
     }
 
     fn heights(asked: &DistantMountain, footing: Footing) -> (f32, f32) {
-        sheets(asked, footing)
-            .iter()
-            .flat_map(|sheet| sheet.mesh().vertices)
+        meshes(asked, footing)
+            .into_iter()
+            .flat_map(|mesh| mesh.vertices)
             .fold((f32::MAX, f32::MIN), |(low, high), v| {
                 (low.min(v.pos.y), high.max(v.pos.y))
             })
     }
 
+    /// But for the breadth of a spire where it bends over.
     #[test]
-    fn its_highest_peak_is_as_high_as_was_asked() {
-        for seed in 0..20 {
+    fn its_highest_peak_is_about_as_high_as_was_asked() {
+        for seed in 0..40 {
             let (_, high) = heights(&asked(seed), Footing::Air);
-            assert!((high - 90.0).abs() < 0.01, "{high}");
+            assert!((80.0..105.0).contains(&high), "seed {seed}: {high}");
         }
     }
 
@@ -294,15 +231,13 @@ mod tests {
         let (low, _) = heights(&asked(1), Footing::Sea);
         assert!((low + FOOT).abs() < 0.01, "{low}");
         let (low, _) = heights(&asked(1), Footing::Air);
-        assert!((low + 30.0 * ROOT).abs() < 0.01, "{low}");
+        assert!((low + 30.0 * ROOT).abs() < 6.0, "{low}");
     }
 
-    /// The triangles of each surface close round a volume, but for a spire's
-    /// foot, which is close to level with the origin and so adds little.
+    /// The triangles of each surface close round a volume.
     #[test]
     fn every_surface_faces_outwards() {
-        for sheet in sheets(&asked(3), Footing::Air) {
-            let mesh = sheet.mesh();
+        for mesh in meshes(&asked(3), Footing::Air) {
             let volume: f32 = mesh
                 .indices
                 .chunks_exact(3)
@@ -317,7 +252,7 @@ mod tests {
 
     #[test]
     fn another_seed_is_another_mountain() {
-        let points = |seed| sheets(&asked(seed), Footing::Air)[1].mesh().vertices[5].pos;
+        let points = |seed| meshes(&asked(seed), Footing::Air)[1].vertices[200].pos;
         assert_eq!(points(1), points(1));
         assert_ne!(points(1), points(2));
     }

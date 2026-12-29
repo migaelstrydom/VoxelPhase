@@ -108,8 +108,14 @@ impl Shape for Sheet {
                 let [pa, pb, pc, pd] = [a, b, c, d].map(|i| vertices[i as usize].pos);
                 // Both its triangles together: where the sheet is drawn in
                 // to a point, one of them has no area to face with.
-                let facing = ((pb - pa).cross(&(pc - pa)) + (pd - pb).cross(&(pc - pb)))
-                    .dot(&vertices[a as usize].normal);
+                // And by all its corners: on a sharp fold one of them may
+                // face away from it.
+                let outward: Vector3<f32> = [a, b, c, d]
+                    .iter()
+                    .map(|&i| vertices[i as usize].normal)
+                    .sum();
+                let facing =
+                    ((pb - pa).cross(&(pc - pa)) + (pd - pb).cross(&(pc - pb))).dot(&outward);
                 if facing >= 0.0 {
                     indices.extend([a, b, c, b, d, c]);
                 } else {
