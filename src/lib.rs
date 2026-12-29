@@ -15,6 +15,7 @@ pub mod core;
 pub mod creature;
 pub mod damage;
 pub mod debug;
+pub mod distant_mountains;
 pub mod drive;
 pub mod explosion;
 pub mod fire;

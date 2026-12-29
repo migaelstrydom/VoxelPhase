@@ -21,6 +21,7 @@ use serde::Deserialize;
 
 use crate::camera::OpeningView;
 use crate::collision::AABB;
+use crate::distant_mountains::{DistantMountain, Footing};
 use crate::fracture::DebrisBudget;
 use crate::meadow::MeadowConfig;
 use crate::objective::AfterDeath;
@@ -102,6 +103,11 @@ pub struct Level {
     #[serde(default)]
     pub meadow: Option<MeadowConfig>,
 
+    /// Mountains on the horizon, drawn and nothing more. Authored in the root
+    /// segment's local frame; rewritten to world coordinates by `load_level`.
+    #[serde(default)]
+    pub distant_mountains: Vec<DistantMountain>,
+
     /// World frame of each segment, parallel to `segments`.
     ///
     /// Derived from `placements` by `load_level`; empty on a `Level` that was
@@ -111,6 +117,15 @@ pub struct Level {
 }
 
 impl Level {
+    /// What the level's distant mountains stand on: its sea, if it has one.
+    pub fn distant_footing(&self) -> Footing {
+        let sea = self.water.as_ref().and_then(|water| water.ocean.as_ref());
+        match sea {
+            Some(_) => Footing::Sea,
+            None => Footing::Air,
+        }
+    }
+
     /// Every object in the level, paired with the index of its owning segment.
     pub fn objects(&self) -> impl Iterator<Item = (usize, &LevelObject)> {
         self.segments

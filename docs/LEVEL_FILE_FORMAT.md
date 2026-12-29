@@ -343,6 +343,19 @@ Level(
         seed: 0,      // which meadow of all those the ground could bear
     )),
 
+    // Optional: mountains on the horizon (`src/distant_mountains/`). Drawn and
+    // nothing more: a player would pass through one, so keep them out of reach.
+    // With an ocean they stand in it; without, they float.
+    distant_mountains: [
+        (
+            at: (262.0, 8.0, 112.0), // its middle where it is widest, root-local; at sea, the sea's level
+            radius: 34.0,            // m, there
+            height: 82.0,            // m, of its highest peak over `at`
+            peaks: 4,
+            seed: 1,                 // which mountain of all those these measures could make
+        ),
+    ],
+
     // Optional: what a death leaves the player of the level's solids.
     // KeepSolids (the default): those they had taken and were safe with, on
     // their feet, swimming or hanging from a ledge. StartOver: none, for a
@@ -388,6 +401,9 @@ pub struct Level {
     /// What grows on the level's lawns (`meadow::MeadowConfig`).
     #[serde(default)]
     pub meadow: Option<MeadowConfig>,
+    /// Mountains on the horizon (`distant_mountains::DistantMountain`).
+    #[serde(default)]
+    pub distant_mountains: Vec<DistantMountain>,
     /// What the player still has of the solids after a death
     /// (`objective::AfterDeath`).
     #[serde(default)]

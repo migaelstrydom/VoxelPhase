@@ -83,6 +83,11 @@ fn place(level: &mut Level) -> Result<(), LevelError> {
     let (px, py, pz) = level.player_spawn;
     let spawn = frames[root].to_world(Point3::new(px, py, pz));
     level.player_spawn = (spawn.x, spawn.y, spawn.z);
+    for mountain in &mut level.distant_mountains {
+        let (x, y, z) = mountain.at;
+        let at = frames[root].to_world(Point3::new(x, y, z));
+        mountain.at = (at.x, at.y, at.z);
+    }
     // A yaw turns anticlockwise from above, a bearing clockwise.
     level.opening_view.bearing -= frames[root].yaw_degrees();
 
@@ -750,6 +755,10 @@ mod tests {
         .replace(
             r#"Root(segment: "main")"#,
             r#"Root(segment: "main", origin: (100.0, 0.0, 0.0), yaw: 90.0)"#,
+        )
+        .replace(
+            "player_spawn:",
+            "distant_mountains: [(at: (4.0, 0.0, 0.0), radius: 1.0, height: 1.0)], player_spawn:",
         );
 
         let mut level = parse(&ron);
@@ -762,6 +771,9 @@ mod tests {
         );
 
         // One quarter turn maps local +X onto world −Z, then the origin shifts.
+        let (_, _, mz) = level.distant_mountains[0].at;
+        assert!((mz + 4.0).abs() < 1e-4, "{mz}");
+
         let (sx, sy, sz) = level.player_spawn;
         assert!(
             (sx - 100.0).abs() < 1e-4 && (sy - 1.0).abs() < 1e-4 && (sz + 2.0).abs() < 1e-4,

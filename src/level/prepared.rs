@@ -18,6 +18,7 @@ use rustc_hash::FxHashMap;
 use crate::app::spawnables::MaterialCtx;
 use crate::baked::BakedTally;
 use crate::core::error::{EngineError, EngineResult};
+use crate::distant_mountains::distant_mountain_material;
 use crate::level::data::{Level, LevelObject};
 use crate::level::placement::{local_frame, PlacementError};
 use crate::meadow::meadow_material;
@@ -71,6 +72,8 @@ pub struct LevelMaterials {
     pub per_object: Vec<Vec<MaterialId>>,
     /// What the level's meadow is drawn in, if it has one.
     pub meadow: Option<MaterialId>,
+    /// What its distant mountains are drawn in, if it has any.
+    pub distant_mountains: Option<MaterialId>,
 }
 
 /// Registers every material the level needs, painting its textures.
@@ -100,11 +103,17 @@ fn create_materials(
     let meadow = level
         .meadow
         .map(|_| ctx.materials.register(meadow_material()));
+    let distant_mountains = (!level.distant_mountains.is_empty())
+        .then(|| ctx.materials.register(distant_mountain_material()));
 
     let (baked, shared) = textures_cache.stats();
     log::info!("level textures: {baked} baked, {shared} shared from the cache");
 
-    Ok(LevelMaterials { per_object, meadow })
+    Ok(LevelMaterials {
+        per_object,
+        meadow,
+        distant_mountains,
+    })
 }
 
 /// Generate every segment's terrain and place it at its resolved frame.

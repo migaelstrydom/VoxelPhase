@@ -7,6 +7,7 @@ use nalgebra::Point3;
 use specs::{RunNow, World, WorldExt};
 
 use crate::baked::BakedTally;
+use crate::distant_mountains::spawn_distant_mountains;
 use crate::level::data::{Level, LevelObject};
 use crate::level::drop::{body_handles, drop_onto_below, DropOutcome};
 use crate::level::prepared::LevelMaterials;
@@ -50,6 +51,14 @@ pub fn spawn_objects(world: &mut World, level: &Level, materials: &LevelMaterial
         world.insert(Meadow::new(config, material));
         MeadowSystem.run_now(world);
         world.maintain();
+    }
+    if let Some(material) = materials.distant_mountains {
+        spawn_distant_mountains(
+            world,
+            &level.distant_mountains,
+            level.distant_footing(),
+            material,
+        );
     }
     let start = Instant::now();
     let (sculpting, baked) = (SculptTally::now(), BakedTally::now());
