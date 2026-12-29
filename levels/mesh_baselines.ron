@@ -49,5 +49,6 @@
         (level: "banquet.level.ron", triangles: 177592, open_edges: 0),
         (level: "cavalcade.level.ron", triangles: 434576, open_edges: 0),
         (level: "peak_to_peak.level.ron", triangles: 184032, open_edges: 0),
+        (level: "thistle_strait.level.ron", triangles: 148768, open_edges: 0),
     ],
 )

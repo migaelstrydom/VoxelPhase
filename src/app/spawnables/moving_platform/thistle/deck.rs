@@ -276,7 +276,6 @@ mod tests {
             let low = half.y - reach(Vector3::y());
             assert!((-0.002..0.01).contains(&low), "{low} m low");
             let share = hull.projected_area(Vector3::y()) / (4.0 * half.x * half.z);
-            println!("{half:?}: {share} of the box's top");
             assert!(share > 0.87, "{share} of the box's top");
         }
     }
