@@ -114,18 +114,14 @@ fn m2_column() -> Scenario {
     }
 }
 
-/// The three grenades the player throws from their island at the slab over
-/// M7's lift, where they go off.
+/// The grenade the player throws from their island at the slab over M7's lift,
+/// where it goes off.
 fn m7_tongue() -> Scenario {
     Scenario {
         name: "room_m7_tongue",
         description: "M7: what clears the lift drops the tongue that leads to the cave",
         level: M7,
-        blasts: vec![
-            grenade(16.7, 13.0, 16.9),
-            grenade(16.75, 12.85, 16.7),
-            grenade(16.9, 13.5, 17.6),
-        ],
+        blasts: vec![grenade(16.25, 13.0, 17.2)],
         known_gap: None,
         expect: |run| match largest(run) {
             n if n >= 50 => Ok(()),

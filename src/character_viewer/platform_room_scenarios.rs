@@ -106,11 +106,11 @@ fn m6_cut_and_ride() -> Scenario {
     }
 }
 
-/// M7: by the stopped lift and its slab to the cave and back, then three
+/// M7: by the stopped lift and its slab to the cave and back, then two
 /// grenades from the island free the lift. It is boarded at the foot of its
 /// run, so the jump sets off while it still comes down.
 fn m7_fetch_then_clear() -> Scenario {
-    let start = (15.3, 14.5);
+    let start = (15.2, 14.5);
     Scenario {
         name: "room_m7_fetch_then_clear",
         summary:
@@ -121,35 +121,31 @@ fn m7_fetch_then_clear() -> Scenario {
         script: Script::new()
             .then(Beat::stand(0.5))
             .then(jump(0.9, 0.0, 1.0).named("onto the lift"))
-            .then(walk((15.3, 16.2), (15.3, 18.0)))
+            .then(walk((15.2, 16.2), (15.2, 17.7)))
             .then(Beat::stand(0.4))
             .then(jump(1.0, 1.0, 0.0).named("onto the slab"))
             .then(Beat::stand(0.3))
-            .then(walk((18.3, 18.35), (30.4, 18.1)).named("along the tongue"))
+            .then(walk((17.4, 17.7), (30.4, 17.7)).named("along the tongue"))
             .then(jump(1.5, 1.0, 0.0).named("to the cave"))
-            .then(walk((35.6, 18.1), (37.1, 18.1)).named("take it"))
+            .then(walk((35.6, 17.7), (37.1, 17.9)).named("take it"))
             .then(Beat::stand(0.4))
-            .then(walk((37.1, 18.1), (35.7, 18.1)))
+            .then(walk((37.1, 17.9), (35.7, 17.7)))
             .then(jump(1.6, -1.0, 0.0).named("back"))
             .then(Beat::stand(0.3))
-            .then(walk((29.8, 18.1), (16.6, 18.1)).named("back along it"))
+            .then(walk((29.8, 17.7), (16.4, 17.7)).named("back along it"))
             .then(Beat::stand(0.4))
-            .then(walk((16.4, 18.1), (15.6, 18.1)).named("down to the lift"))
-            .then(Beat::stand(0.6))
-            .then(walk((15.0, 18.0), (14.6, 14.0)).named("ashore"))
-            .then(Beat::stand(0.3))
-            .then(walk((14.6, 13.8), (14.2, 11.3)).named("ashore"))
+            .then(jump(1.4, 0.0, -1.0).named("ashore"))
+            .then(walk((16.2, 13.6), (14.2, 11.3)).named("ashore"))
             .then(Beat::stand(0.4))
-            .then(throw(2.5, 2.8, 4.0, 5.8).named("cut"))
-            .then(throw(2.5, 3.0, 4.0, 5.8).named("cut"))
-            .then(throw(2.5, 2.6, 4.5, 5.8).named("cut"))
+            .then(throw(2.5, 2.0, 4.0, 5.8).named("cut"))
+            .then(throw(2.5, 2.2, 4.0, 5.8).named("cut"))
             .then(walk((14.1, 11.1), (15.5, 14.2)).named("to the edge"))
-            .then(await_platform(1.4, 16.0, 12.35, 18.0).named("wait for it"))
+            .then(await_platform(1.4, 16.0, 12.35, 17.7).named("wait for it"))
             .then(jump(0.9, 0.0, 1.0).named("aboard"))
-            .then(walk((15.5, 16.4), (14.9, 17.4)).named("aboard"))
-            .then(await_platform(0.7, 16.0, 18.85, 18.0).named("ride"))
-            .then(walk((14.9, 17.4), (14.9, 21.0)).named("off"))
-            .then(walk((14.9, 21.0), (12.7, 24.7)).named("to the brazier"))
+            .then(walk((15.5, 16.4), (15.2, 17.2)).named("aboard"))
+            .then(await_platform(0.7, 16.0, 18.85, 17.7).named("ride"))
+            .then(walk((15.2, 17.2), (15.2, 21.0)).named("off"))
+            .then(walk((15.2, 21.0), (12.7, 24.7)).named("to the brazier"))
             .then(Beat::stand(2.0)),
         camera: CameraRig::side()
             .with_azimuth(15.0)

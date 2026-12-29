@@ -8,10 +8,15 @@
 // and it falls. Fetch the solid first, then clear the lift.
 //
 // Clearing it first loses the solid, and the room begins again with a fall.
-// The cave is 17.5 m from the lift. The longest running jump, off the lift
+// The cave is 17.8 m from the lift. The longest running jump, off the lift
 // as it rises to the top of its run, comes down to where hands could still
 // catch the cave's lip after 14.1 m. From the end of the tongue it is a jump
 // of 3.8 m, there and back.
+//
+// The lift is small, the slab narrow and thin, and the lift's far side a metre
+// short of the arm, so that a hit on the slab clears all of it from over the
+// lift. What is left of a bigger slab hangs from the arm over the lift's edge,
+// and the lift tips against it and stays.
 //
 // The cave's roof goes up past what can be reached from the exit's island,
 // so nobody digs down to the solid from there.
@@ -56,9 +61,9 @@ Level(
                     Platform(center: (14.5, 9.0, 4.5), half_extents: (3.5, 11.5), thickness: 2.0, material: Dirt),
                     // The slab over the lift, the arm it hangs by, and the tongue it holds
                     // out towards the cave.
-                    Platform(center: (16.7, 14.05, 18.7), half_extents: (0.8, 1.8), thickness: 1.5, material: Dirt),
-                    Platform(center: (16.4, 17.0, 20.6), half_extents: (1.1, 0.7), thickness: 4.5, material: Dirt),
-                    Platform(center: (23.8, 14.05, 18.0), half_extents: (7.4, 1.1), thickness: 1.5, material: Dirt),
+                    Platform(center: (16.2, 13.55, 18.85), half_extents: (0.6, 1.65), thickness: 1.0, material: Dirt),
+                    Platform(center: (16.2, 17.0, 20.6), half_extents: (0.6, 0.7), thickness: 4.5, material: Dirt),
+                    Platform(center: (24.0, 13.55, 17.7), half_extents: (7.2, 0.7), thickness: 1.0, material: Dirt),
                     // The crag, and the cave in it, open to the west and the north: its
                     // floor, its two walls and the rock over it.
                     Platform(center: (38.0, 14.0, 18.0), half_extents: (3.0, 3.5), thickness: 2.0, material: Rock),
@@ -66,18 +71,18 @@ Level(
                     Platform(center: (40.4, 17.5, 18.0), half_extents: (0.6, 3.5), thickness: 4.0, material: Rock),
                     Platform(center: (38.0, 23.0, 18.0), half_extents: (3.0, 3.5), thickness: 6.0, material: Rock),
                     // The island at the top of the lift.
-                    Platform(center: (12.5, 19.0, 25.0), half_extents: (5.0, 4.8), thickness: 1.0, material: Grass),
-                    Platform(center: (12.5, 18.0, 25.0), half_extents: (5.0, 4.8), thickness: 1.5, material: Dirt),
+                    Platform(center: (12.5, 19.0, 24.7), half_extents: (5.0, 5.1), thickness: 1.0, material: Grass),
+                    Platform(center: (12.5, 18.0, 24.7), half_extents: (5.0, 5.1), thickness: 1.5, material: Dirt),
                 ],
             ),
 
             anchors: [],
             objects: [
-                // About 800 kg a deck: a grenade nudges it rather than throwing it off
-                // its track.
+                // About 500 kg: a grenade nudges it rather than throwing it off its
+                // track.
                 MovingPlatform(
-                    waypoints: [(16.0, 12.35, 18.0), (16.0, 18.85, 18.0)],
-                    half_extents: (1.5, 0.15, 1.5),
+                    waypoints: [(16.0, 12.35, 17.7), (16.0, 18.85, 17.7)],
+                    half_extents: (1.2, 0.15, 1.2),
                     speed: 3.0,
                     density: 300.0,
                 ),
