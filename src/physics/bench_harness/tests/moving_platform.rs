@@ -16,10 +16,12 @@ use crate::physics::world::PhysicsConfig;
 use crate::physics::{
     Atmosphere, ColliderDesc, DriveCommand, PhysicsWorld, RigidBodyDesc, RigidBodyHandle,
 };
-use crate::platform::{DeckSuspension, MovingPlatform, RouteLoop, SeekMotion, REFERENCE_LOAD_KG};
+use crate::platform::{
+    DeckMotor, DeckSuspension, MovingPlatform, RouteLoop, SeekMotion, REFERENCE_LOAD_KG,
+};
 
 const HALF_EXTENTS: Vector3<f32> = Vector3::new(2.0, 0.3, 2.0);
-const MOTOR_MAX_ACCEL: f32 = 40.0;
+const FRICTION: f32 = 0.9;
 const SUBSTEPS: u32 = 4;
 const SUBSTEP_DT: f32 = 1.0 / 240.0;
 /// One frame of wall-clock, which is what the dispatcher hands
@@ -28,6 +30,11 @@ const SUBSTEP_DT: f32 = 1.0 / 240.0;
 /// it at a quarter speed — a four-fold error in every time constant, visible
 /// only as a platform that corners four times more widely than authored.
 const FRAME_DT: f32 = SUBSTEP_DT * SUBSTEPS as f32;
+
+/// The motor every one of these decks has.
+fn motor() -> DeckMotor {
+    DeckMotor::of_deck(&HALF_EXTENTS, FRICTION)
+}
 
 /// Build a rigid-decked platform at `from`, shuttling to `to`.
 fn spawn_platform(
@@ -61,7 +68,7 @@ fn spawn_platform_with_suspension(
         body,
         ColliderDesc::box_shape(HALF_EXTENTS)
             .density(300.0)
-            .friction(0.9),
+            .friction(FRICTION),
     );
     let _ = world.create_constraint(ConstraintKind::KeepUpright {
         body,
@@ -94,14 +101,7 @@ fn run_frame(
     geometry: &FlatQuadGeometry,
     debug_lines: &mut DebugLines,
 ) {
-    run_frame_with_motor(
-        world,
-        body,
-        platform,
-        geometry,
-        debug_lines,
-        MOTOR_MAX_ACCEL,
-    );
+    run_frame_with_motor(world, body, platform, geometry, debug_lines, motor());
 }
 
 /// The same frame with a motor of a stated size, for the scenarios that ask
@@ -112,7 +112,7 @@ fn run_frame_with_motor(
     platform: &mut MovingPlatform,
     geometry: &FlatQuadGeometry,
     debug_lines: &mut DebugLines,
-    max_accel: f32,
+    motor: DeckMotor,
 ) {
     let position = {
         let p = world.body(body).unwrap().position();
@@ -124,8 +124,8 @@ fn run_frame_with_motor(
         &DriveCommand::medium(
             platform.target_velocity(&position, FRAME_DT),
             Vector3::zeros(),
-            max_accel,
-            0.0,
+            motor.accel,
+            motor.turn_accel,
         ),
     );
 
@@ -323,7 +323,11 @@ fn a_motor_weaker_than_gravity_cannot_hold_the_lift_up() {
     let gravity = config.gravity.norm();
     let mut world = PhysicsWorld::new(config);
 
-    let motor = gravity * 0.25;
+    let budget = gravity * 0.25;
+    let weak = DeckMotor {
+        accel: budget,
+        ..motor()
+    };
     let (body, mut platform) = spawn_platform(
         &mut world,
         Vector3::new(0.0, 40.0, 0.0),
@@ -341,7 +345,7 @@ fn a_motor_weaker_than_gravity_cannot_hold_the_lift_up() {
             &mut platform,
             &geometry,
             &mut debug_lines,
-            motor,
+            weak,
         );
     }
 
@@ -349,7 +353,7 @@ fn a_motor_weaker_than_gravity_cannot_hold_the_lift_up() {
     let elapsed = frames as f32 * 4.0 / 240.0;
     let realised = gravity - (start - fall) / elapsed;
     eprintln!(
-        "underpowered lift: motor={motor:.2} m/s² realised={realised:.2} m/s² \
+        "underpowered lift: motor={budget:.2} m/s² realised={realised:.2} m/s² \
          fall={fall:.4} m/s after {elapsed:.2}s"
     );
 
@@ -358,8 +362,8 @@ fn a_motor_weaker_than_gravity_cannot_hold_the_lift_up() {
         "an underpowered lift should be sinking, not climbing: {fall:.4} m/s"
     );
     assert!(
-        realised <= motor + 1e-2,
-        "a motor may not spend more than the {motor:.2} m/s² it declares: \
+        realised <= budget + 1e-2,
+        "a motor may not spend more than the {budget:.2} m/s² it declares: \
          realised {realised:.2} m/s²"
     );
     assert!(
@@ -396,7 +400,6 @@ fn the_deck_tips_by_its_authored_angle_under_the_reference_load() {
             DeckSuspension {
                 tilt_degrees,
                 damping: 0.5,
-                yaw_resistance: DeckSuspension::default_yaw_resistance(),
             },
         );
 
@@ -416,8 +419,8 @@ fn the_deck_tips_by_its_authored_angle_under_the_reference_load() {
                 &DriveCommand::medium(
                     platform.target_velocity(&position, FRAME_DT),
                     Vector3::zeros(),
-                    MOTOR_MAX_ACCEL,
-                    0.0,
+                    motor().accel,
+                    motor().turn_accel,
                 ),
             );
             world.update_contacts(dt, 4, &geometry, &[], &mut debug_lines);
@@ -463,8 +466,8 @@ fn a_rigid_deck_does_not_tip() {
             &DriveCommand::medium(
                 platform.target_velocity(&position, FRAME_DT),
                 Vector3::zeros(),
-                MOTOR_MAX_ACCEL,
-                0.0,
+                motor().accel,
+                motor().turn_accel,
             ),
         );
         world.update_contacts(dt, 4, &geometry, &[], &mut debug_lines);
@@ -497,7 +500,6 @@ fn a_landing_rings_the_deck_and_then_dies_away() {
     let suspension = DeckSuspension {
         tilt_degrees: 2.0,
         damping: 0.5,
-        yaw_resistance: DeckSuspension::default_yaw_resistance(),
     };
     let (body, mut platform) = spawn_platform_with_suspension(&mut world, at, at, 0.0, suspension);
 
@@ -527,8 +529,8 @@ fn a_landing_rings_the_deck_and_then_dies_away() {
             &DriveCommand::medium(
                 platform.target_velocity(&position, FRAME_DT),
                 Vector3::zeros(),
-                MOTOR_MAX_ACCEL,
-                0.0,
+                motor().accel,
+                motor().turn_accel,
             ),
         );
         world.update_contacts(dt, 4, &geometry, &[], &mut debug_lines);
@@ -587,7 +589,6 @@ fn a_wobbling_deck_still_runs_its_route() {
         DeckSuspension {
             tilt_degrees: 2.0,
             damping: 0.5,
-            yaw_resistance: DeckSuspension::default_yaw_resistance(),
         },
     );
 
@@ -721,7 +722,7 @@ fn a_turnaround_eases_through_zero_rather_than_inverting() {
     // change, because it is closing tracking lag at the same time, so the
     // meaningful claim is not `thrust · dt` — it is that the turn no longer
     // saturates the motor.
-    let motor_budget = MOTOR_MAX_ACCEL * FRAME_DT;
+    let motor_budget = motor().accel * FRAME_DT;
     let overshoot = furthest - to.x;
     let predicted_overshoot = 0.31 * motion.speed * motion.tau;
     eprintln!(

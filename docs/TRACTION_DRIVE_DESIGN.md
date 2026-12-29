@@ -353,7 +353,7 @@ classDiagram
     }
 
     note for TangentialSolver "Friction is the special case target = 0"
-    note for MediumRowBuilder "World-anchored rows: 3 linear, plus 3 angular if commanded"
+    note for MediumRowBuilder "World-anchored rows: 3 linear, 1 about the up axis"
 
     DriveIntent --> DriveCommand : PhysicsSyncSystem
     Actuator --> DriveCommand : PhysicsSyncSystem
@@ -698,9 +698,9 @@ authority.
 A `ConstraintRow` is **one degree of freedom** (`bias: f32`,
 `accumulated_impulse: f32`, and `row_index` documented as "which row within the
 parent constraint" — `constraint/types.rs:352`), so a Medium anchor is **three
-rows** for a 3-vector `linear_target`, plus up to three more when the angular
-target is non-zero. A platform's `Turning` sets the angular target, and `Actuator` declares an `angular_max_accel`, so
-the builder handles the angular case rather than assuming it away. Every other
+rows** for a 3-vector `linear_target`, plus one that turns the body about the
+world's up. A platform's `Turning` sets that rate, and its `Actuator`'s
+`angular_max_accel` bounds it. Its tilt is the suspension's to answer. Every other
 constraint in the system already expands to a row set; this one is no
 exception.
 

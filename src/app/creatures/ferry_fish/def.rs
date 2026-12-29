@@ -151,7 +151,6 @@ impl FerryFishDef {
         DeckSuspension {
             tilt_degrees: 3.0,
             damping: 0.4,
-            yaw_resistance: DeckSuspension::default_yaw_resistance(),
         }
     }
 

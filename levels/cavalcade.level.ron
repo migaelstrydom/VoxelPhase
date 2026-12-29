@@ -264,7 +264,7 @@ Level(
                 MovingPlatform(
                     speed: 5.0, spin_up: 1.5, looping: Circuit,
                     half_extents: (2.3, 0.05, 2.3), density: 2900.0,
-                    suspension: (tilt_degrees: 0.0, damping: 0.0, yaw_resistance: 50.0),
+                    suspension: (tilt_degrees: 0.0, damping: 0.0),
                     waypoints: [
                         (14.0, 3.55, 10.66), (14.0, 3.55, 20.0), (13.88, 3.44, 21.83), (13.52, 3.16, 23.62), (12.93, 2.76, 25.36),
                         (12.12, 2.3, 27.0), (11.11, 1.84, 28.52), (9.9, 1.44, 29.9), (8.52, 1.16, 31.11), (7.0, 1.05, 32.12),
@@ -315,7 +315,7 @@ Level(
                 MovingPlatform(
                     speed: 5.0, spin_up: 1.5, looping: Circuit,
                     half_extents: (1.9, 0.05, 1.9), density: 2900.0,
-                    suspension: (tilt_degrees: 0.0, damping: 0.0, yaw_resistance: 50.0),
+                    suspension: (tilt_degrees: 0.0, damping: 0.0),
                     waypoints: [
                         (-14.0, 3.55, -6.66), (-14.0, 3.55, -16.0), (-13.88, 3.44, -17.83), (-13.52, 3.16, -19.62), (-12.93, 2.76, -21.36),
                         (-12.12, 2.3, -23.0), (-11.11, 1.84, -24.52), (-9.9, 1.44, -25.9), (-8.52, 1.16, -27.11), (-7.0, 1.05, -28.12),

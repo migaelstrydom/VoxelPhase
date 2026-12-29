@@ -35,7 +35,7 @@ use crate::physics::{
     Allowance, ColliderDesc, DriveCommand, FrictionModel, PhysicsWorld, RigidBodyDesc,
     RigidBodyHandle, StaticGeometry, VerticalVerbs,
 };
-use crate::platform::{DeckSuspension, MovingPlatform, REFERENCE_LOAD_KG};
+use crate::platform::{DeckMotor, DeckSuspension, MovingPlatform, REFERENCE_LOAD_KG};
 
 /// One render frame, matching the game's fixed step budget.
 const FRAME_DT: f32 = 1.0 / 60.0;
@@ -44,9 +44,7 @@ const SUBSTEP_DT: f32 = FRAME_DT / SUBSTEPS as f32;
 
 /// Platform half extents, as spawned by the level loader's lift.
 const PLATFORM_HALF_EXTENTS: Vector3<f32> = Vector3::new(2.0, 0.3, 2.0);
-/// The platform motor's acceleration budget (`VelocityDriven::max_accel` on a
-/// platform entity).
-const MOTOR_MAX_ACCEL: f32 = 40.0;
+const PLATFORM_FRICTION: f32 = 0.9;
 
 /// The player's declared drive gain (§11, decision D1). The honest bound on
 /// this project's terrain is `0.8 · g = 7.85 m/s²`; five times it is 39.2,
@@ -247,15 +245,11 @@ impl Platform {
             body,
             ColliderDesc::box_shape(PLATFORM_HALF_EXTENTS)
                 .density(300.0)
-                .friction(0.9),
+                .friction(PLATFORM_FRICTION),
         );
-        // Mirrors what `MovingPlatformDef::spawn` does, and for the same
-        // reason: the tensor to scale does not exist until the collider is on.
-        if let Some(body) = world.body_mut(body) {
-            body.scale_local_inertia(Vector3::new(1.0, tuning.yaw_inertia_scale, 1.0));
-        }
-        // Tilt is held, as softly as the suspension asks; yaw is deliberately
-        // free, which is what makes the edge-walk sign observable at all.
+        // Tilt is held, as softly as the suspension asks; yaw is the motor's to
+        // hold, so an undriven body is free to turn, which is what makes the
+        // edge-walk sign observable at all.
         let _ = world.create_constraint(ConstraintKind::KeepUpright {
             body,
             target_up: UnitVector3::new_normalize(Vector3::y()),
@@ -273,13 +267,14 @@ impl Platform {
     fn drive(&mut self, world: &mut PhysicsWorld) {
         let position = position_of(world, self.body);
         self.route.update_heading(&position);
+        let motor = DeckMotor::of_deck(&PLATFORM_HALF_EXTENTS, PLATFORM_FRICTION);
         let _ = world.set_body_drive(
             self.body,
             &DriveCommand::medium(
                 self.route.target_velocity(&position, FRAME_DT),
                 Vector3::zeros(),
-                MOTOR_MAX_ACCEL,
-                0.0,
+                motor.accel,
+                motor.turn_accel,
             ),
         );
     }
@@ -659,71 +654,6 @@ fn edge_walk_yaws_the_platform_against_the_walker() {
         "walking +X at the +Z edge must recoil the platform −Y: the walker \
          pushes off the deck and the deck is pushed the other way. Measured \
          {peak_yaw:.5} rad/s"
-    );
-}
-
-/// Yaw resistance slows the slew without welding it shut.
-///
-/// The dial exists because `KeepUpright` leaves yaw free and nothing else
-/// opposes it, so a light deck is turned by whoever walks across it. What it
-/// must not do is become a lock: the recoil above is real physics, and a
-/// platform that answered a shove with nothing at all would read as scenery.
-/// So the assertion is on both halves — much smaller, and still there, and
-/// still the right way round.
-#[test]
-fn yaw_resistance_slows_the_edge_walk_slew_without_stopping_it() {
-    let peak_yaw = |yaw_resistance: f32| {
-        let geometry = FlatQuadGeometry::new(64.0);
-        let mut world = bench_world();
-        let mut debug = DebugLines::default();
-
-        let platform_centre = Vector3::new(0.0, 5.0, 0.0);
-        let platform = Platform::spawn_body_with_suspension(
-            &mut world,
-            platform_centre,
-            0.0,
-            DeckSuspension {
-                yaw_resistance,
-                ..DeckSuspension::RIGID
-            },
-        );
-        let deck = platform_centre.y + PLATFORM_HALF_EXTENTS.y;
-
-        let walker = Walker::spawn(
-            &mut world,
-            Vector3::new(-1.5, deck + 0.02, PLATFORM_HALF_EXTENTS.z - 0.4),
-        )
-        .walking(Vector3::x());
-
-        let idle = walker.standing();
-        for _ in 0..30 {
-            idle.drive(&mut world);
-            advance(&mut world, &geometry, &mut debug);
-        }
-
-        let mut peak: f32 = 0.0;
-        for _ in 0..120 {
-            walker.drive(&mut world);
-            advance(&mut world, &geometry, &mut debug);
-            let yaw = world.body(platform).unwrap().angular_velocity().y;
-            if yaw.abs() > peak.abs() {
-                peak = yaw;
-            }
-        }
-        peak
-    };
-
-    let free = peak_yaw(1.0);
-    let stiff = peak_yaw(20.0);
-    eprintln!("edge walk yaw: free={free:.5} rad/s, 20x resistance={stiff:.5} rad/s");
-
-    assert!(
-        stiff < 0.0,
-        "the recoil must survive the dial, sign and all: {stiff:.5} rad/s"
-    );
-    assert!(
-        stiff.abs() < free.abs() * 0.5,
-        "20x the yaw inertia should more than halve the slew: {stiff:.5} against {free:.5}"
     );
 }
 
@@ -1557,7 +1487,6 @@ fn a_passenger_rides_out_the_deck_wobble() {
         DeckSuspension {
             tilt_degrees: 2.0,
             damping: 0.5,
-            yaw_resistance: DeckSuspension::default_yaw_resistance(),
         },
     );
     let deck = platform_centre.y + PLATFORM_HALF_EXTENTS.y;

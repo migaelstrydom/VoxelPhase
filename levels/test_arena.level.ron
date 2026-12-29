@@ -409,9 +409,6 @@ Level(
                     ],
                     speed: 2.0,
                     spin_up: 2.5,
-                    // Ten times as hard to slew about its up axis as its own
-                    // mass says. Tilt and ring are untouched.
-                    suspension: (tilt_degrees: 2.0, damping: 0.5, yaw_resistance: 10.0),
                 ),
 
                 MovingPlatform(

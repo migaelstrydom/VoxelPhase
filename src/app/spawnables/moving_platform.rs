@@ -47,7 +47,9 @@ use crate::level::BoxStyle;
 use crate::objective::Carried;
 use crate::physics::constraint::ConstraintKind;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
-use crate::platform::{DeckSuspension, Facing, MovingPlatform, RouteLoop, SeekMotion, Turning};
+use crate::platform::{
+    DeckMotor, DeckSuspension, Facing, MovingPlatform, RouteLoop, SeekMotion, Turning,
+};
 use crate::rendering::material::MaterialId;
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::sculpture::Sculpture;
@@ -57,7 +59,7 @@ use crate::systems::PhysicsResource;
 ///
 /// Light enough that the world can argue with it. Mass is the only thing that
 /// decides how a platform meets an obstacle, and it decides both halves at
-/// once: the motor can deliver `mass · MOTOR_MAX_ACCEL` of push, and a blast
+/// once: the motor can deliver `mass · DeckMotor::ACCEL` of push, and a blast
 /// moves the deck by `impulse / mass`. A heavy deck therefore bulldozes props
 /// *and* shrugs off grenades, and there is no tuning of the motor that
 /// separates the two — only the mass does.
@@ -76,18 +78,7 @@ const PLATFORM_SURFACE: PhysicalSurface = PhysicalSurface {
 /// crates.
 const PLATFORM_TEXTURE_SEED: u32 = 0;
 
-/// Acceleration budget of the motor, in m/s². Must clear gravity with room to
-/// spare or the platform sags on every upward leg; the lower this is, the more
-/// a heavy load drags the patrol off its cruise speed.
-const MOTOR_MAX_ACCEL: f32 = 40.0;
-
-/// How hard the motor turns the deck, rad/s²: enough to get it square again
-/// while the same motor presses one corner of it into a stop. The friction
-/// there resists with up to `3 μ · MOTOR_MAX_ACCEL / R` for a square deck whose
-/// corners are `R` out: 48 for the puzzle rooms' 3 m decks.
-const MOTOR_TURN_ACCEL: f32 = 80.0;
-
-/// How a knocked deck turns back to the heading it was built with: at a pace
+/// How a deck turned from the heading it was built with turns back: at a pace
 /// that carries a passenger round rather than throwing them off.
 const TURN_BACK_RATE: f32 = 0.5;
 const TURN_BACK_STIFFNESS: f32 = 1.5;
@@ -255,7 +246,7 @@ impl Spawnable for MovingPlatformDef {
                 world,
                 vec![collider],
                 platform,
-                Actuator::medium(MOTOR_MAX_ACCEL, MOTOR_TURN_ACCEL),
+                DeckMotor::of_deck(&half_extents, PLATFORM_SURFACE.friction).actuator(),
             )
             .with(Turning {
                 turn_rate: TURN_BACK_RATE,
@@ -287,7 +278,7 @@ pub struct PoweredBody {
     pub at: Point3<f32>,
     /// Which way it is turned to start with, about the world's up.
     pub facing: UnitQuaternion<f32>,
-    /// How its deck answers a load, and how hard it is to slew.
+    /// How its deck answers a load.
     pub suspension: DeckSuspension,
     /// Half the box its deck fills, across, through and along: the lever a
     /// load on its edge stands at.
@@ -325,17 +316,10 @@ impl PoweredBody {
                 physics.world.attach_collider(body_handle, collider);
             }
 
-            // Yaw is the axis `KeepUpright` leaves free: what opposes a slew
-            // is the motor and the deck's own inertia. Scaling that here rather
-            // than constraining it keeps the platform shovable: it still turns,
-            // just by as much less as the suspension asks.
-            if let Some(body) = physics.world.body_mut(body_handle) {
-                body.scale_local_inertia(Vector3::new(1.0, tuning.yaw_inertia_scale, 1.0));
-            }
-
             // Attitude with unlimited authority, soft by as much as the
             // suspension asks for. The deck always ends up level; the
-            // compliance is how long it argues about it first.
+            // compliance is how long it argues about it first. Which way it is
+            // turned about the up axis is its motor's to hold.
             let _ = physics
                 .world
                 .create_constraint(ConstraintKind::KeepUpright {
@@ -368,24 +352,20 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
     Vec::new()
 }
 
+#[cfg(all(test, feature = "physics_scenarios"))]
+mod scenarios;
+
 #[cfg(test)]
 mod tests {
     use specs::{Join, RunNow};
 
     use super::*;
-    use crate::app::world_builder::WorldBuilder;
     use crate::components::MaterialModulation;
     use crate::creature::Collectable;
-    use crate::level::loader::parse_level;
-    use crate::level_check::build_terrain;
     use crate::lighting::PointLight;
     use crate::objective::{CarriedSystem, Hover, LevelProgress};
     use crate::particles::ParticleEmitter;
-    use crate::physics::RigidBodyHandle;
-    use crate::platform::MovingPlatformSystem;
-    use crate::systems::{LevelRestart, PhysicsSyncSystem};
-    use crate::terrain::TerrainWorld;
-    use crate::time::Time;
+    use crate::systems::LevelRestart;
 
     /// A world a platform and a solid can be spawned into.
     fn world() -> World {
@@ -441,149 +421,6 @@ mod tests {
             assert_eq!(anchors.len(), 1);
             assert!((anchors[0] - over_the_deck).norm() < 1e-4, "{anchors:?}");
             CarriedSystem.run_now(&world);
-        }
-    }
-
-    const DT: f32 = 1.0 / 60.0;
-
-    /// A deck like the puzzle rooms', patrolling through open air, and what
-    /// drives it in play.
-    struct Patrol {
-        world: World,
-        physics: PhysicsSyncSystem,
-        deck: RigidBodyHandle,
-    }
-
-    /// Physics steps only over some terrain; this is out of the deck's way.
-    fn ground_far_below() -> TerrainWorld {
-        let level = parse_level(
-            r#"Level(
-                name: "far below",
-                segments: [(
-                    name: "main",
-                    terrain: Terrain(
-                        voxel_size: 1.0,
-                        bounds: (min: (-8.0, -8.0, -8.0), max: (8.0, 8.0, 8.0)),
-                        base_height: -4.0,
-                        features: [],
-                    ),
-                )],
-                placements: [Root(segment: "main")],
-                player_spawn: (0.0, 0.0, 0.0),
-            )"#,
-        )
-        .expect("the level parses");
-        build_terrain(&level)
-    }
-
-    impl Patrol {
-        /// Bound for +Z at 3 m/s, for a stop 40 m on.
-        fn new() -> Self {
-            let def: MovingPlatformDef = ron::from_str(
-                "(waypoints: [(0.0, 10.0, 0.0), (0.0, 10.0, 40.0)], \
-                  half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0)",
-            )
-            .expect("the platform should parse");
-            let mut world = WorldBuilder::new()
-                .with_default_resources()
-                .build()
-                .expect("a world with no device attached builds infallibly");
-            world.insert(Time::fixed(DT));
-            world.insert(ground_far_below());
-            let entity = def.spawn(&mut world, &[MaterialId(0)])[0];
-            let deck = world
-                .read_storage::<RigidBodyComponent>()
-                .get(entity)
-                .unwrap()
-                .0;
-            Self {
-                world,
-                physics: PhysicsSyncSystem::default(),
-                deck,
-            }
-        }
-
-        /// A wall across its way, its face `z` along.
-        fn wall(self, z: f32) -> Self {
-            {
-                let mut physics = self.world.write_resource::<PhysicsResource>();
-                let wall =
-                    physics
-                        .world
-                        .create_body(RigidBodyDesc::static_body().position(Point3::new(
-                            0.0,
-                            10.0,
-                            z + 1.0,
-                        )));
-                physics.world.attach_collider(
-                    wall,
-                    ColliderDesc::box_shape(Vector3::new(6.0, 3.0, 1.0)).friction(0.8),
-                );
-            }
-            self
-        }
-
-        fn run(&mut self, seconds: f32) {
-            for _ in 0..(seconds / DT).round() as usize {
-                MovingPlatformSystem.run_now(&self.world);
-                self.physics.run_now(&self.world);
-            }
-        }
-
-        /// Turn it where it is, as a blast leaves it.
-        fn knock_round(&mut self, degrees: f32) {
-            let mut physics = self.world.write_resource::<PhysicsResource>();
-            let deck = physics.world.body_mut(self.deck).unwrap();
-            deck.set_rotation(UnitQuaternion::from_axis_angle(
-                &Vector3::y_axis(),
-                degrees.to_radians(),
-            ));
-        }
-
-        /// How far it is turned from the heading it was built with, degrees.
-        fn off_heading(&self) -> f32 {
-            let physics = self.world.read_resource::<PhysicsResource>();
-            let nose = physics.world.body(self.deck).unwrap().rotation() * Vector3::z();
-            nose.x.atan2(nose.z).to_degrees()
-        }
-
-        fn z(&self) -> f32 {
-            let physics = self.world.read_resource::<PhysicsResource>();
-            physics.world.body(self.deck).unwrap().position().z
-        }
-    }
-
-    #[test]
-    fn a_deck_knocked_round_turns_back_to_its_heading_as_it_goes() {
-        for knock in [45.0, -80.0, 170.0] {
-            let mut patrol = Patrol::new();
-            patrol.run(1.0);
-            patrol.knock_round(knock);
-            patrol.run(0.5);
-            let soon = patrol.off_heading();
-            assert!(
-                soon.abs() > 0.6 * knock.abs(),
-                "{knock}: it snaps back, {soon} by 0.5 s"
-            );
-            patrol.run(8.5);
-            let off = patrol.off_heading();
-            assert!(off.abs() < 1.0, "{knock}: still {off} off");
-        }
-    }
-
-    /// Held against a stop by its motor, a corner of it digs in: it must come
-    /// square all the same, and stay there.
-    #[test]
-    fn a_deck_knocked_round_against_a_stop_comes_to_rest_square_to_it() {
-        for knock in [10.0, 30.0, 45.0, -45.0, 60.0] {
-            let mut patrol = Patrol::new().wall(8.0);
-            patrol.run(4.0);
-            patrol.knock_round(knock);
-            patrol.run(6.0);
-            let (off, z) = (patrol.off_heading(), patrol.z());
-            eprintln!("{knock}: {off:.2} degrees off at z {z:.2}");
-            assert!(off.abs() < 1.0, "{knock}: still {off} off, at {z}");
-            assert!((z - 6.5).abs() < 0.1, "{knock}: it rests at {z}");
         }
     }
 }
