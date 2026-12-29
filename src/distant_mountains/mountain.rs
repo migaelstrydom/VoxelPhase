@@ -16,9 +16,9 @@
 //!
 //! Each is one surface round an axis, cut into gullies by noise and meshed as
 //! a [`Sheet`], so its triangles lie along its outline. They pass into each
-//! other, and [`Joined`] rounds the corners where they meet.
+//! other, and [`Joined`] rounds the corners where they meet. On a few of them
+//! an [`Oddity`] grows.
 
-use nalgebra::Vector4;
 use rand::rngs::StdRng;
 use rand::SeedableRng;
 use rayon::prelude::*;
@@ -28,10 +28,11 @@ use super::brink::{Brink, WANDER};
 use super::character::Character;
 use super::config::DistantMountain;
 use super::joined::{Joined, Settled};
+use super::oddity::Oddity;
 use super::round::round_sheet;
 use super::spire::Spire;
+use super::stone::stone;
 use crate::model::Mesh;
-use crate::rendering::colour::Colour;
 use crate::shape::{Shape, Sheet};
 
 /// Quads round the body, and from its foot to its crown.
@@ -41,14 +42,6 @@ const SPIRE_GRID: (u32, u32) = (26, 16);
 
 /// How deep the longest root of a floating one goes, of its radius.
 const ROOT: f32 = 1.35;
-
-/// Their stone, linear: a deep blue, which the haze pales.
-const STONE: Colour = Colour {
-    r: 0.002,
-    g: 0.085,
-    b: 0.24,
-    a: 1.0,
-};
 
 /// The meshes of the mountain `asked` for, in a frame whose origin is its `at`.
 pub fn meshes(asked: &DistantMountain, footing: Footing) -> Vec<Mesh> {
@@ -84,14 +77,16 @@ pub fn meshes(asked: &DistantMountain, footing: Footing) -> Vec<Mesh> {
         brink,
         radius: asked.radius,
     };
+    let oddity = Oddity::drawn(&mut rng).map(|oddity| oddity.mesh(&joined, &mut rng));
     sheets
         .par_iter()
         .map(|sheet| settled(sheet, &joined))
+        .chain(oddity)
         .collect()
 }
 
 /// The mesh of `sheet`, a surface of the `joined` mountain, without its seams
-/// and in [`STONE`].
+/// and in its stone's colour.
 fn settled(sheet: &Sheet, joined: &Joined) -> Mesh {
     let mut mesh = sheet.mesh();
     for vertex in &mut mesh.vertices {
@@ -102,7 +97,7 @@ fn settled(sheet: &Sheet, joined: &Joined) -> Mesh {
         } = joined.settle(vertex.pos, vertex.normal);
         vertex.pos = point;
         vertex.normal = normal;
-        vertex.color = Vector4::new(STONE.r * tone, STONE.g * tone, STONE.b * tone, STONE.a);
+        vertex.color = stone(tone);
     }
     mesh
 }
@@ -122,30 +117,32 @@ mod tests {
         }
     }
 
-    fn heights(asked: &DistantMountain, footing: Footing) -> (f32, f32) {
-        meshes(asked, footing)
-            .into_iter()
-            .flat_map(|mesh| mesh.vertices)
-            .fold((f32::MAX, f32::MIN), |(low, high), v| {
-                (low.min(v.pos.y), high.max(v.pos.y))
-            })
+    /// The heights of every vertex of `meshes`.
+    fn heights(meshes: &[Mesh]) -> impl Iterator<Item = f32> + '_ {
+        meshes
+            .iter()
+            .flat_map(|mesh| &mesh.vertices)
+            .map(|v| v.pos.y)
     }
 
-    /// But for the breadth of a spire where it bends over.
+    /// But for the breadth of a spire where it bends over, and what grows on it.
     #[test]
     fn its_highest_peak_is_about_as_high_as_was_asked() {
         for seed in 0..40 {
-            let (_, high) = heights(&asked(seed), Footing::Air);
+            let asked = asked(seed);
+            let body_and_peaks = 1 + asked.peaks as usize;
+            let high = heights(&meshes(&asked, Footing::Air)[..body_and_peaks]).fold(0.0, f32::max);
             assert!((80.0..105.0).contains(&high), "seed {seed}: {high}");
         }
     }
 
     #[test]
     fn it_reaches_under_a_sea_and_hangs_in_the_air() {
-        let (low, _) = heights(&asked(1), Footing::Sea);
-        assert!((low + FOOT).abs() < 0.01, "{low}");
-        let (low, _) = heights(&asked(1), Footing::Air);
-        assert!((low + 30.0 * ROOT).abs() < 6.0, "{low}");
+        let low = |footing| heights(&meshes(&asked(1), footing)).fold(0.0, f32::min);
+        let at_sea = low(Footing::Sea);
+        assert!((at_sea + FOOT).abs() < 0.01, "{at_sea}");
+        let floating = low(Footing::Air);
+        assert!((floating + 30.0 * ROOT).abs() < 6.0, "{floating}");
     }
 
     /// The triangles of each surface close round a volume.

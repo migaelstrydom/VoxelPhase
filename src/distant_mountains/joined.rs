@@ -40,7 +40,7 @@ const SLOPE_STEP: f32 = 1.0;
 /// shows against the dark foot behind it.
 const BODY_TONE: f32 = 0.8;
 const FOOT_TONE: f32 = 0.45;
-const TIP_TONE: f32 = 1.9;
+pub const TIP_TONE: f32 = 1.9;
 
 /// A body and its spires, bent with its brink.
 pub struct Joined {
@@ -104,6 +104,16 @@ impl Joined {
                 .unwrap_or(out),
             tone: here.tone,
         }
+    }
+
+    /// About how far `point` is from the stone, m: below zero inside it.
+    pub fn distance(&self, point: Vector3<f32>) -> f32 {
+        self.read(point).distance
+    }
+
+    /// How light the stone is about `point`.
+    pub fn tone(&self, point: Vector3<f32>) -> f32 {
+        self.read(point).tone
     }
 
     /// How fast the distance, which is `here` at `point`, grows each way.

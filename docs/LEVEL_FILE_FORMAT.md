@@ -345,7 +345,10 @@ Level(
 
     // Optional: mountains on the horizon (`src/distant_mountains/`). Drawn and
     // nothing more: a player would pass through one, so keep them out of reach.
-    // With an ocean they stand in it; without, they float.
+    // With an ocean they stand in it; without, they float. The seed settles
+    // the rest: blades, a hunched slab or a curled horn, and on about one in
+    // three balls on stems or a beaded tendril. Another count of peaks draws
+    // another mountain from the same seed.
     distant_mountains: [
         (
             at: (262.0, 8.0, 112.0), // its middle where it is widest, root-local; at sea, the sea's level
