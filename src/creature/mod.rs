@@ -29,16 +29,16 @@
 //! character that is down.
 //!
 //! A creature that hauls (`Haul`) hangs on to whom its blow landed on, and
-//! drags them to the water: it walks and they are pulled along by its jaws,
-//! until they have tugged themselves free or it tires. A trap's hold is
+//! drags them to the nearest water (`to_water`): it walks and they are pulled
+//! along by its jaws, until they have tugged themselves free or it tires. A trap's hold is
 //! broken by the same tugs (`hold`).
 //!
 //! A creature with a `Territory` notices nobody outside it, and goes home
 //! when it has nothing to do.
 //!
-//! A creature that `KeepsOffEdges` feels for the ground ahead and goes along
-//! an edge, or stops at it, rather than over; one without follows the
-//! player off, which is how a bell-carrier is beaten.
+//! A creature that `KeepsOffEdges` feels for the ground ahead (`ground`) and
+//! goes along an edge, or stops at it, rather than over; one without follows
+//! the player off, which is how a bell-carrier is beaten.
 //!
 //! A creature that wears a shell (`Shell`) loses it in pieces to the blow
 //! that kills it; a roller, all shell, splits in two.
@@ -51,6 +51,7 @@ mod brain;
 mod collectable;
 mod edges;
 mod flyer;
+mod ground;
 mod haul;
 mod hold;
 mod lobber;
@@ -64,6 +65,7 @@ mod snap_trap;
 pub mod steering;
 mod swimmer;
 mod territory;
+mod to_water;
 
 pub use alert_telegraph::{AlertTelegraph, AlertTelegraphSystem};
 pub use brain::{Behaviour, Brain, BrainSystem, Temperament};
