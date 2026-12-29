@@ -35,8 +35,9 @@
 //! A scenario judged by its level's objective (the `room_*` ones that say
 //! so) ends its report with a verdict, `won at 34.2 s` or `NOT WON, 1 left`,
 //! and the tool fails if any run was not won, whichever way it reports. Above
-//! it are the cues the script waited for in vain. A script that waits for a
-//! platform where none stops is refused.
+//! it, or under a run's row with `--audit` and `--summary`, are the cues the
+//! script waited for in vain. A script that waits for a platform where none
+//! stops is refused.
 //!
 //! `turning` runs the turning runs on the garden's open ground; `--summary`
 //! prints how far the plan's path lagged the body's travel through the turn
@@ -162,6 +163,7 @@ fn main() -> ExitCode {
             all_won &= won(&take);
             let audit = PoseAudit::of(&take.frames);
             println!("{}", audit.row(scenario.name));
+            print_missed(&take);
             if args.scenarios.len() == 1 {
                 print!("{}", audit.listing());
             }
@@ -185,6 +187,7 @@ fn main() -> ExitCode {
             if let Some(spread) = TraversalSpread::of(&summaries) {
                 println!("{}", spread.row(scenario.name));
             }
+            takes.iter().for_each(print_missed);
         }
         if !turns.is_empty() {
             println!("{}", TurnSummary::header());
@@ -238,6 +241,13 @@ fn main() -> ExitCode {
 /// Whether nothing was asked of `take`'s objective, or it was won.
 fn won(take: &Take) -> bool {
     Verdict::of(take).is_none_or(|verdict| verdict.is_won())
+}
+
+/// The cues `take`'s script waited for in vain, a line each.
+fn print_missed(take: &Take) {
+    for missed in &take.missed {
+        println!("-- {missed}");
+    }
 }
 
 fn exit_code(success: bool) -> ExitCode {

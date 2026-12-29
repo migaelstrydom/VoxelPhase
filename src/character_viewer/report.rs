@@ -87,11 +87,7 @@ pub fn report(take: &Take, every: usize, feet: bool) -> String {
         let _ = writeln!(out, "  {}", summary.row(&take.scenario));
     }
     for missed in &take.missed {
-        let _ = writeln!(
-            out,
-            "-- cue missed: \"{}\", {:.1} s",
-            missed.beat, missed.waited
-        );
+        let _ = writeln!(out, "-- {missed}");
     }
     if let Some(verdict) = Verdict::of(take) {
         let _ = writeln!(out, "-- {}: {verdict}", take.scenario);

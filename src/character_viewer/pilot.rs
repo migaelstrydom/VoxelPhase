@@ -66,10 +66,12 @@ impl<'a> Pilot<'a> {
         given: impl Fn(&Beat, Cue) -> bool,
     ) -> Option<(CharacterIntent, &'a Beat)> {
         let mut running = self.running(time, dt);
-        if let Some(waiting) = self.previous.filter(|beat| beat.until.is_some()) {
-            if self.came {
-                // Rounding may leave it running a frame more.
-            } else if !running.is_some_and(|beat| std::ptr::eq(beat, waiting)) {
+        // Rounding may leave a beat running a frame after its cue has come.
+        let waiting = self
+            .previous
+            .filter(|beat| beat.until.is_some() && !self.came);
+        if let Some(waiting) = waiting {
+            if !running.is_some_and(|beat| std::ptr::eq(beat, waiting)) {
                 self.missed.push(waiting);
             } else if waiting.until.is_some_and(|cue| given(waiting, cue)) {
                 self.came = true;

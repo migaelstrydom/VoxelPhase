@@ -32,9 +32,9 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use nalgebra::Vector3;
 
 use crate::anim_viewer::{Beat, Script};
-use crate::character::LocomotionConfig;
 use crate::projectile::GrenadeConfig;
 
+use super::pace::player_pace;
 use super::scenario::{CameraRig, Judged, Scenario};
 use super::{
     cavalcade_scenarios, ferry_scenarios, garden_scenarios, harm_scenarios, ledge_scenarios,
@@ -585,15 +585,6 @@ pub fn catalogue() -> Vec<Scenario> {
         scenario.script = std::mem::take(&mut scenario.script).paced(walk, run);
     }
     scenarios
-}
-
-/// The player's walk and run on level ground, m/s.
-pub(super) fn player_pace() -> (f32, f32) {
-    let player = LocomotionConfig::player();
-    (
-        player.walk_speed,
-        player.walk_speed * player.sprint_speed_mul,
-    )
 }
 
 pub fn find(name: &str) -> Option<Scenario> {

@@ -10,6 +10,7 @@ mod harm_scenarios;
 mod ledge_scenarios;
 mod objective;
 mod outcrop_scenarios;
+mod pace;
 mod pilot;
 mod platform_room_scenarios;
 mod pose_audit;

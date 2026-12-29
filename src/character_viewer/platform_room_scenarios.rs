@@ -11,8 +11,8 @@ use nalgebra::{Point3, Vector3};
 
 use crate::anim_viewer::{Beat, Cue, Script};
 
+use super::pace::player_pace;
 use super::scenario::{CameraRig, Judged, Scenario};
-use super::scenarios::player_pace;
 
 const M6: &str = "levels/rooms/m6_low_arch.level.ron";
 const M7: &str = "levels/rooms/m7_stopped_lift.level.ron";
@@ -213,7 +213,7 @@ fn m9_bring_it_home() -> Scenario {
             .then(walk((34.0, 13.0), (34.0, 9.0)).named("ashore"))
             .then(walk((34.0, 8.8), (16.2, 8.8)).named("along the shore"))
             .then(walk((16.0, 8.8), (16.0, 11.2)).named("to the dock"))
-            .then(await_platform(0.55, 16.0, 9.75, 13.0).named("wait for the solid"))
+            .then(await_platform(0.8, 16.0, 9.75, 13.0).named("wait for the solid"))
             .then(
                 Beat::walk(DAWDLE)
                     .timed()

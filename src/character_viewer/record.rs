@@ -1,5 +1,7 @@
 //! What one frame of a run looked like, in numbers.
 
+use std::fmt;
+
 use image::RgbaImage;
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
@@ -141,4 +143,10 @@ pub struct MissedCue {
     pub beat: &'static str,
     /// How long it waited, s.
     pub waited: f32,
+}
+
+impl fmt::Display for MissedCue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "cue missed: \"{}\", {:.1} s", self.beat, self.waited)
+    }
 }
