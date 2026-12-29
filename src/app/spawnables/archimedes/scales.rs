@@ -31,7 +31,7 @@ const AXLE: f32 = 3.75;
 const ARM: f32 = 2.2;
 /// How far under a pan the ground is when the beam is level, m: what stops a
 /// pan going down.
-const CLEARANCE: f32 = 0.4;
+pub(super) const CLEARANCE: f32 = 0.4;
 
 /// The columns: how far each is from the beam, their height, m.
 const COLUMN_OUT: f32 = 0.9;

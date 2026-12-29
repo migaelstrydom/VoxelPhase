@@ -213,11 +213,18 @@ fn a_stone_outlasts_a_drop_and_not_a_grenade() {
     }
 }
 
-/// The beam comes down with its frame.
+/// The beam comes down with its frame: off its axle, until its pans are on the
+/// ground. A pan stands there on its broad floor and props up its end of the
+/// beam, so how much lower it comes to lie is up to which pans are knocked
+/// over.
 #[test]
 fn it_falls_when_a_column_goes() {
+    /// More than the axle gives before it lets go, and less than the pans have
+    /// to fall, one of which may land on a stone.
+    const FALLEN: f32 = 0.5 * scales::CLEARANCE;
     let mut scales = Scales::with_the_cylinder();
     scales.run(1.0);
+    let (hung_at, _) = scales.beam_at();
     for _ in 0..3 {
         scales.grenade(Point3::new(0.6, 1.0, 1.6));
         scales.run(1.0);
@@ -228,5 +235,8 @@ fn it_falls_when_a_column_goes() {
         .world
         .read_storage::<Hanging>()
         .contains(scales.beam());
-    assert!(!hung && up < 1.5, "the beam is {up} m up, hung: {hung}");
+    assert!(
+        !hung && hung_at - up > FALLEN,
+        "the beam is {up} m up, from {hung_at}, hung: {hung}"
+    );
 }
