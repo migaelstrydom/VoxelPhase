@@ -175,3 +175,30 @@ fn a_compliant_ball_joint_springs_its_body_toward_its_anchor() {
     });
     assert!(velocity.y > 0.0, "sprung at {velocity:?}");
 }
+
+/// What a ball joint holds a body up with is what the body weighs.
+#[test]
+fn a_ball_joint_reads_out_the_weight_it_holds_up() {
+    let mut world = PhysicsWorld::default();
+    let body = block(&mut world, Point3::new(0.0, 1.0, 0.0));
+    let joint = world.create_constraint(ConstraintKind::world_ball_joint(
+        body,
+        Point3::new(0.0, 2.0, 0.0),
+        Vector3::y(),
+        0.0,
+        f32::INFINITY,
+    ));
+    assert_eq!(world.ball_joint_force(joint), Some(Vector3::zeros()));
+    for _ in 0..30 {
+        world.wake_body(body);
+        step(&mut world);
+    }
+    let weight = -world.config().gravity * world.body(body).unwrap().mass();
+    let force = world.ball_joint_force(joint).unwrap();
+    assert!(
+        (force - weight).norm() < 0.05 * weight.norm(),
+        "{force:?} N against {weight:?}"
+    );
+    world.remove_constraint(joint);
+    assert_eq!(world.ball_joint_force(joint), None);
+}

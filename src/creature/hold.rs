@@ -15,7 +15,6 @@ use specs::Entity;
 
 use crate::character::CharacterIntent;
 use crate::physics::{ConstraintHandle, ConstraintKind, PhysicsWorld, RigidBodyHandle};
-use crate::systems::PHYSICS_STEP;
 
 /// How fast a tug heaves the holder and its victim off the ground together,
 /// m/s: a few centimetres, and well under what cracks a shell.
@@ -72,19 +71,6 @@ impl Hold {
         self.tugs as f32 / self.tugs_to_free.max(1) as f32
     }
 
-    /// What a hold by a ball joint pulled its victim with in the last physics
-    /// step, N, in the world.
-    pub fn pulled(&self, physics: &PhysicsWorld) -> Vector3<f32> {
-        let impulses = physics
-            .constraint(self.joint)
-            .map(|joint| &joint.warm_impulses[..]);
-        match impulses {
-            // A ball joint's rows run along the world's axes.
-            Some(&[x, y, z]) => Vector3::new(x, y, z) / PHYSICS_STEP,
-            _ => Vector3::zeros(),
-        }
-    }
-
     /// `dt` more of its victim struggling as `intent` says: a jump of theirs
     /// is a tug. Returns whether that broke it, and then the jump is theirs
     /// to make. Any before is spent on the hold: made against it, it would
@@ -124,13 +110,11 @@ mod tests {
     use specs::{Builder, World, WorldExt};
 
     use super::*;
-    use crate::debug::DebugLines;
-    use crate::physics::bench_harness::geometry::EmptyGeometry;
-    use crate::physics::{ColliderDesc, RigidBodyDesc, SequentialStepper, Stepper};
+    use crate::physics::{ColliderDesc, RigidBodyDesc};
 
     /// A ball hanging by a joint from a fixed one over it, held until 3
-    /// tugs, and its mass.
-    fn hanging() -> (PhysicsWorld, Hold, f32) {
+    /// tugs.
+    fn hanging() -> (PhysicsWorld, Hold) {
         let mut physics = PhysicsWorld::default();
         let holder =
             physics.create_body(RigidBodyDesc::static_body().position(Point3::new(0.0, 5.0, 0.0)));
@@ -147,16 +131,15 @@ mod tests {
             max_impulse: f32::INFINITY,
         };
         let victim = World::new().create_entity().build();
-        let mass = physics.body(held).unwrap().mass();
         let hold = Hold::take(&mut physics, holder, (victim, held), joint, 3);
-        (physics, hold, mass)
+        (physics, hold)
     }
 
     /// Each jump but the last is spent on the hold; the last breaks it and is
     /// theirs to make.
     #[test]
     fn jumps_are_tugs_and_the_last_is_jumped() {
-        let (mut physics, mut hold, _) = hanging();
+        let (mut physics, mut hold) = hanging();
         let mut jump = |hold: &mut Hold| {
             let mut intent = CharacterIntent {
                 jump: true,
@@ -176,32 +159,5 @@ mod tests {
         let since = hold.since_tug();
         assert!(!hold.struggle(0.1, Some(still), &mut physics));
         assert!(hold.since_tug() > since);
-    }
-
-    /// What it pulls with is what it takes to hold up what hangs from it.
-    #[test]
-    fn it_pulls_as_hard_as_its_victim_weighs() {
-        let (mut physics, hold, mass) = hanging();
-        let mut stepper = SequentialStepper::new(PHYSICS_STEP, 12);
-        let mut lines = DebugLines::default();
-        for _ in 0..30 {
-            physics.wake_body(hold.bodies[1]);
-            stepper.step(
-                &mut physics,
-                1.0 / 60.0,
-                &EmptyGeometry,
-                &[],
-                &[],
-                &mut lines,
-            );
-        }
-        let weight = mass * -physics.config().gravity.y;
-        let pulled = hold.pulled(&physics);
-        assert!(
-            (pulled.y - weight).abs() < 0.05 * weight && pulled.xz().norm() < 0.05 * weight,
-            "pulled with {pulled:?} against {weight} N"
-        );
-        hold.release(&mut physics);
-        assert_eq!(hold.pulled(&physics), Vector3::zeros());
     }
 }

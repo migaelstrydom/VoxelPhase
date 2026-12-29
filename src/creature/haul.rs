@@ -306,7 +306,9 @@ impl Haul {
         let Some(hauling) = &mut self.hauling else {
             return false;
         };
-        let pulled = hauling.hold.pulled(world);
+        let Some(pulled) = world.ball_joint_force(hauling.hold.joint()) else {
+            return false;
+        };
         let Some(ConstraintKind::BallJoint {
             local_anchor_a,
             anchor_velocity,

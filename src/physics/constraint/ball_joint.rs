@@ -99,3 +99,9 @@ pub fn expand(
 
     rows
 }
+
+/// The impulse a ball joint gave its second body in the last substep, in the
+/// world, from its rows' impulses.
+pub fn impulse(row_impulses: &[f32]) -> Vector3<f32> {
+    Vector3::from_column_slice(row_impulses)
+}

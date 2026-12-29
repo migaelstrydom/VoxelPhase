@@ -17,7 +17,7 @@ pub use camera::CameraControlSystem;
 pub use character_control::{resolve_ground_speed, CharacterControlSystem};
 pub use out_of_world::{world_floor, LevelRestart, OutOfWorldSystem};
 pub use part_draw::PartDrawSystem;
-pub use physics_sync::{PhysicsResource, PhysicsSyncSystem, PHYSICS_STEP};
+pub use physics_sync::{PhysicsResource, PhysicsSyncSystem};
 pub use player_input::PlayerInputSystem;
 pub use render::{draw_terrain, entity_rotation, probe_owner, FrameStart, RenderSystem};
 pub use terrain_update::TerrainUpdateSystem;

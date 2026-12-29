@@ -17,6 +17,7 @@ use super::collider::{Collider, ColliderDesc};
 use super::collider_bounds::{ColliderBounds, BOUNDS_MARGIN};
 use super::collider_shape::{ColliderShape, SolidSurface};
 use super::collision_filter::{CollisionFilter, Layers};
+use super::constraint::ball_joint;
 use super::constraint::suspension::{
     cast_suspension, Suspension, SuspensionDesc, SuspensionReadout,
 };
@@ -265,6 +266,9 @@ pub struct PhysicsWorld {
     /// `update_contacts()`. Sizes the frame-level CCD gate and the CCD query
     /// cache's lookahead.
     substeps_this_frame: u32,
+    /// How long the last substep was, s: what an impulse of its solve is
+    /// divided by to give a force.
+    last_substep_dt: Option<f32>,
     /// Substeps run since the frame's contacts were updated, so the
     /// edge-triggered half of a drive command fires exactly once per frame.
     substeps_taken: u32,
@@ -358,6 +362,7 @@ impl PhysicsWorld {
             solved_as_ground: Vec::new(),
             narrowphase_ownership: NarrowphaseOwnership::new(),
             substeps_this_frame: 1,
+            last_substep_dt: None,
             substeps_taken: 0,
             manifold_cache_stale: false,
             pair_caches: PairCaches::default(),
@@ -825,6 +830,21 @@ impl PhysicsWorld {
         };
         let body = self.bodies.get(suspension.body().0)?;
         Some(suspension.readout(body, Suspension::spring_impulse(&constraint.warm_impulses)))
+    }
+
+    /// The force a ball joint put on its second body in the last substep, N,
+    /// in the world: nothing before the first. `None` if `handle` is not a
+    /// ball joint.
+    pub fn ball_joint_force(&self, handle: ConstraintHandle) -> Option<Vector3<f32>> {
+        let constraint = self.constraints.get(handle.0)?;
+        let ConstraintKind::BallJoint { .. } = &constraint.kind else {
+            return None;
+        };
+        let impulse = ball_joint::impulse(&constraint.warm_impulses);
+        Some(
+            self.last_substep_dt
+                .map_or_else(Vector3::zeros, |dt| impulse / dt),
+        )
     }
 
     /// Every suspension whose body still exists: its handle, the body it
@@ -1773,6 +1793,7 @@ impl PhysicsWorld {
     ) {
         self.profile.substeps += 1;
         self.pose_epoch += 1;
+        self.last_substep_dt = Some(dt);
         let lap = Instant::now();
 
         // Apply per-substep external forces from providers.
