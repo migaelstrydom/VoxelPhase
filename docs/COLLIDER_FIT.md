@@ -1691,7 +1691,8 @@ gate A, and whether the runtime is rebuilt at gate B.
      together and is its own all but all over (nineteen corners in
      twenty), so a plane that also crosses a neighbour leaves the
      neighbour whole, and a piece that is two limbs run together is
-     neither's and stays on the base. The finest level says what the limb
+     neither's and stays on the base, unless cutting another limb off
+     parts them. The finest level says what the limb
      is; a coarser level whose cut frees something else draws the cut of
      the level finer. Base and limbs are then each
      laid in tiles by the stray rule and wrapped, a solid plinth and a

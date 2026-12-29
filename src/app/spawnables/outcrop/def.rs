@@ -452,7 +452,11 @@ mod tests {
     use crate::footing::{Held, Outline, TerrainAnchorSystem, ToppleRule, Verdict};
     use crate::glass::GlassBubbles;
     use crate::held::{HeldTiles, HeldTilesSystem};
+    #[cfg(feature = "level_scenarios")]
+    use crate::level::loader::shipped_levels;
     use crate::level::loader::{cave_level, CAVE_FLOOR};
+    #[cfg(feature = "level_scenarios")]
+    use crate::level::{load_level, LevelObject};
     use crate::level::{resolve_placements, Level};
     use crate::level_check::build_terrain;
     use crate::model::MeshPrimitive;
@@ -682,13 +686,69 @@ mod tests {
                     seed: Some(seed),
                     ..dome()
                 };
-                let laid = def.laid();
-                let name = format!("{name} x{scale}");
-                assert!(laid.division.is_some(), "{name} was not divided");
-                for part in &laid.parts {
-                    let stone = !matches!(part.hold, Hold::Bubble);
-                    assert_eq!(part.skin.is_some(), stone, "{name}: a tile with no skin");
-                }
+                assert_stands_on_its_skin(&format!("{name} x{scale}"), &def);
+            }
+        }
+    }
+
+    /// The surface `def`, called `name`, collides as while it stands divides
+    /// as its look does, and every tile of its stone has its share.
+    fn assert_stands_on_its_skin(name: &str, def: &OutcropDef) {
+        let laid = def.laid();
+        assert!(laid.division.is_some(), "{name} was not divided");
+        for part in &laid.parts {
+            let stone = !matches!(part.hold, Hold::Bubble);
+            assert_eq!(part.skin.is_some(), stone, "{name}: a tile with no skin");
+        }
+    }
+
+    /// Two spikes that part above one's neck as drawn, and in the surface
+    /// they collide as touch there: that one's cut frees them as one piece,
+    /// and itself once the other is off.
+    #[test]
+    fn spikes_that_touch_only_as_they_collide_are_divided_too() {
+        let form = OutcropForm::Spires {
+            spikes: 3,
+            style: SpireStyle::Finials,
+        };
+        let def = OutcropDef {
+            form,
+            scale: 1.7,
+            seed: Some(45),
+            ..spires()
+        };
+        assert_stands_on_its_skin("touching spikes", &def);
+    }
+
+    /// No outcrop of a shipped level collides as its hulls while it stands.
+    #[cfg(feature = "level_scenarios")]
+    #[test]
+    fn every_outcrop_of_a_shipped_level_stands_on_its_skin() {
+        for path in shipped_levels() {
+            let level = load_level(&path).expect("shipped level should load");
+            let objects = level.segments.iter().flat_map(|segment| &segment.objects);
+            for object in objects {
+                let LevelObject::Outcrop {
+                    pos,
+                    form,
+                    scale,
+                    yaw,
+                    seed,
+                    stone,
+                } = object
+                else {
+                    continue;
+                };
+                let def = OutcropDef {
+                    pos: *pos,
+                    form: *form,
+                    scale: *scale,
+                    yaw: *yaw,
+                    seed: *seed,
+                    stone: stone.clone(),
+                };
+                let name = format!("{form:?} at {pos:?} in {}", path.display());
+                assert_stands_on_its_skin(&name, &def);
             }
         }
     }

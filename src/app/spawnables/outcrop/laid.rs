@@ -158,22 +158,34 @@ fn cut_tiles(
 /// its cut did not free. Of what a neck's plane cuts off, the limb is what is
 /// its own clay all but all over: a piece it shares with a neighbour is
 /// neither's, and stays stone of the base.
+///
+/// A limb whose cut did not free it is cut again once another has come off:
+/// two that touch just past one's neck come apart at the other's, and which
+/// touch can differ between the look and the surface it is reduced to.
 fn severed<C: Cutter>(
     cutter: &mut C,
     mut whole: C::Piece,
     limbs: &[&Limb],
     scale: f32,
 ) -> (C::Piece, Vec<Option<C::Piece>>) {
-    let off = limbs
-        .iter()
-        .map(|limb| {
-            let its_own = |corners: &[Vector3<f32>]| {
-                let own = corners.iter().filter(|at| limb.near(*at / scale)).count();
-                own as f32 > ITS_OWN * corners.len() as f32
-            };
-            cutter.cut(&mut whole, &limb.neck.scaled(scale), Takes::Those(&its_own))
-        })
-        .collect();
+    let mut cut_off = |limb: &Limb| {
+        let its_own = |corners: &[Vector3<f32>]| {
+            let own = corners.iter().filter(|at| limb.near(*at / scale)).count();
+            own as f32 > ITS_OWN * corners.len() as f32
+        };
+        cutter.cut(&mut whole, &limb.neck.scaled(scale), Takes::Those(&its_own))
+    };
+    let mut off: Vec<Option<C::Piece>> = limbs.iter().map(|limb| cut_off(limb)).collect();
+    let on = |off: &[Option<C::Piece>]| off.iter().filter(|off| off.is_none()).count();
+    let mut before = limbs.len();
+    while (1..before).contains(&on(&off)) {
+        before = on(&off);
+        for (limb, off) in limbs.iter().zip(&mut off) {
+            if off.is_none() {
+                *off = cut_off(limb);
+            }
+        }
+    }
     (whole, off)
 }
 
