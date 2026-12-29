@@ -16,52 +16,31 @@
 //!
 //! Each is one surface round an axis, cut into gullies by noise and meshed as
 //! a [`Sheet`], so its triangles lie along its outline. They pass into each
-//! other, and where they meet is a gully like the rest.
+//! other, and [`Joined`] rounds the corners where they meet.
 
-use std::f32::consts::FRAC_PI_2;
-
-use nalgebra::{Vector3, Vector4};
+use nalgebra::Vector4;
 use rand::rngs::StdRng;
 use rand::SeedableRng;
+use rayon::prelude::*;
 
+use super::body::{Body, Footing};
+use super::brink::{Brink, WANDER};
 use super::character::Character;
 use super::config::DistantMountain;
-use super::round::{gullied, heading, round_sheet};
+use super::joined::{Joined, Settled};
+use super::round::round_sheet;
 use super::spire::Spire;
 use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::shape::{Shape, Sheet};
-use crate::utils::noise::perlin_3d;
 
 /// Quads round the body, and from its foot to its crown.
 const BODY_GRID: (u32, u32) = (44, 16);
 /// Quads round a spire, and from its foot to its tip.
 const SPIRE_GRID: (u32, u32) = (26, 16);
 
-/// How wide the body is, of the mountain's radius: its spires make up the
-/// rest.
-const GIRTH: f32 = 1.0;
-/// How high the body's crown rises over its widest part, of the mountain's
-/// height.
-const CROWN: f32 = 0.25;
-/// How far down a floating mountain's body goes, and the longest of its
-/// roots, of its radius.
-const KEEL: f32 = 0.6;
+/// How deep the longest root of a floating one goes, of its radius.
 const ROOT: f32 = 1.35;
-/// How the body rises and falls inland of its widest part: 0.5 is a dome's
-/// round, 1 a cone's straight slope.
-const SLOPE: f32 = 0.52;
-/// How far up and down a floating mountain's brink wanders, of its radius,
-/// and how many times it does so across one.
-const WANDER: f32 = 0.35;
-const WANDERS: f32 = 1.3;
-/// How far under the sea a standing one's foot goes, m, and how much wider it
-/// is there.
-const FOOT: f32 = 12.0;
-const FOOT_SPREAD: f32 = 0.2;
-
-/// How deep gullies cut into the body, of its radius.
-const BODY_GULLIES: f32 = 0.26;
 
 /// Their stone, linear: a deep blue, which the haze pales.
 const STONE: Colour = Colour {
@@ -70,21 +49,6 @@ const STONE: Colour = Colour {
     b: 0.24,
     a: 1.0,
 };
-/// How light the stone is on the body, and at a spire's foot and tip. The haze
-/// leaves little else to tell what stands before what: a pale tip shows against
-/// the dark foot behind it.
-const BODY_TONE: f32 = 0.8;
-const FOOT_TONE: f32 = 0.35;
-const TIP_TONE: f32 = 1.9;
-
-/// What a mountain stands on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Footing {
-    /// Nothing: it floats, roots hanging from it.
-    Air,
-    /// The bed of a sea, out of sight.
-    Sea,
-}
 
 /// The meshes of the mountain `asked` for, in a frame whose origin is its `at`.
 pub fn meshes(asked: &DistantMountain, footing: Footing) -> Vec<Mesh> {
@@ -104,99 +68,49 @@ pub fn meshes(asked: &DistantMountain, footing: Footing) -> Vec<Mesh> {
         seed: asked.seed,
     };
     let body = Body::of(asked, footing);
-    let mut meshes = vec![painted(
-        &round_sheet(BODY_GRID, move |turn, up| brink.bend(body.point(turn, up))),
-        |_| BODY_TONE,
-    )];
-    meshes.extend(peaks.into_iter().chain(roots).map(|spire| {
-        painted(
-            &round_sheet(SPIRE_GRID, move |turn, up| {
-                brink.bend(spire.point(turn, up))
-            }),
-            |up| FOOT_TONE + (TIP_TONE - FOOT_TONE) * spire.from_foot(up),
-        )
+    let spires: Vec<Spire> = peaks.into_iter().chain(roots).collect();
+
+    let mut sheets = vec![round_sheet(BODY_GRID, move |turn, up| {
+        brink.bend(body.point(turn, up))
+    })];
+    sheets.extend(spires.iter().map(|&spire| {
+        round_sheet(SPIRE_GRID, move |turn, up| {
+            brink.bend(spire.point(turn, up))
+        })
     }));
-    meshes
+    let joined = Joined {
+        body,
+        spires,
+        brink,
+        radius: asked.radius,
+    };
+    sheets
+        .par_iter()
+        .map(|sheet| settled(sheet, &joined))
+        .collect()
 }
 
-/// The mesh of `sheet` in [`STONE`], `tone(up)` times as light `up` of the way
-/// from its lower end to its upper.
-fn painted(sheet: &Sheet, tone: impl Fn(f32) -> f32) -> Mesh {
+/// The mesh of `sheet`, a surface of the `joined` mountain, without its seams
+/// and in [`STONE`].
+fn settled(sheet: &Sheet, joined: &Joined) -> Mesh {
     let mut mesh = sheet.mesh();
     for vertex in &mut mesh.vertices {
-        let tone = tone(vertex.tex_coords.y);
+        let Settled {
+            point,
+            normal,
+            tone,
+        } = joined.settle(vertex.pos, vertex.normal);
+        vertex.pos = point;
+        vertex.normal = normal;
         vertex.color = Vector4::new(STONE.r * tone, STONE.g * tone, STONE.b * tone, STONE.a);
     }
     mesh
 }
 
-/// The line round a mountain where it is widest.
-#[derive(Clone, Copy)]
-struct Brink {
-    radius: f32,
-    /// How far up and down it wanders, of its radius.
-    wander: f32,
-    seed: u32,
-}
-
-impl Brink {
-    /// `point` moved up or down with the brink: the whole form is bent as one,
-    /// less the farther from the brink's height, and not at all a radius off
-    /// it.
-    fn bend(&self, point: Vector3<f32>) -> Vector3<f32> {
-        let at = point / self.radius * WANDERS;
-        let near = (1.0 - point.y.abs() / self.radius).max(0.0);
-        let wave = perlin_3d(at.x, 0.5, at.z, self.seed);
-        point + Vector3::y() * self.radius * self.wander * near * wave
-    }
-}
-
-/// The body the spires stand on.
-#[derive(Clone, Copy)]
-struct Body {
-    radius: f32,
-    /// Height of its crown over its widest part, m.
-    crown: f32,
-    footing: Footing,
-    seed: u32,
-}
-
-impl Body {
-    fn of(asked: &DistantMountain, footing: Footing) -> Self {
-        Self {
-            radius: asked.radius * GIRTH,
-            crown: asked.height * CROWN,
-            footing,
-            seed: asked.seed,
-        }
-    }
-
-    /// Where its surface is, `turn` of the way round and `up` of the way from
-    /// its foot to the middle of its crown.
-    fn point(&self, turn: f32, up: f32) -> Vector3<f32> {
-        let below = 1.0 - 2.0 * up;
-        let (out, height) = if below > 0.0 {
-            match self.footing {
-                Footing::Air => {
-                    let out = (below * FRAC_PI_2).cos();
-                    (out, -self.radius * KEEL * (1.0 - out).powf(SLOPE))
-                }
-                Footing::Sea => (1.0 + FOOT_SPREAD * below, -FOOT * below),
-            }
-        } else {
-            let out = (below * FRAC_PI_2).cos();
-            (out, self.crown * (1.0 - out).powf(SLOPE))
-        };
-        let around = heading(turn);
-        let out =
-            self.radius * out * gullied(around, height / self.radius, BODY_GULLIES, self.seed);
-        around * out + Vector3::y() * height
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::distant_mountains::body::FOOT;
 
     fn asked(seed: u32) -> DistantMountain {
         DistantMountain {

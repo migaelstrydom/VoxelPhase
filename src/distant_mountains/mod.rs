@@ -2,7 +2,7 @@
 //!
 //! ```text
 //!   level file ── DistantMountain ──▶ body, and spires as its     ──▶ a mesh each ──▶ one entity
-//!                 (where, how big)     Character has them
+//!                 (where, how big)     Character has them, joined
 //!   water ─────── Footing ──────────▶ (roots under it, or a foot in the sea)
 //! ```
 //!
@@ -12,13 +12,16 @@
 //! them. A player would pass straight through one: what can be reached is
 //! built as ground.
 
+mod body;
+mod brink;
 mod character;
 mod config;
+mod joined;
 mod mountain;
 mod round;
 mod spawn;
 mod spire;
 
+pub use body::Footing;
 pub use config::DistantMountain;
-pub use mountain::Footing;
 pub use spawn::{distant_mountain_material, spawn_distant_mountains};

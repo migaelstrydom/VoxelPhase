@@ -5,8 +5,9 @@ use std::sync::Arc;
 use nalgebra::Vector3;
 use specs::{Builder, World, WorldExt};
 
+use super::body::Footing;
 use super::config::DistantMountain;
-use super::mountain::{meshes, Footing};
+use super::mountain::meshes;
 use crate::components::{ModelInstance, Position, Renderable};
 use crate::model::{MeshPrimitive, Model, ModelPart};
 use crate::rendering::colour::Colour;
