@@ -1,5 +1,6 @@
 use crate::params::GaitParams;
 use crate::plan::{Contact, Motion, Phase, Plan};
+use crate::reach::foot_reaches;
 use crate::section::{Footing, SectionQuery};
 
 use super::violation::{Rule, Violation};
@@ -77,7 +78,8 @@ pub fn check_plan(plan: &Plan, query: &dyn SectionQuery, params: &GaitParams) ->
             );
         }
         match plan.body_at(time, query) {
-            Some(body) if params.foot_reaches(body.s, body.z, &contact.at) => {}
+            Some(body)
+                if foot_reaches(params, query, body.s, body.z, &contact.at, &contact.normal) => {}
             body => broke(
                 Rule::FootReachesBody,
                 time,

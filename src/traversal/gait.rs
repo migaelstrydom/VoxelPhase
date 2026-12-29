@@ -2,7 +2,7 @@ use traversal_planner::params::{BodyDims, FootDims, NaturalStep, NaturalSteps, S
 use traversal_planner::GaitParams;
 
 use crate::animation::humanoid::Gait;
-use crate::animation::CharacterRigConfig;
+use crate::animation::{CharacterRigConfig, GaitTiming};
 use crate::character::LocomotionConfig;
 
 /// Speeds the natural step is read off the animation at, in m/s.
@@ -44,6 +44,7 @@ pub fn player_gait(config: &LocomotionConfig, rig: &CharacterRigConfig) -> GaitP
             reach_in: 0.5 * rig.level_reach(),
             hip_height: rig.leg_dims().standing_height,
             leg_reach: rig.leg_reach(),
+            reach_used: GaitTiming::STRIDE_REACH_SAFETY,
             ..FootDims::default()
         },
         stride: StrideLimits {
@@ -98,8 +99,30 @@ mod tests {
         close(foot.reach_in, ours.reach_in, "reach in");
         close(foot.hip_height, ours.hip_height, "hip height");
         close(foot.leg_reach, ours.leg_reach, "leg reach");
+        close(foot.reach_used, ours.reach_used, "share of the reach used");
         let (stride, ours) = (&player.stride, StrideLimits::default());
         close(stride.min_length, ours.min_length, "shortest step");
         close(stride.max_length, ours.max_length, "longest step");
+    }
+
+    /// On a slope too the plan spaces its footfalls by the step the legs take
+    /// there: closer together, and the hips have passed each footfall by the
+    /// time the foot comes to it, and the legs trail behind the body.
+    #[test]
+    fn a_slope_shortens_the_plans_step_as_it_does_the_legs() {
+        let rig = CharacterRigConfig::default();
+        let player = player_gait(&LocomotionConfig::player(), &rig);
+        for (speed, gait) in [(2.0, Gait::Walk), (3.0, Gait::Walk), (5.0, Gait::Sprint)] {
+            for grade in [-0.6f32, 0.0, 0.3, 0.6, 0.8] {
+                let legs = rig.step_on(grade, speed, gait);
+                let plan = player
+                    .reachable_step(grade, speed)
+                    .min(player.stride.natural.at(speed).length);
+                assert!(
+                    (legs - plan).abs() < 0.01,
+                    "at {speed} m/s on a grade of {grade} the legs step {legs} m, the plan {plan} m"
+                );
+            }
+        }
     }
 }

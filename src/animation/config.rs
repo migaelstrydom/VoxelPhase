@@ -167,8 +167,15 @@ impl CharacterRigConfig {
     /// travel from footfall to footfall, which a planner laying footfalls
     /// for these legs spaces them by.
     pub fn level_step(&self, speed: f32, gait: super::humanoid::pose_state::Gait) -> f32 {
+        self.step_on(0.0, speed, gait)
+    }
+
+    /// The step this rig plans at `speed` in `gait` on ground rising or
+    /// falling `grade` metres per metre.
+    pub fn step_on(&self, grade: f32, speed: f32, gait: super::humanoid::pose_state::Gait) -> f32 {
         let dims = self.leg_dims();
-        GaitTiming::level_step(
+        GaitTiming::step_on(
+            grade,
             speed,
             dims.standing_height,
             dims.leg_length,

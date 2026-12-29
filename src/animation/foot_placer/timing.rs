@@ -18,20 +18,26 @@
 use super::capture_point::GRAVITY;
 use super::config::FootPlacerConfig;
 
-/// Fraction of the horizontal reach budget the scheduled stance may
-/// use. The plant-ahead must satisfy `2·duty·s ≤ safety·reach`, or the
-/// leg hits its stretch limit *before* the scheduled window exit and the
-/// overstretch release — not the clock — paces the gait (seen in game as
-/// a persistent antiphase wobble at top speed). Short legs at high speed
-/// therefore take faster, shorter steps, which is also what real
-/// biomechanics does. Below 1.0 so the stretch release keeps headroom to
-/// act as an emergency valve only.
-const STRIDE_REACH_SAFETY: f32 = 0.9;
-
 /// How far from the hip, horizontally, a leg reaching `extension` plants a
 /// foot `drop` below it.
 pub(super) fn reach_budget(extension: f32, drop: f32) -> f32 {
     (extension * extension - drop * drop).max(0.0).sqrt()
+}
+
+/// How far from the hip, horizontally, a leg reaching `extension` plants a
+/// foot on ground `drop` below it that rises or falls `grade` metres per
+/// metre along the travel. A foot at horizontal distance `r` downhill sits
+/// `drop + grade·r` below the hip, so the leg constraint is
+/// `r² + (drop + grade·r)² = extension²`, solved for `r` (positive root). One
+/// end of a stance is always the downhill one, whichever way the body
+/// travels. Level ground gives [`reach_budget`].
+pub(super) fn slope_reach_budget(extension: f32, drop: f32, grade: f32) -> f32 {
+    let g = grade.abs();
+    let a = 1.0 + g * g;
+    let b = drop * g;
+    let c = drop * drop - extension * extension;
+    let disc = (b * b - a * c).max(0.0);
+    ((disc.sqrt() - b) / a).max(0.0)
 }
 
 /// All cadence quantities for one substep, derived from the gait speed.
@@ -51,6 +57,16 @@ pub struct GaitTiming {
 }
 
 impl GaitTiming {
+    /// Fraction of the horizontal reach budget the scheduled stance may
+    /// use. The plant-ahead must satisfy `2·duty·s ≤ safety·reach`, or the
+    /// leg hits its stretch limit *before* the scheduled window exit and the
+    /// overstretch release — not the clock — paces the gait (seen in game as
+    /// a persistent antiphase wobble at top speed). Short legs at high speed
+    /// therefore take faster, shorter steps, which is also what real
+    /// biomechanics does. Below 1.0 so the stretch release keeps headroom to
+    /// act as an emergency valve only.
+    pub const STRIDE_REACH_SAFETY: f32 = 0.9;
+
     /// The step a gait at `speed` plans on level ground: hip travel from
     /// footfall to footfall, for legs `leg_length` long whose foot rests
     /// `standing_height` below the hip. What a planner laying footfalls for
@@ -62,7 +78,21 @@ impl GaitTiming {
         stride_gain: f32,
         cfg: &FootPlacerConfig,
     ) -> f32 {
-        let reach = Self::level_reach(standing_height, leg_length, cfg);
+        Self::step_on(0.0, speed, standing_height, leg_length, stride_gain, cfg)
+    }
+
+    /// The step the same legs take at `speed` on ground rising or falling
+    /// `grade` metres per metre: shorter where the slope leaves them less
+    /// reach.
+    pub fn step_on(
+        grade: f32,
+        speed: f32,
+        standing_height: f32,
+        leg_length: f32,
+        stride_gain: f32,
+        cfg: &FootPlacerConfig,
+    ) -> f32 {
+        let reach = slope_reach_budget(leg_length * cfg.plant_reach_ratio, standing_height, grade);
         Self::derive(speed, standing_height, leg_length, stride_gain, reach, cfg).trigger_threshold
     }
 
@@ -119,7 +149,7 @@ impl GaitTiming {
 
         let duty_factor = duty_factor_for_speed(gait_speed, leg_length, cfg);
 
-        let max_stride = STRIDE_REACH_SAFETY * reach_budget / (2.0 * duty_factor.max(0.05));
+        let max_stride = Self::STRIDE_REACH_SAFETY * reach_budget / (2.0 * duty_factor.max(0.05));
         let stride_scalar = (stride_gain * gait_speed * omega_inv).min(max_stride);
         let trigger_threshold = (2.0 * stride_scalar).max(cfg.settle_trigger);
         let cycle_distance = 2.0 * trigger_threshold;
@@ -215,7 +245,7 @@ mod tests {
         // Scheduled plant-ahead (duty · trigger) must fit the budget
         // with the safety headroom.
         let plant_ahead = capped.duty_factor * capped.trigger_threshold;
-        assert!(plant_ahead <= STRIDE_REACH_SAFETY * reach + 1e-5);
+        assert!(plant_ahead <= GaitTiming::STRIDE_REACH_SAFETY * reach + 1e-5);
     }
 
     #[test]

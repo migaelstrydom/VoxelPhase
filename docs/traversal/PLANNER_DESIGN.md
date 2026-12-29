@@ -450,15 +450,17 @@ each flight is one a foot pushes off and lands.
   to either side, and a foot in reach of the body when it is within the
   straightened leg (0.525 m) of a hip 0.425 m above the capsule's bottom.
   A flight, hop or roll-off, has a hop's feet: the last near the brow, the
-  next at the landing, and no stride limit between them. These legs only
-  just reach the ground under the capsule: up a slope past about 39° even
-  the gait's shortest step (its slowest walk's) puts the foot behind out of
-  reach of the body resting there (`GaitParams::steps_up`), so the planner
-  refuses it and the stick and the drive carry the body up (`slope_38deg`,
-  `slope_40deg`), until a sliding or scrambling motion takes such slopes
-  over. Up to that limit it plans steps shorter than the legs' clock takes
-  (8 cm at 3 m/s on `slope_38deg`): the plan's cadence on a steep slope is
-  not yet the legs'. The limits had been a human
+  next at the landing, and no stride limit between them. On a slope the
+  capsule rests clear of the ground beneath it, and the legs lower the hips
+  by as much (`animation::legged::PelvisDrop`), which the planner allows for
+  (`reach::foot_reaches`, `GaitParams::hip_drop`); the step is the one the
+  legs' own clock takes there (`GaitParams::reachable_step`, held to
+  `GaitTiming::step_on` by a test in `src/traversal/gait.rs`). Before it
+  did, it stepped 0.22 m on a 31° bank where the legs step 0.32, and the hips
+  had passed each footfall before a foot came to it: the legs trailed behind
+  the body all the way up. The legs step up everything the body rides
+  (`slope_38deg`, `slope_40deg`); past that the planner refuses, and the stick
+  and the drive carry the body (`GaitParams::steps_up`). The limits had been a human
   runner's (2.5 m strides, a foot 0.35 m below the body), which hid that.
 - **Horizon.** Counted in footfalls, a flight as one step: a plan carries
   the body three natural steps and then as far as the longest flight

@@ -1,4 +1,5 @@
 use crate::planner::rules::{FOOT_SLACK, PUSH_OFF_TOLERANCE};
+use crate::reach::foot_reaches;
 use crate::section::{FootholdWindow, Footing};
 
 use super::search::{BodySearch, Node, STATION_TOLERANCE};
@@ -72,7 +73,14 @@ impl BodySearch<'_> {
         footholds.iter().any(|foothold| {
             foothold.edge_margin >= self.params.foot.min_edge_margin
                 && !matches!(foothold.footing, Footing::Loose { resting: false, .. })
-                && self.params.foot_reaches(body_s, body_z, &foothold.at)
+                && foot_reaches(
+                    self.params,
+                    self.query,
+                    body_s,
+                    body_z,
+                    &foothold.at,
+                    &foothold.normal,
+                )
         })
     }
 

@@ -4,6 +4,7 @@ use rustc_hash::FxHashMap;
 
 use crate::params::GaitParams;
 use crate::plan::{Contact, FootfallId, Limb};
+use crate::reach::foot_reaches;
 use crate::section::SectionQuery;
 
 use super::body_path::{BodyPath, BodySegment};
@@ -258,7 +259,7 @@ impl FootfallSearch<'_> {
                 let Some(body_z) = self.body.height_at(body_s, self.query) else {
                     continue;
                 };
-                if !params.foot_reaches(body_s, body_z, &contact.at)
+                if !self.reaches(&contact, body_s, body_z)
                     || !self.reaches_until_lifted(&contact, body_s, lifts)
                 {
                     continue;
@@ -306,8 +307,8 @@ impl FootfallSearch<'_> {
                 body_s: landing,
             };
             if !worth(&footfall, base)
-                || !params.foot_reaches(landing, flight.landing_z, &contact.at)
-                || !params.foot_reaches(flight.takeoff, flight.takeoff_z, &stance.at)
+                || !self.reaches(&contact, landing, flight.landing_z)
+                || !self.reaches(&stance, flight.takeoff, flight.takeoff_z)
             {
                 continue;
             }
@@ -333,7 +334,20 @@ impl FootfallSearch<'_> {
         }
         self.body
             .height_at(lifts, self.query)
-            .is_some_and(|body_z| self.params.foot_reaches(lifts, body_z, &contact.at))
+            .is_some_and(|body_z| self.reaches(contact, lifts, body_z))
+    }
+
+    /// Whether the foot of `contact` is within reach of the body at `body_s`,
+    /// `body_z`.
+    fn reaches(&self, contact: &Contact, body_s: f32, body_z: f32) -> bool {
+        foot_reaches(
+            self.params,
+            self.query,
+            body_s,
+            body_z,
+            &contact.at,
+            &contact.normal,
+        )
     }
 
     /// What a footfall on `candidate` costs after `node`, whatever the body

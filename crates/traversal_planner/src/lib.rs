@@ -18,6 +18,7 @@ pub mod path;
 pub mod plan;
 pub mod planner;
 pub mod properties;
+pub mod reach;
 pub mod scene;
 pub mod section;
 pub mod svg;

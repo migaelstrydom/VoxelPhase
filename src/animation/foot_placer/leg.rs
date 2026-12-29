@@ -13,7 +13,7 @@ use nalgebra::{Point3, Vector2, Vector3};
 
 use super::capture_point::stance_offset;
 use super::placer::{FootSide, PlacerCtx};
-use super::timing::reach_budget;
+use super::timing::{reach_budget, slope_reach_budget};
 
 /// This foot's hip joint, approximated as the pelvis plus the lateral
 /// stance offset at the current facing. Reference point for leg
@@ -70,22 +70,15 @@ pub(super) fn horizontal_reach_budget(ctx: &PlacerCtx<'_>) -> f32 {
     )
 }
 
-/// Reach budget shrunk for terrain slope along the travel direction.
-/// A stance endpoint at horizontal distance `r` on ground dropping `g`
-/// per metre sits `v₀ + g·r` below the hip, so the leg constraint is
-/// `r² + (v₀ + g·r)² = ext²` — solved for `r` (positive root). One
-/// stance endpoint is always the downhill one regardless of travel
-/// direction, so the worst |slope| under either foot binds. `g = 0`
-/// reduces to `horizontal_reach_budget`.
+/// Reach budget shrunk for terrain slope along the travel direction
+/// ([`slope_reach_budget`]), by the worst slope under either foot. Level
+/// ground reduces to `horizontal_reach_budget`.
 pub(super) fn slope_aware_reach_budget(ctx: &PlacerCtx<'_>, travel: Vector2<f32>) -> f32 {
-    let ext = plant_reach(ctx);
-    let v0 = (ctx.pelvis.y - ctx.foot_y_fallback).max(0.0);
-    let g = terrain_slope_along(ctx, travel);
-    let a = 1.0 + g * g;
-    let b = v0 * g;
-    let c = v0 * v0 - ext * ext;
-    let disc = (b * b - a * c).max(0.0);
-    ((disc.sqrt() - b) / a).max(0.0)
+    slope_reach_budget(
+        plant_reach(ctx),
+        (ctx.pelvis.y - ctx.foot_y_fallback).max(0.0),
+        terrain_slope_along(ctx, travel),
+    )
 }
 
 /// Worst height change per metre of horizontal travel under either

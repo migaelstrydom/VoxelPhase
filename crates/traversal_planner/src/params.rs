@@ -106,6 +106,9 @@ pub struct FootDims {
     /// Down into a dip, back to the foot behind on a rise and on ahead to
     /// the next, all within it.
     pub leg_reach: f32,
+    /// Share of the level distance `leg_reach` gives a foot that the gait's
+    /// own steps use: what is left is the legs' margin.
+    pub reach_used: f32,
     /// Highest a foot lands above the capsule's bottom, in metres: onto a lip
     /// the capsule is still rounding.
     pub above_body: f32,
@@ -128,6 +131,7 @@ impl Default for FootDims {
             max_slope_degrees: 50.0,
             hip_height: 0.425,
             leg_reach: 0.525,
+            reach_used: 0.9,
             above_body: 0.1,
             min_edge_margin: 0.04,
         }
@@ -366,22 +370,28 @@ impl GaitParams {
         step * natural.plant_ahead / natural.length
     }
 
-    /// The longest step at `speed` whose stance keeps the foot within reach
-    /// of the body, on ground rising `grade` metres per metre (falling, if
-    /// negative), in metres: the foot lifts its plant-ahead share of the
-    /// step behind the hips, the lower foot runs out of reach first, and on
-    /// a slope the capsule rests clear of the ground beneath it.
+    /// How far the legs lower the hips under a body standing on ground rising
+    /// `grade` metres per metre, in metres: as far as the capsule rests clear
+    /// of the slope beneath it, so that the hips hang as high over their
+    /// ground as on the flat.
+    pub fn hip_drop(&self, grade: f32) -> f32 {
+        self.body.radius * ((1.0 + grade * grade).sqrt() - 1.0)
+    }
+
+    /// The longest step the gait takes at `speed` on ground rising `grade`
+    /// metres per metre (falling, if negative), in metres: the foot lifts its
+    /// plant-ahead share of the step behind the hips, and the lower foot runs
+    /// out of reach first.
     pub fn reachable_step(&self, grade: f32, speed: f32) -> f32 {
         let grade = grade.abs();
         let slope = 1.0 + grade * grade;
-        let rest_gap = self.body.radius * (slope.sqrt() - 1.0);
-        let hip = self.foot.hip_height + rest_gap;
+        let hip = self.foot.hip_height;
         let reach = self.foot.leg_reach;
         let room = (hip * grade).powi(2) - slope * (hip * hip - reach * reach);
         if room <= 0.0 {
             return 0.0;
         }
-        let half_stance = ((room.sqrt() - hip * grade) / slope).max(0.0);
+        let half_stance = self.foot.reach_used * ((room.sqrt() - hip * grade) / slope).max(0.0);
         let natural = self.stride.natural.at(speed);
         if natural.plant_ahead <= 0.0 || natural.length <= 0.0 {
             return 2.0 * half_stance;
@@ -398,15 +408,16 @@ impl GaitParams {
     }
 
     /// Whether a foot at `foot` is within reach of the body with its
-    /// bottom-sphere centre at `body_s`, `body_z`: within a leg's reach of
-    /// the nearer hip, along the path, across it and up, and no higher above
-    /// the capsule's bottom than a foot lands.
-    pub fn foot_reaches(&self, body_s: f32, body_z: f32, foot: &PathVec) -> bool {
+    /// bottom-sphere centre at `body_s`, `body_z` and its hips lowered by
+    /// `hip_drop`: within a leg's reach of the nearer hip, along the path,
+    /// across it and up, and no higher above the capsule's bottom than a
+    /// foot lands.
+    pub fn foot_reaches(&self, body_s: f32, body_z: f32, hip_drop: f32, foot: &PathVec) -> bool {
         let bottom = body_z - self.body.radius;
         let hip = self.foot.stance_half_width;
         let along = foot.s - body_s;
         let across = (foot.d - hip).abs().min((foot.d + hip).abs());
-        let down = bottom + self.foot.hip_height - foot.z;
+        let down = bottom + self.foot.hip_height - hip_drop - foot.z;
         along * along + across * across + down * down <= self.foot.leg_reach * self.foot.leg_reach
             && foot.z <= bottom + self.foot.above_body
     }
