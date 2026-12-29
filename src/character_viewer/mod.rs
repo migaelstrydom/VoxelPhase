@@ -25,6 +25,7 @@ mod scenarios;
 mod shock_scenarios;
 mod shrub_scenarios;
 mod soak;
+mod thistle_scenarios;
 mod traversal;
 mod traversal_scenarios;
 mod turning;

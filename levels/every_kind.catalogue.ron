@@ -87,6 +87,7 @@ Level(
                 Menhir(pos: (14.0, 0.0), half_height: 2.0, bottom_radius: 0.8, top_radius: 0.5),
                 MetalCube(pos: (28.0, 0.16, 0.0), metal: Tungsten, yaw: 190.0),
                 MovingPlatform(waypoints: [(42.0, 1.0, 0.0), (46.0, 1.0, 0.0)]),
+                MovingPlatform(look: Thistle, waypoints: [(42.0, 1.0, 5.0), (46.0, 1.0, 5.0)]),
                 Mussel(pos: (56.0, 0.0)),
                 Octahedron(pos: (-56.0, 0.5, 14.0)),
                 Outcrop(pos: (-42.0, 14.0), form: Dome(holes: 3, notches: 1)),

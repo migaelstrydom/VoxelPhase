@@ -67,11 +67,11 @@ const STRAND: [Vector3<f32>; 3] = [
 /// of its belly: how far out, as a share of the way to the rim, and how high,
 /// of half its thickness.
 const OUTLINE: [(f32, f32); 11] = [
-    (0.0, 0.84),
-    (0.45, 0.84),
-    (0.78, 0.83),
-    (0.94, 0.8),
-    (0.99, 0.5),
+    (0.0, 0.88),
+    (0.45, 0.88),
+    (0.78, 0.88),
+    (0.975, 0.87),
+    (0.998, 0.5),
     (0.99, 0.15),
     (0.93, -0.28),
     (0.77, -0.65),
@@ -112,10 +112,8 @@ const FLORET_SIDES: u32 = 7;
 const LYING: usize = 23;
 const LYING_FROM: f32 = 0.7;
 const LYING_SHORT: f32 = 0.005;
-/// How far under the florets each is rooted, m.
-const LYING_ROOT: f32 = 0.022;
 /// How far each is rolled to lie on the next, radians.
-const SHINGLED: f32 = 0.1;
+const SHINGLED: f32 = 0.06;
 
 /// Thorns under it, between which shares of the way out, and how long, m, and
 /// how thick at the root and near the tip, of their length.
@@ -367,19 +365,18 @@ fn lying_petal(form: Form, nth: u32) -> (Sheet, Isometry3<f32>) {
         reach: rim * (1.0 - short - LYING_FROM),
         width: rim * TAU / LYING as f32 * 1.2,
         thickness: 0.034,
-        sharpness: 0.7,
-        rise: 0.14,
-        curl: -0.12,
+        sharpness: 0.58,
+        rise: 0.1,
+        curl: -0.04,
         dish: 0.0,
         ruffle: 0.012,
         bite: (nth % 9 == 4).then(|| (0.6, 0.35 * own(63).signum())),
         seed: nth + 100,
     };
-    // Rolled as it is, it comes up level with the florets from under them.
-    let low = 0.3 * blade.width * SHINGLED + 0.5 * blade.thickness + LYING_ROOT;
-    let at = form.at(bearing, LYING_FROM, 1.0) - Vector3::y() * low;
     let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), bearing)
         * UnitQuaternion::from_axis_angle(&Vector3::z_axis(), SHINGLED);
+    // Its root is under the florets, and it comes up level with them.
+    let at = form.at(bearing, LYING_FROM, 1.0) - Vector3::y() * blade.highest(&turn);
     (
         blade.sheet(rgb(tone(blade.seed))),
         Isometry3::from_parts(at.into(), turn),
@@ -474,7 +471,7 @@ struct UnderTheNext(Form);
 impl Tint for UnderTheNext {
     fn over(&self, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
         let down = self.0.half.y - spot.pos.y;
-        let deep = smoothstep(0.014, 0.05, down);
+        let deep = smoothstep(0.008, 0.024, down);
         paint.component_mul(&Vector3::repeat(1.0).lerp(&UNDER_THE_NEXT, deep))
     }
 }
@@ -503,7 +500,7 @@ struct BetweenFlorets(Form);
 impl Tint for BetweenFlorets {
     fn over(&self, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
         let down = self.0.half.y - spot.pos.y;
-        let deep = smoothstep(0.009, 0.026, down);
+        let deep = smoothstep(0.006, 0.018, down);
         paint.lerp(&BETWEEN_FLORETS, deep)
     }
 }

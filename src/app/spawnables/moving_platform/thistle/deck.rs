@@ -29,7 +29,7 @@ const MATERIALS: &str = "thistle";
 /// catches where two meet, of corners enough to follow its rim.
 const HULL_LIMITS: HullLimits = HullLimits {
     hulls: 1,
-    corners: 96,
+    corners: 112,
 };
 
 /// Half the box of the one tools show, m: the decks levels are laid out for.

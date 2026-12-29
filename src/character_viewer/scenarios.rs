@@ -39,7 +39,7 @@ use super::scenario::{CameraRig, Judged, Scenario};
 use super::{
     cavalcade_scenarios, crossing_scenarios, ferry_scenarios, garden_scenarios, harm_scenarios,
     haul_scenarios, ledge_scenarios, outcrop_scenarios, platform_room_scenarios, room_scenarios,
-    shock_scenarios, shrub_scenarios, traversal_scenarios, turning,
+    shock_scenarios, shrub_scenarios, thistle_scenarios, traversal_scenarios, turning,
 };
 
 const LEVEL: &str = "levels/swim_test.level.ron";
@@ -570,6 +570,7 @@ pub fn catalogue() -> Vec<Scenario> {
         },
     ];
     scenarios.extend(ferry_scenarios::catalogue());
+    scenarios.extend(thistle_scenarios::catalogue());
     scenarios.extend(cavalcade_scenarios::catalogue());
     scenarios.extend(harm_scenarios::catalogue());
     scenarios.extend(haul_scenarios::catalogue());

@@ -12,7 +12,7 @@
 
 use std::f32::consts::TAU;
 
-use nalgebra::{Vector2, Vector3};
+use nalgebra::{UnitQuaternion, Vector2, Vector3};
 
 use crate::rendering::colour::Colour;
 use crate::shape::Sheet;
@@ -70,6 +70,15 @@ impl Blade {
     /// Where its tip is.
     pub fn tip(&self) -> Vector3<f32> {
         self.middle(1.0).0
+    }
+
+    /// How far its skin rises over its root, turned by `turn`, m.
+    pub fn highest(&self, turn: &UnitQuaternion<f32>) -> f32 {
+        let grid = |cuts: u32| (0..=cuts).map(move |nth| nth as f32 / cuts as f32);
+        grid(ROUND)
+            .flat_map(|round| grid(ALONG).map(move |along| Vector2::new(round, along)))
+            .map(|at| (turn * self.point(at)).y)
+            .fold(f32::MIN, f32::max)
     }
 
     /// How far over level it runs, `along` it.

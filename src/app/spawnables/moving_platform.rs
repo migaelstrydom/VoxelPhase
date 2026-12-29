@@ -351,7 +351,8 @@ mod tests {
     use specs::{Join, RunNow};
 
     use super::*;
-    use crate::components::{MaterialModulation, ModelInstance};
+    use crate::animation::thistle::ThistleRig;
+    use crate::components::{MaterialModulation, ModelInstance, PosedModel};
     use crate::creature::Collectable;
     use crate::lighting::PointLight;
     use crate::objective::{CarriedSystem, Hover, LevelProgress};
@@ -371,6 +372,8 @@ mod tests {
         world.register::<MovingPlatform>();
         world.register::<Turning>();
         world.register::<ModelInstance>();
+        world.register::<PosedModel>();
+        world.register::<ThistleRig>();
         world.register::<Renderable>();
         world.register::<MaterialModulation>();
         world.register::<Collectable>();
@@ -388,30 +391,32 @@ mod tests {
     /// the start: the first frame that carries it does not move it.
     #[test]
     fn a_platform_spawns_with_the_solid_it_carries_over_its_deck() {
-        let def: MovingPlatformDef = ron::from_str(
-            "(waypoints: [(3.0, 9.85, 1.0), (3.0, 9.85, 9.0)], \
-              half_extents: (1.5, 0.15, 1.5), carries: Some(Cube))",
-        )
-        .expect("the platform should parse");
-        let mut world = world();
-        let ids: Vec<MaterialId> = (0..def.material_count() as u32).map(MaterialId).collect();
-        let entities = def.spawn(&mut world, &ids);
+        for look in [DeckLook::Striped, DeckLook::Thistle] {
+            let def: MovingPlatformDef = ron::from_str(&format!(
+                "(waypoints: [(3.0, 9.85, 1.0), (3.0, 9.85, 9.0)], look: {look:?}, \
+                  half_extents: (1.5, 0.15, 1.5), carries: Some(Cube))",
+            ))
+            .expect("the platform should parse");
+            let mut world = world();
+            let ids: Vec<MaterialId> = (0..def.material_count() as u32).map(MaterialId).collect();
+            let entities = def.spawn(&mut world, &ids);
 
-        assert_eq!(entities.len(), 2);
-        assert_eq!(
-            world.read_resource::<LevelProgress>().solids_outstanding(),
-            1
-        );
-        let over_the_deck = Vector3::new(3.0, 10.0 + CARRIED_HEIGHT, 1.0);
-        for _ in 0..2 {
-            let anchors: Vec<Vector3<f32>> = world
-                .read_storage::<Hover>()
-                .join()
-                .map(|hover| hover.anchor)
-                .collect();
-            assert_eq!(anchors.len(), 1);
-            assert!((anchors[0] - over_the_deck).norm() < 1e-4, "{anchors:?}");
-            CarriedSystem.run_now(&world);
+            assert_eq!(entities.len(), 2);
+            assert_eq!(
+                world.read_resource::<LevelProgress>().solids_outstanding(),
+                1
+            );
+            let over_the_deck = Vector3::new(3.0, 10.0 + CARRIED_HEIGHT, 1.0);
+            for _ in 0..2 {
+                let anchors: Vec<Vector3<f32>> = world
+                    .read_storage::<Hover>()
+                    .join()
+                    .map(|hover| hover.anchor)
+                    .collect();
+                assert_eq!(anchors.len(), 1);
+                assert!((anchors[0] - over_the_deck).norm() < 1e-4, "{anchors:?}");
+                CarriedSystem.run_now(&world);
+            }
         }
     }
 }
