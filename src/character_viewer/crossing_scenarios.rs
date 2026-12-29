@@ -80,7 +80,7 @@ fn up_the_lift() -> Vec<Beat> {
         jump(1.0, -1.0, 0.0).named("onto the slab"),
         Beat::stand(0.3),
         walk((18.6, 74.3), (5.6, 74.3)).named("along the tongue"),
-        jump(1.5, -1.0, 0.0).named("to the cave"),
+        jump(1.5, -1.0, 0.0).named("to the table"),
         walk((0.4, 74.3), (-1.1, 74.5)).named("take it"),
         Beat::stand(0.4),
         walk((-1.1, 74.5), (0.3, 74.3)),
