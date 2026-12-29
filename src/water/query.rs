@@ -65,6 +65,12 @@ impl<'a> WaterQuery<'a> {
         self.field.level_at(point)
     }
 
+    /// How deep the deepest water anywhere over or under the point is, m:
+    /// under a floating island as well as on it. Zero where there is none.
+    pub fn deepest_at(&self, point: Point3<f32>) -> f32 {
+        self.field.deepest_at(point)
+    }
+
     /// Water at a 3D point, or `None` if the point's span holds no water.
     ///
     /// The span is the one whose band holds the point: the air it is in, or

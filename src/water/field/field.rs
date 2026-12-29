@@ -376,6 +376,17 @@ impl WaterField {
         (self.cells.depth(cell) > WET_DEPTH).then(|| self.cells.surface(cell) as f32)
     }
 
+    /// The depth of the deepest water in a point's column, whichever of its
+    /// spans holds it.
+    pub fn deepest_at(&self, at: Point3<f32>) -> f32 {
+        let column = Column::containing(at.x, at.z);
+        self.graph
+            .refs(column)
+            .filter_map(|span| self.cells.index(&self.graph, column, span.ordinal))
+            .map(|cell| self.cells.depth(cell) as f32)
+            .fold(0.0, f32::max)
+    }
+
     /// The cell whose span's band holds a point.
     pub fn cell_at(&self, at: Point3<f32>) -> Option<SpanIndex> {
         let column = Column::containing(at.x, at.z);
