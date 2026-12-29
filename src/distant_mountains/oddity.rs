@@ -26,7 +26,7 @@ use crate::shape::Sweep;
 /// One mountain in this many has an oddity.
 const RARITY: u32 = 3;
 /// Places on it that are tried for one: it grows where it stands best.
-const TRIES: usize = 16;
+const TRIES: usize = 48;
 /// How far up a spire it grows, 0 to 1.
 const GROWS_AT: std::ops::Range<f32> = 0.3..0.75;
 /// How far in from the stone's surface its foot is, of the mountain's radius.
