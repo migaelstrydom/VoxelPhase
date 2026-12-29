@@ -268,7 +268,7 @@ against.
   foothold, so a wall the player must not climb is one no crater brings in
   reach, or one that leads nowhere. W1's first exit sat past the hollow, and
   one grenade in the far wall made a step out of it. Nor may dry ground stand
-  level with a goal across a gap: a running jump carries over 9 m. W1's exit
+  level with a goal across a gap: a running jump carries 8.5 m. W1's exit
   is now an island hanging in a closed pit, 9 m from its walls, and the
   flood floats the player up to it. Everything is
   destructible, so nothing is airtight: aim for every way round the puzzle
@@ -281,9 +281,10 @@ against.
   nothing solid next to a route that is not part of it. Accept a crater stair
   as the terrain's answer where a room is not about height, and use
   spawnables (a temple's blocks) where it must be.
-- **Mind the running jump.** A running jump crossed M3's 12 m gap to its
-  pillar. Until the jump is tuned, measure every gap a room depends on
-  against it.
+- **Mind the running jump.** It carries 8.5 m on the flat, further to
+  lower ground (`level_check` prints it): measure every gap a room depends
+  on against it. It carried 12 m, and crossed M3's gap to its pillar, before
+  the player was slowed (2026-12-27).
 - **A drowned hole stops flowing.** The water field passes nothing through
   an opening once the water on its far side has risen over it, whatever head
   stands behind it. A breach that must fill something to a height has to be
@@ -400,7 +401,7 @@ that grenades are short.
 |---|---|---|---|---|
 | M1 | A moving platform crosses a gap. Ride it. **Prototyped:** `m1_ride_across`. Played: works; a running jump does not make 18 m. | T | | |
 | M2 | A platform's track runs behind an earth bank that stops it short. Clear the bank and it completes its run. **Prototyped:** `m2_platform_and_column`: a column against its dock. Played: fun; a grenade threw the 100 kg deck off its track, so it is now 800 kg. | C | Earth | Blast |
-| M3 | Two platforms out of step. Cross both by timing the change. **Prototyped:** `m3_out_of_step`. Played: plain platforming, the speeds do not matter, and a running jump reaches the pillar without the platforms. | X | Body | |
+| M3 | Two platforms out of step. Cross both by timing the change. **Prototyped:** `m3_out_of_step`. Played: plain platforming, the speeds do not matter, and a running jump reached the pillar without the platforms (before the player was slowed). | X | Body | |
 | M4 | A platform passes under a ledge with a crate on it. Push the crate so the platform carries it where it is needed. **Prototyped:** `m4_crate_on_the_platform`: the crate starts on the near island, and the exit hangs past the far one. Played: works, but the player carried the crate across; it would have stayed on the deck. | C | Objects | Lifters |
 | M5 | The hover sled crosses water but not a rise. Lower the rise or raise the water. | C | Earth, Water | Height |
 | M6 | A platform runs freely, but earth hangs over its track so low that it sweeps the rider off. Clear the way for the rider. **Prototyped:** `m6_low_arch`: the deck threads a slot in a wall with 0.3 m over it, and one grenade over the slot opens it. | C | Earth | Blast |
@@ -569,7 +570,7 @@ each hard one:
 | Room exit | Every room | A `Goal` object exists; its trigger reaches 3 m below it, to rework |
 | A level with no ground | Sky rooms built only of floating pieces, so no route has terrain beside it to sculpt | Every terrain has a base height; islands are volumes over it |
 | Ground that shatters | E9: a surface (glass) that breaks at the first blast, so a guess costs the room | Not started |
-| Jump tuning | M3 and every gap: a running jump carries over 12 m | Not started |
+| Jump tuning | M3 and every gap: a running jump carried 12 m | It carries 8.5 m since the player was slowed (2026-12-27); M3 not played since |
 | Islands that hold by themselves | C4: a floating island joined to another by a bridge falls as rubble when the bridge is cut | Not started |
 | Water moves creatures | C11: a flood leaves a stalker where it stands | Not started |
 | A jet that rises | W11: a body in an upward jet is struck by its falling half and pushed down | Not started |

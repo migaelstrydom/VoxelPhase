@@ -302,9 +302,7 @@ fn asked_speed(harness: &GameHarness, character: Entity, intent: &CharacterInten
         .world()
         .read_storage::<LocomotionConfig>()
         .get(character)
-        .map_or(0.0, |config| {
-            push * resolve_ground_speed(intent, config, false)
-        })
+        .map_or(0.0, |config| push * resolve_ground_speed(intent, config))
 }
 
 fn body_position(harness: &GameHarness, character: Entity) -> Point3<f32> {

@@ -101,7 +101,7 @@ pub struct CharacterIntent {
     pub jump_released: bool,
     /// Crouch modifier held (gait intent).
     pub crouch: bool,
-    /// Crouch just pressed this frame (edge event for long-jump buffer).
+    /// Crouch just pressed this frame (edge event: lets go of a ledge).
     pub crouch_just_pressed: bool,
     /// Sprint modifier held (gait intent). Crouch wins over sprint.
     pub sprint: bool,

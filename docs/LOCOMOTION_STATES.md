@@ -55,8 +55,7 @@ jumping out of the water.
    effects the driver applies on its own today:
    - clearing the jump buffer;
    - cancelling ground forgiveness;
-   - a buffered tap's cut rise;
-   - the crouch lockout after a long jump.
+   - a buffered tap's cut rise.
 
    Deciding when to change and what changing does are kept apart, the same
    split every consumer has (rule 3).
@@ -100,7 +99,7 @@ jumping out of the water.
     whether it was grabbed from a fall or from the water; Hop and Jump share
     one takeoff type, so "down" means the same for both. Where the previous
     state matters (feet landing from a Hop or a fall, a squash scaled by what
-    landed, the crouch lockout after a long jump), only an `enter(from, to)`
+    landed), only an `enter(from, to)`
     looks at it, never the state's own rules.
 
 ## States
@@ -134,9 +133,8 @@ do.
 
 On the ground, with a gait chosen from the intent and the speed. `grace` is
 the time left after contact is lost (today's `CoyoteTime`): still OnFoot,
-still able to jump or long jump, with upward velocity cancelled. When `grace`
-runs out the body falls. Allowing a long jump in grace is new; it falls out of
-grace being OnFoot.
+still able to jump, with upward velocity cancelled. When `grace` runs out the
+body falls.
 
 ### Hop
 
@@ -176,8 +174,8 @@ fly-on rule, and the patches for falling past a landing.
 
 ### Jump
 
-A jump the player pressed for. `kind` is a jump, a long jump, or a jump out of
-the water. Jumping in grace goes straight to `phase: Flight`, as it does today.
+A jump the player pressed for. `kind` is a jump, or a jump out of the
+water. Jumping in grace goes straight to `phase: Flight`, as it does today.
 The planner is off from the press until the body is back on its feet, so the
 plan has no say in the jump's arc or its landing. The feet land under the
 body, where the probes find the ground. The water does not take a Jump while
@@ -348,7 +346,7 @@ The pose is a mapping of the state: OnFoot by gait, Hop, Jump by kind and
 phase, Fall, Swim by stroke, Ledge by phase. On top of that are the transients
 it plays on a change:
 - a landing squash on entering OnFoot from the air, scaled by what landed:
-  light for a Hop, as the Leap's is today, and heavy for a long jump;
+  light for a Hop, as the Leap's is today, and heavier for a jump;
 - the water-entry plunge on entering Swim from the air;
 - the water-exit kick on a Jump out of Swim.
 
@@ -474,7 +472,7 @@ Each step ships with the game working, and its tests.
 
    Done (2026-11-01). Where it differs from the text above:
    - `Fall` carries no `steering`: nothing enters it with a lock, since a
-     long jump stays a Jump until it is down.
+     Jump that has one stays a Jump until it is down.
    - `SwimConfig::stand_depth` is gone. The exit rule needs only
      `swim_depth` (wadeable, with the feet down) and `leave_height`.
    - A missed Hop's slack is `LocomotionConfig::hop_landing_slack`

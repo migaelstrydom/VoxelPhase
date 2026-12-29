@@ -62,7 +62,7 @@ scroll, a sculpture, a shrub, a creature. It starts easy and ends harder:
 - the first hops are over ground or a terrace below, so a miss costs a walk
   back, not the level;
 - rises of 1.5 m or less (a jump catches 3.2 m), gaps well inside a standing
-  jump at first, nothing that needs the running jump (over 9 m) at all;
+  jump at first, nothing that needs the running jump (8.5 m) at all;
 - hops over open void come last, once the player has made a few.
 
 **Pacing,** on every route, grounded or not:

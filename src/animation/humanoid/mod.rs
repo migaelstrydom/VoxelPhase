@@ -16,8 +16,6 @@ pub use body_frame::BodyFrame;
 pub use foot_slew::FootSlew;
 pub use gait::GaitCycle;
 pub use hang::{FigureNow, Hang, HangPhase, LedgeReading};
-pub use pose_state::{
-    AirKind, Gait, GaitKey, PoseKey, PoseState, SampleCtx, Stroke, Takeoff, TickCtx,
-};
+pub use pose_state::{AirKind, Gait, GaitKey, PoseKey, PoseState, SampleCtx, Stroke, TickCtx};
 pub use skeleton::{generate_character_mesh, Skeleton};
 pub use upper_state::{UpperKey, UpperSampleCtx, UpperState, UpperTickCtx};

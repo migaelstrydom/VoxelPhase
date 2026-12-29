@@ -14,7 +14,7 @@ pub struct GameplayActions {
 
     /// Crouch modifier held (LCtrl). Slows ground movement; wins over sprint.
     pub crouch_held: bool,
-    /// Crouch just pressed this frame (used to gate long-jump via crouch buffer).
+    /// Crouch just pressed this frame (lets go of a ledge).
     pub crouch_just_pressed: bool,
     /// Sprint modifier held (LShift). Speeds up ground movement.
     pub sprint_held: bool,

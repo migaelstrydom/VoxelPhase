@@ -64,12 +64,12 @@ significant rise is an error, since it means new cracks.
 
 ### Player reach
 
-Report the derived jump envelope: standing jump, sprint jump and long jump, each as apex
+Report the derived jump envelope: standing jump and sprint jump, each as apex
 height, airtime and flat range.
 
 **Derive these from `PlayerConfig` and `PhysicsConfig::gravity` at runtime.** Do not
 hardcode. Retuning the player must automatically change what every level is validated
-against. The plan quotes ~2.50 m apex / ~7.1 m range for a standing jump at current
+against. The plan quotes ~2.50 m apex / ~5.0 m range for a standing jump at current
 defaults — treat that as a sanity check on your derivation, not as a constant to enter.
 
 These are point-mass figures ignoring `jump_cutoff_factor`, air steering and collider size,

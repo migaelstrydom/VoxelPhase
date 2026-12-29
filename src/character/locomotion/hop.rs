@@ -53,7 +53,7 @@ impl Hop {
             return LocomotionState::OnFoot(OnFoot::default());
         }
         if input.requests.jump && self.flown <= input.config.hop_jump_window {
-            return LocomotionState::Jump(Jump::pressed(&input.requests, self.phase, input.config));
+            return LocomotionState::Jump(Jump::pressed(self.phase));
         }
         let flying = self.phase == TakeoffPhase::Flight;
         let hop = Self {

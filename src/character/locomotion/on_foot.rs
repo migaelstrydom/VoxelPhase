@@ -11,8 +11,7 @@ use super::takeoff::TakeoffPhase;
 /// On the ground, with a gait chosen from the intent and the speed.
 ///
 /// `grace` is the time left after contact is lost: still on foot, still able
-/// to jump or long jump, with any rise cancelled. When it runs out the body
-/// falls.
+/// to jump, with any rise cancelled. When it runs out the body falls.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct OnFoot {
     /// Seconds of grace left since contact was lost; `None` in contact.
@@ -32,7 +31,7 @@ impl OnFoot {
             return LocomotionState::Jump(Jump::leap(velocity, phase, config));
         }
         if requests.jump {
-            return LocomotionState::Jump(Jump::pressed(requests, phase, config));
+            return LocomotionState::Jump(Jump::pressed(phase));
         }
         if let Some(takeoff) = requests.takeoff {
             return LocomotionState::Hop(Hop::takeoff(takeoff, facts, config));

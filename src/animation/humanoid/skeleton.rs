@@ -234,8 +234,8 @@ impl Skeleton {
         self.right_shoulder = self.chest + right_offset * config.shoulder_width;
 
         // Held to the arm's reach, as the feet are to the leg's: a pose that
-        // asks for a hand further out than the arm goes (a long jump's braced
-        // arms at speed) would otherwise stretch the forearm to get there.
+        // asks for a hand further out than the arm goes (reaching for a hold
+        // at speed) would otherwise stretch the forearm to get there.
         self.left_hand = within_reach(self.left_shoulder, left_hand, config.arm_length());
         self.right_hand = within_reach(self.right_shoulder, right_hand, config.arm_length());
 

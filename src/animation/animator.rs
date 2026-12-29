@@ -12,7 +12,7 @@ use super::humanoid::body_frame::BodyFrame;
 use super::humanoid::down::{DownFigure, Lying};
 use super::humanoid::foot_slew::FootSlew;
 use super::humanoid::hang::{FigureNow, Hang, LedgeReading};
-use super::humanoid::pose_state::{AirKind, Gait, PoseState, SampleCtx, Stroke, Takeoff, TickCtx};
+use super::humanoid::pose_state::{AirKind, Gait, PoseState, SampleCtx, Stroke, TickCtx};
 use super::humanoid::skeleton::{generate_character_mesh, Skeleton};
 use super::humanoid::stride_sync;
 use super::humanoid::upper_state::{UpperSampleCtx, UpperState, UpperTickCtx};
@@ -274,7 +274,6 @@ impl CharacterAnimator {
             target,
             speed,
             self.config.idle_threshold,
-            facing,
         );
         self.advance_stroke(&new_pose, speed, dt);
         self.play_transients(&new_pose, dt);
@@ -532,7 +531,7 @@ impl CharacterAnimator {
             }
             (
                 PoseState::Launching { .. }
-                | PoseState::Hop { .. }
+                | PoseState::Hop
                 | PoseState::Airborne { .. }
                 | PoseState::Swimming { .. }
                 | PoseState::Hanging
@@ -554,7 +553,7 @@ impl CharacterAnimator {
             (
                 PoseState::Grounded { .. }
                 | PoseState::Launching { .. }
-                | PoseState::Hop { .. }
+                | PoseState::Hop
                 | PoseState::Swimming { .. }
                 | PoseState::Hanging
                 | PoseState::Down,
@@ -569,7 +568,7 @@ impl CharacterAnimator {
             (
                 PoseState::Grounded { .. }
                 | PoseState::Launching { .. }
-                | PoseState::Hop { .. }
+                | PoseState::Hop
                 | PoseState::Airborne { .. }
                 | PoseState::Hanging
                 | PoseState::Down,
@@ -802,14 +801,11 @@ fn upper_torso_inputs(preset: Option<GaitPreset>) -> (Vector3<f32>, f32) {
     (pelvis_offset, torso_pitch)
 }
 
-/// Airborne context (kind + latched takeoff) to expose to `UpperState`,
-/// when the lower body is mid-air. `Launching` and `Airborne` both count
-/// — both reflect a committed takeoff that Braced should read.
-fn airborne_ctx_for(pose: &PoseState) -> Option<(AirKind, Takeoff)> {
+/// The kind of flight to expose to `UpperState`, when the lower body is
+/// mid-air. `Launching` and `Airborne` both count: `Braced` reads both.
+fn airborne_ctx_for(pose: &PoseState) -> Option<AirKind> {
     match pose {
-        PoseState::Launching { kind, takeoff, .. } | PoseState::Airborne { kind, takeoff } => {
-            Some((*kind, *takeoff))
-        }
+        PoseState::Launching { kind, .. } | PoseState::Airborne { kind } => Some(*kind),
         _ => None,
     }
 }
@@ -906,24 +902,15 @@ fn strides_through(hop: &Hop) -> bool {
 /// jump's wind-up and then its flight, a fall, a swim by stroke. A
 /// jump that leaves from the ground winds up first, for the wind-up's own
 /// duration, while it is still a Jump; one from grace is already in the air.
-/// A flight's kind and takeoff carry over from the pose before.
+/// A flight's kind carries over from the pose before.
 fn next_pose_state(
     current: PoseState,
     character: &CharacterState,
     target: &CharacterIntent,
     speed: f32,
     idle_threshold: f32,
-    facing: Vector3<f32>,
 ) -> PoseState {
     let moving = speed > idle_threshold || target.direction.magnitude_squared() > 0.001;
-    let takeoff = current.takeoff().unwrap_or(Takeoff {
-        facing,
-        air_speed: character.air_speed,
-    });
-    let jump_kind = |kind: JumpKind| match kind {
-        JumpKind::Jump | JumpKind::OutOfWater | JumpKind::BackJump => AirKind::Jump,
-        JumpKind::LongJump | JumpKind::Leap => AirKind::LongJump,
-    };
 
     match character.locomotion {
         LocomotionState::OnFoot(_) => {
@@ -940,38 +927,34 @@ fn next_pose_state(
         }
         LocomotionState::Hop(hop) => {
             if strides_through(&hop) {
-                PoseState::Hop { takeoff }
+                PoseState::Hop
             } else {
                 PoseState::Airborne {
                     kind: AirKind::Leap,
-                    takeoff,
                 }
             }
         }
-        LocomotionState::Jump(Jump { kind, phase, .. }) => match current {
+        LocomotionState::Jump(Jump { phase, .. }) => match current {
             PoseState::Launching { .. } if !current.timer_expired() => current,
-            PoseState::Launching { kind, takeoff, .. } | PoseState::Airborne { kind, takeoff } => {
-                PoseState::Airborne { kind, takeoff }
+            PoseState::Launching { kind, .. } | PoseState::Airborne { kind } => {
+                PoseState::Airborne { kind }
             }
             PoseState::Grounded { .. }
-            | PoseState::Hop { .. }
+            | PoseState::Hop
             | PoseState::Swimming { .. }
             | PoseState::Hanging
             | PoseState::Down => match phase {
                 TakeoffPhase::Launch { .. } => PoseState::Launching {
-                    kind: jump_kind(kind),
-                    takeoff,
+                    kind: AirKind::Jump,
                     t: 0.0,
                 },
                 TakeoffPhase::Flight => PoseState::Airborne {
-                    kind: jump_kind(kind),
-                    takeoff,
+                    kind: AirKind::Jump,
                 },
             },
         },
         LocomotionState::Fall(_) => PoseState::Airborne {
             kind: AirKind::Fall,
-            takeoff,
         },
         LocomotionState::Down(_) => PoseState::Down,
         LocomotionState::Ledge(_) => PoseState::Hanging,
@@ -1000,14 +983,7 @@ mod tests {
             locomotion: state,
             ..CharacterState::default()
         };
-        next_pose_state(
-            current,
-            &character,
-            &CharacterIntent::default(),
-            5.0,
-            0.1,
-            Vector3::z(),
-        )
+        next_pose_state(current, &character, &CharacterIntent::default(), 5.0, 0.1)
     }
 
     fn hop(phase: TakeoffPhase) -> LocomotionState {
@@ -1049,9 +1025,7 @@ mod tests {
     /// in any fall, and the pose is a flight's with them.
     #[test]
     fn a_hop_is_stridden_through_only_while_it_is_short() {
-        let hop_pose = PoseState::Hop {
-            takeoff: Takeoff::default(),
-        };
+        let hop_pose = PoseState::Hop;
         for (flown, lands_in, strides) in [
             (0.05, None, true),
             (0.05, Some(1.0), true),
@@ -1066,7 +1040,7 @@ mod tests {
             let what = format!("{flown} s in, landing in {lands_in:?}");
             if strides {
                 assert_eq!(legs, LegMode::Step, "{what}");
-                assert!(matches!(pose, PoseState::Hop { .. }), "{what}: {pose:?}");
+                assert!(matches!(pose, PoseState::Hop), "{what}: {pose:?}");
             } else {
                 assert_eq!(legs, LegMode::Off, "{what}");
                 assert!(
@@ -1112,7 +1086,7 @@ mod tests {
     fn a_planned_takeoff_leaps_without_a_wind_up() {
         for phase in [TakeoffPhase::launch(0.1), TakeoffPhase::Flight] {
             let next = pose_in(hop(phase), WALK);
-            assert!(matches!(next, PoseState::Hop { .. }), "{next:?}");
+            assert!(matches!(next, PoseState::Hop), "{next:?}");
         }
     }
 
@@ -1142,7 +1116,6 @@ mod tests {
             );
             pose = PoseState::Launching {
                 kind: AirKind::Jump,
-                takeoff: Takeoff::default(),
                 t: t + dt,
             };
             t += dt;
@@ -1151,7 +1124,6 @@ mod tests {
             jump(TakeoffPhase::Flight),
             PoseState::Launching {
                 kind: AirKind::Jump,
-                takeoff: Takeoff::default(),
                 t: wind_up,
             },
         );
@@ -1179,21 +1151,9 @@ mod tests {
     /// A Hop that misses its landing falls, and its legs come off the
     /// placer's: the fall pose hangs them from the hips.
     #[test]
-    fn a_missed_hop_falls_with_the_hops_takeoff() {
-        let takeoff = Takeoff {
-            facing: Vector3::x(),
-            air_speed: 6.0,
-        };
-        let next = pose_in(LocomotionState::Fall(Fall), PoseState::Hop { takeoff });
-        let PoseState::Airborne {
-            kind,
-            takeoff: kept,
-        } = next
-        else {
-            panic!("{next:?}");
-        };
-        assert_eq!(kind, AirKind::Fall);
-        assert_eq!(kept.air_speed, 6.0);
+    fn a_missed_hop_falls() {
+        let next = pose_in(LocomotionState::Fall(Fall), PoseState::Hop);
+        assert_eq!(next.air_kind(), Some(AirKind::Fall), "{next:?}");
     }
 
     /// The arms swing on foot and through a Hop, brace in a jump or a fall
@@ -1218,7 +1178,7 @@ mod tests {
     }
 
     /// Coming down onto the feet squashes by what landed: a Hop lightly, a
-    /// long jump heavily. The squash plays out on the feet and ends with
+    /// jump heavily. The squash plays out on the feet and ends with
     /// them.
     #[test]
     fn a_landing_squashes_by_what_landed() {
@@ -1236,14 +1196,11 @@ mod tests {
             animator.play_transients(&WALK, 1.0 / 60.0);
             animator.state.landing.expect("a landing squashes")
         };
-        let leap = squash_from(PoseState::Hop {
-            takeoff: Takeoff::default(),
+        let leap = squash_from(PoseState::Hop);
+        let jump = squash_from(PoseState::Airborne {
+            kind: AirKind::Jump,
         });
-        let long_jump = squash_from(PoseState::Airborne {
-            kind: AirKind::LongJump,
-            takeoff: Takeoff::default(),
-        });
-        assert!(drop(leap) > 0.0 && drop(leap) < drop(long_jump));
+        assert!(drop(leap) > 0.0 && drop(leap) < drop(jump));
 
         animator.pose_state = WALK;
         let mut frames = 0;
@@ -1252,13 +1209,8 @@ mod tests {
             frames += 1;
             assert!(frames < 60, "the squash plays out");
         }
-        animator.state.landing = Some(long_jump);
-        animator.play_transients(
-            &PoseState::Hop {
-                takeoff: Takeoff::default(),
-            },
-            1.0 / 60.0,
-        );
+        animator.state.landing = Some(jump);
+        animator.play_transients(&PoseState::Hop, 1.0 / 60.0);
         assert_eq!(animator.state.landing, None, "it ends with the feet");
     }
 
@@ -1270,7 +1222,6 @@ mod tests {
         let mut animator = CharacterAnimator::new(config, Point3::new(0.0, 1.0, 0.0), 1.0, 0.0);
         let falling = PoseState::Airborne {
             kind: AirKind::Fall,
-            takeoff: Takeoff::default(),
         };
         let tread = PoseState::Swimming {
             stroke: Stroke::Tread,
@@ -1296,10 +1247,7 @@ mod tests {
         let tread = PoseState::Swimming {
             stroke: Stroke::Tread,
         };
-        let air = |kind| PoseState::Airborne {
-            kind,
-            takeoff: Takeoff::default(),
-        };
+        let air = |kind| PoseState::Airborne { kind };
         let dt = 1.0 / 60.0;
 
         animator.pose_state = tread;
@@ -1345,7 +1293,6 @@ mod tests {
             &target,
             2.0,
             0.1,
-            Vector3::new(0.0, 0.0, 1.0),
         );
 
         assert!(matches!(next, PoseState::Grounded { gait: Gait::Walk }));

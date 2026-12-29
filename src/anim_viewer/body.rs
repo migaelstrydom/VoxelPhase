@@ -158,7 +158,7 @@ impl Body {
         };
         let (next, effects) = self.state.locomotion.advance(&input);
         self.state.locomotion = next;
-        self.state.conditioning.apply(&effects, &self.config);
+        self.state.conditioning.apply(&effects);
         if let Some(vy) = effects.vertical_speed {
             self.velocity.y = vy;
         }
@@ -166,11 +166,7 @@ impl Body {
             self.state.air_speed = air;
         }
 
-        let ground_speed = resolve_ground_speed(
-            intent,
-            &self.config,
-            self.state.conditioning.crouch_locked(),
-        );
+        let ground_speed = resolve_ground_speed(intent, &self.config);
         let mut rule = self.state.locomotion.movement_rule(
             move_dir,
             &RuleSpeeds {

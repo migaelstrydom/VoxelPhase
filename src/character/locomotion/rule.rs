@@ -7,7 +7,7 @@ pub enum AirSteering {
     /// Input-responsive: velocity steers toward the move direction at the
     /// air steering rate.
     Responsive,
-    /// Committed planar velocity (a long jump). `remaining` seconds until
+    /// Committed planar velocity (a creature's leap, a back-jump). `remaining` seconds until
     /// the lock lapses and the character regains air control.
     Locked {
         velocity: Vector3<f32>,
@@ -73,7 +73,7 @@ pub struct MovementRule {
     /// the body toward the target at the contact's own `μ·N`, so how quickly a
     /// walk starts is a property of the surface rather than a number the
     /// controller counts out. `None` is a state that wants no air authority at
-    /// all: a committed long jump, whose arc is ballistic and stays that way
+    /// all: a committed leap, whose arc is ballistic and stays that way
     /// because nothing corrects it.
     pub steer_accel: Option<f32>,
     /// Cancel positive vy, so a character walking off a crest does not rise

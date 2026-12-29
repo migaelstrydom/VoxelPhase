@@ -224,9 +224,7 @@ impl<'a> System<'a> for TraversalPlanSystem {
             .try_normalize(1.0e-3)
             .or_else(|| Vector3::new(velocity.x, 0.0, velocity.z).try_normalize(0.1))
             .unwrap_or_else(Vector3::z);
-        let target_speed =
-            resolve_ground_speed(intent, config, character.conditioning.crouch_locked())
-                * push.norm().min(1.0);
+        let target_speed = resolve_ground_speed(intent, config) * push.norm().min(1.0);
         let changes: Vec<(Point3<f32>, Point3<f32>)> = terrain
             .changed_regions()
             .iter()
@@ -282,8 +280,7 @@ impl<'a> System<'a> for TraversalPlanSystem {
                 let body_dims = &planning.params().body;
                 let grade = floor_grade(&frame.section.body_floor, frame.body.s);
                 let gait_speed =
-                    resolve_ground_speed(intent, config, character.conditioning.crouch_locked())
-                        * body_dims.ground_speed(1.0, grade);
+                    resolve_ground_speed(intent, config) * body_dims.ground_speed(1.0, grade);
                 let tracked = track(
                     frame.plan(),
                     &frame.frame,

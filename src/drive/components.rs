@@ -43,7 +43,7 @@ pub struct DriveIntent {
     /// Only ever spent against the actuator's allowance, and only while the
     /// body is unsupported: with a contact underneath, the ramp toward the
     /// target is the traction budget and this says nothing. `None` asks for no
-    /// steering at all — a committed long jump, whose arc is ballistic and
+    /// steering at all — a committed leap, whose arc is ballistic and
     /// wants no correcting.
     pub steer_accel: Option<f32>,
     /// Ask nothing of the supports: their contacts keep only the surface's

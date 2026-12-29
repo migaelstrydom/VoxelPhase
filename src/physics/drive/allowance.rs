@@ -102,7 +102,7 @@ pub struct AllowanceCommand {
     /// holds the body up, in m/s². Clamped to the budget's `air_accel`.
     ///
     /// `None` is a body that has asked not to be steered this frame — a
-    /// committed long jump, whose arc is already ballistic.
+    /// committed leap, whose arc is already ballistic.
     pub steer_accel: Option<f32>,
 }
 

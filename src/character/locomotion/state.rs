@@ -7,7 +7,7 @@ use super::effects::EntryEffects;
 use super::fall::Fall;
 use super::hop::Hop;
 use super::input::{Facts, LocomotionInput};
-use super::jump::{Jump, JumpKind};
+use super::jump::Jump;
 use super::ledge::{Ledge, LedgePhase};
 use super::on_foot::OnFoot;
 use super::rule::{MovementRule, RuleSpeeds};
@@ -99,13 +99,6 @@ impl LocomotionState {
                 match_edge: matches!(from, Self::Ledge(_))
                     .then_some(requests.edge)
                     .flatten(),
-                arm_crouch_lockout: matches!(
-                    from,
-                    Self::Jump(Jump {
-                        kind: JumpKind::LongJump,
-                        ..
-                    })
-                ),
                 ..EntryEffects::default()
             },
             Self::Hop(_) => Hop::entry(requests),

@@ -37,20 +37,9 @@ pub struct LocomotionConfig {
     /// Window in which a jump press is remembered so it fires on landing
     /// (forgives "pressed jump just before hitting the ground"). Seconds.
     pub jump_buffer_window: f32,
-    /// Window after pressing crouch during which jump triggers a long jump.
-    /// Matches the Mario 64 "crouch-then-jump" cadence (~150ms).
-    pub crouch_buffer_window: f32,
-    /// Horizontal speed multiplier applied to `walk_speed` at long-jump launch.
-    pub long_jump_speed_mul: f32,
-    /// Vertical speed multiplier applied to `jump_speed` at long-jump launch
-    /// (lower = flatter arc, longer range).
-    pub long_jump_vertical_mul: f32,
-    /// After landing from a long jump, suppress crouch for this many seconds.
-    /// Prevents "held Ctrl" from instantly grinding the player to a halt.
-    pub long_jump_crouch_lockout: f32,
-    /// Duration of the air-steering lock during a long jump (seconds). When
-    /// the timer expires mid-flight, the player regains air control.
-    pub long_jump_air_lock_duration: f32,
+    /// Duration of the air-steering lock during a leap (seconds). When the
+    /// timer expires mid-flight, the body regains air control.
+    pub leap_air_lock_duration: f32,
     /// Grace period after leaving ground where the character still behaves as grounded (seconds).
     /// Prevents ramp launches and enables coyote-time jumping.
     pub ground_grace_period: f32,
@@ -69,9 +58,9 @@ pub struct LocomotionConfig {
     /// (seconds).
     ///
     /// Still reporting ground contact for a frame or two after takeoff is
-    /// normal: a flat long jump skims within foot-probe range. Ground contact
-    /// must not be able to *hold* the character in launch, though: a long
-    /// jump's launch snaps a committed velocity and ignores input, so a
+    /// normal: a flat leap skims within foot-probe range. Ground contact
+    /// must not be able to *hold* the character in launch, though: a
+    /// leap's launch keeps a committed velocity and ignores input, so a
     /// grounding source stuck true would freeze control permanently.
     pub launch_window: f32,
     /// How long past its landing's time a Hop may still be in the air before
@@ -133,11 +122,7 @@ impl LocomotionConfig {
             jump_speed: 7.0,
             jump_cutoff_factor: 0.45,
             jump_buffer_window: 0.12,
-            crouch_buffer_window: 0.5,
-            long_jump_speed_mul: 2.5,
-            long_jump_vertical_mul: 0.6,
-            long_jump_crouch_lockout: 1.0,
-            long_jump_air_lock_duration: 2.0,
+            leap_air_lock_duration: 2.0,
             ground_grace_period: 0.08,
             ground_forgiveness_window: 0.08,
             launch_window: 0.2,
@@ -155,7 +140,7 @@ impl LocomotionConfig {
         }
     }
 
-    /// A ground creature that walks, and never crouches or long-jumps. It
+    /// A ground creature that walks, and never crouches. It
     /// sprints only to lunge (`creature::MeleeAttack`), at `sprint_speed_mul`
     /// its walk speed, which its spawner sets from the speed it lunges at.
     pub fn creature(walk_speed: f32, radius: f32, half_height: f32) -> Self {

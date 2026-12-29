@@ -7,7 +7,7 @@
 // top and floats the player up to it.
 //
 // No dry ground stands level with the island: every wall is a staircase (a
-// crater is a foothold) and a running jump carries over 9 m, so a ledge at
+// crater is a foothold) and a running jump carries 8.5 m, so a ledge at
 // its height would be a way on without water. A ledge cut into a wall leaves
 // no run-up. What a blast knocks off the island is scree, which leaves
 // nothing where it lands, or a boulder about as tall as the island is thick,

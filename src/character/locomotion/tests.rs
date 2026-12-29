@@ -65,15 +65,17 @@ const HOP: PlannedTakeoff = PlannedTakeoff {
     landing: None,
 };
 
+/// The velocity a leap is aimed at.
+const AIMED: Vector3<f32> = Vector3::new(5.0, 3.0, 0.0);
+
 impl Frame {
     fn jump(mut self) -> Self {
         self.requests.jump = true;
         self
     }
-    fn long_jump(mut self) -> Self {
-        self.requests.move_dir = Vector3::x();
-        self.requests.long_jump_armed = true;
-        self.jump()
+    fn leap(mut self) -> Self {
+        self.requests.leap = Some(AIMED);
+        self
     }
     fn takeoff(mut self, takeoff: PlannedTakeoff) -> Self {
         self.requests.takeoff = Some(takeoff);
@@ -123,15 +125,11 @@ fn hop(phase: TakeoffPhase, landing: PlannedLanding) -> LocomotionState {
         flown: 0.0,
     })
 }
-fn long_jump_speed() -> f32 {
-    let config = LocomotionConfig::player();
-    config.walk_speed * config.long_jump_speed_mul
-}
 fn jump(kind: JumpKind, phase: TakeoffPhase) -> LocomotionState {
     let steering = match kind {
         JumpKind::Jump | JumpKind::OutOfWater | JumpKind::BackJump => AirSteering::Responsive,
-        JumpKind::LongJump | JumpKind::Leap => AirSteering::Locked {
-            velocity: Vector3::x() * long_jump_speed(),
+        JumpKind::Leap => AirSteering::Locked {
+            velocity: Vector3::x() * AIMED.x,
             remaining: 2.0,
         },
     };
@@ -161,7 +159,7 @@ fn the_transitions_are_the_designs() {
         ("grace run out", grace(0.5 * DT), air(), "fall"),
         ("jump pressed", on_foot(), ground().jump(), "jump"),
         ("jump pressed in grace", grace(0.05), air().jump(), "jump"),
-        ("long jump in grace", grace(0.05), air().long_jump(), "jump"),
+        ("leap in grace", grace(0.05), air().leap(), "jump"),
         ("plan's takeoff", on_foot(), ground().takeoff(HOP), "hop"),
         (
             "plan's takeoff in grace",
@@ -238,8 +236,8 @@ fn the_transitions_are_the_designs() {
             "on_foot",
         ),
         (
-            "long jump down",
-            jump(JumpKind::LongJump, FLIGHT),
+            "leap down",
+            jump(JumpKind::Leap, FLIGHT),
             ground(),
             "on_foot",
         ),
@@ -348,8 +346,8 @@ fn a_jump_in_grace_is_already_in_flight() {
             ..
         })
     ));
-    let (flying, _) = advance(grace(0.05), air().long_jump());
-    assert_eq!(flying, jump(JumpKind::LongJump, FLIGHT));
+    let (flying, _) = advance(grace(0.05), air().jump());
+    assert_eq!(flying, jump(JumpKind::Jump, FLIGHT));
 }
 
 /// A jump's impulse and air speed, its press spent and the ground's
@@ -369,7 +367,6 @@ fn a_jump_leaves_with_its_impulse() {
             consume_jump: true,
             cancel_forgiveness: true,
             cut_rise: true,
-            arm_crouch_lockout: false,
             ..EntryEffects::default()
         }
     );
@@ -378,31 +375,6 @@ fn a_jump_leaves_with_its_impulse() {
     let (_, effects) = advance(on_foot(), held);
     assert!(!effects.cut_rise);
     assert_eq!(effects.air_speed, Some(config.walk_speed));
-}
-
-/// A long jump is committed: its lock, its low climb, no cut.
-#[test]
-fn a_long_jump_is_committed() {
-    let config = LocomotionConfig::player();
-    let (state, effects) = advance(on_foot(), ground().long_jump());
-    let speed = config.walk_speed * config.long_jump_speed_mul;
-    assert_eq!(
-        state,
-        LocomotionState::Jump(Jump {
-            kind: JumpKind::LongJump,
-            phase: TakeoffPhase::launch(config.launch_window),
-            steering: AirSteering::Locked {
-                velocity: Vector3::new(speed, 0.0, 0.0),
-                remaining: config.long_jump_air_lock_duration,
-            },
-        })
-    );
-    assert_eq!(
-        effects.vertical_speed,
-        Some(config.jump_speed * config.long_jump_vertical_mul)
-    );
-    assert_eq!(effects.air_speed, Some(speed));
-    assert!(!effects.cut_rise && !state.allows_jump_cutoff());
 }
 
 /// A leap leaves the ground at the velocity it was aimed at, over a jump
@@ -452,7 +424,6 @@ fn a_jump_out_of_the_water_leaves_with_its_impulse() {
             consume_jump: true,
             cancel_forgiveness: true,
             cut_rise: true,
-            arm_crouch_lockout: false,
             ..EntryEffects::default()
         }
     );
@@ -515,16 +486,10 @@ fn a_hop_keeps_its_landing_until_the_plan_moves_it() {
     assert_eq!(landing(moved), landing_ahead(0.2));
 }
 
-/// Landing from a long jump arms the crouch lockout; from a jump it does
-/// not. A missed Hop keeps the air speed it took off with; a walk-off
+/// A missed Hop keeps the air speed it took off with; a walk-off
 /// latches its own.
 #[test]
 fn entering_depends_on_the_state_left_only_where_it_must() {
-    let (_, effects) = advance(jump(JumpKind::LongJump, FLIGHT), ground());
-    assert!(effects.arm_crouch_lockout);
-    let (_, effects) = advance(jump(JumpKind::Jump, FLIGHT), ground());
-    assert!(!effects.arm_crouch_lockout);
-
     let (_, effects) = advance(hop(FLIGHT, landing_ahead(-1.0)), air());
     assert_eq!(effects.air_speed, None);
     let (_, effects) = advance(grace(0.5 * DT), air().moving(Vector3::new(7.0, 0.0, 0.0)));
@@ -541,12 +506,12 @@ fn a_state_moved_on_has_no_entry_effects() {
     assert_eq!(effects, EntryEffects::default());
 }
 
-/// A long jump that never reports leaving the ground must not be held in
-/// its launch, where it snaps a committed velocity and handles no input:
+/// A leap that never reports leaving the ground must not be held in its
+/// launch, where it keeps a committed velocity and handles no input:
 /// the window runs out, and the next tick lands it.
 #[test]
 fn a_launch_cannot_be_held_by_grounding_that_never_goes_false() {
-    let (mut state, _) = advance(on_foot(), ground().long_jump());
+    let (mut state, _) = advance(on_foot(), ground().leap());
     let mut landed = false;
     for _ in 0..120 {
         state = advance(state, ground()).0;
@@ -559,13 +524,13 @@ fn a_launch_cannot_be_held_by_grounding_that_never_goes_false() {
 #[test]
 fn the_committed_steering_lock_decays_during_launch() {
     let config = LocomotionConfig::player();
-    let (state, _) = advance(on_foot(), ground().long_jump());
+    let (state, _) = advance(on_foot(), ground().leap());
     match advance(state, ground()).0 {
         LocomotionState::Jump(Jump {
             phase: TakeoffPhase::Launch { .. },
             steering: AirSteering::Locked { remaining, .. },
             ..
-        }) => assert!(remaining < config.long_jump_air_lock_duration),
+        }) => assert!(remaining < config.leap_air_lock_duration),
         other => panic!("expected a still-locked launch, got {other:?}"),
     }
 }
@@ -582,7 +547,7 @@ const SPEEDS: RuleSpeeds = RuleSpeeds {
 /// committed velocity.
 #[test]
 fn a_locked_jump_ignores_the_movement_input() {
-    let rule = jump(JumpKind::LongJump, launch()).movement_rule(-Vector3::x(), &SPEEDS);
+    let rule = jump(JumpKind::Leap, launch()).movement_rule(-Vector3::x(), &SPEEDS);
     assert_eq!(rule.steer_accel, None);
     assert!(rule.target.x > 0.0, "target follows takeoff, not input");
 }

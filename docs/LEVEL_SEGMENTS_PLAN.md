@@ -289,13 +289,10 @@ Gap distances need to be authored against real numbers rather than guessed. Deri
 
 | Move | Apex | Airtime | Flat range |
 |------|------|---------|------------|
-| Standing jump (walk 5.0) | 2.50 m | 1.43 s | ~7.1 m |
-| Sprint jump (8.0) | 2.50 m | 1.43 s | ~11.4 m |
-| Long jump (12.5 horiz, 4.2 vert) | 0.90 m | 0.86 s | ~10.7 m |
+| Standing jump (walk 3.5) | 2.50 m | 1.43 s | ~5.0 m |
+| Sprint jump (5.95) | 2.50 m | 1.43 s | ~8.5 m |
 
-Two consequences worth internalising: a sprint jump *out-ranges* a long jump, so the long
-jump's purpose is its flat arc under obstacles rather than distance; and the 2.50 m apex
-sets the vertical step budget for ledges.
+The 2.50 m apex sets the vertical step budget for ledges.
 
 `level_check` must **derive** these from `PlayerConfig` and `PhysicsConfig` at runtime, not
 hardcode them, so that retuning the player automatically revalidates every level.

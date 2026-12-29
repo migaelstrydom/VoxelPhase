@@ -163,7 +163,7 @@ fn random_script(rng: &mut Rng, mut heading: f32) -> Script {
                 };
                 script = script.then(jump);
             }
-            // A crouch pressed a moment before the jump: a long jump.
+            // A jump pressed a moment into a crouch.
             16 => {
                 script = script
                     .then(Beat::crouch_walk(0.08).towards(towards(heading)))

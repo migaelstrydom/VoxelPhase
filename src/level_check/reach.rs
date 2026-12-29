@@ -44,12 +44,11 @@ impl JumpArc {
     }
 }
 
-/// The three moves that define what a level may ask of a player.
+/// The two jumps that define what a level may ask of a player.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct JumpEnvelope {
     pub standing: JumpArc,
     pub sprint: JumpArc,
-    pub long: JumpArc,
 }
 
 impl JumpEnvelope {
@@ -69,17 +68,11 @@ impl JumpEnvelope {
                 player.jump_speed,
                 g,
             ),
-            long: JumpArc::ballistic(
-                "Long jump",
-                player.walk_speed * player.long_jump_speed_mul,
-                player.jump_speed * player.long_jump_vertical_mul,
-                g,
-            ),
         }
     }
 
-    pub fn arcs(&self) -> [JumpArc; 3] {
-        [self.standing, self.sprint, self.long]
+    pub fn arcs(&self) -> [JumpArc; 2] {
+        [self.standing, self.sprint]
     }
 
     /// The largest flat gap any move can clear, ignoring safety margin.
@@ -164,15 +157,6 @@ mod tests {
         // Sprint differs only in horizontal speed (3.5 * 1.7 = 5.95).
         close(envelope.sprint.apex, envelope.standing.apex, "sprint apex");
         close(envelope.sprint.flat_range, 8.491, "sprint range");
-
-        // Long jump: 3.5 * 2.5 = 8.75 horizontal, 7.0 * 0.6 = 4.2 vertical.
-        close(envelope.long.apex, 0.899, "long apex");
-        close(envelope.long.airtime, 0.856, "long airtime");
-        close(envelope.long.flat_range, 7.492, "long range");
-
-        // The sprint jump out-ranges the long jump at these defaults; the long
-        // jump's value is its flat arc.
-        assert!(envelope.sprint.flat_range > envelope.long.flat_range);
     }
 
     /// Halving gravity must double apex and quadruple range — the derivation

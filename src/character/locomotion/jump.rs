@@ -15,8 +15,6 @@ use crate::character::ledge::{LedgeConfig, SensedEdge};
 pub enum JumpKind {
     /// A jump from standing or running; releasing the key early cuts it.
     Jump,
-    /// Crouch, then jump: low, long and committed.
-    LongJump,
     /// From swimming at the surface: up out of the water, onto a low bank
     /// or back in. Lower than a jump from the ground; releasing the key
     /// early cuts it the same way.
@@ -35,31 +33,18 @@ pub enum JumpKind {
 pub struct Jump {
     pub kind: JumpKind,
     pub phase: TakeoffPhase,
-    /// Responsive for a jump; a long jump's committed velocity, until its
-    /// lock lapses.
+    /// Responsive for a jump; a leap's committed velocity, until its lock
+    /// lapses.
     pub steering: AirSteering,
 }
 
 impl Jump {
-    /// The jump `requests` press for, taking off in `phase`.
-    pub fn pressed(requests: &Requests, phase: TakeoffPhase, config: &LocomotionConfig) -> Self {
-        match requests.move_dir.try_normalize(1.0e-3) {
-            Some(dir) if requests.long_jump_armed => {
-                let speed = config.walk_speed * config.long_jump_speed_mul;
-                Self {
-                    kind: JumpKind::LongJump,
-                    phase,
-                    steering: AirSteering::Locked {
-                        velocity: Vector3::new(dir.x * speed, 0.0, dir.z * speed),
-                        remaining: config.long_jump_air_lock_duration,
-                    },
-                }
-            }
-            _ => Self {
-                kind: JumpKind::Jump,
-                phase,
-                steering: AirSteering::Responsive,
-            },
+    /// The jump pressed for on foot, taking off in `phase`.
+    pub fn pressed(phase: TakeoffPhase) -> Self {
+        Self {
+            kind: JumpKind::Jump,
+            phase,
+            steering: AirSteering::Responsive,
         }
     }
 
@@ -70,7 +55,7 @@ impl Jump {
             phase,
             steering: AirSteering::Locked {
                 velocity: Vector3::new(velocity.x, 0.0, velocity.z),
-                remaining: config.long_jump_air_lock_duration,
+                remaining: config.leap_air_lock_duration,
             },
         }
     }
@@ -145,11 +130,6 @@ impl Jump {
                 cut_rise,
                 ..launch
             },
-            JumpKind::LongJump => EntryEffects {
-                vertical_speed: Some(config.jump_speed * config.long_jump_vertical_mul),
-                air_speed: Some(config.walk_speed * config.long_jump_speed_mul),
-                ..launch
-            },
             JumpKind::Leap => EntryEffects {
                 launch: requests.leap,
                 air_speed,
@@ -195,11 +175,11 @@ impl Jump {
     }
 
     /// Releasing the key cuts a jump's rise, from the ground or out of the
-    /// water; a long jump and a leap are committed.
+    /// water; a leap is committed.
     pub fn allows_cutoff(&self) -> bool {
         match self.kind {
             JumpKind::Jump | JumpKind::OutOfWater | JumpKind::BackJump => true,
-            JumpKind::LongJump | JumpKind::Leap => false,
+            JumpKind::Leap => false,
         }
     }
 }

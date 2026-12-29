@@ -72,9 +72,6 @@ pub struct Requests {
     pub jump: bool,
     /// Whether the jump key is held this frame.
     pub jump_held: bool,
-    /// Crouch was pressed within the buffer window: a jump now is a long
-    /// jump.
-    pub long_jump_armed: bool,
     /// A takeoff the plan asks for this frame. A jump pressed the same frame
     /// wins.
     pub takeoff: Option<PlannedTakeoff>,

@@ -168,7 +168,7 @@ impl<'a> System<'a> for CharacterControlSystem {
             };
             let (next, effects) = state.locomotion.advance(&input);
             state.locomotion = next;
-            state.conditioning.apply(&effects, config);
+            state.conditioning.apply(&effects);
             if let Some(vy) = effects.vertical_speed {
                 drive.jump(vy);
             }
@@ -212,16 +212,13 @@ impl<'a> System<'a> for CharacterControlSystem {
                 drive.cut_rise(config.jump_cutoff_factor);
             }
 
-            // Ground speed is resolved after entering the state, so a long
-            // jump's landing frame already sees crouch suppressed.
-            let ground_speed =
-                resolve_ground_speed(target, config, state.conditioning.crouch_locked())
-                    * wading_stride(
-                        &foliage,
-                        &physics_res.world,
-                        character_body,
-                        state.arm.held(),
-                    );
+            let ground_speed = resolve_ground_speed(target, config)
+                * wading_stride(
+                    &foliage,
+                    &physics_res.world,
+                    character_body,
+                    state.arm.held(),
+                );
 
             // --- Yaw drive (physics body → Rotation, input → angular velocity) ---
             // Read against the pitch the body is being held at: a swimmer's
@@ -589,16 +586,9 @@ fn wading_stride(
     LeafDrag::default().stride(depth)
 }
 
-/// Resolve effective ground speed from gait intent. Crouch wins over sprint,
-/// except while the crouch lockout is active (post-long-jump recovery), in
-/// which case crouch is ignored so holding Ctrl doesn't brake the player.
-pub fn resolve_ground_speed(
-    target: &CharacterIntent,
-    config: &LocomotionConfig,
-    crouch_locked: bool,
-) -> f32 {
-    let crouch_active = target.crouch && !crouch_locked;
-    let mul = if crouch_active {
+/// Resolve effective ground speed from gait intent. Crouch wins over sprint.
+pub fn resolve_ground_speed(target: &CharacterIntent, config: &LocomotionConfig) -> f32 {
+    let mul = if target.crouch {
         config.crouch_speed_mul
     } else if target.sprint {
         config.sprint_speed_mul

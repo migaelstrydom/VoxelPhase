@@ -36,8 +36,6 @@ pub enum Crossing {
     Walk,
     /// Within the standing jump — the safe default.
     Standing,
-    /// Needs the flat long-jump arc.
-    LongJump,
     /// Needs a run-up and a sprint jump.
     SprintJump,
     /// Beyond every move in the envelope.
@@ -49,8 +47,6 @@ impl Crossing {
     pub fn for_gap(gap: f32, envelope: &JumpEnvelope) -> Self {
         if gap <= envelope.standing.flat_range {
             Crossing::Standing
-        } else if gap <= envelope.long.flat_range {
-            Crossing::LongJump
         } else if gap <= envelope.sprint.flat_range {
             Crossing::SprintJump
         } else {
@@ -81,7 +77,6 @@ impl Crossing {
         match self {
             Crossing::Walk => "walk — bridged by a traversal primitive",
             Crossing::Standing => "standing jump",
-            Crossing::LongJump => "long jump",
             Crossing::SprintJump => "sprint jump with a run-up",
             Crossing::Unreachable => "beyond every jump",
         }

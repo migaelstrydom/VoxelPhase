@@ -55,7 +55,6 @@ impl Gait {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AirKind {
     Jump,
-    LongJump,
     /// A planned hop's running leap (`PoseState::Hop`): no wind-up, as the
     /// body has already left the ground, and a light landing back into the
     /// run.
@@ -64,14 +63,12 @@ pub enum AirKind {
 }
 
 impl AirKind {
-    /// Launching (anticipation) duration, seconds. Only `Jump` and
-    /// `LongJump` are ever used — walking off a ledge produces `Fall`
-    /// which skips Launching entirely, but a default is defined for
-    /// completeness.
+    /// Launching (anticipation) duration, seconds. Only `Jump`'s is ever
+    /// used: walking off a ledge produces `Fall`, which skips Launching
+    /// entirely, but a default is defined for completeness.
     pub fn launch_duration(self) -> f32 {
         match self {
             AirKind::Jump => 0.14,
-            AirKind::LongJump => 0.16,
             AirKind::Leap | AirKind::Fall => 0.0,
         }
     }
@@ -85,7 +82,6 @@ impl AirKind {
     fn landing_duration(self) -> f32 {
         match self {
             AirKind::Jump => 0.12,
-            AirKind::LongJump => 0.20,
             AirKind::Leap => 0.08,
             AirKind::Fall => 0.15,
         }
@@ -95,7 +91,6 @@ impl AirKind {
     pub fn launch_crouch_depth(self) -> f32 {
         match self {
             AirKind::Jump => 0.10,
-            AirKind::LongJump => 0.15,
             AirKind::Leap | AirKind::Fall => 0.0,
         }
     }
@@ -104,7 +99,6 @@ impl AirKind {
     fn landing_squash_depth(self) -> f32 {
         match self {
             AirKind::Jump => 0.08,
-            AirKind::LongJump => 0.14,
             AirKind::Leap => 0.03,
             AirKind::Fall => 0.10,
         }
@@ -120,28 +114,10 @@ pub enum Stroke {
     Tread,
 }
 
-/// Snapshot of facing and planar speed at liftoff. Latched on
-/// `Grounded → Launching` so the airborne pose does not jitter as live
-/// velocity changes.
-#[derive(Debug, Clone, Copy)]
-pub struct Takeoff {
-    pub facing: Vector3<f32>,
-    pub air_speed: f32,
-}
-
-impl Default for Takeoff {
-    fn default() -> Self {
-        Self {
-            facing: Vector3::new(0.0, 0.0, 1.0),
-            air_speed: 0.0,
-        }
-    }
-}
-
 /// Coarse discriminant used to decide when a crossfade fires. Two
 /// `PoseState`s with equal keys are treated as the same pose for
-/// transition purposes; continuous parameters (`t`, `takeoff`) are
-/// intentionally ignored.
+/// transition purposes; the continuous `t` is intentionally
+/// ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoseKey {
     Grounded(GaitKey),
@@ -159,17 +135,13 @@ pub enum PoseState {
     /// On foot, by gait.
     Grounded { gait: Gait },
     /// A jump's wind-up, played for its own duration from the jump.
-    Launching {
-        kind: AirKind,
-        takeoff: Takeoff,
-        t: f32,
-    },
+    Launching { kind: AirKind, t: f32 },
     /// A planned hop the legs stride through: the feet are the foot placer's,
     /// drawn where it has them, as on the ground.
-    Hop { takeoff: Takeoff },
+    Hop,
     /// In the air after a jump's wind-up, or falling: the legs hang from the
     /// hips.
-    Airborne { kind: AirKind, takeoff: Takeoff },
+    Airborne { kind: AirKind },
     /// In the water with nothing underfoot. The body's own pitch lays the rig
     /// flat or stands it up; this chooses what the limbs do.
     Swimming { stroke: Stroke },
@@ -202,9 +174,8 @@ impl PoseState {
     /// has played out.
     pub fn tick(self, ctx: &TickCtx<'_>) -> Self {
         match self {
-            PoseState::Launching { kind, takeoff, t } => PoseState::Launching {
+            PoseState::Launching { kind, t } => PoseState::Launching {
                 kind,
-                takeoff,
                 t: t + ctx.dt,
             },
             other => other,
@@ -216,7 +187,7 @@ impl PoseState {
         match *self {
             PoseState::Launching { kind, t, .. } => t >= kind.launch_duration(),
             PoseState::Grounded { .. }
-            | PoseState::Hop { .. }
+            | PoseState::Hop
             | PoseState::Airborne { .. }
             | PoseState::Swimming { .. }
             | PoseState::Hanging
@@ -232,7 +203,7 @@ impl PoseState {
         match self {
             PoseState::Grounded { .. }
             | PoseState::Launching { .. }
-            | PoseState::Hop { .. }
+            | PoseState::Hop
             | PoseState::Airborne { .. } => true,
             PoseState::Swimming { .. } | PoseState::Hanging | PoseState::Down => false,
         }
@@ -242,7 +213,7 @@ impl PoseState {
     /// through a hop stridden through.
     pub fn strides(&self) -> bool {
         match self {
-            PoseState::Grounded { .. } | PoseState::Hop { .. } => true,
+            PoseState::Grounded { .. } | PoseState::Hop => true,
             PoseState::Launching { .. }
             | PoseState::Airborne { .. }
             | PoseState::Swimming { .. }
@@ -259,7 +230,7 @@ impl PoseState {
             | PoseState::Airborne { .. }
             | PoseState::Swimming { .. }
             | PoseState::Down => true,
-            PoseState::Grounded { .. } | PoseState::Hop { .. } | PoseState::Hanging => false,
+            PoseState::Grounded { .. } | PoseState::Hop | PoseState::Hanging => false,
         }
     }
 
@@ -268,20 +239,7 @@ impl PoseState {
     pub fn air_kind(&self) -> Option<AirKind> {
         match *self {
             PoseState::Launching { kind, .. } | PoseState::Airborne { kind, .. } => Some(kind),
-            PoseState::Hop { .. } => Some(AirKind::Leap),
-            PoseState::Grounded { .. }
-            | PoseState::Swimming { .. }
-            | PoseState::Hanging
-            | PoseState::Down => None,
-        }
-    }
-
-    /// The takeoff latched by the flight this pose is in, if any.
-    pub fn takeoff(&self) -> Option<Takeoff> {
-        match *self {
-            PoseState::Launching { takeoff, .. }
-            | PoseState::Hop { takeoff }
-            | PoseState::Airborne { takeoff, .. } => Some(takeoff),
+            PoseState::Hop => Some(AirKind::Leap),
             PoseState::Grounded { .. }
             | PoseState::Swimming { .. }
             | PoseState::Hanging
@@ -301,12 +259,12 @@ impl PoseState {
                 }
             }
             PoseState::Launching { kind, t, .. } => sample_launching(ctx, *kind, *t),
-            PoseState::Hop { .. } => sample_striding_hop(ctx),
-            PoseState::Airborne { kind, takeoff } => sample_airborne(ctx, *kind, *takeoff),
+            PoseState::Hop => sample_striding_hop(ctx),
+            PoseState::Airborne { kind } => sample_airborne(ctx, *kind),
             PoseState::Swimming { stroke } => sample_swimming(ctx, *stroke),
             PoseState::Hanging => match &ctx.anim.hang {
                 Some(hang) => hang::sample_hanging(hang, ctx.anim, ctx.rig),
-                None => sample_airborne(ctx, AirKind::Fall, Takeoff::default()),
+                None => sample_airborne(ctx, AirKind::Fall),
             },
             PoseState::Down => sample_down(ctx),
         }
@@ -319,7 +277,7 @@ impl PoseState {
         match *self {
             PoseState::Grounded { gait } => PoseKey::Grounded(gait.key()),
             PoseState::Launching { kind, .. } => PoseKey::Launching(kind),
-            PoseState::Hop { .. } => PoseKey::Hop,
+            PoseState::Hop => PoseKey::Hop,
             PoseState::Airborne { kind, .. } => PoseKey::Airborne(kind),
             PoseState::Swimming { stroke } => PoseKey::Swimming(stroke),
             PoseState::Hanging => PoseKey::Hanging,
@@ -338,7 +296,7 @@ impl PoseState {
                 Gait::Crouch { walking: true } => "crouch_walk",
             },
             PoseState::Launching { .. } => "launching",
-            PoseState::Hop { .. } => "hop",
+            PoseState::Hop => "hop",
             PoseState::Airborne { .. } => "airborne",
             PoseState::Swimming {
                 stroke: Stroke::Crawl,
@@ -359,7 +317,7 @@ impl PoseState {
     /// into it, its feet swinging as steps do. Other flights have none.
     pub fn cycle(&self, anim: &AnimationState) -> Option<Cycle> {
         match self {
-            PoseState::Grounded { .. } | PoseState::Hop { .. } => Some(Cycle {
+            PoseState::Grounded { .. } | PoseState::Hop => Some(Cycle {
                 phase: anim.stride_phase,
                 kind: CycleKind::Stride,
             }),
@@ -460,62 +418,43 @@ pub fn wade_lean(wade: f32) -> f32 {
 }
 
 /// Airborne pose varies by `AirKind`, the legs hung in a stride opened by
-/// the body's speed over the ground (but for a long jump's):
+/// the body's speed over the ground:
 /// - `Jump`: tucked legs, small forward torso lean, neutral head.
-/// - `LongJump`: legs slightly extended forward along takeoff facing, body
-///   committed forward, head pitched down.
 /// - `Leap`: a planned hop too long to stride through, legs as `Jump`'s.
 /// - `Fall`: dangly legs, slight backward head tilt (arms handled by
 ///   `UpperState::Braced`).
-fn sample_airborne(ctx: &SampleCtx<'_>, kind: AirKind, takeoff: Takeoff) -> PoseFragment {
+fn sample_airborne(ctx: &SampleCtx<'_>, kind: AirKind) -> PoseFragment {
     let rig = ctx.rig;
     let anim = ctx.anim;
     let right = anim.facing.cross(&Vector3::y());
     let left_hip = anim.pelvis_position - right * rig.hip_width;
     let right_hip = anim.pelvis_position + right * rig.hip_width;
 
-    let (hang_factor, feet_forward, torso_pitch, head_tilt) = match kind {
-        AirKind::Jump => (0.7, 0.0, 0.08, Vector2::new(0.0, 0.0)),
-        AirKind::LongJump => (0.85, 0.18, 0.20, Vector2::new(0.08, 0.0)),
-        AirKind::Leap => (0.9, 0.0, 0.12, Vector2::new(0.03, 0.0)),
-        AirKind::Fall => (0.85, 0.0, -0.05, Vector2::new(-0.05, 0.0)),
+    let (hang_factor, torso_pitch, head_tilt) = match kind {
+        AirKind::Jump => (0.7, 0.08, Vector2::new(0.0, 0.0)),
+        AirKind::Leap => (0.9, 0.12, Vector2::new(0.03, 0.0)),
+        AirKind::Fall => (0.85, -0.05, Vector2::new(-0.05, 0.0)),
     };
 
     // Legs hang in the stride the body left the ground in, opened by its
     // speed over the ground: a running fall comes down one foot ahead of the
     // other, as a run lands, and a standing one with its feet together.
     let speed = Vector2::new(ctx.velocity.x, ctx.velocity.z).magnitude();
-    let stride = match kind {
-        AirKind::LongJump => 0.0,
-        AirKind::Jump | AirKind::Leap | AirKind::Fall => {
-            AIR_STRIDE * smoothstep(AIR_STRIDE_FROM, AIR_STRIDE_FULL, speed) * anim.air_lead
-        }
-    };
+    let stride = AIR_STRIDE * smoothstep(AIR_STRIDE_FROM, AIR_STRIDE_FULL, speed) * anim.air_lead;
     let ahead = anim.facing * stride;
 
     let hang_distance = rig.standing_height() * hang_factor;
-    let forward = match kind {
-        AirKind::LongJump => {
-            let f = takeoff.facing;
-            let planar = Vector3::new(f.x, 0.0, f.z);
-            planar
-                .try_normalize(1e-4)
-                .unwrap_or_else(|| Vector3::new(0.0, 0.0, 1.0))
-        }
-        _ => Vector3::zeros(),
-    };
-    let foot_push = forward * feet_forward;
 
     let feet = FeetPose {
         left: Point3::new(
-            left_hip.x + foot_push.x + ahead.x,
+            left_hip.x + ahead.x,
             anim.pelvis_position.y - hang_distance,
-            left_hip.z + foot_push.z + ahead.z,
+            left_hip.z + ahead.z,
         ),
         right: Point3::new(
-            right_hip.x + foot_push.x - ahead.x,
+            right_hip.x - ahead.x,
             anim.pelvis_position.y - hang_distance,
-            right_hip.z + foot_push.z - ahead.z,
+            right_hip.z - ahead.z,
         ),
         anchor: FootAnchor::Hips,
     };
@@ -540,7 +479,7 @@ fn sample_airborne(ctx: &SampleCtx<'_>, kind: AirKind, takeoff: Takeoff) -> Pose
 /// it hangs as a fall's.
 fn sample_down(ctx: &SampleCtx<'_>) -> PoseFragment {
     let Some(down) = ctx.anim.down else {
-        return sample_airborne(ctx, AirKind::Fall, Takeoff::default());
+        return sample_airborne(ctx, AirKind::Fall);
     };
     let pose = down.pose;
     PoseFragment {
