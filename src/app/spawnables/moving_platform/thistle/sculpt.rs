@@ -66,17 +66,18 @@ const STRAND: [Vector3<f32>; 3] = [
 /// Its hide's outline from the middle of its top over its lip to the middle
 /// of its belly: how far out, as a share of the way to the rim, and how high,
 /// of half its thickness.
-const OUTLINE: [(f32, f32); 11] = [
+const OUTLINE: [(f32, f32); 12] = [
     (0.0, 0.88),
-    (0.45, 0.88),
-    (0.78, 0.88),
-    (0.975, 0.87),
-    (0.998, 0.5),
-    (0.99, 0.15),
-    (0.93, -0.28),
-    (0.77, -0.65),
-    (0.5, -0.9),
-    (0.22, -1.0),
+    (0.7, 0.88),
+    (0.81, 0.81),
+    (0.9, 0.87),
+    (0.994, 0.885),
+    (1.0, 0.5),
+    (0.985, 0.12),
+    (0.915, -0.26),
+    (0.76, -0.66),
+    (0.56, -0.93),
+    (0.28, -1.0),
     (0.0, -1.0),
 ];
 /// Quads round its hide, and from the middle of its top to that of its belly.
@@ -98,22 +99,16 @@ const PACKED: f32 = 1.27;
 const GOLDEN: f32 = 2.399_963;
 /// A floret's outline, in its radius out and in metres down from its top: a
 /// blunt pad with a pit in the middle.
-const FLORET: [(f32, f32); 5] = [
-    (0.0, -0.02),
-    (0.17, -0.002),
-    (0.5, 0.0),
-    (0.86, -0.004),
-    (1.06, -0.026),
-];
+const FLORET: [(f32, f32); 4] = [(0.0, -0.02), (0.19, -0.001), (0.82, -0.003), (1.06, -0.026)];
 const FLORET_SIDES: u32 = 7;
 
 /// The petals that lie on its rim: how many, where each is rooted, as a share
 /// of the way out, and how far their tips stop short of the rim, as such.
 const LYING: usize = 23;
 const LYING_FROM: f32 = 0.7;
-const LYING_SHORT: f32 = 0.005;
+const LYING_SHORT: f32 = 0.003;
 /// How far each is rolled to lie on the next, radians.
-const SHINGLED: f32 = 0.06;
+const SHINGLED: f32 = 0.042;
 
 /// Thorns under it, between which shares of the way out, and how long, m, and
 /// how thick at the root and near the tip, of their length.
@@ -363,11 +358,11 @@ fn lying_petal(form: Form, nth: u32) -> (Sheet, Isometry3<f32>) {
     let short = LYING_SHORT * (1.0 + own(62));
     let blade = Blade {
         reach: rim * (1.0 - short - LYING_FROM),
-        width: rim * TAU / LYING as f32 * 1.2,
-        thickness: 0.034,
-        sharpness: 0.58,
+        width: rim * TAU / LYING as f32 * 1.45,
+        thickness: 0.02,
+        sharpness: 0.4,
         rise: 0.1,
-        curl: -0.04,
+        curl: 0.05,
         dish: 0.0,
         ruffle: 0.012,
         bite: (nth % 9 == 4).then(|| (0.6, 0.35 * own(63).signum())),
@@ -403,7 +398,7 @@ fn thorn(form: Form, nth: usize) -> (Sweep, Isometry3<f32>) {
     let turn = UnitQuaternion::rotation_between(&Vector3::z(), &way)
         .unwrap_or_else(|| UnitQuaternion::from_axis_angle(&Vector3::x_axis(), PI));
     (
-        Sweep::through(path).sides(7).rings(1),
+        Sweep::through(path).sides(6).rings(1),
         Isometry3::from_parts(root.into(), turn),
     )
 }
@@ -471,13 +466,13 @@ struct UnderTheNext(Form);
 impl Tint for UnderTheNext {
     fn over(&self, spot: &Spot, paint: Vector3<f32>) -> Vector3<f32> {
         let down = self.0.half.y - spot.pos.y;
-        let deep = smoothstep(0.008, 0.024, down);
+        let deep = smoothstep(0.006, 0.02, down);
         paint.component_mul(&Vector3::repeat(1.0).lerp(&UNDER_THE_NEXT, deep))
     }
 }
 
-/// Its hide's colours: dark under the florets, a lip as fleshy as the petals,
-/// and a blue belly, darker in its grooves.
+/// Its hide's colours: dark under the florets and the petals that lie on it,
+/// a lip as fleshy as they are, and a blue belly, darker in its grooves.
 struct HidePaint(Form);
 
 impl Tint for HidePaint {
@@ -489,7 +484,7 @@ impl Tint for HidePaint {
             &GROOVE,
             0.85 * groove(bearing) * smoothstep(0.1, 0.35, share),
         );
-        let flesh = LIP.lerp(&BETWEEN_FLORETS, smoothstep(0.86, 0.8, share));
+        let flesh = LIP.lerp(&BETWEEN_FLORETS, smoothstep(0.6, 0.78, height));
         blue.lerp(&flesh, smoothstep(0.1, 0.5, height + wander))
     }
 }

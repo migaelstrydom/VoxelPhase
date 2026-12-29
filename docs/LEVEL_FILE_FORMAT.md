@@ -905,6 +905,18 @@ MovingPlatform(
     carries: Some(Icosahedron),
 ),
 
+// A platform's `look` is its deck's: `Striped` (default), a box in yellow and
+// black, or `Thistle`, a flying thistle. They fill the same box, weigh the same
+// and keep the same time, but a thistle's corners are round: it is stood on
+// right out to the middle of each side and over seven eighths of the box's top.
+// Its petals open 0.35 m past that, further at the corners, and touch nothing.
+MovingPlatform(
+    look: Thistle,
+    waypoints: [(0.0, 3.0, 40.0), (0.0, 3.0, 4.0)],
+    half_extents: (1.5, 0.15, 1.5),
+    density: 300.0,
+),
+
 // A bronze tripod brazier. `pos` is the ground point under the middle of
 // its feet; `radius` (default 2.0) is how close the player has to come.
 Brazier(pos: (8.0, 0.0, -8.0), radius: 2.5),

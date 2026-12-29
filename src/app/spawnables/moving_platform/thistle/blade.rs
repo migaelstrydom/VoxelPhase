@@ -20,8 +20,8 @@ use crate::utils::math::smoothstep;
 use crate::utils::noise::scatter;
 
 /// Quads round a petal and along it.
-const ROUND: u32 = 32;
-const ALONG: u32 = 22;
+const ROUND: u32 = 24;
+const ALONG: u32 = 16;
 /// Steps its middle line is followed in.
 const STEPS: usize = 12;
 

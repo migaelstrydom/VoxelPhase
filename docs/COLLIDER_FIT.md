@@ -1491,7 +1491,9 @@ gate A, and whether the runtime is rebuilt at gate B.
      The catalogue judges one of each where it stands; a ceiling says
      nothing about the same form elsewhere.
    - **The survey reads dynamic bodies only.** The moving platform and
-     the ferry fish, which the player stands on, are not gauged.
+     the ferry fish, which the player stands on, are not gauged. The
+     thistle's deck has a test of its own that gauges it
+     (`moving_platform/thistle/deck.rs`).
    - **The shared hull builder could fold.** `geometry::convex_hull` took
      every face a new point saw. Along a cut edge, where points lie a
      rounding off a plane, the faces a point sees need not hang together;

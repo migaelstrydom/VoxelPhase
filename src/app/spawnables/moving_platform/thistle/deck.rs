@@ -29,7 +29,7 @@ const MATERIALS: &str = "thistle";
 /// catches where two meet, of corners enough to follow its rim.
 const HULL_LIMITS: HullLimits = HullLimits {
     hulls: 1,
-    corners: 112,
+    corners: 100,
 };
 
 /// Half the box of the one tools show, m: the decks levels are laid out for.
@@ -255,7 +255,6 @@ mod tests {
             };
             let collided = Shapes::new([(Isometry3::identity(), hull)]);
             let fit = gauge(&drawn, &collided, Tolerance::STANDING.spacing());
-            println!("{half:?}: {fit:?}");
             assert!(Tolerance::STANDING.holds(&fit), "{half:?}: {fit:?}");
         }
     }
@@ -276,6 +275,9 @@ mod tests {
             }
             let low = half.y - reach(Vector3::y());
             assert!((-0.002..0.01).contains(&low), "{low} m low");
+            let share = hull.projected_area(Vector3::y()) / (4.0 * half.x * half.z);
+            println!("{half:?}: {share} of the box's top");
+            assert!(share > 0.87, "{share} of the box's top");
         }
     }
 
