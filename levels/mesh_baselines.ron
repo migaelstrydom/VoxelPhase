@@ -48,6 +48,6 @@
         (level: "archimedes_garden.level.ron", triangles: 169176, open_edges: 0),
         (level: "banquet.level.ron", triangles: 177592, open_edges: 0),
         (level: "cavalcade.level.ron", triangles: 434576, open_edges: 0),
-        (level: "peak_to_peak.level.ron", triangles: 27512, open_edges: 0),
+        (level: "peak_to_peak.level.ron", triangles: 446044, open_edges: 0),
     ],
 )
