@@ -99,9 +99,9 @@ Level(
                     Platform(center: (21.5, 9.0, 67.6), half_extents: (3.5, 5.0), thickness: 2.0, material: Dirt),
                     // The slab over the lift, the arm it hangs by, and the tongue it holds
                     // out towards the cave.
-                    Platform(center: (19.3, 14.05, 75.3), half_extents: (0.8, 1.8), thickness: 1.5, material: Dirt),
-                    Platform(center: (19.6, 17.0, 77.2), half_extents: (1.1, 0.7), thickness: 4.5, material: Dirt),
-                    Platform(center: (12.2, 14.05, 74.6), half_extents: (7.4, 1.1), thickness: 1.5, material: Dirt),
+                    Platform(center: (19.8, 13.55, 75.45), half_extents: (0.6, 1.65), thickness: 1.0, material: Dirt),
+                    Platform(center: (19.8, 17.0, 77.2), half_extents: (0.6, 0.7), thickness: 4.5, material: Dirt),
+                    Platform(center: (12.0, 13.55, 74.3), half_extents: (7.2, 0.7), thickness: 1.0, material: Dirt),
                     // The crag, and the cave in it: its floor, its two walls and the rock
                     // over it.
                     Platform(center: (-2.0, 14.0, 74.6), half_extents: (3.0, 3.5), thickness: 2.0, material: Rock),
@@ -110,8 +110,8 @@ Level(
                     Platform(center: (-2.0, 23.0, 74.6), half_extents: (3.0, 3.5), thickness: 6.0, material: Rock),
 
                     // S3, at the top of the lift, and the solid's third column beside it.
-                    Platform(center: (21.5, 19.0, 81.6), half_extents: (4.0, 4.8), thickness: 1.0, material: Grass),
-                    Platform(center: (21.5, 18.0, 81.6), half_extents: (4.0, 4.8), thickness: 1.5, material: Dirt),
+                    Platform(center: (21.5, 19.0, 81.3), half_extents: (4.0, 5.1), thickness: 1.0, material: Grass),
+                    Platform(center: (21.5, 18.0, 81.3), half_extents: (4.0, 5.1), thickness: 1.5, material: Dirt),
                     Platform(center: (44.0, 21.5, 82.0), half_extents: (0.6, 0.6), thickness: 9.0, material: Dirt),
 
                     // The block that stops the solid's platform across the last ferry's
@@ -160,10 +160,11 @@ Level(
                     speed: 3.0,
                     density: 300.0,
                 ),
-                // The lift from S2 to S3.
+                // The lift from S2 to S3. Its far edge is a metre short of the arm, so that
+                // nothing left hanging there is over it.
                 MovingPlatform(
-                    waypoints: [(20.0, 12.35, 74.6), (20.0, 18.85, 74.6)],
-                    half_extents: (1.5, 0.15, 1.5),
+                    waypoints: [(20.0, 12.35, 74.3), (20.0, 18.85, 74.3)],
+                    half_extents: (1.2, 0.15, 1.2),
                     speed: 3.0,
                     density: 300.0,
                 ),

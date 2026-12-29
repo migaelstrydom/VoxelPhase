@@ -126,47 +126,42 @@ fn through_the_wall() -> Stage {
     }
 }
 
-/// Room M7 in its mirror, and the solid's third column.
+/// Room M7 in its mirror.
 fn up_the_lift() -> Stage {
-    let start = (20.7, 71.1);
-    let cut = |x| lob(2.5, (21.8, 10.0, 67.9), (x, 13.7, 73.6)).named("cut");
+    let start = (20.8, 71.1);
+    let cut = |x| lob(2.5, (21.8, 10.0, 67.9), (x, 13.2, 73.8)).named("cut");
     Stage {
         name: "crossing_lift",
-        summary: "Peak to peak, stage 3: the second solid, the lift, and the solid's third column",
+        summary: "Peak to peak, stage 3: the second solid, then the slab, and the lift to S3",
         start,
         beats: vec![
             walk((20.0, 65.0), start).named("to the edge"),
             Beat::stand(0.5),
             jump(0.9, 0.0, 1.0).named("onto the lift"),
-            walk((20.7, 72.8), (20.7, 74.6)),
+            walk((20.8, 72.8), (20.8, 74.3)),
             Beat::stand(0.4),
             jump(1.0, -1.0, 0.0).named("onto the slab"),
             Beat::stand(0.3),
-            walk((17.7, 74.95), (5.6, 74.7)).named("along the tongue"),
+            walk((18.6, 74.3), (5.6, 74.3)).named("along the tongue"),
             jump(1.5, -1.0, 0.0).named("to the cave"),
-            walk((0.4, 74.7), (-1.1, 74.7)).named("take it"),
+            walk((0.4, 74.3), (-1.1, 74.5)).named("take it"),
             Beat::stand(0.4),
-            walk((-1.1, 74.7), (0.3, 74.7)),
+            walk((-1.1, 74.5), (0.3, 74.3)),
             jump(1.6, 1.0, 0.0).named("back"),
             Beat::stand(0.3),
-            walk((6.2, 74.7), (19.4, 74.7)).named("back along it"),
+            walk((6.2, 74.3), (19.6, 74.3)).named("back along it"),
             Beat::stand(0.4),
-            walk((19.6, 74.7), (20.4, 74.7)).named("down to the lift"),
-            Beat::stand(0.6),
-            walk((21.0, 74.6), (21.4, 70.6)).named("ashore"),
-            Beat::stand(0.3),
-            walk((21.4, 70.4), (21.8, 67.9)).named("ashore"),
+            jump(1.4, 0.0, -1.0).named("ashore"),
+            walk((19.8, 70.2), (21.8, 67.9)).named("ashore"),
             Beat::stand(0.4),
-            cut(19.0),
-            cut(18.8),
-            cut(19.4),
-            cut(19.2),
+            cut(19.8),
+            cut(19.6),
             walk((21.9, 67.7), (20.5, 70.8)).named("to the edge"),
-            await_platform(1.4, 20.0, 12.35, 74.6).named("wait for it"),
+            await_platform(1.4, 20.0, 12.35, 74.3).named("wait for it"),
             jump(0.9, 0.0, 1.0).named("aboard"),
-            walk((20.5, 73.0), (21.1, 74.0)).named("aboard"),
-            await_platform(0.7, 20.0, 18.85, 74.6).named("ride"),
-            walk((21.1, 74.0), (21.1, 80.0)).named("off"),
+            walk((20.5, 73.0), (20.8, 73.8)).named("aboard"),
+            await_platform(0.7, 20.0, 18.85, 74.3).named("ride"),
+            walk((20.8, 73.8), (20.8, 80.0)).named("off"),
         ],
         watch: Point3::new(16.0, 15.0, 75.0),
     }
@@ -175,13 +170,13 @@ fn up_the_lift() -> Stage {
 /// The third column, the block at the crossing, the last ferry, and the solid
 /// at its dock.
 fn far_peak() -> Stage {
-    let start = (21.1, 80.0);
+    let start = (20.8, 80.0);
     Stage {
         name: "crossing_far_peak",
         summary: "Peak to peak, stage 4: the solid across the last ferry's track, and the brazier",
         start,
         beats: vec![
-            lob(3.0, (21.1, 19.0, 80.0), (44.0, 20.6, 82.0)).named("the third column"),
+            lob(3.0, (20.8, 19.0, 80.0), (44.0, 20.6, 82.0)).named("the third column"),
             walk(start, (21.0, 85.4)).named("to the brink"),
             lob(3.0, (21.0, 19.0, 85.4), (17.4, 18.6, 103.4)).named("the block"),
             await_platform(0.6, 21.0, 18.85, 88.0).named("wait for it"),
