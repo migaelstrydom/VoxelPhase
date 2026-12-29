@@ -15,8 +15,9 @@
 //
 // The lift is small, the slab narrow and thin, and the lift's far side a metre
 // short of the arm, so that a hit on the slab clears all of it from over the
-// lift. What is left of a bigger slab hangs from the arm over the lift's edge,
-// and the lift tips against it and stays.
+// lift. What is left of a bigger slab hangs from the arm over the lift's edge
+// and stops it again. The lift is rigid: on a deck that gives, a leftover over
+// its edge tips it and jams it aslant.
 //
 // The cave's roof goes up past what can be reached from the exit's island,
 // so nobody digs down to the solid from there.
@@ -83,6 +84,7 @@ Level(
                 MovingPlatform(
                     waypoints: [(16.0, 12.35, 17.7), (16.0, 18.85, 17.7)],
                     half_extents: (1.2, 0.15, 1.2),
+                    suspension: (tilt_degrees: 0.0, damping: 0.0),
                     speed: 3.0,
                     density: 300.0,
                 ),
