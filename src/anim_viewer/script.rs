@@ -19,6 +19,9 @@ pub enum Cue {
     /// metres still to go. A beat that begins later than that waits for it to
     /// come round again.
     PlatformDue { stop: Point3<f32>, away: f32 },
+    /// A moving platform bound for `stop` has `within` metres to go at most: it
+    /// is coming in, or lies against what stops it short of there.
+    PlatformIn { stop: Point3<f32>, within: f32 },
     /// The level's solids have all been taken.
     SolidsTaken,
     /// The character has come as far as this place, along the way the beat

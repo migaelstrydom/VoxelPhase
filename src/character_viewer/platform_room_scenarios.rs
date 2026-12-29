@@ -79,6 +79,13 @@ fn await_platform(away: f32, x: f32, y: f32, z: f32) -> Beat {
     Beat::stand(ROUND).until(Cue::PlatformDue { stop, away })
 }
 
+/// Stand until a platform bound for its stop at `(x, y, z)` lies `within`
+/// metres of it, if it is not there already.
+fn platform_docked(within: f32, x: f32, y: f32, z: f32) -> Beat {
+    let stop = Point3::new(x, y, z);
+    Beat::stand(ROUND).until(Cue::PlatformIn { stop, within })
+}
+
 /// M6: one grenade over the slot from the shore, and the next crossing.
 fn m6_cut_and_ride() -> Scenario {
     let start = (16.0, 11.2);
@@ -209,7 +216,7 @@ fn m9_bring_it_home() -> Scenario {
             .then(walk((34.0, 13.0), (34.0, 9.0)).named("ashore"))
             .then(walk((34.0, 8.8), (16.2, 8.8)).named("along the shore"))
             .then(walk((16.0, 8.8), (16.0, 11.2)).named("to the dock"))
-            .then(await_platform(0.8, 16.0, 9.75, 13.0).named("wait for the solid"))
+            .then(platform_docked(1.0, 16.0, 9.75, 13.0).named("wait for the solid"))
             .then(
                 Beat::walk(DAWDLE)
                     .timed()

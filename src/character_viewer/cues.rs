@@ -20,18 +20,25 @@ pub(super) fn given(world: &World, character: Entity, beat: &Beat, cue: Cue) -> 
     let positions = world.read_storage::<Position>();
     match cue {
         Cue::PlatformDue { stop, away } => {
-            let platforms = world.read_storage::<MovingPlatform>();
-            (&platforms, &positions).join().any(|(platform, position)| {
-                let route = &platform.route;
-                is_stop(route.target_point(), stop)
-                    && (route.remaining(&position.0) - away).abs() <= DUE_TOLERANCE
-            })
+            any_bound_for(world, stop, |left| (left - away).abs() <= DUE_TOLERANCE)
         }
+        Cue::PlatformIn { stop, within } => any_bound_for(world, stop, |left| left <= within),
         Cue::SolidsTaken => world.read_resource::<LevelProgress>().solids_outstanding() == 0,
         Cue::AsFarAs(place) => positions
             .get(character)
             .is_some_and(|position| is_as_far_as(position.0, place, beat.direction)),
     }
+}
+
+/// Whether a platform is on its way to `stop` with a distance left that is
+/// `near` enough, m.
+fn any_bound_for(world: &World, stop: Point3<f32>, near: impl Fn(f32) -> bool) -> bool {
+    let platforms = world.read_storage::<MovingPlatform>();
+    let positions = world.read_storage::<Position>();
+    (&platforms, &positions).join().any(|(platform, position)| {
+        let route = &platform.route;
+        is_stop(route.target_point(), stop) && near(route.remaining(&position.0))
+    })
 }
 
 /// Refuses a script that waits for a platform at a stop on no platform's
@@ -40,7 +47,7 @@ pub fn check(world: &World, script: &Script) -> EngineResult<()> {
     let platforms = world.read_storage::<MovingPlatform>();
     let calls_at = |route: &Route, stop| route.waypoints().iter().any(|&w| is_stop(w, stop));
     for beat in &script.beats {
-        let Some(Cue::PlatformDue { stop, .. }) = beat.until else {
+        let Some(Cue::PlatformDue { stop, .. } | Cue::PlatformIn { stop, .. }) = beat.until else {
             continue;
         };
         if !platforms.join().any(|p| calls_at(&p.route, stop)) {
@@ -116,6 +123,24 @@ mod tests {
         assert!(!comes(dock, far, dock), "it is about to turn");
         let knocked_aside = near_the_dock + Vector3::x() * 2.0;
         assert!(comes(knocked_aside, far, dock), "it has as far to go");
+    }
+
+    #[test]
+    fn a_platform_is_in_from_there_to_its_stop_and_not_as_it_leaves() {
+        let [dock, far] = stops();
+        let cue = Cue::PlatformIn {
+            stop: dock.into(),
+            within: 1.0,
+        };
+        let comes = |left: f32, from, to| {
+            let (world, character) = world_with(dock + Vector3::z() * left, from, to);
+            given(&world, character, &Beat::stand(1.0), cue)
+        };
+
+        assert!(!comes(1.5, far, dock), "it is still coming");
+        assert!(comes(0.9, far, dock));
+        assert!(comes(0.5, far, dock), "it lies short of its stop");
+        assert!(!comes(0.5, dock, far), "it is leaving");
     }
 
     #[test]
