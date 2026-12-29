@@ -151,7 +151,7 @@ impl HaulConfig {
 /// Where a creature hauls to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Bound {
-    /// Into the water here.
+    /// To the water here, or under here.
     Water(Point3<f32>),
     /// That way (level, unit length), for want of any or on into it.
     Away(Vector3<f32>),
@@ -223,13 +223,15 @@ fn path_to_water(
                 path.push(here);
                 let depth = water
                     .sample(here + Vector3::y() * PASSES)
-                    .map_or(0.0, |water| water.surface - water.floor);
+                    .map_or(0.0, |water| water.surface - here.y);
                 if depth >= DEEP {
                     return Some(path);
                 }
             }
             Step::Plunge(surface) => {
-                path.push(surface);
+                // Out over it, at the height it goes off at.
+                let brow = path.last().map_or(stands, |last| last.y);
+                path.push(Point3::new(surface.x, brow, surface.z));
                 return Some(path);
             }
             Step::Off => return None,
@@ -818,7 +820,7 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "water_scenarios"))]
-mod by_a_pond {
+mod by_the_water {
     use std::path::Path;
 
     use super::*;
@@ -863,5 +865,27 @@ mod by_a_pond {
             (round - west).norm() > 0.5,
             "through the pillar to {round:?}"
         );
+    }
+
+    /// On the Cavalcade's quay the nearest water is over the brow, a few
+    /// metres under it.
+    #[test]
+    fn it_is_over_the_brow_of_a_quay() {
+        let level = load_level(Path::new("levels/cavalcade.level.ron")).unwrap();
+        let terrain = build_terrain(&level);
+        let water = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
+        let mut world = PhysicsWorld::default();
+        let mut stand = |x: f32| {
+            let body =
+                world.create_body(RigidBodyDesc::dynamic().position(Point3::new(x, 4.8, 0.0)));
+            world.attach_collider(body, ColliderDesc::sphere(0.3).density(500.0));
+            body
+        };
+        let (me, them) = (stand(-26.0), stand(-26.6));
+        let from = world.body(me).unwrap().position();
+        let ground = KeepsOffEdges::new(0.3, 5.0).ground(&world, &terrain, me, Some(water.query()));
+        let at = nearest_water(&ground, from, them).expect("no water found");
+        assert!((-21.0..-18.0).contains(&at.x), "{at:?}");
+        assert!(at.y > 3.0, "it goes off at {at:?}");
     }
 }

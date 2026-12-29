@@ -1,7 +1,8 @@
 //! The fish-walker's bite (`creature::Haul`): caught by it on its own lawn,
 //! beside a pond, and hauled in standing still; freed by jumping; pulling
 //! away on foot; and with a grenade by the two of them. And, in the
-//! Cavalcade, caught at the brow of the quay, and with two of them about.
+//! Cavalcade, caught at the brow of the quay, between two of them, and on the
+//! beach.
 //!
 //! The character is the level's player here, or no creature would notice it.
 //! The report's `held` transitions say when it is caught and let go.
@@ -21,6 +22,8 @@ const BEFORE_IT: (f32, f32) = (0.0, 6.0);
 /// On the quay, between the two that walk it, and on its brow.
 const BETWEEN_THEM: (f32, f32) = (-26.0, 0.0);
 const ON_THE_BROW: (f32, f32) = (-21.2, 4.0);
+/// On its beach, inland of the one that keeps it.
+const ON_THE_BEACH: (f32, f32) = (-17.0, -69.5);
 /// Away from the fish-walker on the lawn, and across the lawn from the pond.
 const SOUTH: Vector3<f32> = Vector3::new(0.0, 0.0, 1.0);
 const FROM_THE_POND: Vector3<f32> = Vector3::new(-1.0, 0.0, 0.0);
@@ -40,6 +43,7 @@ pub fn catalogue() -> Vec<Scenario> {
         grenade(),
         brow(),
         two(),
+        beach(),
     ]
 }
 
@@ -137,6 +141,19 @@ fn two() -> Scenario {
         yaw: -0.5 * PI,
         script: caught().then(Beat::stand(16.0).named("held")),
         camera: CameraRig::side().with_azimuth(60.0).with_distance(8.0),
+        judged: Judged::Encounter,
+    }
+}
+
+fn beach() -> Scenario {
+    Scenario {
+        name: "haul_beach",
+        summary: "Cavalcade: caught by the fish-walker on the beach",
+        level: CAVALCADE,
+        start: ON_THE_BEACH,
+        yaw: 0.0,
+        script: caught().then(Beat::stand(8.0).named("held")),
+        camera: CameraRig::side().with_distance(8.0),
         judged: Judged::Encounter,
     }
 }

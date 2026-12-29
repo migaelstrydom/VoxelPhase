@@ -176,18 +176,20 @@ impl Ground<'_> {
             heights = here.map(|here| (last, here));
             Some(match here {
                 Some(here) => Step::Firm(Point3::new(at.x, here, at.z)),
-                None => self.plunge(over).map_or(Step::Off, Step::Plunge),
+                None => self
+                    .plunge(Point3::new(at.x, last, at.z))
+                    .map_or(Step::Off, Step::Plunge),
             })
         })
     }
 
-    /// The surface of the water under `over`, if it would go into it from
+    /// The surface of the water under `brow`, if it would go into it from
     /// there.
-    fn plunge(&self, over: Point3<f32>) -> Option<Point3<f32>> {
-        let water = self.water?.sample(over)?;
+    fn plunge(&self, brow: Point3<f32>) -> Option<Point3<f32>> {
+        let water = self.water?.sample(brow)?;
         let deep = water.surface - water.floor >= PLUNGE_DEPTH;
-        let near = over.y - water.surface <= PLUNGE_FALL;
-        (deep && near).then(|| Point3::new(over.x, water.surface, over.z))
+        let near = brow.y - water.surface <= PLUNGE_FALL;
+        (deep && near).then(|| Point3::new(brow.x, water.surface, brow.z))
     }
 
     /// The first edge within `reach` m of `from` along `way` (level, unit
@@ -554,5 +556,17 @@ mod over_water {
         };
         assert!(edge(None).is_some());
         assert_eq!(edge(Some(lake.query())), None);
+
+        let ground = keeper.ground(&world, &terrain, me, Some(lake.query()));
+        let stands = ground.standing(from).unwrap();
+        let last = ground.steps(from, stands, Vector3::x(), 8.0).last();
+        let surface = lake.query().level_at(Point3::new(-15.0, stands, 4.0));
+        let Some(Step::Plunge(at)) = last else {
+            panic!("it ends in {last:?}");
+        };
+        assert!(
+            (at.y - surface.unwrap()).abs() < 0.2,
+            "into the lake at {at:?}"
+        );
     }
 }
