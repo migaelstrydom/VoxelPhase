@@ -855,6 +855,13 @@ mod by_the_water {
         );
         let far = Point3::new(24.0, 0.8, 4.0);
         assert!(found(&world, far).x > 12.0);
+        // From anywhere within reach of it, however steep its bank there.
+        for part in 0..32 {
+            let round = TAU * part as f32 / 32.0;
+            let from = Point3::new(12.0 + 12.0 * round.cos(), 1.0, 4.0 + 12.0 * round.sin());
+            let at = found(&world, from);
+            assert!((at.xz() - from.xz()).norm() < 13.0, "{at:?} from {from:?}");
+        }
 
         // A pillar in that way.
         let pillar =

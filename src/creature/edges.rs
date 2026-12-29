@@ -86,8 +86,8 @@ const LOOKS_AHEAD: f32 = 10.0;
 const TURNS: [f32; 2] = [0.5, 0.95];
 const ALONG_CLEAR: f32 = 1.5;
 
-/// The least water, m, that takes what goes over an edge into it, and the
-/// furthest down its surface may be, m: neither the water nor its bed knocks
+/// The least water, m, that takes what falls into it further than it would
+/// step, and the furthest down its surface may be, m: neither the water nor its bed knocks
 /// down what falls that far into it.
 const PLUNGE_DEPTH: f32 = 1.2;
 const PLUNGE_FALL: f32 = 6.0;
@@ -109,8 +109,8 @@ pub(super) struct Ground<'a> {
 pub(super) enum Step {
     /// Ground, here.
     Firm(Point3<f32>),
-    /// A drop into water deep enough to take it, its surface here. It goes
-    /// no further that way on foot.
+    /// A drop into water that takes it, its surface here. It goes no further
+    /// that way on foot.
     Plunge(Point3<f32>),
     /// No ground it would go onto.
     Off,
@@ -187,9 +187,12 @@ impl Ground<'_> {
     /// there.
     fn plunge(&self, brow: Point3<f32>) -> Option<Point3<f32>> {
         let water = self.water?.sample(brow)?;
+        let fall = brow.y - water.surface;
         let deep = water.surface - water.floor >= PLUNGE_DEPTH;
-        let near = brow.y - water.surface <= PLUNGE_FALL;
-        (deep && near).then(|| Point3::new(brow.x, water.surface, brow.z))
+        // A fall no longer than a step down needs no depth under it: the rest
+        // of the drop is under water.
+        let taken = fall <= self.drop || (deep && fall <= PLUNGE_FALL);
+        taken.then(|| Point3::new(brow.x, water.surface, brow.z))
     }
 
     /// The first edge within `reach` m of `from` along `way` (level, unit
