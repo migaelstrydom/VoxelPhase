@@ -110,7 +110,7 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("Brazier", (36.0, 14.5), (0.0, 0.0), "one hull from its feet to its lip on purpose, so that a walker pushes it and does not wedge under its bowl; what stands out of the hull is not yet traced"),
     let_off("ColumnDrum", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Coral", (7.5, 0.0), (7.5, 0.0), WORN_BLOCK),
-    let_off("Cypress", (6.0, 25.5), (6.0, 25.5), LEAVES),
+    let_off("Cypress", (4.5, 25.5), (4.5, 25.5), LEAVES),
     let_off("FleshStone", (9.0, 5.0), (0.0, 0.0), SWOLLEN_BLOCK),
     let_off("Fountain", (16.0, 19.0), (16.0, 19.0), "one hull to a block that shatters bridges from its bead to its ends, the basin's disc lies midway between the tips of its petals and their troughs, and the arms' stems are drawn on into the base"),
     let_off("Fruit", (14.0, 39.0), (0.0, 0.0), "rolls, rights itself and floats as a ball, which a peach is flatter than at the top and a blackberry narrower than; stalks and leaves are soft and touch nothing"),

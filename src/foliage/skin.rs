@@ -228,7 +228,7 @@ impl SkinSpec {
     }
 
     /// How far up a nub a point in `direction` from the lobe's centre is,
-    /// 0 in a valley and 1 on a top, and which nub it is on.
+    /// [`VALLEY_FLOOR`] at the least and 1 on a top, and which nub it is on.
     fn nub_height<'a>(
         &self,
         direction: Vector3<f32>,
@@ -247,7 +247,7 @@ impl SkinSpec {
                 best = (cap, Some(nub));
             }
         }
-        (best.0.max(0.0).sqrt(), best.1)
+        (best.0.sqrt().max(VALLEY_FLOOR), best.1)
     }
 
     /// Whether a point is inside another lobe's valleys: hidden whatever
@@ -283,6 +283,11 @@ impl SkinSpec {
 /// it to be meshed in rings: below it a geodesic sphere's oversampling is
 /// small and its pole-free spacing is worth keeping.
 const STRETCHED: f32 = 1.2;
+/// How far up a nub the lowest point between nubs is: about where two
+/// neighbours meet. Nubs are scattered, so here and there none reaches; left
+/// at the bottom of a nub, those gaps are pits, in the darkest colour and the
+/// deepest shade at once, and read as black spots on the clump.
+const VALLEY_FLOOR: f32 = 0.5;
 /// Lumps per metre in the irregularity laid over the nubs.
 const WOBBLE_FREQUENCY: f32 = 6.0;
 /// Leaf-sized relief per metre: a leaf or two across a nub.
@@ -387,6 +392,22 @@ mod tests {
             outward * 100 > skin.indices.len() / 3 * 98,
             "faces wind inward"
         );
+    }
+
+    /// No spot on a clump is much darker than the leaves round it: where the
+    /// scattered nubs leave a gap, it is a valley like any other, not a pit.
+    #[test]
+    fn a_gap_between_nubs_is_no_black_spot() {
+        for (radius, seed) in [(0.7, 9), (1.2, 5)] {
+            let skin = SkinSpec::default().grow(&ShrubSpec::with_radius(radius).grow(seed), seed);
+            let mut greens: Vec<f32> = skin.vertices.iter().map(|v| v.color.y).collect();
+            greens.sort_by(f32::total_cmp);
+            let (darkest, usual) = (greens[0], greens[greens.len() / 2]);
+            assert!(
+                darkest > 0.6 * usual,
+                "a leaf of {darkest} among leaves of {usual}"
+            );
+        }
     }
 
     /// A tall lobe's skin is stretched to its height: its nub tops reach its
