@@ -1,14 +1,21 @@
 //! How a grenade leaves the hand.
 //!
-//! One function, called twice: once by the spawner that actually throws the
-//! grenade, and once by the aiming cursor that draws where it would land. The
-//! cursor is only honest for as long as there is exactly one copy of this.
+//! [`grenade_launch`] is called by the spawner that actually throws the
+//! grenade, by the aiming cursor that draws where it would land, and by the
+//! scripted pilot that works out where to aim. They are only honest for as long
+//! as there is exactly one copy of this.
 
 use nalgebra::{Point3, Vector3};
 
 use crate::aim::launch::{gravity_along, Launch};
 
 use super::config::GrenadeConfig;
+
+/// The look angle and camera pitch, as [`grenade_launch`] takes them, of a
+/// camera looking along `aim`.
+pub fn look_along(aim: Vector3<f32>) -> (f32, f32) {
+    (aim.x.atan2(aim.z), -aim.y.atan2(aim.x.hypot(aim.z)))
+}
 
 /// The arc a grenade thrown right now would fly.
 ///

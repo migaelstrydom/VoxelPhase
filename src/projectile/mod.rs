@@ -25,5 +25,5 @@ pub use spawn::{create_grenade_body, spawn_grenade};
 pub use systems::{
     GrenadeModelResource, GrenadeSpawnSystem, LifetimeSystem, ProjectileDetonationSystem,
 };
-pub use throw::grenade_launch;
+pub use throw::{grenade_launch, look_along};
 pub use visuals::{GrenadeVisualSystem, GrenadeVisuals};

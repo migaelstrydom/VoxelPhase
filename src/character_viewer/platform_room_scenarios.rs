@@ -1,29 +1,20 @@
 //! The rooms of ways to be cleared for platforms (M6 to M9 of
 //! `levels/rooms/`), each played from its start to its lit brazier.
 //!
-//! Platforms run to a timetable of their own, so a beat here waits for a
-//! platform to come, or for the character to get somewhere, and its seconds
-//! are the longest it waits ([`Cue`]). Only a jump, a throw and a pause are
-//! just seconds. They are the player's own: every step on the ground is
-//! [`timed`](Beat::timed).
+//! Platforms run to a timetable of their own, so most beats here wait for a
+//! cue ([`super::moves`]).
 
 use nalgebra::{Point3, Vector3};
 
 use crate::anim_viewer::{Beat, Cue, Script};
 
-use super::pace::player_pace;
+use super::moves::{await_platform, jump, platform_docked, run, throw, walk, DAWDLE};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 const M6: &str = "levels/rooms/m6_low_arch.level.ron";
 const M7: &str = "levels/rooms/m7_stopped_lift.level.ron";
 const M8: &str = "levels/rooms/m8_borrowed_bombs.level.ron";
 const M9: &str = "levels/rooms/m9_solid_comes_to_you.level.ron";
-
-/// The longest a wait for a platform lasts, s: more than any of them takes to
-/// come round.
-const ROUND: f32 = 40.0;
-/// The longest a walk lasts, s, over what it needs at the player's pace.
-const DAWDLE: f32 = 1.5;
 
 pub fn catalogue() -> Vec<Scenario> {
     vec![
@@ -32,58 +23,6 @@ pub fn catalogue() -> Vec<Scenario> {
         m8_borrow_a_bomb(),
         m9_bring_it_home(),
     ]
-}
-
-/// A leg over the ground from `from` to `to`, both `(x, z)`: the way it goes,
-/// its length and where it ends.
-fn leg(from: (f32, f32), to: (f32, f32)) -> (Vector3<f32>, f32, Cue) {
-    let way = Vector3::new(to.0 - from.0, 0.0, to.1 - from.1);
-    let end = Cue::AsFarAs(Point3::new(to.0, 0.0, to.1));
-    (way.normalize(), way.norm(), end)
-}
-
-/// Walk the way from `from` to `to`, `(x, z)`, until level with `to`.
-pub(super) fn walk(from: (f32, f32), to: (f32, f32)) -> Beat {
-    let (way, length, end) = leg(from, to);
-    let (pace, _) = player_pace();
-    Beat::walk(length / pace + DAWDLE)
-        .timed()
-        .towards(way)
-        .until(end)
-}
-
-/// Run the way from `from` to `to`, `(x, z)`, until level with `to`.
-pub(super) fn run(from: (f32, f32), to: (f32, f32)) -> Beat {
-    let (way, length, end) = leg(from, to);
-    let (_, pace) = player_pace();
-    Beat::run(length / pace + DAWDLE)
-        .timed()
-        .towards(way)
-        .until(end)
-}
-
-/// Jump towards `(x, z)`, steering that way for `seconds`.
-pub(super) fn jump(seconds: f32, x: f32, z: f32) -> Beat {
-    Beat::jump(seconds).towards(Vector3::new(x, 0.0, z).normalize())
-}
-
-/// Throw towards `(x, y, z)`, and stand for `seconds`.
-fn throw(seconds: f32, x: f32, y: f32, z: f32) -> Beat {
-    Beat::stand(seconds).throwing_at(Vector3::new(x, y, z))
-}
-
-/// Stand until a platform bound for its stop at `(x, y, z)` has `away` metres
-/// still to go.
-pub(super) fn await_platform(away: f32, x: f32, y: f32, z: f32) -> Beat {
-    let stop = Point3::new(x, y, z);
-    Beat::stand(ROUND).until(Cue::PlatformDue { stop, away })
-}
-
-/// Stand until a platform bound for its stop at `(x, y, z)` lies `within`
-/// metres of it, if it is not there already.
-fn platform_docked(within: f32, x: f32, y: f32, z: f32) -> Beat {
-    let stop = Point3::new(x, y, z);
-    Beat::stand(ROUND).until(Cue::PlatformIn { stop, within })
 }
 
 /// M6: one grenade over the slot from the shore, and the next crossing.

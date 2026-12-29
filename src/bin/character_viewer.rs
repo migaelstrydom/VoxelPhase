@@ -32,8 +32,8 @@
 //! at the station. `--back M` starts a crossing or a turning run M metres
 //! further back, to follow one of those crossings frame by frame.
 //!
-//! A scenario judged by its level's objective (the `room_*` ones that say
-//! so) ends its report with a verdict, `won at 34.2 s` or `NOT WON, 1 left`,
+//! A scenario judged by its level's objective (`crossing`, and the `room_*`
+//! ones that say so) ends its report with a verdict, `won at 34.2 s` or `NOT WON, 1 left`,
 //! and the tool fails if any run was not won, whichever way it reports. Above
 //! it, or under a run's row with `--audit` and `--summary`, are the cues the
 //! script waited for in vain. A script that waits for a platform where none
