@@ -142,8 +142,8 @@ Level(
                     density: 1200.0,
                     carries: Some(Tetrahedron),
                 ),
-                // About 800 kg each of the player's: a grenade nudges it rather than
-                // throwing it off its track.
+                // The player's, about 800 kg each: heavy enough to be soon back on its
+                // track after a grenade (`MovingPlatformDef::density`).
                 //
                 // From the near peak to S1: past the column, up beside the island, and
                 // down.
@@ -193,7 +193,7 @@ Level(
 
     player_spawn: (18.4, 16.0, 10.4),
     // Between the solid and the piper.
-    opening_view: (bearing: 145.0, pitch: -4.0),
+    opening_view: (bearing: 145.0, down: 13.0),
 
     // Low sun in the north-west, behind a player who starts looking south (+z):
     // the faces they come up to are lit. A warm bounce lights the islands'
