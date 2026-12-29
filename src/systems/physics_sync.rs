@@ -45,7 +45,7 @@ impl PhysicsResource {
 }
 
 /// The game's fixed physics step, in seconds.
-const PHYSICS_STEP: f32 = 1.0 / 240.0;
+pub const PHYSICS_STEP: f32 = 1.0 / 240.0;
 
 impl Default for PhysicsResource {
     fn default() -> Self {

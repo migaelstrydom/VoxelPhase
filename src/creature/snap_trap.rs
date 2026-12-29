@@ -4,9 +4,9 @@
 //! ```text
 //!   Perception ──target within `radius`──▶ bite: a joint from its bed to the
 //!                                          victim's feet, and a cycle begins
-//!   CharacterIntent ──each jump of theirs──▶ a tug, which the hold uses up:
-//!                                          the jaw gives a little, and at the
-//!                                          last one lets them go to make it
+//!   CharacterIntent ──each jump of theirs──▶ a tug (`hold`): the jaw gives a
+//!                                          little, and at the last one lets
+//!                                          them go to make it
 //!
 //!   seconds since the bite ──Cycle::moment──▶ Moment
 //!     slam    the jaw falls shut, faster as it goes
@@ -31,16 +31,17 @@ use std::f32::consts::{PI, TAU};
 
 use nalgebra::{Point3, Unit, UnitQuaternion, Vector3};
 use specs::{
-    Component, DenseVecStorage, Entities, Entity, Join, LendJoin, Read, ReadStorage, System, Write,
+    Component, DenseVecStorage, Entities, Join, LendJoin, Read, ReadStorage, System, Write,
     WriteStorage,
 };
 
+use super::hold::Hold;
 use super::perception::{PerceivedTarget, Perception};
 use crate::character::CharacterIntent;
 use crate::components::{PosedModel, Position, RigidBodyComponent};
 use crate::damage::Dead;
 use crate::model::Transform;
-use crate::physics::{ConstraintHandle, ConstraintKind, PhysicsWorld, RigidBodyHandle};
+use crate::physics::{ConstraintKind, PhysicsWorld, RigidBodyHandle};
 use crate::systems::PhysicsResource;
 use crate::time::Time;
 use crate::utils::math::smoothstep;
@@ -70,10 +71,6 @@ const QUIVER_RATE: f32 = 57.0;
 const SHUDDER: f32 = 0.035;
 const SHUDDER_DECAY: f32 = 14.0;
 const SHUDDER_RATE: f32 = 46.0;
-
-/// How fast a tug heaves the trap and its victim off the ground together, m/s:
-/// a few centimetres, and well under what cracks a shell.
-const HEAVE: f32 = 1.0;
 
 /// How far the jaw has given by the time its victim breaks free, as a share of
 /// its gape.
@@ -330,18 +327,6 @@ fn shudder(since: f32) -> f32 {
     SHUDDER * (-SHUDDER_DECAY * since).exp() * (SHUDDER_RATE * since).sin().abs()
 }
 
-/// A trap's hold on somebody.
-#[derive(Clone, Copy, Debug)]
-struct Grip {
-    victim: Entity,
-    /// The joint that has them by the feet.
-    joint: ConstraintHandle,
-    /// How often they have tugged at it, and seconds since they last did, or
-    /// since the bite.
-    tugs: u32,
-    since_tug: f32,
-}
-
 /// A trap and where it stands in its cycle.
 #[derive(Component, Clone, Debug)]
 #[storage(DenseVecStorage)]
@@ -360,8 +345,8 @@ pub struct SnapTrap {
     clock: f32,
     /// How wary it is of something near, 0 to 1.
     wary: f32,
-    /// Whom it holds, while it does.
-    grip: Option<Grip>,
+    /// Its hold on whom it has by the feet, while it has somebody.
+    hold: Option<Hold>,
 }
 
 impl SnapTrap {
@@ -375,7 +360,7 @@ impl SnapTrap {
             since_bite: None,
             clock: 0.0,
             wary: 0.0,
-            grip: None,
+            hold: None,
         }
     }
 
@@ -404,24 +389,10 @@ impl SnapTrap {
         }
     }
 
-    /// `dt` more of its hold on whoever it has, who tugs at it now or not.
-    /// Returns whether that broke it.
-    fn tugged(&mut self, dt: f32, tug: bool) -> bool {
-        let Some(grip) = &mut self.grip else {
-            return false;
-        };
-        grip.since_tug += dt;
-        if tug {
-            grip.tugs += 1;
-            grip.since_tug = 0.0;
-        }
-        grip.tugs >= self.tugs_to_free
-    }
-
     /// Let go of whoever it holds, and start to open.
     fn let_go(&mut self, physics: &mut PhysicsWorld) {
-        if let Some(grip) = self.grip.take() {
-            physics.remove_constraint(grip.joint);
+        if let Some(hold) = self.hold.take() {
+            hold.release(physics);
             self.since_bite = self.since_bite.map(|since| since.max(self.cycle.hold));
         }
     }
@@ -434,11 +405,11 @@ impl SnapTrap {
         };
         let breath = self.clock * BREATH_RATE * TAU;
         // A body it holds is its catch, and each tug has the jaw give.
-        let (gape, caught) = match (self.grip, caught) {
-            (Some(grip), Some(_)) => {
-                let loose = grip.tugs as f32 / self.tugs_to_free.max(1) as f32;
-                (gape + GIVES * loose + 2.0 * shudder(grip.since_tug), caught)
-            }
+        let (gape, caught) = match (self.hold, caught) {
+            (Some(hold), Some(_)) => (
+                gape + GIVES * hold.loosened() + 2.0 * shudder(hold.since_tug()),
+                caught,
+            ),
             _ => (gape, caught),
         };
         // With nothing between its jaws they are as open as it holds them,
@@ -449,7 +420,7 @@ impl SnapTrap {
         };
         Moment {
             gape,
-            caught: caught.filter(|_| self.grip.is_none()),
+            caught: caught.filter(|_| self.hold.is_none()),
             breath,
         }
     }
@@ -468,16 +439,16 @@ impl SnapTrap {
     }
 }
 
-/// Fasten `victim` to `trap` where its upright axis meets the trap: by the
-/// feet, if it stands there.
-fn hold(
-    physics: &mut PhysicsWorld,
+/// What fastens `victim` to `trap` where its upright axis meets the trap: by
+/// the feet, if it stands there.
+fn by_the_feet(
+    physics: &PhysicsWorld,
     trap: RigidBodyHandle,
     victim: RigidBodyHandle,
-) -> Option<ConstraintHandle> {
+) -> Option<ConstraintKind> {
     let (bed, held) = (physics.body(trap)?, physics.body(victim)?);
     let at = Point3::new(held.position().x, bed.position().y, held.position().z);
-    let kind = ConstraintKind::BallJoint {
+    Some(ConstraintKind::BallJoint {
         body_a: Some(trap),
         body_b: victim,
         local_anchor_a: bed.rotation().inverse() * (at - bed.position()),
@@ -485,16 +456,7 @@ fn hold(
         local_anchor_b: held.rotation().inverse() * (at - held.position()),
         compliance: 0.0,
         max_impulse: f32::INFINITY,
-    };
-    Some(physics.create_constraint(kind))
-}
-
-/// Heave a trap and whom it holds off the ground, together.
-fn heave(physics: &mut PhysicsWorld, trap: RigidBodyHandle, victim: Option<RigidBodyHandle>) {
-    for body in std::iter::once(trap).chain(victim) {
-        let mass = physics.body(body).map_or(0.0, |body| body.mass());
-        physics.apply_impulse(body, Vector3::y() * mass * HEAVE);
-    }
+    })
 }
 
 /// Springs and resets every trap, holds what it caught, and poses its model.
@@ -537,19 +499,20 @@ impl<'a> System<'a> for SnapTrapSystem {
         )
             .join()
         {
-            if let Some(Grip { victim, .. }) = trap.grip {
-                let mut intent = intents.get_mut(victim);
-                let tug = intent.as_ref().is_some_and(|intent| intent.jump);
-                let broken = trap.tugged(time.delta_seconds(), tug);
+            if let Some(hold) = &mut trap.hold {
+                let victim = hold.victim;
                 let tired = trap.since_bite.is_none_or(|since| since >= trap.cycle.hold);
                 let gone = !entities.is_alive(victim) || deads.contains(victim);
-                if broken || tired || gone || dead.is_some() {
+                let over = tired
+                    || gone
+                    || dead.is_some()
+                    || hold.struggle(
+                        time.delta_seconds(),
+                        intents.get_mut(victim),
+                        &mut physics.world,
+                    );
+                if over {
                     trap.let_go(&mut physics.world);
-                } else if let Some(intent) = intent.as_mut().filter(|_| tug) {
-                    // The jump is spent on the hold: made against it, it
-                    // would tear at the shell as hard as a deadly blow.
-                    intent.jump = false;
-                    heave(&mut physics.world, body.0, bodies.get(victim).map(|b| b.0));
                 }
             }
             if dead.is_some() {
@@ -565,15 +528,16 @@ impl<'a> System<'a> for SnapTrapSystem {
             });
             let bit = trap.tick(time.delta_seconds(), victim.is_some(), near);
             if let Some(victim) = victim.filter(|_| bit).map(|target| target.entity) {
-                trap.grip = bodies
-                    .get(victim)
-                    .and_then(|held| hold(&mut physics.world, body.0, held.0))
-                    .map(|joint| Grip {
-                        victim,
+                trap.hold = bodies.get(victim).and_then(|held| {
+                    let joint = by_the_feet(&physics.world, body.0, held.0)?;
+                    Some(Hold::take(
+                        &mut physics.world,
+                        body.0,
+                        (victim, held.0),
                         joint,
-                        tugs: 0,
-                        since_tug: 0.0,
-                    });
+                        trap.tugs_to_free,
+                    ))
+                });
             }
             if let Some(posed) = posed {
                 posed.poses = trap.poses();
@@ -587,12 +551,12 @@ mod tests {
     use std::f32::consts::FRAC_PI_2;
     use std::sync::Arc;
 
-    use specs::{Builder, RunNow, World, WorldExt};
+    use specs::{Builder, Entity, RunNow, World, WorldExt};
 
     use super::*;
     use crate::components::PoseFrame;
     use crate::creature::PerceivedTarget;
-    use crate::physics::{ColliderDesc, RigidBodyDesc};
+    use crate::physics::{ColliderDesc, ConstraintHandle, RigidBodyDesc};
     use crate::sculpture::{Part, Sculpture};
 
     /// A hinge along the back of a trap a metre deep, its jaw opening a
@@ -683,7 +647,7 @@ mod tests {
 
     /// The joint the trap holds somebody by, if the physics has it too.
     fn joint_of(world: &World, trap: Entity) -> Option<ConstraintHandle> {
-        let joint = world.read_storage::<SnapTrap>().get(trap)?.grip?.joint;
+        let joint = world.read_storage::<SnapTrap>().get(trap)?.hold?.joint();
         let physics = world.read_resource::<PhysicsResource>();
         physics.world.constraint(joint).map(|_| joint)
     }

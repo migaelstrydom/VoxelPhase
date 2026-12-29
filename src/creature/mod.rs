@@ -28,6 +28,9 @@
 //! its `Punch` says, however light the creature is. None strikes a
 //! character that is down.
 //!
+//! What takes hold of somebody (`hold`) has them by a joint, until they have
+//! tugged themselves free.
+//!
 //! A creature with a `Territory` notices nobody outside it, and goes home
 //! when it has nothing to do.
 //!
@@ -46,6 +49,7 @@ mod brain;
 mod collectable;
 mod edges;
 mod flyer;
+mod hold;
 mod lobber;
 mod melee;
 mod perception;
