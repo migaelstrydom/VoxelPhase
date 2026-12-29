@@ -101,8 +101,11 @@ Level(
                     Platform(center: (18.2, 14.8, 16.4), half_extents: (1.2, 1.6), thickness: 1.5, material: Rock),
                     // The column behind the brow, which the piper's bombs break.
                     Platform(center: (20.8, 9.5, 2.5), half_extents: (0.65, 0.65), thickness: 11.0, material: Dirt),
-                    // The solid's first column.
-                    Platform(center: (44.0, 18.4, 32.4), half_extents: (0.6, 0.6), thickness: 9.0, material: Dirt),
+                    // The solid's first column. Of a column cut in two the larger piece
+                    // stays up, so this one and the two after it go on far below the deck
+                    // they stop: whatever of one is hit, the piece that falls is the one
+                    // in the way.
+                    Platform(center: (44.0, 18.4, 32.4), half_extents: (0.6, 0.6), thickness: 24.0, material: Dirt),
 
                     // S1, with the piper.
                     Platform(center: (18.0, 10.0, 35.5), half_extents: (7.0, 4.1), thickness: 1.0, material: Grass),
@@ -115,7 +118,7 @@ Level(
                     Platform(center: (20.0, 9.5, 50.6), half_extents: (4.5, 0.6), thickness: 2.0, material: Dirt),
                     // The post across the solid's: narrow enough for one hit, and tall
                     // enough to be hit from S1 over the solid's platform.
-                    Platform(center: (44.0, 18.4, 50.6), half_extents: (0.7, 0.6), thickness: 9.0, material: Dirt),
+                    Platform(center: (44.0, 18.4, 50.6), half_extents: (0.7, 0.6), thickness: 24.0, material: Dirt),
 
                     // S2.
                     Platform(center: (21.5, 10.0, 67.6), half_extents: (3.5, 5.0), thickness: 1.0, material: Grass),
@@ -128,7 +131,7 @@ Level(
                     // S3, at the top of the lift, and the solid's third column beside it.
                     Platform(center: (21.5, 19.0, 81.3), half_extents: (4.0, 5.1), thickness: 1.0, material: Grass),
                     Platform(center: (21.5, 18.0, 81.3), half_extents: (4.0, 5.1), thickness: 1.5, material: Dirt),
-                    Platform(center: (44.0, 21.5, 82.0), half_extents: (0.6, 0.6), thickness: 9.0, material: Dirt),
+                    Platform(center: (44.0, 21.5, 82.0), half_extents: (0.6, 0.6), thickness: 24.0, material: Dirt),
 
                     // The block that stops the solid's platform across the last ferry's
                     // track, low enough to see the solid over.
@@ -467,194 +470,12 @@ Level(
                 Tree(pos: (-70.5, 46.0), height: 6.5, crown_radius: 1.6, crowns: 2),
             ],
         ),
-        // The range all round, a quarter of a kilometre off, in voxels eight times
-        // as large: only to be looked at. It leaves the sky clear behind the solid
-        // as it is first seen. Its frame is the crossing's 32 m down, which holds
-        // it in one layer of chunks whose floor, and with it the depth at which a
-        // fall ends, is no lower than the crossing's. Those chunks are 128 m
-        // wide, and nothing else may stand in one the range stands in.
-        (
-            name: "range",
-            terrain: Terrain(
-                voxel_size: 4.0,
-                bounds: (min: (-384.0, 0.0, -384.0), max: (384.0, 128.0, 384.0)),
-                base_height: -20.0,
-                bedrock_thickness: 0.0,
-                features: [],
-                volumes: [
-                    // East, left of the solid as the level opens.
-                    Massif(
-                        blend: 6.0, fuse: 12.0,
-                        skin: (top: [], under: [], core: Slate),
-                        parts: [
-                            Mass(outline: (points: [(291.0, 124.0), (269.0, 152.0), (240.0, 140.0), (233.0, 100.0), (255.0, 72.0), (284.0, 84.0)]),
-                                 top: 54.0, shoulder: 9.0, swell: 3.0, rim: 36.0, bottom: 3.0, taper: 22.0),
-                            Mass(outline: (points: [(270.0, 106.0), (259.0, 121.0), (241.0, 115.0), (241.0, 97.0), (259.0, 91.0)]),
-                                 top: 73.8, shoulder: 9.6, swell: 4.0, rim: 48.0, bottom: 43.0),
-                            Mass(outline: (points: [(260.0, 113.0), (249.0, 117.0), (242.0, 108.0), (249.0, 98.0), (260.0, 102.0)]),
-                                 top: 88.3, shoulder: 6.0, swell: 2.5, rim: 61.2, bottom: 56.2),
-                            Mass(outline: (points: [(252.0, 114.0), (246.0, 113.0), (246.0, 106.0), (252.0, 104.0), (256.0, 109.0)]),
-                                 top: 98.0, shoulder: 3.3, swell: 1.4, rim: 79.4, bottom: 74.4),
-                            Mass(outline: (points: [(278.0, 134.0), (263.0, 135.0), (257.0, 121.0), (269.0, 111.0), (282.0, 119.0)]),
-                                 top: 85.5, shoulder: 7.8, swell: 3.2, rim: 48.0, bottom: 43.0),
-                            Mass(outline: (points: [(272.0, 133.0), (264.0, 128.0), (266.0, 119.0), (276.0, 118.0), (279.0, 127.0)]),
-                                 top: 108.6, shoulder: 4.8, swell: 2.0, rim: 74.7, bottom: 69.7),
-                            Mass(outline: (points: [(271.0, 130.0), (269.0, 126.0), (273.0, 122.0), (277.0, 125.0), (276.0, 130.0)]),
-                                 top: 124.0, shoulder: 2.7, swell: 1.1, rim: 100.8, bottom: 95.8),
-                            Mass(outline: (points: [(240.0, 143.0), (231.0, 133.0), (238.0, 122.0), (250.0, 125.0), (251.0, 138.0)]),
-                                 top: 63.9, shoulder: 6.6, swell: 2.8, rim: 48.0, bottom: 43.0),
-                            Mass(outline: (points: [(236.0, 138.0), (235.0, 130.0), (242.0, 126.0), (247.0, 132.0), (244.0, 139.0)]),
-                                 top: 71.2, shoulder: 4.1, swell: 1.7, rim: 54.3, bottom: 49.3),
-                            Mass(outline: (points: [(235.0, 135.0), (238.0, 131.0), (242.0, 131.0), (243.0, 136.0), (239.0, 138.0)]),
-                                 top: 76.0, shoulder: 2.2, swell: 0.9, rim: 64.1, bottom: 59.1),
-                            Mass(outline: (points: [(267.0, 96.0), (269.0, 85.0), (281.0, 83.0), (286.0, 94.0), (277.0, 102.0)]),
-                                 top: 69.3, shoulder: 6.0, swell: 2.5, rim: 48.0, bottom: 43.0),
-                            Mass(outline: (points: [(271.0, 92.0), (276.0, 87.0), (283.0, 90.0), (282.0, 97.0), (274.0, 99.0)]),
-                                 top: 80.5, shoulder: 3.7, swell: 1.6, rim: 60.3, bottom: 55.3),
-                            Mass(outline: (points: [(275.0, 91.0), (280.0, 90.0), (282.0, 95.0), (279.0, 98.0), (275.0, 96.0)]),
-                                 top: 88.0, shoulder: 2.0, swell: 0.9, rim: 73.8, bottom: 68.8)],
-                    ),
-                    // South-east, behind the second column.
-                    Massif(
-                        blend: 6.0, fuse: 12.0,
-                        skin: (top: [], under: [], core: Slate),
-                        parts: [
-                            Mass(outline: (points: [(130.0, 330.0), (120.0, 292.0), (140.0, 261.0), (170.0, 270.0), (180.0, 308.0), (160.0, 339.0)]),
-                                 top: 48.0, shoulder: 9.0, swell: 3.0, rim: 34.0, bottom: 3.0, taper: 22.0),
-                            Mass(outline: (points: [(156.0, 310.0), (147.0, 294.0), (159.0, 281.0), (175.0, 289.0), (173.0, 306.0)]),
-                                 top: 66.9, shoulder: 9.0, swell: 3.8, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(152.0, 302.0), (153.0, 291.0), (164.0, 289.0), (169.0, 298.0), (162.0, 307.0)]),
-                                 top: 80.8, shoulder: 5.6, swell: 2.3, rim: 54.9, bottom: 49.9),
-                            Mass(outline: (points: [(153.0, 299.0), (157.0, 294.0), (163.0, 296.0), (162.0, 302.0), (157.0, 304.0)]),
-                                 top: 90.0, shoulder: 3.1, swell: 1.3, rim: 72.2, bottom: 67.2),
-                            Mass(outline: (points: [(126.0, 305.0), (132.0, 292.0), (146.0, 293.0), (149.0, 307.0), (137.0, 314.0)]),
-                                 top: 76.8, shoulder: 7.2, swell: 3.0, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(132.0, 301.0), (140.0, 296.0), (147.0, 301.0), (144.0, 309.0), (135.0, 309.0)]),
-                                 top: 97.9, shoulder: 4.5, swell: 1.9, rim: 66.6, bottom: 61.6),
-                            Mass(outline: (points: [(139.0, 301.0), (143.0, 301.0), (145.0, 306.0), (141.0, 308.0), (137.0, 306.0)]),
-                                 top: 112.0, shoulder: 2.4, swell: 1.0, rim: 90.5, bottom: 85.5),
-                            Mass(outline: (points: [(117.0, 302.0), (127.0, 300.0), (133.0, 308.0), (127.0, 317.0), (117.0, 313.0)]),
-                                 top: 59.7, shoulder: 5.4, swell: 2.2, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(121.0, 304.0), (127.0, 306.0), (127.0, 312.0), (121.0, 314.0), (117.0, 309.0)]),
-                                 top: 68.3, shoulder: 3.3, swell: 1.4, rim: 51.3, bottom: 46.3),
-                            Mass(outline: (points: [(123.0, 306.0), (126.0, 310.0), (123.0, 314.0), (119.0, 312.0), (119.0, 308.0)]),
-                                 top: 74.0, shoulder: 1.8, swell: 0.8, rim: 61.9, bottom: 56.9),
-                            Mass(outline: (points: [(178.0, 296.0), (187.0, 303.0), (184.0, 314.0), (172.0, 314.0), (168.0, 303.0)]),
-                                 top: 58.8, shoulder: 6.0, swell: 2.5, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(183.0, 302.0), (185.0, 309.0), (179.0, 313.0), (173.0, 309.0), (175.0, 302.0)]),
-                                 top: 66.7, shoulder: 3.7, swell: 1.6, rim: 49.8, bottom: 44.8),
-                            Mass(outline: (points: [(184.0, 307.0), (183.0, 311.0), (178.0, 311.0), (177.0, 307.0), (180.0, 304.0)]),
-                                 top: 72.0, shoulder: 2.0, swell: 0.9, rim: 60.0, bottom: 55.0)],
-                    ),
-                    // South-west.
-                    Massif(
-                        blend: 6.0, fuse: 12.0,
-                        skin: (top: [], under: [], core: Slate),
-                        parts: [
-                            Mass(outline: (points: [(-168.0, 288.0), (-140.0, 263.0), (-98.0, 268.0), (-82.0, 298.0), (-110.0, 323.0), (-152.0, 318.0)]),
-                                 top: 50.0, shoulder: 9.0, swell: 3.0, rim: 36.0, bottom: 3.0, taper: 22.0),
-                            Mass(outline: (points: [(-143.0, 301.0), (-134.0, 285.0), (-116.0, 288.0), (-113.0, 306.0), (-130.0, 315.0)]),
-                                 top: 69.8, shoulder: 9.6, swell: 4.0, rim: 44.0, bottom: 39.0),
-                            Mass(outline: (points: [(-138.0, 296.0), (-127.0, 291.0), (-119.0, 299.0), (-124.0, 309.0), (-136.0, 308.0)]),
-                                 top: 84.3, shoulder: 6.0, swell: 2.5, rim: 57.2, bottom: 52.2),
-                            Mass(outline: (points: [(-134.0, 297.0), (-127.0, 298.0), (-126.0, 304.0), (-131.0, 308.0), (-136.0, 303.0)]),
-                                 top: 94.0, shoulder: 3.3, swell: 1.4, rim: 75.4, bottom: 70.4),
-                            Mass(outline: (points: [(-118.0, 279.0), (-104.0, 276.0), (-97.0, 289.0), (-107.0, 299.0), (-120.0, 293.0)]),
-                                 top: 81.5, shoulder: 7.2, swell: 3.0, rim: 44.0, bottom: 39.0),
-                            Mass(outline: (points: [(-109.0, 281.0), (-101.0, 284.0), (-102.0, 293.0), (-111.0, 295.0), (-115.0, 287.0)]),
-                                 top: 104.6, shoulder: 4.5, swell: 1.9, rim: 71.3, bottom: 66.3),
-                            Mass(outline: (points: [(-105.0, 286.0), (-102.0, 290.0), (-105.0, 293.0), (-110.0, 292.0), (-109.0, 287.0)]),
-                                 top: 120.0, shoulder: 2.4, swell: 1.0, rim: 97.1, bottom: 92.1),
-                            Mass(outline: (points: [(-146.0, 280.0), (-136.0, 289.0), (-141.0, 300.0), (-154.0, 299.0), (-157.0, 287.0)]),
-                                 top: 62.6, shoulder: 6.6, swell: 2.8, rim: 44.0, bottom: 39.0),
-                            Mass(outline: (points: [(-144.0, 287.0), (-142.0, 295.0), (-149.0, 299.0), (-155.0, 294.0), (-152.0, 286.0)]),
-                                 top: 71.8, shoulder: 4.1, swell: 1.7, rim: 53.0, bottom: 48.0),
-                            Mass(outline: (points: [(-146.0, 292.0), (-147.0, 297.0), (-152.0, 296.0), (-153.0, 292.0), (-150.0, 289.0)]),
-                                 top: 78.0, shoulder: 2.2, swell: 0.9, rim: 64.7, bottom: 59.7)],
-                    ),
-                    // West, beyond the second solid.
-                    Massif(
-                        blend: 6.0, fuse: 12.0,
-                        skin: (top: [], under: [], core: Slate),
-                        parts: [
-                            Mass(outline: (points: [(-258.0, 26.0), (-226.0, 31.0), (-213.0, 71.0), (-232.0, 106.0), (-264.0, 101.0), (-277.0, 61.0)]),
-                                 top: 48.0, shoulder: 9.0, swell: 3.0, rim: 34.0, bottom: 3.0, taper: 22.0),
-                            Mass(outline: (points: [(-257.0, 41.0), (-239.0, 39.0), (-232.0, 55.0), (-246.0, 67.0), (-261.0, 58.0)]),
-                                 top: 66.0, shoulder: 9.0, swell: 3.8, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(-250.0, 44.0), (-240.0, 50.0), (-243.0, 60.0), (-253.0, 62.0), (-258.0, 52.0)]),
-                                 top: 79.2, shoulder: 5.6, swell: 2.3, rim: 54.0, bottom: 49.0),
-                            Mass(outline: (points: [(-248.0, 50.0), (-246.0, 56.0), (-250.0, 60.0), (-255.0, 57.0), (-254.0, 51.0)]),
-                                 top: 88.0, shoulder: 3.1, swell: 1.3, rim: 70.6, bottom: 65.6),
-                            Mass(outline: (points: [(-239.0, 59.0), (-228.0, 70.0), (-235.0, 84.0), (-250.0, 81.0), (-252.0, 66.0)]),
-                                 top: 82.2, shoulder: 7.8, swell: 3.2, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(-234.0, 68.0), (-232.0, 77.0), (-241.0, 81.0), (-247.0, 75.0), (-243.0, 66.0)]),
-                                 top: 107.3, shoulder: 4.8, swell: 2.0, rim: 71.4, bottom: 66.4),
-                            Mass(outline: (points: [(-234.0, 74.0), (-236.0, 78.0), (-241.0, 78.0), (-242.0, 73.0), (-237.0, 70.0)]),
-                                 top: 124.0, shoulder: 2.7, swell: 1.1, rim: 99.4, bottom: 94.4),
-                            Mass(outline: (points: [(-231.0, 87.0), (-233.0, 100.0), (-246.0, 102.0), (-252.0, 90.0), (-243.0, 81.0)]),
-                                 top: 63.3, shoulder: 6.6, swell: 2.8, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(-236.0, 94.0), (-241.0, 100.0), (-248.0, 96.0), (-247.0, 88.0), (-239.0, 87.0)]),
-                                 top: 74.5, shoulder: 4.1, swell: 1.7, rim: 53.7, bottom: 48.7),
-                            Mass(outline: (points: [(-241.0, 97.0), (-245.0, 98.0), (-248.0, 94.0), (-245.0, 90.0), (-240.0, 92.0)]),
-                                 top: 82.0, shoulder: 2.2, swell: 0.9, rim: 67.4, bottom: 62.4)],
-                    ),
-                    // North, behind the near peak.
-                    Massif(
-                        blend: 6.0, fuse: 12.0,
-                        skin: (top: [], under: [], core: Slate),
-                        parts: [
-                            Mass(outline: (points: [(-36.0, -277.0), (-17.0, -248.0), (-41.0, -221.0), (-84.0, -223.0), (-103.0, -252.0), (-79.0, -279.0)]),
-                                 top: 48.0, shoulder: 9.0, swell: 3.0, rim: 34.0, bottom: 3.0, taper: 22.0),
-                            Mass(outline: (points: [(-45.0, -265.0), (-34.0, -250.0), (-45.0, -235.0), (-63.0, -240.0), (-63.0, -259.0)]),
-                                 top: 66.9, shoulder: 9.6, swell: 4.0, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(-44.0, -255.0), (-44.0, -243.0), (-54.0, -239.0), (-62.0, -248.0), (-55.0, -258.0)]),
-                                 top: 80.8, shoulder: 6.0, swell: 2.5, rim: 54.3, bottom: 49.3),
-                            Mass(outline: (points: [(-48.0, -247.0), (-52.0, -242.0), (-58.0, -243.0), (-58.0, -250.0), (-53.0, -252.0)]),
-                                 top: 90.0, shoulder: 3.3, swell: 1.4, rim: 71.8, bottom: 66.8),
-                            Mass(outline: (points: [(-61.0, -250.0), (-64.0, -237.0), (-78.0, -236.0), (-84.0, -249.0), (-73.0, -258.0)]),
-                                 top: 78.6, shoulder: 7.2, swell: 3.0, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(-63.0, -243.0), (-70.0, -237.0), (-77.0, -242.0), (-75.0, -250.0), (-67.0, -251.0)]),
-                                 top: 101.0, shoulder: 4.5, swell: 1.9, rim: 68.4, bottom: 63.4),
-                            Mass(outline: (points: [(-66.0, -241.0), (-71.0, -240.0), (-73.0, -244.0), (-70.0, -248.0), (-65.0, -245.0)]),
-                                 top: 116.0, shoulder: 2.4, swell: 1.0, rim: 93.6, bottom: 88.6),
-                            Mass(outline: (points: [(-26.0, -240.0), (-36.0, -235.0), (-43.0, -243.0), (-38.0, -252.0), (-27.0, -250.0)]),
-                                 top: 58.8, shoulder: 5.4, swell: 2.2, rim: 42.0, bottom: 37.0),
-                            Mass(outline: (points: [(-33.0, -238.0), (-39.0, -239.0), (-40.0, -246.0), (-34.0, -249.0), (-30.0, -244.0)]),
-                                 top: 66.7, shoulder: 3.3, swell: 1.4, rim: 50.4, bottom: 45.4),
-                            Mass(outline: (points: [(-37.0, -238.0), (-40.0, -242.0), (-38.0, -246.0), (-33.0, -245.0), (-33.0, -240.0)]),
-                                 top: 72.0, shoulder: 1.8, swell: 0.8, rim: 60.4, bottom: 55.4)],
-                    ),
-                    // North-east.
-                    Massif(
-                        blend: 6.0, fuse: 12.0,
-                        skin: (top: [], under: [], core: Slate),
-                        parts: [
-                            Mass(outline: (points: [(154.0, -224.0), (139.0, -191.0), (110.0, -192.0), (96.0, -226.0), (111.0, -259.0), (140.0, -258.0)]),
-                                 top: 44.0, shoulder: 9.0, swell: 3.0, rim: 30.0, bottom: 3.0, taper: 22.0),
-                            Mass(outline: (points: [(133.0, -229.0), (128.0, -214.0), (113.0, -215.0), (109.0, -229.0), (121.0, -238.0)]),
-                                 top: 66.5, shoulder: 7.8, swell: 3.2, rim: 38.0, bottom: 33.0),
-                            Mass(outline: (points: [(127.0, -221.0), (119.0, -216.0), (112.0, -221.0), (115.0, -230.0), (124.0, -230.0)]),
-                                 top: 83.0, shoulder: 4.8, swell: 2.0, rim: 55.7, bottom: 50.7),
-                            Mass(outline: (points: [(121.0, -219.0), (115.0, -219.0), (114.0, -224.0), (118.0, -227.0), (122.0, -224.0)]),
-                                 top: 94.0, shoulder: 2.7, swell: 1.1, rim: 75.2, bottom: 70.2),
-                            Mass(outline: (points: [(147.0, -213.0), (136.0, -209.0), (129.0, -219.0), (136.0, -228.0), (147.0, -225.0)]),
-                                 top: 59.3, shoulder: 6.0, swell: 2.5, rim: 38.0, bottom: 33.0),
-                            Mass(outline: (points: [(142.0, -212.0), (135.0, -214.0), (135.0, -221.0), (142.0, -224.0), (146.0, -218.0)]),
-                                 top: 70.5, shoulder: 3.7, swell: 1.6, rim: 50.3, bottom: 45.3),
-                            Mass(outline: (points: [(140.0, -213.0), (137.0, -217.0), (140.0, -221.0), (144.0, -220.0), (145.0, -215.0)]),
-                                 top: 78.0, shoulder: 2.0, swell: 0.9, rim: 63.8, bottom: 58.8)],
-                    ),
-                ],
-            ),
-            anchors: [(name: "in", pos: (1.0, 32.0, 0.0), yaw: 180.0)],
-        ),
     ],
 
     placements: [
         Root(segment: "crossing", origin: (0.0, 0.0, 0.0), yaw: 0.0),
         Join(segment: "mountain", anchor: "in", to: "crossing.out", gap: 1.0),
         Join(segment: "rocks", anchor: "in", to: "crossing.out", gap: 1.0),
-        Join(segment: "range", anchor: "in", to: "crossing.out", gap: 1.0),
     ],
 
     connections: [],
@@ -665,6 +486,18 @@ Level(
 
     // Tufts, daisies and strawberries on the lawns.
     meadow: Some(()),
+
+    // The range all round, a quarter of a kilometre off. It leaves the sky clear
+    // behind the solid as it is first seen, and two of the strangest stand
+    // where the player first looks.
+    distant_mountains: [
+        (at: (262.0, 8.0, 112.0), radius: 34.0, height: 82.0, peaks: 4, seed: 8),
+        (at: (150.0, 8.0, 300.0), radius: 34.0, height: 74.0, peaks: 4, seed: 27),
+        (at: (-125.0, 8.0, 285.0), radius: 36.0, height: 82.0, peaks: 3, seed: 2),
+        (at: (-245.0, 8.0, 66.0), radius: 36.0, height: 86.0, peaks: 4, seed: 4),
+        (at: (-60.0, 8.0, -250.0), radius: 36.0, height: 78.0, peaks: 3, seed: 5),
+        (at: (125.0, 8.0, -225.0), radius: 32.0, height: 66.0, peaks: 3, seed: 6),
+    ],
 
     // Low sun in the north-west, behind a player who starts looking south (+z):
     // the faces they come up to are lit. A warm bounce lights the islands'
