@@ -319,7 +319,7 @@ Level(
     // A level that writes none opens looking north and down on the player.
     opening_view: (
         bearing: 180.0,                // degrees clockwise from north (−z); 180 looks south (+z)
-        pitch: -12.0,                  // how high the camera orbits; level at about -17
+        down: 5.0,                     // degrees below level; negative looks up
     ),
 
     // Optional, as is each field: the sun and the air. A level that writes

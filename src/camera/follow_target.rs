@@ -1,6 +1,7 @@
 use specs::{Component, DenseVecStorage, Entity};
 
 use super::clearance::ClearanceState;
+use super::config::CameraConfig;
 use super::opening_view::OpeningView;
 
 /// Component that makes a camera follow a target entity.
@@ -25,13 +26,14 @@ pub struct FollowTarget {
 }
 
 impl FollowTarget {
-    /// Follows `target` from `initial_distance`, looking where `opening` says.
-    pub fn new(target: Entity, initial_distance: f32, opening: OpeningView) -> Self {
+    /// Follows `target` as `config` has a camera do, looking where `opening`
+    /// says.
+    pub fn new(target: Entity, config: &CameraConfig, opening: OpeningView) -> Self {
         Self {
             target,
             orbit_angle: -opening.bearing.to_radians(),
-            pitch: opening.pitch.to_radians(),
-            distance: initial_distance,
+            pitch: config.orbit_looking_down(opening.down.to_radians()),
+            distance: config.default_distance,
             clearance: ClearanceState::default(),
         }
     }
@@ -56,7 +58,7 @@ mod tests {
                 bearing,
                 ..OpeningView::default()
             };
-            let orbit = FollowTarget::new(target, 8.0, opening).orbit_angle;
+            let orbit = FollowTarget::new(target, &CameraConfig::default(), opening).orbit_angle;
             let looks = -Vector3::new(orbit.sin(), 0.0, orbit.cos());
             assert!((looks - along).norm() < 1e-5, "{bearing}: {looks:?}");
         }

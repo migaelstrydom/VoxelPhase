@@ -13,14 +13,16 @@ pub fn spawn_camera(
     window_width: u32,
     window_height: u32,
 ) -> Entity {
-    let camera_config = world.read_resource::<CameraConfig>();
-    let default_distance = camera_config.default_distance;
-    drop(camera_config);
+    let (follow, distance) = {
+        let config = world.read_resource::<CameraConfig>();
+        let follow = FollowTarget::new(follow_target, &config, opening);
+        (follow, config.default_distance)
+    };
 
     let initial_aspect_ratio = window_width as f32 / window_height as f32;
 
     let camera = Camera::new(
-        nalgebra::Point3::new(0.0, 10.0, default_distance),
+        nalgebra::Point3::new(0.0, 10.0, distance),
         nalgebra::Point3::new(0.0, 0.0, 0.0),
         nalgebra::Vector3::y(),
         std::f32::consts::FRAC_PI_4,
@@ -32,6 +34,6 @@ pub fn spawn_camera(
     world
         .create_entity()
         .with(CameraComponent(camera))
-        .with(FollowTarget::new(follow_target, default_distance, opening))
+        .with(follow)
         .build()
 }

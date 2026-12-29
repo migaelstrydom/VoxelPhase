@@ -62,6 +62,17 @@ impl Default for CameraConfig {
     }
 }
 
+impl CameraConfig {
+    /// The orbit's pitch ([`FollowTarget::pitch`]) from which the camera looks
+    /// `down` below level, radians. The two differ because the camera also
+    /// rises with its distance, by `height_gradient`.
+    ///
+    /// [`FollowTarget::pitch`]: super::FollowTarget::pitch
+    pub fn orbit_looking_down(&self, down: f32) -> f32 {
+        down - (self.height_gradient * down.cos()).asin()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::f32::consts::FRAC_PI_2;
@@ -76,5 +87,17 @@ mod tests {
         assert!(config.min_pitch > -FRAC_PI_2);
         assert!(config.max_pitch < FRAC_PI_2);
         assert!(config.min_pitch < config.max_pitch);
+    }
+
+    /// By the camera's place on its orbit, as `CameraSystem` works it out.
+    #[test]
+    fn the_orbit_looks_as_far_down_as_asked() {
+        let config = CameraConfig::default();
+        for down in [-20.0_f32, 0.0, 5.0, 29.4, 60.0] {
+            let pitch = config.orbit_looking_down(down.to_radians());
+            let (away, over) = (pitch.cos(), pitch.sin() + config.height_gradient);
+            let looks = over.atan2(away).to_degrees();
+            assert!((looks - down).abs() < 1e-3, "asked {down}, looks {looks}");
+        }
     }
 }

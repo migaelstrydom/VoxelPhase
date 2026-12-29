@@ -86,8 +86,8 @@ Level(
             anchors: [],
             objects: [
                 // North past the column, up beside the island, and down to the exit.
-                // About 800 kg a deck: a grenade nudges it rather than throwing it off
-                // its track.
+                // About 800 kg a deck, so that its motor soon has it back on its
+                // track after a grenade (`MovingPlatformDef::density`).
                 MovingPlatform(
                     waypoints: [(8.5, 4.0, 22.0), (8.5, 4.0, 14.3), (15.5, 9.85, 14.3), (35.7, 4.85, 14.3)],
                     half_extents: (1.5, 0.15, 1.5),
@@ -107,10 +107,10 @@ Level(
     connections: [],
 
     player_spawn: (16.4, 11.0, 17.4),
-    opening_view: (bearing: 70.0, pitch: -4.0),
+    opening_view: (bearing: 70.0, down: 13.0),
 
-    // Low sun in the north-west, behind a player who starts at the north
-    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // Low sun in the north-west, over the left shoulder of a player who looks
+    // east: the faces turned to them are lit. A warm bounce lights
     // the islands' undersides cream rather than the cold sky below.
     daylight: (
         sun_bearing: 315.0,

@@ -79,8 +79,8 @@ Level(
 
             anchors: [],
             objects: [
-                // About 500 kg: a grenade nudges it rather than throwing it off its
-                // track.
+                // About 500 kg, so that its motor soon has it back on its
+                // track after a grenade (`MovingPlatformDef::density`).
                 MovingPlatform(
                     waypoints: [(16.0, 12.35, 17.7), (16.0, 18.85, 17.7)],
                     half_extents: (1.2, 0.15, 1.2),
@@ -101,7 +101,7 @@ Level(
     connections: [],
 
     player_spawn: (17.0, 11.0, -5.8),
-    opening_view: (bearing: 165.0, pitch: -14.0),
+    opening_view: (bearing: 165.0, down: 3.4),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

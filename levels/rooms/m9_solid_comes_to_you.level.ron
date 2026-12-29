@@ -79,8 +79,8 @@ Level(
             objects: [
                 // The solid's platform, all the way home and on into the shore, which
                 // stops it.
-                // About 800 kg a deck: a grenade nudges it rather than throwing it off
-                // its track.
+                // About 800 kg a deck, so that its motor soon has it back on its
+                // track after a grenade (`MovingPlatformDef::density`).
                 MovingPlatform(
                     waypoints: [(16.0, 14.85, 61.6), (16.0, 9.75, 13.0)],
                     half_extents: (1.5, 0.15, 1.5),
@@ -107,7 +107,7 @@ Level(
     connections: [],
 
     player_spawn: (17.5, 11.0, 5.0),
-    opening_view: (bearing: 172.0, pitch: -12.0),
+    opening_view: (bearing: 172.0, down: 5.4),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

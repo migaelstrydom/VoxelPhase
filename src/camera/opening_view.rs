@@ -2,18 +2,18 @@ use serde::Deserialize;
 
 /// Where a level's camera looks as it begins, until the player turns it.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct OpeningView {
     /// Which way it looks: a compass bearing, degrees clockwise from north
     /// seen from above. North is −z and east is +x, so 90 looks east.
     pub bearing: f32,
 
-    /// How high it orbits its target, degrees: [`FollowTarget::pitch`]. The
-    /// camera rises with its distance as well, so it still looks a little
-    /// down at 0, and level at about −17.
+    /// How far below level it looks, degrees: 0 is level, and negative looks
+    /// up. The camera finds the orbit that gives it
+    /// ([`CameraConfig::orbit_looking_down`]).
     ///
-    /// [`FollowTarget::pitch`]: super::FollowTarget::pitch
-    pub pitch: f32,
+    /// [`CameraConfig::orbit_looking_down`]: super::CameraConfig::orbit_looking_down
+    pub down: f32,
 }
 
 impl Default for OpeningView {
@@ -21,7 +21,7 @@ impl Default for OpeningView {
     fn default() -> Self {
         Self {
             bearing: 0.0,
-            pitch: 14.3,
+            down: 29.4443,
         }
     }
 }
