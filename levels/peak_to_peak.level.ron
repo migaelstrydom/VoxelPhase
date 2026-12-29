@@ -340,8 +340,6 @@ Level(
                 // On the crossing's own islands it is small, rooted and at the
                 // corners, out of every throw and every dock.
                 Shrub(pos: (22.6, 14.4), radius: 0.45),
-                // Against the wall, which is most of what the level opens on.
-                Shrub(pos: (17.6, 12.45), radius: 0.5), Shrub(pos: (18.35, 12.6), radius: 0.3),
                 // S1's lobe.
                 Tree(pos: (9.0, 35.6), height: 5.2, crown_radius: 1.3, crowns: 3),
                 Shrub(pos: (10.4, 37.6), radius: 0.7), Shrub(pos: (9.6, 33.6), radius: 0.5),
