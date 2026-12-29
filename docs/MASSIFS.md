@@ -62,6 +62,14 @@ A massif is a `VolumeFeature`; code in `src/terrain/massif/`, level format in
   per edge by splitting the mass. The intro's ledge and pillar and the
   lips of B1 and C2 are rounded 0.35 m; `every_puzzle_lip_is_held_along_its_length`
   (`character/ledge/garden_tests.rs`) walks each.
+- A brink at an exact place needs its `rim` 2 m or more under its top and a
+  shallow belly: the rim's own rounding reaches a metre up, and more over a
+  steep belly, and takes up to half a metre off the edge. Carry a deep belly on
+  a second mass under it.
+- Two masses with level tops melted together rise where they overlap, by a
+  quarter of `blend`. Make them one outline, or two massifs.
+- A massif is paid for by its whole box, air included. Give masses far apart a
+  massif each.
 - A crisp lip is crisp only on the lattice. Marching cubes cuts off any edge
   lying between lattice planes, up to a voxel wide, and the cut faces up
   enough to take turf, so it reads as rounded. Run a lip along x or z on a

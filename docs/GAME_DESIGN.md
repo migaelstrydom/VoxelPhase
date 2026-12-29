@@ -334,6 +334,48 @@ against.
   more than its footprint times its depth. Size the water by measuring it
   in `water_viewer`, not by arithmetic.
 
+### Making a played greybox natural
+
+Learnt on `levels/peak_to_peak.level.ron`: `Platform` boxes, approved in play,
+made into sculpted ground (`docs/MASSIFS.md`) without playing differently.
+
+**Freeze first**, in numbers, from the boxes:
+
+- the brink wherever a platform docks and a jump starts or lands: a stretch
+  some 3 m wide, not the whole side. `section_capture` run out over it, on the
+  old level and the new, shows it to 5 cm; by eye, half a metre lost goes
+  unseen, and is felt.
+- the height of everything stood on, and what is out of a jump's reach;
+- the section of whatever one grenade cuts, and which piece then falls;
+- the gap to every platform's track, at the heights the platform passes;
+- how long a shelter lasts, if the player waits behind it.
+
+Everything else may move. Take away rather than add: a corner rounded off
+opens no way round, a bulge may.
+
+**Swap each box by what it does:**
+
+| Box | Shape |
+|---|---|
+| Island | One mass with a wavy outline: three points in line hold the brink straight at a dock, the rest wander half a metre or so. Turf over a rind of pale stone; its root melted into it in the same massif. |
+| Pillar to cut | A root: a neck about 1.2 m thick, bent by a few stacked masses, wherever it may be hit, and a bulb and tail below that. The bulk below keeps the lower part up, so what is in the way falls. |
+| Wall with a slot | A curtain of earth: tops of unequal height, ends hanging to unequal depths, the thickness kept where it is cut. |
+| Beam or catwalk | A bough: one outline whose sides wander, never narrower than the box. |
+| Shelter | A tor, thicker along the line of fire than the box was: rounding takes from its corners, and pale stone is softer than rock. |
+
+At half-metre voxels a neck or a bough is as thin as earth gets: roots taper to
+points well enough, but nothing like a tendril can be made.
+
+**Order of work:** picture and time the greybox; roughly sculpt everything;
+measure the brinks and mend them; play it, at several frame rates and with
+throws off their marks, against the same runs of the greybox; plant it; then
+cut what it costs to build, which every death pays again. `relief` costs most
+and shows least where outlines already wander, so keep it for slender things
+and far mountains, and give things apart a massif each.
+
+A decoration goes where no line of sight to a goal, no landing and no camera
+behind a jump passes: work out the angles from each place the goal is seen from.
+
 ### Testing a room
 
 | Question | Tool |

@@ -30,8 +30,9 @@
 //
 // Round it stands Bosch's garden: each peak the tip of a mountain, the islands
 // on roots of rock, cloud below and a blue range beyond. What a grenade is
-// meant for is orange earth; all that is only there to be looked at is pale
-// stone, or stands in the lawns' corners.
+// meant for is orange earth: roots hanging in the air, a curtain, a bough. All
+// that is only there to be looked at is pale stone, or stands in the lawns'
+// corners.
 //
 // What the numbers hold:
 // - Every solid taken is kept after a death, so the solid's platform passes and
@@ -53,7 +54,10 @@
 //   stays clear of the slab's arm, and S2's of the lift. It stands 18 m or more
 //   from the solid's track, but for a metre of the garden behind the lawn the
 //   solid docks at: that is reached only from there, where it is to be taken.
-// - The one new place to stand on the way is the lobe on S1's west side. It is
+// - Where a platform docks and where a jump starts or lands, the brink is
+//   straight and crisp, and lies where it was played. Between those stretches
+//   it bends, and mostly inwards.
+// - The one place to stand beside the way is the lobe on S1's west side. It is
 //   farther from everything than S1 itself, and its tree, felled, is too short
 //   to reach the first ferry's landing or the way from there to the piper.
 // - Its track ends inside the far peak, which stops it: it rests there a little
@@ -99,11 +103,11 @@ Level(
                         relief: Some((amplitude: 0.3, wavelength: 3.0, seed: 50)),
                         skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 0.5, material: Limestone)], under: [(depth: 0.5, material: Limestone)], core: Rock),
                         parts: [
-                            Mass(outline: (points: [(17.0, 10.3), (17.0, 11.6), (17.1, 13.6), (17.2, 16.0), (18.4, 17.4), (20.4, 15.9), (22.6, 15.2), (23.4, 13.4), (23.1, 11.6), (23.2, 10.3), (20.0, 10.1)]),
+                            Mass(outline: (points: [(17.0, 10.3), (17.0, 11.6), (17.1, 13.6), (17.2, 16.0), (18.4, 18.2), (20.4, 15.9), (22.6, 15.2), (23.4, 13.4), (23.1, 11.6), (23.2, 10.3), (20.0, 10.1)]),
                                  top: 15.0, rim: 12.6, bottom: 11.0, taper: 2.4),
-                            Mass(outline: (points: [(17.1, 13.3), (17.1, 15.4), (17.2, 17.6), (18.2, 18.7), (19.4, 17.9), (19.5, 15.8), (19.5, 13.6), (18.4, 12.7)]),
-                                 top: 20.4, shoulder: 1.0, rim: 15.0, bottom: 13.0, taper: 1.4),
-                            Mass(outline: (points: [(17.4, 14.6), (18.9, 14.4), (19.3, 16.4), (18.6, 18.0), (17.3, 17.4)]),
+                            Mass(outline: (points: [(17.1, 13.3), (17.1, 15.4), (17.2, 18.3), (18.2, 19.6), (19.5, 18.7), (19.6, 16.4), (19.5, 13.4), (18.4, 12.7)]),
+                                 top: 20.4, shoulder: 1.0, rim: 14.4, bottom: 11.4, taper: 1.6),
+                            Mass(outline: (points: [(17.4, 14.6), (18.9, 14.4), (19.3, 16.8), (18.5, 18.8), (17.3, 18.0)]),
                                  top: 22.2, shoulder: 0.9, rim: 19.0, bottom: 18.6)],
                     ),
                     // Its brow, sloping down to the brink: bare stone, to show where to
@@ -112,9 +116,39 @@ Level(
                     Massif(
                         skin: (top: [(depth: 0.1, material: Limestone)], side: [(depth: 0.5, material: Limestone)], under: [(depth: 0.5, material: Limestone)], core: Rock),
                         parts: [
-                            Mass(outline: (points: [(17.0, 13.0), (17.0, 10.6), (17.0, 8.2), (18.0, 7.9), (19.4, 7.9), (21.0, 7.9), (22.7, 8.0), (23.4, 9.2), (23.2, 11.4), (20.0, 12.8)]),
+                            Mass(outline: (points: [(17.0, 13.0), (17.0, 10.8), (17.0, 9.0), (18.0, 7.9), (19.4, 7.9), (21.0, 7.9), (22.7, 8.0), (23.4, 9.2), (23.2, 11.4), (20.0, 12.8)]),
                                  top: 15.0, rim: 12.4, bottom: 11.0, taper: 2.0,
                                  slope: Some((from: (20.0, 10.0), to: (20.0, 7.7), rise: -1.6)))],
+                    ),
+                    // What carries the two, leaning in to the mountain under them.
+                    Massif(
+                        skin: (top: [], side: [], under: [], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(17.1, 9.4), (18.2, 8.0), (21.6, 8.0), (23.3, 9.2), (23.2, 13.2), (20.8, 16.0), (18.4, 17.6), (17.1, 15.6)]),
+                                 top: 13.6, rim: 12.2, bottom: 3.0, taper: 3.4)],
+                    ),
+                    // The near peak's mountain, a needle whose tip is the shelf. Its lesser
+                    // needles are so far down that a fall to them kills: from there the
+                    // column could be hit. Each is a massif of its own: a box round all
+                    // three would be mostly air, and air is paid for too.
+                    Massif(
+                        relief: Some((amplitude: 1.3, wavelength: 6.0, seed: 51)),
+                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(19.6, 9.6), (22.6, 9.6), (22.6, 14.4), (19.4, 17.2)], sharp: true),
+                                 top: 12.9, swell: 4.5, rim: -10.0, bottom: -30.0, taper: 8.0)],
+                    ),
+                    Massif(
+                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(25.0, 9.0), (30.0, 10.0), (30.0, 16.0), (25.0, 17.0)]),
+                                 top: -7.0, shoulder: 2.0, swell: 3.0, rim: -18.0, bottom: -28.0, taper: 5.0)],
+                    ),
+                    Massif(
+                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(19.0, 19.5), (24.0, 20.0), (23.0, 25.0), (18.5, 24.0)]),
+                                 top: -11.0, shoulder: 2.0, swell: 3.0, rim: -19.0, bottom: -27.0, taper: 5.0)],
                     ),
                     // The column behind the brow, which the piper's bombs break: a root
                     // standing in the air, slender where the ferry meets it.
@@ -155,23 +189,28 @@ Level(
                                  top: 2.6, shoulder: 0.5, swell: 0.10, rim: 0.0, bottom: -4.2, taper: 0.6)],
                     ),
 
-                    // S1, with the piper, the lobe on its west side for the tree (away from
-                    // every ferry and from the second solid), and its root. The brink is
+                    // S1, with the piper, and its root. The brink is
                     // straight, and stands where it is measured from, at the two docks:
                     // z 31.4 about x 15.3 and z 39.6 about x 20.
                     Massif(
                         blend: 1.5, fuse: 3.0,
-                        relief: Some((amplitude: 0.7, wavelength: 5.0, seed: 152)),
                         skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
                         parts: [
                             Mass(outline: (points: [(11.0, 32.4), (12.8, 31.4), (15.3, 31.4), (18.0, 31.4), (22.6, 31.2), (24.6, 32.4), (25.2, 35.2), (24.6, 38.4), (22.8, 39.6), (20.0, 39.6), (17.4, 39.6), (14.0, 38.9), (11.4, 39.4), (10.6, 36.0)]),
                                  top: 10.0, shoulder: 0.1, swell: 0.2, rim: 8.4, bottom: 6.0, taper: 4.0),
-                            Mass(outline: (points: [(12.6, 32.4), (9.0, 32.6), (6.9, 35.0), (7.6, 38.2), (12.6, 38.8)]),
-                                 top: 10.0, shoulder: 0.5, swell: 0.3, rim: 7.5, bottom: 1.0, taper: 3.0),
                             Mass(outline: (points: [(12.0, 32.6), (17.0, 32.0), (23.4, 32.4), (24.0, 36.4), (22.0, 38.8), (13.0, 38.4)]),
                                  top: 7.5, rim: 3.5, bottom: -4.0, taper: 3.2),
                             Mass(outline: (points: [(15.0, 32.6), (22.0, 32.4), (23.8, 35.4), (21.4, 38.6), (16.2, 38.4)]),
                                  top: 5.0, rim: -2.5, bottom: -15.0, taper: 3.0)],
+                    ),
+                    // The lobe on its west side, for the tree: away from every ferry and from
+                    // the second solid. Level with S1, so a massif of its own: masses melted
+                    // together where their tops are level rise in a hump.
+                    Massif(
+                        skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(12.6, 32.4), (9.0, 32.6), (6.9, 35.0), (7.6, 38.2), (12.6, 38.8)]),
+                                 top: 10.0, shoulder: 0.5, swell: 0.3, rim: 7.5, bottom: 1.0, taper: 3.0)],
                     ),
                     // The curtain of earth across the ferry's track. One part is all that
                     // is over the slot and beside it, level underneath at 10.3 where the
@@ -183,13 +222,13 @@ Level(
                         skin: (top: [(depth: 0.1, material: Grass)], side: [], under: [], core: Dirt),
                         parts: [
                             Mass(outline: (points: [(16.4, 50.1), (18.4, 50.0), (20.6, 50.0), (23.4, 50.1), (23.6, 51.0), (21.4, 51.2), (19.4, 51.2), (16.6, 51.1)]),
-                                 top: 14.8, shoulder: 0.5, rim: 10.3, bottom: 10.3),
+                                 top: 15.2, shoulder: 0.5, rim: 10.3, bottom: 10.3),
                             Mass(outline: (points: [(17.6, 50.2), (19.6, 49.9), (21.0, 50.4), (20.6, 51.2), (18.2, 51.2)]),
-                                 top: 16.0, shoulder: 0.6, rim: 13.4, bottom: 13.0),
+                                 top: 16.4, shoulder: 0.6, rim: 13.4, bottom: 13.0),
                             Mass(outline: (points: [(14.8, 50.4), (16.4, 49.8), (18.1, 50.2), (18.0, 51.2), (16.2, 51.6), (14.8, 51.2)]),
-                                 top: 14.2, shoulder: 0.8, swell: 0.5, rim: 8.0, bottom: 2.0, taper: 1.0),
+                                 top: 14.8, shoulder: 0.8, swell: 0.5, rim: 8.0, bottom: 2.0, taper: 1.0),
                             Mass(outline: (points: [(21.9, 50.2), (23.4, 49.7), (25.2, 50.2), (25.3, 51.0), (23.8, 51.5), (22.0, 51.1)]),
-                                 top: 14.0, shoulder: 0.7, swell: 0.5, rim: 8.4, bottom: 4.0, taper: 1.0)],
+                                 top: 14.5, shoulder: 0.7, swell: 0.5, rim: 8.4, bottom: 4.0, taper: 1.0)],
                     ),
                     Massif(
                         blend: 1.0,
@@ -228,7 +267,6 @@ Level(
                     // dock, z 62.6 about x 20, and at the lift, z 72.6 about x 20.
                     Massif(
                         blend: 1.5, fuse: 3.0,
-                        relief: Some((amplitude: 0.7, wavelength: 4.5, seed: 53)),
                         skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
                         parts: [
                             Mass(outline: (points: [(18.0, 63.4), (18.8, 62.6), (20.2, 62.6), (22.4, 62.6), (24.4, 63.0), (25.2, 65.4), (24.6, 68.2), (25.1, 71.0), (23.6, 72.6), (21.2, 72.6), (19.2, 72.6), (17.9, 71.8), (18.2, 69.2), (17.8, 66.2)]),
@@ -245,9 +283,7 @@ Level(
                         relief: Some((amplitude: 0.2, wavelength: 2.6, seed: 52)),
                         skin: (top: [], side: [], under: [], core: Dirt),
                         parts: [
-                            Mass(outline: (points: [(19.1, 73.6), (20.0, 73.5), (20.5, 74.2), (20.4, 75.6), (20.5, 77.4), (19.2, 77.5), (19.2, 75.8)]),
-                                 top: 13.55, shoulder: 0.2, rim: 12.9, bottom: 12.4, taper: 0.6),
-                            Mass(outline: (points: [(4.4, 73.5), (6.2, 73.3), (8.6, 73.6), (11.0, 73.3), (13.6, 73.55), (16.2, 73.3), (19.8, 73.5), (19.8, 75.0), (17.2, 75.5), (14.6, 75.2), (12.0, 75.55), (9.6, 75.3), (7.2, 75.55), (4.4, 75.3)]),
+                            Mass(outline: (points: [(4.4, 73.5), (6.2, 73.3), (8.6, 73.6), (11.0, 73.3), (13.6, 73.55), (16.2, 73.3), (18.4, 73.6), (20.0, 73.4), (20.6, 74.2), (20.4, 75.6), (20.5, 77.4), (19.2, 77.5), (19.2, 75.6), (18.6, 75.2), (17.2, 75.5), (14.6, 75.2), (12.0, 75.55), (9.6, 75.3), (7.2, 75.55), (4.4, 75.3)]),
                                  top: 13.55, shoulder: 0.1, rim: 13.1, bottom: 12.2, taper: 0.9),
                             Mass(outline: (points: [(18.9, 76.7), (19.9, 76.3), (20.8, 76.9), (20.5, 77.9), (19.3, 78.1)]),
                                  top: 18.0, rim: 13.2, bottom: 12.3, taper: 0.7)],
@@ -258,7 +294,6 @@ Level(
                     // x 21.
                     Massif(
                         blend: 1.5, fuse: 3.0,
-                        relief: Some((amplitude: 0.7, wavelength: 4.5, seed: 54)),
                         skin: (top: [(depth: 0.5, material: Grass), (depth: 2.0, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
                         parts: [
                             Mass(outline: (points: [(17.7, 77.0), (18.6, 76.2), (20.2, 76.2), (22.2, 76.2), (24.6, 76.5), (25.7, 78.8), (25.0, 81.8), (25.6, 84.8), (24.0, 86.4), (21.0, 86.4), (18.8, 86.4), (17.3, 85.2), (17.9, 82.2), (17.3, 79.6)]),
@@ -308,7 +343,6 @@ Level(
                     // Its side towards the tongue is where the jump is measured to.
                     Massif(
                         blend: 3.0,
-                        relief: Some((amplitude: 0.6, wavelength: 5.0, seed: 55)),
                         skin: (top: [(depth: 0.3, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
                         parts: [
                             Mass(outline: (points: [(1.0, 71.0), (1.0, 77.6), (-2.6, 79.8), (-6.8, 78.6), (-8.4, 74.6), (-6.4, 70.6), (-2.4, 69.2)]),
@@ -325,7 +359,13 @@ Level(
                             Mass(outline: (points: [(-8.0, 79.0), (-8.6, 86.0), (-14.6, 87.4), (-17.4, 82.6), (-13.6, 78.0)]),
                                  top: -6.0, shoulder: 0.8, swell: 0.6, rim: -8.0, bottom: -11.0, taper: 4.0),
                             Mass(outline: (points: [(-10.6, 81.0), (-11.0, 84.4), (-14.0, 84.8), (-15.0, 81.8)]),
-                                 top: -8.0, swell: 1.0, rim: -16.0, bottom: -29.0, taper: 3.0),
+                                 top: -8.0, swell: 1.0, rim: -16.0, bottom: -29.0, taper: 3.0)],
+                    ),
+                    Massif(
+                        blend: 3.0,
+                        relief: Some((amplitude: 0.6, wavelength: 5.0, seed: 56)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        parts: [
                             Mass(outline: (points: [(-10.0, 62.0), (-9.4, 67.0), (-14.0, 69.0), (-16.6, 64.6), (-13.6, 61.0)]),
                                  top: -12.0, shoulder: 0.8, swell: 0.6, rim: -13.6, bottom: -16.4, taper: 3.4),
                             Mass(outline: (points: [(-11.6, 63.6), (-11.8, 66.4), (-14.2, 66.6), (-14.6, 63.6)]),
@@ -337,23 +377,30 @@ Level(
                     // void. The brink is straight, and stands where it is measured from, at
                     // the two docks: z 122 about x 8 and x 21.
                     Massif(
-                        blend: 1.5,
-                        relief: Some((amplitude: 0.8, wavelength: 6.0, seed: 60)),
                         skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
                         parts: [
                             Mass(outline: (points: [(1.8, 126.0), (3.2, 122.8), (6.0, 122.0), (8.2, 122.0), (10.6, 122.0), (13.2, 123.4), (15.8, 123.6), (18.2, 122.0), (21.0, 122.0), (23.6, 122.0), (26.6, 123.0), (28.4, 126.4), (28.0, 134.0), (15.0, 138.6), (2.4, 135.6), (2.6, 130.4)]),
-                                 top: 19.0, swell: 0.3, rim: 17.0, bottom: 14.0, taper: 6.0),
+                                 top: 19.0, swell: 0.3, rim: 17.0, bottom: 14.0, taper: 6.0)],
+                    ),
+                    Massif(
+                        skin: (top: [(depth: 1.0, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        parts: [
                             Mass(outline: (points: [(2.6, 131.0), (27.0, 131.0), (31.0, 139.0), (22.0, 142.6), (14.0, 140.4), (6.0, 142.4), (-1.6, 138.6)]),
-                                 top: 19.0, shoulder: 0.8, rim: 16.5, bottom: 12.0, taper: 6.0),
+                                 top: 19.0, shoulder: 0.8, rim: 16.5, bottom: 12.0, taper: 6.0)],
+                    ),
+                    // The garden's east end, a rock of its own.
+                    Massif(
+                        relief: Some((amplitude: 0.8, wavelength: 6.0, seed: 60)),
+                        skin: (top: [(depth: 1.0, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        parts: [
                             Mass(outline: (points: [(26.0, 126.0), (33.0, 127.0), (37.5, 132.0), (35.0, 139.6), (26.0, 141.6)]),
                                  top: 19.0, shoulder: 0.8, swell: 0.6, rim: 12.0, bottom: -6.0, taper: 5.0)],
                     ),
-                    // Its root, down to the void.
+                    // The lawn's root, down to the void.
                     Massif(
-                        relief: Some((amplitude: 1.6, wavelength: 9.0, seed: 61)),
                         skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
                         parts: [
-                            Mass(outline: (points: [(3.0, 127.0), (5.6, 124.0), (9.6, 124.2), (13.0, 127.4), (16.6, 127.0), (19.6, 124.0), (24.4, 124.2), (27.4, 128.0), (28.0, 139.0), (2.4, 139.0)]),
+                            Mass(outline: (points: [(3.0, 127.0), (5.6, 124.0), (9.6, 124.2), (13.0, 127.4), (16.6, 127.0), (19.6, 124.0), (24.4, 124.2), (27.4, 128.0), (28.0, 139.0), (2.4, 139.0)], warp: 1.0, seed: 61),
                                  top: 17.0, rim: 11.0, bottom: -14.0, taper: 7.4)],
                     ),
                 ],
