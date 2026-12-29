@@ -964,7 +964,12 @@ mod tests {
         };
         world
             .write_storage::<Dragged>()
-            .insert(target.entity, Dragged)
+            .insert(
+                target.entity,
+                Dragged {
+                    by: Point3::origin(),
+                },
+            )
             .unwrap();
         assert_eq!(run(), ready);
         world.write_storage::<Dragged>().remove(target.entity);

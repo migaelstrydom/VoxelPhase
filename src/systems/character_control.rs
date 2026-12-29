@@ -275,8 +275,11 @@ impl<'a> System<'a> for CharacterControlSystem {
                 (Some(wall), _, _) => Some((wall, config.turn_aggression)),
                 (None, Some(aim), _) => Some((aim, config.throw_turn_aggression)),
                 (None, None, Some(flight)) => Some((flight, config.turn_aggression)),
-                (None, None, None) => target
-                    .face
+                // One dragged off faces what has them, and pulls away from it
+                // backwards.
+                (None, None, None) => held
+                    .map(|dragged| across(dragged.by.coords - pos.0, &up))
+                    .or(target.face)
                     .filter(|face| face.magnitude() > 0.001)
                     .or_else(|| (move_dir.magnitude() > 0.001).then_some(move_dir))
                     .map(|heading| (heading, config.turn_aggression)),
@@ -949,14 +952,19 @@ mod tests {
             .expect("the character keeps its grounding");
     }
 
-    /// Dragged, somebody who does nothing slides along, and somebody who
-    /// pushes digs in.
+    /// Dragged by what is east of them, somebody who does nothing slides
+    /// after it, somebody who pushes digs in, and both turn to face it.
     #[test]
-    fn a_dragged_character_slides_unless_it_pushes() {
+    fn a_dragged_character_faces_what_has_it_and_slides_unless_it_pushes() {
         let (world, entity) = character_world(true);
-        let _ = world.write_storage::<Dragged>().insert(entity, Dragged);
+        let dragged = Dragged {
+            by: Point3::new(0.3, 0.2, 0.0),
+        };
+        let _ = world.write_storage::<Dragged>().insert(entity, dragged);
         CharacterControlSystem.run_now(&world);
-        assert!(intent_of(&world, entity).slack);
+        let drive = intent_of(&world, entity);
+        assert!(drive.slack);
+        assert!(drive.angular_target.y > 0.0, "{:?}", drive.angular_target);
 
         world
             .write_storage::<CharacterIntent>()
@@ -967,6 +975,7 @@ mod tests {
         let drive = intent_of(&world, entity);
         assert!(!drive.slack);
         assert!(drive.linear_target.x < 0.0, "{:?}", drive.linear_target);
+        assert!(drive.angular_target.y > 0.0, "it turned its back to it");
     }
 
     /// The passenger case, end to end: no input, standing on a deck running

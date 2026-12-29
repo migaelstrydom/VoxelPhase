@@ -459,7 +459,7 @@ impl<'a> System<'a> for HaulSystem {
                     ..CharacterIntent::default()
                 };
             }
-            let _ = dragged.insert(hauling.hold.victim, Dragged);
+            let _ = dragged.insert(hauling.hold.victim, Dragged { by: from });
             log.add(
                 format!("Creature/{}/Hauling", entity.id()),
                 format!(
