@@ -13,8 +13,13 @@
 //   at a player anywhere on it clears the ground behind them. On the grass
 //   it bursts at their feet. Half a metre to either side of the line will do.
 // - The piper throws at where the player is, never where they are going, and
-//   its bombs fly 1.9 s; so whoever keeps walking is not hit, and one riding
-//   the platform is not either.
+//   its bombs fly 1.9 s; so whoever keeps walking is not hit, and one whom
+//   the platform takes straight across to the exit is not either.
+// - One who steps aboard on its way back west can be. The bomb thrown at them
+//   while they waited may burst beside it, and one thrown as they step aboard
+//   comes down along the way it goes, down to the column. It first comes by
+//   the island 6 s after the column falls, bound for the exit, and is back 14 s
+//   later, by when the wall no longer hides them.
 // - The wall takes three bombs and lets the fourth through, 16 s on: time to
 //   look, to step out for one bomb, and to wait there for the platform. Its
 //   top is out of a jump's reach.
