@@ -7,9 +7,6 @@ use nalgebra::Vector3;
 use super::config::DistantMountain;
 use super::round::{gullied, heading};
 
-/// How wide the body is, of the mountain's radius: its spires make up the
-/// rest.
-const GIRTH: f32 = 1.0;
 /// How high the body's crown rises over its widest part, of the mountain's
 /// height.
 const CROWN: f32 = 0.25;
@@ -35,6 +32,14 @@ pub enum Footing {
     Sea,
 }
 
+/// How wide the body is at some height.
+struct Width {
+    /// Out from its middle, m.
+    out: f32,
+    /// How fast that grows with height.
+    widening: f32,
+}
+
 /// The body the spires stand on.
 #[derive(Clone, Copy, Debug)]
 pub struct Body {
@@ -48,7 +53,7 @@ pub struct Body {
 impl Body {
     pub fn of(asked: &DistantMountain, footing: Footing) -> Self {
         Self {
-            radius: asked.radius * GIRTH,
+            radius: asked.radius,
             crown: asked.height * CROWN,
             footing,
             seed: asked.seed,
@@ -67,7 +72,7 @@ impl Body {
             }
         };
         let around = heading(turn);
-        around * self.width(height).0 * self.gullied(around, height) + Vector3::y() * height
+        around * self.width(height).out * self.gullied(around, height) + Vector3::y() * height
     }
 
     /// About how far `point` is from its surface, m: below zero inside it.
@@ -76,15 +81,18 @@ impl Body {
         let out = level.norm();
         let around = level.try_normalize(1e-6).unwrap_or_else(Vector3::x);
         let gullied = self.gullied(around, point.y);
-        let (width, widening) = self.width(point.y);
+        let Width {
+            out: width,
+            widening,
+        } = self.width(point.y);
         // The gullies are taken off how far out it is: across the axis, where
         // they change at once from one side's to the other's, that is nothing.
         (out / gullied - width) / widening.hypot(1.0)
     }
 
-    /// How wide it is `height` over its widest part, gullies aside, m, and how
-    /// fast that grows with height. Beyond its ends the width is below zero.
-    fn width(&self, height: f32) -> (f32, f32) {
+    /// How wide it is `height` over its widest part, gullies aside: below zero
+    /// beyond its ends.
+    fn width(&self, height: f32) -> Width {
         let (share, slope) = match self.footing {
             Footing::Sea if height < 0.0 => {
                 (1.0 - FOOT_SPREAD * height / FOOT, -FOOT_SPREAD / FOOT)
@@ -99,7 +107,10 @@ impl Body {
                 )
             }
         };
-        (self.radius * share, self.radius * slope)
+        Width {
+            out: self.radius * share,
+            widening: self.radius * slope,
+        }
     }
 
     /// How far it goes up from its widest part, or down from it, m.

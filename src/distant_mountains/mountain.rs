@@ -23,14 +23,11 @@ use rand::rngs::StdRng;
 use rand::SeedableRng;
 use rayon::prelude::*;
 
-use super::body::{Body, Footing};
-use super::brink::{Brink, WANDER};
-use super::character::Character;
+use super::body::Footing;
 use super::config::DistantMountain;
 use super::joined::{Joined, Settled};
 use super::oddity::Oddity;
 use super::round::round_sheet;
-use super::spire::Spire;
 use super::stone::stone;
 use crate::model::Mesh;
 use crate::shape::{Shape, Sheet};
@@ -40,44 +37,20 @@ const BODY_GRID: (u32, u32) = (44, 16);
 /// Quads round a spire, and from its foot to its tip.
 const SPIRE_GRID: (u32, u32) = (26, 16);
 
-/// How deep the longest root of a floating one goes, of its radius.
-const ROOT: f32 = 1.35;
-
 /// The meshes of the mountain `asked` for, in a frame whose origin is its `at`.
 pub fn meshes(asked: &DistantMountain, footing: Footing) -> Vec<Mesh> {
     let mut rng = StdRng::seed_from_u64(u64::from(asked.seed));
-    let character = Character::drawn(&mut rng);
-    let peaks = character.peaks(asked.peaks, asked.height, asked.radius, &mut rng);
-    let (roots, wander): (Vec<Spire>, f32) = match footing {
-        Footing::Air => {
-            let roots = Character::roots(asked.radius * ROOT, asked.radius, &mut rng);
-            (roots, WANDER)
-        }
-        Footing::Sea => (Vec::new(), 0.0),
-    };
-    let brink = Brink {
-        radius: asked.radius,
-        wander,
-        seed: asked.seed,
-    };
-    let body = Body::of(asked, footing);
-    let spires: Vec<Spire> = peaks.into_iter().chain(roots).collect();
-
+    let joined = Joined::of(asked, footing, &mut rng);
+    let (body, brink) = (joined.body, joined.brink);
     let mut sheets = vec![round_sheet(BODY_GRID, move |turn, up| {
         brink.bend(body.point(turn, up))
     })];
-    sheets.extend(spires.iter().map(|&spire| {
+    sheets.extend(joined.spires.iter().map(|&spire| {
         round_sheet(SPIRE_GRID, move |turn, up| {
             brink.bend(spire.point(turn, up))
         })
     }));
-    let joined = Joined {
-        body,
-        spires,
-        brink,
-        radius: asked.radius,
-    };
-    let oddity = Oddity::drawn(&mut rng).map(|oddity| oddity.mesh(&joined, &mut rng));
+    let oddity = Oddity::drawn(&mut rng).and_then(|oddity| oddity.mesh(&joined, &mut rng));
     sheets
         .par_iter()
         .map(|sheet| settled(sheet, &joined))
@@ -106,6 +79,7 @@ fn settled(sheet: &Sheet, joined: &Joined) -> Mesh {
 mod tests {
     use super::*;
     use crate::distant_mountains::body::FOOT;
+    use crate::distant_mountains::character::ROOTS_TO;
 
     fn asked(seed: u32) -> DistantMountain {
         DistantMountain {
@@ -142,7 +116,7 @@ mod tests {
         let at_sea = low(Footing::Sea);
         assert!((at_sea + FOOT).abs() < 0.01, "{at_sea}");
         let floating = low(Footing::Air);
-        assert!((floating + 30.0 * ROOT).abs() < 6.0, "{floating}");
+        assert!((floating + 30.0 * ROOTS_TO).abs() < 6.0, "{floating}");
     }
 
     /// The triangles of each surface close round a volume.

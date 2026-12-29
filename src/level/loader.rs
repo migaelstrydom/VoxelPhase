@@ -125,6 +125,9 @@ fn validate(level: &Level) -> Result<(), LevelError> {
     for segment in &level.segments {
         validate_segment(segment)?;
     }
+    for mountain in &level.distant_mountains {
+        mountain.validate().map_err(LevelError::Validation)?;
+    }
 
     // The spawn is authored in the root segment's frame, so it is checked
     // against that segment's local extent before anything is transformed.
@@ -771,8 +774,11 @@ mod tests {
         );
 
         // One quarter turn maps local +X onto world −Z, then the origin shifts.
-        let (_, _, mz) = level.distant_mountains[0].at;
-        assert!((mz + 4.0).abs() < 1e-4, "{mz}");
+        let (mx, _, mz) = level.distant_mountains[0].at;
+        assert!(
+            (mx - 100.0).abs() < 1e-4 && (mz + 4.0).abs() < 1e-4,
+            "the mountain landed at ({mx}, {mz})"
+        );
 
         let (sx, sy, sz) = level.player_spawn;
         assert!(

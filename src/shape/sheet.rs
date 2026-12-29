@@ -158,6 +158,23 @@ mod tests {
         }
     }
 
+    /// On a sharp fold a corner's normal may face away from its quad.
+    #[test]
+    fn a_quad_faces_the_way_most_of_its_corners_do() {
+        for odd_corner in 0..4 {
+            let quad = Sheet::new(1, 1, move |at| {
+                let corner = at.x as i32 + 2 * at.y as i32;
+                let up = if corner == odd_corner { -0.5 } else { 1.0 };
+                (Vector3::new(at.x, 0.0, at.y), Vector3::y() * up)
+            });
+            let mesh = quad.mesh();
+            for triangle in mesh.indices.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[triangle[i] as usize].pos);
+                assert!((b - a).cross(&(c - a)).y > 0.0, "corner {odd_corner}");
+            }
+        }
+    }
+
     #[test]
     fn a_sheet_faces_the_way_its_surface_says() {
         let mesh = curl().mesh();

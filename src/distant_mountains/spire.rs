@@ -63,7 +63,9 @@ impl Spire {
     pub fn point(&self, turn: f32, up: f32) -> Vector3<f32> {
         let from_foot = if self.height < 0.0 { 1.0 - up } else { up };
         let along = 1.0 - (1.0 - from_foot).powf(CROWDING);
-        let Axis { stem, arc, length } = self.axis();
+        let Axis {
+            stem, arc, length, ..
+        } = self.axis();
         let (sin, cos) = ((along * length - stem).max(0.0) / arc).sin_cos();
         let rising = self.rising();
         let axis =
@@ -77,36 +79,17 @@ impl Spire {
         self.foot + axis + (broad * round_cos - self.across() * round_sin * self.cut.thin) * out
     }
 
-    /// About how far `point` is from its surface, m, below zero inside it, and
-    /// how far along the spire that is, from 0 at the foot to 1 at the tip. A
+    /// About how far `point` is from its surface, and where on it that is. A
     /// point farther off than `within` may be told that it is nearer than it
     /// is, but not nearer than `within`.
-    pub fn distance(&self, point: Vector3<f32>, within: f32) -> (f32, f32) {
-        let Axis { stem, arc, length } = self.axis();
+    pub fn distance(&self, point: Vector3<f32>, within: f32) -> Nearness {
+        let axis = self.axis();
         let from_foot = point - self.foot;
         let (over, up) = (from_foot.dot(&self.toward), from_foot.dot(&self.rising()));
         let aside = -from_foot.dot(&self.across());
 
-        // The place on the axis it is beside, how far off it is there the way
-        // the spire is broad, and how far past the axis's end.
-        let turned = (up - stem).atan2(arc - over);
-        let (reached, off, past) = if (-FRAC_PI_2..0.0).contains(&turned) {
-            (up.max(0.0), over, (-up).max(0.0))
-        } else {
-            let turned = if turned < 0.0 { turned + TAU } else { turned };
-            let bent = turned.min(self.cut.bend);
-            let (sin, cos) = bent.sin_cos();
-            let (over, up) = (over - arc * (1.0 - cos), up - stem - arc * sin);
-            // Beside the arc itself this is nothing but for rounding, which
-            // must not count.
-            let past = if turned > bent {
-                over * sin + up * cos
-            } else {
-                0.0
-            };
-            (stem + arc * bent, over * cos - up * sin, past.max(0.0))
-        };
-        let along = (reached / length).min(1.0);
+        let Beside { reached, off, past } = axis.beside(over, up);
+        let along = (reached / axis.length).min(1.0);
 
         let thinned = aside / self.cut.thin;
         let out = off.hypot(thinned).max(1e-4);
@@ -117,17 +100,20 @@ impl Spire {
         let steepness = steepest + (steepness - steepest) * (out / self.radius).min(1.0);
         let clear = (out - self.radius) / steepness;
         if clear > within {
-            return (clear, along);
+            return Nearness {
+                distance: clear,
+                along,
+            };
         }
         // Gullies taken off `out`, as the body's are.
-        let gullied = self.gullied(along, off / out, thinned / out, length);
+        let gullied = self.gullied(along, off / out, thinned / out, axis.length);
         let beside = (out / gullied - self.breadth(along)) / steepness;
         let distance = if past > 0.0 {
             beside.max(0.0).hypot(past)
         } else {
             beside
         };
-        (distance, along)
+        Nearness { distance, along }
     }
 
     /// Half its breadth `along` of the way up its axis, gullies aside, m.
@@ -153,6 +139,7 @@ impl Spire {
         Axis {
             stem: stem * length,
             arc: arc * length,
+            bend,
             length,
         }
     }
@@ -168,14 +155,67 @@ impl Spire {
     }
 }
 
+/// How near a point is to a spire.
+#[derive(Clone, Copy, Debug)]
+pub struct Nearness {
+    /// From its surface, m: below zero inside it.
+    pub distance: f32,
+    /// How far along the spire, from 0 at its foot to 1 at its tip.
+    pub along: f32,
+}
+
 /// The line a spire goes round, m.
 struct Axis {
     /// Length of its straight part, from the foot.
     stem: f32,
     /// Radius of the arc it then bends over in.
     arc: f32,
+    /// How far it bends over in it, radians.
+    bend: f32,
     /// Length of both.
     length: f32,
+}
+
+/// The place on an axis that a point is beside, m.
+struct Beside {
+    /// How far along the axis, from its foot.
+    reached: f32,
+    /// How far off the axis the point is there, the way it bends.
+    off: f32,
+    /// How far past the end of the axis.
+    past: f32,
+}
+
+impl Axis {
+    /// The place beside a point `over` from its foot, the way it bends, and
+    /// `up`.
+    fn beside(&self, over: f32, up: f32) -> Beside {
+        let Self { stem, arc, .. } = *self;
+        let turned = (up - stem).atan2(arc - over);
+        if (-FRAC_PI_2..0.0).contains(&turned) {
+            return Beside {
+                reached: up.max(0.0),
+                off: over,
+                past: (-up).max(0.0),
+            };
+        }
+        let turned = if turned < 0.0 { turned + TAU } else { turned };
+        let bent = turned.min(self.bend);
+        let (sin, cos) = bent.sin_cos();
+        let (over, up) = (over - arc * (1.0 - cos), up - stem - arc * sin);
+        // Beside the arc itself this is nothing but for rounding, which must
+        // not count.
+        let past = if turned > bent {
+            (over * sin + up * cos).max(0.0)
+        } else {
+            0.0
+        };
+        Beside {
+            reached: stem + arc * bent,
+            off: over * cos - up * sin,
+            past,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -185,7 +225,7 @@ mod tests {
 
     /// Upright, hunched and curled, as a peak and as a root.
     #[test]
-    fn its_distance_is_none_on_its_surface() {
+    fn its_distance_is_none_on_its_surface_and_grows_outwards() {
         for (bend, height) in [(0.3, 60.0), (1.0, 60.0), (2.8, 60.0), (0.5, -40.0)] {
             let spire = Spire {
                 foot: Vector3::new(5.0, 1.0, -3.0),
@@ -202,10 +242,23 @@ mod tests {
                 seed: 7,
             };
             for nth in 0..200 {
-                let nth = nth as f32;
-                let on = spire.point(nth * 0.37, 0.05 + 0.9 * nth / 200.0);
-                let (distance, _) = spire.distance(on, 10.0);
+                let (turn, up) = (nth as f32 * 0.37, 0.05 + 0.9 * nth as f32 / 200.0);
+                let on = spire.point(turn, up);
+                let Nearness { distance, along } = spire.distance(on, 10.0);
                 assert!(distance.abs() < 0.05, "bent {bend}, {on}: {distance}");
+                let from_foot = if height < 0.0 { 1.0 - up } else { up };
+                let reached = 1.0 - (1.0 - from_foot).powf(CROWDING);
+                assert!((along - reached).abs() < 0.02, "bent {bend}, {on}: {along}");
+
+                // Out from the middle of its section there, and in to it.
+                let middle = (0..8)
+                    .map(|part| spire.point(turn + part as f32 / 8.0, up))
+                    .sum::<Vector3<f32>>()
+                    / 8.0;
+                let out = (on - middle) * 0.2;
+                let distance = |at| spire.distance(at, 10.0).distance;
+                assert!(distance(on + out) > 0.0, "bent {bend}, {on}");
+                assert!(distance(on - out) < 0.0, "bent {bend}, {on}");
             }
         }
     }

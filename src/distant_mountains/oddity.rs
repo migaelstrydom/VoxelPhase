@@ -34,6 +34,7 @@ const SUNK: f32 = 0.1;
 /// The share of a strand, from its foot, that may be in the stone.
 const ROOTED: f32 = 0.3;
 
+/// Sides round a strand.
 const SIDES: u32 = 14;
 /// Points along a stem, over a ball and over a bead.
 const STEM_POINTS: usize = 12;
@@ -115,29 +116,30 @@ impl Oddity {
     }
 
     /// It, grown out of one of the peaks of the `joined` mountain, in the stone's
-    /// colour at its foot and as pale as a peak at its tip.
-    pub fn mesh(self, joined: &Joined, rng: &mut StdRng) -> Mesh {
+    /// colour at its foot and as pale as a peak at its tip. None, if no place
+    /// that was tried has its feet in the stone and the rest of it clear.
+    pub fn mesh(self, joined: &Joined, rng: &mut StdRng) -> Option<Mesh> {
         let peaks: Vec<&Spire> = joined.spires.iter().filter(|s| s.height > 0.0).collect();
-        let mut mesh = Mesh::default();
         if peaks.is_empty() {
-            return mesh;
+            return None;
         }
-        let tried = (0..TRIES).map(|_| {
-            let place = Place::on(peaks[rng.gen_range(0..peaks.len())], joined, rng);
-            let paths = self.paths(&place, joined.radius);
-            (standing(&paths, joined), place, paths)
-        });
-        let best = tried.max_by(|one, other| one.0.total_cmp(&other.0));
-        if let Some((_, place, paths)) = best {
-            let foot = joined.tone(place.root);
-            for path in paths {
-                let strand = Sweep::through(path).sides(SIDES).rings(1);
-                strand.lay(&mut mesh, |along| {
-                    (stone(foot + (TIP_TONE - foot) * along).xyz(), 1.0)
-                });
-            }
+        let (_, place, paths) = (0..TRIES)
+            .map(|_| {
+                let place = Place::on(peaks[rng.gen_range(0..peaks.len())], joined, rng);
+                let paths = self.paths(&place, joined.radius);
+                (standing(&paths, joined), place, paths)
+            })
+            .filter(|&(standing, ..)| standing > 0.0)
+            .max_by(|one, other| one.0.total_cmp(&other.0))?;
+        let foot = joined.tone(place.root);
+        let mut mesh = Mesh::default();
+        for path in paths {
+            let strand = Sweep::through(path).sides(SIDES).rings(1);
+            strand.lay(&mut mesh, |along| {
+                (stone(foot + (TIP_TONE - foot) * along).xyz(), 1.0)
+            });
         }
-        mesh
+        Some(mesh)
     }
 
     /// The lines of its strands, on a mountain `radius` wide.
@@ -193,7 +195,7 @@ fn ball_on_stem(root: Vector3<f32>, toward: Vector3<f32>, length: f32, ball: f32
     let thick = STEM_THICK * length / STEM;
     let mut path = Path::new();
     let mut at = root;
-    let mut way = toward;
+    let mut way = leaning(toward, STEM_LEAN);
     for nth in 0..STEM_POINTS {
         let along = nth as f32 / (STEM_POINTS - 1) as f32;
         way = leaning(toward, STEM_LEAN * (1.0 - along));
@@ -245,57 +247,59 @@ mod tests {
     use rand::SeedableRng;
 
     use super::*;
-    use crate::distant_mountains::body::{Body, Footing};
-    use crate::distant_mountains::brink::Brink;
-    use crate::distant_mountains::character::Character;
+    use crate::distant_mountains::body::Footing;
     use crate::distant_mountains::config::DistantMountain;
-
-    fn joined(seed: u32) -> Joined {
-        let asked = DistantMountain {
-            at: (0.0, 0.0, 0.0),
-            radius: 30.0,
-            height: 80.0,
-            peaks: 4,
-            seed,
-        };
-        let mut rng = StdRng::seed_from_u64(u64::from(seed));
-        let character = Character::drawn(&mut rng);
-        Joined {
-            body: Body::of(&asked, Footing::Sea),
-            spires: character.peaks(asked.peaks, asked.height, asked.radius, &mut rng),
-            brink: Brink {
-                radius: asked.radius,
-                wander: 0.0,
-                seed,
-            },
-            radius: asked.radius,
-        }
-    }
+    use crate::rendering::vertex::Vertex;
 
     #[test]
-    fn about_one_mountain_in_three_has_one() {
+    fn it_is_as_rare_as_it_says() {
         let mut rng = StdRng::seed_from_u64(1);
-        let drawn = (0..600).filter_map(|_| Oddity::drawn(&mut rng)).count();
-        assert!((150..250).contains(&drawn), "{drawn} of 600");
+        let mountains = 200 * RARITY;
+        let drawn = (0..mountains)
+            .filter_map(|_| Oddity::drawn(&mut rng))
+            .count();
+        assert!((150..250).contains(&drawn), "{drawn} of {mountains}");
     }
 
-    /// Whatever the mountain: its foot in the stone, the rest in the open.
+    /// The foot of every strand in the stone, and its outer half in the open, on
+    /// the mountains that have a place for one: nearly all.
     #[test]
     fn it_grows_out_of_the_stone_and_clear_of_it() {
-        for seed in 0..20 {
-            let joined = joined(seed);
-            let mut rng = StdRng::seed_from_u64(u64::from(seed));
-            for oddity in [Oddity::Balls, Oddity::Tendril] {
-                let mesh = oddity.mesh(&joined, &mut rng);
-                let foot = joined.distance(mesh.vertices[0].pos);
-                let highest = mesh
-                    .vertices
-                    .iter()
-                    .map(|v| joined.distance(v.pos))
-                    .fold(f32::MIN, f32::max);
-                assert!(foot < 0.0, "{oddity:?} on {seed}: its foot is {foot} m off");
-                assert!(highest > 5.0, "{oddity:?} on {seed}: only {highest} m out");
+        // How far out the distance from the stone may be, m.
+        const ABOUT: f32 = 0.3;
+        for (oddity, strands) in [(Oddity::Balls, TUFT.len()), (Oddity::Tendril, 1)] {
+            let mut grown = 0;
+            for seed in 0..40 {
+                let asked = DistantMountain {
+                    at: (0.0, 0.0, 0.0),
+                    radius: 30.0,
+                    height: 80.0,
+                    peaks: 4,
+                    seed,
+                };
+                let mut rng = StdRng::seed_from_u64(u64::from(seed));
+                let joined = Joined::of(&asked, Footing::Sea, &mut rng);
+                let Some(mesh) = oddity.mesh(&joined, &mut rng) else {
+                    continue;
+                };
+                grown += 1;
+                let off = |v: &Vertex| joined.distance(v.pos);
+                let ring = SIDES as usize;
+                for strand in mesh.vertices.chunks(mesh.vertices.len() / strands) {
+                    let (foot, outer) = (&strand[..ring], &strand[strand.len() / 2..]);
+                    // Last comes the cap that closes its foot.
+                    let outer = &outer[..outer.len() - (ring + 1)];
+                    assert!(
+                        foot.iter().all(|v| off(v) < ABOUT),
+                        "{oddity:?} on {seed}: a foot shows"
+                    );
+                    assert!(
+                        outer.iter().all(|v| off(v) > -ABOUT),
+                        "{oddity:?} on {seed}: a strand runs into the stone"
+                    );
+                }
             }
+            assert!(grown > 25, "{oddity:?} on only {grown} of 40");
         }
     }
 }

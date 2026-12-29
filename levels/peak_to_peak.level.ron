@@ -103,8 +103,8 @@ Level(
                     Platform(center: (20.8, 9.5, 2.5), half_extents: (0.65, 0.65), thickness: 11.0, material: Dirt),
                     // The solid's first column. Of a column cut in two the larger piece
                     // stays up, so this one and the two after it go on far below the deck
-                    // they stop: whatever of one is hit, the piece that falls is the one
-                    // in the way.
+                    // they stop: hit anywhere from 10 m under it up, the piece that falls
+                    // is the one in the way.
                     Platform(center: (44.0, 18.4, 32.4), half_extents: (0.6, 0.6), thickness: 24.0, material: Dirt),
 
                     // S1, with the piper.

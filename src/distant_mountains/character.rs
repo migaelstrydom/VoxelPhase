@@ -15,6 +15,8 @@ const ROOTS: u32 = 4;
 /// How far down they start, of the mountain's radius: inside its body, and low
 /// enough to come out underneath it.
 const ROOTS_FROM: f32 = 0.18;
+/// How far down the longest goes, of the mountain's radius.
+pub const ROOTS_TO: f32 = 1.35;
 
 /// A mountain's character: which strange rock it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,8 +46,8 @@ impl Character {
         [Self::Blades, Self::Slab, Self::Horn][rng.gen_range(0..3)]
     }
 
-    /// `count` peaks of a mountain `radius` wide, the first of them as high as
-    /// its whole `height`.
+    /// `count` peaks of a mountain `radius` wide, the first of them reaching its
+    /// whole `height`.
     pub fn peaks(self, count: u32, height: f32, radius: f32, rng: &mut StdRng) -> Vec<Spire> {
         // The way the mountain runs: its spires stand along it and bend its
         // way, so that they are seen broad from the same side.
@@ -62,8 +64,8 @@ impl Character {
             .collect()
     }
 
-    /// The roots of a floating mountain, the longest `depth` deep.
-    pub fn roots(depth: f32, radius: f32, rng: &mut StdRng) -> Vec<Spire> {
+    /// The roots of a floating mountain `radius` wide.
+    pub fn roots(radius: f32, rng: &mut StdRng) -> Vec<Spire> {
         let first = rng.gen_range(0.0..1.0);
         (0..ROOTS)
             .map(|nth| {
@@ -88,7 +90,7 @@ impl Character {
                         spread: 0.35,
                     },
                 };
-                stand.spire(ROOTS_FROM * radius - depth, radius, rng)
+                stand.spire((ROOTS_FROM - ROOTS_TO) * radius, radius, rng)
             })
             .collect()
     }
@@ -160,6 +162,7 @@ fn horn_or_shell(nth: u32, along: f32, rng: &mut StdRng) -> Stand {
     if nth == 0 {
         return Stand {
             aside: heading(along) * -0.35,
+            // Its axis: its own breadth, where it curls over, makes up the rest.
             height: 0.92,
             breadth: 0.5,
             toward: heading(along),

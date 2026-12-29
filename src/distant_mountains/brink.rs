@@ -2,22 +2,37 @@
 
 use nalgebra::Vector3;
 
+use super::body::Footing;
+use super::config::DistantMountain;
 use crate::utils::noise::perlin_3d;
 
 /// How far up and down a floating mountain's brink wanders, of its radius,
 /// and how many times it does so across one.
-pub const WANDER: f32 = 0.35;
+const WANDER: f32 = 0.35;
 const WANDERS: f32 = 1.3;
+
 /// The line round a mountain where it is widest.
 #[derive(Clone, Copy, Debug)]
 pub struct Brink {
-    pub radius: f32,
+    radius: f32,
     /// How far up and down it wanders, of its radius.
-    pub wander: f32,
-    pub seed: u32,
+    wander: f32,
+    seed: u32,
 }
 
 impl Brink {
+    /// The brink of the mountain `asked` for: level where it stands in a sea.
+    pub fn of(asked: &DistantMountain, footing: Footing) -> Self {
+        Self {
+            radius: asked.radius,
+            wander: match footing {
+                Footing::Air => WANDER,
+                Footing::Sea => 0.0,
+            },
+            seed: asked.seed,
+        }
+    }
+
     /// `point` moved up or down with the brink: the whole form is bent as one,
     /// less the farther from the brink's height, and not at all a radius off
     /// it.

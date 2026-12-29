@@ -344,10 +344,11 @@ Level(
     )),
 
     // Optional: mountains on the horizon (`src/distant_mountains/`). Drawn and
-    // nothing more: a player would pass through one, so keep them out of reach.
+    // nothing more: a player would pass through one, so keep them out of reach,
+    // and nearer than the camera's far plane from wherever they are to be seen.
     // With an ocean they stand in it; without, they float. The seed settles
-    // the rest: blades, a hunched slab or a curled horn, and on about one in
-    // three balls on stems or a beaded tendril. Another count of peaks draws
+    // the rest: blades, a hunched slab or a curled horn, and on a few of
+    // them balls on stems or a beaded tendril. Another count of peaks draws
     // another mountain from the same seed.
     distant_mountains: [
         (
