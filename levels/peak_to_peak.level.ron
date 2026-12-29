@@ -167,6 +167,9 @@ Level(
                     half_extents: (1.2, 0.15, 1.2),
                     speed: 3.0,
                     density: 300.0,
+                    // Held level: a deck that tips wedges itself against what is left of the
+                    // slab.
+                    suspension: (tilt_degrees: 0.0, damping: 0.0),
                 ),
                 // From S3 to the far peak, across the solid's track.
                 MovingPlatform(
