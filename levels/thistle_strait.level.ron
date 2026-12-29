@@ -1,0 +1,127 @@
+// Thistle Strait: the ferry fish's strait, crossed by flying thistles, the
+// garden's moving platforms.
+//
+//                    N (+z)
+//     ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓
+//     ▓▓  north headland, top 5 m  ◎ ▓▓      brazier
+//     ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓      cliff edge z ≈ +10
+//        ~            ▲     ▲        ~       the ferry at x = 0, and one that
+//        ~            │     │        ~       carries a solid at x = 10
+//        ~  ◀──●───   ▼     ▼     ↕  ~       a pillar in one's way; a lift
+//     ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓      cliff edge z ≈ −10
+//     ▓▓  south headland     ☺      ▓▓      spawn
+//     ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓
+//
+// The strait is 20 m: past any jump. Fall off and it is a swim.
+Level(
+    name: "Thistle Strait",
+
+    segments: [
+        (
+            name: "strait",
+
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (-40.0, -10.0, -40.0), max: (40.0, 16.0, 40.0)),
+                base_height: -4.0,
+                material_layers: [
+                    (depth: 0.6,   material: Grass),
+                    (depth: 2.5,   material: Dirt),
+                    (depth: 999.0, material: Limestone),
+                ],
+                surface_bands: [
+                    // Cliffs are bare stone.
+                    (steeper_than: Some(1.5), layers: [(depth: 999.0, material: Limestone)]),
+                    // The strait's bed and its shingle are sand.
+                    (below: Some(0.6), layers: [
+                        (depth: 1.5,   material: Sand),
+                        (depth: 999.0, material: Limestone),
+                    ]),
+                ],
+
+                features: [
+                    TerrainRoughness(frequency: 0.05, amplitude: 0.8, octaves: 2, seed: 5),
+
+                    // The south headland: a cliff onto the strait along
+                    // z = −10, rolling lawn behind it.
+                    Landmass(
+                        outline: [(-38.0, -10.0), (38.0, -10.0), (38.0, -38.0), (-38.0, -38.0)],
+                        shore_height: 4.6, height: 5.0, rise: 3.0, skirt: 0.0,
+                        warp: 0.4, relief: 0.5, seed: 1,
+                    ),
+                    // The north headland, its cliff along z = +10.
+                    Landmass(
+                        outline: [(-38.0, 10.0), (-38.0, 38.0), (38.0, 38.0), (38.0, 10.0)],
+                        shore_height: 4.6, height: 5.0, rise: 3.0, skirt: 0.0,
+                        warp: 0.4, relief: 0.5, seed: 2,
+                    ),
+                ],
+                structures: [Pillar(center: (-18.0, -4.0), height: 7.0, radius: 0.8)],
+            ),
+
+            objects: [
+                // Straight over, the strait's one way across. Its deck's top is
+                // level with the cliff tops, a hop from them where it turns.
+                MovingPlatform(
+                    look: Thistle,
+                    waypoints: [(0.0, 4.85, -8.0), (0.0, 4.85, 8.0)],
+                ),
+
+                // Over and back with a solid riding on it.
+                MovingPlatform(
+                    look: Thistle,
+                    waypoints: [(10.0, 4.85, 8.0), (10.0, 4.85, -8.0)],
+                    carries: Some(Icosahedron),
+                ),
+
+                // Up and down the south cliff.
+                MovingPlatform(
+                    look: Thistle,
+                    waypoints: [(20.0, 1.6, -7.6), (20.0, 4.85, -7.6)],
+                    speed: 1.5,
+                ),
+
+                // Along the strait, but for the pillar in its way: it lies
+                // against that until somebody fells it.
+                MovingPlatform(
+                    look: Thistle,
+                    waypoints: [(-9.0, 4.85, -4.0), (-27.0, 4.85, -4.0)],
+                ),
+
+                Dropped(Brazier(pos: (0.0, 6.5, 20.0), radius: 2.0)),
+
+                Tree(pos: (-14.0, -18.0), height: 5.0, crown_radius: 1.2, crowns: 3),
+                Tree(pos: (16.0, -22.0), height: 4.4, crown_radius: 1.1),
+                Cypress(pos: (-6.0, -24.0), height: 5.6, radius: 0.65),
+                Cypress(pos: (-3.5, -25.5), height: 4.6, radius: 0.55),
+                Shrub(pos: (9.0, -15.0), radius: 0.9),
+                Shrub(pos: (-20.0, -14.0), radius: 0.8),
+
+                Tree(pos: (12.0, 20.0), height: 5.0, crown_radius: 1.2, crowns: 3),
+                Tree(pos: (-15.0, 24.0), height: 4.2, crown_radius: 1.0),
+                Cypress(pos: (5.0, 27.0), height: 5.2, radius: 0.6),
+                Shrub(pos: (-8.0, 16.0), radius: 0.9),
+            ],
+        ),
+    ],
+
+    placements: [Root(segment: "strait")],
+
+    player_spawn: (0.0, 7.0, -18.0),
+
+    meadow: Some(()),
+
+    daylight: (
+        sun_bearing: 125.0,
+        sun_elevation: 26.0,
+        sun_colour: (1.0, 0.78, 0.52),
+        sun_intensity: 2.0,
+        fill_colour: (0.06, 0.06, 0.08),
+        visibility: Some(160.0),
+    ),
+
+    water: Some((
+        ocean: Some((level: 0.0)),
+        bodies: [],
+    )),
+)

@@ -8,7 +8,8 @@ use crate::rendering::visual_bench::scenes::{
     Apple, Craters, Creature, Critter, CritterWalk, Fountain, Fruit, GradeSweep, HoverSled, Ice,
     IceFracture, Jars, Leaves, Marble, MaterialGrid, Objective, Oyster, Palette, PhysicsFinish,
     Plants, Pomegranate, PropGrain, Props, Scrolls, Sculptures, ShadowTuning, Shadows, StainsScene,
-    SunSweep, TerrainAo, TerrainDetail, TerrainFinish, TerrainForms, Turtle, WeatheredStone,
+    SunSweep, TerrainAo, TerrainDetail, TerrainFinish, TerrainForms, Thistle, Turtle,
+    WeatheredStone,
 };
 
 /// Every scene, in the order `--list` prints them.
@@ -59,6 +60,7 @@ pub fn all_scenes() -> Vec<Box<dyn VisualScene>> {
         Box::new(TerrainDetail),
         Box::new(TerrainFinish),
         Box::new(TerrainForms),
+        Box::new(Thistle),
         Box::new(Turtle),
         Box::new(WeatheredStone),
     ]

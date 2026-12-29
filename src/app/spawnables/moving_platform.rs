@@ -1,7 +1,7 @@
 //! A powered platform that patrols a route of world points under its own
 //! motor.
 //!
-//! Nothing anchors it to the world. It is a heavy dynamic box with two pieces
+//! Nothing anchors it to the world. It is a heavy dynamic body with two pieces
 //! of machinery bolted on:
 //!
 //! ```text
@@ -19,11 +19,13 @@
 //! flies back at the same waypoint it was already heading for. Gravity stays
 //! switched on, so a platform that loses its `Actuator` component — the same
 //! trick `DeathSystem` uses on the player — stops being a platform and becomes
-//! a falling box.
+//! a falling deck.
 //!
-//! [`PoweredBody`] is the part of that every platform shares, whatever it
-//! looks like: the body, its suspension and its motor. The striped deck here
-//! is one look on it; the ferry fish (`app::creatures`) is another.
+//! What its deck looks like, and what of it is stood on, is a [`DeckLook`]'s
+//! to say: yellow and black stripes, or a flying thistle.
+//!
+//! [`PoweredBody`] is the part of that every platform shares, the ferry fish
+//! (`app::creatures`) too: the body, its suspension and its motor.
 //!
 //! A platform may carry one of the level's solids (`MovingPlatformDef::carries`),
 //! which hovers over its deck and goes with it until it is taken.
@@ -32,17 +34,22 @@ use nalgebra::{Point3, UnitQuaternion, UnitVector3, Vector3};
 use serde::Deserialize;
 use specs::{Builder, Entity, EntityBuilder, World, WorldExt};
 
-use super::box_object::{box_model, box_sculpted, create_box_material_for_style};
+mod deck;
+#[cfg(all(test, feature = "physics_scenarios"))]
+mod scenarios;
+mod thistle;
+
+use deck::Deck;
+pub use deck::DeckLook;
+pub(crate) use thistle::sculptures;
+pub use thistle::{materials as thistle_materials, states as thistle_states};
+
 use super::platonic_solid::PlatonicSolidDef;
-use super::shared::finish::ColliderSurface;
 use super::{MaterialCtx, Spawnable};
-use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
-};
+use crate::components::{Orientation, Position, Renderable, RigidBodyComponent, Velocity};
 use crate::core::error::EngineResult;
 use crate::drive::{Actuator, BodyMotion, DriveIntent};
 use crate::geometry::PlatonicSolid;
-use crate::level::BoxStyle;
 use crate::objective::Carried;
 use crate::physics::constraint::ConstraintKind;
 use crate::physics::{ColliderDesc, RigidBodyDesc};
@@ -51,7 +58,6 @@ use crate::platform::{
 };
 use crate::rendering::material::MaterialId;
 use crate::rendering::physical_finish::PhysicalSurface;
-use crate::sculpture::Sculpture;
 use crate::systems::PhysicsResource;
 
 /// The deck's material, and the home of the default density.
@@ -68,22 +74,10 @@ const PLATFORM_SURFACE: PhysicalSurface = PhysicalSurface {
     density: 30.0,
 };
 
-/// Every platform wears the same stripes.
-///
-/// The texture seed is a constant rather than something derived per platform
-/// because a platform is equipment, not scenery: a player learns that a
-/// yellow-and-black deck is a thing that carries them, and three decks with
-/// three different looks teaches them nothing. The variety the seed buys is for
-/// crates.
-const PLATFORM_TEXTURE_SEED: u32 = 0;
-
 /// How a deck turned from the heading it was built with turns back: at a pace
 /// that carries a passenger round rather than throwing them off.
 const TURN_BACK_RATE: f32 = 0.5;
 const TURN_BACK_STIFFNESS: f32 = 1.5;
-
-/// How many materials the deck itself is drawn in.
-const DECK_MATERIALS: usize = 1;
 
 /// How high over the deck a solid it carries hovers, m: breast high, so that
 /// whoever stands on the deck and walks up to it takes it.
@@ -134,6 +128,10 @@ pub struct MovingPlatformDef {
     /// The solid that rides over the middle of its deck.
     #[serde(default)]
     pub carries: Option<PlatonicSolid>,
+    /// What its deck looks like. It fills the box `half_extents` bound and
+    /// plays the same, but for its corners: a thistle's are round.
+    #[serde(default)]
+    pub look: DeckLook,
 }
 
 impl MovingPlatformDef {
@@ -166,6 +164,17 @@ impl MovingPlatformDef {
         Point3::new(x, y, z)
     }
 
+    /// Half the box its deck fills.
+    fn extents(&self) -> Vector3<f32> {
+        let (x, y, z) = self.half_extents;
+        Vector3::new(x, y, z)
+    }
+
+    /// Its deck.
+    fn deck(&self) -> Box<dyn Deck> {
+        self.look.deck(self.extents())
+    }
+
     /// How far over the platform's middle the solid it carries hovers, m.
     fn carried_height(&self) -> f32 {
         self.half_extents.1 + CARRIED_HEIGHT
@@ -195,24 +204,17 @@ impl MovingPlatformDef {
 impl Spawnable for MovingPlatformDef {
     /// The deck's, then those of the solid it carries.
     fn material_count(&self) -> usize {
-        DECK_MATERIALS + self.carried().material_count()
+        self.deck().material_count() + self.carried().material_count()
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        let mut ids = vec![create_box_material_for_style(
-            BoxStyle::Warning,
-            self.surface(),
-            PLATFORM_TEXTURE_SEED,
-            ctx.textures,
-            ctx.materials,
-        )?];
+        let mut ids = self.deck().create_materials(self.surface(), ctx)?;
         ids.extend(self.carried().create_materials(ctx)?);
         Ok(ids)
     }
 
     fn sculpt_looks(&self) {
-        let (x, y, z) = self.half_extents;
-        box_sculpted(Vector3::new(x, y, z));
+        self.deck().sculpt_look();
         self.carried().sculpt_looks();
     }
 
@@ -222,13 +224,9 @@ impl Spawnable for MovingPlatformDef {
             .iter()
             .map(|&(x, y, z)| Vector3::new(x, y, z))
             .collect();
-        let (deck, solids) = materials.split_at(DECK_MATERIALS);
-        let half_extents = Vector3::new(
-            self.half_extents.0,
-            self.half_extents.1,
-            self.half_extents.2,
-        );
-        let model = box_model(half_extents, deck[0]);
+        let deck = self.deck();
+        let (deck_materials, solids) = materials.split_at(deck.material_count());
+        let half_extents = self.extents();
         let facing = UnitQuaternion::identity();
         let body = PoweredBody {
             at: self.start(),
@@ -244,12 +242,11 @@ impl Spawnable for MovingPlatformDef {
                 tau: self.spin_up,
             },
         );
-        let collider = ColliderDesc::box_shape(half_extents).with_physical_surface(self.surface());
 
         let platform = body
             .spawn(
                 world,
-                vec![collider],
+                deck.colliders(self.surface()),
                 platform,
                 DeckMotor::of_deck(&half_extents, PLATFORM_SURFACE.friction).actuator(),
             )
@@ -258,9 +255,8 @@ impl Spawnable for MovingPlatformDef {
                 stiffness: TURN_BACK_STIFFNESS,
                 toward: Facing::heading_of(&facing),
             })
-            .with(ModelInstance::new(model))
-            .with(Renderable)
-            .build();
+            .with(Renderable);
+        let platform = deck.dress(platform, deck_materials, self.speed).build();
         let mut entities = vec![platform];
         for entity in self.carried().spawn(world, solids) {
             let carried = Carried {
@@ -350,22 +346,12 @@ impl PoweredBody {
     }
 }
 
-/// Every look this file makes, as sculptures: for the sculpture catalogue's
-/// tests and bench sheet (`app::sculptures`). None of its own: its boxes
-/// are `box_object`'s plain box.
-pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
-    Vec::new()
-}
-
-#[cfg(all(test, feature = "physics_scenarios"))]
-mod scenarios;
-
 #[cfg(test)]
 mod tests {
     use specs::{Join, RunNow};
 
     use super::*;
-    use crate::components::MaterialModulation;
+    use crate::components::{MaterialModulation, ModelInstance};
     use crate::creature::Collectable;
     use crate::lighting::PointLight;
     use crate::objective::{CarriedSystem, Hover, LevelProgress};

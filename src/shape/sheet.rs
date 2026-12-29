@@ -15,6 +15,9 @@ use crate::model::Mesh;
 use crate::rendering::colour::Colour;
 use crate::rendering::vertex::Vertex;
 
+/// Half the step across the square a slope is measured over.
+const NORMAL_STEP: f32 = 1e-3;
+
 /// A surface over the unit square: a point on it and its outward normal
 /// there.
 pub type Surface = dyn Fn(Vector2<f32>) -> (Vector3<f32>, Vector3<f32>) + Send + Sync;
@@ -51,6 +54,26 @@ impl Sheet {
             uvs: None,
             colour: Colour::WHITE,
         }
+    }
+
+    /// As [`Self::new`], of a smooth surface given by its points alone: its
+    /// normals are worked out from them, and stand out on the side a step
+    /// along `u` crossed with one along `v` points to. An edge drawn in to a
+    /// point takes the normal found just inside it.
+    pub fn through(
+        columns: u32,
+        rows: u32,
+        points: impl Fn(Vector2<f32>) -> Vector3<f32> + Send + Sync + 'static,
+    ) -> Self {
+        Self::new(columns, rows, move |at| {
+            let inside = at.map(|share| share.clamp(2.0 * NORMAL_STEP, 1.0 - 2.0 * NORMAL_STEP));
+            let slope = |step: Vector2<f32>| points(inside + step) - points(inside - step);
+            let normal = slope(Vector2::x() * NORMAL_STEP)
+                .cross(&slope(Vector2::y() * NORMAL_STEP))
+                .try_normalize(f32::MIN_POSITIVE)
+                .unwrap_or_else(Vector3::y);
+            (points(at), normal)
+        })
     }
 
     /// With its texture repeating `scale.x` times across `u` and `scale.y`
@@ -129,9 +152,27 @@ impl Shape for Sheet {
 
 #[cfg(test)]
 mod tests {
-    use std::f32::consts::PI;
+    use std::f32::consts::{PI, TAU};
 
     use super::*;
+
+    /// A ball given by its points alone has a ball's normals, at its poles as
+    /// between them, and every triangle faces out.
+    #[test]
+    fn a_surface_of_points_alone_is_given_its_normals() {
+        let ball = Sheet::through(24, 12, |at| {
+            let (round, down) = (at.x * TAU, at.y * PI);
+            Vector3::new(
+                down.sin() * round.cos(),
+                down.cos(),
+                down.sin() * round.sin(),
+            )
+        });
+        let mesh = ball.mesh();
+        for vertex in &mesh.vertices {
+            assert!((vertex.normal - vertex.pos).norm() < 0.02, "{vertex:?}");
+        }
+    }
 
     /// Half a cylinder of paper, curling up from the ground.
     fn curl() -> Sheet {

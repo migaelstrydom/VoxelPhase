@@ -14,9 +14,9 @@
 //! thing can own a `LeggedLocomotion` and draw whatever rig it likes around
 //! the feet that come out of it.
 //!
-//! `critter`, `stilts`, `fish` and `swim` are the rigs of things that are
+//! `critter`, `stilts`, `fish`, `swim` and `thistle` are the rigs of things that are
 //! not the player: a hopping heart, the walkers on stilts, a fish's fins,
-//! wings and eyes, and the small swimmers' strokes.
+//! wings and eyes, the small swimmers' strokes, and a flying thistle's petals.
 
 mod animator;
 mod config;
@@ -32,6 +32,7 @@ mod state;
 pub mod stilts;
 pub mod swim;
 mod systems;
+pub mod thistle;
 
 pub use animator::{BodyReading, CharacterAnimator};
 pub use config::CharacterRigConfig;

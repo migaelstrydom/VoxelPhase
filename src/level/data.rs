@@ -41,8 +41,8 @@ use crate::app::creatures::{
 use crate::app::spawnables::{
     AppleDef, AppleKind, ArchimedesTombDef, AshlarDef, BalanceDef, BananaDef, BarrelDef,
     BeachBallDef, BoxDef, BoxWallDef, BrazierDef, CapsuleDef, CoralDef, CrateDef, CypressDef,
-    DodecahedronDef, DolosDef, DominoDef, DrumDef, FencePostDef, FleshStoneDef, FountainDef,
-    FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef,
+    DeckLook, DodecahedronDef, DolosDef, DominoDef, DrumDef, FencePostDef, FleshStoneDef,
+    FountainDef, FramedWindowDef, FruitDef, FruitKind, GlassSheetDef, GlazedOrbDef, GlowingOrbDef,
     HeavyCrateDef, HexPrismDef, HoneycombWallDef, HornedGateDef, HouseDef, HoverSledDef, IceBoxDef,
     IceWallDef, IcosahedronDef, IglooDef, JackDef, JarDef, JarKind, JengaDef, MenhirDef, Metal,
     MetalCubeDef, MovingPlatformDef, OctahedronDef, OutcropDef, OutcropForm, OutcropStone,
@@ -1710,6 +1710,10 @@ pub enum LevelObject {
         /// The solid that rides on its deck.
         #[serde(default)]
         carries: Option<PlatonicSolid>,
+        /// What its deck looks like: `Striped`, or `Thistle`, a flying
+        /// thistle that plays the same. See `MovingPlatformDef::look`.
+        #[serde(default)]
+        look: DeckLook,
     },
     /// FerryFish — a flatfish the size of a cart that swims through the air along
     /// a patrol, a moving platform the player rides on its back. See
@@ -3534,6 +3538,7 @@ impl LevelObject {
                 density,
                 suspension,
                 carries,
+                look,
             } => Box::new(MovingPlatformDef {
                 waypoints: waypoints.clone(),
                 looping: *looping,
@@ -3543,6 +3548,7 @@ impl LevelObject {
                 density: *density,
                 suspension: *suspension,
                 carries: *carries,
+                look: *look,
             }),
 
             LevelObject::FerryFish {
@@ -4027,7 +4033,7 @@ mod tests {
         let authored: LevelObject = ron::from_str(
             "MovingPlatform(waypoints: [(0.0, 1.0, 0.0), (8.0, 1.0, 0.0)], \
              speed: 4.0, spin_up: 1.5, density: 500.0, half_extents: (3.0, 0.5, 1.0), \
-             suspension: (tilt_degrees: 6.0, damping: 0.2), carries: Some(Cube))",
+             suspension: (tilt_degrees: 6.0, damping: 0.2), carries: Some(Cube), look: Thistle)",
         )
         .expect("MovingPlatform should parse");
 
@@ -4040,6 +4046,7 @@ mod tests {
             suspension,
             looping,
             carries,
+            look,
         } = authored
         else {
             panic!("parsed as the wrong object");
@@ -4053,6 +4060,7 @@ mod tests {
         assert_eq!(suspension.tilt_degrees, 6.0);
         assert_eq!(suspension.damping, 0.2);
         assert_eq!(carries, Some(PlatonicSolid::Cube));
+        assert_eq!(look, DeckLook::Thistle);
     }
 
     /// Omitting the motion falls back to `SeekMotion`'s defaults, not to a
@@ -4074,6 +4082,7 @@ mod tests {
             half_extents,
             suspension,
             carries,
+            look,
             ..
         } = authored
         else {
@@ -4088,6 +4097,7 @@ mod tests {
         assert_eq!(MovingPlatformDef::default_speed(), motion.speed);
         assert_eq!(suspension, DeckSuspension::PLATFORM_DECK);
         assert_eq!(carries, None);
+        assert_eq!(look, DeckLook::Striped);
     }
 
     use super::*;

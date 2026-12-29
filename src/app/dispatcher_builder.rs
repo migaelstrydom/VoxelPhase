@@ -5,6 +5,7 @@ use crate::animation::critter::{CritterAnimationSystem, CritterProbeConfigSystem
 use crate::animation::fish::FishRigSystem;
 use crate::animation::stilts::{StiltAnimationSystem, StiltProbeConfigSystem};
 use crate::animation::swim::SwimRigSystem;
+use crate::animation::thistle::ThistleRigSystem;
 use crate::animation::{AnimationProbeConfigSystem, CharacterAnimationSystem};
 use crate::burst::BurstSystem;
 use crate::character::ledge::LedgeSensorSystem;
@@ -257,6 +258,9 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         )
         // A fish's fins, wings and eyes are drawn from this frame's speed.
         .with(FishRigSystem, "fish_rig", &["physics_sync"])
+        // A thistle's petals answer how it moves, what struck it this frame
+        // and what is in their way.
+        .with(ThistleRigSystem, "thistle_rig", &["physics_sync"])
         // A small swimmer's stroke is drawn from this frame's beat and speed.
         .with(
             SwimRigSystem,

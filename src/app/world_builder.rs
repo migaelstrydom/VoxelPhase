@@ -5,6 +5,7 @@ use crate::animation::critter::CritterAnimator;
 use crate::animation::fish::FishRig;
 use crate::animation::stilts::StiltAnimator;
 use crate::animation::swim::SwimRig;
+use crate::animation::thistle::ThistleRig;
 use crate::animation::{AnimationDebugConfig, CharacterAnimator};
 use crate::burst::Burstable;
 use crate::camera::{CameraConfig, FollowTarget};
@@ -131,6 +132,7 @@ impl WorldBuilder {
         world.register::<CritterAnimator>();
         world.register::<StiltAnimator>();
         world.register::<FishRig>();
+        world.register::<ThistleRig>();
         world.register::<SwimRig>();
         world.register::<Collectable>();
         world.register::<Hover>();

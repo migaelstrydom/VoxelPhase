@@ -105,7 +105,9 @@ pub use jar::{JarDef, JarKind};
 pub use jenga::JengaDef;
 pub use menhir::MenhirDef;
 pub use metal_cube::{Metal, MetalCubeDef};
-pub use moving_platform::{MovingPlatformDef, PoweredBody};
+pub use moving_platform::{
+    thistle_materials, thistle_states, DeckLook, MovingPlatformDef, PoweredBody,
+};
 pub use octahedron::OctahedronDef;
 pub use outcrop::{OutcropDef, OutcropForm, OutcropStone};
 pub use oyster::OysterShellDef;
