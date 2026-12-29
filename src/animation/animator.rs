@@ -20,7 +20,7 @@ use super::legged::{LeggedLocomotion, LocomotionCtx};
 use super::pose::{Crossfade, Linear, PoseFragment};
 use super::state::{AnimationState, FootState, ThrowGesture, WaterEntry, WaterExit};
 use crate::character::grab::GrabConfig;
-use crate::character::locomotion::{Hop, Jump, JumpKind, TakeoffPhase};
+use crate::character::locomotion::{Hop, Jump, TakeoffPhase};
 use crate::character::{
     ArmState, CharacterIntent, CharacterState, Grounding, Immersion, LocomotionState, ThrowStroke,
     ThrowingHand,
@@ -974,7 +974,7 @@ fn next_pose_state(
 mod tests {
     use super::*;
     use crate::animation::state::LandingSquash;
-    use crate::character::locomotion::{AirSteering, Fall, OnFoot, Swim};
+    use crate::character::locomotion::{AirSteering, Fall, JumpKind, OnFoot, Swim};
     use crate::character::PlannedLanding;
 
     /// The pose `state` maps to from `current`, walking ahead.
