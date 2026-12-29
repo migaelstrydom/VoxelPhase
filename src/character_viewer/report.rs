@@ -22,6 +22,7 @@ pub fn report(take: &Take, every: usize, feet: bool) -> String {
     for frame in &take.frames {
         if let Some(p) = previous {
             let [stood, stands] = [p, frame].map(|f| f.objective.to_string());
+            let [was_held, is_held] = [p, frame].map(|f| if f.held { "held" } else { "free" });
             for (what, before, after) in [
                 (
                     "locomotion",
@@ -31,6 +32,7 @@ pub fn report(take: &Take, every: usize, feet: bool) -> String {
                 ("pose", p.pose, frame.pose),
                 ("upper", p.upper.as_str(), frame.upper.as_str()),
                 ("harm", p.harm.as_str(), frame.harm.as_str()),
+                ("held", was_held, is_held),
                 ("objective", stood.as_str(), stands.as_str()),
             ] {
                 if before != after {

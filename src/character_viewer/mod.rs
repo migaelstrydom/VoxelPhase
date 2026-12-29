@@ -8,6 +8,7 @@ mod driver;
 mod ferry_scenarios;
 mod garden_scenarios;
 mod harm_scenarios;
+mod haul_scenarios;
 mod ledge_scenarios;
 mod moves;
 mod objective;

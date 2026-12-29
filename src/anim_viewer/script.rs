@@ -24,6 +24,8 @@ pub enum Cue {
     PlatformIn { stop: Point3<f32>, within: f32 },
     /// The level's solids have all been taken.
     SolidsTaken,
+    /// Something has caught hold of the character and drags it.
+    Caught,
     /// The character has come as far as this place, along the way the beat
     /// sends it.
     AsFarAs(Point3<f32>),

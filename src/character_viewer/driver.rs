@@ -28,7 +28,9 @@ use traversal_planner::plan::Limb;
 use traversal_planner::section::SphereCaster;
 
 use crate::animation::{CharacterAnimator, CharacterRigConfig, FootSide};
-use crate::character::{CharacterIntent, CharacterState, Grounding, Immersion, LocomotionConfig};
+use crate::character::{
+    CharacterIntent, CharacterState, Dragged, Grounding, Immersion, LocomotionConfig,
+};
 use crate::components::{Position, RigidBodyComponent, Rotation};
 use crate::core::error::{EngineError, EngineResult};
 use crate::harm::{Band, Harm};
@@ -202,8 +204,9 @@ fn tile_times(duration: f32, config: &RunConfig) -> Vec<f32> {
 /// Dropping `InputDriven` leaves everything that makes it a character — intent,
 /// state, actuator, animator — and removes only the one system that writes
 /// its intent, which is what makes the pilot its brain. Unless the run is
-/// `judged` by the objective it is no longer the `Player` either: a run about
-/// how the body moves is not to be a fight with whatever lives there.
+/// `judged` by the objective, or is an encounter with the level's creatures, it
+/// is no longer the `Player` either: a run about how the body moves is not to
+/// be a fight with whatever lives there.
 fn take_character(harness: &mut GameHarness, judged: &Judged) -> EngineResult<Entity> {
     let world = harness.world_mut();
     let entity = {
@@ -213,7 +216,7 @@ fn take_character(harness: &mut GameHarness, judged: &Judged) -> EngineResult<En
     }
     .ok_or_else(|| EngineError::InvalidState("the level spawned no player".to_string()))?;
     world.write_storage::<InputDriven>().remove(entity);
-    if !matches!(judged, Judged::Objective) {
+    if !matches!(judged, Judged::Objective | Judged::Encounter) {
         world.write_storage::<Player>().remove(entity);
     }
     Ok(entity)
@@ -392,6 +395,7 @@ fn record(
             .map_or(animator.pose_state.tag(), |down| down.posture_tag()),
         upper: format!("{:?}", animator.upper_state.transition_key()).to_lowercase(),
         harm,
+        held: world.read_storage::<Dragged>().contains(character),
         objective: Standing::of(&world.read_resource::<LevelProgress>()),
         body: position,
         velocity: body.linear_velocity(),

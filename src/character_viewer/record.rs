@@ -25,6 +25,8 @@ pub struct FrameRecord {
     /// What harm has befallen the character: its last blow's band and how
     /// sudden it was, m/s; `restart` once a deadly blow's beat has run out.
     pub harm: String,
+    /// Whether something has hold of the character and drags it.
+    pub held: bool,
     /// How the level's objective stands.
     pub objective: Standing,
     /// Physics body centre.

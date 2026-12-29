@@ -119,9 +119,12 @@ pub struct Scenario {
 pub enum Judged {
     /// Nothing more: how the body moved.
     Motion,
+    /// Nothing more, with the level's creatures about: the character is its
+    /// `Player`, so they notice it, which they do in no other run but one
+    /// judged by the objective.
+    Encounter,
     /// What it made of the level's objective: solids taken, the brazier lit
-    /// or lost. The character is the level's `Player`, so its creatures notice
-    /// it too, which they do in no other run.
+    /// or lost. The character is the level's `Player` here too.
     Objective,
     /// How it got across a traversal station.
     Crossing(Station),
@@ -145,7 +148,7 @@ impl Judged {
     /// station, or into a turn.
     fn axis(&self) -> Option<Vector3<f32>> {
         match self {
-            Judged::Motion | Judged::Objective => None,
+            Judged::Motion | Judged::Encounter | Judged::Objective => None,
             Judged::Crossing(station) => Some(station.axis),
             Judged::Turn { axis } => Some(*axis),
         }

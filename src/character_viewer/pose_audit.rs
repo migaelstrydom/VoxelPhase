@@ -580,6 +580,7 @@ mod tests {
             pose: "",
             upper: String::new(),
             harm: String::new(),
+            held: false,
             objective: Standing::Left(0),
             body: pelvis,
             velocity: Vector3::zeros(),

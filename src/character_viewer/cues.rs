@@ -4,6 +4,7 @@ use nalgebra::{Point3, Vector3};
 use specs::{Entity, Join, World, WorldExt};
 
 use crate::anim_viewer::{Beat, Cue, Script};
+use crate::character::Dragged;
 use crate::components::Position;
 use crate::core::error::{EngineError, EngineResult};
 use crate::objective::LevelProgress;
@@ -24,6 +25,7 @@ pub(super) fn given(world: &World, character: Entity, beat: &Beat, cue: Cue) -> 
         }
         Cue::PlatformIn { stop, within } => any_bound_for(world, stop, |left| left <= within),
         Cue::SolidsTaken => world.read_resource::<LevelProgress>().solids_outstanding() == 0,
+        Cue::Caught => world.read_storage::<Dragged>().contains(character),
         Cue::AsFarAs(place) => positions
             .get(character)
             .is_some_and(|position| is_as_far_as(position.0, place, beat.direction)),
