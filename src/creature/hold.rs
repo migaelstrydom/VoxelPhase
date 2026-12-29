@@ -62,11 +62,6 @@ impl Hold {
         self.joint
     }
 
-    /// The body it holds.
-    pub fn held(&self) -> RigidBodyHandle {
-        self.bodies[1]
-    }
-
     /// Seconds since its victim last tugged at it, or since it took hold.
     pub fn since_tug(&self) -> f32 {
         self.since_tug
@@ -190,7 +185,7 @@ mod tests {
         let mut stepper = SequentialStepper::new(PHYSICS_STEP, 12);
         let mut lines = DebugLines::default();
         for _ in 0..30 {
-            physics.wake_body(hold.held());
+            physics.wake_body(hold.bodies[1]);
             stepper.step(
                 &mut physics,
                 1.0 / 60.0,

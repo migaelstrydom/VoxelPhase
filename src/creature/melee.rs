@@ -962,13 +962,9 @@ mod tests {
             let attacks = world.read_storage::<MeleeAttack>();
             attacks.get(striker).unwrap().phase
         };
-        let dragged = Dragged {
-            by: Point3::origin(),
-            since_tug: 0.0,
-        };
         world
             .write_storage::<Dragged>()
-            .insert(target.entity, dragged)
+            .insert(target.entity, Dragged)
             .unwrap();
         assert_eq!(run(), ready);
         world.write_storage::<Dragged>().remove(target.entity);

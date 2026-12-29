@@ -37,8 +37,7 @@ pub enum Drive {
     /// A lid: turns `shut` radians as the eye closes, blinks included.
     Lid { shut: f32 },
     /// A mouth gasping: opens `open` radians and shuts again, `rate` times
-    /// a second. It gapes as a strike winds up and lands, and shuts on what
-    /// it bites.
+    /// a second.
     Gasp { open: f32, rate: f32 },
     /// A jaw that strikes: opens `open` radians as the strike winds up, and
     /// snaps shut as it lands.
@@ -122,9 +121,6 @@ pub struct Dress {
     pub worn: Vec<Worn>,
     /// Cloth hung from the hips that the legs push out, if it wears any.
     pub drape: Option<Drape>,
-    /// Where its teeth meet, in the head's frame, for a walker that hangs on
-    /// to what it bites: its neck bends to bring them there.
-    pub mouth: Option<Vector3<f32>>,
 }
 
 impl Dress {
@@ -135,7 +131,6 @@ impl Dress {
             model,
             worn,
             drape: None,
-            mouth: None,
         }
     }
 
@@ -156,7 +151,6 @@ impl Dress {
         Self {
             model: Arc::new(self.model.with_materials(&material)),
             worn: self.worn.clone(),
-            mouth: self.mouth,
             drape: self.drape.as_ref().map(|drape| drape.recoloured(&material)),
         }
     }

@@ -104,7 +104,6 @@ mod tests {
                 ledge: None,
                 reach_for: None,
                 lying: None,
-                dragged: None,
             };
             animator.update(
                 DT,

@@ -14,8 +14,8 @@ use crate::character::grab::GrabConfig;
 use crate::character::ledge::{FaceBelow, LedgeSensor};
 use crate::character::locomotion::{LeanTowards, Ledge, LedgePhase};
 use crate::character::{
-    CharacterIntent, CharacterState, Dragged, Grounding, Immersion, LocomotionConfig,
-    LocomotionState, Throws,
+    CharacterIntent, CharacterState, Grounding, Immersion, LocomotionConfig, LocomotionState,
+    Throws,
 };
 use crate::components::{Orientation, Position, Rotation, Velocity};
 use crate::debug::{DebugLines, DebugOverlays};
@@ -83,7 +83,6 @@ impl<'a> System<'a> for CharacterAnimationSystem {
         ReadStorage<'a, Throws>,
         ReadStorage<'a, LedgeSensor>,
         ReadStorage<'a, LocomotionConfig>,
-        ReadStorage<'a, Dragged>,
         Read<'a, PhysicsResource>,
         WriteStorage<'a, CharacterAnimator>,
         Write<'a, DebugLines>,
@@ -108,7 +107,6 @@ impl<'a> System<'a> for CharacterAnimationSystem {
             throws,
             sensors,
             configs,
-            dragged,
             physics,
             mut animators,
             mut debug_lines,
@@ -180,7 +178,6 @@ impl<'a> System<'a> for CharacterAnimationSystem {
                             }),
                         judged: config.down,
                     }),
-                dragged: dragged.get(entity),
             };
             if let Some(throws) = throws.get(entity) {
                 animator.observe_throws(throws.this_frame(), dt);

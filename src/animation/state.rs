@@ -7,7 +7,6 @@ use nalgebra::{Point3, Vector2, Vector3};
 use crate::animation::humanoid::body_frame::BodyFrame;
 use crate::animation::humanoid::down::DownFigure;
 use crate::animation::humanoid::hang::Hang;
-use crate::animation::humanoid::struggle::Struggle;
 use crate::animation::pose::PoseFragment;
 use crate::character::ThrowingHand;
 
@@ -274,8 +273,6 @@ pub struct AnimationState {
     pub water_exit: Option<WaterExit>,
     /// A landing from the air still being followed through.
     pub landing: Option<LandingSquash>,
-    /// A struggle against something that drags the figure along.
-    pub struggle: Option<Struggle>,
     /// Throws being played out, oldest first; at most one per hand.
     pub throws: Vec<ThrowGesture>,
     /// The hands' hold on a ledge, while there is one.
@@ -334,7 +331,6 @@ impl AnimationState {
             water_entry: None,
             water_exit: None,
             landing: None,
-            struggle: None,
             throws: Vec::new(),
             hang: None,
             reach_for: None,

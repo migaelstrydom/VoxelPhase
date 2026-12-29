@@ -17,7 +17,7 @@ use crate::character::{
     CharacterIntent, CharacterState, Grounding, LocomotionConfig, LocomotionState,
 };
 use crate::components::{Orientation, PosedModel, Position, ProceduralMesh, Rotation, Velocity};
-use crate::creature::{Behaviour, Brain, Haul, MeleeAttack, Perception};
+use crate::creature::{Behaviour, Brain, MeleeAttack, Perception};
 use crate::debug::DebugLines;
 use crate::sensing::{ContactCandidates, SensorSet};
 use crate::time::Time;
@@ -73,7 +73,6 @@ impl<'a> System<'a> for StiltAnimationSystem {
         Write<'a, DebugLines>,
         ReadStorage<'a, CharacterState>,
         ReadStorage<'a, LocomotionConfig>,
-        ReadStorage<'a, Haul>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
@@ -96,7 +95,6 @@ impl<'a> System<'a> for StiltAnimationSystem {
             mut debug_lines,
             states,
             configs,
-            hauls,
         ) = data;
 
         let dt = time.delta_seconds();
@@ -119,7 +117,6 @@ impl<'a> System<'a> for StiltAnimationSystem {
                 .map(|c| c.candidates.as_slice())
                 .unwrap_or(&[]);
 
-            let biting = hauls.get(entity).and_then(Haul::biting);
             let mood = Mood {
                 alertness: brains
                     .get(entity)
@@ -133,8 +130,6 @@ impl<'a> System<'a> for StiltAnimationSystem {
                     .and_then(|perception| perception.target)
                     .filter(|target| target.since_seen < WATCH_MEMORY)
                     .map(|target| target.position),
-                biting: biting.map(|biting| biting.at),
-                strain: biting.map_or(0.0, |biting| biting.strain),
             };
 
             let down = states.get(entity).and_then(|state| match state.locomotion {

@@ -165,7 +165,6 @@ pub fn run(spec: &Run<'_>) -> Take {
                 ledge: None,
                 reach_for: None,
                 lying: None,
-                dragged: None,
             },
             &body.state,
             &intent,

@@ -27,6 +27,8 @@ const ON_THE_BEACH: (f32, f32) = (-17.0, -69.5);
 /// Away from the fish-walker on the lawn, and across the lawn from the pond.
 const SOUTH: Vector3<f32> = Vector3::new(0.0, 0.0, 1.0);
 const FROM_THE_POND: Vector3<f32> = Vector3::new(-1.0, 0.0, 0.0);
+/// Level, at the fish-walker as it hauls them to the pond.
+const AT_IT: Vector3<f32> = Vector3::new(0.94, 0.0, -0.33);
 /// The longest a script waits to be caught, s.
 const CAUGHT_WITHIN: f32 = 12.0;
 /// How often somebody at the jump button presses it, s.
@@ -111,7 +113,7 @@ fn grenade() -> Scenario {
         "Caught by the fish-walker, and a grenade thrown in its face",
         caught()
             .then(Beat::stand(0.8).named("held"))
-            .then(Beat::stand(0.5).throwing().named("throw"))
+            .then(Beat::stand(0.5).throwing_at(AT_IT).named("throw"))
             .then(Beat::stand(6.0).named("after")),
     )
 }

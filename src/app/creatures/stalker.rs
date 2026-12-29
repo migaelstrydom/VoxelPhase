@@ -1654,7 +1654,6 @@ impl StalkerDef {
             model: LOOK.exhibited(),
             worn: Self::pieces().into_iter().map(|(worn, _)| worn).collect(),
             drape: None,
-            mouth: None,
         }
         .draped(back_of_robe(Self::rig(), back))
     }

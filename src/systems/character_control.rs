@@ -146,7 +146,7 @@ impl<'a> System<'a> for CharacterControlSystem {
             // body in the air: the blow carries it.
             let staggering = harm.as_ref().is_some_and(|harm| harm.staggering > 0.0);
 
-            // Dragged, its hands are at what has it: it catches no edge.
+            // Dragged, it goes with what has it: it catches no edge.
             if held.is_some() {
                 target.edge = None;
             }
@@ -275,11 +275,8 @@ impl<'a> System<'a> for CharacterControlSystem {
                 (Some(wall), _, _) => Some((wall, config.turn_aggression)),
                 (None, Some(aim), _) => Some((aim, config.throw_turn_aggression)),
                 (None, None, Some(flight)) => Some((flight, config.turn_aggression)),
-                // One dragged off faces what has them, and pulls away from it
-                // backwards.
-                (None, None, None) => held
-                    .map(|dragged| across(dragged.by.coords - pos.0, &up))
-                    .or(target.face)
+                (None, None, None) => target
+                    .face
                     .filter(|face| face.magnitude() > 0.001)
                     .or_else(|| (move_dir.magnitude() > 0.001).then_some(move_dir))
                     .map(|heading| (heading, config.turn_aggression)),
@@ -952,20 +949,14 @@ mod tests {
             .expect("the character keeps its grounding");
     }
 
-    /// Dragged by what is east of them, somebody who does nothing slides
-    /// after it, somebody who pushes digs in, and both turn to face it.
+    /// Dragged, somebody who does nothing slides along, and somebody who
+    /// pushes digs in.
     #[test]
-    fn a_dragged_character_faces_what_has_it_and_slides_unless_it_pushes() {
+    fn a_dragged_character_slides_unless_it_pushes() {
         let (world, entity) = character_world(true);
-        let dragged = Dragged {
-            by: Point3::new(0.3, 0.2, 0.0),
-            since_tug: 1.0,
-        };
-        let _ = world.write_storage::<Dragged>().insert(entity, dragged);
+        let _ = world.write_storage::<Dragged>().insert(entity, Dragged);
         CharacterControlSystem.run_now(&world);
-        let drive = intent_of(&world, entity);
-        assert!(drive.slack);
-        assert!(drive.angular_target.y > 0.0, "{:?}", drive.angular_target);
+        assert!(intent_of(&world, entity).slack);
 
         world
             .write_storage::<CharacterIntent>()
@@ -976,7 +967,6 @@ mod tests {
         let drive = intent_of(&world, entity);
         assert!(!drive.slack);
         assert!(drive.linear_target.x < 0.0, "{:?}", drive.linear_target);
-        assert!(drive.angular_target.y > 0.0, "it turned its back to it");
     }
 
     /// The passenger case, end to end: no input, standing on a deck running

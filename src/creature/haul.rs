@@ -24,7 +24,7 @@
 
 use std::f32::consts::TAU;
 
-use nalgebra::{Isometry3, Point3, Vector3};
+use nalgebra::{Point3, Vector3};
 use specs::{
     Component, DenseVecStorage, Entities, Entity, Join, LendJoin, Read, ReadStorage, System, Write,
     WriteStorage,
@@ -51,9 +51,6 @@ use crate::water::{WaterQuery, WaterWorld};
 
 /// How far above its victim's centre it holds them, m: by the shoulders.
 const HOLDS_AT: f32 = 0.2;
-
-/// How far from the middle of its victim, m, its teeth are in them.
-const TEETH_AT: f32 = 0.17;
 
 /// How far off it looks for water, m, and in how many ways round it.
 const LOOKS_FOR_WATER: f32 = 24.0;
@@ -97,8 +94,8 @@ const NECK_GIVES: f32 = 6.0;
 pub struct HaulConfig {
     /// Where its mouth has them, from its body's centre, m: +z ahead of it.
     pub mouth: Vector3<f32>,
-    /// How far up or down its neck reaches from there, m.
-    pub neck: f32,
+    /// How far down and up its hold reaches from there, m.
+    pub reach: (f32, f32),
     /// How hard it can pull, N: borne down by as much, it gets no further.
     pub pull: f32,
     /// How hard a pull its teeth slip at, N.
@@ -122,9 +119,9 @@ impl HaulConfig {
     }
 
     /// The height of its mouth over its centre when what it holds is
-    /// `height` over it: as near as its neck reaches.
+    /// `height` over it: as near as its hold reaches.
     fn mouth_height(&self, height: f32) -> f32 {
-        height.clamp(self.mouth.y - self.neck, self.mouth.y + self.neck)
+        height.clamp(self.mouth.y - self.reach.0, self.mouth.y + self.reach.1)
     }
 
     /// The joint its mouth holds `victim` by, from the body `hauler`.
@@ -275,8 +272,6 @@ struct Hauling {
     /// The way it last went, and the way it faces (level, unit length).
     way: Vector3<f32>,
     facing: Vector3<f32>,
-    /// Where its teeth are in its victim.
-    at: Point3<f32>,
     /// How hard the joint has pulled along the ground of late, N.
     load: f32,
     /// How fast its neck is bending up, m/s at the mouth.
@@ -289,15 +284,6 @@ struct Hauling {
 pub struct Haul {
     pub config: HaulConfig,
     hauling: Option<Hauling>,
-}
-
-/// What a creature that hangs on to somebody is seen doing.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Biting {
-    /// Where its teeth are in them, in the world.
-    pub at: Point3<f32>,
-    /// How hard it is pulling, from 0 to 1: all it can.
-    pub strain: f32,
 }
 
 impl Haul {
@@ -313,27 +299,11 @@ impl Haul {
         self.hauling.map(|hauling| hauling.hold.victim)
     }
 
-    /// What it is seen doing, while it has hold of somebody.
-    pub fn biting(&self) -> Option<Biting> {
-        self.hauling.map(|hauling| Biting {
-            at: hauling.at,
-            strain: (hauling.load / self.config.pull).min(1.0),
-        })
-    }
-
-    /// Let the mouth of `hauler` go up or down with what it holds, and read
-    /// how hard the two of them pull. `false` if the joint or a body of it
-    /// is gone.
-    fn follow(&mut self, dt: f32, world: &mut PhysicsWorld, hauler: RigidBodyHandle) -> bool {
+    /// Let its mouth go up or down with what it holds, and read how hard the
+    /// two of them pull. `false` if the joint is gone, as it is with either
+    /// body.
+    fn follow(&mut self, dt: f32, world: &mut PhysicsWorld) -> bool {
         let Some(hauling) = &mut self.hauling else {
-            return false;
-        };
-        let bodies = world.body(hauler).zip(world.body(hauling.hold.held()));
-        let Some((frame, held)) = bodies.map(|(hauler, held)| {
-            let held = held.position() + held.rotation() * Vector3::y() * HOLDS_AT;
-            let frame = Isometry3::from_parts(hauler.position().coords.into(), hauler.rotation());
-            (frame, held)
-        }) else {
             return false;
         };
         let pulled = hauling.hold.pulled(world);
@@ -354,7 +324,6 @@ impl Haul {
             .mouth_height(local_anchor_a.y + hauling.bending * dt);
         *anchor_velocity = Vector3::y() * ((height - local_anchor_a.y) / dt.max(1e-4));
         local_anchor_a.y = height;
-        hauling.at = held + steering::seek(held, frame.translation.vector.into()) * TEETH_AT;
         hauling.load += (pulled.xz().norm() - hauling.load) * (1.0 - (-FEELS * dt).exp());
         true
     }
@@ -447,7 +416,7 @@ impl<'a> System<'a> for HaulSystem {
                 taken.extend(haul.victim());
             }
 
-            let holds = haul.follow(dt, world, body.0);
+            let holds = haul.follow(dt, world);
             let config = haul.config;
             let still_on = haul.hauling.as_mut().is_some_and(|hauling| {
                 let victim = hauling.hold.victim;
@@ -490,13 +459,7 @@ impl<'a> System<'a> for HaulSystem {
                     ..CharacterIntent::default()
                 };
             }
-            let _ = dragged.insert(
-                hauling.hold.victim,
-                Dragged {
-                    by: hauling.at,
-                    since_tug,
-                },
-            );
+            let _ = dragged.insert(hauling.hold.victim, Dragged);
             log.add(
                 format!("Creature/{}/Hauling", entity.id()),
                 format!(
@@ -546,7 +509,6 @@ fn bite(
         bound,
         way: back,
         facing: -back,
-        at,
         load: 0.0,
         bending: 0.0,
     })
@@ -566,7 +528,7 @@ mod tests {
 
     const CONFIG: HaulConfig = HaulConfig {
         mouth: Vector3::new(0.0, 0.0, 0.4),
-        neck: 0.3,
+        reach: (0.3, 0.2),
         pull: 1000.0,
         slips_at: 2000.0,
         pace: 0.5,
@@ -711,9 +673,7 @@ mod tests {
         let (direction, face) = backs_away(&world);
         assert!((direction - Vector3::x() * CONFIG.pace).norm() < 1e-3);
         assert!((face.unwrap() + Vector3::x()).norm() < 1e-3);
-        let dragged = world.read_storage::<Dragged>();
-        let by = dragged.get(victim).unwrap().by;
-        assert!(by.x > 0.0 && by.coords.norm() < 0.4, "held at {by:?}");
+        assert!(world.read_storage::<Dragged>().contains(victim));
     }
 
     #[test]
@@ -784,6 +744,14 @@ mod tests {
         HaulSystem.run_now(&world);
         let holds = [ahead, behind].map(|biter| victim_of(&world, biter).is_some());
         assert_eq!(holds.iter().filter(|holds| **holds).count(), 1);
+    }
+
+    #[test]
+    fn its_hold_follows_them_as_far_as_it_reaches() {
+        let rest = CONFIG.mouth.y;
+        assert_eq!(CONFIG.mouth_height(rest - 0.1), rest - 0.1);
+        assert_eq!(CONFIG.mouth_height(rest - 1.0), rest - 0.3);
+        assert_eq!(CONFIG.mouth_height(rest + 1.0), rest + 0.2);
     }
 
     #[test]

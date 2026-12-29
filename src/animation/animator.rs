@@ -15,7 +15,6 @@ use super::humanoid::hang::{FigureNow, Hang, LedgeReading};
 use super::humanoid::pose_state::{AirKind, Gait, PoseState, SampleCtx, Stroke, TickCtx};
 use super::humanoid::skeleton::{generate_character_mesh, Skeleton};
 use super::humanoid::stride_sync;
-use super::humanoid::struggle::Struggle;
 use super::humanoid::upper_state::{UpperSampleCtx, UpperState, UpperTickCtx};
 use super::legged::{LeggedLocomotion, LocomotionCtx};
 use super::pose::{Crossfade, Linear, PoseFragment};
@@ -23,8 +22,8 @@ use super::state::{AnimationState, FootState, ThrowGesture, WaterEntry, WaterExi
 use crate::character::grab::GrabConfig;
 use crate::character::locomotion::{Hop, Jump, TakeoffPhase};
 use crate::character::{
-    ArmState, CharacterIntent, CharacterState, Dragged, Grounding, Immersion, LocomotionState,
-    ThrowStroke, ThrowingHand,
+    ArmState, CharacterIntent, CharacterState, Grounding, Immersion, LocomotionState, ThrowStroke,
+    ThrowingHand,
 };
 use crate::rendering::vertex::Vertex;
 use crate::sensing::{ContactCandidate, Probe};
@@ -82,8 +81,6 @@ pub struct BodyReading<'a> {
     /// How the body lies, while it is out of the character's control
     /// (knocked down) and drawn as it lies.
     pub lying: Option<Lying>,
-    /// What has hold of the character and hauls it along, if anything does.
-    pub dragged: Option<&'a Dragged>,
 }
 
 /// The character animation driver.
@@ -283,12 +280,7 @@ impl CharacterAnimator {
 
         // Tick the foot placer before sampling so the pose layer reads a
         // current foot position. Off the legs, the feet come from the
-        // airborne and swimming samplers. Dragged, they step the way the body
-        // is hauled, whichever way it pushes.
-        let push = match body.dragged {
-            Some(_) => Vector3::zeros(),
-            None => target.direction,
-        };
+        // airborne and swimming samplers.
         let legs = leg_mode(&character_state.locomotion);
         self.tick_locomotion(
             dt,
@@ -296,7 +288,7 @@ impl CharacterAnimator {
             yaw,
             velocity,
             support_velocity,
-            push,
+            target,
             &new_pose,
             legs,
         );
@@ -413,11 +405,6 @@ impl CharacterAnimator {
             Some(squash) => squash.applied_to(fragment),
             None => fragment,
         };
-        self.state.struggle = Struggle::advanced(self.state.struggle, body.dragged, dt);
-        let fragment = match self.state.struggle {
-            Some(struggle) => struggle.applied_to(fragment, facing),
-            None => fragment,
-        };
         self.apply_fragment_to_state(&fragment);
         self.skeleton
             .apply_fragment(&fragment, &self.state, &self.config);
@@ -470,7 +457,7 @@ impl CharacterAnimator {
         yaw: f32,
         velocity: Vector3<f32>,
         support_velocity: Vector3<f32>,
-        push: Vector3<f32>,
+        target: &CharacterIntent,
         next_pose: &PoseState,
         mode: LegMode,
     ) {
@@ -494,7 +481,7 @@ impl CharacterAnimator {
             yaw,
             velocity,
             support_velocity,
-            intent_direction: push,
+            intent_direction: target.direction,
             mode,
             step_height,
             stride_gain,

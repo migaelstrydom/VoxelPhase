@@ -166,6 +166,9 @@ as those are.
 - **Bell-carrier: toll.** It slams its bell down, and a shock wave runs out
   along the ground in a ring, shoving the player and anything loose. Jumped
   over.
+- **The drag's animation, and the mussel's.** Nothing is drawn of either hold:
+  the player who is held only walks or slides, and the fish-walker's jaw and
+  neck do not follow what it has bitten.
 - **Egg-walkers: cut off.** Some chase while others run ahead to block.
 - **Piper: gust.** A steady wind at whoever is close, or in the air.
 

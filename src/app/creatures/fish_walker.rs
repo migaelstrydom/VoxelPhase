@@ -4,7 +4,8 @@
 //! The amphibian. It walks the shore and walks on into the water after
 //! whoever it is following, so a lake is no refuge from it. It gapes and
 //! bites, and hangs on: whom it has caught it hauls to the water, walking
-//! backwards, until they jump themselves free. `visual_bench fish_walker` shows it.
+//! backwards, until they jump themselves free.
+//! `visual_bench fish_walker` shows it.
 //!
 //! ```text
 //!   trunk   scaled, dark-backed, the belly blown and pale and let down
@@ -104,8 +105,10 @@ const BITE: Punch = Punch { speed: 0.0 };
 /// How far ahead of its body's middle its teeth hold them by the middle of
 /// theirs, m: just clear of touching.
 const HOLDS_AHEAD: f32 = 0.55;
-/// How far up and down its neck follows them, m.
-const NECK_REACH: f32 = 0.35;
+/// How far down and up from its mouth its hold follows them, m: down to
+/// somebody on their feet beside it, and up less, to one who floats, because
+/// its neck is not drawn reaching.
+const HOLD_REACHES: (f32, f32) = (0.35, 0.15);
 /// How hard it pulls, N: more than the player does walking the other way,
 /// which halves its pace and does not stop it; and how hard a pull its teeth
 /// slip at.
@@ -153,8 +156,8 @@ const RUST: (f32, f32, f32) = (0.3, 0.13, 0.06);
 
 /// Where the lower jaw turns, in the head's frame.
 const JAW_PIVOT: (f32, f32, f32) = (0.0, -0.075, 0.262);
-/// Where its teeth meet, in the head's frame.
-const MOUTH: (f32, f32, f32) = (0.0, -0.05, 0.4);
+/// How high its teeth meet, m, in the head's frame.
+const MOUTH_HEIGHT: f32 = -0.05;
 /// How far its jaw drops, radians, and how many times a second it gasps.
 const GASP: f32 = 0.42;
 const GASP_RATE: f32 = 1.25;
@@ -1176,7 +1179,6 @@ impl FishWalkerDef {
             model,
             worn: Self::worn(),
             drape: None,
-            mouth: Some(point(MOUTH)),
         }
     }
 
@@ -1192,8 +1194,8 @@ impl FishWalkerDef {
         let rig = Self::rig();
         let head = 0.5 * rig.body_height() - rig.head_radius;
         HaulConfig {
-            mouth: Vector3::new(0.0, head + MOUTH.1, HOLDS_AHEAD),
-            neck: NECK_REACH,
+            mouth: Vector3::new(0.0, head + MOUTH_HEIGHT, HOLDS_AHEAD),
+            reach: HOLD_REACHES,
             pull: PULL,
             slips_at: TEETH_SLIP,
             pace: HAULS_AT,

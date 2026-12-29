@@ -70,7 +70,7 @@ pub use brain::{Behaviour, Brain, BrainSystem, Temperament};
 pub use collectable::{Collectable, CollectionSystem, Reward};
 pub use edges::{EdgeSystem, KeepsOffEdges};
 pub use flyer::{FlightPose, Flyer, FlyerLocomotionSystem, Wing, WingBeat};
-pub use haul::{Biting, Haul, HaulConfig, HaulSystem};
+pub use haul::{Haul, HaulConfig, HaulSystem};
 pub use lobber::{
     Cheeks, Gaze, Lobber, LobberBody, LobberSystem, Puffing, Rider, Showing, Strut, Swell, Throw,
 };
