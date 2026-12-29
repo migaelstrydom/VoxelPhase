@@ -13,15 +13,15 @@ use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::target::images::{ColorTarget, DepthBuffer, MultisampledTarget};
 use crate::rendering::target::output::FrameOutput;
-use crate::rendering::target::refraction::RefractionCopy;
+use crate::rendering::target::refraction::RefractionTarget;
 
 /// Depth format used by both render passes. 32-bit: the water reads the
 /// ground's depth below its surface from it to the pixel, which 16 bits
 /// resolve only to centimetres a few metres out.
 pub const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
 
-/// How many samples a pixel the opaque scene is drawn with, so its edges and
-/// what is thinner than a pixel are smooth. Every Vulkan device can do four.
+/// How many samples a pixel the scene is drawn with, so its edges and what is
+/// thinner than a pixel are smooth. Every Vulkan device can do four.
 pub const SCENE_SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
 
 /// What geometry is drawn into.
@@ -32,8 +32,8 @@ pub const SCENE_SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
 pub struct FrameTargets {
     pub extent: vk::Extent2D,
 
-    /// The opaque scene, before its samples are resolved into `color_target`
-    /// and `depth_buffer`.
+    /// The scene, before its samples are resolved into `color_target` and
+    /// `depth_buffer`.
     pub multisampled_color: MultisampledTarget,
     pub multisampled_depth: MultisampledTarget,
 
@@ -44,15 +44,20 @@ pub struct FrameTargets {
     /// Depth buffer shared by both render passes.
     pub depth_buffer: DepthBuffer,
 
-    /// The scene as it stood before the water, for the water to refract.
-    pub refraction: RefractionCopy,
+    /// The scene beyond the water, for the water to refract.
+    pub refraction: RefractionTarget,
 
-    /// Framebuffer for the opaque pass: the multisampled targets, and what
-    /// they are resolved into.
-    pub opaque_framebuffer: vk::Framebuffer,
+    /// Framebuffer for the scene pass that finishes the scene: the
+    /// multisampled targets, resolved into the colour target and the depth
+    /// buffer.
+    pub scene_framebuffer: vk::Framebuffer,
 
-    /// Framebuffer for the blended pass and the pass that resumes it after
-    /// the refraction copy (HDR colour target + depth).
+    /// Framebuffer for the scene beyond the water: the same samples, resolved
+    /// into `refraction`.
+    pub beyond_water_framebuffer: vk::Framebuffer,
+
+    /// Framebuffer for what is blended over the resolved scene: the colour
+    /// target and the depth buffer.
     pub blended_framebuffer: vk::Framebuffer,
 
     /// One per output image, for the transparent render pass.
@@ -65,7 +70,7 @@ impl FrameTargets {
     pub fn new(
         vulkan_context: &VulkanContext,
         output: &dyn FrameOutput,
-        opaque_renderpass: vk::RenderPass,
+        scene_renderpass: vk::RenderPass,
         blended_renderpass: vk::RenderPass,
         transparent_renderpass: vk::RenderPass,
         scene_color_format: vk::Format,
@@ -78,7 +83,7 @@ impl FrameTargets {
         let color_target = ColorTarget::new(vulkan_context, extent, scene_color_format)?;
         let depth_buffer = DepthBuffer::new(vulkan_context, extent, DEPTH_FORMAT)?;
         let refraction =
-            RefractionCopy::new(vulkan_context, extent, scene_color_format, DEPTH_FORMAT)?;
+            RefractionTarget::new(vulkan_context, extent, scene_color_format, DEPTH_FORMAT)?;
 
         let multisampled_color =
             MultisampledTarget::colour(vulkan_context, extent, scene_color_format, SCENE_SAMPLES)?;
@@ -94,17 +99,18 @@ impl FrameTargets {
                 .layers(1);
             unsafe { device.device.create_framebuffer(&info, None) }
         };
-        let resolved = [color_target.view.handle(), depth_buffer.view.handle()];
-        let opaque_framebuffer = framebuffer(
-            opaque_renderpass,
-            &[
+        let resolving_into = |colour, depth| {
+            let samples = [
                 multisampled_color.view.handle(),
                 multisampled_depth.view.handle(),
-                resolved[0],
-                resolved[1],
-            ],
-        )
-        .map_err(|e| EngineError::Framebuffer(format!("opaque creation: {:?}", e)))?;
+            ];
+            framebuffer(scene_renderpass, &[samples[0], samples[1], colour, depth])
+                .map_err(|e| EngineError::Framebuffer(format!("scene creation: {:?}", e)))
+        };
+        let resolved = [color_target.view.handle(), depth_buffer.view.handle()];
+        let scene_framebuffer = resolving_into(resolved[0], resolved[1])?;
+        let beyond_water_framebuffer =
+            resolving_into(refraction.colour_view(), refraction.depth_view())?;
         let blended_framebuffer = framebuffer(blended_renderpass, &resolved)
             .map_err(|e| EngineError::Framebuffer(format!("blended creation: {:?}", e)))?;
 
@@ -122,7 +128,8 @@ impl FrameTargets {
             color_target,
             depth_buffer,
             refraction,
-            opaque_framebuffer,
+            scene_framebuffer,
+            beyond_water_framebuffer,
             blended_framebuffer,
             transparent_framebuffers,
             device,
@@ -135,7 +142,10 @@ impl Drop for FrameTargets {
         unsafe {
             self.device
                 .device
-                .destroy_framebuffer(self.opaque_framebuffer, None);
+                .destroy_framebuffer(self.scene_framebuffer, None);
+            self.device
+                .device
+                .destroy_framebuffer(self.beyond_water_framebuffer, None);
             self.device
                 .device
                 .destroy_framebuffer(self.blended_framebuffer, None);

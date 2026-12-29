@@ -6,10 +6,10 @@
 //! ```text
 //!   FrameTargets            FrameOutput (trait)
 //!   ────────────            ───────────────────
-//!   opaque, multisampled    SwapchainOutput  → window
+//!   scene, multisampled     SwapchainOutput  → window
 //!   HDR colour target
 //!   depth buffer            OffscreenOutput  → PNG / raw pixels
-//!   refraction copy
+//!   refraction target
 //!   framebuffers
 //! ```
 //!
@@ -30,7 +30,7 @@ pub use frame_targets::FrameTargets;
 pub use images::{ColorTarget, DepthBuffer, MultisampledTarget};
 pub use offscreen::OffscreenOutput;
 pub use output::{AcquiredFrame, FrameOutput};
-pub use refraction::RefractionCopy;
+pub use refraction::RefractionTarget;
 pub use screenshot::Screenshot;
 pub use swapchain::{SurfaceInfo, SwapchainOutput};
 pub use sync::FrameSync;

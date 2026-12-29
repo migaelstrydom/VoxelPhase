@@ -36,7 +36,7 @@ use crate::rendering::in_flight::{FrameSlot, InFlightFrame, PerFrame};
 use crate::rendering::material::{MaterialManager, SurfaceParams};
 use crate::rendering::mesh_source::{MeshBindings, MeshBuffers};
 use crate::rendering::overlay::{OverlayGeometry, OverlayRenderer};
-use crate::rendering::pipeline::{GraphicsPipeline, GraphicsPipelineConfig};
+use crate::rendering::pipeline::{BlendedOver, GraphicsPipeline, GraphicsPipelineConfig};
 use crate::rendering::post::PostProcessRenderer;
 use crate::rendering::profile::{GpuSpan, GpuTimer, RenderProfile, RenderStage};
 use crate::rendering::reflection::{
@@ -207,10 +207,6 @@ fn camera_forward(view: &Matrix4<f32>) -> Vector3<f32> {
 // camera than the one being rendered. It lives beside the type it builds
 // because that is where it is unit-tested against the matrix convention.
 
-/// The main renderer that orchestrates frame rendering.
-///
-/// This is a thin layer that coordinates the pipeline, output, frame targets,
-/// frame data and descriptor management to render frames.
 /// An opaque draw held back until the scene's draws are recorded, so that a
 /// run of them shares one set of bindings.
 #[derive(Clone, Copy, Debug)]
@@ -221,6 +217,17 @@ struct HeldDraw {
     wireframe: bool,
 }
 
+/// The camera a frame's sky is drawn for.
+#[derive(Clone, Copy, Debug)]
+struct SkyView {
+    view: Matrix4<f32>,
+    projection: Matrix4<f32>,
+}
+
+/// The main renderer that orchestrates frame rendering.
+///
+/// This is a thin layer that coordinates the pipeline, output, frame targets,
+/// frame data and descriptor management to render frames.
 pub struct Renderer {
     pub pipeline: GraphicsPipeline,
     /// Where finished frames go. Boxed rather than generic so that a caller
@@ -253,7 +260,7 @@ pub struct Renderer {
     pub fire_renderer: FireRenderer,
     /// HDR resolve: tonemapping and bloom between the opaque and transparent passes.
     pub post_process: PostProcessRenderer,
-    /// Sun shadow map, filled from the same draws the opaque pass issues.
+    /// Sun shadow map, filled from the same draws the scene pass takes.
     pub shadow: ShadowRenderer,
     /// Reflection probes: small cube maps, captured from the same draws, of
     /// what surrounds the objects whose materials ask to reflect it.
@@ -261,17 +268,17 @@ pub struct Renderer {
     /// Active fire instances with their GPU resources. Keyed by entity index.
     pub active_fires: Vec<(specs::Entity, ActiveFire)>,
     /// Opaque scene draws, in the order they were issued, held back to be
-    /// recorded together at the end of the opaque pass.
+    /// recorded together when the scene is drawn.
     opaque_draws: Vec<HeldDraw>,
-    /// Blended scene draws held back for the sorted flush at the end of the
-    /// opaque pass.
+    /// Blended scene draws held back for the sorted flush once the opaque
+    /// ones are down.
     transparent_queue: TransparentQueue,
     /// This frame's water surfaces, which the flush divides blended draws
     /// and particles by. Empty until the water is submitted.
     water_divide: WaterDivide,
-    /// The pixels this frame's water can read, which the refraction copy
-    /// is limited to. `None` when no water is in view.
-    water_footprint: Option<vk::Rect2D>,
+    /// The view this frame's sky is drawn for, held back with the rest of the
+    /// scene. `None` until the sky is submitted.
+    sky_view: Option<SkyView>,
     /// Where the camera is this frame, as `update_scene` was told. Held
     /// because sorting blended draws needs it and a draw call has no reason
     /// to be handed it again.
@@ -369,7 +376,7 @@ impl Renderer {
         let targets = FrameTargets::new(
             &vulkan_context,
             output.as_ref(),
-            pipeline.renderpass,
+            pipeline.scene_renderpass,
             pipeline.blended_renderpass,
             pipeline.transparent_renderpass,
             SCENE_HDR_FORMAT,
@@ -440,16 +447,16 @@ impl Renderer {
         )?;
 
         // Create particle renderer (scene pass, interleaved with blended geometry)
-        let particle_renderer =
-            ParticleRenderer::new(Arc::clone(&vulkan_context), pipeline.blended_renderpass)?;
+        let particle_renderer = ParticleRenderer::new(Arc::clone(&vulkan_context), &pipeline)?;
 
-        // Create sky renderer (opaque pass)
-        let sky_renderer = SkyRenderer::new(Arc::clone(&vulkan_context), pipeline.renderpass)?;
+        // Create sky renderer (scene pass)
+        let sky_renderer =
+            SkyRenderer::new(Arc::clone(&vulkan_context), pipeline.scene_renderpass)?;
 
-        // Create water renderer (scene pass, samples the refraction copy)
+        // Create water renderer (scene pass, samples the refraction target)
         let water_renderer = WaterRenderer::new(
             Arc::clone(&vulkan_context),
-            pipeline.blended_renderpass,
+            pipeline.scene_renderpass,
             &targets.refraction,
         )?;
 
@@ -484,7 +491,7 @@ impl Renderer {
             opaque_draws: Vec::new(),
             transparent_queue: TransparentQueue::new(),
             water_divide: WaterDivide::none(),
-            water_footprint: None,
+            sky_view: None,
             camera_pos: Vector3::zeros(),
             detail: None,
             probe_view: ViewVolume::EVERYTHING,
@@ -539,7 +546,7 @@ impl Renderer {
         self.targets = FrameTargets::new(
             &self.vulkan_context,
             self.output.as_ref(),
-            self.pipeline.renderpass,
+            self.pipeline.scene_renderpass,
             self.pipeline.blended_renderpass,
             self.pipeline.transparent_renderpass,
             SCENE_HDR_FORMAT,
@@ -575,8 +582,8 @@ impl Renderer {
     }
 
     /// Begin a new frame: wait for the frame that last used this slot, acquire
-    /// an output image, start the command buffer. Call `begin_opaque_pass()`
-    /// after any pre-pass compute work (e.g. fire simulation) is recorded.
+    /// an output image, start the command buffer. The scene is then submitted
+    /// in any order, and drawn by [`Self::begin_transparent_pass`].
     ///
     /// The wait is for the frame before last, not the last one: that one may
     /// still be drawing while this one is recorded.
@@ -617,7 +624,7 @@ impl Renderer {
         self.overlay.begin_frame(slot);
         self.water_renderer.begin_frame(slot);
         self.water_divide = WaterDivide::none();
-        self.water_footprint = None;
+        self.sky_view = None;
 
         // Everything fallible that costs nothing to redo goes first, so the
         // acquire is the last step that can fail. An acquired swapchain image
@@ -703,41 +710,6 @@ impl Renderer {
         &self.frame().timer
     }
 
-    /// Begin the opaque render pass. Call after `begin_frame()` and any
-    /// pre-pass compute dispatches.
-    pub fn begin_opaque_pass(&self, cb: vk::CommandBuffer) {
-        let clear_values = [
-            vk::ClearValue {
-                color: vk::ClearColorValue {
-                    float32: [0.3, 0.5, 0.8, 1.0],
-                },
-            },
-            vk::ClearValue {
-                depth_stencil: vk::ClearDepthStencilValue {
-                    depth: 1.0,
-                    stencil: 0,
-                },
-            },
-        ];
-
-        let render_pass_begin = vk::RenderPassBeginInfo::default()
-            .render_pass(self.pipeline.renderpass)
-            .framebuffer(self.targets.opaque_framebuffer)
-            .render_area(self.targets.extent.into())
-            .clear_values(&clear_values);
-
-        self.timer().end(cb, GpuSpan::FireSim);
-        self.timer().begin(cb, GpuSpan::Scene);
-
-        unsafe {
-            self.vulkan_context.device().cmd_begin_render_pass(
-                cb,
-                &render_pass_begin,
-                vk::SubpassContents::INLINE,
-            );
-        }
-    }
-
     /// Update per-frame scene data (camera and lighting).
     /// Call this once at the start of each frame, before any draw calls.
     ///
@@ -811,19 +783,13 @@ impl Renderer {
         self.sky_renderer.update(delta_time);
     }
 
-    /// Render the procedural sky.
-    ///
-    /// Should be called immediately after begin_frame and update_scene,
-    /// before any geometry is drawn. The sky renders without depth testing
-    /// so it will appear behind all other objects.
-    pub fn render_sky(
-        &self,
-        cb: vk::CommandBuffer,
-        view_matrix: &Matrix4<f32>,
-        proj_matrix: &Matrix4<f32>,
-    ) -> EngineResult<()> {
-        self.sky_renderer
-            .render(cb, view_matrix, proj_matrix, self.targets.extent)
+    /// Hand the frame's sky to the renderer, to be drawn behind everything
+    /// else in the scene. A frame without one shows the clear colour.
+    pub fn submit_sky(&mut self, view: &Matrix4<f32>, projection: &Matrix4<f32>) {
+        self.sky_view = Some(SkyView {
+            view: *view,
+            projection: *projection,
+        });
     }
 
     /// Draw a complete model with per-part transforms applied.
@@ -1331,8 +1297,8 @@ impl Renderer {
     ///
     /// Everything else a draw needs is committed here — the shading
     /// parameters into the frame's surface table, the caster into the shadow
-    /// pass. Scene draws are then held back and recorded together at the end
-    /// of the opaque pass: blended ones because their order depends on what
+    /// pass. Scene draws are then held back and recorded together when the
+    /// scene is drawn: blended ones because their order depends on what
     /// else the frame contains, opaque ones so a run of them shares one set
     /// of bindings. Overlay draws land after the scene is resolved and are
     /// recorded where they are issued.
@@ -1470,8 +1436,7 @@ impl Renderer {
         }
     }
 
-    /// Hold an opaque draw back for the scene pass, recorded at the end of
-    /// the opaque pass.
+    /// Hold an opaque draw back for the scene pass.
     fn hold_opaque(&mut self, geometry: GeometryDraw, wireframe: bool) {
         self.recording.counters.opaque_draws += 1;
         self.opaque_draws.push(HeldDraw {
@@ -1516,13 +1481,14 @@ impl Renderer {
         )
     }
 
-    /// Record the frame's held scene draws: the opaque ones in the order they
-    /// were issued, then the blended ones farthest first.
+    /// Draw the frame's scene into the HDR scene target: the sky, the held
+    /// opaque draws in the order they were issued, then the blended ones
+    /// farthest first, so that glass is exposed, tonemapped and bloomed with
+    /// everything behind it rather than pasted on after the resolve.
     ///
-    /// Call once, after the last opaque draw and before the opaque pass ends —
-    /// these draws go into the HDR scene target, so that glass is exposed,
-    /// tonemapped and bloomed with everything behind it rather than pasted on
-    /// after the resolve.
+    /// Call once, when the whole scene has been submitted. Begins the render
+    /// pass it leaves open: how much of the scene the first one draws depends
+    /// on whether there is water in view.
     ///
     /// Two blended streams are merged here, both ordered by distance from the
     /// camera: the blended meshes held back by the queue, and the frame's
@@ -1544,22 +1510,42 @@ impl Renderer {
     /// far and near surfaces; splitting them by cull mode is what puts those
     /// two in order.
     ///
-    /// The opaque draws are multisampled, and resolved before anything is
-    /// blended over them. Water divides the blended draws in two
-    /// ([`WaterDivide`]). With water in the frame the blended pass is ended
-    /// once what lies beyond the surface is down, the scene is copied for the
-    /// water to refract, and a resumed pass draws the water and then
-    /// everything this side of it:
+    /// The sky and the opaque draws are multisampled, and resolved before the
+    /// blended ones go over them. Water divides the blended draws in two
+    /// ([`WaterDivide`]). It is multisampled too, so that at the edge of what
+    /// stands in front of it, it covers what that leaves of the pixel and no
+    /// more. With water in view, what lies beyond the surface is therefore
+    /// drawn over the scene's samples, which are resolved for the water to
+    /// refract and then taken up again for the water itself:
     ///
     /// ```text
-    ///   opaque ─▶ ┊resolve┊ ─▶ blended beyond ─▶ ┊copy┊ ─▶ water ─▶ blended near
-    ///   └ opaque pass ────┘   └─ blended pass ─┘        └─ resumed blended pass ─┘
+    ///   sky ─▶ opaque ─▶ blended beyond ─▶ ┊resolve┊ ─▶ water ─▶ ┊resolve┊ ─▶ blended near
+    ///   └────── beyond-water pass ──────┘   samples   └ water ┘               └ blended ──┘
+    ///                                         kept       pass                      pass
     /// ```
     ///
-    /// A mesh through the surface is drawn in both, each time clipped to its
-    /// own side of the level. Returns the GPU span left open, which closes
-    /// with the pass.
+    /// A mesh through the surface is drawn on both sides of it, each time
+    /// clipped to its own side of the level. Returns the GPU span left open,
+    /// which closes with the pass.
     fn record_scene_draws(&mut self, cb: vk::CommandBuffer) -> GpuSpan {
+        self.timer().end(cb, GpuSpan::FireSim);
+        self.timer().begin(cb, GpuSpan::Scene);
+        let (pipeline, targets) = (&self.pipeline, &self.targets);
+        let has_water = !self.water_renderer.is_empty();
+        if has_water {
+            self.begin_scene_pass(
+                cb,
+                pipeline.beyond_water_renderpass,
+                targets.beyond_water_framebuffer,
+            );
+        } else {
+            self.begin_scene_pass(cb, pipeline.scene_renderpass, targets.scene_framebuffer);
+        }
+        if let Some(sky) = &self.sky_view {
+            self.sky_renderer
+                .render(cb, &sky.view, &sky.projection, targets.extent);
+        }
+
         // Taken out of the queue so the recording loop is not holding a borrow
         // of `self` through calls that need `&self` for the device.
         let blended: Vec<(BlendedDraw, Side)> = self
@@ -1585,58 +1571,43 @@ impl Renderer {
             }
         }
 
-        // The opaque scene's samples are resolved as its pass ends; what is
-        // blended goes over the resolved pixels.
-        let device = self.vulkan_context.device();
-        let blend = vk::RenderPassBeginInfo::default()
-            .render_pass(pipeline.blended_renderpass)
-            .framebuffer(self.targets.blended_framebuffer)
-            .render_area(self.targets.extent.into());
-        unsafe {
-            device.cmd_end_render_pass(cb);
-            device.cmd_begin_render_pass(cb, &blend, vk::SubpassContents::INLINE);
-        }
-        recorder.interrupted();
-
         let particles = &self.particle_renderer;
-        let footprint = match self.water_footprint {
-            Some(footprint) if !self.water_renderer.is_empty() => footprint,
-            _ => {
-                let all = blended.iter().map(|(draw, _)| (draw, NO_CLIP));
-                self.record_blended(&mut recorder, cb, all, 0..particles.len());
-                return GpuSpan::Scene;
-            }
-        };
+        let device = self.vulkan_context.device();
+        if !has_water {
+            unsafe { device.cmd_end_render_pass(cb) };
+            self.begin_blended_pass(cb);
+            recorder.interrupted();
+            let all = blended.iter().map(|(draw, _)| (draw, NO_CLIP));
+            let over = BlendedOver::Pixels;
+            self.record_blended(&mut recorder, cb, over, all, 0..particles.len());
+            return GpuSpan::Scene;
+        }
         let beyond = blended
             .iter()
             .filter(|(_, side)| side.reaches_beyond())
             .map(|(draw, side)| (draw, side.clip_planes().0));
-        self.record_blended(&mut recorder, cb, beyond, 0..particles.beyond_water_end());
+        self.record_blended(
+            &mut recorder,
+            cb,
+            BlendedOver::Samples,
+            beyond,
+            0..particles.beyond_water_end(),
+        );
 
-        unsafe {
-            device.cmd_end_render_pass(cb);
-        }
+        unsafe { device.cmd_end_render_pass(cb) };
         self.timer().end(cb, GpuSpan::Scene);
         self.timer().begin(cb, GpuSpan::Water);
-        self.targets.refraction.capture(
-            device,
+        self.begin_scene_pass(
             cb,
-            self.targets.color_target.image.handle(),
-            self.targets.depth_buffer.image.handle(),
-            footprint,
+            pipeline.water_renderpass,
+            self.targets.scene_framebuffer,
         );
-        let resume = vk::RenderPassBeginInfo::default()
-            .render_pass(pipeline.resume_renderpass)
-            .framebuffer(self.targets.blended_framebuffer)
-            .render_area(self.targets.extent.into());
-        unsafe {
-            device.cmd_begin_render_pass(cb, &resume, vk::SubpassContents::INLINE);
-        }
-
         self.set_full_viewport(cb);
         self.water_renderer.record(cb);
-        recorder.interrupted();
+        unsafe { device.cmd_end_render_pass(cb) };
 
+        self.begin_blended_pass(cb);
+        recorder.interrupted();
         let near = blended
             .iter()
             .filter(|(_, side)| side.reaches_near())
@@ -1644,23 +1615,77 @@ impl Renderer {
         self.record_blended(
             &mut recorder,
             cb,
+            BlendedOver::Pixels,
             near,
             particles.beyond_water_end()..particles.len(),
         );
         GpuSpan::Water
     }
 
+    /// Begin the pass that blends over the resolved scene.
+    fn begin_blended_pass(&self, cb: vk::CommandBuffer) {
+        let begin = vk::RenderPassBeginInfo::default()
+            .render_pass(self.pipeline.blended_renderpass)
+            .framebuffer(self.targets.blended_framebuffer)
+            .render_area(self.targets.extent.into());
+        unsafe {
+            self.vulkan_context.device().cmd_begin_render_pass(
+                cb,
+                &begin,
+                vk::SubpassContents::INLINE,
+            );
+        }
+    }
+
+    /// Begin a render pass over the scene's samples. The clear values apply
+    /// only to a pass that starts from none; the water's loads what it is
+    /// given.
+    fn begin_scene_pass(
+        &self,
+        cb: vk::CommandBuffer,
+        render_pass: vk::RenderPass,
+        framebuffer: vk::Framebuffer,
+    ) {
+        let clear_values = [
+            vk::ClearValue {
+                color: vk::ClearColorValue {
+                    float32: [0.3, 0.5, 0.8, 1.0],
+                },
+            },
+            vk::ClearValue {
+                depth_stencil: vk::ClearDepthStencilValue {
+                    depth: 1.0,
+                    stencil: 0,
+                },
+            },
+        ];
+        let begin = vk::RenderPassBeginInfo::default()
+            .render_pass(render_pass)
+            .framebuffer(framebuffer)
+            .render_area(self.targets.extent.into())
+            .clear_values(&clear_values);
+        unsafe {
+            self.vulkan_context.device().cmd_begin_render_pass(
+                cb,
+                &begin,
+                vk::SubpassContents::INLINE,
+            );
+        }
+    }
+
     /// Record blended draws, farthest first, merged with the particles in
-    /// `particles` of the draw order. Each draw is clipped to its plane.
+    /// `particles` of the draw order, in a pass whose target is what they go
+    /// `over`. Each draw is clipped to its plane.
     fn record_blended<'d>(
         &self,
         recorder: &mut GeometryRecorder<'_>,
         cb: vk::CommandBuffer,
+        over: BlendedOver,
         draws: impl Iterator<Item = (&'d BlendedDraw, [f32; 4])>,
         particles: std::ops::Range<usize>,
     ) {
         let exposure = self.post_process.config.exposure;
-        let pipeline = &self.pipeline;
+        let pipelines = self.pipeline.blended(over);
         let particle_renderer = &self.particle_renderer;
 
         // The particle pipeline takes its viewport dynamically and the flush
@@ -1672,7 +1697,7 @@ impl Renderer {
             // Everything behind this mesh goes down before it does.
             let behind = particle_renderer.count_beyond(particles.clone(), draw.depth_key());
             if behind > particles_drawn {
-                particle_renderer.bind(cb, exposure);
+                particle_renderer.bind(cb, exposure, over);
                 particle_renderer.draw_range(cb, particles_drawn, behind);
                 particles_drawn = behind;
                 recorder.interrupted();
@@ -1680,20 +1705,20 @@ impl Renderer {
 
             match draw.shading {
                 BlendedShading::Surface => {
-                    recorder.draw_clipped(pipeline.scene_blended_back, &draw.geometry, clip);
-                    recorder.draw_clipped(pipeline.scene_blended_front, &draw.geometry, clip);
+                    recorder.draw_clipped(pipelines.back, &draw.geometry, clip);
+                    recorder.draw_clipped(pipelines.front, &draw.geometry, clip);
                 }
                 BlendedShading::ForceField => {
-                    recorder.draw_clipped(pipeline.force_field, &draw.geometry, clip);
+                    recorder.draw_clipped(pipelines.force_field, &draw.geometry, clip);
                 }
                 BlendedShading::LightShaft => {
-                    recorder.draw_clipped(pipeline.light_shaft, &draw.geometry, clip);
+                    recorder.draw_clipped(pipelines.light_shaft, &draw.geometry, clip);
                 }
             }
         }
 
         if particles_drawn < particles.end {
-            particle_renderer.bind(cb, exposure);
+            particle_renderer.bind(cb, exposure, over);
             particle_renderer.draw_range(cb, particles_drawn, particles.end);
             recorder.interrupted();
         }
@@ -1771,14 +1796,13 @@ impl Renderer {
             screen: Vector2::new(extent.width as f32, extent.height as f32),
             aerial_visibility: self.lighting.aerial_visibility_uniform(),
         };
-        let frame = self.water_renderer.prepare(water, &view)?;
-        self.water_footprint = frame.footprint.pixels(extent);
-        self.water_divide = WaterDivide::new(frame.patches, *camera_pos);
+        let patches = self.water_renderer.prepare(water, &view)?;
+        self.water_divide = WaterDivide::new(patches, *camera_pos);
         Ok(())
     }
 
     /// Run fire simulation compute dispatches. Call after `begin_frame()`
-    /// but before `begin_opaque_pass()`.
+    /// but before `begin_transparent_pass()`.
     pub fn simulate_fire(&mut self, cb: vk::CommandBuffer, dt: f32, total_time: f32) {
         if self.active_fires.is_empty() {
             return;

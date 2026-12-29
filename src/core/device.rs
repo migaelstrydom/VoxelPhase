@@ -1,6 +1,6 @@
 use std::{collections::HashSet, sync::Arc};
 
-use ash::{vk, Device};
+use ash::{vk, Device, Entry};
 
 use super::error::{EngineError, EngineResult};
 use super::instance::ManagedInstance;
@@ -12,6 +12,9 @@ pub struct ManagedDevice {
     pub physical_device: vk::PhysicalDevice,
     pub queue_family_indices: QueueFamilyIndices,
     pub device_memory_properties: vk::PhysicalDeviceMemoryProperties,
+    /// Resolves a pixel's depth samples to the farthest, or to the first where
+    /// the device cannot tell which that is.
+    pub farthest_depth_resolve: vk::ResolveModeFlags,
     _instance: Arc<ManagedInstance>, // Keep instance alive
 }
 
@@ -117,6 +120,7 @@ impl ManagedDevice {
                 physical_device,
                 queue_family_indices,
                 device_memory_properties,
+                farthest_depth_resolve: farthest_depth_resolve(&instance, physical_device),
                 _instance: instance,
             })
         }
@@ -198,6 +202,31 @@ fn missing_features(
     .filter(|&(_, wanted, supported)| wanted == vk::TRUE && supported != vk::TRUE)
     .map(|(name, _, _)| name)
     .collect()
+}
+
+/// How `device` resolves a pixel's depth samples to the farthest of them (the
+/// scene's depth grows with distance). Every device can take the first sample;
+/// most can take the greatest.
+fn farthest_depth_resolve(
+    instance: &ManagedInstance,
+    device: vk::PhysicalDevice,
+) -> vk::ResolveModeFlags {
+    let query = ash::khr::get_physical_device_properties2::Instance::new(
+        &Entry::linked(),
+        &instance.instance,
+    );
+    let mut resolves = vk::PhysicalDeviceDepthStencilResolveProperties::default();
+    let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut resolves);
+    unsafe { query.get_physical_device_properties2(device, &mut properties) };
+    if resolves
+        .supported_depth_resolve_modes
+        .contains(vk::ResolveModeFlags::MAX)
+    {
+        vk::ResolveModeFlags::MAX
+    } else {
+        log::warn!("The GPU cannot resolve depth to the farthest sample: edges against water will show the ground behind it");
+        vk::ResolveModeFlags::SAMPLE_ZERO
+    }
 }
 
 #[cfg(test)]

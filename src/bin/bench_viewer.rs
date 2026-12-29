@@ -407,11 +407,7 @@ fn run_with_scenario<S: PhysicsBenchScenario>(scenario: &S) -> EngineResult<()> 
                             return;
                         }
 
-                        renderer.begin_opaque_pass(cb);
-
-                        if let Err(e) = renderer.render_sky(cb, &view, &proj) {
-                            log::error!("Failed to render sky: {}", e);
-                        }
+                        renderer.submit_sky(&view, &proj);
 
                         renderer.begin_transparent_pass(cb, present_index);
 

@@ -5,7 +5,7 @@
 /// without the noise a stopwatch brings.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RenderCounters {
-    /// Mesh draws recorded straight into the opaque pass.
+    /// Mesh draws recorded as opaque.
     pub opaque_draws: u32,
     /// Mesh draws held back for the sorted blended flush. Each is recorded
     /// twice there, back faces then front.

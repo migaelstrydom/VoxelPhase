@@ -9,46 +9,56 @@ map's open edges, a still surface whose level is pushed per draw.
 
 ## Pipeline architecture
 
-Water is drawn inside the HDR scene pass, between the blended surfaces beyond
-its surface and those this side of it. It refracts a copy of the scene, so the
-pass is ended once for the copy and resumed:
+Water is drawn into the HDR scene, between the blended surfaces beyond
+its surface and those this side of it. It refracts the scene beyond it, so the
+scene is drawn in three passes, the first resolved for the water to read:
 
 ```
-scene pass                          resumed scene pass
-+---------------------------+       +------------------------------+
-| Sky, terrain, models      |       | Water (reads the copy)       |
-| Blended + particles       | copy  | Blended + particles          |
-|   beyond the water        |------>|   this side of the water     |
-+---------------------------+       +------------------------------+
-         colour, depth ──▶ RefractionCopy (only the water's footprint)
+beyond-water pass               water pass                   blended pass
++---------------------------+   +------------------------+   +-----------------------+
+| Sky, terrain, models      |   | Water (reads the       |   | Blended + particles   |
+| Blended + particles       |──▶|   refraction target)   |──▶|   this side of the    |
+|   beyond the water        | ▲ |                        | ▲ |   water               |
++---------------------------+ │ +------------------------+ │ +-----------------------+
+     │                    samples kept     ▲            resolved
+     └─resolved─▶ RefractionTarget ────────┘
 ```
+
+What is this side of the water goes over the resolved scene, at one sample a
+pixel, as it does in a frame with no water: smoke covers much of the screen
+several layers deep, and costs a good deal more laid over samples.
+
+The first two passes draw into the same samples, four a pixel, so where the
+edge of a jar is seen against water, the water is drawn in the samples the jar
+leaves and in no other. Its shader runs once for the pixel, though, and what it
+reads is resolved: the depth to the farthest sample, or at such an edge it
+would read the jar's and take it for ground right behind the surface.
 
 `WaterDivide` (`divide.rs`) sorts each blended draw and particle by the water
 level under it: from above, what is under the surface is beyond it; from
-below, the reverse. A mesh crossing the surface (an ice floe) is drawn in both
-passes, each half clipped at the level through `gl_ClipDistance`
+below, the reverse. A mesh crossing the surface (an ice floe) is drawn on both
+sides of the water, each half clipped at the level through `gl_ClipDistance`
 (`triangle.vert`'s `clipPlane`). So smoke over a lake covers it, the lake shows
 through the dry part of a floe, and what is under the water is tinted and
-refracted by it. The divide holds the still draws (the sea's ring, a bench's pool) and every
-8 m tile of the field's water that stands still (`WaterScene::still_water`).
+refracted by it. The divide holds the still draws (the sea's ring, a bench's
+pool) and every 8 m tile of the field's water that stands still
+(`WaterScene::still_water`).
 Running water is not in it, so what stands in a river counts as this side.
 
 `WaterRenderer::prepare` syncs meshes, uploads ripples and plans the frame's
 draws, leaving out tiles and river surfaces outside the view: a surface by
 the box around its vertices, falls and all (`RiverParts::bounds`), widened by
 as far as swell, ripples and a fall's fray draw it past them. A frame with no
-water in view is never split. `ScreenFootprint` (`footprint.rs`) projects the
-planned draws' boxes, and the copy is limited to that rectangle plus the
-refraction's reach.
+water in view is never split.
 
 The water writes scene radiance like everything else in the pass; the resolve
 tonemaps it with the rest of the scene.
 
-Surfaces replace the pixel and write depth; they composite with the copy
-themselves (refraction, absorption, their soft edges). Falls' curtains and
-jets are drawn after every surface by a second pipeline that blends by alpha
+Surfaces replace the pixel and write depth; they composite with the
+refraction target themselves (refraction, absorption, their soft edges). Falls'
+curtains and jets are drawn after every surface by a second pipeline that blends by alpha
 and writes no depth (`Composite` in `pipeline.rs`), so a curtain of strands
-shows the pool it falls into, which the copy does not hold. It culls back
+shows the pool it falls into, which the target does not hold. It culls back
 faces: falling water is a body with a top face and an under face, and only
 the one turned to the eye is drawn. Falls side by side, or one inside
 another's arc, would be blended in the order they come, a far one over a
@@ -261,7 +271,7 @@ These are needed by the fragment shader to linearize depth buffer values.
 The key visual effect: water colour and opacity depend on the optical path
 length through the water volume, not just the vertical water column height.
 
-The fragment shader reads the depth behind it from the refraction copy:
+The fragment shader reads the depth behind it from the refraction target:
 
 ```glsl
 float terrainDepthRaw = texture(depthSampler, screenUV).r;
@@ -385,7 +395,7 @@ a front's thin edge ends there even where the floor ahead is level with it
 and no bank rises to meet it. The terrain hides
 the skirt wherever the ground stands above the water. `water.frag` reads how
 far below the surface the ground behind each pixel lies from the scene's
-depth copy (`groundDepth`, which needs the 32-bit depth buffer), and how
+refraction target's depth (`groundDepth`, which needs the 32-bit depth buffer), and how
 steeply it rises (`groundSlope`, from the neighbouring pixels on the side
 nearer in depth, so a silhouette in front of the water is not read as a
 slope). Where the field has the water shallow (`GROUND_TRUSTED_DEPTH`) it
@@ -405,7 +415,7 @@ over a drop (`Beside::Below`), whose floor lies well under the water, nor
 over the void past a floating island's rim, where nothing would hide it: a
 lip pouring into the void stood a shelf of flat water out over the fall.
 
-Wherever a surface thins out it fades into the copy rather than being cut:
+Wherever a surface thins out it fades into the refraction target rather than being cut:
 
 - past the shore depth, over `SHORE_SOFTNESS` of ground (the depth's
   gradient per pixel turns it into depth), so a shoreline does not follow its
@@ -496,8 +506,7 @@ src/rendering/water/
     curtain.rs      -- a fall's curtain: strands, top and under faces, caps, foam
     jet.rs          -- a source's jet, drawn as a tube of falling water
     divide.rs       -- which side of the water a blended surface lies on
-    footprint.rs    -- the screen rectangle the water can read
-    pipeline.rs     -- Vulkan pipelines, descriptor set for the refraction copy
+    pipeline.rs     -- Vulkan pipelines, descriptor set for the refraction target
     renderer.rs     -- mesh sync, frame plan, draw recording
     vertex.rs       -- vertex layouts
 ```

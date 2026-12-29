@@ -171,11 +171,11 @@ layout(location = 12) in float fragAir;
 // has reached, and has not yet left, is drawn.
 layout(location = 13) in vec2 fragLife;
 
-// The scene beyond the water, copied before the water is drawn (sampled at
+// The scene beyond the water, resolved before the water is drawn (sampled at
 // offset UVs for refraction)
 layout(set = 0, binding = 0) uniform sampler2D colorSampler;
 
-// Its depth, copied with it (sampled at both current and refracted UVs)
+// Its depth, the farthest of each pixel's samples (sampled at both current and refracted UVs)
 layout(set = 0, binding = 1) uniform sampler2D depthSampler;
 
 layout(push_constant) uniform FragPushConstants {
@@ -200,7 +200,7 @@ vec3 behindSurface(vec2 uv, vec3 surface, float surfaceDist, float near, float f
 }
 
 // How steeply the ground behind a surface rises, rise over run, from the
-// depth copy one pixel either way along each screen axis. Each axis takes
+// depth behind it one pixel either way along each screen axis. Each axis takes
 // the side nearer in depth, so across the silhouette of a body or a bank in
 // front of the water it reads the ground on its own side, never the jump.
 // The surface itself is smooth, so its neighbours come from its derivatives.

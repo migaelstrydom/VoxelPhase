@@ -13,8 +13,8 @@ pub struct DepthBuffer {
 }
 
 impl DepthBuffer {
-    /// The scene's depth buffer: the opaque pass's resolved, tested and written by the blended pass,
-    /// sampled after it, and copied for the water to read.
+    /// The scene's depth buffer: what the scene pass resolves its depth into,
+    /// tested against and sampled by the passes after it.
     pub fn new(
         vulkan_context: &VulkanContext,
         extent: vk::Extent2D,
@@ -24,9 +24,7 @@ impl DepthBuffer {
             vulkan_context,
             extent,
             format,
-            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                | vk::ImageUsageFlags::SAMPLED
-                | vk::ImageUsageFlags::TRANSFER_SRC,
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
         )
     }
 
@@ -101,9 +99,10 @@ impl DepthBuffer {
     }
 }
 
-/// What the opaque scene is drawn into, several samples a pixel. Its pass
-/// resolves it and nothing reads it after, so on a tiled GPU the samples
-/// never leave the tile.
+/// What the scene is drawn into, several samples a pixel. Its pass resolves
+/// it, and only a frame with water in view keeps the samples after: the pass
+/// is ended for the water to read what is beyond it, and taken up again. In
+/// any other, on a tiled GPU, they never leave the tile.
 pub struct MultisampledTarget {
     pub view: ImageView,
     pub image: DeviceImage,
@@ -116,8 +115,7 @@ impl MultisampledTarget {
         format: vk::Format,
         samples: vk::SampleCountFlags,
     ) -> EngineResult<Self> {
-        let usage =
-            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT;
         let spec = ImageSpec::new_2d(format, extent, usage).samples(samples);
         Self::new(vulkan_context, spec, vk::ImageAspectFlags::COLOR)
     }
@@ -128,8 +126,7 @@ impl MultisampledTarget {
         format: vk::Format,
         samples: vk::SampleCountFlags,
     ) -> EngineResult<Self> {
-        let usage = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-            | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+        let usage = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
         let spec = ImageSpec::new_2d(format, extent, usage).samples(samples);
         Self::new(vulkan_context, spec, vk::ImageAspectFlags::DEPTH)
     }

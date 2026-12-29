@@ -10,6 +10,7 @@ use ash::vk;
 
 use crate::core::device::ManagedDevice;
 use crate::core::error::{EngineError, EngineResult};
+use crate::rendering::pipeline::BlendedTarget;
 use crate::rendering::shaders::ShaderManager;
 
 use super::vertex::ParticleVertex;
@@ -31,12 +32,11 @@ pub struct ParticlePipeline {
 impl ParticlePipeline {
     /// Create a new particle pipeline.
     ///
-    /// The pipeline is created with the provided render pass to ensure compatibility
-    /// when drawing within an existing render pass instance.
-    pub fn new(device: Arc<ManagedDevice>, render_pass: vk::RenderPass) -> EngineResult<Self> {
+    /// It draws only in passes compatible with `target`'s.
+    pub fn new(device: Arc<ManagedDevice>, target: BlendedTarget) -> EngineResult<Self> {
         let pipeline_layout = Self::create_pipeline_layout(&device)?;
 
-        let pipeline = Self::create_pipeline(&device, render_pass, pipeline_layout)?;
+        let pipeline = Self::create_pipeline(&device, target, pipeline_layout)?;
 
         Ok(Self {
             device,
@@ -71,7 +71,7 @@ impl ParticlePipeline {
 
     fn create_pipeline(
         device: &ManagedDevice,
-        render_pass: vk::RenderPass,
+        target: BlendedTarget,
         layout: vk::PipelineLayout,
     ) -> EngineResult<vk::Pipeline> {
         let vert_module = ShaderManager::load_particle_vertex(device)?;
@@ -110,8 +110,8 @@ impl ParticlePipeline {
             .front_face(vk::FrontFace::COUNTER_CLOCKWISE)
             .line_width(1.0);
 
-        let multisample = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let multisample =
+            vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(target.samples);
 
         // Depth test enabled (particles occluded by geometry)
         // Depth write disabled (particles don't occlude each other)
@@ -158,7 +158,7 @@ impl ParticlePipeline {
             .color_blend_state(&color_blend)
             .dynamic_state(&dynamic_state)
             .layout(layout)
-            .render_pass(render_pass)
+            .render_pass(target.render_pass)
             .subpass(0);
 
         let pipeline = unsafe {

@@ -123,7 +123,7 @@ pub struct PostProcessRenderer {
 }
 
 impl PostProcessRenderer {
-    /// `scene_view` must be the HDR colour target the opaque pass writes to;
+    /// `scene_view` must be the HDR colour target the scene is drawn into;
     /// `output_views` are the images the composite resolves into, and
     /// `output_final_layout` the layout the frame's last pass leaves them in.
     pub fn new(
@@ -281,7 +281,7 @@ impl PostProcessRenderer {
     /// Record the full HDR resolve: bloom extraction, blur, and tonemapped
     /// composite into `swapchain_framebuffer`.
     ///
-    /// Must be called after the opaque pass has ended (its colour target is
+    /// Must be called after the last scene pass has ended (its colour target is
     /// expected to be in `SHADER_READ_ONLY_OPTIMAL`) and before the transparent
     /// pass begins.
     pub fn resolve(&self, cb: vk::CommandBuffer, image_index: u32, screen_extent: vk::Extent2D) {

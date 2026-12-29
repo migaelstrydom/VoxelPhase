@@ -36,6 +36,7 @@ use crate::core::device::ManagedDevice;
 use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::in_flight::{FrameSlot, PerFrame, StreamedMesh};
+use crate::rendering::pipeline::{BlendedOver, GraphicsPipeline};
 
 use super::particle::{Particle, ParticlePool};
 use super::pipeline::ParticlePipeline;
@@ -50,7 +51,10 @@ const MAX_PARTICLES: usize = 10000;
 /// with additive blending.
 pub struct ParticleRenderer {
     device: Arc<ManagedDevice>,
-    pipeline: ParticlePipeline,
+    /// Draws what is beyond the water, over the scene's samples.
+    over_samples: ParticlePipeline,
+    /// Draws the rest, over the finished scene.
+    over_pixels: ParticlePipeline,
     /// Billboard buffers, one pair per frame in flight.
     meshes: PerFrame<StreamedMesh>,
     /// The frame being recorded, as [`Self::begin_frame`] was told.
@@ -73,13 +77,13 @@ pub struct ParticleRenderer {
 
 impl ParticleRenderer {
     /// Create a new particle renderer.
-    pub fn new(
-        vulkan_context: Arc<VulkanContext>,
-        render_pass: vk::RenderPass,
-    ) -> EngineResult<Self> {
+    pub fn new(vulkan_context: Arc<VulkanContext>, scene: &GraphicsPipeline) -> EngineResult<Self> {
         let device = Arc::clone(&vulkan_context.device);
 
-        let pipeline = ParticlePipeline::new(Arc::clone(&device), render_pass)?;
+        let pipeline =
+            |over| ParticlePipeline::new(Arc::clone(&device), scene.blended_target(over));
+        let over_samples = pipeline(BlendedOver::Samples)?;
+        let over_pixels = pipeline(BlendedOver::Pixels)?;
 
         // Buffer sizes for MAX_PARTICLES quads (4 verts, 6 indices each)
         let vertex_buffer_size =
@@ -102,7 +106,8 @@ impl ParticleRenderer {
 
         Ok(Self {
             device,
-            pipeline,
+            over_samples,
+            over_pixels,
             meshes,
             slot: FrameSlot::default(),
             draw_order: Vec::with_capacity(MAX_PARTICLES),
@@ -238,7 +243,11 @@ impl ParticleRenderer {
     ///
     /// Call once before the first [`Self::draw_range`], and again after any
     /// other pipeline has been bound in between.
-    pub fn bind(&self, cb: vk::CommandBuffer, exposure: f32) {
+    pub fn bind(&self, cb: vk::CommandBuffer, exposure: f32, over: BlendedOver) {
+        let pipeline = match over {
+            BlendedOver::Samples => &self.over_samples,
+            BlendedOver::Pixels => &self.over_pixels,
+        };
         let Some((view_matrix, proj_matrix)) = self.matrices else {
             return;
         };
@@ -247,7 +256,7 @@ impl ParticleRenderer {
             self.device.device.cmd_bind_pipeline(
                 cb,
                 vk::PipelineBindPoint::GRAPHICS,
-                self.pipeline.pipeline(),
+                pipeline.pipeline(),
             );
 
             // Push view and projection matrices
@@ -260,7 +269,7 @@ impl ParticleRenderer {
 
             self.device.device.cmd_push_constants(
                 cb,
-                self.pipeline.layout(),
+                pipeline.layout(),
                 vk::ShaderStageFlags::VERTEX,
                 0,
                 &push_data,
@@ -268,7 +277,7 @@ impl ParticleRenderer {
 
             self.device.device.cmd_push_constants(
                 cb,
-                self.pipeline.layout(),
+                pipeline.layout(),
                 vk::ShaderStageFlags::FRAGMENT,
                 128,
                 &exposure.to_ne_bytes(),

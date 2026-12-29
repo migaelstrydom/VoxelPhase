@@ -5,13 +5,13 @@
 /// draws together, tile by tile, so a timestamp between two draws of one pass
 /// measures nothing. `Scene` therefore covers opaque geometry, the sorted
 /// blended surfaces and particles alike, up to the water; `Water` covers the
-/// refraction copy, the water and everything blended in front of it.
+/// water and everything blended in front of it.
 ///
 /// ```text
 ///   shadow cb:  [Shadow]
 ///   probe cb:   [Probes: reflection probe faces and their mips]
 ///   draw cb:    [FireSim] [Scene: sky, opaque, blended beyond the water]
-///               [Water: copy, water, blended in front of it] [Resolve]
+///               [Water: water, blended in front of it] [Resolve]
 ///               [Composite: fire, overlay] [Bloom]
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,8 +20,8 @@ pub enum GpuSpan {
     Probes,
     FireSim,
     Scene,
-    /// The refraction copy and the scene pass it resumes: the water and
-    /// what is blended in front of it. Absent from a frame with no water.
+    /// The water pass, and the blended pass after it: what is in front of the
+    /// water. Absent from a frame with no water.
     Water,
     Resolve,
     Composite,

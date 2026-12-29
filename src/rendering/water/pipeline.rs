@@ -6,7 +6,7 @@
 //! (each vertex at the water's own height), and a river surface's falling
 //! sheets, blended over the surfaces once their solid parts are laid in
 //! depth. All are drawn in the HDR scene pass and depth-test against it,
-//! read the refraction copy's depth for volumetric tint, and sample its
+//! read the refraction target's depth for volumetric tint, and sample its
 //! colour at offset UVs for refraction.
 
 use std::sync::Arc;
@@ -16,6 +16,7 @@ use ash::vk;
 use crate::core::device::ManagedDevice;
 use crate::core::error::{EngineError, EngineResult};
 use crate::rendering::shaders::ShaderManager;
+use crate::rendering::target::frame_targets::SCENE_SAMPLES;
 
 use crate::rendering::in_flight::FRAMES_IN_FLIGHT;
 
@@ -48,13 +49,13 @@ pub const FRAGMENT_PUSH_OFFSET: u32 = BODY_PUSH_OFFSET + BODY_PUSH_SIZE;
 /// Graphics pipeline for water surface rendering.
 ///
 /// Configured with:
-/// - Surfaces that composite with the copy themselves, replace the pixel and
+/// - Surfaces that composite with that target themselves, replace the pixel and
 ///   write depth; falling sheets blended over them, writing none, after
 ///   their solid parts are laid in depth (`Composite`)
 /// - Depth test enabled (water occluded by terrain)
 /// - No backface culling on surfaces (visible from both sides); falling
 ///   water culls its far face
-/// - Combined image sampler for the refraction copy's depth (volumetric depth)
+/// - Combined image sampler for the refraction target's depth (volumetric depth)
 /// - Combined image sampler for its colour (screen-space refraction)
 pub struct WaterPipeline {
     device: Arc<ManagedDevice>,
@@ -171,7 +172,7 @@ impl WaterPipeline {
         })
     }
 
-    /// Sample a new refraction copy, after the frame targets were rebuilt.
+    /// Sample a new refraction target, after the frame targets were rebuilt.
     /// The device must be done with the frames that sampled the old one.
     pub fn point_refraction(&self, depth_view: vk::ImageView, color_view: vk::ImageView) {
         Self::update_descriptor_set(
@@ -212,7 +213,7 @@ impl WaterPipeline {
         device: &ManagedDevice,
     ) -> EngineResult<vk::DescriptorSetLayout> {
         let bindings = [
-            // Binding 0: the refraction copy's colour (sampled at offset UVs for refraction)
+            // Binding 0: the refraction target's colour (sampled at offset UVs for refraction)
             vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
                 .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
@@ -422,12 +423,12 @@ impl WaterPipeline {
             .front_face(vk::FrontFace::COUNTER_CLOCKWISE)
             .line_width(1.0);
 
-        let multisample = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let multisample =
+            vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(SCENE_SAMPLES);
 
         // A surface replaces what is behind it, so it writes depth: where
         // two surfaces overlap, the nearer must be the one seen, whichever is
-        // drawn first. What is beyond it reaches it through the copy. A
+        // drawn first. What is beyond it reaches it through the refraction target. A
         // falling sheet is drawn after every surface and blended over them,
         // so it writes none: its solid parts were laid in depth first.
         let depth_stencil = vk::PipelineDepthStencilStateCreateInfo::default()
@@ -436,14 +437,14 @@ impl WaterPipeline {
             .depth_compare_op(vk::CompareOp::LESS_OR_EQUAL);
 
         let color_blend_attachment = match composite {
-            // The shader composites with the copy itself (refraction,
+            // The shader composites with that target itself (refraction,
             // absorption, its soft edges) and replaces the pixel.
             Composite::Replace => vk::PipelineColorBlendAttachmentState {
                 blend_enable: vk::FALSE,
                 color_write_mask: vk::ColorComponentFlags::RGBA,
                 ..Default::default()
             },
-            // Over the water already drawn, which the copy does not hold.
+            // Over the water already drawn, which the target does not hold.
             Composite::Blend => vk::PipelineColorBlendAttachmentState {
                 blend_enable: vk::TRUE,
                 src_color_blend_factor: vk::BlendFactor::SRC_ALPHA,

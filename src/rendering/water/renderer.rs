@@ -8,25 +8,24 @@
 //! carry their own heights, and are read again or built again as their water
 //! moves (`RiverParts`).
 //!
-//! The water is drawn inside the HDR scene pass, over a copy of the scene
-//! taken once everything beyond the surface is down, so a frame is prepared
-//! and recorded apart:
+//! The water is drawn in the HDR scene pass's second part, once everything
+//! beyond the surface is down and resolved for it to refract, so a frame is
+//! prepared and recorded apart:
 //!
 //! ```text
 //!   prepare ──▶ meshes synced, ripples, wind map and chop tiles uploaded,
 //!               draws planned ──▶ patches
-//!   record  ──▶ the plan, after the refraction copy
+//!   record  ──▶ the plan, after what is beyond the water
 //! ```
 
 use std::sync::Arc;
 
 use ash::vk;
-use nalgebra::{Matrix4, Vector2, Vector3};
+use nalgebra::{Matrix4, Point3, Vector2, Vector3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::chop_tiles::{ChopTiles, CHOP_BANDS, CHOP_TILE_TEXELS};
 use super::divide::WaterPatch;
-use super::footprint::ScreenFootprint;
 use super::ocean_ring::RING_TILE;
 use super::patches::SurfacePatches;
 use super::pipeline::{WaterPipeline, BODY_PUSH_OFFSET, FRAGMENT_PUSH_OFFSET};
@@ -39,8 +38,7 @@ use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::frame::ManagedBuffer;
 use crate::rendering::in_flight::{FrameSlot, PerFrame, StreamedMesh};
-use crate::rendering::reflection::BoundingSphere;
-use crate::rendering::target::RefractionCopy;
+use crate::rendering::target::RefractionTarget;
 use crate::rendering::view_volume::ViewVolume;
 use crate::water::geometry::{CHUNK_COLUMNS, COLUMNS_PER_CHUNK, COLUMN_SIZE};
 use crate::water::ids::SurfaceId;
@@ -116,16 +114,6 @@ struct RippleDraw {
     swell: Swell,
     /// The river surface it ripples, which draws it.
     surface: Option<SurfaceId>,
-}
-
-/// What a frame's prepared water tells the renderer.
-#[derive(Debug, Clone, Default)]
-pub struct WaterFrame {
-    /// Every tile of still water and column of running water, in view or
-    /// not.
-    pub patches: Vec<WaterPatch>,
-    /// The part of the screen the planned draws can read.
-    pub footprint: ScreenFootprint,
 }
 
 /// Which of the water's meshes a draw comes from; each has its own buffers
@@ -250,7 +238,7 @@ impl WaterRenderer {
     pub fn new(
         vulkan_context: Arc<VulkanContext>,
         render_pass: vk::RenderPass,
-        refraction: &RefractionCopy,
+        refraction: &RefractionTarget,
     ) -> EngineResult<Self> {
         let device = Arc::clone(&vulkan_context.device);
         let pipeline = WaterPipeline::new(
@@ -344,9 +332,9 @@ impl WaterRenderer {
         self.rivers.set_budget(budget);
     }
 
-    /// Sample a rebuilt refraction copy. The device must be done with the
+    /// Sample a rebuilt refraction target. The device must be done with the
     /// frames that sampled the old one.
-    pub fn point_refraction(&self, refraction: &RefractionCopy) {
+    pub fn point_refraction(&self, refraction: &RefractionTarget) {
         self.pipeline
             .point_refraction(refraction.depth_view(), refraction.colour_view());
     }
@@ -418,43 +406,31 @@ impl WaterRenderer {
     /// the frame's draws. Records nothing: [`Self::record`] replays the plan
     /// inside the scene pass, once everything drawn beyond the water is down.
     ///
-    /// Draws out of view are left out of the plan. Returns the still water
-    /// for the renderer to divide the scene's blended surfaces by, and the
-    /// part of the screen the planned draws can read.
+    /// Draws out of view are left out of the plan. Returns every tile of still
+    /// water and column of running water, in view or not, for the renderer to
+    /// divide the scene's blended surfaces by.
     pub fn prepare(
         &mut self,
         water: &dyn WaterScene,
         view: &WaterView,
-    ) -> EngineResult<WaterFrame> {
+    ) -> EngineResult<Vec<WaterPatch>> {
         self.plan.clear();
         self.sync(water)?;
         let mut patches = Vec::new();
-        let mut footprint = ScreenFootprint::EMPTY;
-        let clip = view.projection * view.view;
         let volume = ViewVolume::new(&view.view, &view.projection, 1.0);
         let extent = CHUNK_COLUMNS as f32 * COLUMN_SIZE;
-        // Whether a tile of water at `level` is in view, adding it to the
-        // footprint if so.
-        let in_view =
-            |footprint: &mut ScreenFootprint, tile: (i32, i32), level: f32, swell: f32| {
-                let pad = swell + TILE_HEIGHT_PAD;
-                let min = Vector3::new(tile.0 as f32 * extent, level - pad, tile.1 as f32 * extent);
-                let max = min + Vector3::new(extent, 2.0 * pad, extent);
-                let sphere = BoundingSphere {
-                    centre: (min + max) * 0.5,
-                    radius: (max - min).norm() * 0.5,
-                };
-                let visible = volume.contains(&sphere);
-                if visible {
-                    footprint.add_box(&clip, min, max);
-                }
-                visible
-            };
+        // Whether a tile of water at `level` is in view.
+        let in_view = |tile: (i32, i32), level: f32, swell: f32| {
+            let pad = swell + TILE_HEIGHT_PAD;
+            let min = Point3::new(tile.0 as f32 * extent, level - pad, tile.1 as f32 * extent);
+            let max = min + Vector3::new(extent, 2.0 * pad, extent);
+            volume.contains_box(&AABB::new(min, max))
+        };
         if self.mesh.draws.is_empty()
             && self.ocean.draws.is_empty()
             && self.rivers.mesh().draws.is_empty()
         {
-            return Ok(WaterFrame::default());
+            return Ok(patches);
         }
         self.patches.sync(water);
         patches.extend(self.patches.patches());
@@ -484,19 +460,15 @@ impl WaterRenderer {
                 let Some(level) = water.level(draw.body) else {
                     continue;
                 };
-                if draw.tile == RING_TILE {
-                    // The sea past the map's edges is no tile: it reaches the
-                    // horizon all round, so it is always drawn and can cover
-                    // any part of the screen.
-                    footprint.cover_all();
-                } else {
+                // The sea past the map's edges is no tile: it reaches the
+                // horizon all round, so it is always drawn.
+                if draw.tile != RING_TILE {
                     patches.push(WaterPatch::tile(draw.tile.x, draw.tile.z, level));
                     // A tile whose ripples are awake is drawn fine, below.
                     if layers.contains_key(&(draw.tile.x, draw.tile.z, draw.body)) {
                         continue;
                     }
                     if !in_view(
-                        &mut footprint,
                         (draw.tile.x, draw.tile.z),
                         level,
                         water.swell(draw.body).amplitude,
@@ -522,8 +494,7 @@ impl WaterRenderer {
         let sea = water.sea();
         let (swell, sea_level) = sea.map_or((Swell::default(), 0.0), |s| (s.swell, s.level));
         // Each surface whose box, raised and lowered as far as swell and
-        // ripples move it, the camera sees, its falls with it; adding it to
-        // the footprint.
+        // ripples move it, the camera sees, its falls with it.
         let pad = Vector3::new(
             RIVER_SIDE_PAD,
             swell.amplitude + TILE_HEIGHT_PAD,
@@ -539,11 +510,7 @@ impl WaterRenderer {
                     return false;
                 };
                 let padded = AABB::new(bounds.min - pad, bounds.max + pad);
-                let visible = volume.contains_box(&padded);
-                if visible {
-                    footprint.add_box(&clip, padded.min.coords, padded.max.coords);
-                }
-                visible
+                volume.contains_box(&padded)
             })
             .map(|draw| draw.id)
             .collect();
@@ -580,12 +547,7 @@ impl WaterRenderer {
             if ripple.surface.is_some() {
                 continue;
             }
-            if !in_view(
-                &mut footprint,
-                (tx, tz),
-                ripple.level,
-                ripple.swell.amplitude,
-            ) {
+            if !in_view((tx, tz), ripple.level, ripple.swell.amplitude) {
                 continue;
             }
             let tile = [
@@ -647,7 +609,7 @@ impl WaterRenderer {
         self.plan.extend(blended);
 
         self.view = Some(*view);
-        Ok(WaterFrame { patches, footprint })
+        Ok(patches)
     }
 
     /// Whether [`Self::prepare`] left anything to draw this frame.
@@ -655,7 +617,7 @@ impl WaterRenderer {
         self.plan.is_empty()
     }
 
-    /// Record the planned draws. They sample the refraction copy through
+    /// Record the planned draws. They sample the refraction target through
     /// set 0, which must hold this frame's scene by now.
     pub fn record(&self, cb: vk::CommandBuffer) {
         let Some(view) = self.view.filter(|_| !self.plan.is_empty()) else {
@@ -682,7 +644,7 @@ impl WaterRenderer {
                 bytemuck_cast_slice(&view.fragment_constants()),
             );
 
-            // Set 0: the refraction copy's colour and depth; set 1: this
+            // Set 0: the refraction target's colour and depth; set 1: this
             // slot's ripple tiles and wind map.
             device.cmd_bind_descriptor_sets(
                 cb,

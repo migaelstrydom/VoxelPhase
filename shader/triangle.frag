@@ -24,11 +24,14 @@
 #include "foliage.glsl"
 #include "stain.glsl"
 
-layout(location = 0) in vec4 inColor;
+// `centroid`: read at a point of the triangle. The pixel's middle may lie well
+// outside a small one that covers only some of its samples, where a value runs
+// out of its range.
+layout(location = 0) centroid in vec4 inColor;
 layout(location = 1) in vec2 inTexCoord;
 layout(location = 2) in vec3 inWorldPos;
 layout(location = 3) in vec3 inNormal;
-layout(location = 4) in float inAo;
+layout(location = 4) centroid in float inAo;
 layout(location = 5) in vec3 inModelPos;
 layout(location = 6) in vec3 inModelNormal;
 

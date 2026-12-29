@@ -260,12 +260,11 @@ impl LevelViewer {
         let (view, projection, camera_pos) = (*view, *projection, *camera_pos);
         let (cb, image_index) = self.renderer.begin_frame()?;
 
-        self.renderer.begin_opaque_pass(cb);
         self.renderer
             .update_scene(&view, &projection, &camera_pos)?;
         self.renderer
             .update_lights(&shot.environment.active_lights())?;
-        self.renderer.render_sky(cb, &view, &projection)?;
+        self.renderer.submit_sky(&view, &projection);
 
         self.draw_terrain()?;
         self.draw_rubble(cb)?;

@@ -106,7 +106,7 @@ impl SkyRenderer {
         view_matrix: &Matrix4<f32>,
         proj_matrix: &Matrix4<f32>,
         extent: vk::Extent2D,
-    ) -> EngineResult<()> {
+    ) {
         // Calculate inverse view matrix (for transforming view-space rays to world-space)
         let inv_view = view_matrix.try_inverse().unwrap_or_else(Matrix4::identity);
 
@@ -157,7 +157,5 @@ impl SkyRenderer {
             // Draw fullscreen triangle (3 vertices, generated in vertex shader)
             self.device.device.cmd_draw(cb, 3, 1, 0, 0);
         }
-
-        Ok(())
     }
 }

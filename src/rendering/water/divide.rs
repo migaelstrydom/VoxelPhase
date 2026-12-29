@@ -1,9 +1,9 @@
 //! Which side of the water a blended surface lies on, as the camera sees it.
 //!
-//! Water is drawn inside the HDR scene pass, over a copy of what lies behind
-//! it (see `Renderer::record_scene_draws`). Everything blended must therefore
-//! be put down either before that copy — beyond the surface, so the water
-//! refracts and tints it — or after the water, over it:
+//! Water is drawn inside the HDR scene pass, over the resolved picture of what
+//! lies behind it (see `Renderer::record_scene_draws`). Everything blended
+//! must therefore be put down either before that is taken — beyond the
+//! surface, so the water refracts and tints it — or after the water, over it:
 //!
 //! ```text
 //!   camera above water               camera under water

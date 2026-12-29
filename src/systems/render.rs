@@ -376,13 +376,10 @@ impl<'a> System<'a> for RenderSystem {
                 // swapchain image back to be presented. A bare `return` from
                 // the middle strands both and freezes rendering for good.
                 let recorded = (|| -> EngineResult<()> {
-                    // Run fire simulation compute passes before the render pass
+                    // Run fire simulation compute passes before the scene pass
                     let lap = Instant::now();
                     renderer.simulate_fire(draw_cb, time.delta_seconds(), time.total_seconds());
                     renderer.record_stage(RenderStage::Fire, lap.elapsed());
-
-                    // Begin the opaque render pass
-                    renderer.begin_opaque_pass(draw_cb);
 
                     let lap = Instant::now();
 
@@ -397,11 +394,9 @@ impl<'a> System<'a> for RenderSystem {
                     renderer.update_lights(&active_lights)?;
                     renderer.update_stains(&stains);
 
-                    // Update and render sky (before any geometry)
+                    // Update and submit the sky
                     renderer.update_sky(time.delta_seconds());
-                    if let Err(e) = renderer.render_sky(draw_cb, &view_matrix, &proj_matrix) {
-                        log::error!("RenderSystem: Failed to render sky: {}", e);
-                    }
+                    renderer.submit_sky(&view_matrix, &proj_matrix);
                     renderer.record_stage(RenderStage::Setup, lap.elapsed());
 
                     // Draw terrain
@@ -638,7 +633,7 @@ impl<'a> System<'a> for RenderSystem {
                     }
                     renderer.record_stage(RenderStage::Particles, lap.elapsed());
 
-                    // End opaque pass, blit to swapchain, begin transparent pass.
+                    // Draw the scene, blit to swapchain, begin transparent pass.
                     renderer.begin_transparent_pass(draw_cb, present_index);
 
                     // Render fire volumes
