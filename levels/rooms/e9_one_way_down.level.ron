@@ -2,7 +2,7 @@
 //
 // The player starts on an island of earth 2.5 m thick, floating high over
 // nothing. The exit is on a smaller island 10 m straight under the
-// first, tucked 1.5 m in from its south edge: looked for over that edge it
+// first, tucked 1.5 m in from its north edge: looked for over that edge it
 // shows, but stepping off the edge falls past it. Dig down through the upper
 // island where the lower one lies, and drop through the hole onto it.
 //
@@ -10,8 +10,8 @@
 // into the last one's crater, go through.
 // A fall that misses drops out of the room, which restarts.
 //
-//   side view, looking west              plan
-//                                         N (+z)
+//   side view, looking east              plan
+//                                         S (+z)
 //    ☺                                   ┌───────────────────────┐
 //   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  top 19.25    │ upper island,         │ z = 32
 //                                         │ x 8–32                │
@@ -58,7 +58,7 @@ Level(
                                 top: 19.25, shoulder: 0.5, swell: 0.2,
                                 rim: 17.5, bottom: 16.75,
                             ),
-                            // A belly under the upper island's north half,
+                            // A belly under the upper island's south half,
                             // its top buried inside the slab: the island
                             // looks thick from below, but not where the hole
                             // is dug.
@@ -68,7 +68,7 @@ Level(
                                 rim: 17.0, bottom: 9.0, taper: 6.0,
                             ),
                             // The lower island, with the exit, under the
-                            // upper's south edge.
+                            // upper's north edge.
                             Mass(
                                 outline: (points: [(16.0, 9.5), (24.0, 9.5), (24.0, 17.5), (16.0, 17.5)], warp: 0.4, seed: 3),
                                 top: 9.5, shoulder: 0.4, swell: 0.3,
@@ -94,8 +94,8 @@ Level(
 
     player_spawn: (20.0, 20.3, 28.0),
 
-    // Low sun in the north-west, behind a player who starts at the north
-    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // Low sun in the north-west, ahead and to the left of a player who looks
+    // north: long shadows come towards them. A warm bounce lights
     // the islands' undersides cream rather than the cold sky below.
     daylight: (
         sun_bearing: 315.0,

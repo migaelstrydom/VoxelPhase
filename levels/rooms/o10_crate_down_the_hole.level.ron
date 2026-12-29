@@ -65,9 +65,10 @@ Level(
     connections: [],
 
     player_spawn: (21.0, 17.0, 20.0),
+    opening_view: (bearing: 250.0, down: 18.0),
 
-    // Low sun in the north-west, behind a player who starts at the north
-    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // Low sun in the north-west, ahead and to the right of a player who looks
+    // west: long shadows come towards them. A warm bounce lights
     // the islands' undersides cream rather than the cold sky below.
     daylight: (
         sun_bearing: 315.0,

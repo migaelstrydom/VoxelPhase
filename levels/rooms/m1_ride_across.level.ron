@@ -3,7 +3,7 @@
 // Two islands 18 m apart, past a running jump. A platform shuttles between
 // them. Board it as it docks and ride it over.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //         ┌───────────┐
 //         │     ◎     │  far island, z 32–40, top 10
 //         └───────────┘
@@ -58,6 +58,7 @@ Level(
     connections: [],
 
     player_spawn: (20.0, 11.0, 6.0),
+    opening_view: (bearing: 180.0, down: 5.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

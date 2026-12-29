@@ -1,17 +1,17 @@
 // Room C11 — wash a creature away (docs/GAME_DESIGN.md, Third batch: "A
 // creature stands in a dry channel below a dam").
 //
-// A ridge runs north from the player's ledge to the exit, and a
-// stalker stands on it: there is no passing its beak. At the ridge's north
+// A ridge runs south from the player's ledge to the exit, and a
+// stalker stands on it: there is no passing its beak. At the ridge's south
 // end a reservoir on a terrace is held by a sand dam whose foot is level with
 // the ridge. Throw over the stalker and hole the dam low: the water comes
 // down the ridge as a flood, between the curbs along its edges that make it a
-// channel 3 m wide, and carries the stalker off its south end. Stand on the
+// channel 3 m wide, and carries the stalker off its north end. Stand on the
 // ledge while it passes.
 //
 // The ridge and terrace are terrain standing on the floor far below.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //         ┌───────────────┐
 //         │  reservoir    │  terrace, top 16, z 30–40; basin floor 11,
 //         │   15          │    water at 15
@@ -42,9 +42,9 @@ Level(
                 features: [
                     // The ridge.
                     Plateau(min: (17.5, 0.0), max: (22.5, 30.0), height: 10.0),
-                    // The player's ledge beside its south end.
+                    // The player's ledge beside its north end.
                     Plateau(min: (22.5, 2.0), max: (27.0, 8.0), height: 12.0),
-                    // The terrace, its basin, and the gap in its south wall
+                    // The terrace, its basin, and the gap in its north wall
                     // down to the ridge.
                     Plateau(min: (13.0, 30.0), max: (27.0, 40.0), height: 16.0),
                     Plateau(min: (15.0, 33.0), max: (25.0, 38.0), height: 11.0),
@@ -52,7 +52,7 @@ Level(
                 ],
 
                 volumes: [
-                    // The curbs, a metre high and wide, from the ridge's south
+                    // The curbs, a metre high and wide, from the ridge's north
                     // end into the terrace's wall, bedded half a metre.
                     Platform(center: (18.0, 11.0, 15.5), half_extents: (0.5, 15.5), thickness: 1.5, material: Dirt),
                     Platform(center: (22.0, 11.0, 15.5), half_extents: (0.5, 15.5), thickness: 1.5, material: Dirt),
@@ -77,6 +77,7 @@ Level(
     connections: [],
 
     player_spawn: (25.0, 13.0, 4.0),
+    opening_view: (bearing: 195.0, down: 8.0),
 
     water: Some((
         bodies: [

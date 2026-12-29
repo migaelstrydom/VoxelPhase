@@ -2,7 +2,7 @@
 //
 // The player starts on the floor of a closed pit 13 m deep. The exit is an
 // island hanging in the pit, 6.5 m over its floor. Beside the pit, a stream
-// springs from a cliff and runs north in a channel to the room's edge, its
+// springs from a cliff and runs south in a channel to the room's edge, its
 // bed 6.5 m over the pit's floor. Where the stream passes the pit, a gap in
 // the 2 m of earth between them is filled by a metre of sand. Blast it from the pit at the height of the stream: the
 // stream turns into the pit, the pit fills to its bed, and the player swims
@@ -16,7 +16,7 @@
 //
 // The brazier stands on the island.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌────┬────┬───┬───────────────┬──────┐
 //   │    │ ▼  │   │               │      │  ground at 15
 //   │    │ s  │   │               │      │  z = 28
@@ -50,7 +50,7 @@ Level(
                     // The pit.
                     Plateau(min: (15.0, 14.0), max: (29.0, 28.0), height: 2.0),
                     // The stream's channel, from the cliff at z = 2 to the
-                    // room's north edge. 2 m of earth stand between it and
+                    // room's south edge. 2 m of earth stand between it and
                     // the pit.
                     Plateau(min: (9.0, 2.0), max: (13.0, 48.0), height: 8.5),
                     // The gap in that earth that the sand fills, down to the
@@ -82,6 +82,7 @@ Level(
     connections: [],
 
     player_spawn: (22.0, 3.0, 16.0),
+    opening_view: (bearing: 258.0, down: -6.0),
 
     water: Some((
         bodies: [
@@ -91,8 +92,8 @@ Level(
         ],
     )),
 
-    // Low sun in the north-west, behind a player who starts at the north
-    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // Low sun in the north-west, to the right of a player who looks west. A warm
+    // bounce lights
     // the islands' undersides cream rather than the cold sky below.
     daylight: (
         sun_bearing: 315.0,

@@ -7,7 +7,7 @@
 //
 // The brazier stands on the exit island.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //         ┌───────────┐
 //         │     ◎     │  exit island, z 40.5–44.5, top 14.5
 //         └───────────┘
@@ -68,6 +68,7 @@ Level(
     connections: [],
 
     player_spawn: (21.0, 11.0, 6.0),
+    opening_view: (bearing: 180.0, down: 3.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

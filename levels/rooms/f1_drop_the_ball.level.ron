@@ -9,7 +9,7 @@
 //
 // The small island is rock because grass and dirt take a ball's bounce.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌───────────────────────────────┐
 //   │          upper island,        │  z = 32, top 14, 2.5 m thick
 //   │          x 8–32               │
@@ -68,6 +68,7 @@ Level(
     connections: [],
 
     player_spawn: (20.0, 15.0, 11.0),
+    opening_view: (bearing: 180.0, down: 18.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

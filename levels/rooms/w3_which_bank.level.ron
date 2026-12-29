@@ -9,9 +9,10 @@
 // east pit fills instead, the reservoir sinks to its level, and the west pit
 // stays dry: the room must be reset.
 //
-// The east dam is the one in front of the player: spawned at the ledge's
-// east end, facing north, they see it straight ahead with the reservoir's
-// water above it. The west dam is off to the left, behind the island.
+// The east dam is the one in front of the player: they are spawned at the
+// ledge's east end, straight across the pit from it, with the reservoir's
+// water above it. The west dam is off to the right of one who looks south,
+// behind the island.
 //
 // The ledge is 2 m over the island's top and the island 14 m out from it, past
 // a running jump with the drop to help it. The pits' floors are 7 m under the
@@ -22,7 +23,7 @@
 // A hole must be cut above the island's top (10): the water field passes
 // nothing through a hole once the water on its far side has risen over it.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌──────────────────────────────────────────────┐
 //   │      RESERVOIR, floor at 6, z 36–44           │  terrace top at 20
 //   ├────▐dam W▐─────────────────┬───▐dam E▐────────┤  z 34–36: wall, dams
@@ -54,7 +55,7 @@ Level(
                 ],
 
                 features: [
-                    // The ledge along the pits' south side.
+                    // The ledge along the pits' north side.
                     Plateau(min: (2.0, 2.0), max: (44.0, 8.0), height: 12.0),
                     // The pits, the ridge between them left at the terraces' top.
                     Plateau(min: (2.0, 8.0), max: (24.0, 34.0), height: 5.0),

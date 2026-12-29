@@ -8,7 +8,7 @@
 // through low and narrow, leave the bank's top standing, and climb the slab
 // from the far side.
 //
-//   side view, looking west
+//   side view, looking east
 //                 ┌──┐
 //                 │  ├──────┐  slab, 12–13, z 21–27, exit ◎ on it
 //   ☺             │  │
@@ -57,6 +57,7 @@ Level(
     connections: [],
 
     player_spawn: (20.0, 11.0, 6.0),
+    opening_view: (bearing: 180.0, down: 3.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

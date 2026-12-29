@@ -4,10 +4,10 @@
 // any jump. The west wall is 3 m high, a lip a full jump catches, with a roof
 // flush with its edge 0.6 m over its top: room to hang from, none to stand on
 // or climb into. The chasm runs behind the wall too, so a tunnel blasted
-// through the wall comes out over it. Jump, catch the lip, shimmy north along
+// through the wall comes out over it. Jump, catch the lip, shimmy south along
 // it past the chasm, and drop to the floor beyond.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌────────┬─────────────────┬───────┐
 //   │  wall  │  floor, exit ◎  │ wall  │  floor at 2
 //   │  top   ├─────────────────┤ to 14 │  z = 22
@@ -65,6 +65,7 @@ Level(
     connections: [],
 
     player_spawn: (15.0, 3.0, 4.0),
+    opening_view: (bearing: 180.0, down: 5.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

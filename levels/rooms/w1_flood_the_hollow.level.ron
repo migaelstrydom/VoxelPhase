@@ -24,7 +24,7 @@
 // apart is worn down by the slopes either side of it, and the reservoir
 // would leak. The dam is a volume, which the slopes leave alone.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌────────┬───────────────────────┬──────┐
 //   │        │                       │      │  terrace top at 20
 //   │  RES-  │                       │      │  z = 31
@@ -92,6 +92,7 @@ Level(
     connections: [],
 
     player_spawn: (23.0, 6.0, 12.0),
+    opening_view: (bearing: 247.0, down: -4.0),
 
     water: Some((
         bodies: [
@@ -99,8 +100,8 @@ Level(
         ],
     )),
 
-    // Low sun in the north-west, behind a player who starts at the north
-    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // Low sun in the north-west, to the right of a player who looks west. A warm
+    // bounce lights
     // the islands' undersides cream rather than the cold sky below.
     daylight: (
         sun_bearing: 315.0,

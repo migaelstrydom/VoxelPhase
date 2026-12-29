@@ -6,7 +6,7 @@
 // pillar at different times. Ride the first out, wait on the pillar for the
 // second, and ride it across. Each gap is past any jump.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌─────────────────────────────────┐
 //   │          far edge, exit ◎       │  ground at 10
 //   ├─────────────────────────────────┤  z = 32
@@ -68,6 +68,7 @@ Level(
     connections: [],
 
     player_spawn: (16.0, 11.0, 3.0),
+    opening_view: (bearing: 180.0, down: 5.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

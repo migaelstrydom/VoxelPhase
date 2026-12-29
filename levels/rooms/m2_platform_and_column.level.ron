@@ -13,7 +13,7 @@
 // column dropped its top on the docked platform and knocked it into the
 // chasm.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌─────────────────────────────────┐
 //   │          far edge, exit ◎       │  ground at 10
 //   ├─────────────────────────────────┤  z = 28
@@ -58,8 +58,8 @@ Level(
                 MovingPlatform(
                     waypoints: [(16.0, 9.85, 13.6), (16.0, 9.85, 26.4)],
                     half_extents: (1.5, 0.15, 1.5),
-                    // About 800 kg: a grenade nudges it rather than throwing
-                    // it off its track.
+                    // About 800 kg, so that its motor soon has it back on its
+                    // track after a grenade (`MovingPlatformDef::density`).
                     density: 300.0,
                 ),
                 Brazier(pos: (16.0, 10.0, 33.0), radius: 2.0),
@@ -74,6 +74,7 @@ Level(
     connections: [],
 
     player_spawn: (16.0, 11.0, 4.0),
+    opening_view: (bearing: 180.0, down: 8.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

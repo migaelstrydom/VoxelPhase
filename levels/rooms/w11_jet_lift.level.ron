@@ -58,6 +58,7 @@ Level(
     connections: [],
 
     player_spawn: (14.0, 11.0, 14.0),
+    opening_view: (bearing: 125.0, down: 0.0),
 
     water: Some((
         bodies: [
@@ -65,8 +66,8 @@ Level(
         ],
     )),
 
-    // Low sun in the north-west, behind a player who starts at the north
-    // end looking south (+z): the faces they climb are lit. A warm bounce lights
+    // Low sun in the north-west, behind a player who looks south-east: the
+    // faces turned to them are lit. A warm bounce lights
     // the islands' undersides cream rather than the cold sky below.
     daylight: (
         sun_bearing: 315.0,

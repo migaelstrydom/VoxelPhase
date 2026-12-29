@@ -1,23 +1,23 @@
 // Room E7 — shared support (docs/GAME_DESIGN.md, Earth).
 //
-// A walkway of earth crosses a chasm in an L: north from the player's edge,
+// A walkway of earth crosses a chasm in an L: south from the player's edge,
 // then east to the exit. It is fixed to the ground only at its east end; the
-// long north arm hangs from the corner. A stack of three crates stands on the
+// long south arm hangs from the corner. A stack of three crates stands on the
 // corner, filling the walkway's width and too tall to climb. A grenade at the
-// crates cuts the corner, and the north arm, with the player's way across,
-// falls into the chasm. Push the stack north instead, off the corner's open
+// crates cuts the corner, and the south arm, with the player's way across,
+// falls into the chasm. Push the stack south instead, off the corner's open
 // side, or carry the crates off.
 //
-// The north arm stops 1.5 m short of the player's edge: a step across, and no
+// The south arm stops 1.5 m short of the player's edge: a step across, and no
 // join to hold it up.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌───────────────────────────────────┐
 //   │                                   │
 //   │          ▣━━━━━━━━━━━━┓exit ◎     │  exit terrace x 26–36, z 24–40
 //   │          ┃ corner     ┗━━━━━━     │  east arm z 27.45–29.05
 //   │          ┃                         │
-//   │          ┃ north arm               │  chasm, floor at -4
+//   │          ┃ south arm               │  chasm, floor at -4
 //   │          ┃ x 14.2–15.8             │  walkway top at 10
 //   │          ┃ z 9.5–29.05             │
 //   ├───────────────────────────────────┤  z = 8
@@ -49,7 +49,7 @@ Level(
                 ],
 
                 volumes: [
-                    // The north arm, hanging from the corner.
+                    // The south arm, hanging from the corner.
                     Platform(center: (15.0, 10.0, 19.275), half_extents: (0.8, 9.775), thickness: 1.0, material: Dirt),
                     // The corner and the east arm, into the exit terrace.
                     Platform(center: (20.6, 10.0, 28.25), half_extents: (6.4, 0.8), thickness: 1.0, material: Dirt),
@@ -74,6 +74,7 @@ Level(
     connections: [],
 
     player_spawn: (15.0, 11.0, 4.0),
+    opening_view: (bearing: 165.0, down: 8.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

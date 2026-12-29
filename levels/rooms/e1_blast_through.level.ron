@@ -6,7 +6,7 @@
 //
 // Climbing it is a crater stair, and allowed: the room teaches the throw.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //         ┌─────┐
 //         │  ◎  │  z = 36
 //         │     │
@@ -58,6 +58,7 @@ Level(
     connections: [],
 
     player_spawn: (20.0, 11.0, 6.0),
+    opening_view: (bearing: 180.0, down: 5.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

@@ -3,14 +3,14 @@
 //
 // The exit is on a small island hanging beside a strip of island, its top
 // 4.5 m over the strip: past a jump. A block of ice 2 m tall stands at the
-// strip's south end, by its east edge. The strip is rock, which ice slides
-// on (grass, dirt and sand hold it). Pushed north, it slides past the exit
+// strip's north end, by its east edge. The strip is rock, which ice slides
+// on (grass, dirt and sand hold it). Pushed south, it slides past the exit
 // and off the strip's far end. Crater the strip under the exit first: the
 // block drops into the crater and stops, its top 3 m under the exit's lip.
 //
 // The brazier stands on the exit island.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //         ┌───────────┐       z = 36
 //         │           │
 //         │           │ ┌───┐
@@ -65,6 +65,7 @@ Level(
     connections: [],
 
     player_spawn: (20.0, 11.0, 5.5),
+    opening_view: (bearing: 170.0, down: 5.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

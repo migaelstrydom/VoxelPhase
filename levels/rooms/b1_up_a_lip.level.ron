@@ -6,7 +6,7 @@
 // The brazier stands on the upper island; a jump from below does not reach
 // it.
 //
-//   side view, looking west
+//   side view, looking east
 //                    ◎
 //              ┌──────────┐  top 13
 //   ☺          │  upper   │
@@ -77,6 +77,7 @@ Level(
     connections: [],
 
     player_spawn: (20.0, 11.0, 7.0),
+    opening_view: (bearing: 180.0, down: 5.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

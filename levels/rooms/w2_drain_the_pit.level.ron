@@ -10,7 +10,7 @@
 // up, the dam lets the pit fall a metre or two and no more; a second grenade
 // in the hole takes it lower.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌───────────────────────────────────────┐
 //   │                                       │  ground at 10
 //   │       ┌───────────────┐               │  z = 24
@@ -45,7 +45,7 @@ Level(
                     Plateau(min: (26.0, 12.0), max: (40.0, 20.0), height: 2.0),
                     // The gap in the wall between them that the dam fills.
                     Plateau(min: (24.0, 13.0), max: (26.0, 19.0), height: 2.0),
-                    // The ramp down into the channel from the south.
+                    // The ramp down into the channel from the north.
                     Ramp(from: (32.0, 4.0), to: (32.0, 12.5), start_height: 10.0, end_height: 2.0, width: 4.0),
                 ],
 
@@ -70,6 +70,7 @@ Level(
     connections: [],
 
     player_spawn: (16.0, 11.0, 4.0),
+    opening_view: (bearing: 170.0, down: 14.0),
 
     water: Some((
         bodies: [

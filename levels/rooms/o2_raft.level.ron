@@ -16,7 +16,7 @@
 //
 // The brazier stands on the island.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌────────┬────────────────────────────┐
 //   │        │                            │  floor at 10
 //   │ RES-   │            ┌───┐           │  island: x 14–18, z 21.6–25.6,
@@ -60,7 +60,7 @@ Level(
                     Platform(center: (8.0, 16.0, 20.0), half_extents: (0.5, 4.0), thickness: 6.5, material: Sand),
                     // The well.
                     Shaft(center: (16.0, 20.0), from_y: 4.0, to_y: 11.0, radius: 1.6),
-                    // The island, hanging just north of the well.
+                    // The island, hanging just south of the well.
                     Platform(center: (16.0, 14.0, 23.6), half_extents: (2.0, 2.0), thickness: 1.0),
                 ],
             ),
@@ -80,6 +80,7 @@ Level(
     connections: [],
 
     player_spawn: (16.0, 11.0, 6.0),
+    opening_view: (bearing: 180.0, down: 5.0),
 
     water: Some((
         bodies: [

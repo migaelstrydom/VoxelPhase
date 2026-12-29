@@ -7,7 +7,7 @@
 // a while. Go past the mussel, let the stalker see you, and fall back past
 // the mussel: the stalker, following, walks into it and is held.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //         ┌─────┐
 //         │  ◎  │  z = 38
 //         │  ⚲  │  stalker at z 32
@@ -57,6 +57,7 @@ Level(
     connections: [],
 
     player_spawn: (20.0, 11.0, 4.0),
+    opening_view: (bearing: 180.0, down: 8.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights

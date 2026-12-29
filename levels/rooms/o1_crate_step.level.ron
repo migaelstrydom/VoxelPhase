@@ -4,7 +4,7 @@
 // wooden crate 1.6 m on a side stands out on the floor. Push it to the foot
 // of the cliff and climb it: from its top the lip is 2.9 m up.
 //
-//               N (+z)
+//               S (+z), and x grows to the right
 //   ┌─────────────────────────────────┐
 //   │          cliff top, exit ◎      │  top at 6.5
 //   │═════════════════════════════════│  face at z = 20
@@ -51,6 +51,7 @@ Level(
     connections: [],
 
     player_spawn: (16.0, 3.0, 6.0),
+    opening_view: (bearing: 180.0, down: 3.0),
 
     // Low sun in the north-west, behind a player who starts at the north
     // end looking south (+z): the faces they climb are lit. A warm bounce lights
