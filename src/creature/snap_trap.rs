@@ -31,13 +31,13 @@ use std::f32::consts::{PI, TAU};
 
 use nalgebra::{Point3, Unit, UnitQuaternion, Vector3};
 use specs::{
-    Component, DenseVecStorage, Entities, Join, LendJoin, Read, ReadStorage, System, Write,
+    Component, DenseVecStorage, Entities, Entity, Join, LendJoin, Read, ReadStorage, System, Write,
     WriteStorage,
 };
 
 use super::hold::Hold;
 use super::perception::{PerceivedTarget, Perception};
-use crate::character::CharacterIntent;
+use crate::character::{CharacterIntent, Dragged};
 use crate::components::{PosedModel, Position, RigidBodyComponent};
 use crate::damage::Dead;
 use crate::model::Transform;
@@ -389,6 +389,11 @@ impl SnapTrap {
         }
     }
 
+    /// Whom it holds.
+    pub fn victim(&self) -> Option<Entity> {
+        self.hold.map(|hold| hold.victim)
+    }
+
     /// Let go of whoever it holds, and start to open.
     fn let_go(&mut self, physics: &mut PhysicsWorld) {
         if let Some(hold) = self.hold.take() {
@@ -473,6 +478,7 @@ impl<'a> System<'a> for SnapTrapSystem {
         WriteStorage<'a, SnapTrap>,
         WriteStorage<'a, PosedModel>,
         ReadStorage<'a, Dead>,
+        ReadStorage<'a, Dragged>,
         Write<'a, PhysicsResource>,
     );
 
@@ -487,6 +493,7 @@ impl<'a> System<'a> for SnapTrapSystem {
             mut traps,
             mut posed,
             deads,
+            dragged,
             mut physics,
         ) = data;
         for (position, body, perception, trap, posed, dead) in (
@@ -520,8 +527,10 @@ impl<'a> System<'a> for SnapTrapSystem {
             }
             let level =
                 |target: &PerceivedTarget| (target.position.y - position.0.y).abs() <= DEPTH;
+            // One who is being hauled is hauled over it.
             let victim = perception
                 .target
+                .filter(|target| !dragged.contains(target.entity))
                 .filter(|target| target.visible && target.distance <= trap.radius && level(target));
             let near = perception.target.is_some_and(|target| {
                 target.visible && target.distance <= WARY_RANGE * trap.radius && level(&target)
@@ -596,6 +605,7 @@ mod tests {
         world.register::<SnapTrap>();
         world.register::<PosedModel>();
         world.register::<Dead>();
+        world.register::<Dragged>();
         world.insert(Time::fixed(0.02));
         let mut physics = PhysicsResource::default();
         let mut body = |at: Point3<f32>, shape: ColliderDesc| {
@@ -709,6 +719,20 @@ mod tests {
             SnapTrapSystem.run_now(&world);
         }
         assert!(joint_of(&world, trap).is_none());
+    }
+
+    #[test]
+    fn it_does_not_bite_whom_another_hauls_over_it() {
+        let (world, trap, victim) = somebody_stands_in_a_trap();
+        let hauled = Dragged {
+            by: Point3::origin(),
+        };
+        let _ = world.write_storage::<Dragged>().insert(victim, hauled);
+        SnapTrapSystem.run_now(&world);
+        assert!(joint_of(&world, trap).is_none());
+        world.write_storage::<Dragged>().remove(victim);
+        SnapTrapSystem.run_now(&world);
+        assert!(joint_of(&world, trap).is_some());
     }
 
     #[test]
