@@ -48,9 +48,12 @@
 //   is its motor: the ferry cannot push it out of the way.
 // - The rock under and behind the played ground gives no foothold on the way:
 //   it keeps inside the brinks and falls away too steeply to stand on. S3's root
-//   stays clear of the slab's arm, and S2's of the lift. Nothing
-//   new stands within 18 m of the solid's track, but for a metre at the foot of
-//   the far cliffs, behind the lawn it docks at.
+//   stays clear of the slab's arm, and S2's of the lift. It stands 18 m or more
+//   from the solid's track, but for a metre at the foot of the far cliffs: that
+//   is reached only from the lawn the solid docks at, where it is to be taken.
+// - The one new place to stand on the way is the lobe on S1's west side. It is
+//   farther from everything than S1 itself, and its tree, felled, is too short
+//   to reach the first ferry's landing or the way from there to the piper.
 // - Its track ends inside the far peak, which stops it: it rests there a little
 //   below the brink, as in M9.
 Level(
