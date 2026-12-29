@@ -108,11 +108,19 @@ blasts) knocks down at worst:
   thrown: running straight on is hit, turning aside is not. **How it moves
   and what it touches are real; how hard it hits is authored.** A blow lands only where the bodies meet, on whatever is in the
   way, and then gives what that creature's blow is meant to give, however
-  light the creature is: a peeper and a fish-walker shove, and the player
+  light the creature is: a peeper shoves, and the player
   staggers, their feet sliding for a moment; an egg-walker, a flying fish, a
   stalker and a bell-carrier knock down. The stalker's is a leap, from
   several metres off to where the player will be: missing, its beak sticks
-  in the ground, and it can be passed. All of them, chasing, make for where
+  in the ground, and it can be passed. A fish-walker does not hit at all: it
+  bites and hangs on, and hauls the player off backwards to the nearest deep
+  water, over a brink if there is one between, or, with no water near, back
+  from where they were going. It takes their ground, their footing, or the ride
+  they were waiting for. Walking against it halves its pace; five jumps break
+  its hold (jumps free one from a mussel too), and so does knocking it down,
+  which a grenade thrown in its face does, to both of them. It tires after five seconds, and
+  rests four before it bites again; no two haul one player, and none strikes a
+  player who is being hauled. All of them, chasing, make for where
   the player is going, and let one who was down find their feet. Running
   into a blow stops the player harder and harms them no more. A creature backs off to its run-up
   before it throws a blow. A roller circles at a distance once it is close,

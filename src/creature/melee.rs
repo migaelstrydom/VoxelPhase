@@ -31,7 +31,8 @@
 //!
 //! Strikers at one target take turns: none begins a blow while another is
 //! in the middle of one at it, so two rushing at one body do not meet each
-//! other there. A target that is down is left to find its feet first.
+//! other there. A target that is down, or that another creature is dragging
+//! (`Haul`), is left to find its feet first.
 
 use nalgebra::{Point3, Vector3};
 use specs::{
@@ -44,12 +45,14 @@ use super::edges::KeepsOffEdges;
 use super::perception::Perception;
 use super::punch::Punch;
 use super::rush::{Meeting, Rush, RushAim};
-use crate::character::{facing_from_rotation, CharacterIntent, CharacterState, LocomotionState};
+use crate::character::{
+    facing_from_rotation, CharacterIntent, CharacterState, Dragged, LocomotionState,
+};
 use crate::components::{RigidBodyComponent, Rotation};
 use crate::damage::{DamageKind, DamageQueue, Dead};
 use crate::debug::DebugLog;
 use crate::physics::bench_harness::geometry::EmptyGeometry;
-use crate::physics::StaticGeometry;
+use crate::physics::{RigidBodyHandle, StaticGeometry};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
@@ -59,8 +62,9 @@ use crate::time::Time;
 /// the rest of the way as it winds up.
 const CAN_SQUARE_UP: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
-/// Seconds after its target gets up before a creature begins a blow at it:
-/// long enough for it to find its feet and get clear.
+/// Seconds after its target gets up, or free of what dragged it, before a
+/// creature begins a blow at it: long enough for it to find its feet and get
+/// clear.
 const FINDS_ITS_FEET: f32 = 1.2;
 
 /// The least speed over the ground, m/s, at which a leaping creature is on
@@ -115,6 +119,9 @@ pub struct MeleeAttack {
     /// Whether its blow is thrown and has yet to land: it lands once
     /// (`PunchSystem`).
     pub armed: bool,
+    /// The body its blow landed on in the last step, if it did
+    /// (`PunchSystem`): what a creature that hangs on takes hold of.
+    pub landed: Option<RigidBodyHandle>,
     /// Level distance from its centre to where its rush would meet its
     /// target's within which it throws its blow.
     pub reach: f32,
@@ -123,7 +130,8 @@ pub struct MeleeAttack {
     /// Seconds after its rush before another blow can start.
     pub recovery: f32,
     pub phase: StrikePhase,
-    /// Seconds before it begins a blow, its target having been down.
+    /// Seconds before it begins a blow: its target has been down or
+    /// dragged, or it has let go of one itself.
     pub holds_off: f32,
 }
 
@@ -134,6 +142,7 @@ impl MeleeAttack {
             rush,
             punch,
             armed: false,
+            landed: None,
             reach,
             windup: 0.45,
             recovery: 0.8,
@@ -233,6 +242,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
         ReadStorage<'a, Dead>,
         ReadStorage<'a, Rotation>,
         ReadStorage<'a, KeepsOffEdges>,
+        ReadStorage<'a, Dragged>,
         Read<'a, PhysicsResource>,
         Option<Read<'a, TerrainWorld>>,
         Write<'a, DamageQueue>,
@@ -252,6 +262,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
             deads,
             rotations,
             keepers,
+            dragged,
             physics,
             terrain,
             mut queue,
@@ -285,19 +296,22 @@ impl<'a> System<'a> for MeleeAttackSystem {
                 attack.phase = StrikePhase::Ready;
                 continue;
             }
-            // A body already knocked down is not struck: the creature waits
-            // for it to get up, and a moment longer, so that it can step away.
+            // A body already knocked down is not struck, nor one another
+            // creature is dragging: the creature waits for it to be up or
+            // free, and a moment longer, so that it can step away.
             let seen = perception.target.filter(|target| target.visible);
             let target = seen.filter(|target| {
-                !states
-                    .get(target.entity)
-                    .is_some_and(|state| state.locomotion.is_down())
+                !dragged.contains(target.entity)
+                    && !states
+                        .get(target.entity)
+                        .is_some_and(|state| state.locomotion.is_down())
             });
-            attack.holds_off = if seen.is_some() && target.is_none() {
+            let least = if seen.is_some() && target.is_none() {
                 FINDS_ITS_FEET
             } else {
-                (attack.holds_off - dt).max(0.0)
+                0.0
             };
+            attack.holds_off = (attack.holds_off - dt).max(least);
             let committed = matches!(
                 brain.behaviour,
                 Behaviour::Chasing | Behaviour::Attacking { .. }
@@ -337,7 +351,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
                     .get(entity)
                     .zip(striker)
                     .map_or(true, |(keeper, (me, body))| {
-                        keeper.ground(&physics.world, scenery, me).goes_on(
+                        keeper.ground(&physics.world, scenery, me, None).goes_on(
                             body.position(),
                             at,
                             distance,
@@ -932,6 +946,34 @@ mod tests {
             .take_while(|_| run(LocomotionState::default()) == ready)
             .count();
         assert!((1..600).contains(&waited), "held off for {waited} steps");
+    }
+
+    /// What another creature is dragging off is left to it, and a moment
+    /// after it is free.
+    #[test]
+    fn a_target_being_dragged_is_not_struck() {
+        let (mut world, target) = target_at(Point3::new(0.0, 0.0, 0.9));
+        world.insert(Time::fixed(1.0 / 60.0));
+        let ready = StrikePhase::Ready;
+        let on_feet = LocomotionState::default();
+        let striker = striker(&mut world, Point3::origin(), 0.0, ready, target, on_feet);
+        let run = || {
+            MeleeAttackSystem.run_now(&world);
+            let attacks = world.read_storage::<MeleeAttack>();
+            attacks.get(striker).unwrap().phase
+        };
+        let dragged = Dragged {
+            by: Point3::origin(),
+            since_tug: 0.0,
+        };
+        world
+            .write_storage::<Dragged>()
+            .insert(target.entity, dragged)
+            .unwrap();
+        assert_eq!(run(), ready);
+        world.write_storage::<Dragged>().remove(target.entity);
+        let waited = (0..600).take_while(|_| run() == ready).count();
+        assert!((30..600).contains(&waited), "held off for {waited} steps");
     }
 
     /// With its target in front, where its rush would meet it, a ready

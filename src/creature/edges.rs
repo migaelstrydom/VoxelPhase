@@ -18,6 +18,9 @@
 //!
 //! A slope is no edge, however long: what counts is how sharply the ground
 //! falls, not how far. It does count towards how soon a creature must stop.
+//!
+//! Nor is a drop into deep water, for a creature that is let go into it
+//! (`KeepsOffEdges::plunges`): a fish-walker hauling somebody in.
 
 use std::f32::consts::TAU;
 
@@ -31,6 +34,7 @@ use crate::physics::bench_harness::geometry::EmptyGeometry;
 use crate::physics::{CastObstacles, PhysicsWorld, RigidBodyHandle, SphereCast, StaticGeometry};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
+use crate::water::{WaterQuery, WaterWorld};
 
 /// How far apart the ground is felt for along a way, m.
 const STEP: f32 = 0.5;
@@ -82,6 +86,12 @@ const LOOKS_AHEAD: f32 = 10.0;
 const TURNS: [f32; 2] = [0.5, 0.95];
 const ALONG_CLEAR: f32 = 1.5;
 
+/// The least water, m, that takes what goes over an edge into it, and the
+/// furthest down its surface may be, m: neither the water nor its bed knocks
+/// down what falls that far into it.
+const PLUNGE_DEPTH: f32 = 1.2;
+const PLUNGE_FALL: f32 = 6.0;
+
 /// The ground a creature could go over, as `me` stands on it.
 pub(super) struct Ground<'a> {
     pub world: &'a PhysicsWorld,
@@ -89,6 +99,21 @@ pub(super) struct Ground<'a> {
     pub me: RigidBodyHandle,
     /// How much lower, m, than two steps back ground is over an edge for it.
     pub drop: f32,
+    /// The water it would go over an edge into; `None` for one that would
+    /// not.
+    pub water: Option<WaterQuery<'a>>,
+}
+
+/// What a creature going some way finds a step further on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Step {
+    /// Ground, here.
+    Firm(Point3<f32>),
+    /// A drop into water deep enough to take it, its surface here. It goes
+    /// no further that way on foot.
+    Plunge(Point3<f32>),
+    /// No ground it would go onto.
+    Off,
 }
 
 /// An edge that lies on a creature's way.
@@ -123,26 +148,67 @@ impl Ground<'_> {
             .map(|touch| touch.point.y)
     }
 
-    /// The first edge within `reach` m of `from` along `way` (level, unit
-    /// length). `None` where the ground goes on, and for a body in the air.
-    fn edge(&self, from: Point3<f32>, way: Vector3<f32>, reach: f32) -> Option<Edge> {
-        let stands = self.under(from, STANDS_WITHIN)?;
-        let mut before = stands;
-        let mut last = stands;
-        for step in 1..=(reach / STEP).ceil() as usize {
+    /// The height of the ground it stands on at `from`; `None` in the air.
+    pub(super) fn standing(&self, from: Point3<f32>) -> Option<f32> {
+        self.under(from, STANDS_WITHIN)
+    }
+
+    /// What it finds each `STEP` along `way` (level, unit length) from
+    /// `from`, where the ground is at `stands`, as far as `reach` m or to
+    /// where it ends.
+    pub(super) fn steps(
+        &self,
+        from: Point3<f32>,
+        stands: f32,
+        way: Vector3<f32>,
+        reach: f32,
+    ) -> impl Iterator<Item = Step> + '_ {
+        // The ground's height two steps back and at the last one, while it
+        // goes on.
+        let mut heights = Some((stands, stands));
+        (1..=(reach / STEP).ceil() as usize).map_while(move |step| {
+            let (before, last) = heights?;
             let at = from + way * (step as f32 * STEP);
             let over = Point3::new(at.x, last + RISE, at.z);
             let here = self
                 .under(over, RISE + self.drop)
                 .filter(|here| before - here <= self.drop);
-            let Some(here) = here else {
-                return Some(Edge {
-                    distance: (step - 1) as f32 * STEP,
-                    fall: (stands - last).max(0.0),
-                });
-            };
-            before = last;
-            last = here;
+            heights = here.map(|here| (last, here));
+            Some(match here {
+                Some(here) => Step::Firm(Point3::new(at.x, here, at.z)),
+                None => self.plunge(over).map_or(Step::Off, Step::Plunge),
+            })
+        })
+    }
+
+    /// The surface of the water under `over`, if it would go into it from
+    /// there.
+    fn plunge(&self, over: Point3<f32>) -> Option<Point3<f32>> {
+        let water = self.water?.sample(over)?;
+        let deep = water.surface - water.floor >= PLUNGE_DEPTH;
+        let near = over.y - water.surface <= PLUNGE_FALL;
+        (deep && near).then(|| Point3::new(over.x, water.surface, over.z))
+    }
+
+    /// The first edge within `reach` m of `from` along `way` (level, unit
+    /// length). `None` where the ground goes on, and for a body in the air.
+    fn edge(&self, from: Point3<f32>, way: Vector3<f32>, reach: f32) -> Option<Edge> {
+        let stands = self.standing(from)?;
+        let mut last = Edge {
+            distance: 0.0,
+            fall: 0.0,
+        };
+        for step in self.steps(from, stands, way, reach) {
+            match step {
+                Step::Firm(here) => {
+                    last = Edge {
+                        distance: last.distance + STEP,
+                        fall: (stands - here.y).max(0.0),
+                    }
+                }
+                Step::Plunge(_) => return None,
+                Step::Off => return Some(last),
+            }
         }
         None
     }
@@ -166,6 +232,9 @@ pub struct KeepsOffEdges {
     brakes: f32,
     /// How far a drop it takes in its way, m, within the length of two steps.
     drop: f32,
+    /// Whether it goes over an edge into deep water now, as over any other
+    /// ground: set by what sends it there.
+    pub(super) plunges: bool,
     /// The side it last turned to along an edge, so that it keeps to it.
     side: f32,
     /// The way back (level, unit length) from an edge it must stop short of
@@ -181,6 +250,7 @@ impl KeepsOffEdges {
             half_width,
             brakes,
             drop: DROP,
+            plunges: false,
             side: 1.0,
             back: None,
         }
@@ -192,18 +262,21 @@ impl KeepsOffEdges {
         self
     }
 
-    /// The ground as it stands on it, as `me`.
+    /// The ground as it stands on it, as `me`: with no edges over `water`,
+    /// if it is given.
     pub(super) fn ground<'a>(
         &self,
         world: &'a PhysicsWorld,
         scenery: &'a dyn StaticGeometry,
         me: RigidBodyHandle,
+        water: Option<WaterQuery<'a>>,
     ) -> Ground<'a> {
         Ground {
             world,
             scenery,
             me,
             drop: self.drop,
+            water,
         }
     }
 
@@ -299,6 +372,7 @@ impl<'a> System<'a> for EdgeSystem {
     type SystemData = (
         Read<'a, PhysicsResource>,
         Option<Read<'a, TerrainWorld>>,
+        Option<Read<'a, WaterWorld>>,
         ReadStorage<'a, RigidBodyComponent>,
         ReadStorage<'a, CharacterState>,
         ReadStorage<'a, Dead>,
@@ -307,7 +381,7 @@ impl<'a> System<'a> for EdgeSystem {
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (physics, terrain, bodies, states, deads, mut keepers, mut intents) = data;
+        let (physics, terrain, water, bodies, states, deads, mut keepers, mut intents) = data;
         let scenery: &dyn StaticGeometry = match terrain.as_deref() {
             Some(terrain) => terrain,
             None => &EmptyGeometry,
@@ -331,7 +405,8 @@ impl<'a> System<'a> for EdgeSystem {
             };
             let level = |v: Vector3<f32>| Vector3::new(v.x, 0.0, v.z);
             let (from, velocity) = (body.position(), level(body.linear_velocity()));
-            let ground = keeper.ground(world, scenery, rb.0);
+            let water = water.as_ref().filter(|_| keeper.plunges);
+            let ground = keeper.ground(world, scenery, rb.0, water.map(|water| water.query()));
 
             let speed = velocity.norm();
             let wanted = level(intent.direction).try_normalize(1e-4);
@@ -404,6 +479,7 @@ mod tests {
             scenery: &EmptyGeometry,
             me,
             drop: DROP,
+            water: None,
         }
     }
 
@@ -447,5 +523,36 @@ mod tests {
         assert!(off.x < -0.99, "{off:?}");
         let back = -Vector3::x();
         assert_eq!(keeper.way(&ground, near, still, back, GRAVITY), Some(back));
+    }
+}
+
+#[cfg(all(test, feature = "water_scenarios"))]
+mod over_water {
+    use std::path::Path;
+
+    use super::*;
+    use crate::level::load_level;
+    use crate::level_check::build_terrain;
+    use crate::physics::{ColliderDesc, RigidBodyDesc};
+
+    /// The brow of the Cavalcade's quay, over its lake, is an edge to what
+    /// keeps off edges, and none to what is let plunge into the lake.
+    #[test]
+    fn a_brow_over_deep_water_is_no_edge_to_what_plunges() {
+        let level = load_level(Path::new("levels/cavalcade.level.ron")).unwrap();
+        let terrain = build_terrain(&level);
+        let lake = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
+        let mut world = PhysicsWorld::default();
+        let from = Point3::new(-22.0, 4.5, 4.0);
+        let me = world.create_body(RigidBodyDesc::dynamic().position(from));
+        world.attach_collider(me, ColliderDesc::sphere(0.3).density(500.0));
+        let keeper = KeepsOffEdges::new(0.3, 5.0);
+        let edge = |water| {
+            let ground = keeper.ground(&world, &terrain, me, water);
+            assert!(ground.standing(from).is_some());
+            ground.edge(from, Vector3::x(), 8.0)
+        };
+        assert!(edge(None).is_some());
+        assert_eq!(edge(Some(lake.query())), None);
     }
 }

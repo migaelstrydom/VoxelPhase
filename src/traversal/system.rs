@@ -1,14 +1,14 @@
 use std::path::Path;
 
 use nalgebra::{Point3, Vector3};
-use specs::{Join, Read, ReadStorage, System, Write, WriteStorage};
+use specs::{Join, LendJoin, Read, ReadStorage, System, Write, WriteStorage};
 use traversal_planner::plan::{Limb, Motion, Plan};
 use traversal_planner::section::{SectionQuery, StripLayout, StripQuery};
 use traversal_planner::{GaitParams, PathVec, PlannerSettings};
 use winit::keyboard::KeyCode;
 
 use crate::animation::{CharacterAnimator, FootSide, PlannedStep, PlannedSteps};
-use crate::character::{CharacterIntent, CharacterState, LocomotionConfig};
+use crate::character::{CharacterIntent, CharacterState, Dragged, LocomotionConfig};
 use crate::components::RigidBodyComponent;
 use crate::debug::{DebugLog, DebugOverlays};
 use crate::input::InputState;
@@ -117,8 +117,8 @@ impl TraversalPlanState {
 ///
 /// The character's locomotion state sets the planner's [`PlanRole`]: off, in
 /// a jump, a fall or the water, it does nothing at all and the intent is the
-/// stick's. While the player rides a carrier ([`Riding`]) there is no plan
-/// either: the planner's ground holds still, and the drive and the legs step
+/// stick's; and so while something drags them ([`Dragged`]). While the player
+/// rides a carrier ([`Riding`]) there is no plan either: the planner's ground holds still, and the drive and the legs step
 /// in the carrier's frame on their own.
 pub struct TraversalPlanSystem;
 
@@ -138,6 +138,7 @@ impl<'a> System<'a> for TraversalPlanSystem {
         Write<'a, TraversalPlanState>,
         Write<'a, DebugOverlays>,
         Write<'a, DebugLog>,
+        ReadStorage<'a, Dragged>,
     );
 
     fn run(
@@ -157,6 +158,7 @@ impl<'a> System<'a> for TraversalPlanSystem {
             mut state,
             mut overlays,
             mut log,
+            dragged,
         ): Self::SystemData,
     ) {
         if input.is_key_just_pressed(OVERLAY_KEY) {
@@ -173,23 +175,27 @@ impl<'a> System<'a> for TraversalPlanSystem {
         let Some(terrain) = terrain else {
             return;
         };
-        let Some((body, intent, character, config, animator)) = (
+        let Some((body, intent, character, config, animator, held)) = (
             &planned,
             &bodies,
             &mut intents,
             &states,
             &configs,
             &mut animators,
+            (&dragged).maybe(),
         )
             .join()
             .next()
-            .map(|(_, body, intent, character, config, animator)| {
-                (body.0, intent, character, config, animator)
+            .map(|(_, body, intent, character, config, animator, held)| {
+                (body.0, intent, character, config, animator, held)
             })
         else {
             return;
         };
-        let role = PlanRole::of(&character.locomotion);
+        let role = match held {
+            Some(_) => PlanRole::Off,
+            None => PlanRole::of(&character.locomotion),
+        };
         let was = std::mem::replace(&mut state.role, role);
         state.enter(was, role);
         if role == PlanRole::Off {

@@ -4,8 +4,8 @@ use crate::character::ledge::{Grip, GripFrame, SensedEdge};
 use crate::character::locomotion::{AirSteering, Jump, JumpKind};
 use crate::character::{
     approach, facing_from_rotation, ArmState, AttitudeControl, CharacterIntent, CharacterState,
-    EntryEffects, Facts, Grounding, Immersion, LocomotionConfig, LocomotionInput, LocomotionState,
-    MovementRule, RuleSpeeds, Throws,
+    Dragged, EntryEffects, Facts, Grounding, Immersion, LocomotionConfig, LocomotionInput,
+    LocomotionState, MovementRule, RuleSpeeds, Throws,
 };
 use crate::components::{Position, RigidBodyComponent, Rotation};
 use crate::debug::DebugOverlays;
@@ -58,6 +58,7 @@ impl<'a> System<'a> for CharacterControlSystem {
         Write<'a, DebugOverlays>,
         ReadStorage<'a, Foliage>,
         WriteStorage<'a, Harm>,
+        ReadStorage<'a, Dragged>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
@@ -81,6 +82,7 @@ impl<'a> System<'a> for CharacterControlSystem {
             mut debug_overlays,
             foliage,
             mut harms,
+            dragged,
         ) = data;
         let dt = time.delta_seconds();
 
@@ -109,6 +111,7 @@ impl<'a> System<'a> for CharacterControlSystem {
             attitude,
             throws,
             harm,
+            held,
         ) in (
             &mut intents,
             &mut character_states,
@@ -124,6 +127,7 @@ impl<'a> System<'a> for CharacterControlSystem {
             (&attitudes).maybe(),
             (&throws).maybe(),
             (&mut harms).maybe(),
+            (&dragged).maybe(),
         )
             .join()
         {
@@ -136,9 +140,16 @@ impl<'a> System<'a> for CharacterControlSystem {
             let is_grounded = support.is_grounded;
             let move_dir = target.direction;
             let character_body = rb.0;
+            // Dragged, a character that does not push gives way.
+            let gives_way = held.is_some() && move_dir.magnitude() <= f32::EPSILON;
             // Staggered by a blow, the feet slide and nothing steers the
             // body in the air: the blow carries it.
             let staggering = harm.as_ref().is_some_and(|harm| harm.staggering > 0.0);
+
+            // Dragged, its hands are at what has it: it catches no edge.
+            if held.is_some() {
+                target.edge = None;
+            }
 
             // --- Locomotion state transition ---
             let requests = state.conditioning.requests(target, dt, config);
@@ -264,8 +275,11 @@ impl<'a> System<'a> for CharacterControlSystem {
                 (Some(wall), _, _) => Some((wall, config.turn_aggression)),
                 (None, Some(aim), _) => Some((aim, config.throw_turn_aggression)),
                 (None, None, Some(flight)) => Some((flight, config.turn_aggression)),
-                (None, None, None) => target
-                    .face
+                // One dragged off faces what has them, and pulls away from it
+                // backwards.
+                (None, None, None) => held
+                    .map(|dragged| across(dragged.by.coords - pos.0, &up))
+                    .or(target.face)
                     .filter(|face| face.magnitude() > 0.001)
                     .or_else(|| (move_dir.magnitude() > 0.001).then_some(move_dir))
                     .map(|heading| (heading, config.turn_aggression)),
@@ -330,7 +344,7 @@ impl<'a> System<'a> for CharacterControlSystem {
             let left_still_ground =
                 state.conditioning.departed().surface_velocity.norm() <= STILL_GROUND;
             apply_movement_rule(drive, rule, left_still_ground);
-            if staggering {
+            if staggering || gives_way {
                 drive.slack = true;
                 drive.steer_accel = None;
             }
@@ -856,6 +870,7 @@ mod tests {
         world.register::<Grounding>();
         world.register::<Immersion>();
         world.register::<Foliage>();
+        world.register::<Dragged>();
         world.register::<AttitudeControl>();
         world.register::<Harm>();
         world.register::<Throws>();
@@ -935,6 +950,33 @@ mod tests {
             .write_storage::<Grounding>()
             .insert(entity, grounding)
             .expect("the character keeps its grounding");
+    }
+
+    /// Dragged by what is east of them, somebody who does nothing slides
+    /// after it, somebody who pushes digs in, and both turn to face it.
+    #[test]
+    fn a_dragged_character_faces_what_has_it_and_slides_unless_it_pushes() {
+        let (world, entity) = character_world(true);
+        let dragged = Dragged {
+            by: Point3::new(0.3, 0.2, 0.0),
+            since_tug: 1.0,
+        };
+        let _ = world.write_storage::<Dragged>().insert(entity, dragged);
+        CharacterControlSystem.run_now(&world);
+        let drive = intent_of(&world, entity);
+        assert!(drive.slack);
+        assert!(drive.angular_target.y > 0.0, "{:?}", drive.angular_target);
+
+        world
+            .write_storage::<CharacterIntent>()
+            .get_mut(entity)
+            .unwrap()
+            .direction = -Vector3::x();
+        CharacterControlSystem.run_now(&world);
+        let drive = intent_of(&world, entity);
+        assert!(!drive.slack);
+        assert!(drive.linear_target.x < 0.0, "{:?}", drive.linear_target);
+        assert!(drive.angular_target.y > 0.0, "it turned its back to it");
     }
 
     /// The passenger case, end to end: no input, standing on a deck running

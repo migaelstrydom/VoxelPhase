@@ -31,7 +31,9 @@ use crate::components::{
     Orientation, PoseFrame, PosedModel, Position, ProceduralMesh, Renderable, RigidBodyComponent,
     Rotation, Velocity,
 };
-use crate::creature::{Brain, KeepsOffEdges, MeleeAttack, Perception, Punch, Rush, RushAim, Shell};
+use crate::creature::{
+    Brain, Haul, HaulConfig, KeepsOffEdges, MeleeAttack, Perception, Punch, Rush, RushAim, Shell,
+};
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
 use crate::harm::{Death, Harm, HarmConfig, FLESH_GIVE};
@@ -145,6 +147,9 @@ pub struct Peck {
     pub windup: f32,
     /// Seconds before it can strike again.
     pub recovery: f32,
+    /// How it hauls off whom the blow lands on; `None` for one that does
+    /// not hang on.
+    pub haul: Option<HaulConfig>,
 }
 
 /// A creature on the stilt rig, ready to spawn.
@@ -371,6 +376,9 @@ impl StiltWalker {
                 MeleeAttack::new(peck.damage, reach, rush(peck, reach), peck.punch)
                     .with_timing(peck.windup, peck.recovery),
             );
+            if let Some(haul) = peck.haul {
+                entity = entity.with(Haul::new(haul));
+            }
         }
         if self.keeps_off_edges {
             entity = entity.with(KeepsOffEdges::new(radius, BRAKES));

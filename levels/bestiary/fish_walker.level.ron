@@ -3,7 +3,8 @@
 // on the same lawn.
 //
 // It stands in the middle and the player starts 14 m south of it, facing
-// it. It is awake.
+// it. It is awake. East of it is a pond, which is where it hauls whom it
+// catches.
 Level(
     name: "Bestiary: Fish walker",
 
@@ -23,6 +24,7 @@ Level(
                 features: [
                     // A low swell, so the lawn is not a table.
                     TerrainRoughness(frequency: 0.05, amplitude: 0.5, octaves: 2, seed: 3),
+                    Basin(center: (12.0, 4.0), radius: 6.0, floor: -3.0, warp: 0.8, seed: 5),
                 ],
             ),
 
@@ -35,6 +37,10 @@ Level(
     placements: [Root(segment: "lawn")],
 
     player_spawn: (0.0, 2.0, 14.0),
+
+    water: Some((
+        bodies: [Pool(seed: (12.0, 4.0), surface_level: -0.7)],
+    )),
 
     meadow: Some(()),
 

@@ -158,15 +158,14 @@ Make the egg walkers a nest.
 
 ## Enemy attacks
 
-Blows that punch and aim ahead are in (`creature::Punch`), and the stalker's
-pounce. Next, one attack to each of the others, the first two before the rest:
-each needs one as much its own as the stalker's and the egg walkers' are.
+Blows that punch and aim ahead are in (`creature::Punch`), the stalker's
+pounce, and the fish-walker's drag (`creature::Haul`). Next, one attack to each
+of the others, the bell-carrier before the rest: each needs one as much its own
+as those are.
 
 - **Bell-carrier: toll.** It slams its bell down, and a shock wave runs out
   along the ground in a ring, shoving the player and anything loose. Jumped
   over.
-- **Fish-walker: drag.** It bites, hangs on, and hauls towards the water: the
-  mussel's hold (`creature::snap_trap`), on the move.
 - **Egg-walkers: cut off.** Some chase while others run ahead to block.
 - **Piper: gust.** A steady wind at whoever is close, or in the air.
 

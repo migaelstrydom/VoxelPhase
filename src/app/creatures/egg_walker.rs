@@ -472,6 +472,7 @@ impl EggWalkerDef {
                 punch: BUTT,
                 windup: BUTT_WINDUP,
                 recovery: BUTT_RECOVERY,
+                haul: None,
             }),
             harm: Some(HarmConfig {
                 deadly: SHELL_STRENGTH,

@@ -28,8 +28,10 @@
 //! its `Punch` says, however light the creature is. None strikes a
 //! character that is down.
 //!
-//! What takes hold of somebody (`hold`) has them by a joint, until they have
-//! tugged themselves free.
+//! A creature that hauls (`Haul`) hangs on to whom its blow landed on, and
+//! drags them to the water: it walks and they are pulled along by its jaws,
+//! until they have tugged themselves free or it tires. A trap's hold is
+//! broken by the same tugs (`hold`).
 //!
 //! A creature with a `Territory` notices nobody outside it, and goes home
 //! when it has nothing to do.
@@ -49,6 +51,7 @@ mod brain;
 mod collectable;
 mod edges;
 mod flyer;
+mod haul;
 mod hold;
 mod lobber;
 mod melee;
@@ -67,6 +70,7 @@ pub use brain::{Behaviour, Brain, BrainSystem, Temperament};
 pub use collectable::{Collectable, CollectionSystem, Reward};
 pub use edges::{EdgeSystem, KeepsOffEdges};
 pub use flyer::{FlightPose, Flyer, FlyerLocomotionSystem, Wing, WingBeat};
+pub use haul::{Biting, Haul, HaulConfig, HaulSystem};
 pub use lobber::{
     Cheeks, Gaze, Lobber, LobberBody, LobberSystem, Puffing, Rider, Showing, Strut, Swell, Throw,
 };

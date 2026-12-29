@@ -48,6 +48,25 @@ const GATHERED_BOW: f32 = 0.45;
 const STUCK_DROP: f32 = 0.35;
 const STUCK_BOW: f32 = 1.2;
 
+/// How far it sinks on its legs, as a share of its standing height, pulling
+/// as hard as it can at what it bites, and how far that shakes it, m, and
+/// how often, 1/s.
+const STRAINED_DROP: f32 = 0.22;
+const STRAINED_SHAKE: f32 = 0.012;
+const SHAKE_RATE: f32 = 9.0;
+
+/// How fast its neck goes to what it bites and comes back, 1/s, and how far
+/// it bends to reach it, radians back and forward of upright.
+const BITE_RATE: f32 = 25.0;
+const BITE_BENDS: (f32, f32) = (-0.7, 1.2);
+
+/// How far its hips go over its feet, at most, to bring its teeth to what it
+/// bites, m.
+const BITE_REACHES: f32 = 0.25;
+
+/// How far a jaw stands open round what it bites, as a share of its gape.
+const BITTEN_GAPE: f32 = 0.3;
+
 /// How far under the hips a tucked foot rides, as a fraction of standing
 /// height.
 const TUCK_HEIGHT_FRACTION: f32 = 0.55;
@@ -91,6 +110,10 @@ pub struct Mood {
     pub stuck: f32,
     /// What it is watching, if anything: its eyes turn to it.
     pub watching: Option<Point3<f32>>,
+    /// Where its teeth are in somebody, if they are.
+    pub biting: Option<Point3<f32>>,
+    /// How hard it is pulling at them, in `[0, 1]`.
+    pub strain: f32,
 }
 
 /// A stilt walker's animation state.
@@ -118,6 +141,12 @@ pub struct StiltAnimator {
     thrust: f32,
     /// What the eyes are turned to, as the mood last gave it.
     watching: Option<Point3<f32>>,
+    /// How far its neck is bent to what it bites, in `[0, 1]`, and the
+    /// pitch that brings its teeth there, or last did.
+    bite: f32,
+    bite_pitch: f32,
+    /// How far its hips go after its teeth, m, or last did.
+    bite_reach: f32,
 
     /// Where its body lies and how it is turned, while it is knocked down:
     /// its skeleton is then posed upright about the origin and drawn there.
@@ -171,6 +200,9 @@ impl StiltAnimator {
             carriage: CarriageMotion::default(),
             thrust: 0.0,
             watching: None,
+            bite: 0.0,
+            bite_pitch: config.rest_pitch,
+            bite_reach: 0.0,
             lying: None,
             clock: 0.0,
             next_blink: BLINK_EVERY.0,
@@ -267,9 +299,13 @@ impl StiltAnimator {
                 clock: self.clock,
             },
         );
-        let lowered = GATHERED_DROP * mood.gathered + STUCK_DROP * mood.stuck;
-        let carried =
-            pelvis - Vector3::y() * (self.carriage.dip() + lowered * self.config.standing_height());
+        let lowered =
+            GATHERED_DROP * mood.gathered + STUCK_DROP * mood.stuck + STRAINED_DROP * mood.strain;
+        let shake = STRAINED_SHAKE * mood.strain * (self.clock * SHAKE_RATE * TAU).sin();
+        let carried = pelvis
+            - Vector3::y()
+                * (self.carriage.dip() + lowered * self.config.standing_height() + shake);
+        let carried = carried + facing * self.reach_to_bite(carried, facing, mood.biting, dt);
         let bow = UnitQuaternion::from_scaled_axis(
             Vector3::y().cross(&facing) * (STUCK_BOW * mood.stuck + GATHERED_BOW * mood.gathered),
         );
@@ -296,6 +332,7 @@ impl StiltAnimator {
         self.lid_close += (1.0 - self.lid_close) * approach(self.config.lid_rate, dt);
         self.thrust = 0.0;
         self.watching = None;
+        self.bite = 0.0;
         self.idle(dt);
 
         let pelvis = self.locomotion.pelvis_for(Point3::origin());
@@ -444,11 +481,40 @@ impl StiltAnimator {
         self.lid_close.max(blink)
     }
 
-    /// Where the neck is pointed, in radians forward of vertical.
+    /// Bend the neck, over hips at `pelvis`, to bring the teeth level with
+    /// `biting`, or let it come back from there. Returns how far the hips
+    /// then go along `facing` to bring the teeth to it, m.
+    fn reach_to_bite(
+        &mut self,
+        pelvis: Point3<f32>,
+        facing: Vector3<f32>,
+        biting: Option<Point3<f32>>,
+        dt: f32,
+    ) -> f32 {
+        let mouth = self.dress.as_ref().and_then(|dress| dress.mouth);
+        let target = biting.zip(mouth).map(|(at, mouth)| {
+            // The teeth swing on an arm about the shoulder, `rest` radians
+            // forward of upright with the neck upright.
+            let (up, ahead) = (self.config.neck_length + mouth.y, mouth.z);
+            let (arm, rest) = (up.hypot(ahead), ahead.atan2(up));
+            let height = at.y - pelvis.y - self.config.haunch_height;
+            let bent = (height / arm).clamp(-1.0, 1.0).acos() - rest;
+            let pitch = bent.clamp(BITE_BENDS.0, BITE_BENDS.1);
+            let short = (at - pelvis).dot(&facing) - arm * (pitch + rest).sin();
+            (pitch, short.clamp(0.0, BITE_REACHES))
+        });
+        let wanted = if target.is_some() { 1.0 } else { 0.0 };
+        (self.bite_pitch, self.bite_reach) = target.unwrap_or((self.bite_pitch, self.bite_reach));
+        self.bite += (wanted - self.bite) * approach(BITE_RATE, dt);
+        self.bite_reach * self.bite
+    }
+
+    /// Where the neck is pointed, in radians forward of vertical: where the
+    /// strike has it, or its teeth in somebody.
     ///
-    /// Not smoothed: the swing timing lives in the attack, and easing it
-    /// here would put the visible lunge out of step with the blow that
-    /// actually lands.
+    /// The strike is not smoothed: the swing timing lives in the attack, and
+    /// easing it here would put the visible lunge out of step with the blow
+    /// that actually lands.
     fn neck_pitch(&self, thrust: f32) -> f32 {
         let config = &self.config;
         let extreme = if thrust >= 0.0 {
@@ -456,7 +522,8 @@ impl StiltAnimator {
         } else {
             config.rear_pitch
         };
-        config.rest_pitch + (extreme - config.rest_pitch) * thrust.abs()
+        let struck = config.rest_pitch + (extreme - config.rest_pitch) * thrust.abs();
+        struck + (self.bite_pitch - struck) * self.bite
     }
 
     /// Where each foot should be drawn: where the gait put it, pulled
@@ -580,7 +647,9 @@ impl StiltAnimator {
             Drive::Gasp { open, rate } => {
                 // Open for most of each gasp, snapping shut between.
                 let phase = (self.clock * rate).fract();
-                open * (phase * TAU * 0.5).sin().max(0.0).powf(0.6)
+                let gasp = (phase * TAU * 0.5).sin().max(0.0).powf(0.6);
+                let gape = gasp.max(self.thrust.abs());
+                open * (gape + (BITTEN_GAPE - gape) * self.bite)
             }
             Drive::Strike { open } => open * (-self.thrust).max(0.0),
         }
@@ -604,6 +673,9 @@ mod tests {
     use super::*;
     use crate::animation::stilts::Worn;
     use crate::model::{Model, ModelPart};
+
+    /// Where its teeth are, on its head.
+    const MOUTH: Vector3<f32> = Vector3::new(0.0, 0.05, 0.3);
 
     /// A walker dressed in three empty parts: a head, an eye and a lid.
     fn walker() -> StiltAnimator {
@@ -631,6 +703,7 @@ mod tests {
                 }),
             ],
             drape: None,
+            mouth: Some(MOUTH),
         };
         StiltAnimator::new(StiltRigConfig::default(), body, 1.0, 0.0).wearing(Arc::new(dress))
     }
@@ -665,6 +738,30 @@ mod tests {
             let back = from_body.translation + body.coords;
             assert!((back - world.translation).norm() < 1.0e-4);
         }
+    }
+
+    /// Its teeth go to what it bites, high or low, and come back after.
+    #[test]
+    fn the_teeth_stay_in_what_it_bites() {
+        let mut walker = walker();
+        let teeth = |walker: &StiltAnimator| {
+            let head = &walker.poses()[0];
+            Point3::from(head.translation + head.rotation * MOUTH)
+        };
+        stand(&mut walker, 0.5, Mood::default());
+        let at_rest = teeth(&walker);
+        for (up, ahead) in [(-0.1, 0.1), (0.0, 0.15)] {
+            let at = at_rest + Vector3::new(0.0, up, ahead);
+            let mood = Mood {
+                biting: Some(at),
+                ..Mood::default()
+            };
+            stand(&mut walker, 1.0, mood);
+            let off = (teeth(&walker) - at).norm();
+            assert!(off < 0.03, "{off} m off what it bites, {up} up");
+        }
+        stand(&mut walker, 1.0, Mood::default());
+        assert!((teeth(&walker) - at_rest).norm() < 0.02);
     }
 
     #[test]
@@ -744,6 +841,7 @@ mod tests {
                 }),
             ],
             drape: None,
+            mouth: None,
         };
         let mut walker = StiltAnimator::new(
             StiltRigConfig::default(),

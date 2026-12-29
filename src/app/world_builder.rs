@@ -11,8 +11,8 @@ use crate::camera::{CameraConfig, FollowTarget};
 use crate::character::grab::GrabConfig;
 use crate::character::ledge::LedgeSensor;
 use crate::character::{
-    AttitudeControl, CharacterIntent, CharacterState, Grounding, Immersion, LocomotionConfig,
-    Throws,
+    AttitudeControl, CharacterIntent, CharacterState, Dragged, Grounding, Immersion,
+    LocomotionConfig, Throws,
 };
 use crate::cleave::BrittleSolid;
 use crate::components::{
@@ -21,8 +21,8 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::creature::{
-    AlertTelegraph, Brain, Collectable, Flyer, KeepsOffEdges, Lobber, MeleeAttack, Perception,
-    Roller, Shell, SnapTrap, Swimmer, Territory,
+    AlertTelegraph, Brain, Collectable, Flyer, Haul, KeepsOffEdges, Lobber, MeleeAttack,
+    Perception, Roller, Shell, SnapTrap, Swimmer, Territory,
 };
 use crate::damage::{DamageConfig, DamageQueue, Dead, Health, LastVelocity, Ragdoll};
 use crate::debug::{DebugConfig, DebugLines, DebugLog, DebugOverlays};
@@ -116,6 +116,8 @@ impl WorldBuilder {
         world.register::<Lobber>();
         world.register::<SnapTrap>();
         world.register::<MeleeAttack>();
+        world.register::<Haul>();
+        world.register::<Dragged>();
         world.register::<KeepsOffEdges>();
         world.register::<Shell>();
         // Only ever registered by `AlertTelegraphSystem`'s setup before now,

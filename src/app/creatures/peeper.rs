@@ -1142,6 +1142,7 @@ impl PeeperDef {
             model: LOOK.exhibited(),
             worn: Self::pieces().into_iter().map(|(worn, _)| worn).collect(),
             drape: None,
+            mouth: None,
         }
     }
 
@@ -1167,6 +1168,7 @@ impl PeeperDef {
                 punch: PECK,
                 windup: PECK_WINDUP,
                 recovery: PECK_RECOVERY,
+                haul: None,
             }),
             harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,

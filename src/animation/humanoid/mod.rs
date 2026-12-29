@@ -1,5 +1,6 @@
 //! Humanoid-specific character animation: skeleton, stride phase, gait,
-//! hanging from and climbing onto ledges, and lying knocked down.
+//! hanging from and climbing onto ledges, lying knocked down, and struggling
+//! against what drags it.
 
 pub mod body_frame;
 pub mod down;
@@ -9,6 +10,7 @@ pub mod hang;
 pub mod pose_state;
 pub mod skeleton;
 pub mod stride_sync;
+pub mod struggle;
 pub mod throw;
 pub mod upper_state;
 

@@ -111,6 +111,7 @@ impl<'a> System<'a> for PunchSystem {
 
     fn run(&mut self, (mut physics, mut attacks, bodies): Self::SystemData) {
         for (attack, striker) in (&mut attacks, &bodies).join() {
+            attack.landed = None;
             let StrikePhase::Rushing { along, .. } = attack.phase else {
                 continue;
             };
@@ -124,7 +125,9 @@ impl<'a> System<'a> for PunchSystem {
                 })
                 .collect();
             for (mut shove, landed) in met {
-                if !(landed && std::mem::take(&mut attack.armed)) {
+                if landed && std::mem::take(&mut attack.armed) {
+                    attack.landed = Some(shove.body);
+                } else {
                     shove.impulse = Vector3::zeros();
                 }
                 world.strike(shove);

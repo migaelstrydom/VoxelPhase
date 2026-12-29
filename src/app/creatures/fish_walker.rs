@@ -3,7 +3,8 @@
 //!
 //! The amphibian. It walks the shore and walks on into the water after
 //! whoever it is following, so a lake is no refuge from it. It gapes and
-//! bites. `visual_bench fish_walker` shows it.
+//! bites, and hangs on: whom it has caught it hauls to the water, walking
+//! backwards, until they jump themselves free. `visual_bench fish_walker` shows it.
 //!
 //! ```text
 //!   trunk   scaled, dark-backed, the belly blown and pale and let down
@@ -37,7 +38,7 @@ use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Wo
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::creature::{Brain, Punch};
+use crate::creature::{Brain, HaulConfig, Punch};
 use crate::harm::HarmConfig;
 use crate::model::Model;
 use crate::rendering::material::MaterialId;
@@ -97,8 +98,26 @@ const BITE_WINDUP: f32 = 0.45;
 const BITE_RECOVERY: f32 = 0.9;
 /// The speed its bite drives it at, m/s.
 const BITE_LUNGE: f32 = 5.0;
-/// A hard shove, that only just leaves the player on their feet.
-const BITE: Punch = Punch { speed: 4.5 };
+/// Its bite is no blow: it adds nothing to its body running into them, and
+/// harms nobody. What it costs is where it hauls them.
+const BITE: Punch = Punch { speed: 0.0 };
+/// How far ahead of its body's middle its teeth hold them by the middle of
+/// theirs, m: just clear of touching.
+const HOLDS_AHEAD: f32 = 0.55;
+/// How far up and down its neck follows them, m.
+const NECK_REACH: f32 = 0.35;
+/// How hard it pulls, N: more than the player does walking the other way,
+/// which halves its pace and does not stop it; and how hard a pull its teeth
+/// slip at.
+const PULL: f32 = 4000.0;
+const TEETH_SLIP: f32 = 8000.0;
+/// How fast it hauls what does not resist, as a share of its walk.
+const HAULS_AT: f32 = 0.75;
+/// Seconds it hangs on, how many tugs free them sooner, and seconds before
+/// it bites again.
+const TIRES_AFTER: f32 = 5.0;
+const TUGS_TO_FREE: u32 = 5;
+const HAUL_REST: f32 = 4.0;
 /// How near a grenade goes off to kill it, and to knock it down, m.
 const BLAST_KILLS: f32 = 1.0;
 const BLAST_FELLS: f32 = 2.5;
@@ -134,7 +153,9 @@ const RUST: (f32, f32, f32) = (0.3, 0.13, 0.06);
 
 /// Where the lower jaw turns, in the head's frame.
 const JAW_PIVOT: (f32, f32, f32) = (0.0, -0.075, 0.262);
-/// How far it drops, radians, and how many times a second it gasps.
+/// Where its teeth meet, in the head's frame.
+const MOUTH: (f32, f32, f32) = (0.0, -0.05, 0.4);
+/// How far its jaw drops, radians, and how many times a second it gasps.
 const GASP: f32 = 0.42;
 const GASP_RATE: f32 = 1.25;
 
@@ -1155,6 +1176,7 @@ impl FishWalkerDef {
             model,
             worn: Self::worn(),
             drape: None,
+            mouth: Some(point(MOUTH)),
         }
     }
 
@@ -1162,6 +1184,23 @@ impl FishWalkerDef {
     /// the palette's own materials.
     pub fn dress() -> Arc<Dress> {
         Arc::new(Self::dressed(LOOK.exhibited()))
+    }
+
+    /// How it hauls what it bites, by its teeth as they are carried when it
+    /// stands.
+    fn haul() -> HaulConfig {
+        let rig = Self::rig();
+        let head = 0.5 * rig.body_height() - rig.head_radius;
+        HaulConfig {
+            mouth: Vector3::new(0.0, head + MOUTH.1, HOLDS_AHEAD),
+            neck: NECK_REACH,
+            pull: PULL,
+            slips_at: TEETH_SLIP,
+            pace: HAULS_AT,
+            tires_after: TIRES_AFTER,
+            tugs_to_free: TUGS_TO_FREE,
+            rest: HAUL_REST,
+        }
     }
 
     fn walker(&self, materials: &[MaterialId]) -> StiltWalker {
@@ -1180,6 +1219,7 @@ impl FishWalkerDef {
                 punch: BITE,
                 windup: BITE_WINDUP,
                 recovery: BITE_RECOVERY,
+                haul: Some(Self::haul()),
             }),
             harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,

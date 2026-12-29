@@ -1654,6 +1654,7 @@ impl StalkerDef {
             model: LOOK.exhibited(),
             worn: Self::pieces().into_iter().map(|(worn, _)| worn).collect(),
             drape: None,
+            mouth: None,
         }
         .draped(back_of_robe(Self::rig(), back))
     }
@@ -1683,6 +1684,7 @@ impl StalkerDef {
                 punch: POUNCE,
                 windup: POUNCE_WINDUP,
                 recovery: POUNCE_RECOVERY,
+                haul: None,
             }),
             harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,

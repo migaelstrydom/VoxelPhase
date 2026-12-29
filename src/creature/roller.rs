@@ -372,11 +372,9 @@ impl<'a> System<'a> for RollerLocomotionSystem {
                 .filter(|target| {
                     let away = level(target.position - position).norm();
                     keeper.map_or(true, |keeper| {
-                        keeper.ground(&physics_res.world, scenery, rb.0).goes_on(
-                            position,
-                            target.position,
-                            away,
-                        )
+                        keeper
+                            .ground(&physics_res.world, scenery, rb.0, None)
+                            .goes_on(position, target.position, away)
                     })
                 })
                 .map(|target| Quarry {

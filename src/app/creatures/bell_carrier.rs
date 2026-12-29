@@ -997,6 +997,7 @@ impl BellCarrierDef {
                 punch: RAM,
                 windup: RAM_WINDUP,
                 recovery: RAM_RECOVERY,
+                haul: None,
             }),
             // Nothing breaks the bell.
             harm: None,

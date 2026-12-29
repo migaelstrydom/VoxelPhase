@@ -15,6 +15,7 @@
 mod attitude;
 mod components;
 mod config;
+mod dragged;
 mod drop_probe;
 #[cfg(all(test, feature = "traversal_scenarios"))]
 mod drop_probe_garden_tests;
@@ -33,6 +34,7 @@ mod throws;
 pub use attitude::{approach, AttitudeControl, AttitudeHold};
 pub use components::{ArmState, CharacterIntent, CharacterState};
 pub use config::LocomotionConfig;
+pub use dragged::Dragged;
 pub use drop_probe::DropProbe;
 pub use facing::facing_from_rotation;
 pub use forgiveness::GroundForgiveness;

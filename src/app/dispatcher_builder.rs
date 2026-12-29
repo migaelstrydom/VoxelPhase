@@ -12,8 +12,8 @@ use crate::character::{ContactGroundingSystem, ImmersionSystem};
 use crate::cleave::{SolidCleaveSystem, SolidShareSystem};
 use crate::creature::{
     AlertTelegraphSystem, BrainSystem, CollectionSystem, EdgeSystem, FlyerLocomotionSystem,
-    LobberSystem, MeleeAttackSystem, PerceptionSystem, PunchSystem, RollerLocomotionSystem,
-    ShellSystem, SnapTrapSystem, SwimmerLocomotionSystem,
+    HaulSystem, LobberSystem, MeleeAttackSystem, PerceptionSystem, PunchSystem,
+    RollerLocomotionSystem, ShellSystem, SnapTrapSystem, SwimmerLocomotionSystem,
 };
 use crate::damage::{
     BlastDamageSystem, BurnDamageSystem, DamageApplySystem, DeathSystem, ImpactDamageSystem,
@@ -82,9 +82,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // throws is in the queue before `damage_apply` drains it.
         .with(MeleeAttackSystem, "melee_attack", &["brain"])
         .with(AlertTelegraphSystem, "alert_telegraph", &["brain"])
+        // A creature hanging on to whom it bit hauls them instead of what it
+        // meant to do; the jump that breaks its hold is let go in time for
+        // `character_control` to make it.
+        .with(HaulSystem, "haul", &["melee_attack", "player_input"])
         // Where a creature means to go, its blow included, kept off edges
         // before anything takes it there.
-        .with(EdgeSystem, "edges", &["melee_attack"])
+        .with(EdgeSystem, "edges", &["melee_attack", "haul"])
         .with(RollerLocomotionSystem, "roller_locomotion", &["edges"])
         // Swimming creatures likewise, as thrust through the water.
         .with(SwimmerLocomotionSystem, "swimmer_locomotion", &["brain"])
@@ -99,7 +103,11 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // last stepped and from the player's intent; drawn on F6, captured on
         // F7, and rewriting that intent to follow it unless F8 turns tracking
         // off.
-        .with(TraversalPlanSystem, "traversal_plan", &["player_input"])
+        .with(
+            TraversalPlanSystem,
+            "traversal_plan",
+            &["player_input", "haul"],
+        )
         // The edge at the hands, from the world as last stepped; drawn with
         // the plan's overlay.
         .with(LedgeSensorSystem, "ledge_sensor", &["traversal_plan"])

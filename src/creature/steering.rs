@@ -8,7 +8,7 @@
 //! speed-agnostic is what lets a brain compose several of them per frame
 //! without any of them knowing what kind of creature they are driving.
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Point3, UnitQuaternion, Vector3};
 
 /// Below this length a direction is treated as no preference rather than
 /// normalised into a direction dominated by floating-point noise.
@@ -25,6 +25,13 @@ fn planar_direction(v: Vector3<f32>) -> Vector3<f32> {
 /// Head straight at the target.
 pub fn seek(from: Point3<f32>, to: Point3<f32>) -> Vector3<f32> {
     planar_direction(to - from)
+}
+
+/// `heading` (level, unit length) turned towards `to` (the same) by `most`
+/// radians at most.
+pub fn turn(heading: Vector3<f32>, to: Vector3<f32>, most: f32) -> Vector3<f32> {
+    let off = heading.cross(&to).y.atan2(heading.dot(&to));
+    UnitQuaternion::from_axis_angle(&Vector3::y_axis(), off.clamp(-most, most)) * heading
 }
 
 /// Where one going at about `speed` meets a target at `to` that goes on at
@@ -163,6 +170,15 @@ mod tests {
             at: point(x, z),
             velocity: Vector3::zeros(),
         }
+    }
+
+    #[test]
+    fn a_heading_turns_the_short_way_and_no_further_than_asked() {
+        let (ahead, left) = (Vector3::z(), Vector3::x());
+        let part = turn(ahead, left, 0.5);
+        assert!((part.angle(&ahead) - 0.5).abs() < 1e-4 && part.x > 0.0);
+        assert!((turn(ahead, left, 3.0) - left).norm() < 1e-5);
+        assert!((turn(ahead, -left, 0.5).x + part.x).abs() < 1e-5);
     }
 
     /// A crossing target is cut off ahead of it, one that outruns the chaser
