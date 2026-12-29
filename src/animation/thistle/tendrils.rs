@@ -7,15 +7,20 @@
 //!        underside                          whole when it hangs still
 //! ```
 //!
+//! With something close astern it winds itself up under the belly, flat, and
+//! streams out again once that is behind.
+//!
 //! When its thistle turns back the stem swings round under it like the hand
 //! of a clock and the beads come after, so that it lashes.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
 use std::ops::Range;
 
 use nalgebra::{UnitQuaternion, Vector3};
 
+use super::rig::Feeler;
 use crate::model::{Model, Transform};
+use crate::utils::math::smoothstep;
 
 /// The share of cruising speed under which a tendril points on the way it
 /// last did.
@@ -44,6 +49,12 @@ const WAVE: f32 = 0.26;
 const WAVE_RATE: f32 = 0.7;
 const WAVES: f32 = 1.2;
 
+/// How far off something its beads are kept, middle to surface, m; the most it
+/// winds itself up, radians; and how long it takes to unwind, s.
+const SHY: f32 = 0.13;
+const TIGHTEST: f32 = 1.6 * TAU;
+const UNWINDING: f32 = 0.35;
+
 /// A tendril: a stem and the beads strung on from its end.
 #[derive(Debug, Clone)]
 pub struct Tendril {
@@ -66,6 +77,9 @@ pub struct Tendril {
     bearings: Vec<f32>,
     /// How slack it hangs, 0 drawn out to 1 still.
     slack: f32,
+    /// How far it is wound up under the belly, from its first bead to its
+    /// last, radians.
+    wound: f32,
 }
 
 impl Tendril {
@@ -88,12 +102,43 @@ impl Tendril {
             fanned,
             bearings,
             slack: 1.0,
+            wound: 0.0,
+        }
+    }
+
+    /// Where it feels for what is in its way: out along its stem, as far as it
+    /// reaches drawn out.
+    pub fn feeler(&self) -> Feeler {
+        Feeler {
+            from: self.root,
+            way: level(self.bearings[0]),
+            length: self.stem_length + self.strung() + SHY,
+        }
+    }
+
+    /// How far it is from the end of its stem to its last bead along it, m.
+    fn strung(&self) -> f32 {
+        self.steps.iter().sum()
+    }
+
+    /// How far it must be wound up, from its first bead to its last, to reach
+    /// no further out than `room`, radians.
+    ///
+    /// A string wound evenly through an angle reaches as far as an arc of it
+    /// does: its sine over it, up to a quarter turn, and one over it past that.
+    fn wound_within(&self, room: f32) -> f32 {
+        let share = (room - SHY - self.stem_length) / self.strung();
+        if share > FRAC_2_PI {
+            (6.0 * (1.0 - share).max(0.0)).sqrt()
+        } else {
+            (1.0 / share.max(1e-3)).min(TIGHTEST)
         }
     }
 
     /// Carry it `dt` seconds on in a wind of `air`, in the entity's frame, a
-    /// share of that at cruising speed.
-    pub(super) fn advance(&mut self, dt: f32, air: &Vector3<f32>) {
+    /// share of that at cruising speed, with `room` before its feeler meets
+    /// something, m, if it does.
+    pub(super) fn advance(&mut self, dt: f32, air: &Vector3<f32>, room: Option<f32>) {
         let speed = air.xz().norm();
         let settle = |over: f32| 1.0 - (-dt / over).exp();
         self.slack += (1.0 - speed.min(1.0) - self.slack) * settle(SLACKENING);
@@ -107,6 +152,13 @@ impl Tendril {
             let before = self.bearings[bead - 1];
             self.bearings[bead] += (before - self.bearings[bead]) * settle(BEAD_LAG);
         }
+        let wound = room.map_or(0.0, |room| self.wound_within(room));
+        self.wound = wound.max(self.wound * (1.0 - settle(UNWINDING)));
+    }
+
+    /// Which way round it winds itself up: outward of the others.
+    fn winds(&self) -> f32 {
+        1.0_f32.copysign(self.fanned)
     }
 
     /// Where its beads' middles are, in the entity's frame, and the way the
@@ -114,19 +166,19 @@ impl Tendril {
     /// climbs, a share of cruising speed, and `clock` seconds its life so far.
     fn string(&self, climb: f32, clock: f32) -> Vec<(Vector3<f32>, Vector3<f32>)> {
         let beads = self.beads.len() as f32;
+        // Wound up it lies flat.
+        let free = 1.0 - smoothstep(0.0, FRAC_PI_2, self.wound);
         let curl = CURL.start + (CURL.end - CURL.start) * self.slack;
-        let along = |bearing: f32, pitch: f32| {
-            let (sin, cos) = bearing.sin_cos();
-            Vector3::new(sin * pitch.cos(), pitch.sin(), cos * pitch.cos())
-        };
-        let stem = along(self.bearings[0], 0.0);
+        let stem = level(self.bearings[0]);
         let mut at = self.root + stem * self.stem_length;
         let mut string = vec![(self.root, stem)];
         for (nth, (bearing, step)) in self.bearings[1..].iter().zip(&self.steps).enumerate() {
             let out = (nth + 1) as f32 / beads;
             let wave = WAVE * out * (TAU * (WAVE_RATE * clock - WAVES * out) + self.fanned).sin();
             let pitch = curl * out.powf(GATHERED) - DROOP * self.slack - CLIMBING * climb.max(0.0);
-            let way = along(bearing + wave, pitch);
+            let (rise, run) = (free * pitch).sin_cos();
+            let way = level(bearing + free * wave + self.winds() * self.wound * out) * run
+                + Vector3::y() * rise;
             at += way * *step;
             string.push((at, way));
         }
@@ -147,6 +199,12 @@ impl Tendril {
                 * UnitQuaternion::from_euler_angles(-way.y.atan2(level), 0.0, 0.0);
         }
     }
+}
+
+/// The level way that points along `bearing`.
+fn level(bearing: f32) -> Vector3<f32> {
+    let (sin, cos) = bearing.sin_cos();
+    Vector3::new(sin, 0.0, cos)
 }
 
 /// `turn`, the short way round.
@@ -172,12 +230,12 @@ mod tests {
     fn it_streams_astern_and_curls_up_as_it_hangs() {
         let mut tendril = tendril();
         for _ in 0..240 {
-            tendril.advance(DT, &-Vector3::z());
+            tendril.advance(DT, &-Vector3::z(), None);
         }
         let drawn_out = tip(&tendril);
         assert!(drawn_out.z < -1.9, "{drawn_out:?}");
         for _ in 0..240 {
-            tendril.advance(DT, &Vector3::zeros());
+            tendril.advance(DT, &Vector3::zeros(), None);
         }
         let hanging = tip(&tendril);
         assert!(hanging.z > drawn_out.z + 0.2, "{hanging:?}");
@@ -187,17 +245,34 @@ mod tests {
     fn turned_back_it_comes_round_with_its_tip_behind_its_stem() {
         let mut tendril = tendril();
         for _ in 0..240 {
-            tendril.advance(DT, &-Vector3::z());
+            tendril.advance(DT, &-Vector3::z(), None);
         }
         for _ in 0..20 {
-            tendril.advance(DT, &Vector3::new(0.1, 0.0, 1.0));
+            tendril.advance(DT, &Vector3::new(0.1, 0.0, 1.0), None);
         }
         let turned = |bearing: f32| short_way(bearing - PI).abs();
         let (stem, last) = (tendril.bearings[0], *tendril.bearings.last().unwrap());
         assert!(turned(stem) > turned(last) + 0.3, "{stem} {last}");
         for _ in 0..240 {
-            tendril.advance(DT, &Vector3::new(0.1, 0.0, 1.0));
+            tendril.advance(DT, &Vector3::new(0.1, 0.0, 1.0), None);
         }
         assert!(tip(&tendril).z > 1.9, "{:?}", tip(&tendril));
+    }
+
+    /// However close what is astern of it, none of it reaches that, and it
+    /// streams out again after.
+    #[test]
+    fn it_winds_itself_up_short_of_what_is_close_astern() {
+        for room in [1.55, 1.7, 1.9, 2.1] {
+            let mut tendril = tendril();
+            tendril.advance(DT, &-Vector3::z(), Some(room));
+            let string = tendril.string(0.0, 0.0);
+            let furthest = string.iter().map(|(at, _)| -at.z).fold(0.0, f32::max);
+            assert!(furthest < room - 0.05, "it reaches {furthest} of {room}");
+            for _ in 0..240 {
+                tendril.advance(DT, &-Vector3::z(), None);
+            }
+            assert!(tip(&tendril).z < -1.9, "{:?}", tip(&tendril));
+        }
     }
 }

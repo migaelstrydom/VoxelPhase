@@ -3,7 +3,8 @@
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use specs::{Join, Read, ReadExpect, ReadStorage, System, WriteStorage};
 
-use super::rig::{Blow, Felt, ThistleRig};
+use super::petals::PetalRoom;
+use super::rig::{Blow, Feeler, Felt, ThistleRig};
 use crate::components::{Orientation, PosedModel, Position, RigidBodyComponent, Velocity};
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
 use crate::player::Player;
@@ -13,7 +14,7 @@ use crate::terrain::TerrainWorld;
 use crate::time::Time;
 
 /// Carries each [`ThistleRig`] on by how its body moves, what struck it, what
-/// stands in its petals' way and whether the player treads on them.
+/// stands in the way of its petals and tendrils and whether the player treads on them.
 ///
 /// It only draws: nothing it does reaches the body.
 pub struct ThistleRigSystem;
@@ -73,19 +74,29 @@ impl<'a> System<'a> for ThistleRigSystem {
                     .flatten()
                     .collect(),
             };
+            let gap = |feeler: Feeler| {
+                reach.gap(
+                    Point3::from(frame.at + frame.turn * feeler.from),
+                    frame.turn * feeler.way,
+                    feeler.length,
+                )
+            };
             let felt = Felt {
                 velocity: frame.within(velocity.0),
                 trodden_at: player.map(|(at, _)| frame.within(at - frame.at)),
-                gaps: rig
+                room: rig
                     .petals()
                     .feelers()
-                    .map(|(from, way, length)| {
-                        reach.gap(
-                            Point3::from(frame.at + frame.turn * from),
-                            frame.turn * way,
-                            length,
-                        )
+                    .map(|[ahead, beside, above]| PetalRoom {
+                        ahead: gap(ahead),
+                        beside: gap(beside),
+                        above: gap(above),
                     })
+                    .collect(),
+                astern: rig
+                    .tendrils()
+                    .iter()
+                    .map(|tendril| gap(tendril.feeler()))
                     .collect(),
                 blows: blows(&physics.world, body.0, &frame),
             };
@@ -108,7 +119,7 @@ impl Frame {
     }
 }
 
-/// What a petal can meet: the ground, and every body but its own and the
+/// What a petal or a tendril can meet: the ground, and every body but its own and the
 /// player's, who parts the petals.
 struct Reach<'a> {
     physics: &'a PhysicsWorld,

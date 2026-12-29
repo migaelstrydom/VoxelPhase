@@ -12,10 +12,11 @@
 //! ```
 
 use std::f32::consts::TAU;
+use std::ops::Range;
 
 use nalgebra::{UnitQuaternion, Vector3};
 
-use super::rig::{Blow, Felt};
+use super::rig::{Blow, Feeler, Felt};
 use crate::model::Transform;
 use crate::utils::math::smoothstep;
 use crate::utils::noise::scatter;
@@ -52,7 +53,7 @@ const FLUTTER_RATE: f32 = 2.3;
 /// How near a petal's middle a foot presses it flat, m: wholly, and not at
 /// all; and how high over its hinge whoever treads on it may stand.
 const TROD: (f32, f32) = (0.25, 0.5);
-const TREADING: std::ops::Range<f32> = 0.0..1.8;
+const TREADING: Range<f32> = 0.0..1.8;
 
 /// How near something a petal is held off it, m, and the furthest it folds to
 /// be, from level, radians: a little past upright.
@@ -75,6 +76,16 @@ pub struct Petal {
     pub rise: f32,
 }
 
+/// What room a petal has before it meets something, m: past its hinge the way
+/// it points, past the rim midway to the next petal, and over its hinge.
+/// `None` is more than it needs.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PetalRoom {
+    pub ahead: Option<f32>,
+    pub beside: Option<f32>,
+    pub above: Option<f32>,
+}
+
 /// An angle on a spring.
 #[derive(Debug, Clone, Copy, Default)]
 struct Sprung {
@@ -89,6 +100,8 @@ struct Flexed {
     lift: Sprung,
     /// Turned about the entity's up from where it is open.
     sweep: Sprung,
+    /// What room it has over its hinge, if that is little, m.
+    above: Option<f32>,
 }
 
 /// The petals round a thistle.
@@ -131,6 +144,12 @@ impl Petal {
         let room = ((gap - SHY) / self.length).clamp(-1.0, 1.0);
         room.acos().min(FURTHEST_FOLDED) - self.rise
     }
+
+    /// How far it may at most be lifted to stay under what is `above` its
+    /// hinge.
+    fn flattened_under(&self, above: f32) -> f32 {
+        ((above - SHY) / self.length).clamp(-1.0, 1.0).asin() - self.rise
+    }
 }
 
 impl Sprung {
@@ -139,6 +158,17 @@ impl Sprung {
         let pull = (target - self.angle) * omega * omega;
         self.rate += (pull - 2.0 * DAMPING * omega * self.rate) * dt;
         self.angle += self.rate * dt;
+    }
+
+    /// Stopped at either end of `within`.
+    fn hold(&mut self, within: Range<f32>) {
+        let held = self.angle.clamp(within.start, within.end);
+        if held != self.angle {
+            *self = Self {
+                angle: held,
+                rate: 0.0,
+            };
+        }
     }
 }
 
@@ -149,21 +179,66 @@ impl PetalRow {
         Self { petals, flexed }
     }
 
-    /// Where each petal feels for what is in its way, in the entity's frame:
-    /// from where, and the way, as far as its length. At the height of its
-    /// tip, so that it opens out over a lawn level with its floor.
-    pub fn feelers(&self) -> impl Iterator<Item = (Vector3<f32>, Vector3<f32>, f32)> + '_ {
-        self.petals.iter().zip(&self.flexed).map(|(petal, flexed)| {
-            let tip = petal.hinge + Vector3::y() * (petal.length * petal.rise.sin());
-            let (sin, cos) = (petal.bearing + flexed.sweep.angle).sin_cos();
-            (tip, Vector3::new(sin, 0.0, cos), petal.length + SHY)
+    /// Where each petal feels for what is in its way: for
+    /// [`PetalRoom::ahead`], [`PetalRoom::beside`] and [`PetalRoom::above`].
+    /// Outward it feels at the height of its tip, so that it opens out over a
+    /// lawn level with its floor, but under what is close over it. Over it it
+    /// feels from its hinge, which is never in anything.
+    pub fn feelers(&self) -> impl Iterator<Item = [Feeler; 3]> + '_ {
+        (0..self.petals.len()).map(|nth| {
+            let (hinge, out, length) = self.reaching(nth);
+            let (next_hinge, next_out, next_length) = self.reaching((nth + 1) % self.petals.len());
+            [
+                Feeler {
+                    from: hinge,
+                    way: out,
+                    length,
+                },
+                Feeler {
+                    from: hinge.lerp(&next_hinge, 0.5),
+                    way: (out + next_out).normalize(),
+                    length: length.max(next_length),
+                },
+                Feeler {
+                    from: self.petals[nth].hinge,
+                    way: Vector3::y(),
+                    length,
+                },
+            ]
         })
+    }
+
+    /// From where, which way and how far the `nth` petal feels outward.
+    fn reaching(&self, nth: usize) -> (Vector3<f32>, Vector3<f32>, f32) {
+        let (petal, flexed) = (&self.petals[nth], &self.flexed[nth]);
+        let (sin, cos) = (petal.bearing + flexed.sweep.angle).sin_cos();
+        let tip = petal.length * petal.rise.sin();
+        let up = flexed.above.map_or(tip, |above| tip.min(0.5 * above));
+        (
+            petal.hinge + Vector3::y() * up,
+            Vector3::new(sin, 0.0, cos),
+            petal.length + SHY,
+        )
+    }
+
+    /// The least room the `nth` petal has outward, of the `room` each has,
+    /// across its whole width.
+    fn outward(&self, room: &[PetalRoom], nth: usize) -> Option<f32> {
+        let of = |nth: usize| room.get(nth).copied().unwrap_or_default();
+        let before = (nth + self.petals.len() - 1) % self.petals.len();
+        [of(nth).ahead, of(nth).beside, of(before).beside]
+            .into_iter()
+            .flatten()
+            .min_by(f32::total_cmp)
     }
 
     /// Carry them `dt` seconds on, feeling `felt`, in a wind of `air` (a share
     /// of that at cruising speed), `clock` seconds into their life.
     pub(super) fn advance(&mut self, dt: f32, felt: &Felt, air: &Vector3<f32>, clock: f32) {
         let steps = (dt / LONGEST_STEP).ceil().max(1.0);
+        let outward: Vec<Option<f32>> = (0..self.petals.len())
+            .map(|nth| self.outward(&felt.room, nth))
+            .collect();
         for (nth, (petal, flexed)) in self.petals.iter().zip(&mut self.flexed).enumerate() {
             let own = scatter(nth as u32, 41);
             let omega = TAU * FREQUENCY * (1.0 + UNLIKE * own);
@@ -179,14 +254,12 @@ impl PetalRow {
                 flexed.sweep.step(sweep, omega, dt / steps);
             }
 
-            let gap = felt.gaps.get(nth).copied().flatten();
-            if let Some(least) = gap.map(|gap| petal.folded_within(gap)) {
-                if flexed.lift.angle < least {
-                    flexed.lift = Sprung {
-                        angle: least,
-                        rate: flexed.lift.rate.max(0.0),
-                    };
-                }
+            if let Some(outward) = outward[nth] {
+                flexed.lift.hold(petal.folded_within(outward)..f32::MAX);
+            }
+            flexed.above = felt.room.get(nth).and_then(|room| room.above);
+            if let Some(above) = flexed.above {
+                flexed.lift.hold(f32::MIN..petal.flattened_under(above));
             }
         }
     }
@@ -290,7 +363,10 @@ mod tests {
     fn one_with_something_in_its_way_folds_to_clear_it() {
         for gap in [0.4, 0.2, 0.0] {
             let felt = Felt {
-                gaps: vec![Some(gap), None, None],
+                room: vec![PetalRoom {
+                    ahead: Some(gap),
+                    ..PetalRoom::default()
+                }],
                 ..Felt::default()
             };
             let tips = tips(&mut row(), &felt, Vector3::zeros(), 2.0);
@@ -308,5 +384,20 @@ mod tests {
         let tips = tips(&mut row(), &felt, Vector3::zeros(), 2.0);
         assert!(tips[0].y.abs() < 0.01, "{tips:?}");
         assert!(tips[2].y > 0.15, "{tips:?}");
+    }
+
+    #[test]
+    fn one_under_something_low_lies_flat_even_by_a_wall() {
+        let felt = Felt {
+            room: vec![PetalRoom {
+                ahead: Some(0.1),
+                above: Some(0.12),
+                ..PetalRoom::default()
+            }],
+            ..Felt::default()
+        };
+        let tips = tips(&mut row(), &felt, Vector3::zeros(), 2.0);
+        assert!(tips[0].y < 0.12, "{tips:?}");
+        assert!(tips[1].y > 0.15, "{tips:?}");
     }
 }

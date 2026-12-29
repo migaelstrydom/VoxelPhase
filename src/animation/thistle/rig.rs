@@ -4,7 +4,7 @@
 use nalgebra::Vector3;
 use specs::{Component, DenseVecStorage};
 
-use super::petals::PetalRow;
+use super::petals::{PetalRoom, PetalRow};
 use super::tendrils::Tendril;
 use crate::model::{Model, Transform};
 
@@ -21,6 +21,17 @@ pub struct Blow {
     pub speed: f32,
 }
 
+/// A straight line along which something in the way is felt for, in the
+/// entity's frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Feeler {
+    pub from: Vector3<f32>,
+    /// Its way, of length 1.
+    pub way: Vector3<f32>,
+    /// How far along that it feels, m.
+    pub length: f32,
+}
+
 /// What a thistle feels in a frame, in its entity's frame.
 #[derive(Debug, Clone, Default)]
 pub struct Felt {
@@ -28,9 +39,10 @@ pub struct Felt {
     pub velocity: Vector3<f32>,
     /// Where whoever may tread on a petal stands.
     pub trodden_at: Option<Vector3<f32>>,
-    /// How far each petal's feeler goes before it meets something, m, in the
-    /// order of [`PetalRow::feelers`].
-    pub gaps: Vec<Option<f32>>,
+    /// What room each petal has, in the order of [`PetalRow::feelers`].
+    pub room: Vec<PetalRoom>,
+    /// How far each tendril's feeler goes before it meets something, m.
+    pub astern: Vec<Option<f32>>,
     /// What struck it.
     pub blows: Vec<Blow>,
 }
@@ -62,9 +74,14 @@ impl ThistleRig {
         }
     }
 
-    /// Its petals, for what they feel ahead of them.
+    /// Its petals and its tendrils, for where they feel for what is in their
+    /// way.
     pub fn petals(&self) -> &PetalRow {
         &self.petals
+    }
+
+    pub fn tendrils(&self) -> &[Tendril] {
+        &self.tendrils
     }
 
     /// Carry it `dt` seconds on, feeling `felt`.
@@ -73,8 +90,9 @@ impl ThistleRig {
         let air = (-felt.velocity / self.cruise_speed.max(1e-3)).cap_magnitude(1.0);
         self.air += (air - self.air) * (1.0 - (-dt / WIND_LAG).exp());
         self.petals.advance(dt, felt, &self.air, self.clock);
-        for tendril in &mut self.tendrils {
-            tendril.advance(dt, &self.air);
+        for (nth, tendril) in self.tendrils.iter_mut().enumerate() {
+            let room = felt.astern.get(nth).copied().flatten();
+            tendril.advance(dt, &self.air, room);
         }
     }
 

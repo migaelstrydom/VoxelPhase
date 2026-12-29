@@ -31,7 +31,7 @@ const PETALS: usize = 21;
 const HINGE: (f32, f32) = (0.9, 0.12);
 /// Every so many of them is a bract: longer, and narrower, as shares.
 const BRACT_EVERY: usize = 3;
-const BRACT: (f32, f32) = (1.3, 0.42);
+const BRACT: (f32, f32) = (1.12, 0.4);
 /// How unevenly they stand and how unalike in length they are, as shares of
 /// the way from one to the next and of their length.
 const UNEVEN: f32 = 0.22;
@@ -39,7 +39,7 @@ const UNALIKE: f32 = 0.26;
 
 /// Its tendrils: how far to one side of astern each points, radians, how many
 /// beads it has, and the radius of the first, m.
-const STRANDS: [(f32, usize, f32); 3] = [(-0.44, 18, 0.05), (0.05, 23, 0.058), (0.5, 16, 0.046)];
+const STRANDS: [(f32, usize, f32); 3] = [(-0.44, 20, 0.05), (0.05, 25, 0.058), (0.5, 18, 0.046)];
 /// How much smaller each bead is than the one before, and how much larger the
 /// last is than it would be: a pearl.
 const DWINDLING: f32 = 0.95;
@@ -49,7 +49,7 @@ const BEAD_STEP: f32 = 1.72;
 /// Where the stems leave its belly, as a share of half its thickness below its
 /// middle, and how far out they run under it, of the nearest its rim is.
 const STEM_DEPTH: f32 = 1.4;
-const STEM_REACH: f32 = 0.92;
+const STEM_REACH: f32 = 0.82;
 
 /// The measures of a thistle that fills a box.
 #[derive(Debug, Clone, Copy, PartialEq)]

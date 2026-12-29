@@ -17,7 +17,7 @@ mod rig;
 mod system;
 mod tendrils;
 
-pub use petals::{Petal, PetalRow};
-pub use rig::{Blow, Felt, ThistleRig};
+pub use petals::{Petal, PetalRoom, PetalRow};
+pub use rig::{Blow, Feeler, Felt, ThistleRig};
 pub use system::ThistleRigSystem;
 pub use tendrils::Tendril;
