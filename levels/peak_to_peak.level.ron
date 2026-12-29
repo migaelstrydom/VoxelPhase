@@ -88,143 +88,228 @@ Level(
                 features: [],
 
                 volumes: [
-                    // The near peak. Rock under the grass, so that the piper's bombs
-                    // dent it and do not dig it away.
-                    Platform(center: (20.1, 15.0, 12.6), half_extents: (3.1, 2.4), thickness: 1.0, material: Grass),
-                    Platform(center: (20.1, 14.0, 12.6), half_extents: (3.1, 2.4), thickness: 1.5, material: Rock),
-                    // Its brow, sloping down to the brink.
-                    Staircase(from: (20.1, 13.4, 7.9), to: (20.1, 15.0, 10.2), width: 6.2, steps: 8, thickness: 1.5, material: Rock),
-                    // A wall to stand behind, on the side the bombs come from.
-                    // It fills a spur of the island, so that there is no ground further from
-                    // the column to throw at it from.
-                    Platform(center: (18.2, 19.4, 15.5), half_extents: (1.2, 2.5), thickness: 4.9, material: Rock),
-                    Platform(center: (18.2, 14.8, 16.4), half_extents: (1.2, 1.6), thickness: 1.5, material: Rock),
-                    // The column behind the brow, which the piper's bombs break.
-                    Platform(center: (20.8, 9.5, 2.5), half_extents: (0.65, 0.65), thickness: 11.0, material: Dirt),
-                    // The solid's first column. Of a column cut in two the larger piece
-                    // stays up, so this one and the two after it go on far below the deck
-                    // they stop: hit anywhere from 10 m under it up, the piece that falls
-                    // is the one in the way.
-                    Platform(center: (44.0, 18.4, 32.4), half_extents: (0.6, 0.6), thickness: 24.0, material: Dirt),
-
-                    // S1, with the piper.
-                    Platform(center: (18.0, 10.0, 35.5), half_extents: (7.0, 4.1), thickness: 1.0, material: Grass),
-                    Platform(center: (18.0, 9.0, 35.5), half_extents: (7.0, 4.1), thickness: 2.0, material: Dirt),
-                    // The wall across the ferry's track: what hangs over the slot, its two
-                    // sides, and its sill.
-                    Platform(center: (20.0, 15.0, 50.6), half_extents: (4.5, 0.6), thickness: 4.7, material: Dirt),
-                    Platform(center: (16.75, 11.0, 50.6), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
-                    Platform(center: (23.25, 11.0, 50.6), half_extents: (1.25, 0.6), thickness: 3.5, material: Dirt),
-                    Platform(center: (20.0, 9.5, 50.6), half_extents: (4.5, 0.6), thickness: 2.0, material: Dirt),
-                    // The post across the solid's: narrow enough for one hit, and tall
-                    // enough to be hit from S1 over the solid's platform.
-                    Platform(center: (44.0, 18.4, 50.6), half_extents: (0.7, 0.6), thickness: 24.0, material: Dirt),
-
-                    // S2.
-                    Platform(center: (21.5, 10.0, 67.6), half_extents: (3.5, 5.0), thickness: 1.0, material: Grass),
-                    Platform(center: (21.5, 9.0, 67.6), half_extents: (3.5, 5.0), thickness: 2.0, material: Dirt),
-                    // The slab over the lift, the arm it hangs by, and the tongue it holds
-                    // out towards the second solid.
-                    Platform(center: (19.8, 13.55, 75.45), half_extents: (0.6, 1.65), thickness: 1.0, material: Dirt),
-                    Platform(center: (19.8, 17.0, 77.2), half_extents: (0.6, 0.7), thickness: 4.5, material: Dirt),
-                    Platform(center: (12.0, 13.55, 74.3), half_extents: (7.2, 0.7), thickness: 1.0, material: Dirt),
-                    // S3, at the top of the lift, and the solid's third column beside it.
-                    Platform(center: (21.5, 19.0, 81.3), half_extents: (4.0, 5.1), thickness: 1.0, material: Grass),
-                    Platform(center: (21.5, 18.0, 81.3), half_extents: (4.0, 5.1), thickness: 1.5, material: Dirt),
-                    Platform(center: (44.0, 21.5, 82.0), half_extents: (0.6, 0.6), thickness: 24.0, material: Dirt),
-
-                    // The block that stops the solid's platform across the last ferry's
-                    // track, low enough to see the solid over.
-                    Platform(center: (17.4, 19.4, 104.0), half_extents: (0.8, 0.8), thickness: 2.4, material: Dirt),
-
-                    // The far peak.
-                    Platform(center: (15.0, 19.0, 130.0), half_extents: (13.0, 8.0), thickness: 1.0, material: Grass),
-                    Platform(center: (15.0, 18.0, 130.0), half_extents: (13.0, 8.0), thickness: 2.0, material: Dirt),
-
-                    // ── What the play stands on ───────────────────────────
-                    // Rock under and behind the ground above, none of it a
-                    // place to stand: its tops lie inside that ground, its
-                    // flanks are too steep to stay on, and it keeps inside
-                    // the brinks.
-
-                    // The near peak's mountain, a needle whose tip is the
-                    // shelf. Its lesser needles are so far down that a fall
-                    // to them kills: from there the column could be hit.
+                    // The near peak: a shelf of turf over rock, so that the piper's bombs
+                    // dent it and do not dig it away, and on it a tor to stand behind, on
+                    // the side the bombs come from. The tor fills a spur of the shelf, so
+                    // that there is no ground further from the column to throw at it from.
+                    // Its east face is what shelters; its west face and the shelf's keep
+                    // clear of the ferry going up beside them.
                     Massif(
-                        blend: 2.5, fuse: 6.0,
-                        relief: Some((amplitude: 1.3, wavelength: 6.0, seed: 51)),
-                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        blend: 0.6,
+                        relief: Some((amplitude: 0.3, wavelength: 3.0, seed: 50)),
+                        skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 0.5, material: Limestone)], under: [(depth: 0.5, material: Limestone)], core: Rock),
                         parts: [
-                            Mass(outline: (points: [(19.6, 9.6), (22.6, 9.6), (22.6, 14.4), (19.4, 17.2)], sharp: true),
-                                 top: 12.9, swell: 4.5, rim: -10.0, bottom: -30.0, taper: 8.0),
-                            Mass(outline: (points: [(25.0, 9.0), (30.0, 10.0), (30.0, 16.0), (25.0, 17.0)]),
-                                 top: -7.0, shoulder: 2.0, swell: 3.0, rim: -18.0, bottom: -28.0, taper: 5.0),
-                            Mass(outline: (points: [(19.0, 19.5), (24.0, 20.0), (23.0, 25.0), (18.5, 24.0)]),
-                                 top: -11.0, shoulder: 2.0, swell: 3.0, rim: -19.0, bottom: -27.0, taper: 5.0)],
+                            Mass(outline: (points: [(17.0, 10.3), (17.0, 11.6), (17.1, 13.6), (17.2, 16.0), (18.4, 17.4), (20.4, 15.9), (22.6, 15.2), (23.4, 13.4), (23.1, 11.6), (23.2, 10.3), (20.0, 10.1)]),
+                                 top: 15.0, rim: 12.6, bottom: 11.0, taper: 2.4),
+                            Mass(outline: (points: [(17.1, 13.3), (17.1, 15.4), (17.2, 17.6), (18.2, 18.7), (19.4, 17.9), (19.5, 15.8), (19.5, 13.6), (18.4, 12.7)]),
+                                 top: 20.4, shoulder: 1.0, rim: 15.0, bottom: 13.0, taper: 1.4),
+                            Mass(outline: (points: [(17.4, 14.6), (18.9, 14.4), (19.3, 16.4), (18.6, 18.0), (17.3, 17.4)]),
+                                 top: 22.2, shoulder: 0.9, rim: 19.0, bottom: 18.6)],
                     ),
-                    // A crown on the wall there.
+                    // Its brow, sloping down to the brink: bare stone, to show where to
+                    // stand. It reaches back under the turf, so that the brink the ferry
+                    // is boarded from is one straight edge, x 17.
+                    Massif(
+                        skin: (top: [(depth: 0.1, material: Limestone)], side: [(depth: 0.5, material: Limestone)], under: [(depth: 0.5, material: Limestone)], core: Rock),
+                        parts: [
+                            Mass(outline: (points: [(17.0, 13.0), (17.0, 10.6), (17.0, 8.2), (18.0, 7.9), (19.4, 7.9), (21.0, 7.9), (22.7, 8.0), (23.4, 9.2), (23.2, 11.4), (20.0, 12.8)]),
+                                 top: 15.0, rim: 12.4, bottom: 11.0, taper: 2.0,
+                                 slope: Some((from: (20.0, 10.0), to: (20.0, 7.7), rise: -1.6)))],
+                    ),
+                    // The column behind the brow, which the piper's bombs break: a root
+                    // standing in the air, slender where the ferry meets it.
+                    Massif(
+                        blend: 1.6,
+                        relief: Some((amplitude: 0.2, wavelength: 2.6, seed: 57)),
+                        skin: (top: [(depth: 0.1, material: Grass)], side: [], under: [], core: Dirt),
+                        parts: [
+                            Mass(outline: (points: [(20.33, 2.02), (21.12, 1.86), (21.52, 2.56), (20.98, 3.22), (20.24, 2.94)]),
+                                 top: 9.5, shoulder: 0.3, rim: 3.0, bottom: 1.0, taper: 0.6),
+                            Mass(outline: (points: [(20.0, 2.1), (20.9, 1.4), (21.9, 2.2), (21.6, 3.4), (20.4, 3.5)]),
+                                 top: 4.4, shoulder: 1.0, swell: 0.6, rim: 0.6, bottom: -2.6, taper: 1.5),
+                            Mass(outline: (points: [(20.3, 2.3), (21.0, 1.9), (21.6, 2.6), (21.1, 3.3), (20.4, 3.1)]),
+                                 top: 0.4, shoulder: 0.5, rim: -3.0, bottom: -8.0, taper: 0.6)],
+                    ),
+                    // The solid's first column: a root of earth hanging in the air. Of a
+                    // column cut in two the larger piece stays up, so this one and the two
+                    // after it have their bulk far below the deck they stop, and above it
+                    // only a neck that one grenade cuts through: hit anywhere from 10 m
+                    // under the deck up, the piece that falls is the one in the way. They
+                    // bend, so that it topples off the stump it lands on.
+                    Massif(
+                        blend: 1.6,
+                        relief: Some((amplitude: 0.25, wavelength: 2.6, seed: 71)),
+                        skin: (top: [(depth: 0.1, material: Grass)], side: [], under: [], core: Dirt),
+                        parts: [
+                            Mass(outline: (points: [(43.63, 32.22), (44.36, 31.78), (45.02, 32.40), (44.59, 33.17), (43.79, 33.04)]),
+                                 top: 18.4, shoulder: 0.4, swell: 0.00, rim: 15.8, bottom: 14.8, taper: 0.6),
+                            Mass(outline: (points: [(43.35, 32.65), (43.63, 31.83), (44.48, 31.87), (44.73, 32.66), (44.03, 33.10)]),
+                                 top: 16.8, shoulder: 0.4, swell: 0.05, rim: 12.4, bottom: 11.2, taper: 0.6),
+                            Mass(outline: (points: [(43.02, 32.44), (43.48, 31.66), (44.37, 31.77), (44.56, 32.68), (43.70, 33.10)]),
+                                 top: 13.2, shoulder: 0.5, swell: 0.15, rim: 6.4, bottom: 3.9, taper: 0.8),
+                            Mass(outline: (points: [(43.80, 33.47), (42.74, 32.60), (43.29, 31.46), (44.53, 31.44), (44.83, 32.73)]),
+                                 top: 7.2, shoulder: 0.9, swell: 0.75, rim: 2.6, bottom: -1.3, taper: 1.7),
+                            Mass(outline: (points: [(44.16, 32.64), (43.33, 32.83), (42.93, 32.17), (43.40, 31.55), (44.19, 31.82)]),
+                                 top: 2.4, shoulder: 0.5, swell: 0.10, rim: -1.6, bottom: -8.6, taper: 0.7),
+                            Mass(outline: (points: [(45.09, 33.24), (44.85, 33.88), (44.25, 33.81), (44.06, 33.13), (44.64, 32.83)]),
+                                 top: 2.6, shoulder: 0.5, swell: 0.10, rim: 0.0, bottom: -4.2, taper: 0.6)],
+                    ),
+
+                    // S1, with the piper, the lobe on its west side for the tree (away from
+                    // every ferry and from the second solid), and its root. The brink is
+                    // straight, and stands where it is measured from, at the two docks:
+                    // z 31.4 about x 15.3 and z 39.6 about x 20.
+                    Massif(
+                        blend: 1.5, fuse: 3.0,
+                        relief: Some((amplitude: 0.7, wavelength: 5.0, seed: 152)),
+                        skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(11.0, 32.4), (12.8, 31.4), (15.3, 31.4), (18.0, 31.4), (22.6, 31.2), (24.6, 32.4), (25.2, 35.2), (24.6, 38.4), (22.8, 39.6), (20.0, 39.6), (17.4, 39.6), (14.0, 38.9), (11.4, 39.4), (10.6, 36.0)]),
+                                 top: 10.0, shoulder: 0.1, swell: 0.2, rim: 8.4, bottom: 6.0, taper: 4.0),
+                            Mass(outline: (points: [(12.6, 32.4), (9.0, 32.6), (6.9, 35.0), (7.6, 38.2), (12.6, 38.8)]),
+                                 top: 10.0, shoulder: 0.5, swell: 0.3, rim: 7.5, bottom: 1.0, taper: 3.0),
+                            Mass(outline: (points: [(12.0, 32.6), (17.0, 32.0), (23.4, 32.4), (24.0, 36.4), (22.0, 38.8), (13.0, 38.4)]),
+                                 top: 7.5, rim: 3.5, bottom: -4.0, taper: 3.2),
+                            Mass(outline: (points: [(15.0, 32.6), (22.0, 32.4), (23.8, 35.4), (21.4, 38.6), (16.2, 38.4)]),
+                                 top: 5.0, rim: -2.5, bottom: -15.0, taper: 3.0)],
+                    ),
+                    // The curtain of earth across the ferry's track. One part is all that
+                    // is over the slot and beside it, level underneath at 10.3 where the
+                    // deck goes through; the other is the sill under it. It is thin where
+                    // it is to be cut, too high to get over and too wide to get round.
+                    Massif(
+                        blend: 1.0,
+                        relief: Some((amplitude: 0.25, wavelength: 3.0, seed: 58)),
+                        skin: (top: [(depth: 0.1, material: Grass)], side: [], under: [], core: Dirt),
+                        parts: [
+                            Mass(outline: (points: [(16.4, 50.1), (18.4, 50.0), (20.6, 50.0), (23.4, 50.1), (23.6, 51.0), (21.4, 51.2), (19.4, 51.2), (16.6, 51.1)]),
+                                 top: 14.8, shoulder: 0.5, rim: 10.3, bottom: 10.3),
+                            Mass(outline: (points: [(17.6, 50.2), (19.6, 49.9), (21.0, 50.4), (20.6, 51.2), (18.2, 51.2)]),
+                                 top: 16.0, shoulder: 0.6, rim: 13.4, bottom: 13.0),
+                            Mass(outline: (points: [(14.8, 50.4), (16.4, 49.8), (18.1, 50.2), (18.0, 51.2), (16.2, 51.6), (14.8, 51.2)]),
+                                 top: 14.2, shoulder: 0.8, swell: 0.5, rim: 8.0, bottom: 2.0, taper: 1.0),
+                            Mass(outline: (points: [(21.9, 50.2), (23.4, 49.7), (25.2, 50.2), (25.3, 51.0), (23.8, 51.5), (22.0, 51.1)]),
+                                 top: 14.0, shoulder: 0.7, swell: 0.5, rim: 8.4, bottom: 4.0, taper: 1.0)],
+                    ),
+                    Massif(
+                        blend: 1.0,
+                        relief: Some((amplitude: 0.25, wavelength: 3.0, seed: 59)),
+                        skin: (top: [], side: [], under: [], core: Dirt),
+                        parts: [
+                            Mass(outline: (points: [(16.0, 50.2), (18.4, 50.0), (21.6, 50.0), (24.0, 50.2), (24.0, 51.0), (21.6, 51.2), (18.4, 51.2), (16.0, 51.0)]),
+                                 top: 9.5, rim: 8.0, bottom: 5.0, taper: 0.8),
+                            Mass(outline: (points: [(18.7, 50.1), (20.0, 49.9), (20.9, 50.6), (20.2, 51.4), (18.9, 51.2)]),
+                                 top: 8.0, rim: 4.0, bottom: -1.0, taper: 0.8),
+                            Mass(outline: (points: [(21.4, 50.2), (22.3, 50.1), (22.7, 50.8), (22.0, 51.3), (21.3, 50.9)]),
+                                 top: 8.0, rim: 5.5, bottom: 2.6, taper: 0.6)],
+                    ),
+                    // The root across the solid's: narrow enough for one hit, and tall
+                    // enough to be hit from S1 over the solid's platform.
+                    Massif(
+                        blend: 1.6,
+                        relief: Some((amplitude: 0.25, wavelength: 2.6, seed: 72)),
+                        skin: (top: [(depth: 0.1, material: Grass)], side: [], under: [], core: Dirt),
+                        parts: [
+                            Mass(outline: (points: [(44.76, 49.92), (44.76, 50.77), (43.90, 51.07), (43.39, 50.32), (43.96, 49.66)]),
+                                 top: 18.4, shoulder: 0.4, swell: 0.00, rim: 15.8, bottom: 14.8, taper: 0.6),
+                            Mass(outline: (points: [(44.40, 51.19), (43.55, 51.07), (43.33, 50.26), (44.09, 49.84), (44.70, 50.41)]),
+                                 top: 16.8, shoulder: 0.4, swell: 0.05, rim: 12.4, bottom: 11.2, taper: 0.6),
+                            Mass(outline: (points: [(44.62, 50.58), (44.37, 51.40), (43.43, 51.40), (43.18, 50.47), (43.94, 49.92)]),
+                                 top: 13.2, shoulder: 0.5, swell: 0.15, rim: 6.4, bottom: 3.9, taper: 0.8),
+                            Mass(outline: (points: [(44.98, 50.19), (44.66, 51.52), (43.43, 51.72), (42.90, 50.57), (43.75, 49.69)]),
+                                 top: 7.2, shoulder: 0.9, swell: 0.75, rim: 2.6, bottom: -1.3, taper: 1.7),
+                            Mass(outline: (points: [(43.60, 50.34), (44.42, 50.63), (44.32, 51.40), (43.50, 51.59), (43.06, 50.93)]),
+                                 top: 2.4, shoulder: 0.5, swell: 0.10, rim: -1.6, bottom: -8.6, taper: 0.7),
+                            Mass(outline: (points: [(44.56, 50.50), (44.51, 49.82), (45.08, 49.58), (45.58, 50.01), (45.23, 50.59)]),
+                                 top: 2.6, shoulder: 0.5, swell: 0.10, rim: 0.0, bottom: -4.2, taper: 0.6)],
+                    ),
+
+                    // S2 and its root. The brink is where it is measured from at the ferry's
+                    // dock, z 62.6 about x 20, and at the lift, z 72.6 about x 20.
+                    Massif(
+                        blend: 1.5, fuse: 3.0,
+                        relief: Some((amplitude: 0.7, wavelength: 4.5, seed: 53)),
+                        skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
+                        parts: [
+                            Mass(outline: (points: [(18.0, 63.4), (18.8, 62.6), (20.2, 62.6), (22.4, 62.6), (24.4, 63.0), (25.2, 65.4), (24.6, 68.2), (25.1, 71.0), (23.6, 72.6), (21.2, 72.6), (19.2, 72.6), (17.9, 71.8), (18.2, 69.2), (17.8, 66.2)]),
+                                 top: 10.0, shoulder: 0.1, swell: 0.2, rim: 8.4, bottom: 6.0, taper: 3.0),
+                            Mass(outline: (points: [(19.0, 64.0), (21.6, 63.2), (24.4, 64.4), (24.0, 69.0), (22.0, 71.4), (19.2, 70.6)]),
+                                 top: 7.5, rim: 3.0, bottom: -5.0, taper: 2.7),
+                            Mass(outline: (points: [(19.6, 64.0), (23.0, 63.6), (24.2, 66.0), (22.4, 68.6), (19.6, 67.6)]),
+                                 top: 5.0, rim: -2.0, bottom: -13.0, taper: 2.2)],
+                    ),
+                    // The bough over the lift: the slab, the arm it hangs by, and the
+                    // tongue it holds out towards the second solid.
                     Massif(
                         blend: 0.8,
-                        relief: Some((amplitude: 0.35, wavelength: 2.5, seed: 50)),
-                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        relief: Some((amplitude: 0.2, wavelength: 2.6, seed: 52)),
+                        skin: (top: [], side: [], under: [], core: Dirt),
                         parts: [
-                            Mass(outline: (points: [(17.2, 13.4), (19.2, 13.4), (19.2, 17.8), (17.2, 17.8)]),
-                                 top: 20.4, shoulder: 0.6, rim: 19.0, bottom: 18.6),
-                            Mass(outline: (points: [(17.2, 15.6), (18.8, 15.4), (19.0, 17.6), (17.4, 17.8)]),
-                                 top: 22.0, shoulder: 0.8, rim: 19.0, bottom: 18.6)],
+                            Mass(outline: (points: [(19.1, 73.6), (20.0, 73.5), (20.5, 74.2), (20.4, 75.6), (20.5, 77.4), (19.2, 77.5), (19.2, 75.8)]),
+                                 top: 13.55, shoulder: 0.2, rim: 12.9, bottom: 12.4, taper: 0.6),
+                            Mass(outline: (points: [(4.4, 73.5), (6.2, 73.3), (8.6, 73.6), (11.0, 73.3), (13.6, 73.55), (16.2, 73.3), (19.8, 73.5), (19.8, 75.0), (17.2, 75.5), (14.6, 75.2), (12.0, 75.55), (9.6, 75.3), (7.2, 75.55), (4.4, 75.3)]),
+                                 top: 13.55, shoulder: 0.1, rim: 13.1, bottom: 12.2, taper: 0.9),
+                            Mass(outline: (points: [(18.9, 76.7), (19.9, 76.3), (20.8, 76.9), (20.5, 77.9), (19.3, 78.1)]),
+                                 top: 18.0, rim: 13.2, bottom: 12.3, taper: 0.7)],
                     ),
-                    // A lobe on S1's west side, for its tree: away from every
-                    // ferry and from the second solid.
-                    Massif(
-                        relief: Some((amplitude: 0.6, wavelength: 4.0, seed: 49)),
-                        skin: (top: [(depth: 1.0, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
-                        parts: [
-                            Mass(outline: (points: [(12.0, 32.6), (9.0, 32.8), (7.0, 35.0), (7.6, 38.0), (12.0, 38.8)]),
-                                 top: 10.0, shoulder: 0.5, swell: 0.3, rim: 7.5, bottom: 1.0, taper: 3.0)],
-                    ),
-                    // S1's root.
+                    // S3, at the top of the lift, and its root: clear of the arm, so that
+                    // the slab falls free. Its brink is where it is measured from at the
+                    // lift, z 76.2 about x 20, and at the last ferry's dock, z 86.4 about
+                    // x 21.
                     Massif(
                         blend: 1.5, fuse: 3.0,
-                        relief: Some((amplitude: 0.9, wavelength: 5.5, seed: 152)),
-                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        relief: Some((amplitude: 0.7, wavelength: 4.5, seed: 54)),
+                        skin: (top: [(depth: 0.5, material: Grass), (depth: 2.0, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
                         parts: [
-                            Mass(outline: (points: [(12.0, 32.4), (24.0, 32.4), (24.0, 38.6), (12.0, 38.6)], sharp: true),
-                                 top: 7.5, rim: 4.5, bottom: -3.0, taper: 3.6),
-                            Mass(outline: (points: [(12.2, 32.6), (20.0, 32.6), (20.0, 38.4), (12.2, 38.4)], sharp: true),
-                                 top: 5.0, rim: 1.0, bottom: -6.0, taper: 2.9),
-                            Mass(outline: (points: [(15.0, 32.8), (23.6, 32.8), (23.6, 38.6), (15.0, 38.6)], sharp: true),
-                                 top: 5.0, rim: -2.5, bottom: -14.0, taper: 2.9)],
+                            Mass(outline: (points: [(17.7, 77.0), (18.6, 76.2), (20.2, 76.2), (22.2, 76.2), (24.6, 76.5), (25.7, 78.8), (25.0, 81.8), (25.6, 84.8), (24.0, 86.4), (21.0, 86.4), (18.8, 86.4), (17.3, 85.2), (17.9, 82.2), (17.3, 79.6)]),
+                                 top: 19.0, shoulder: 0.1, swell: 0.2, rim: 17.6, bottom: 15.8, taper: 3.0),
+                            Mass(outline: (points: [(18.4, 80.8), (21.4, 80.0), (24.6, 80.6), (24.6, 84.4), (21.4, 85.6), (18.6, 84.6)]),
+                                 top: 17.0, rim: 12.0, bottom: 4.0, taper: 2.8),
+                            Mass(outline: (points: [(20.4, 81.4), (23.6, 80.8), (24.8, 83.2), (23.4, 85.4), (20.6, 84.8)]),
+                                 top: 14.0, rim: 7.0, bottom: -4.0, taper: 2.2)],
                     ),
-                    // S2's.
+                    // The solid's third column, beside S3.
                     Massif(
-                        blend: 1.5, fuse: 3.0,
-                        relief: Some((amplitude: 0.9, wavelength: 4.5, seed: 53)),
-                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        blend: 1.6,
+                        relief: Some((amplitude: 0.25, wavelength: 2.6, seed: 73)),
+                        skin: (top: [(depth: 0.1, material: Grass)], side: [], under: [], core: Dirt),
                         parts: [
-                            Mass(outline: (points: [(18.9, 63.5), (24.1, 63.5), (24.1, 71.4), (18.9, 71.4)], sharp: true),
-                                 top: 7.5, rim: 4.0, bottom: -4.0, taper: 3.0),
-                            Mass(outline: (points: [(19.4, 63.6), (24.0, 63.6), (24.0, 68.0), (19.4, 68.0)], sharp: true),
-                                 top: 5.0, rim: -2.0, bottom: -12.0, taper: 2.4)],
+                            Mass(outline: (points: [(43.61, 81.75), (44.23, 81.22), (44.93, 81.64), (44.76, 82.51), (43.91, 82.57)]),
+                                 top: 21.5, shoulder: 0.4, swell: 0.00, rim: 18.9, bottom: 17.9, taper: 0.6),
+                            Mass(outline: (points: [(44.72, 82.04), (44.22, 82.65), (43.47, 82.35), (43.48, 81.54), (44.33, 81.30)]),
+                                 top: 19.9, shoulder: 0.4, swell: 0.05, rim: 15.5, bottom: 14.3, taper: 0.6),
+                            Mass(outline: (points: [(44.48, 82.42), (43.67, 82.84), (43.00, 82.16), (43.46, 81.31), (44.38, 81.47)]),
+                                 top: 16.3, shoulder: 0.5, swell: 0.15, rim: 9.5, bottom: 7.0, taper: 0.8),
+                            Mass(outline: (points: [(42.84, 81.55), (43.99, 80.92), (45.01, 81.82), (44.36, 83.04), (43.09, 82.85)]),
+                                 top: 10.3, shoulder: 0.9, swell: 0.75, rim: 5.7, bottom: 1.8, taper: 1.7),
+                            Mass(outline: (points: [(42.88, 82.00), (43.47, 81.40), (44.19, 81.81), (44.05, 82.62), (43.26, 82.75)]),
+                                 top: 5.5, shoulder: 0.5, swell: 0.10, rim: 1.5, bottom: -5.5, taper: 0.7),
+                            Mass(outline: (points: [(44.53, 82.11), (45.08, 81.75), (45.65, 82.11), (45.43, 82.75), (44.74, 82.72)]),
+                                 top: 5.7, shoulder: 0.5, swell: 0.10, rim: 3.1, bottom: -1.1, taper: 0.6)],
                     ),
-                    // S3's: clear of the arm, so that the slab falls free.
+
+                    // The block that stops the solid's platform across the last ferry's
+                    // track, low enough to see the solid over: a bulb with a tail.
                     Massif(
-                        blend: 1.5, fuse: 3.0,
-                        relief: Some((amplitude: 0.8, wavelength: 4.5, seed: 54)),
-                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        blend: 0.8,
+                        relief: Some((amplitude: 0.15, wavelength: 2.0, seed: 62)),
+                        skin: (top: [(depth: 0.1, material: Grass)], side: [], under: [], core: Dirt),
                         parts: [
-                            Mass(outline: (points: [(18.3, 80.0), (24.7, 80.0), (24.7, 85.5), (18.3, 85.5)], sharp: true),
-                                 top: 17.0, rim: 13.0, bottom: 5.0, taper: 3.0),
-                            Mass(outline: (points: [(20.6, 81.0), (24.7, 81.0), (24.7, 85.5), (20.6, 85.5)], sharp: true),
-                                 top: 14.0, rim: 7.0, bottom: -3.0, taper: 2.4)],
+                            Mass(outline: (points: [(16.5, 103.6), (17.4, 103.0), (18.35, 103.6), (18.2, 104.7), (17.0, 105.0)]),
+                                 top: 19.4, shoulder: 0.5, swell: 0.1, rim: 18.0, bottom: 16.2, taper: 0.9),
+                            Mass(outline: (points: [(17.0, 103.8), (17.6, 103.5), (18.1, 104.0), (17.7, 104.6), (17.1, 104.5)]),
+                                 top: 17.4, rim: 15.8, bottom: 13.6, taper: 0.5)],
                     ),
-                    // The table the second solid stands on: a cap of rock on a
-                    // stem. Nothing stands on it or behind it within a camera's
-                    // reach, so that the jump back can be looked along. Its side
-                    // towards the tongue is where the jump is measured to.
+
+                    // The table the second solid stands on: a cap of rock on a stem, turfed.
+                    // Its garden is on its west and south sides; nothing stands on it or
+                    // behind it within a camera's reach of the way back, so that the jump
+                    // can be looked along, nor in the line to the solid from any island.
+                    // Its side towards the tongue is where the jump is measured to.
                     Massif(
                         blend: 3.0,
                         relief: Some((amplitude: 0.6, wavelength: 5.0, seed: 55)),
-                        skin: (top: [], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        skin: (top: [(depth: 0.3, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
                         parts: [
                             Mass(outline: (points: [(1.0, 71.0), (1.0, 77.6), (-2.6, 79.8), (-6.8, 78.6), (-8.4, 74.6), (-6.4, 70.6), (-2.4, 69.2)]),
                                  top: 14.0, shoulder: 0.35, swell: 0.4, rim: 12.4, bottom: 8.6, taper: 4.0),
@@ -247,24 +332,28 @@ Level(
                                  top: -14.0, swell: 0.8, rim: -18.0, bottom: -29.0, taper: 2.6)],
                     ),
 
-                    // The far lawn's garden, behind it and to the east: level
-                    // with it, out to a brink of its own over the void.
+                    // The far peak: the lawn the brazier stands on, and its garden behind it
+                    // and to the east, level with it, out to a brink of its own over the
+                    // void. The brink is straight, and stands where it is measured from, at
+                    // the two docks: z 122 about x 8 and x 21.
                     Massif(
-                        blend: 1.0,
+                        blend: 1.5,
                         relief: Some((amplitude: 0.8, wavelength: 6.0, seed: 60)),
-                        skin: (top: [(depth: 1.0, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
+                        skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
                         parts: [
+                            Mass(outline: (points: [(1.8, 126.0), (3.2, 122.8), (6.0, 122.0), (8.2, 122.0), (10.6, 122.0), (13.2, 123.4), (15.8, 123.6), (18.2, 122.0), (21.0, 122.0), (23.6, 122.0), (26.6, 123.0), (28.4, 126.4), (28.0, 134.0), (15.0, 138.6), (2.4, 135.6), (2.6, 130.4)]),
+                                 top: 19.0, swell: 0.3, rim: 17.0, bottom: 14.0, taper: 6.0),
                             Mass(outline: (points: [(2.6, 131.0), (27.0, 131.0), (31.0, 139.0), (22.0, 142.6), (14.0, 140.4), (6.0, 142.4), (-1.6, 138.6)]),
                                  top: 19.0, shoulder: 0.8, rim: 16.5, bottom: 12.0, taper: 6.0),
                             Mass(outline: (points: [(26.0, 126.0), (33.0, 127.0), (37.5, 132.0), (35.0, 139.6), (26.0, 141.6)]),
                                  top: 19.0, shoulder: 0.8, swell: 0.6, rim: 12.0, bottom: -6.0, taper: 5.0)],
                     ),
-                    // The root of that lawn, down to the void.
+                    // Its root, down to the void.
                     Massif(
                         relief: Some((amplitude: 1.6, wavelength: 9.0, seed: 61)),
                         skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 2.0, material: Limestone)], core: Limestone),
                         parts: [
-                            Mass(outline: (points: [(4.3, 124.3), (25.8, 124.3), (28.0, 139.0), (2.4, 139.0)], sharp: true),
+                            Mass(outline: (points: [(3.0, 127.0), (5.6, 124.0), (9.6, 124.2), (13.0, 127.4), (16.6, 127.0), (19.6, 124.0), (24.4, 124.2), (27.4, 128.0), (28.0, 139.0), (2.4, 139.0)]),
                                  top: 17.0, rim: 11.0, bottom: -14.0, taper: 7.4)],
                     ),
                 ],
@@ -336,7 +425,12 @@ Level(
                 Tree(pos: (9.0, 35.6), height: 5.2, crown_radius: 1.3, crowns: 3),
                 Shrub(pos: (10.4, 37.6), radius: 0.7), Shrub(pos: (9.6, 33.6), radius: 0.5),
                 Shrub(pos: (24.3, 63.4), radius: 0.6), Shrub(pos: (23.3, 63.2), radius: 0.4),
-                Shrub(pos: (24.9, 77.0), radius: 0.5), Shrub(pos: (18.2, 85.7), radius: 0.45),
+                Shrub(pos: (24.2, 78.0), radius: 0.5), Shrub(pos: (18.2, 85.7), radius: 0.45),
+
+                // The second solid's table: west and south of it.
+                Tree(pos: (-4.9, 71.0), height: 3.8, crown_radius: 1.0, crowns: 3),
+                Shrub(pos: (-6.4, 76.8), radius: 0.6), Shrub(pos: (-5.4, 77.6), radius: 0.4), Shrub(pos: (-3.2, 70.5), radius: 0.4),
+                Dropped(Fruit(pos: (-6.5, 15.0, 72.8), kind: Cherry, radius: 0.4)),
 
                 // The far lawn: cypresses behind the brazier, giant fruit.
                 Cypress(pos: (7.5, 134.5), height: 7.0, radius: 0.8), Cypress(pos: (18.5, 134.5), height: 7.0, radius: 0.8),
