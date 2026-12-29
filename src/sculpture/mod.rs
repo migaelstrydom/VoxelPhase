@@ -32,7 +32,7 @@ mod tint;
 
 pub use cache::{millimetres, MadeOnce, SculptCache};
 pub use describe::{Part, Sculpture, Slot, Take};
-#[cfg(test)]
+#[cfg(all(test, feature = "sculpture_scenarios"))]
 pub(crate) use hairlines::closed;
 pub use pattern::{Clouds, SkinPattern, Spots, Veins};
 pub use sculpted::Sculpted;
