@@ -351,16 +351,18 @@ made into sculpted ground (`docs/MASSIFS.md`) without playing differently.
 - how long a shelter lasts, if the player waits behind it.
 
 Everything else may move. Take away rather than add: a corner rounded off
-opens no way round, a bulge may.
+opens no way round, a bulge may. Where something upright is made to lean or
+swell, measure what can now be stood on: a knee in an arm is a step.
 
 **Swap each box by what it does:**
 
 | Box | Shape |
 |---|---|
-| Island | One mass with a wavy outline: three points in line hold the brink straight at a dock, the rest wander half a metre or so. Turf over a rind of pale stone; its root melted into it in the same massif. |
+| Island | One mass with a wavy outline: three points in line hold the brink straight at a dock, the rest wander, with a bay a metre and a half deep where nothing is played: half a metre still reads as a box with its corners cut. Not the same bay on every island. Turf over a rind of pale stone; its root melted into it in the same massif. |
 | Pillar to cut | A root: a neck about 1.2 m thick, bent by a few stacked masses, wherever it may be hit, and a bulb and tail below that. The bulk below keeps the lower part up, so what is in the way falls. |
 | Wall with a slot | A curtain of earth: tops of unequal height, ends hanging to unequal depths, the thickness kept where it is cut. |
-| Beam or catwalk | A bough: one outline whose sides wander, never narrower than the box. |
+| Beam or catwalk | A bough: a thin mass with a level top for what is walked on and cut, and under it, clear of the cut and of any track, deeper ones of unequal length, thick near the root and thin at the tip, with a hanging root or two. Wandering sides alone still look like a pipe. |
+| Post holding a beam | An arm that sweeps in from the beam and spreads into what it hangs from, with a web of earth in the crook. |
 | Shelter | A tor, thicker along the line of fire than the box was: rounding takes from its corners, and pale stone is softer than rock. |
 
 At half-metre voxels a neck or a bough is as thin as earth gets: roots taper to
