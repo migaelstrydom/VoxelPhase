@@ -72,6 +72,7 @@ fn rise() -> Vec<Beat> {
         swim((-6.0, 43.2), (-20.0, 43.0)),
         jump(1.0, -1.0, 0.0).named("ashore"),
         walk((-20.5, 43.0), (-24.6, 43.0)).named("to the dock"),
+        walk((-24.6, 42.0), (-24.6, 43.0)).named("level with its middle"),
         await_platform(1.2, -27.6, 9.95, 43.0).named("wait for it"),
         walk((-24.6, 43.0), (-27.2, 43.0)).named("aboard"),
         await_platform(0.5, -43.0, 14.45, 26.6).named("ride"),
@@ -84,18 +85,24 @@ fn rise() -> Vec<Beat> {
 /// passage.
 fn drain() -> Vec<Beat> {
     vec![
-        Beat::stand(1.2).named("let it come"),
-        lob(0.8, [-44.7, 14.5, 22.0], [-36.6, 15.2, 20.7]).named("the fish-walker"),
-        lob(2.2, [-44.7, 14.5, 22.0], [-39.8, 15.2, 21.2]).named("the fish-walker, if it lives"),
-        walk((-45.0, 22.5), (-47.5, 20.0)).named("to the ramp"),
+        walk((-45.0, 22.5), (-48.6, 22.5)).named("back, for room to throw"),
+        lob(0.8, [-48.6, 14.5, 22.5], [-41.3, 15.2, 21.6]).named("the fish-walker"),
+        lob(2.2, [-48.6, 14.5, 22.5], [-43.4, 15.2, 21.9]).named("the fish-walker, if it lives"),
+        walk((-48.6, 22.5), (-47.5, 20.0)).named("to the ramp"),
         walk((-47.5, 20.0), (-52.0, 11.0)).named("down to the shelf"),
         lob(30.0, [-52.0, 9.5, 11.0], [-39.0, 8.0, 11.0]).named("the pit's dam"),
         walk((-52.0, 11.0), (-47.2, 20.6)).named("back up"),
-        walk((-47.2, 20.6), (-38.0, 20.0)).named("round the rim"),
-        walk((-38.0, 20.0), (-23.2, 19.0)).named("round the rim"),
-        walk((-23.2, 19.0), (-23.2, 6.0)).named("down the ramp"),
-        walk((-23.2, 6.0), (-29.0, 5.0)).named("to the passage"),
-        walk((-29.0, 5.0), (-29.0, -5.0)).named("through"),
+        walk((-47.2, 20.6), (-45.4, 19.7)).named("round the rim"),
+        Beat {
+            sprint: true,
+            ..jump(1.6, 1.0, 0.0)
+        }
+        .named("over the craters"),
+        jump(1.4, 1.0, 0.0).named("over the craters"),
+        walk((-34.4, 19.7), (-23.2, 19.0)).named("round the rim"),
+        walk((-23.2, 19.0), (-23.2, 7.5)).named("down the ramp"),
+        walk((-23.2, 7.5), (-29.0, 7.5)).named("to the passage"),
+        walk((-29.0, 7.5), (-29.0, -5.0)).named("through"),
         walk((-29.0, -5.0), (-29.0, -12.0)).named("through"),
         walk((-29.0, -12.0), (-29.0, -18.0)).named("through"),
         walk((-29.0, -18.0), (-29.0, -26.4)).named("to the dock"),
@@ -106,19 +113,22 @@ fn drain() -> Vec<Beat> {
     ]
 }
 
-/// The reservoir's dam, the crate up its well, the island.
+/// The reservoir's dam, faced, for a grenade glances off it along its face;
+/// the crate up its well, the island.
 fn raft() -> Vec<Beat> {
     vec![
-        lob(28.0, [-29.0, 18.0, -48.0], [-31.5, 19.6, -55.0]).named("the reservoir"),
-        walk((-29.0, -48.0), (-24.2, -51.4)).named("to the well"),
+        walk((-29.0, -48.0), (-26.0, -51.2)).named("to face the dam"),
+        lob(28.0, [-26.0, 18.0, -51.2], [-31.5, 19.6, -55.0]).named("the reservoir"),
+        walk((-26.0, -51.2), (-24.2, -51.4)).named("to the well"),
         walk((-24.2, -51.4), (-24.0, -52.2)).named("to the well"),
         jump(0.7, 0.0, -1.0).named("onto the crate"),
         Beat::stand(0.5),
         walk((-24.0, -55.6), (-24.0, -55.1)).named("onto the crate"),
-        jump(2.0, 0.0, -1.0).named("onto the island"),
-        walk((-24.0, -58.0), (-24.0, -59.5)).named("to the dock"),
-        await_platform(1.2, -24.0, 21.65, -62.2).named("wait for it"),
-        walk((-24.0, -59.5), (-24.0, -61.8)).named("aboard"),
+        Beat::stand(0.8).named("until it lies still"),
+        jump(1.2, 0.0, -1.0).named("onto the island"),
+        walk((-23.8, -57.8), (-24.7, -59.5)).named("to the dock"),
+        await_platform(0.7, -24.0, 21.65, -62.2).named("wait for it"),
+        walk((-24.7, -59.5), (-24.3, -61.8)).named("aboard"),
         await_platform(0.5, -34.4, 25.45, -68.5).named("ride"),
         walk((-34.4, -68.5), (-39.0, -69.5)).named("off"),
     ]
