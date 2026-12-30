@@ -229,14 +229,27 @@ fn a_deck_that_lies_turned_comes_round_to_its_heading_as_it_goes() {
     }
 }
 
+/// How far off square a deck turned against a stop may come to rest, degrees.
+///
+/// The engine arrests a contact from the moment it is made, up to 4 cm before
+/// the shapes meet (`PhysicsConfig::contact_margin`, on either side). The side
+/// of a deck that swings in last is held there, so it rests off by that over
+/// how far apart its contacts are: a box's are at its corners, a thistle's
+/// nearer the middle of its rounded side.
+fn off_square_at_rest(look: DeckLook) -> f32 {
+    match look {
+        DeckLook::Striped => 1.5,
+        DeckLook::Thistle => 2.5,
+    }
+}
+
 /// Held against a stop by its motor, a corner of it digs in: it must come
-/// square all the same, whatever its size, and stay there. The contact gives a
-/// little under the push, which leaves a small deck a degree or two off.
+/// square all the same, whatever its size, and stay there.
 #[test]
 fn a_deck_that_lies_turned_against_a_stop_comes_to_rest_square_to_it() {
     for look in LOOKS {
         const WALL: f32 = 8.0;
-        for half in [1.0, 1.5, 2.3] {
+        for half in [1.0, 1.2, 1.5, 2.3] {
             for turned in [10.0, 45.0, -45.0, 60.0] {
                 let mut patrol = Patrol::new(look, half).wall(WALL);
                 patrol.run(4.0);
@@ -244,7 +257,7 @@ fn a_deck_that_lies_turned_against_a_stop_comes_to_rest_square_to_it() {
                 patrol.run(6.0);
                 let (off, z) = (patrol.off_heading(), patrol.at().z);
                 assert!(
-                    off.abs() < 2.0,
+                    off.abs() < off_square_at_rest(look),
                     "{look:?}, {half}, {turned}: still {off} off, at {z}"
                 );
                 assert!(
