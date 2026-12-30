@@ -5,15 +5,12 @@ use std::sync::Arc;
 
 use nalgebra::Vector3;
 
-use super::deck::ThistleDeck;
+use super::deck::{posed, ThistleDeck};
+use super::form::SHOWN;
 use super::sculpt;
 use crate::animation::thistle::{Blow, Felt, ThistleRig};
-use crate::components::{PoseFrame, PosedModel};
-use crate::model::Model;
+use crate::components::PosedModel;
 use crate::rendering::material::MaterialId;
-
-/// Half the box of the one tools show, m: the decks levels are laid out for.
-pub const SHOWN: Vector3<f32> = Vector3::new(1.5, 0.15, 1.5);
 
 /// A thistle 3 m across in each of the states tools show it in, named, drawn
 /// in its slots ([`sculpt::materials`]).
@@ -48,13 +45,6 @@ pub fn states() -> Vec<(&'static str, PosedModel)> {
             (name, posed(model.clone(), &rig))
         })
         .collect()
-}
-
-/// `model` as `rig` holds it.
-pub fn posed(model: Arc<Model>, rig: &ThistleRig) -> PosedModel {
-    let mut posed = PosedModel::at_rest(model, PoseFrame::Entity);
-    rig.pose(&posed.model, &mut posed.poses);
-    posed
 }
 
 /// `rig` carried `seconds` on, moving at `velocity`, struck by `blow` first.

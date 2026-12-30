@@ -7,15 +7,16 @@ use nalgebra::Vector3;
 use specs::{Builder, EntityBuilder};
 
 use super::super::deck::Deck;
-use super::form::{Form, Limb};
+use super::form::{Form, Limb, SHOWN};
 use super::sculpt::{self, BODY, FLORETS, HIDE, PETALS};
-use super::states::{posed, SHOWN};
 use crate::animation::thistle::{Petal, PetalRow, Tendril, ThistleRig};
 use crate::app::spawnables::shared::finish::ColliderSurface;
 use crate::app::spawnables::MaterialCtx;
 use crate::collision::{ConvexShape, Triangle};
+use crate::components::{PoseFrame, PosedModel};
 use crate::core::error::EngineResult;
 use crate::fit::{mesh_triangles, HullFitter, HullLimits, Tolerance, Wrapped};
+use crate::model::Model;
 use crate::physics::{BulkShape, ColliderDesc, Volume};
 use crate::rendering::material::MaterialId;
 use crate::rendering::physical_finish::PhysicalSurface;
@@ -105,6 +106,13 @@ impl ThistleDeck {
         }
         ThistleRig::new(PetalRow::new(petals), tendrils, cruise_speed)
     }
+}
+
+/// `model` as `rig` holds it.
+pub(super) fn posed(model: Arc<Model>, rig: &ThistleRig) -> PosedModel {
+    let mut posed = PosedModel::at_rest(model, PoseFrame::Entity);
+    rig.pose(&posed.model, &mut posed.poses);
+    posed
 }
 
 impl Deck for ThistleDeck {

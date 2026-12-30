@@ -24,6 +24,8 @@ use crate::utils::noise::scatter;
 /// stands on it may meet.
 pub const HALF_ACROSS: RangeInclusive<f32> = 1.0..=1.5;
 pub const HALF_THROUGH: f32 = 0.15;
+/// Half the box of the one tools show, m: the largest, which most levels have.
+pub const SHOWN: Vector3<f32> = Vector3::new(*HALF_ACROSS.end(), HALF_THROUGH, *HALF_ACROSS.end());
 
 /// How square its rim is from above: 2 is an ellipse, higher is boxier.
 const SQUARENESS: f32 = 3.0;
@@ -139,7 +141,7 @@ impl Form {
         let (least, most) = (HALF_ACROSS.start(), HALF_ACROSS.end());
         Err(format!(
             "a thistle is square, of half extents {least} to {most} m across and \
-             {HALF_THROUGH} m through, not ({x}, {y}, {z})"
+             {HALF_THROUGH} m through, not ({x}, {y}, {z}): set its `half_extents`"
         ))
     }
 

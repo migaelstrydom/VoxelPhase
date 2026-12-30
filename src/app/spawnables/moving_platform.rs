@@ -129,7 +129,8 @@ pub struct MovingPlatformDef {
     #[serde(default)]
     pub carries: Option<PlatonicSolid>,
     /// What its deck looks like. It fills the box `half_extents` bound and
-    /// plays the same, but for its corners: a thistle's are round.
+    /// plays the same, but for its corners: a thistle's are round. A thistle
+    /// comes only in some sizes, and not in the default one: say which.
     #[serde(default)]
     pub look: DeckLook,
 }
