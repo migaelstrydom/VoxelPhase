@@ -244,3 +244,53 @@ fn a_blast_beside_a_waterfall_takes_nothing_from_it() {
     .unwrap();
     assert!(checked);
 }
+
+/// High Water's promise at rest: until a dam is holed, no pool leaks, spills
+/// or creeps, and the pit and the well that are to be filled stay dry.
+#[test]
+fn high_water_stands_still_until_a_dam_is_holed() {
+    let run = run("high_water_untouched");
+    for (index, name) in run.probe_names.iter().enumerate() {
+        let before = run.samples[0].probes[index];
+        for s in &run.samples {
+            let moved = match (before, s.probes[index]) {
+                (Some(before), Some(now)) => (now - before).abs() > 0.02,
+                (before, now) => before != now,
+            };
+            assert!(!moved, "{name} moved at {} s", s.time);
+        }
+    }
+}
+
+/// High Water's promise at play: each dam holed where its stage means it to
+/// be puts the water where the way on needs it.
+#[test]
+fn high_water_let_go_opens_every_way_on() {
+    let run = run("high_water_let_go");
+    let last = |name| probe(&run, name).last().copied().flatten();
+    for (name, wanted, why) in [
+        (
+            "rise pit",
+            10.0..10.8,
+            "a swim ashore at the far shelf, 10.0",
+        ),
+        ("drain pit", 6.5..7.3, "a wade to the passage's floor, 6.5"),
+        (
+            "well",
+            17.6..18.4,
+            "the crate up at the floor's level, 18.0",
+        ),
+        ("pool", 18.8..20.6, "a swim in at the door, 19.0 to 22.0"),
+        (
+            "cistern",
+            8.2..10.4,
+            "a hop from the solid at 9.2, under the rim's grass",
+        ),
+    ] {
+        let level = last(name).unwrap_or(f32::NEG_INFINITY);
+        assert!(
+            wanted.contains(&level),
+            "{name} stands at {level}, not in {wanted:?}: {why}"
+        );
+    }
+}

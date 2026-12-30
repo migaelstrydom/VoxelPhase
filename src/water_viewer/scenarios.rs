@@ -6,6 +6,7 @@
 
 use nalgebra::Point3;
 
+use super::high_water;
 use super::hunt::hunt;
 use super::levels;
 use super::rooms;
@@ -18,6 +19,7 @@ pub fn catalogue() -> Vec<Scenario> {
     all.extend(hunt());
     all.extend(rooms::scenarios());
     all.extend(levels::scenarios());
+    all.extend(high_water::scenarios());
     all
 }
 

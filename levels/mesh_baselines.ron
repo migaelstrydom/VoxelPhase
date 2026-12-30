@@ -50,5 +50,6 @@
         (level: "cavalcade.level.ron", triangles: 434576, open_edges: 0),
         (level: "peak_to_peak.level.ron", triangles: 184032, open_edges: 0),
         (level: "thistle_strait.level.ron", triangles: 148768, open_edges: 0),
+        (level: "high_water.level.ron", triangles: 248972, open_edges: 0),
     ],
 )

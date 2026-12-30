@@ -1,0 +1,227 @@
+// High Water: a level part on one theme, moving water to lift, drain and carry
+// (docs/GAME_DESIGN.md, Water; its variations are rooms W1, W2 and O2). A
+// greybox: the ways, not the looks.
+//
+// A horseshoe of islands round a cistern. The solid hangs over the cistern's
+// water, 3.5 m up, and the flume's mouth is over its rim. The way there is all the
+// way round: up through four pools, each let go in its own fashion, to a lake
+// whose water carries them back down in a shell and lifts them to the solid.
+//
+//        -52        -28          0           30        60
+//     z  ┆           ┆           ┆            ┆         ┆
+//  -80   ⌂ shelf ▐ pool ▓door▓▓ ═ ▭┐
+//  -70      ───────┘               ▭┌────────────┐
+//              ▭┐                   │            ├─────╮   5  Ride: lake 28.6,
+//  -55       ┌──◇──┐                │    lake    ▐ ◡    ╲     dam, shell, flume
+//            │ (▣) │ 3 Raft, 18     │            ├─────  │
+//  -45       └──▭──┘                └────────────┘       ╱    4  How high: pool 24,
+//               │                                      ╱         door 19, out at 25
+//  -30          ▭                                    ╱
+//  -20       ▓▓▓▓▓▓▓ passage                       ╱
+//            ▓▓▓▓▓▓▓                             ╱
+//    0       ▓▓▓▓▓▓▓            ┌─────────────◢       flume's lip, 13.9
+//   11   ⌂ ▐  pit  │            │      ◇      │       cistern: water 5.7, rim 10
+//   20   ─────────┘ 2 Drain,    │             │
+//   26        ▭      14.5       └────┐ ☺ ┌────┘
+//   43         ╲▭ ┌───────────┐      │   │
+//              shelf  pit     │──    │ ◎ │            brazier, 10.5
+//   58              │ tank │  1 Rise, 10.5
+//                   └──────┘
+//   (z grows down the page, which is south; x to the right. ▐ a dam of sand,
+//   ▭ where a platform stops, ⌂ the shelf a dam is holed from.)
+//
+// 1 Rise: hole the tank and swim up to the far shelf. 2 Drain: the way on is
+// at the bottom of a pit; let its water off the island's edge. 3 Raft: a crate in a
+// well. 4 How high: the pool settles about a metre and a half under where its
+// dam is hit, and only at 18.5 to 21.5 does a swimmer get in at the door. 5 Ride:
+// aboard first, then the dam.
+//
+// What the numbers hold:
+// - The solid is 3.5 m over the water. A swimmer's best jump comes 0.8 m short of it.
+//   From the rims a running leap passes 2 m from its middle and it is taken at
+//   1.2. The rims are 13 m from it for this.
+// - The flume's lip is 3.9 m over the rim: lower than 3.2 m and it could be caught,
+//   and the flume climbed to the lake from the start.
+// - The cistern starts part full: the flood then has a metre to rise and not four, and
+//   whoever falls out of the flume falls into water. It is 26 m across;
+//   at 28 m the wait after landing grows from 28 s to 32 s at worst.
+// - The lake holds what the cistern takes to about its rim. A larger one goes
+//   on running over the rim and sweeps off whoever stands there.
+// - The lake is shallow so that a hit anywhere on its dam opens most of its depth. The
+//   rock round the flume's head is 4 m thick and more: through the 1 m it had
+//   first, a throw at the dam's foot let the lake out into the void.
+// - The lake's west wall is 6 m thick. It is the one that can be hit from
+//   an earlier island (3), and three grenades go through 3 m.
+// - No other water reaches the cistern: between the islands is open air. It needs
+//   1300 m³ to lift a swimmer to the solid; the tank of 1 (1400), the pit of 2
+//   (1200) and the pool of 4 (1700) would do, so the gaps must stay. The lake
+//   holds 3300. The tank holds more than its pit, and runs over the far shelf.
+// - A throw follows the camera's pitch only half way, so no dam can be hit from high
+//   over it: 2 and 4 each have a shelf level with theirs, 12 m off.
+// - A door under water is a drain. What leads out of 2 and 4 climbs, under the
+//   cliff, to above the water's first level. Sand frames them, to be seen by from
+//   the rims through the water.
+// - The far shelf of 1 overhangs its pit by 2.5 m, against stairs of craters.
+// - A ramp goes down into the pit of 2: a drained pit is 8 m deep.
+// - The terrace of 1 is walled to the north and south, for the piper's bomb knocks
+//   whoever stands there about.
+// - The well of 3 is 5 m deep: whoever falls in before it is filled jumps out off
+//   the crate.
+// - Nothing is spent for good: with the lake still held and every pool let go,
+//   the whole ring can be walked again without a throw.
+Level(
+    name: "High Water",
+    segments: [
+        (
+            name: "ring",
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (-64.0, -16.0, -96.0), max: (80.0, 48.0, 80.0)),
+                base_height: -60.0,
+                bedrock_thickness: 0.0,
+                material_layers: [(depth: 0.5, material: Grass), (depth: 3.0, material: Dirt), (depth: 999.0, material: Rock)],
+                features: [],
+                volumes: [
+                    // The cistern, its ramp and the land the brazier stands on.
+                    Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-4.0, -3.0), (28.0, -3.0), (28.0, 29.0), (-4.0, 29.0)], sharp: true), top: 10.0, rim: -2.0, bottom: -2.0),
+                        Mass(outline: (points: [(5.5, 26.0), (18.5, 26.0), (18.5, 50.0), (5.5, 50.0)], sharp: true), top: 10.5, rim: 1.0, bottom: 1.0),
+                        Hollow(outline: (points: [(-1.0, 7.0), (6.0, 0.0), (25.0, 0.0), (25.0, 19.0), (18.0, 26.0), (6.0, 26.0), (-1.0, 19.0)], sharp: true), floor: 3.5),
+                        Hollow(outline: (points: [(9.0, 25.0), (15.0, 25.0), (15.0, 42.0), (9.0, 42.0)], sharp: true), floor: 6.0, slope: Some((from: (12.0, 29.0), to: (12.0, 42.0), rise: 4.5))),
+                        Hollow(outline: (points: [(13.0, 2.0), (23.0, 2.0), (23.0, 12.0), (13.0, 12.0)], sharp: true), floor: 0.0),
+                    ]),
+                    // 1, Rise: the pit, its far side a shelf that overhangs, and the tank.
+                    Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-26.0, 36.0), (1.5, 36.0), (1.5, 50.0), (-26.0, 50.0)], sharp: true), top: 10.5, rim: 2.5, bottom: 2.5),
+                        Mass(outline: (points: [(-20.0, 36.0), (0.0, 36.0), (0.0, 38.0), (-20.0, 38.0)], sharp: true), top: 14.5, rim: 2.5, bottom: 2.5),
+                        Mass(outline: (points: [(-5.0, 48.0), (0.0, 48.0), (0.0, 50.0), (-5.0, 50.0)], sharp: true), top: 14.5, rim: 2.5, bottom: 2.5),
+                        Mass(outline: (points: [(-21.0, 48.0), (-4.0, 48.0), (-4.0, 67.0), (-21.0, 67.0)], sharp: true), top: 16.0, rim: 2.5, bottom: 2.5),
+                        Hollow(outline: (points: [(-27.0, 35.0), (-20.0, 35.0), (-20.0, 51.0), (-27.0, 51.0)], sharp: true), floor: 10.0),
+                        Hollow(outline: (points: [(-20.0, 38.0), (-5.0, 38.0), (-5.0, 48.0), (-20.0, 48.0)], sharp: true), floor: 5.5),
+                        Hollow(outline: (points: [(-19.0, 51.0), (-7.0, 51.0), (-7.0, 64.0), (-19.0, 64.0)], sharp: true), floor: 5.5),
+                        Hollow(outline: (points: [(-15.0, 47.0), (-11.0, 47.0), (-11.0, 52.0), (-15.0, 52.0)], sharp: true), floor: 5.5),
+                    ]),
+                    Platform(center: (-5.75, 8.0, 43.0), half_extents: (1.25, 5.5), thickness: 3.0, material: Rock),
+                    Platform(center: (-19.0, 10.0, 43.0), half_extents: (1.5, 5.5), thickness: 1.5, material: Rock),
+                    Platform(center: (-13.0, 16.0, 48.5), half_extents: (3.0, 0.5), thickness: 11.0, material: Sand),
+                    // 2, Drain: the pit, the point its dam is seen from, the passage under the cliff.
+                    Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-39.0, 1.0), (-19.0, 1.0), (-19.0, 21.0), (-39.0, 21.0)], sharp: true), top: 14.5, rim: 4.5, bottom: 4.5),
+                        Mass(outline: (points: [(-50.0, 19.0), (-36.0, 19.0), (-36.0, 25.0), (-50.0, 25.0)], sharp: true), top: 14.5, rim: 10.5, bottom: 10.5),
+                        Mass(outline: (points: [(-39.0, -22.0), (-19.0, -22.0), (-19.0, 4.0), (-39.0, 4.0)], sharp: true), top: 24.5, rim: 4.5, bottom: 4.5),
+                        Hollow(outline: (points: [(-36.0, 4.0), (-22.0, 4.0), (-22.0, 18.0), (-36.0, 18.0)], sharp: true), floor: 6.5),
+                        Hollow(outline: (points: [(-40.0, 8.0), (-35.0, 8.0), (-35.0, 14.0), (-40.0, 14.0)], sharp: true), floor: 6.5),
+                        Hollow(outline: (points: [(-30.5, -28.0), (-27.5, -28.0), (-27.5, 5.0), (-30.5, 5.0)], sharp: true), floor: 6.5, slope: Some((from: (-29.0, -4.0), to: (-29.0, -22.0), rise: 7.5))),
+                    ]),
+                    Path(points: [(-29.0, 24.5, 3.0), (-29.0, 24.5, -21.0)], width: 4.0, thickness: 5.0, material: Rock),
+                    Path(points: [(-29.0, 20.0, 3.0), (-29.0, 20.0, -4.0), (-29.0, 24.5, -21.0)], width: 4.0, thickness: 6.0, material: Rock),
+                    Path(points: [(-29.0, 14.5, 3.0), (-29.0, 14.5, -4.0), (-29.0, 21.5, -20.8)], width: 4.0, thickness: 5.5, material: Rock),
+                    Platform(center: (-38.5, 15.0, 11.0), half_extents: (0.5, 4.0), thickness: 9.0, material: Sand),
+                    Platform(center: (-29.0, 14.0, -24.75), half_extents: (5.0, 3.25), thickness: 2.0, material: Rock),
+                    Path(points: [(-47.5, 14.5, 19.6), (-52.0, 9.5, 11.0)], width: 5.0, thickness: 2.0, material: Rock),
+                    Platform(center: (-52.75, 9.5, 10.0), half_extents: (3.25, 4.0), thickness: 2.0, material: Rock),
+                    Path(points: [(-23.2, 14.2, 17.6), (-23.2, 6.5, 5.4)], width: 2.4, thickness: 3.0, material: Rock),
+                    Platform(center: (-31.25, 10.5, 4.25), half_extents: (0.75, 0.75), thickness: 4.5, material: Sand),
+                    Platform(center: (-26.75, 10.5, 4.25), half_extents: (0.75, 0.75), thickness: 4.5, material: Sand),
+                    Platform(center: (-29.0, 10.5, 4.25), half_extents: (3.0, 0.75), thickness: 1.5, material: Sand),
+                    // 3, Raft: the reservoir's terrace, the channel, the well, the island.
+                    Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-32.0, -60.0), (-19.0, -60.0), (-19.0, -46.0), (-32.0, -46.0)], sharp: true), top: 18.0, rim: 10.0, bottom: 10.0),
+                        Mass(outline: (points: [(-40.0, -64.0), (-32.0, -64.0), (-32.0, -46.0), (-40.0, -46.0)], sharp: true), top: 24.0, rim: 15.0, bottom: 15.0),
+                        Hollow(outline: (points: [(-38.0, -61.0), (-34.0, -61.0), (-34.0, -49.0), (-38.0, -49.0)], sharp: true), floor: 19.0),
+                        Hollow(outline: (points: [(-34.5, -58.0), (-31.5, -58.0), (-31.5, -52.0), (-34.5, -52.0)], sharp: true), floor: 19.0),
+                        Hollow(outline: (points: [(-32.2, -55.5), (-25.0, -55.5), (-25.0, -54.5), (-32.2, -54.5)], sharp: true), floor: 17.0),
+                    ]),
+                    Platform(center: (-32.0, 24.0, -55.0), half_extents: (0.5, 4.0), thickness: 6.5, material: Sand),
+                    Shaft(center: (-24.0, -55.0), from_y: 13.0, to_y: 19.0, radius: 1.6),
+                    Platform(center: (-24.0, 21.7, -58.6), half_extents: (2.0, 2.0), thickness: 1.0, material: Rock),
+                    // 4, How high: the pool, the point its dam is seen from, the door under the cliff.
+                    Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-37.0, -89.0), (-19.0, -89.0), (-19.0, -71.0), (-37.0, -71.0)], sharp: true), top: 25.5, rim: 10.0, bottom: 10.0),
+                        Mass(outline: (points: [(-50.0, -74.0), (-36.0, -74.0), (-36.0, -66.0), (-50.0, -66.0)], sharp: true), top: 25.5, rim: 21.5, bottom: 21.5),
+                        Mass(outline: (points: [(-22.0, -89.0), (-5.0, -89.0), (-5.0, -71.0), (-22.0, -71.0)], sharp: true), top: 36.0, rim: 10.0, bottom: 10.0),
+                        Hollow(outline: (points: [(-34.0, -86.0), (-22.0, -86.0), (-22.0, -74.0), (-34.0, -74.0)], sharp: true), floor: 12.0),
+                        Hollow(outline: (points: [(-38.0, -83.0), (-33.0, -83.0), (-33.0, -77.0), (-38.0, -77.0)], sharp: true), floor: 12.0),
+                        Hollow(outline: (points: [(-23.0, -81.5), (0.0, -81.5), (0.0, -78.5), (-23.0, -78.5)], sharp: true), floor: 19.0, slope: Some((from: (-20.5, -80.0), to: (-6.0, -80.0), rise: 6.0))),
+                    ]),
+                    Path(points: [(-21.0, 36.0, -80.0), (-6.0, 36.0, -80.0)], width: 4.0, thickness: 4.0, material: Rock),
+                    Path(points: [(-21.0, 27.0, -80.0), (-17.0, 29.0, -80.0), (-6.0, 33.5, -80.0)], width: 4.0, thickness: 5.5, material: Rock),
+                    Path(points: [(-21.0, 33.0, -80.0), (-6.0, 35.0, -80.0)], width: 4.0, thickness: 6.0, material: Rock),
+                    Platform(center: (-3.0, 25.0, -80.0), half_extents: (3.0, 3.0), thickness: 2.0, material: Rock),
+                    Path(points: [(-47.5, 25.5, -73.4), (-52.0, 20.0, -82.0)], width: 5.0, thickness: 2.0, material: Rock),
+                    Platform(center: (-52.75, 20.0, -81.75), half_extents: (3.25, 4.25), thickness: 2.0, material: Rock),
+                    Platform(center: (-22.25, 23.0, -82.25), half_extents: (0.75, 0.75), thickness: 5.0, material: Sand),
+                    Platform(center: (-22.25, 23.0, -77.75), half_extents: (0.75, 0.75), thickness: 5.0, material: Sand),
+                    Platform(center: (-22.25, 23.0, -80.0), half_extents: (0.75, 3.0), thickness: 1.5, material: Sand),
+                    Platform(center: (-22.25, 19.0, -80.0), half_extents: (0.75, 3.0), thickness: 1.0, material: Sand),
+                    Platform(center: (-36.5, 14.0, -80.0), half_extents: (0.5, 4.0), thickness: 2.5, material: Sand),
+                    Platform(center: (-36.5, 16.0, -80.0), half_extents: (0.5, 4.0), thickness: 2.0, material: Dirt),
+                    Platform(center: (-36.5, 18.0, -80.0), half_extents: (0.5, 4.0), thickness: 2.0, material: Sand),
+                    Platform(center: (-36.5, 20.0, -80.0), half_extents: (0.5, 4.0), thickness: 2.0, material: Dirt),
+                    Platform(center: (-36.5, 22.0, -80.0), half_extents: (0.5, 4.0), thickness: 2.0, material: Sand),
+                    Platform(center: (-36.5, 24.0, -80.0), half_extents: (0.5, 4.0), thickness: 2.0, material: Dirt),
+                    Platform(center: (-36.5, 26.0, -80.0), half_extents: (0.5, 4.0), thickness: 2.0, material: Sand),
+                    // 5, Ride: the lake, its dam, the thick rock round the flume's head.
+                    Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(-4.0, -70.0), (31.0, -70.0), (31.0, -38.0), (-4.0, -38.0)], sharp: true), top: 29.4, rim: 21.7, bottom: 21.7),
+                        Hollow(outline: (points: [(-1.0, -67.0), (28.0, -67.0), (28.0, -41.0), (-1.0, -41.0)], sharp: true), floor: 24.2),
+                        Mass(outline: (points: [(-8.0, -70.0), (-3.0, -70.0), (-3.0, -38.0), (-8.0, -38.0)], sharp: true), top: 29.4, rim: 21.7, bottom: 21.7),
+                        Hollow(outline: (points: [(26.0, -57.5), (33.0, -57.5), (33.0, -50.5), (26.0, -50.5)], sharp: true), floor: 24.2),]),
+                    Platform(center: (30.5, 29.4, -54.0), half_extents: (0.5, 4.5), thickness: 5.7, material: Sand),
+                    Massif(skin: (top: [], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(30.0, -61.5), (46.0, -61.5), (46.0, -46.5), (30.0, -46.5)], sharp: true), top: 28.2, rim: 19.2, bottom: 19.2),
+                        Hollow(outline: (points: [(29.0, -57.5), (47.0, -57.5), (47.0, -50.5), (29.0, -50.5)], sharp: true), floor: 24.2, slope: Some((from: (31.0, -54.0), to: (46.0, -54.0), rise: -0.71))),
+                    ]),
+                    Platform(center: (33.25, 26.2, -56.8), half_extents: (1.25, 0.9), thickness: 2.5, material: Rock),
+                    // The flume.
+                    Path(points: [(31.0, 24.2, -54.0), (48.0, 23.4, -54.0), (56.0, 22.8, -49.0), (58.5, 22.3, -42.0), (56.0, 21.3, -32.0), (49.0, 20.6, -24.0), (39.0, 19.8, -14.0)], width: 8.0, thickness: 2.0, material: Rock),
+                    Path(points: [(31.0, 27.7, -58.0), (49.15, 26.9, -58.0), (59.3, 26.3, -51.65), (62.67, 25.8, -42.2), (59.65, 24.8, -30.09), (51.92, 24.1, -21.27), (41.83, 23.3, -11.17)], width: 1.0, thickness: 4.5, material: Rock),
+                    Path(points: [(31.0, 27.7, -50.0), (46.85, 26.9, -50.0), (52.7, 26.3, -46.35), (54.33, 25.8, -41.8), (52.35, 24.8, -33.91), (46.08, 24.1, -26.73), (36.17, 23.3, -16.83)], width: 1.0, thickness: 4.5, material: Rock),
+                    Massif(skin: (top: [], side: [], under: [], core: Rock, waver: 0.0), parts: [
+                        Mass(outline: (points: [(35.82, -17.18), (21.32, -2.68), (27.68, 3.68), (42.18, -10.82)], sharp: true), top: 19.8, rim: 17.8, bottom: 17.8, slope: Some((from: (39.0, -14.0), to: (24.5, 0.5), rise: -5.9))),
+                        Mass(outline: (points: [(41.47, -11.53), (31.32, -1.38), (32.03, -0.67), (42.18, -10.82)], sharp: true), top: 25.3, rim: 18.8, bottom: 18.8, slope: Some((from: (39.0, -14.0), to: (28.85, -3.85), rise: -4.13))),
+                        Mass(outline: (points: [(35.82, -17.18), (25.67, -7.03), (26.38, -6.32), (36.53, -16.47)], sharp: true), top: 25.3, rim: 18.8, bottom: 18.8, slope: Some((from: (39.0, -14.0), to: (28.85, -3.85), rise: -4.13))),
+                        Mass(outline: (points: [(31.32, -1.38), (26.97, 2.97), (27.68, 3.68), (32.03, -0.67)], sharp: true), top: 19.17, rim: 14.67, bottom: 14.67, slope: Some((from: (28.85, -3.85), to: (24.5, 0.5), rise: -1.77))),
+                        Mass(outline: (points: [(25.67, -7.03), (21.32, -2.68), (22.03, -1.97), (26.38, -6.32)], sharp: true), top: 19.17, rim: 14.67, bottom: 14.67, slope: Some((from: (28.85, -3.85), to: (24.5, 0.5), rise: -1.77))),
+                    ]),
+                ],
+            ),
+            anchors: [],
+            objects: [
+                Solid(pos: (12.0, 9.2, 13.0), kind: Icosahedron),
+                Brazier(pos: (12.0, 10.5, 46.0), radius: 2.0),
+                MovingPlatform(waypoints: [(-27.6, 9.85, 43.0), (-43.0, 14.35, 26.6)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                MovingPlatform(waypoints: [(-29.0, 13.85, -29.6), (-29.0, 17.85, -44.4)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                Crate(pos: (-24.0, 14.05, -55.0), size: 1.0),
+                MovingPlatform(waypoints: [(-24.0, 21.55, -62.2), (-34.4, 25.35, -68.5)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                MovingPlatform(waypoints: [(1.6, 24.85, -80.0), (6.0, 29.25, -71.65)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                Dropped(OysterShell(pos: (41.0, 24.33, -54.0), yaw: 0.0)),
+                Piper(pos: (-24.0, 41.0)),
+                FishWalker(pos: (-26.5, 19.5)),
+            ],
+        ),
+    ],
+    placements: [Root(segment: "ring", origin: (0.0, 0.0, 0.0), yaw: 0.0)],
+    connections: [],
+    player_spawn: (12.0, 7.0, 27.6),
+    opening_view: (bearing: 0.0, down: 0.0),
+    water: Some((
+        bodies: [
+            Pool(seed: (18.0, 7.0), surface_level: 5.7),
+            Pool(seed: (-13.0, 58.0), surface_level: 14.6),
+            Pool(seed: (-29.0, 11.0), surface_level: 12.5),
+            Pool(seed: (-36.0, -55.0), surface_level: 20.7),
+            Pool(seed: (-28.0, -80.0), surface_level: 24.0),
+            Pool(seed: (10.0, -54.0), surface_level: 28.6),
+        ],
+    )),
+    daylight: (
+        sun_bearing: 315.0,
+        sun_elevation: 32.0,
+        sun_colour: (1.0, 0.8, 0.56),
+        sun_intensity: 2.0,
+        fill_colour: (0.07, 0.07, 0.09),
+        bounce_colour: (0.2, 0.13, 0.07),
+        visibility: Some(220.0),
+    ),
+)

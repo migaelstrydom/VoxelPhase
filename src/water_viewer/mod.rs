@@ -5,6 +5,7 @@
 //! Backs `src/bin/water_viewer.rs`.
 
 mod driver;
+mod high_water;
 mod hunt;
 mod levels;
 mod report;
