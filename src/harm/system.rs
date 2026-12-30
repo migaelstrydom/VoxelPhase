@@ -1,4 +1,3 @@
-use nalgebra::Vector3;
 use specs::{Entities, Join, LendJoin, Read, ReadStorage, System, Write, WriteStorage};
 
 use super::blow::{worst, Band, Blow};
@@ -18,17 +17,17 @@ use crate::time::Time;
 /// rest of a blow already judged, and is passed over; so is one with a body
 /// that struck this one, whose strike counts it (`Shove::completes`), or that
 /// this one struck, which it threw itself at. A hit
-/// by one of `thrown` is heavy at worst. `mass` is the body's, `velocity`
-/// what it moved at before the step, `in_control` whether it could brace.
+/// by one of `thrown` is heavy at worst. `in_control` is whether it could
+/// brace.
 pub fn worst_blow(
     world: &PhysicsWorld,
     body: RigidBodyHandle,
-    mass: f32,
-    velocity: Vector3<f32>,
     in_control: bool,
     thrown: &[RigidBodyHandle],
     config: &HarmConfig,
 ) -> Option<Blow> {
+    let rigid = world.body(body)?;
+    let (mass, velocity) = (rigid.mass(), rigid.set_out());
     let hits = world
         .hits_on(body)
         .filter(|hit| !hit.continues)
@@ -115,15 +114,10 @@ impl<'a> System<'a> for HarmSystem {
                     }
                 }
             }
-            let Some(rigid) = physics.world.body(body.0) else {
-                continue;
-            };
             let config = harm.config;
             let worst = worst_blow(
                 &physics.world,
                 body.0,
-                rigid.mass(),
-                harm.last_velocity,
                 state.is_some_and(|state| state.locomotion.in_control()),
                 &thrown,
                 &config,
@@ -132,7 +126,6 @@ impl<'a> System<'a> for HarmSystem {
                 harm.last_blow = Some((blow.sudden(&config), blow.band(&config)));
                 harm.suffer(&blow);
             }
-            harm.last_velocity = rigid.linear_velocity();
             if let Some((sudden, band)) = harm.last_blow.filter(|_| log.is_recording()) {
                 log.add(
                     format!("Harm/LastBlow/{}", entity.id()),

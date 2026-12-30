@@ -516,8 +516,6 @@ mod tests {
             .into_iter()
             .collect();
         (0..(seconds / DT) as usize).any(|_| {
-            let rigid = physics.body(body).unwrap();
-            let (mass, before) = (rigid.mass(), rigid.linear_velocity());
             stepper.step(
                 &mut physics,
                 DT,
@@ -527,7 +525,7 @@ mod tests {
                 &mut DebugLines::default(),
             );
             blasts.clear();
-            worst_blow(&physics, body, mass, before, false, &[], &config)
+            worst_blow(&physics, body, false, &[], &config)
                 .is_some_and(|blow| blow.band(&config) == Band::Deadly)
         })
     }

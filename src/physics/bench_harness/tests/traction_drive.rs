@@ -1357,6 +1357,7 @@ fn a_declared_contact_patch_keeps_a_blocked_body_from_whirling() {
             pitch: 0.0,
             compliance: 0.0,
             max_impulse: f32::INFINITY,
+            righting_rate: f32::INFINITY,
         });
         (0..120)
             .map(|_| {

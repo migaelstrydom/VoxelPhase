@@ -82,6 +82,7 @@ pub fn expand_constraints(
                 pitch,
                 compliance,
                 max_impulse,
+                righting_rate,
             } => {
                 let Some(rigid_body) = bodies.get(body.0) else {
                     continue;
@@ -92,6 +93,7 @@ pub fn expand_constraints(
                     *pitch,
                     *compliance,
                     *max_impulse,
+                    *righting_rate,
                     dt,
                     beta,
                     index,

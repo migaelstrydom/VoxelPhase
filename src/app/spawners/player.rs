@@ -99,6 +99,7 @@ pub fn create_player_body(
         pitch: 0.0,
         compliance: 0.0,
         max_impulse: f32::INFINITY,
+        righting_rate: f32::INFINITY,
     });
     (body, upright)
 }
@@ -172,9 +173,7 @@ pub fn spawn_player(world: &mut World, initial_pos: Point3<f32>) -> Entity {
         .with(locomotion)
         .with(Grounding::default())
         .with(Immersion::default())
-        .with(AttitudeControl {
-            constraint: upright_handle,
-        })
+        .with(AttitudeControl::new(upright_handle))
         .with(Harm::default())
         .with(animator)
         .with(Position(Vector3::new(

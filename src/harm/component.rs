@@ -1,4 +1,3 @@
-use nalgebra::Vector3;
 use specs::{Component, DenseVecStorage};
 
 use super::blow::{Band, Blow};
@@ -32,9 +31,6 @@ pub struct Harm {
     pub staggering: f32,
     /// Seconds left before a deadly blow ends in `death`.
     pub dying: Option<f32>,
-    /// The body's velocity at the end of the last frame: what it moved into
-    /// this frame's blows at.
-    pub last_velocity: Vector3<f32>,
     /// The worst blow of the last frame that had one, m/s sudden, and its
     /// band: for the debug readout.
     pub last_blow: Option<(f32, Band)>,

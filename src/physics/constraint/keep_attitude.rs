@@ -91,12 +91,15 @@ pub fn expand(
     pitch: f32,
     compliance: f32,
     max_impulse: f32,
+    righting_rate: f32,
     dt: f32,
     beta: f32,
     constraint_index: generational_arena::Index,
     warm_impulses: &[f32],
 ) -> [ConstraintRow; 2] {
     let (error, lateral, heading) = attitude_error(&body.rotation(), pitch);
+
+    let righted_now = error.cap_magnitude(righting_rate * dt / beta);
 
     let compliance_term = if compliance > 0.0 {
         compliance / (dt * dt)
@@ -117,7 +120,7 @@ pub fn expand(
             &side_a,
             &side_b,
             axis,
-            -(beta / dt) * error.dot(&axis),
+            -(beta / dt) * righted_now.dot(&axis),
             compliance_term,
             max_impulse,
             CorrectionMode::PositionAndVelocity,

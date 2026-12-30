@@ -11,6 +11,7 @@ use crate::damage::Dead;
 use crate::debug::{DebugLines, DebugLog};
 use crate::explosion::Explosion;
 use crate::physics::bench_harness::geometry::FlatQuadGeometry;
+use crate::physics::drive::{Allowance, DriveCommand};
 use crate::physics::{
     Atmosphere, ColliderDesc, PhysicsConfig, PhysicsImpulse, PhysicsWorld, RigidBodyDesc,
     RigidBodyHandle, SequentialStepper, Shove, Stepper,
@@ -63,25 +64,12 @@ impl Yard {
         );
     }
 
-    fn mass(&self) -> f32 {
-        self.world.body(self.body).unwrap().mass()
-    }
-
     /// Step until the body is struck, at most `seconds`: the worst blow of
     /// that step, read as it would be `in_control` or not.
     fn first_blow(&mut self, seconds: f32, in_control: bool) -> Option<Blow> {
         for _ in 0..(seconds / FRAME_DT) as usize {
-            let before = self.world.body(self.body).unwrap().linear_velocity();
             self.step(&[]);
-            let blow = worst_blow(
-                &self.world,
-                self.body,
-                self.mass(),
-                before,
-                in_control,
-                &[],
-                &self.config,
-            );
+            let blow = worst_blow(&self.world, self.body, in_control, &[], &self.config);
             if blow.is_some() {
                 return blow;
             }
@@ -123,6 +111,32 @@ fn a_limp_body_is_knocked_down_by_a_jumps_landing() {
     assert_eq!(blow.band(&yard.config), Band::Heavy);
 }
 
+/// Jumping up against a roof is a bump, on land and out of the water, however
+/// near over the head it is: the body meets it at a jump's speed, though it
+/// stood still the frame before.
+#[test]
+fn a_body_is_not_knocked_down_by_its_own_jump() {
+    let player = LocomotionConfig::player();
+    for jump in [player.jump_speed, player.swim.jump_speed] {
+        for gap in [0.0, 0.02, 0.05, 0.3, 1.0] {
+            let mut yard = Yard::new(0.0);
+            let roof = Point3::new(3.0, 2.0 * player.collider_half_height + gap + 0.5, 1.0);
+            let roof = RigidBodyDesc::static_body().position(roof);
+            let roof = yard.world.create_body(roof);
+            let slab = ColliderDesc::box_shape(Vector3::new(2.0, 0.5, 2.0));
+            yard.world.attach_collider(roof, slab);
+            let mut command = DriveCommand::support(Vector3::zeros(), Vector3::zeros(), 1.0, 1.0);
+            command.allowance.budget = Some(Allowance::character(1.0, 1.0, jump));
+            command.allowance.verbs.jump_speed = Some(jump);
+            yard.step(&[]);
+            assert!(yard.world.set_body_drive(yard.body, &command));
+            let blow = yard.first_blow(1.0, true).expect("the bump");
+            assert_eq!(blow.band(&yard.config), Band::Light, "{gap} m: {blow:?}");
+            assert!(blow.braced);
+        }
+    }
+}
+
 /// A grenade's blast knocks the body down close in (to 2.75 m), however
 /// close, and only shoves it out to the edge of its reach (5 m). Within
 /// about 1.4 m its shove is as sudden as a deadly hit: it kills only by
@@ -135,16 +149,8 @@ fn a_blast_knocks_down_close_and_shoves_at_its_edge() {
         let centre = yard.world.body(yard.body).unwrap().position();
         let blast = Explosion::new(centre - Vector3::x() * distance).physics_impulse();
         yard.step(&[blast]);
-        let blow = worst_blow(
-            &yard.world,
-            yard.body,
-            yard.mass(),
-            Vector3::zeros(),
-            true,
-            &[],
-            &yard.config,
-        )
-        .expect("the blast's shove");
+        let blow =
+            worst_blow(&yard.world, yard.body, true, &[], &yard.config).expect("the blast's shove");
         if distance < 1.4 {
             assert!(
                 blow.sudden(&yard.config) >= yard.config.deadly,
@@ -251,9 +257,7 @@ fn a_blast_kills_a_heavy_body_by_how_near_it_goes_off() {
             .attach_collider(heavy, ColliderDesc::sphere(radius).density(2000.0));
         let blast = Explosion::new(at + Vector3::x() * (radius + away));
         yard.step(&[blast.physics_impulse()]);
-        let mass = yard.world.body(heavy).unwrap().mass();
-        let still = Vector3::zeros();
-        let blow = worst_blow(&yard.world, heavy, mass, still, true, &[], &config).unwrap();
+        let blow = worst_blow(&yard.world, heavy, true, &[], &config).unwrap();
         assert!(blow.sudden(&config) < config.heavy, "{blow:?}");
         blow.band(&config)
     };
@@ -298,18 +302,8 @@ fn a_striker_is_not_harmed_by_its_own_blow() {
                     pressure: 0.0,
                 });
             }
-            let mass = yard.world.body(striker).unwrap().mass();
-            let velocity = Vector3::x() * -14.0;
-            return worst_blow(
-                &yard.world,
-                striker,
-                mass,
-                velocity,
-                false,
-                &[],
-                &yard.config,
-            )
-            .map(|blow| blow.band(&yard.config));
+            return worst_blow(&yard.world, striker, false, &[], &yard.config)
+                .map(|blow| blow.band(&yard.config));
         }
         panic!("the striker never arrived");
     };
@@ -338,8 +332,6 @@ fn a_grenade_does_not_kill_by_landing_on_a_body() {
                 let blow = worst_blow(
                     &yard.world,
                     yard.body,
-                    yard.mass(),
-                    Vector3::zeros(),
                     true,
                     if is_grenade { &thrown } else { &[] },
                     &yard.config,
@@ -384,15 +376,7 @@ fn a_collision_that_is_part_of_a_strike_is_judged_as_the_strike() {
                     pressure: 0.0,
                 });
             }
-            let blow = worst_blow(
-                &yard.world,
-                yard.body,
-                yard.mass(),
-                Vector3::zeros(),
-                true,
-                &[],
-                &yard.config,
-            );
+            let blow = worst_blow(&yard.world, yard.body, true, &[], &yard.config);
             return blow.unwrap().band(&yard.config);
         }
         panic!("the ram never arrived");

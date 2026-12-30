@@ -432,10 +432,12 @@ fn correct_constraint_angular_drift(
                 pitch,
                 compliance,
                 max_impulse,
+                righting_rate,
             } => {
                 // As KeepUpright: a bounded or compliant attitude answers to
-                // its velocity rows alone.
-                if max_impulse.is_finite() || *compliance > 0.0 {
+                // its velocity rows alone, and so does one that turns its
+                // body back at a rate.
+                if max_impulse.is_finite() || *compliance > 0.0 || righting_rate.is_finite() {
                     continue;
                 }
                 correct_attitude_drift(bodies, body.0, *pitch, correction_factor, transforms);

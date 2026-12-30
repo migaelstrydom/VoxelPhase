@@ -1823,6 +1823,11 @@ impl PhysicsWorld {
             self.substeps_taken == 0,
             &mut self.allowance_ledger,
         );
+        if self.substeps_taken == 0 {
+            for (_, body) in self.bodies.iter_mut() {
+                body.note_set_out();
+            }
+        }
         self.substeps_taken += 1;
         let mut integrate_time = lap.elapsed();
         let lap = Instant::now();

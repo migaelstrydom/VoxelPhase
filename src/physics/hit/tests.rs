@@ -429,6 +429,7 @@ fn a_body_held_upright_is_judged_by_what_the_blow_gave_it() {
                 pitch: 0.0,
                 compliance: 0.0,
                 max_impulse: f32::INFINITY,
+                righting_rate: f32::INFINITY,
             });
         }
         bench.body(

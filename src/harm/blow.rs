@@ -37,9 +37,9 @@ pub struct Blow {
 }
 
 impl Blow {
-    /// The blow `hit` dealt `body`, which weighs `mass` and was moving at
-    /// `velocity` before it. A body in control braces for a blow it moved
-    /// into at least as fast as the other side came: the legs take a
+    /// The blow `hit` dealt `body`, which weighs `mass` and set out at
+    /// `velocity` (`RigidBody::set_out`). A body in control braces for a blow
+    /// it moved into at least as fast as the other side came: the legs take a
     /// landing, the arms a wall. Anything that came at it faster (a falling
     /// stone, a swinging log) is sudden. `None` if the hit was not on `body`.
     pub fn of_hit(

@@ -74,6 +74,12 @@ pub enum ConstraintKind {
         /// Bound on the angular impulse each row may accumulate. As
         /// `KeepUpright`'s.
         max_impulse: f32,
+        /// How fast at most it turns the body back onto its attitude, rad/s.
+        /// Unbounded, all of the error is put right within a frame or so,
+        /// which is right for drift: a body found lying down it would spin
+        /// upright at some 75 rad/s, and what the body touches would make a
+        /// throw of that.
+        righting_rate: f32,
     },
 
     /// Locks all 6 DOF between two bodies (or body to world). Equivalent

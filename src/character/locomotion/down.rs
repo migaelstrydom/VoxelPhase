@@ -4,7 +4,7 @@ use super::input::LocomotionInput;
 use super::on_foot::OnFoot;
 use super::rule::MovementRule;
 use super::state::LocomotionState;
-use crate::character::attitude::{approach, AttitudeHold};
+use crate::character::attitude::{approach, AttitudeHold, RIGHTED};
 
 /// How a knocked-down character lies and gets up again.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,7 +94,7 @@ impl Default for DownConfig {
             rise_rate: 2.5,
             gather_compliance: 3.0e-4,
             rise_compliance: 8.0e-5,
-            upright_tilt: 8f32.to_radians(),
+            upright_tilt: RIGHTED,
             rise_limit: 1.5,
             buckle_rate: 3.0,
         }

@@ -324,6 +324,7 @@ impl StiltWalker {
                     pitch: 0.0,
                     compliance: 0.0,
                     max_impulse: f32::INFINITY,
+                    righting_rate: f32::INFINITY,
                 });
             // It gets up as the player does, however heavy and tall it is.
             let mass = physics
@@ -344,9 +345,7 @@ impl StiltWalker {
             .with(CharacterState::default())
             .with(locomotion)
             .with(Grounding::default())
-            .with(AttitudeControl {
-                constraint: upright,
-            })
+            .with(AttitudeControl::new(upright))
             .with(animator)
             .with(posed)
             .with(Position(initial_pos.coords))
