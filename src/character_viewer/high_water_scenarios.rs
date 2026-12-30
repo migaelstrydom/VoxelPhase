@@ -72,9 +72,9 @@ fn rise() -> Vec<Beat> {
         swim((-6.0, 43.2), (-20.0, 43.0)),
         jump(1.0, -1.0, 0.0).named("ashore"),
         walk((-20.5, 43.0), (-24.6, 43.0)).named("to the dock"),
-        await_platform(1.2, -27.6, 9.85, 43.0).named("wait for it"),
+        await_platform(1.2, -27.6, 9.95, 43.0).named("wait for it"),
         walk((-24.6, 43.0), (-27.2, 43.0)).named("aboard"),
-        await_platform(0.5, -43.0, 14.35, 26.6).named("ride"),
+        await_platform(0.5, -43.0, 14.45, 26.6).named("ride"),
         walk((-43.0, 26.6), (-45.0, 22.5)).named("off"),
     ]
 }
@@ -99,9 +99,9 @@ fn drain() -> Vec<Beat> {
         walk((-29.0, -5.0), (-29.0, -12.0)).named("through"),
         walk((-29.0, -12.0), (-29.0, -18.0)).named("through"),
         walk((-29.0, -18.0), (-29.0, -26.4)).named("to the dock"),
-        await_platform(1.2, -29.0, 13.85, -29.6).named("wait for it"),
+        await_platform(1.2, -29.0, 13.95, -29.6).named("wait for it"),
         walk((-29.0, -26.4), (-29.0, -29.2)).named("aboard"),
-        await_platform(0.5, -29.0, 17.85, -44.4).named("ride"),
+        await_platform(0.5, -29.0, 17.95, -44.4).named("ride"),
         walk((-29.0, -44.4), (-29.0, -48.0)).named("off"),
     ]
 }
@@ -117,9 +117,9 @@ fn raft() -> Vec<Beat> {
         walk((-24.0, -55.6), (-24.0, -55.1)).named("onto the crate"),
         jump(2.0, 0.0, -1.0).named("onto the island"),
         walk((-24.0, -58.0), (-24.0, -59.5)).named("to the dock"),
-        await_platform(1.2, -24.0, 21.55, -62.2).named("wait for it"),
+        await_platform(1.2, -24.0, 21.65, -62.2).named("wait for it"),
         walk((-24.0, -59.5), (-24.0, -61.8)).named("aboard"),
-        await_platform(0.5, -34.4, 25.35, -68.5).named("ride"),
+        await_platform(0.5, -34.4, 25.45, -68.5).named("ride"),
         walk((-34.4, -68.5), (-39.0, -69.5)).named("off"),
     ]
 }
@@ -141,9 +141,9 @@ fn how_high() -> Vec<Beat> {
         jump(1.0, 1.0, 0.0).named("in at the door"),
         walk((-20.5, -80.0), (-8.0, -80.0)).named("through"),
         walk((-8.0, -80.0), (-1.2, -80.0)).named("to the dock"),
-        await_platform(1.2, 1.6, 24.85, -80.0).named("wait for it"),
+        await_platform(1.2, 1.6, 24.95, -80.0).named("wait for it"),
         walk((-1.2, -80.0), (1.2, -80.0)).named("aboard"),
-        await_platform(0.5, 6.0, 29.25, -71.65).named("ride"),
+        await_platform(0.5, 6.0, 29.35, -71.65).named("ride"),
         walk((6.0, -71.6), (6.0, -68.6)).named("off"),
     ]
 }

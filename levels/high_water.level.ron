@@ -68,6 +68,8 @@
 // - The well of 3 is 5 m deep, or the flood throws the crate out over its lip (at
 //   3 m it does). A step half way up, too narrow for the crate, lets out whoever
 //   falls in with the crate blown up and no water in it.
+// - The platforms' decks stop 10 cm over the ground they are boarded from: level
+//   with it their petals cut into its edge, and a wider gap is fallen into.
 // - Nothing is spent for good: with the lake still held and every pool let go,
 //   the whole ring can be walked again without a throw.
 Level(
@@ -192,11 +194,11 @@ Level(
             objects: [
                 Solid(pos: (12.0, 9.2, 13.0), kind: Icosahedron),
                 Brazier(pos: (12.0, 10.5, 46.0), radius: 2.0),
-                MovingPlatform(waypoints: [(-27.6, 9.85, 43.0), (-43.0, 14.35, 26.6)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
-                MovingPlatform(waypoints: [(-29.0, 13.85, -29.6), (-29.0, 17.85, -44.4)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                MovingPlatform(look: Thistle, waypoints: [(-27.6, 9.95, 43.0), (-43.0, 14.45, 26.6)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                MovingPlatform(look: Thistle, waypoints: [(-29.0, 13.95, -29.6), (-29.0, 17.95, -44.4)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
                 Crate(pos: (-24.0, 14.05, -55.0), size: 1.0),
-                MovingPlatform(waypoints: [(-24.0, 21.55, -62.2), (-34.4, 25.35, -68.5)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
-                MovingPlatform(waypoints: [(1.6, 24.85, -80.0), (6.0, 29.25, -71.65)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                MovingPlatform(look: Thistle, waypoints: [(-24.0, 21.65, -62.2), (-34.4, 25.45, -68.5)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                MovingPlatform(look: Thistle, waypoints: [(1.6, 24.95, -80.0), (6.0, 29.35, -71.65)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
                 Dropped(OysterShell(pos: (41.0, 24.33, -54.0), yaw: 0.0)),
                 Piper(pos: (-24.0, 41.0)),
                 FishWalker(pos: (-26.5, 19.5)),
