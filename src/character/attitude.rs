@@ -137,7 +137,7 @@ mod tests {
         world.body(body).unwrap().mass() * gravity * locomotion.collider_half_height
     }
 
-    /// The player's body laid on flat ground turned by `lying`, held at
+    /// The player's body laid on flat ground turned by `lying`, let go, and held at
     /// `hold` and the pitch `pitch` gives each frame: its rotation and
     /// centre after each of `frames` frames.
     fn held(
@@ -156,6 +156,7 @@ mod tests {
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
         let ground = FlatQuadGeometry::new(50.0);
         let mut debug = DebugLines::default();
+        control.hold(&mut world, 0.0, AttitudeHold::Released);
         (0..frames)
             .map(|frame| {
                 control.hold(&mut world, pitch(frame), hold);
@@ -412,13 +413,16 @@ mod tests {
         }
     }
 
-    /// A body all but upright, as one that got up is, is stood straight at
-    /// once.
+    /// Let go and all but upright, as a body that has just got up is, it is
+    /// stood straight as fast as one that was never let go.
     #[test]
     fn a_body_all_but_upright_is_stood_straight_at_once() {
-        let tilt = LocomotionConfig::player().down.upright_tilt;
-        let leaning = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), tilt);
-        let held = held(leaning, AttitudeHold::Rigid, |_| 0.0, 4);
-        assert!(lean(&held[3].0) < 1f32.to_radians());
+        // Just inside the lean a body getting up is taken to be on its feet at.
+        let leaning = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), 7.9f32.to_radians());
+        let after =
+            |frames| lean(&held(leaning, AttitudeHold::Rigid, |_| 0.0, frames)[frames - 1].0);
+        let (first, last) = (after(1), after(4));
+        assert!(first < 3f32.to_radians(), "after a frame it leans {first}");
+        assert!(last < 1f32.to_radians(), "after four it leans {last}");
     }
 }

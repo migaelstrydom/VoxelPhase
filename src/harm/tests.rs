@@ -167,6 +167,41 @@ fn a_blast_knocks_down_close_and_shoves_at_its_edge() {
     }
 }
 
+/// Thrown by a blast into a wall behind it, the body is killed, whether it
+/// stood against the wall or a little off it: knocked down by the blast, it
+/// braces for the wall no more in the blast's own frame than in the next.
+#[test]
+fn a_blast_kills_against_a_wall_however_near_the_wall_is() {
+    let radius = LocomotionConfig::player().collider_radius;
+    for distance in [1.0, 1.5] {
+        for gap in [0.0, 0.02, 0.05, 0.1, 0.15, 0.3] {
+            let mut yard = Yard::new(0.0);
+            let centre = yard.world.body(yard.body).unwrap().position();
+            let wall = centre + Vector3::x() * (radius + gap + 0.5);
+            let wall = RigidBodyDesc::static_body().position(wall);
+            let wall = yard.world.create_body(wall);
+            let slab = ColliderDesc::box_shape(Vector3::new(0.5, 3.0, 3.0));
+            yard.world.attach_collider(wall, slab);
+            yard.step(&[]);
+            let blast = [Explosion::new(centre - Vector3::x() * distance).physics_impulse()];
+            let mut in_control = true;
+            let mut worst = Band::Light;
+            for frame in 0..30 {
+                yard.step(&blast[..usize::from(frame == 0)]);
+                let blow = worst_blow(&yard.world, yard.body, in_control, &[], &yard.config);
+                let band = blow.map_or(Band::Light, |blow| blow.band(&yard.config));
+                in_control &= !band.knocks_down();
+                worst = worst.max(band);
+            }
+            assert_eq!(
+                worst,
+                Band::Deadly,
+                "a blast {distance} m off, the wall {gap} m behind"
+            );
+        }
+    }
+}
+
 /// What a body whose harm ends in `death` comes to, `seconds` after it is
 /// dropped from where it lands at `speed`, judged by `HarmSystem` as it is
 /// in the game: whether the room restarted, and how long its corpse

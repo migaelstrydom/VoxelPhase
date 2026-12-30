@@ -5,3 +5,4 @@ an entry goes when its fix lands. What is yet to be built is in [TODO.md](TODO.m
 
 - **A particle at no real place (NaN).** One crashed the Cavalcade once. It is now dropped, with a warning in the log that says which; what makes it is not known, and some 90 headless runs did not show it.
 - **A turned body pushed against a stop rests a degree or two off square.** A contact within the margin is stopped outright, before the faces meet; letting it close fails ten physics tests.
+- **What a blast throws at something it all but touches is taken to have stood still.** `burst/system.rs` and `foliage/systems.rs` keep the speed of the frame before (`last_velocity`): a fruit's or jar's pieces then fly as if it had been at rest, and a clump sheds too few leaves. `RigidBody::set_out_velocity` is the speed to read.

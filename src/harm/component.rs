@@ -45,18 +45,18 @@ impl Harm {
     pub fn suffer(&mut self, blow: &Blow) {
         let config = self.config;
         let time_down = config.time_down(blow.sudden(&config));
-        let down = match blow.band(&config) {
-            Band::Light => {
-                if !blow.braced && blow.sudden(&config) >= config.staggers {
-                    self.staggering = config.stagger;
-                }
-                return;
+        let band = blow.band(&config);
+        if !band.knocks_down() {
+            if !blow.braced && blow.sudden(&config) >= config.staggers {
+                self.staggering = config.stagger;
             }
-            Band::Heavy => time_down,
-            Band::Deadly => {
-                self.dying.get_or_insert(config.death_beat);
-                time_down.max(config.death_beat)
-            }
+            return;
+        }
+        let down = if band == Band::Deadly {
+            self.dying.get_or_insert(config.death_beat);
+            time_down.max(config.death_beat)
+        } else {
+            time_down
         };
         self.knock = Some(self.knock.map_or(down, |knock| knock.max(down)));
     }

@@ -17,8 +17,9 @@ use crate::time::Time;
 /// rest of a blow already judged, and is passed over; so is one with a body
 /// that struck this one, whose strike counts it (`Shove::completes`), or that
 /// this one struck, which it threw itself at. A hit
-/// by one of `thrown` is heavy at worst. `in_control` is whether it could
-/// brace.
+/// by one of `thrown` is heavy at worst. `in_control` is whether it was in
+/// control of itself when the step began: it can brace for its hits then,
+/// unless a shove in the same step, a blast's say, knocks it down.
 pub fn worst_blow(
     world: &PhysicsWorld,
     body: RigidBodyHandle,
@@ -27,7 +28,11 @@ pub fn worst_blow(
     config: &HarmConfig,
 ) -> Option<Blow> {
     let rigid = world.body(body)?;
-    let (mass, velocity) = (rigid.mass(), rigid.set_out());
+    let (mass, velocity) = (rigid.mass(), rigid.set_out_velocity());
+    let shoves = world
+        .shoves_on(body)
+        .map(|shove| Blow::of_shove(shove, mass, config));
+    let braces = in_control && !shoves.clone().any(|shove| shove.band(config).knocks_down());
     let hits = world
         .hits_on(body)
         .filter(|hit| !hit.continues)
@@ -44,7 +49,7 @@ pub fn worst_blow(
                 .any(|shove| shove.by == Some(body) && hit.involves(shove.body))
         })
         .filter_map(|hit| {
-            let blow = Blow::of_hit(hit, body, mass, velocity, in_control, config)?;
+            let blow = Blow::of_hit(hit, body, mass, velocity, braces, config)?;
             let by_thrown = thrown.iter().any(|&thrown| hit.involves(thrown));
             Some(if by_thrown {
                 blow.at_worst(Band::Heavy)
@@ -52,9 +57,6 @@ pub fn worst_blow(
                 blow
             })
         });
-    let shoves = world
-        .shoves_on(body)
-        .map(|shove| Blow::of_shove(shove, mass, config));
     worst(hits.chain(shoves), config)
 }
 

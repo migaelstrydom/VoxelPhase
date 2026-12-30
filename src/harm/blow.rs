@@ -18,6 +18,14 @@ pub enum Band {
     Deadly,
 }
 
+impl Band {
+    /// Whether a blow this bad knocks the body down: from that blow on it has
+    /// no control of itself, and braces for nothing.
+    pub fn knocks_down(self) -> bool {
+        self >= Self::Heavy
+    }
+}
+
 /// One blow on a body, as harm reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Blow {
@@ -38,7 +46,7 @@ pub struct Blow {
 
 impl Blow {
     /// The blow `hit` dealt `body`, which weighs `mass` and set out at
-    /// `velocity` (`RigidBody::set_out`). A body in control braces for a blow
+    /// `velocity` (`RigidBody::set_out_velocity`). A body in control braces for a blow
     /// it moved into at least as fast as the other side came: the legs take a
     /// landing, the arms a wall. Anything that came at it faster (a falling
     /// stone, a swinging log) is sudden. `None` if the hit was not on `body`.

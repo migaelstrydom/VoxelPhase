@@ -191,7 +191,7 @@ pub struct RigidBody {
     linear_velocity: Vector3<f32>,
     angular_velocity: Vector3<f32>,
     /// The velocity it set out with in the last frame stepped.
-    set_out: Vector3<f32>,
+    set_out_velocity: Vector3<f32>,
 
     // Damping
     linear_damping: f32,
@@ -292,7 +292,7 @@ impl RigidBody {
             position: desc.position,
             rotation: desc.rotation,
             linear_velocity: desc.linear_velocity,
-            set_out: desc.linear_velocity,
+            set_out_velocity: desc.linear_velocity,
             angular_velocity: desc.angular_velocity,
             linear_damping: desc.linear_damping,
             angular_damping: desc.angular_damping,
@@ -349,13 +349,13 @@ impl RigidBody {
     /// The velocity it set out with in the last frame stepped: with all it had
     /// been given by then, its own jump and a blast included, and before
     /// anything it met changed it. What it moved into that frame's hits at.
-    pub fn set_out(&self) -> Vector3<f32> {
-        self.set_out
+    pub fn set_out_velocity(&self) -> Vector3<f32> {
+        self.set_out_velocity
     }
 
     /// Note the velocity it sets out with this frame.
-    pub(super) fn note_set_out(&mut self) {
-        self.set_out = self.linear_velocity;
+    pub(super) fn note_set_out_velocity(&mut self) {
+        self.set_out_velocity = self.linear_velocity;
     }
 
     /// Velocity of the material point of this body that is currently at

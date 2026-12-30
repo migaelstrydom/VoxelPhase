@@ -1825,7 +1825,7 @@ impl PhysicsWorld {
         );
         if self.substeps_taken == 0 {
             for (_, body) in self.bodies.iter_mut() {
-                body.note_set_out();
+                body.note_set_out_velocity();
             }
         }
         self.substeps_taken += 1;
@@ -2027,7 +2027,7 @@ impl PhysicsWorld {
     }
 
     /// What this frame's blasts and strikes gave `body`.
-    pub fn shoves_on(&self, body: RigidBodyHandle) -> impl Iterator<Item = &Shove> {
+    pub fn shoves_on(&self, body: RigidBodyHandle) -> impl Iterator<Item = &Shove> + Clone {
         self.shoves.iter().filter(move |shove| shove.body == body)
     }
 
