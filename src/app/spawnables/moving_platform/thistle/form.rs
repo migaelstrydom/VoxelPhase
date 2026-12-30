@@ -12,10 +12,18 @@
 //! ```
 
 use std::f32::consts::TAU;
+use std::ops::RangeInclusive;
 
 use nalgebra::Vector3;
 
 use crate::utils::noise::scatter;
+
+/// Half of the boxes it fills, which are square from above, m: across, and
+/// through. Its relief and its petals are made for these: filling another,
+/// what is drawn strays from the one hull it collides as by more than whoever
+/// stands on it may meet.
+pub const HALF_ACROSS: RangeInclusive<f32> = 1.0..=1.5;
+pub const HALF_THROUGH: f32 = 0.15;
 
 /// How square its rim is from above: 2 is an ellipse, higher is boxier.
 const SQUARENESS: f32 = 3.0;
@@ -98,12 +106,51 @@ impl Strand {
     }
 }
 
+/// What grows from its body and moves.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Limb {
+    Petal(PetalPlace),
+    Tendril(Strand),
+}
+
+impl Limb {
+    /// How many parts of its model it is: a petal is one, a tendril its stem
+    /// and then one to a bead.
+    pub fn parts(&self) -> usize {
+        match self {
+            Self::Petal(_) => 1,
+            Self::Tendril(strand) => 1 + strand.beads.len(),
+        }
+    }
+}
+
 /// Straight out from the middle on `bearing`, radians from +Z toward +X.
 pub fn out(bearing: f32) -> Vector3<f32> {
     Vector3::new(bearing.sin(), 0.0, bearing.cos())
 }
 
 impl Form {
+    /// Why no thistle fills this box, if none does.
+    pub fn validate(&self) -> Result<(), String> {
+        let (x, y, z) = (self.half.x, self.half.y, self.half.z);
+        if x == z && y == HALF_THROUGH && HALF_ACROSS.contains(&x) {
+            return Ok(());
+        }
+        let (least, most) = (HALF_ACROSS.start(), HALF_ACROSS.end());
+        Err(format!(
+            "a thistle is square, of half extents {least} to {most} m across and \
+             {HALF_THROUGH} m through, not ({x}, {y}, {z})"
+        ))
+    }
+
+    /// What grows from it, in the order its model's parts have them, after
+    /// the body's.
+    pub fn limbs(&self) -> Vec<Limb> {
+        let petals = self.petals().into_iter().map(Limb::Petal);
+        let tendrils = self.strands().into_iter().map(Limb::Tendril);
+        petals.chain(tendrils).collect()
+    }
+
     /// How far the rim is from the middle on `bearing`, m.
     pub fn rim(&self, bearing: f32) -> f32 {
         let share = |along: f32, half: f32| (along.abs() / half).powf(SQUARENESS);
@@ -130,7 +177,7 @@ impl Form {
     }
 
     /// Its tendrils.
-    pub fn strands(&self) -> Vec<Strand> {
+    fn strands(&self) -> Vec<Strand> {
         STRANDS
             .iter()
             .map(|&(fanned, beads, first)| Strand {
@@ -148,7 +195,7 @@ impl Form {
     }
 
     /// The petals that move, in order round it.
-    pub fn petals(&self) -> Vec<PetalPlace> {
+    fn petals(&self) -> Vec<PetalPlace> {
         (0..PETALS)
             .map(|nth| {
                 let seed = nth as u32;

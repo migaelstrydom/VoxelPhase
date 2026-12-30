@@ -14,6 +14,7 @@
 //!   paint    a petal's skin
 //!   sculpt   its look: the body, a part to a petal, a stem and beads
 //!   deck     the deck it makes: its look, its collider fitted to that, its rig
+//!   states   it posed as it rests, flies and is struck, for tools to show
 //! ```
 
 mod blade;
@@ -21,7 +22,9 @@ mod deck;
 mod form;
 mod paint;
 mod sculpt;
+mod states;
 
 pub(crate) use deck::sculptures;
-pub use deck::{states, ThistleDeck};
+pub use deck::ThistleDeck;
 pub use sculpt::materials;
+pub use states::states;

@@ -1,4 +1,8 @@
-//! Small curves shared across the crate.
+//! Small curves and constants shared across the crate.
+
+/// The golden angle, radians: turned by it from each to the next, no two of a
+/// row of things set round a middle ever line up.
+pub const GOLDEN_ANGLE: f32 = 2.399_963;
 
 /// 0 below `from`, 1 above `to`, and a Hermite ease between them with no
 /// slope at either end (GLSL's `smoothstep`).

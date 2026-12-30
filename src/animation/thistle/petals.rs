@@ -267,11 +267,9 @@ impl PetalRow {
     /// Write each petal's pose into `poses`, a model's in part order.
     pub(super) fn pose(&self, poses: &mut [Transform]) {
         for (petal, flexed) in self.petals.iter().zip(&self.flexed) {
-            if let Some(posed) = poses.get_mut(petal.part) {
-                let sweep = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), flexed.sweep.angle);
-                let lift = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -flexed.lift.angle);
-                posed.rotation = sweep * lift;
-            }
+            let sweep = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), flexed.sweep.angle);
+            let lift = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -flexed.lift.angle);
+            poses[petal.part].rotation = sweep * lift;
         }
     }
 }

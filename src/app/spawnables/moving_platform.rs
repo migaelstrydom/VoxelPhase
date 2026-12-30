@@ -202,6 +202,10 @@ impl MovingPlatformDef {
 }
 
 impl Spawnable for MovingPlatformDef {
+    fn validate(&self) -> Result<(), String> {
+        self.deck().validate()
+    }
+
     /// The deck's, then those of the solid it carries.
     fn material_count(&self) -> usize {
         self.deck().material_count() + self.carried().material_count()
@@ -391,7 +395,7 @@ mod tests {
     /// the start: the first frame that carries it does not move it.
     #[test]
     fn a_platform_spawns_with_the_solid_it_carries_over_its_deck() {
-        for look in [DeckLook::Striped, DeckLook::Thistle] {
+        for look in DeckLook::ALL {
             let def: MovingPlatformDef = ron::from_str(&format!(
                 "(waypoints: [(3.0, 9.85, 1.0), (3.0, 9.85, 9.0)], look: {look:?}, \
                   half_extents: (1.5, 0.15, 1.5), carries: Some(Cube))",

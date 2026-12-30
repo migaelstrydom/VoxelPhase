@@ -64,14 +64,16 @@ Level(
                 // level with the cliff tops, a hop from them where it turns.
                 MovingPlatform(
                     look: Thistle,
-                    waypoints: [(0.0, 4.85, -8.0), (0.0, 4.85, 8.0)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    waypoints: [(0.0, 4.85, -8.5), (0.0, 4.85, 8.5)],
                     speed: 3.0,
                 ),
 
                 // Over and back with a solid riding on it.
                 MovingPlatform(
                     look: Thistle,
-                    waypoints: [(10.0, 4.85, 8.0), (10.0, 4.85, -8.0)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    waypoints: [(10.0, 4.85, 8.5), (10.0, 4.85, -8.5)],
                     speed: 3.0,
                     carries: Some(Icosahedron),
                 ),
@@ -79,7 +81,8 @@ Level(
                 // Up and down the south cliff.
                 MovingPlatform(
                     look: Thistle,
-                    waypoints: [(20.0, 1.6, -7.6), (20.0, 4.85, -7.6)],
+                    half_extents: (1.5, 0.15, 1.5),
+                    waypoints: [(20.0, 1.6, -8.1), (20.0, 4.85, -8.1)],
                     speed: 1.5,
                 ),
 
@@ -87,6 +90,7 @@ Level(
                 // against that until somebody fells it.
                 MovingPlatform(
                     look: Thistle,
+                    half_extents: (1.5, 0.15, 1.5),
                     waypoints: [(-9.0, 4.85, -4.0), (-27.0, 4.85, -4.0)],
                     speed: 3.0,
                 ),

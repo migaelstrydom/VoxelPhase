@@ -189,14 +189,15 @@ impl Tendril {
     pub(super) fn pose(&self, model: &Model, climb: f32, clock: f32, poses: &mut [Transform]) {
         let parts = std::iter::once(self.stem).chain(self.beads.clone());
         for (part, (at, way)) in parts.zip(self.string(climb, clock)) {
-            let (Some(posed), Some(made)) = (poses.get_mut(part), model.parts().get(part)) else {
-                continue;
-            };
             // Pitched, then turned: a bead has a top, and keeps it up.
             let level = way.x.hypot(way.z);
-            posed.translation = at - made.local_transform.translation;
-            posed.rotation = UnitQuaternion::from_euler_angles(0.0, way.x.atan2(way.z), 0.0)
+            let turn = UnitQuaternion::from_euler_angles(0.0, way.x.atan2(way.z), 0.0)
                 * UnitQuaternion::from_euler_angles(-way.y.atan2(level), 0.0, 0.0);
+            // A pose is from where its part was made.
+            let made = &model.parts()[part].local_transform;
+            let back = made.rotation.inverse();
+            poses[part].translation = back * (at - made.translation);
+            poses[part].rotation = back * turn;
         }
     }
 }

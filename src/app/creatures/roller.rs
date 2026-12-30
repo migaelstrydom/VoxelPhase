@@ -60,6 +60,7 @@ use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Spots};
 use crate::shape::{Clay, Ellipsoid, Fold, Lump, Membrane, Relief, Strands, Trimmed};
 use crate::systems::PhysicsResource;
 use crate::terrain::GroundSpot;
+use crate::utils::math::GOLDEN_ANGLE;
 use crate::utils::noise::fbm_perlin_3d;
 use crate::utils::noise::scatter;
 
@@ -110,8 +111,6 @@ const LOBES: u32 = 7;
 /// Places a thorn is tried, set out by the golden angle; those in the
 /// split, on the stem or on the crown are left out.
 const THORN_PLACES: u32 = 170;
-/// The turn between one thorn and the next that never lines two up.
-const GOLDEN_ANGLE: f32 = 2.399_963;
 /// How far the boss under a thorn stands out of the husk, m, and how thick
 /// the thorn is where it leaves it.
 const BOSS: f32 = 0.04;

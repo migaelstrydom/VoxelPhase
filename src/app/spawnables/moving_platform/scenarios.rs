@@ -19,9 +19,6 @@ use crate::time::Time;
 
 const DT: f32 = 1.0 / 60.0;
 
-/// Every deck there is: what one does, all do.
-const LOOKS: [DeckLook; 2] = [DeckLook::Striped, DeckLook::Thistle];
-
 /// A deck patrolling through open air, and what drives it in play.
 struct Patrol {
     world: World,
@@ -164,7 +161,7 @@ impl Patrol {
 /// deck is a corner that catches on something as it is pushed.
 #[test]
 fn a_grenade_beside_it_pushes_a_deck_and_does_not_turn_it() {
-    for look in LOOKS {
+    for look in DeckLook::ALL {
         let mut patrol = Patrol::new(look, 1.5);
         patrol.run(1.0);
         patrol.blast_beside();
@@ -183,7 +180,7 @@ fn a_grenade_beside_it_pushes_a_deck_and_does_not_turn_it() {
 /// the game does: its motor stops it within a few degrees, and turns it back.
 #[test]
 fn a_blow_off_its_centre_turns_a_deck_a_few_degrees() {
-    for look in LOOKS {
+    for look in DeckLook::ALL {
         const SPIN: f32 = 3.0;
         let mut patrol = Patrol::new(look, 1.5);
         patrol.run(1.0);
@@ -211,7 +208,7 @@ fn a_blow_off_its_centre_turns_a_deck_a_few_degrees() {
 
 #[test]
 fn a_deck_that_lies_turned_comes_round_to_its_heading_as_it_goes() {
-    for look in LOOKS {
+    for look in DeckLook::ALL {
         for turned in [45.0, -80.0, 170.0] {
             let mut patrol = Patrol::new(look, 1.5);
             patrol.run(1.0);
@@ -226,6 +223,14 @@ fn a_deck_that_lies_turned_comes_round_to_its_heading_as_it_goes() {
             let off = patrol.off_heading();
             assert!(off.abs() < 1.0, "{look:?}, {turned}: still {off} off");
         }
+    }
+}
+
+/// Half of how wide the square decks of a look are, from the least up, m.
+fn sizes(look: DeckLook) -> &'static [f32] {
+    match look {
+        DeckLook::Striped => &[1.0, 1.2, 1.5, 2.3],
+        DeckLook::Thistle => &[1.0, 1.2, 1.5],
     }
 }
 
@@ -247,9 +252,9 @@ fn off_square_at_rest(look: DeckLook) -> f32 {
 /// square all the same, whatever its size, and stay there.
 #[test]
 fn a_deck_that_lies_turned_against_a_stop_comes_to_rest_square_to_it() {
-    for look in LOOKS {
+    for look in DeckLook::ALL {
         const WALL: f32 = 8.0;
-        for half in [1.0, 1.2, 1.5, 2.3] {
+        for &half in sizes(look) {
             for turned in [10.0, 45.0, -45.0, 60.0] {
                 let mut patrol = Patrol::new(look, half).wall(WALL);
                 patrol.run(4.0);
@@ -272,7 +277,7 @@ fn a_deck_that_lies_turned_against_a_stop_comes_to_rest_square_to_it() {
 /// Blown off its route, it comes back to it, level, and goes on.
 #[test]
 fn a_deck_shoved_by_a_grenade_comes_back_to_its_route() {
-    for look in LOOKS {
+    for look in DeckLook::ALL {
         let mut patrol = Patrol::new(look, 1.5);
         patrol.run(1.0);
         patrol.blast_beside();
@@ -296,7 +301,7 @@ fn a_deck_shoved_by_a_grenade_comes_back_to_its_route() {
 /// A pillar off the middle of its way holds it; once that is gone it goes on.
 #[test]
 fn a_deck_waits_at_a_pillar_and_goes_on_when_it_falls() {
-    for look in LOOKS {
+    for look in DeckLook::ALL {
         let mut patrol = Patrol::new(look, 1.5);
         let pillar = patrol.stand(Point3::new(0.4, 10.0, 8.0), Vector3::new(0.5, 3.0, 0.5));
         patrol.run(6.0);
@@ -318,7 +323,7 @@ fn a_deck_waits_at_a_pillar_and_goes_on_when_it_falls() {
 /// same time.
 #[test]
 fn every_deck_keeps_the_same_time() {
-    let mut patrols = LOOKS.map(|look| Patrol::new(look, 1.5));
+    let mut patrols = DeckLook::ALL.map(|look| Patrol::new(look, 1.5));
     for second in 1..=8 {
         let [striped, other] = patrols.each_mut().map(|patrol| {
             patrol.run(1.0);

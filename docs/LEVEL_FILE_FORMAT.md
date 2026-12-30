@@ -909,7 +909,8 @@ MovingPlatform(
 // black, or `Thistle`, a flying thistle. They fill the same box, weigh the same
 // and keep the same time, but a thistle's corners are round: it is stood on
 // right out to the middle of each side and over seven eighths of the box's top.
-// Its petals open 0.35 m past that, further at the corners, and touch nothing.
+// Its petals open past that, furthest at the corners, and touch nothing. It
+// is square, of half extents 1 to 1.5 m across, and 0.15 m through.
 MovingPlatform(
     look: Thistle,
     waypoints: [(0.0, 3.0, 40.0), (0.0, 3.0, 4.0)],

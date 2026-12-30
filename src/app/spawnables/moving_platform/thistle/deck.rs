@@ -7,16 +7,15 @@ use nalgebra::Vector3;
 use specs::{Builder, EntityBuilder};
 
 use super::super::deck::Deck;
-use super::form::Form;
+use super::form::{Form, Limb};
 use super::sculpt::{self, BODY, FLORETS, HIDE, PETALS};
-use crate::animation::thistle::{Blow, Felt, Petal, PetalRow, Tendril, ThistleRig};
+use super::states::{posed, SHOWN};
+use crate::animation::thistle::{Petal, PetalRow, Tendril, ThistleRig};
 use crate::app::spawnables::shared::finish::ColliderSurface;
 use crate::app::spawnables::MaterialCtx;
 use crate::collision::{ConvexShape, Triangle};
-use crate::components::{PoseFrame, PosedModel};
 use crate::core::error::EngineResult;
 use crate::fit::{mesh_triangles, HullFitter, HullLimits, Tolerance, Wrapped};
-use crate::model::Model;
 use crate::physics::{BulkShape, ColliderDesc, Volume};
 use crate::rendering::material::MaterialId;
 use crate::rendering::physical_finish::PhysicalSurface;
@@ -31,9 +30,6 @@ const HULL_LIMITS: HullLimits = HullLimits {
     hulls: 1,
     corners: 100,
 };
-
-/// Half the box of the one tools show, m: the decks levels are laid out for.
-const SHOWN: Vector3<f32> = Vector3::new(1.5, 0.15, 1.5);
 
 /// A deck that is a flying thistle, filling the box `half` extents bound.
 pub struct ThistleDeck {
@@ -81,106 +77,41 @@ impl ThistleDeck {
     }
 
     /// Its rig, sweeping its petals furthest at `cruise_speed` m/s.
-    fn rig(&self, cruise_speed: f32) -> ThistleRig {
+    pub(super) fn rig(&self, cruise_speed: f32) -> ThistleRig {
+        let (mut petals, mut tendrils) = (Vec::new(), Vec::new());
         let mut part = BODY + 1;
-        let mut next = |count: usize| {
-            let first = part;
-            part += count;
-            first
-        };
-        let petals = self
-            .form
-            .petals()
-            .iter()
-            .map(|place| {
-                let tip = sculpt::blade(place).tip();
-                Petal {
-                    part: next(1),
-                    hinge: place.hinge,
-                    bearing: place.bearing,
-                    length: tip.norm(),
-                    rise: tip.y.atan2(tip.z),
+        for limb in self.form.limbs() {
+            match &limb {
+                Limb::Petal(place) => {
+                    let tip = sculpt::blade(place).tip();
+                    petals.push(Petal {
+                        part,
+                        hinge: place.hinge,
+                        bearing: place.bearing,
+                        length: tip.norm(),
+                        rise: tip.y.atan2(tip.z),
+                    });
                 }
-            })
-            .collect();
-        let tendrils = self
-            .form
-            .strands()
-            .iter()
-            .map(|strand| {
-                let stem = next(1);
-                let first = next(strand.beads.len());
-                Tendril::new(
-                    stem,
-                    first..first + strand.beads.len(),
+                Limb::Tendril(strand) => tendrils.push(Tendril::new(
+                    part,
+                    part + 1..part + limb.parts(),
                     strand.root,
                     strand.stem,
                     strand.steps(),
                     strand.fanned,
-                )
-            })
-            .collect();
+                )),
+            }
+            part += limb.parts();
+        }
         ThistleRig::new(PetalRow::new(petals), tendrils, cruise_speed)
     }
 }
 
-/// A thistle 3 m across in each of the states tools show it in, named, drawn
-/// in its slots ([`sculpt::materials`]).
-pub fn states() -> Vec<(&'static str, PosedModel)> {
-    const CRUISE: f32 = 3.0;
-    let deck = ThistleDeck::new(SHOWN);
-    let slots: Vec<MaterialId> = (0..sculpt::SLOTS as u32).map(MaterialId).collect();
-    let model = Arc::new(deck.sculpted().model(&slots, Vector3::zeros()));
-    let ahead = Vector3::z() * CRUISE;
-    let landed = Blow {
-        at: Vector3::new(0.6, SHOWN.y, 0.6),
-        speed: 5.0,
-    };
-    // What each is felt to do, for how long, s.
-    let lives = [
-        ("open", vec![(Vector3::zeros(), 3.0)], None),
-        ("flying", vec![(ahead, 3.0)], None),
-        ("turned_back", vec![(ahead, 3.0), (-ahead, 0.45)], None),
-        ("climbing", vec![(Vector3::y() * CRUISE, 3.0)], None),
-        ("landed_on", vec![(Vector3::zeros(), 3.0)], Some(landed)),
-    ];
-    lives
-        .into_iter()
-        .map(|(name, life, blow)| {
-            let mut rig = deck.rig(CRUISE);
-            for (velocity, seconds) in life {
-                live(&mut rig, seconds, velocity, None);
-            }
-            if blow.is_some() {
-                live(&mut rig, 0.05, Vector3::zeros(), blow);
-            }
-            (name, posed(model.clone(), &rig))
-        })
-        .collect()
-}
-
-/// `model` as `rig` holds it.
-fn posed(model: Arc<Model>, rig: &ThistleRig) -> PosedModel {
-    let mut posed = PosedModel::at_rest(model, PoseFrame::Entity);
-    rig.pose(&posed.model, &mut posed.poses);
-    posed
-}
-
-/// `rig` carried `seconds` on, moving at `velocity`, struck by `blow` first.
-fn live(rig: &mut ThistleRig, seconds: f32, velocity: Vector3<f32>, blow: Option<Blow>) {
-    const DT: f32 = 1.0 / 60.0;
-    let mut felt = Felt {
-        velocity,
-        blows: blow.into_iter().collect(),
-        ..Felt::default()
-    };
-    for _ in 0..(seconds / DT) as usize {
-        rig.advance(DT, &felt);
-        felt.blows.clear();
-    }
-}
-
 impl Deck for ThistleDeck {
+    fn validate(&self) -> Result<(), String> {
+        self.form.validate()
+    }
+
     fn material_count(&self) -> usize {
         sculpt::SLOTS
     }
@@ -236,18 +167,53 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 mod tests {
     use nalgebra::Isometry3;
 
+    use super::super::form::{HALF_ACROSS, HALF_THROUGH};
     use super::*;
+    use crate::app::spawnables::MovingPlatformDef;
     use crate::fit::{gauge, Drawn, Shapes};
     use crate::physics::{PhysicsWorld, RigidBodyDesc};
 
-    /// The decks levels have: one 3 m square, and a lift's.
-    const HALVES: [Vector3<f32>; 2] = [SHOWN, Vector3::new(1.2, 0.15, 1.2)];
+    /// Boxes it fills, from the smallest to the largest.
+    fn halves() -> impl Iterator<Item = Vector3<f32>> {
+        let (least, most) = (*HALF_ACROSS.start(), *HALF_ACROSS.end());
+        [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+            .into_iter()
+            .map(move |along| {
+                let across = least + (most - least) * along;
+                Vector3::new(across, HALF_THROUGH, across)
+            })
+    }
+
+    /// A size nobody has fitted is refused as the level loads: that of a
+    /// platform that says none, too.
+    #[test]
+    fn it_fills_the_boxes_it_is_fitted_for_and_no_other() {
+        for half in halves() {
+            assert_eq!(ThistleDeck::new(half).validate(), Ok(()));
+        }
+        let (x, y, z) = MovingPlatformDef::default_half_extents();
+        let oblong = Vector3::new(*HALF_ACROSS.start(), HALF_THROUGH, *HALF_ACROSS.end());
+        for half in [Vector3::new(x, y, z), oblong] {
+            assert!(ThistleDeck::new(half).validate().is_err(), "{half:?}");
+        }
+    }
+
+    /// Its rig moves the parts it was sculpted in, to the last.
+    #[test]
+    fn its_limbs_are_all_the_parts_its_body_is_not() {
+        let deck = ThistleDeck::new(SHOWN);
+        let limbs: usize = deck.form.limbs().iter().map(Limb::parts).sum();
+        let model = deck
+            .sculpted()
+            .model(&[MaterialId(0); sculpt::SLOTS], Vector3::zeros());
+        assert_eq!(model.parts().len(), BODY + 1 + limbs);
+    }
 
     /// Nobody stands on air or sinks into it: what is stood on is what is
     /// drawn, as near as anything that stands where it was put has to be.
     #[test]
     fn it_collides_as_what_is_drawn_of_it() {
-        for half in HALVES {
+        for half in halves() {
             let deck = ThistleDeck::new(half);
             let drawn = Drawn::new(deck.solid());
             let hull = ConvexShape::Hull {
@@ -263,7 +229,7 @@ mod tests {
     /// each of its sides, and across most of it.
     #[test]
     fn it_is_boarded_where_the_box_is() {
-        for half in HALVES {
+        for half in halves() {
             let hull = ThistleDeck::new(half).hull().in_place();
             let reach = |way: Vector3<f32>| {
                 let reached = hull.vertices.iter().map(|corner| corner.dot(&way));

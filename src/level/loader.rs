@@ -401,6 +401,10 @@ mod tests {
                 "HoneycombWall(base: (0.0, 0.0, 0.0), columns: 0, rows: 2)",
                 "honeycomb",
             ),
+            (
+                "MovingPlatform(look: Thistle, waypoints: [(0.0, 3.0, 0.0)])",
+                "thistle",
+            ),
         ] {
             let error = parse_level(&one_segment(FLAT, "(0.0, 2.0, 0.0)", object))
                 .err()

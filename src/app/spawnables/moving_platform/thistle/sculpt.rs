@@ -4,8 +4,8 @@
 //!   part 0         the body: florets packed in a spiral, the petals that lie
 //!                  on its rim, its hide, coral at the lip and blue below, and
 //!                  the thorns under it
-//!   parts 1..=19   a petal each, in its hinge's frame
-//!   then           for each tendril its stem and its beads
+//!   then           its limbs, in the order of `Form::limbs`: a petal to a part,
+//!                  in its hinge's frame, and each tendril's stem and beads
 //! ```
 //!
 //! What moves is a part of its own and never changes shape, so that a frame
@@ -16,7 +16,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector2, Vector3};
 
 use super::blade::Blade;
-use super::form::{out, Form, PetalPlace, Strand};
+use super::form::{out, Form, Limb, PetalPlace, Strand};
 use super::paint;
 use crate::core::error::EngineResult;
 use crate::model::Transform;
@@ -26,7 +26,7 @@ use crate::rendering::material::{Material, SurfaceFinish};
 use crate::resources::textures::TextureManager;
 use crate::sculpture::{Mottle, Part, Sculpture, Slot, Spot, Tint};
 use crate::shape::{Lathe, Sheet, Sweep};
-use crate::utils::math::smoothstep;
+use crate::utils::math::{smoothstep, GOLDEN_ANGLE};
 use crate::utils::noise::{fbm_perlin_3d, scatter};
 
 /// What it is made of.
@@ -95,8 +95,6 @@ const FLORET_COUNT: usize = 620;
 const FLORETS_TO: f32 = 0.8;
 const SPREADING: f32 = 0.56;
 const PACKED: f32 = 1.27;
-/// The turn from each to the next that packs them best, radians.
-const GOLDEN: f32 = 2.399_963;
 /// A floret's outline, in its radius out and in metres down from its top: a
 /// blunt pad with a pit in the middle.
 const FLORET: [(f32, f32); 4] = [(0.0, -0.02), (0.19, -0.001), (0.82, -0.003), (1.06, -0.026)];
@@ -154,16 +152,12 @@ pub fn materials(textures: &TextureManager) -> EngineResult<Vec<Material>> {
 
 /// The whole of it, of the measures `form` gives.
 pub fn sculpture(form: Form) -> Sculpture {
-    let mut sculpture = Sculpture::new().part(body(form));
-    for place in form.petals() {
-        sculpture = sculpture.part(petal(&place));
-    }
-    for strand in form.strands() {
-        for part in tendril(&strand) {
-            sculpture = sculpture.part(part);
-        }
-    }
-    sculpture
+    let limbs = form.limbs();
+    let limbs = limbs.iter().flat_map(|limb| match limb {
+        Limb::Petal(place) => vec![petal(place)],
+        Limb::Tendril(strand) => tendril(strand),
+    });
+    limbs.fold(Sculpture::new().part(body(form)), Sculpture::part)
 }
 
 /// The petal that grows at `place`, open, in its hinge's frame.
@@ -192,10 +186,6 @@ pub fn blade(place: &PetalPlace) -> Blade {
 
 /// A petal that moves, hinged where its part is.
 fn petal(place: &PetalPlace) -> Part {
-    let hinge = Isometry3::from_parts(
-        Translation3::from(place.hinge),
-        UnitQuaternion::from_axis_angle(&Vector3::y_axis(), place.bearing),
-    );
     let skin = if place.bract {
         CRIMSON
     } else {
@@ -204,7 +194,7 @@ fn petal(place: &PetalPlace) -> Part {
     Part::new()
         .transform(Transform {
             translation: place.hinge,
-            rotation: hinge.rotation,
+            rotation: UnitQuaternion::from_axis_angle(&Vector3::y_axis(), place.bearing),
             ..Transform::default()
         })
         .shape(blade(place).sheet(rgb(skin)), PETALS)
@@ -325,7 +315,7 @@ fn floret(form: Form, nth: usize) -> (Lathe, Isometry3<f32>) {
     let own = |salt: u32| scatter(nth as u32, salt);
     let out_to = |n: f32| FLORETS_TO * (n / FLORET_COUNT as f32).powf(SPREADING);
     let share = out_to(nth as f32 + 0.5);
-    let bearing = nth as f32 * GOLDEN;
+    let bearing = nth as f32 * GOLDEN_ANGLE;
     // The ring it stands in is as wide as the share of one floret in it.
     let widening = (out_to(nth as f32 + 1.0) - out_to(nth as f32)) * form.rim(bearing);
     let room = (TAU * share * form.rim(bearing) * widening).sqrt();
@@ -383,7 +373,7 @@ fn thorn(form: Form, nth: usize) -> (Sweep, Isometry3<f32>) {
     let own = |salt: u32| scatter(nth as u32, salt);
     let (inner, outer) = (THORNY.0.powi(2), THORNY.1.powi(2));
     let share = (inner + (outer - inner) * (nth as f32 + 0.5) / THORNS as f32).sqrt();
-    let bearing = nth as f32 * GOLDEN + 0.08 * own(71);
+    let bearing = nth as f32 * GOLDEN_ANGLE + 0.08 * own(71);
     let (root, facing) = belly(form, bearing, share);
     let length = THORN_LENGTH * (1.0 + 0.22 * own(72));
     let (thick, thin) = (THORN_THICK.0 * length, THORN_THICK.1 * length);
@@ -420,6 +410,7 @@ fn tendril(strand: &Strand) -> Vec<Part> {
     let mut parts = vec![Part::new()
         .transform(Transform {
             translation: strand.root,
+            rotation: astern,
             ..Transform::default()
         })
         .shape(stem, HORN)];

@@ -11,8 +11,8 @@ use super::scenario::{CameraRig, Judged, Scenario};
 const STRAIT: &str = "levels/thistle_strait.level.ron";
 const NORTH: Vector3<f32> = Vector3::new(0.0, 0.0, 1.0);
 /// Where the ferry turns round, at the south cliff and at the north.
-const SOUTH_STOP: Point3<f32> = Point3::new(0.0, 4.85, -8.0);
-const NORTH_STOP: Point3<f32> = Point3::new(0.0, 4.85, 8.0);
+const SOUTH_STOP: Point3<f32> = Point3::new(0.0, 4.85, -8.5);
+const NORTH_STOP: Point3<f32> = Point3::new(0.0, 4.85, 8.5);
 
 pub fn catalogue() -> Vec<Scenario> {
     vec![thistle_ride()]

@@ -45,6 +45,9 @@ pub enum DeckLook {
 }
 
 impl DeckLook {
+    /// Every look there is.
+    pub const ALL: [Self; 2] = [Self::Striped, Self::Thistle];
+
     /// The deck of this look that fills a box of `half` extents.
     pub fn deck(self, half: Vector3<f32>) -> Box<dyn Deck> {
         match self {
@@ -56,6 +59,11 @@ impl DeckLook {
 
 /// What a platform's deck is to look at and to stand on.
 pub trait Deck {
+    /// Why it cannot be built, if it cannot: a size it does not come in.
+    fn validate(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// How many materials it is drawn in.
     fn material_count(&self) -> usize;
 
