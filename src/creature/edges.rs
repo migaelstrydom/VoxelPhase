@@ -283,7 +283,7 @@ impl<'a> System<'a> for EdgeSystem {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ground::tests::{ground, yard, FROM};
+    use super::super::ground::{ground, yard, FROM};
     use super::*;
 
     const GRAVITY: f32 = 9.81;

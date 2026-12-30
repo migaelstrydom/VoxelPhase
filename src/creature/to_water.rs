@@ -127,14 +127,84 @@ fn is_clear(
     })
 }
 
-#[cfg(all(test, feature = "water_scenarios"))]
+#[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::creature::KeepsOffEdges;
+    use crate::level::loader::parse_level;
+    use crate::level_check::build_terrain;
+    use crate::physics::{ColliderDesc, PhysicsWorld, RigidBodyDesc};
+    use crate::water::WaterWorld;
+
+    /// A bank with a puddle to the east of it, and a pond further off to the
+    /// west.
+    const BANK: &str = r#"Level(
+        name: "Bank",
+        segments: [(
+            name: "main",
+            terrain: Terrain(
+                voxel_size: 0.5,
+                bounds: (min: (-16.0, -8.0, -16.0), max: (16.0, 8.0, 16.0)),
+                base_height: 0.0,
+                material_layers: [(depth: 999.0, material: Rock)],
+                features: [
+                    Basin(center: (5.5, 0.0), radius: 3.0, floor: -0.4),
+                    Basin(center: (-10.0, 0.0), radius: 4.0, floor: -3.0),
+                ],
+            ),
+        )],
+        placements: [Root(segment: "main")],
+        player_spawn: (0.0, 2.0, 0.0),
+        water: Some((
+            bodies: [
+                Pool(seed: (5.5, 0.0), surface_level: -0.1),
+                Pool(seed: (-10.0, 0.0), surface_level: -0.3),
+            ],
+        )),
+    )"#;
+
+    /// It steps off a bank into a puddle and goes on through it, but it is no
+    /// water to haul anybody to: the pond is, though further.
+    #[test]
+    fn a_puddle_under_a_bank_is_not_deep_water() {
+        let level = parse_level(BANK).unwrap();
+        let terrain = build_terrain(&level);
+        let water = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
+        let mut world = PhysicsWorld::default();
+        let bank =
+            world.create_body(RigidBodyDesc::static_body().position(Point3::new(0.0, 0.0, 0.0)));
+        let half = Vector3::new(4.0, 1.05, 4.0);
+        world.attach_collider(bank, ColliderDesc::box_shape(half));
+        let mut stand = |x: f32| {
+            let at = Point3::new(x, half.y + 0.8, 0.0);
+            let body = world.create_body(RigidBodyDesc::dynamic().position(at));
+            world.attach_collider(body, ColliderDesc::sphere(0.3).density(500.0));
+            body
+        };
+        let (me, them) = (stand(0.0), stand(0.6));
+        let from = world.body(me).unwrap().position();
+        let ground = KeepsOffEdges::new(0.3, 5.0).ground(&world, &terrain, me, Some(water.query()));
+
+        let stands = ground.standing(from).unwrap();
+        let east: Vec<Step> = ground.steps(from, stands, Vector3::x(), 6.0).collect();
+        assert_eq!(east.len(), 12, "it ends at {:?}", east.last());
+        let Some(Step::Firm(bed)) = east.last() else {
+            panic!("it ends at {:?}", east.last());
+        };
+        assert!(bed.y < -0.2, "{bed:?} is not in the puddle");
+
+        let at = nearest_water(&ground, from, them).expect("no water found");
+        assert!(at.x < -5.0, "{at:?}");
+    }
+}
+
+#[cfg(all(test, feature = "water_scenarios"))]
+mod by_the_water {
     use std::path::Path;
 
     use super::*;
     use crate::creature::KeepsOffEdges;
     use crate::level::load_level;
-    use crate::level::loader::parse_level;
     use crate::level_check::build_terrain;
     use crate::physics::{ColliderDesc, PhysicsWorld, RigidBodyDesc};
     use crate::water::WaterWorld;
@@ -205,66 +275,5 @@ mod tests {
         let at = nearest_water(&ground, from, them).expect("no water found");
         assert!((-21.0..-18.0).contains(&at.x), "{at:?}");
         assert!(at.y > 3.0, "it goes off at {at:?}");
-    }
-
-    /// A bank with a puddle to the east of it, and a pond further off to the
-    /// west.
-    const BANK: &str = r#"Level(
-        name: "Bank",
-        segments: [(
-            name: "main",
-            terrain: Terrain(
-                voxel_size: 0.5,
-                bounds: (min: (-16.0, -8.0, -16.0), max: (16.0, 8.0, 16.0)),
-                base_height: 0.0,
-                material_layers: [(depth: 999.0, material: Rock)],
-                features: [
-                    Basin(center: (5.5, 0.0), radius: 3.0, floor: -0.4),
-                    Basin(center: (-10.0, 0.0), radius: 4.0, floor: -3.0),
-                ],
-            ),
-        )],
-        placements: [Root(segment: "main")],
-        player_spawn: (0.0, 2.0, 0.0),
-        water: Some((
-            bodies: [
-                Pool(seed: (5.5, 0.0), surface_level: -0.1),
-                Pool(seed: (-10.0, 0.0), surface_level: -0.3),
-            ],
-        )),
-    )"#;
-
-    /// It steps off a bank into a puddle and goes on through it, but it is no
-    /// water to haul anybody to: the pond is, though further.
-    #[test]
-    fn a_puddle_under_a_bank_is_not_deep_water() {
-        let level = parse_level(BANK).unwrap();
-        let terrain = build_terrain(&level);
-        let water = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
-        let mut world = PhysicsWorld::default();
-        let bank =
-            world.create_body(RigidBodyDesc::static_body().position(Point3::new(0.0, 0.0, 0.0)));
-        let half = Vector3::new(4.0, 1.05, 4.0);
-        world.attach_collider(bank, ColliderDesc::box_shape(half));
-        let mut stand = |x: f32| {
-            let at = Point3::new(x, half.y + 0.8, 0.0);
-            let body = world.create_body(RigidBodyDesc::dynamic().position(at));
-            world.attach_collider(body, ColliderDesc::sphere(0.3).density(500.0));
-            body
-        };
-        let (me, them) = (stand(0.0), stand(0.6));
-        let from = world.body(me).unwrap().position();
-        let ground = KeepsOffEdges::new(0.3, 5.0).ground(&world, &terrain, me, Some(water.query()));
-
-        let stands = ground.standing(from).unwrap();
-        let east: Vec<Step> = ground.steps(from, stands, Vector3::x(), 6.0).collect();
-        assert_eq!(east.len(), 12, "it ends at {:?}", east.last());
-        let Some(Step::Firm(bed)) = east.last() else {
-            panic!("it ends at {:?}", east.last());
-        };
-        assert!(bed.y < -0.2, "{bed:?} is not in the puddle");
-
-        let at = nearest_water(&ground, from, them).expect("no water found");
-        assert!(at.x < -5.0, "{at:?}");
     }
 }

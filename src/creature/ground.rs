@@ -196,7 +196,10 @@ impl Ground<'_> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(super) use tests::{ground, yard, FROM};
+
+#[cfg(test)]
+mod tests {
     use super::*;
     use crate::physics::bench_harness::geometry::EmptyGeometry;
     use crate::physics::{ColliderDesc, PhysicsConfig, RigidBodyDesc};
