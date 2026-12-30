@@ -6,7 +6,7 @@
 //! volume in cells.
 
 use crate::water::geometry::{
-    saddle, Column, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, Step, ORTHOGONAL,
+    saddle, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, Step, ORTHOGONAL,
 };
 
 use super::cells::{FieldCells, FieldChunk};
@@ -229,6 +229,31 @@ pub fn link_faces(cells: &mut FieldCells, slots: &[usize]) {
     }
 }
 
+/// The face between two cells, whichever of them owns it, if they share
+/// one.
+pub fn face_between(cells: &FieldCells, one: SpanIndex, other: SpanIndex) -> Option<FaceRef> {
+    owned_face(cells, one, other).or_else(|| owned_face(cells, other, one))
+}
+
+/// The face `owner` owns to the cell `across` it.
+pub(super) fn owned_face(
+    cells: &FieldCells,
+    owner: SpanIndex,
+    across: SpanIndex,
+) -> Option<FaceRef> {
+    // A chunk's faces lie in the order of their owners.
+    let faces = &cells.chunks[owner.slot as usize].faces;
+    let first = faces.partition_point(|face| face.a < owner.flat);
+    faces[first..]
+        .iter()
+        .take_while(|face| face.a == owner.flat)
+        .position(|face| face.b == across)
+        .map(|at| FaceRef {
+            slot: owner.slot,
+            index: (first + at) as u32,
+        })
+}
+
 /// The chunks whose faces reach into `coord`: itself and its −x and −z
 /// neighbours, which own the faces on its − edges.
 pub fn face_owners(coord: SpanChunkCoord) -> [SpanChunkCoord; 3] {
@@ -243,12 +268,4 @@ pub fn face_owners(coord: SpanChunkCoord) -> [SpanChunkCoord; 3] {
             z: coord.z - 1,
         },
     ]
-}
-
-/// A face named by the spans it joins, stable across a rebuild of columns
-/// it does not touch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FaceKey {
-    pub a: (Column, u8),
-    pub b: (Column, u8),
 }

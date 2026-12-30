@@ -21,6 +21,7 @@
 //! (`FieldCells::pushes`).
 
 use super::cells::{FieldCells, CELL_AREA};
+use super::conduits::is_pressed;
 use super::faces::{Face, FaceRef};
 use super::foam::{BREAKING_SPEED, MEASURED_DEPTH};
 use crate::water::geometry::{SpanIndex, COLUMN_SIZE};
@@ -43,11 +44,6 @@ const CUT_VOLUME: f64 = 0.01 * CELL_AREA;
 /// a brink, m: a little under the least water falls across
 /// (`falls::LEAST_STEP`), since the water moves on before falls are found.
 pub(super) const BRINK_STEP: f32 = 0.2;
-
-/// How near a face's roof the higher of its cells' surfaces must stand for
-/// the face to be noted as pressed, m: as near as a full cell's
-/// (`conduits`).
-const PRESSED_SLACK: f32 = 5.0e-3;
 
 /// Steepest slope of the surface whose pull a push on a face may match:
 /// landing water tilts the pool away from its foot by no more.
@@ -346,11 +342,8 @@ impl FieldSolver {
                     slot: slot as u32,
                     index: index as u32,
                 };
-                if face.roof.is_finite() {
-                    let level = chunk.surface(face.a as usize).max(cells.surface(face.b));
-                    if level as f32 >= face.roof - PRESSED_SLACK {
-                        self.pressed.push(at);
-                    }
+                if is_pressed(cells, chunk, face) {
+                    self.pressed.push(at);
                 }
                 let running = face.conduit.is_none()
                     && face.q.abs() >= BREAKING_SPEED * depth.max(MEASURED_DEPTH);

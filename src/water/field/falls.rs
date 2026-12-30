@@ -51,9 +51,10 @@ use crate::water::geometry::{
 };
 
 use super::cells::{FieldCells, CELL_AREA, FULL_SLACK};
-use super::faces::{Axis, Face, FaceRef, Flight, Push};
+use super::faces::{face_between, Axis, Face, FaceRef, Flight, Push};
 use super::field::WET_DEPTH;
 use super::foam::landing_power;
+use super::remap::Renames;
 
 /// Least flow over an edge, per metre of it, that is a fall, m²/s.
 const MIN_POUR: f32 = 0.005;
@@ -126,10 +127,6 @@ const CARRIED: f32 = 0.5;
 /// the water there along it, m/s, and the fastest it drives that water.
 const PUSHING_SPEED: f32 = 0.2;
 const PUSHED_SPEED: f32 = 1.0;
-
-/// How far apart, level, the lips of a fall found after an edit and one
-/// found before it may lie for the two to be the same fall, m.
-const SAME_LIP: f32 = 0.5 * COLUMN_SIZE;
 
 /// How far under the roof of the cell it comes out into an arc starts, at
 /// the highest, m.
@@ -325,9 +322,6 @@ pub struct Falls {
     chunks: Vec<Vec<Fall>>,
     /// Per chunk slot, for each of its falls: what it falls over.
     edges: Vec<Vec<Edge>>,
-    /// Per chunk slot: how many times its cells had been laid out when its
-    /// falls were last found (`FieldCells::generation`).
-    generations: Vec<u32>,
     /// Each cell water came down in when the falls were last found, and
     /// the power it landed there with, per metre of its fall's lip, m³/s³.
     landings: Vec<(SpanIndex, f32)>,
@@ -358,6 +352,24 @@ impl Edge {
         match self {
             Edge::Face { flight, .. } => *flight,
             Edge::Map { .. } | Edge::Spent => None,
+        }
+    }
+
+    /// The same edge of the cell now called `from`, as an edit has left it:
+    /// spent, where the face it was is gone.
+    fn renamed(self, cells: &FieldCells, from: SpanIndex, renames: &Renames) -> Self {
+        let Edge::Face { below, .. } = self else {
+            return self;
+        };
+        let face = |below| Some((below, face_between(cells, from, below)?));
+        match renames.now(below).and_then(face) {
+            Some((below, FaceRef { slot, index })) => Edge::Face {
+                slot,
+                index,
+                below,
+                flight: None,
+            },
+            None => Edge::Spent,
         }
     }
 }
@@ -465,6 +477,35 @@ impl Falls {
             .map(|next| (next, end_towards(back, inward)))
     }
 
+    /// Follow an edit that laid chunks out again: each fall is over the same
+    /// edge it was, its cells and its face by their names now. The last of
+    /// one whose cell is gone comes down at once. Returns the volume that
+    /// came down outside the world, m³.
+    pub(super) fn rename(
+        &mut self,
+        graph: &SpanGraph,
+        cells: &mut FieldCells,
+        renames: &Renames,
+    ) -> f64 {
+        self.take_flights(cells);
+        let mut lost = 0.0;
+        for (list, edges) in self.chunks.iter_mut().zip(&mut self.edges) {
+            let mut named = Vec::with_capacity(list.len());
+            for (mut fall, edge) in list.drain(..).zip(edges.drain(..)) {
+                match renames.now(fall.from) {
+                    Some(from) => {
+                        fall.from = from;
+                        named.push((fall, edge.renamed(cells, from, renames)));
+                    }
+                    None => lost += end(graph, cells, &fall),
+                }
+            }
+            named.sort_unstable_by_key(|(fall, _)| (fall.from.flat, fall.direction));
+            (*list, *edges) = named.into_iter().unzip();
+        }
+        lost
+    }
+
     /// Find every fall again as the water stands `dt` seconds on, give each
     /// face its flight, and bring down the water that is due. Returns the
     /// volume that came down outside the world, m³. Only an awake chunk's
@@ -521,8 +562,7 @@ impl Falls {
         // The faces of the falls found the step before are looked at again
         // whatever the solver saw across them, so each is held to by a
         // margin (`HELD_STEP`).
-        let laid_again = self.laid_again(cells);
-        let held = self.held_faces(&laid_again);
+        let held = self.held_faces();
         for &FaceRef { slot, index } in brinks.iter().chain(&held) {
             let chunk = &cells.chunks[slot as usize];
             let Some(face) = chunk.faces.get(index as usize).filter(|_| chunk.awake) else {
@@ -538,7 +578,7 @@ impl Falls {
                 (face.b, owner, -1.0)
             };
             let direction = direction_of(face.axis, sign);
-            let was = self.was(&laid_again, upper, lower, direction);
+            let was = (self.get(upper, direction as usize)).filter(|fall| fall.spent.is_none());
             // Water falls only where it pours between surfaces a step apart.
             // A jet found the step before is judged by its lines alone: the
             // step out of a hole run full is the height its top stands clear.
@@ -592,7 +632,7 @@ impl Falls {
                 None => list.push((fall, edge)),
             }
         }
-        self.keep_lapsed(cells, &laid_again, &mut found, dt);
+        self.keep_lapsed(cells, &mut found, dt);
         for (slot, (chunk, list)) in cells.chunks.iter().zip(&mut found).enumerate() {
             if !chunk.awake {
                 continue;
@@ -608,15 +648,13 @@ impl Falls {
         }
         self.chunks.resize_with(count, Vec::new);
         self.edges.resize_with(count, Vec::new);
-        self.generations.resize(count, 0);
         let mut lost = 0.0;
         for (slot, mut list) in found.into_iter().enumerate() {
             let key = |(fall, _): &(Fall, Edge)| (fall.from.flat, fall.direction);
             list.sort_unstable_by_key(key);
             list.dedup_by_key(|held| key(held));
             let before = std::mem::take(&mut self.chunks[slot]);
-            self.generations[slot] = cells.generation(slot);
-            lost += carry_on(graph, cells, before, &mut list, laid_again[slot], dt);
+            lost += carry_on(graph, cells, before, &mut list, dt);
             list.sort_unstable_by_key(key);
             (self.chunks[slot], self.edges[slot]) = list.into_iter().unzip();
         }
@@ -633,26 +671,10 @@ impl Falls {
         lost + self.bring_down(graph, cells, dt)
     }
 
-    /// Which chunk slots have been laid out again since the falls were
-    /// last found: what was found there names cells and faces that may be
-    /// others now.
-    fn laid_again(&self, cells: &FieldCells) -> Vec<bool> {
-        (0..cells.chunks.len())
-            .map(|slot| self.generations.get(slot) != Some(&cells.generation(slot)))
-            .collect()
-    }
-
     /// Keep on, as it was, each pouring fall found the step before and not
     /// found again, while the water over its face still pours its way into
-    /// a cell with room for it, for no longer than `GRACE` in all. None is
-    /// kept across a chunk laid out again (`laid_again`).
-    fn keep_lapsed(
-        &self,
-        cells: &FieldCells,
-        laid_again: &[bool],
-        found: &mut [Vec<(Fall, Edge)>],
-        dt: f32,
-    ) {
+    /// a cell with room for it, for no longer than `GRACE` in all.
+    fn keep_lapsed(&self, cells: &FieldCells, found: &mut [Vec<(Fall, Edge)>], dt: f32) {
         for (list, edges) in self.chunks.iter().zip(&self.edges) {
             for (fall, edge) in list.iter().zip(edges) {
                 let Edge::Face {
@@ -662,10 +684,7 @@ impl Falls {
                     continue;
                 };
                 let lapsed = fall.lapsed + dt;
-                let stale = [slot, fall.from.slot, below.slot]
-                    .iter()
-                    .any(|&s| laid_again[s as usize]);
-                if fall.spent.is_some() || lapsed > GRACE || stale {
+                if fall.spent.is_some() || lapsed > GRACE {
                     continue;
                 }
                 let again = &mut found[fall.from.slot as usize];
@@ -708,49 +727,28 @@ impl Falls {
         }
     }
 
-    /// The faces of the pouring falls found the step before, but for those
-    /// in chunks laid out again since (`laid_again`).
-    fn held_faces(&self, laid_again: &[bool]) -> Vec<FaceRef> {
+    /// The faces of the pouring falls found the step before.
+    fn held_faces(&self) -> Vec<FaceRef> {
         (self.chunks.iter().zip(&self.edges))
             .flat_map(|(list, edges)| list.iter().zip(edges))
             .filter(|(fall, _)| fall.spent.is_none())
             .filter_map(|(_, edge)| match *edge {
-                Edge::Face { slot, index, .. } if !laid_again[slot as usize] => {
-                    Some(FaceRef { slot, index })
-                }
-                _ => None,
+                Edge::Face { slot, index, .. } => Some(FaceRef { slot, index }),
+                Edge::Map { .. } | Edge::Spent => None,
             })
             .collect()
-    }
-
-    /// The fall found the step before from `cell` over its edge in
-    /// `direction`, to `across`, if it poured and neither cell's chunk has
-    /// been laid out again since (`laid_again`).
-    fn was(
-        &self,
-        laid_again: &[bool],
-        cell: SpanIndex,
-        across: SpanIndex,
-        direction: u8,
-    ) -> Option<&Fall> {
-        if laid_again[cell.slot as usize] || laid_again[across.slot as usize] {
-            return None;
-        }
-        self.get(cell, direction as usize)
-            .filter(|fall| fall.spent.is_none())
     }
 
     /// Take what each fall's face has sent into the air since the falls
     /// were last found, and end last time's flights. A face laid again
     /// since has none.
     fn take_flights(&mut self, cells: &mut FieldCells) {
-        for (list, edges) in self.chunks.iter_mut().zip(&self.edges) {
+        for (list, edges) in self.chunks.iter_mut().zip(&mut self.edges) {
             for (fall, edge) in list.iter_mut().zip(edges) {
-                if let Edge::Face {
-                    flight: Some(flight),
-                    ..
-                } = *edge
-                {
+                let Edge::Face { flight, .. } = edge else {
+                    continue;
+                };
+                if let Some(flight) = flight.take() {
                     fall.aloft += cells.flights[flight as usize].aloft;
                 }
             }
@@ -1196,72 +1194,50 @@ fn behind(graph: &SpanGraph, cells: &FieldCells, fall: &Fall) -> SmallVec<[SpanI
     behind
 }
 
-/// Carry the falls of chunk `slot`, as they were `before`, on into those
-/// `found` there now (in order of cell and direction), `dt` seconds later.
-/// One found again is the same fall, older, with the water it had in the
-/// air. One not found is spent: it is added to `found` while its water is
-/// still coming down, and otherwise what it had left is brought down at
-/// once. Returns the volume that came down outside the world, m³.
-///
-/// A chunk laid out again since (`relaid`) names its cells afresh, so its
-/// falls are matched by where their lips are, and none of them is kept
-/// spent, since nothing says which cell it left.
+/// Carry the falls of a chunk, as they were `before`, on into those `found`
+/// there now (in order of cell and direction), `dt` seconds later. One
+/// found again is the same fall, older, with the water it had in the air.
+/// One not found is spent: it is added to `found` while its water is still
+/// coming down, and otherwise what it had left is brought down at once.
+/// Returns the volume that came down outside the world, m³.
 fn carry_on(
     graph: &SpanGraph,
     cells: &mut FieldCells,
     before: Vec<Fall>,
     found: &mut Vec<(Fall, Edge)>,
-    relaid: bool,
     dt: f32,
 ) -> f64 {
     let mut lost = 0.0;
-    let mut matched = vec![false; found.len()];
-    let mut waiting = vec![false; found.len()];
+    let count = found.len();
+    let mut waiting = vec![false; count];
     let mut spent = Vec::new();
     for old in before {
-        let level = |fall: &Fall| Vector2::new(fall.lip.x, fall.lip.z);
-        let again = if relaid {
-            (0..matched.len()).find(|&i| {
-                let now = &found[i].0;
-                !matched[i]
-                    && now.direction == old.direction
-                    && (level(now) - level(&old)).norm() <= SAME_LIP
-            })
-        } else {
-            let key = (old.from.flat, old.direction);
-            found[..matched.len()]
-                .binary_search_by_key(&key, |(f, _)| (f.from.flat, f.direction))
-                .ok()
-        };
+        let key = (old.from.flat, old.direction);
+        let again = found[..count]
+            .binary_search_by_key(&key, |(f, _)| (f.from.flat, f.direction))
+            .ok();
         // A jet found drowned with water it threw still in the air is not
         // seen so yet: that water comes down first, where it was going,
         // as a spent fall's does.
         let thrown = |i: usize| found[i].0.drowned && !old.drowned && old.aloft > 0.0;
         match again {
             Some(i) if !thrown(i) => {
-                matched[i] = true;
                 let now = &mut found[i].0;
                 now.age = old.age + dt;
                 now.settling = old.settling;
                 now.aloft += old.aloft;
             }
             drowned => {
-                let mut ghost = Fall {
+                let ghost = Fall {
                     age: old.age + dt,
                     spent: Some(old.spent.unwrap_or(0.0) + dt),
                     ..old
                 };
-                if relaid || ghost.spent >= Some(ghost.coming_down()) {
-                    ghost.into = ghost.into.and_then(|_| cell_under(graph, cells, &ghost));
-                    let into = footprint(graph, cells, &ghost);
-                    lost += set_down(graph, cells, &into, ghost.aloft);
-                    if let Some(i) = drowned {
-                        matched[i] = true;
-                    }
+                if ghost.spent >= Some(ghost.coming_down()) {
+                    lost += end(graph, cells, &ghost);
                 } else {
                     spent.push((ghost, Edge::Spent));
                     if let Some(i) = drowned {
-                        matched[i] = true;
                         waiting[i] = true;
                     }
                 }
@@ -1272,6 +1248,14 @@ fn carry_on(
     found.retain(|_| !waiting.next().unwrap_or(false));
     found.extend(spent);
     lost
+}
+
+/// Bring down at once all the water `fall` still has in the air. Returns
+/// what came down outside the world, m³.
+fn end(graph: &SpanGraph, cells: &mut FieldCells, fall: &Fall) -> f64 {
+    let into = fall.into.and_then(|_| cell_under(graph, cells, fall));
+    let into = footprint(graph, cells, &Fall { into, ..*fall });
+    set_down(graph, cells, &into, fall.aloft)
 }
 
 /// Follow `fall`'s arc from its lip over what it falls over, `edge`, to
@@ -1417,21 +1401,7 @@ fn face_towards(
         .into_iter()
         .next()?;
     let other = cells.index(graph, beside.span.column, beside.span.ordinal)?;
-    let (owner, across) = if step.di + step.dk > 0 {
-        (cell, other)
-    } else {
-        (other, cell)
-    };
-    let faces = &cells.chunks[owner.slot as usize].faces;
-    let first = faces.partition_point(|face| face.a < owner.flat);
-    faces[first..]
-        .iter()
-        .take_while(|face| face.a == owner.flat)
-        .position(|face| face.b == across)
-        .map(|at| FaceRef {
-            slot: owner.slot,
-            index: (first + at) as u32,
-        })
+    face_between(cells, cell, other)
 }
 
 /// How many times each fall's velocity is evened out along its lip.
@@ -1976,7 +1946,7 @@ mod tests {
     use super::*;
     use crate::water::field::conduits;
     use crate::water::field::solver::FieldSolver;
-    use crate::water::field::testing::{cell, chunk_of, open, roofed, stacked};
+    use crate::water::field::testing::{cell, chunk_of, open, roofed, stacked, undermine};
     use crate::water::geometry::CHUNK_COLUMNS;
 
     /// One chunk whose floor is `floor(i)` along x, the same on every row,
@@ -2763,6 +2733,33 @@ mod tests {
         let fall = found.get(cell(3, 5), 0).unwrap();
         assert!(fall.spent.is_none() && fall.age > 3.0);
         assert_eq!(found.aloft(), aloft);
+    }
+
+    #[test]
+    fn a_fall_is_the_same_fall_once_an_edit_has_laid_its_chunk_out_again() {
+        let (mut graph, mut cells, mut found) = poured(0.0);
+        pour_for(&graph, &mut cells, &mut found, 3.0, 0.0);
+        // Held to by its margin: the water below stands too near its lip
+        // for a new fall to be found there.
+        for i in 4..CHUNK_COLUMNS {
+            for k in 0..CHUNK_COLUMNS {
+                *cells.depth_mut(cell(i, k)) = 4.3;
+            }
+        }
+        found.find(&graph, &mut cells, None, 1.0 / 60.0);
+        let before = *found.get(cell(3, 5), 0).expect("it pours on");
+        assert!(before.aloft > 0.0);
+
+        let carried = undermine(&mut graph, &mut cells);
+        let lost = found.rename(&graph, &mut cells, &carried.renames);
+        found.find(&graph, &mut cells, None, 0.0);
+        let from = carried.renames.now(cell(3, 5)).unwrap();
+        assert_ne!(from, cell(3, 5), "its cell has another name");
+        let after = *found.get(from, 0).expect("it still pours");
+        assert!(after.spent.is_none());
+        assert_eq!((lost, after.age), (0.0, before.age));
+        assert_eq!(after.aloft, before.aloft, "none of its water is down");
+        assert_eq!(found.len(), 1);
     }
 
     #[test]

@@ -76,7 +76,7 @@ steps, in order; none is large.
 | D6 ✔ | No check looks for holes | the above going unseen | small; probes exist |
 | D9 ✔ | Water in a full hole keeps its old shape | wrong surfaces in tunnels; not seen in a picture | two lines |
 | F1 ✔ ☑ | The solver's smoothing makes momentum from nothing | a stream that heaves and never stops; currents in still, deep water | one line; tried |
-| F2 ✔ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
+| F2 ✔ ☑ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
 | F3 ✔ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
 | F4, F5 ✔ | Sleeping chunks go out of step, or flap | steps of up to 16 mm; cost | small |
 | F6 ✔ | A pump fills a pocket past its roof | none in a shipped level yet | small |
@@ -484,6 +484,15 @@ only (`remap.rs:62-90`). Two things are lost that need not be:
 **Fix.** Look the old fall up by its lip, as `carry_on` already does, before judging it
 afresh; and carry `foam` with `depth`, one more line in the same loop.
 
+**☑ Fixed**, a little further down than suggested. Falls were dropped because an edit counts a
+chunk's cells afresh, and nothing said which was which. The edit now says what each cell is
+called afterwards (`remap::Renames`), the falls go on under the new names, and the
+generations, the search by lips and the special case for a relaid chunk are gone. Foam and
+velocity go with the water. A re-paired column used to stop dead even where its ground had
+hardly changed, which dropped falls too; water now runs on over every face its two cells
+still share. Tests: a renamed fall is the same fall, and a grenade beside `cliff_fall`'s
+waterfall takes nothing from it.
+
 ### F3 ✔ The water depends on the frame rate
 
 At 120 fps, which a 120 Hz display may give, three levels stand 2 cm off where they do at
@@ -574,6 +583,10 @@ Laying a chunk out again with nothing changed in it halved the speed of the wate
 in room w1's tunnel (9.4 to 5.3 m/s) and took 20 frames to come back; 1.2 m³
 less went through. The conduit is found afresh from the faces, whose discharges
 are those of single cells rather than of the one column of water they make.
+
+**☑ Fixed.** For the step after an edit there were no conduits at all, so the flow law, which
+passes at most critical flow, took the water over. They are now found again with the edit
+(`conduits::find_after_edit`), and the hole's water runs on as it did (test).
 
 ### F9 ✔ Levels open well off steady
 

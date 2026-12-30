@@ -356,7 +356,11 @@ impl WaterField {
         let remap =
             self.rasteriser
                 .rebuild(terrain, &mut self.graph, &change.chunks, &change.regions);
-        self.ledger.sunk += carry(&mut self.cells, &self.graph, &remap, self.sea);
+        let carried = carry(&mut self.cells, &self.graph, &remap, self.sea);
+        self.ledger.sunk += carried.lost;
+        self.ledger.sunk += self
+            .falls
+            .rename(&self.graph, &mut self.cells, &carried.renames);
         for source in &mut self.sources {
             source.retrace(&self.graph, &self.cells);
         }
@@ -364,7 +368,7 @@ impl WaterField {
             sink.relay(&self.graph, &self.cells);
         }
         self.pumps.retrace(&self.graph, &self.cells);
-        conduits::forget(&mut self.cells);
+        conduits::find_after_edit(&mut self.cells);
         self.ledger.sunk += self.falls.find(&self.graph, &mut self.cells, None, 0.0);
         self.edit_time = Some(started.elapsed());
     }

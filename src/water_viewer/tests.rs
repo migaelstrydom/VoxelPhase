@@ -1,10 +1,13 @@
 //! The scenarios as tests: each runs headlessly and checks what the water
 //! did.
 
+use nalgebra::Point3;
 use rayon::prelude::*;
 
 use super::driver::{run as run_scenario, Run, RunConfig};
 use super::scenarios::{catalogue, find};
+use crate::terrain::BlastConfig;
+use crate::water::field::WaterField;
 
 fn run(name: &str) -> Run {
     let scenario = find(name).unwrap_or_else(|| panic!("no scenario {name}"));
@@ -204,4 +207,38 @@ fn room_w4_the_stream_lies_smooth_left_alone() {
             "at its {name} the stream ranges from {lowest} to {highest}"
         );
     }
+}
+
+/// A grenade in the ground beside a waterfall leaves the water it has in
+/// the air there, every fall pouring, and the white water at its foot.
+#[test]
+fn a_blast_beside_a_waterfall_takes_nothing_from_it() {
+    /// The falls pouring, the water in the air, m³, and the foam in all.
+    fn waterfall(field: &WaterField) -> (usize, f64, f32) {
+        let falls = field.falls();
+        let foam = field.cells().chunks.iter().flat_map(|c| &c.foam).sum();
+        let pouring = falls.iter().filter(|fall| fall.flies()).count();
+        (pouring, falls.aloft(), foam)
+    }
+    let mut scenario = find("cliff_fall").unwrap();
+    scenario.duration = 30.0;
+    let mut checked = false;
+    run_scenario(
+        &scenario,
+        RunConfig::default(),
+        &[30.0],
+        |_, terrain, field| {
+            let (pouring, aloft, foam) = waterfall(field);
+            assert!(pouring > 0 && aloft > 0.1 && foam > 1.0);
+            // In the plateau, in the same 8 m of ground as the fall.
+            let centre = Point3::new(-2.0, 8.0, 5.5);
+            terrain.detonate(centre, &BlastConfig::fixed_radius(1.5));
+            terrain.update();
+            field.on_terrain_update(terrain);
+            assert_eq!(waterfall(field), (pouring, aloft, foam));
+            checked = true;
+        },
+    )
+    .unwrap();
+    assert!(checked);
 }

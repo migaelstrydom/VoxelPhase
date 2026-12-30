@@ -2,11 +2,13 @@
 //! column.
 
 use crate::water::geometry::{
-    Span, SpanChunk, SpanChunkCoord, SpanGraph, SpanIndex, CHUNK_COLUMNS, COLUMNS_PER_CHUNK,
+    Column, RemapEntry, Span, SpanChunk, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, SpanRemap,
+    CHUNK_COLUMNS, COLUMNS_PER_CHUNK,
 };
 
 use super::cells::FieldCells;
 use super::faces::{lay_faces, link_faces};
+use super::remap::{carry, Carried};
 
 /// Ground no water in a test reaches the top of.
 const RIM: f32 = 100.0;
@@ -66,6 +68,36 @@ pub fn basin(open_east: bool, span: impl Fn(i32, i32) -> Span) -> (SpanGraph, Fi
             span(i, k)
         }
     })
+}
+
+/// Carry the one chunk of `chunk_of` across an edit that opens a cave under
+/// its first column. No other ground changes, but the chunk is laid out
+/// again, and every cell comes one later in it than it was.
+pub fn undermine(graph: &mut SpanGraph, cells: &mut FieldCells) -> Carried {
+    let first = Column::new(0, 0);
+    let old = *graph.span(SpanRef::key(first, 0));
+    let columns: Vec<Vec<Span>> = (0..COLUMNS_PER_CHUNK)
+        .map(|local| first.chunk().column(local))
+        .map(|column| {
+            let cave = (column == first).then(|| roofed(old.bed - 3.0, old.bed - 1.0));
+            (cave.into_iter())
+                .chain(graph.spans(column).iter().copied())
+                .collect()
+        })
+        .collect();
+    graph.replace_chunk(first.chunk(), SpanChunk::from_columns(&columns, 2));
+    let remap = SpanRemap {
+        columns: vec![first],
+        entries: vec![RemapEntry {
+            column: first,
+            old_ordinal: 0,
+            old,
+            new_ordinal: Some(1),
+            rests: true,
+        }],
+        chunks: vec![first.chunk()],
+    };
+    carry(cells, graph, &remap, None)
 }
 
 /// The cell of column (i, k) of the one chunk.

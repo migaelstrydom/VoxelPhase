@@ -23,7 +23,7 @@ use smallvec::SmallVec;
 use crate::water::falling::GRAVITY;
 use crate::water::geometry::{SpanIndex, COLUMN_SIZE};
 
-use super::cells::FieldCells;
+use super::cells::{FieldCells, FieldChunk, FULL_SLACK};
 use super::faces::{Face, FaceRef};
 
 /// Most faces a conduit runs through.
@@ -39,6 +39,10 @@ const DISCHARGE: f32 = 0.8;
 
 /// The fastest a conduit's water runs, m/s.
 const MAX_SPEED: f32 = 14.0;
+
+/// How near a face's roof the higher of its cells' surfaces must stand for
+/// its water to be pressed against it, m: as near as a full cell's.
+const PRESSED_SLACK: f32 = FULL_SLACK as f32;
 
 /// A run of faces along one axis whose water moves as one column.
 #[derive(Debug, Clone, PartialEq)]
@@ -173,6 +177,14 @@ fn dissolve(cells: &mut FieldCells) {
     cells.run_full.clear();
 }
 
+/// Whether the water over a `face` of `chunk` stands against its roof.
+#[inline]
+pub(super) fn is_pressed(cells: &FieldCells, chunk: &FieldChunk, face: &Face) -> bool {
+    face.roof.is_finite()
+        && chunk.surface(face.a as usize).max(cells.surface(face.b)) as f32
+            >= face.roof - PRESSED_SLACK
+}
+
 /// Find the field's conduits again as its water stands. `pressed` are the
 /// faces to look from: those whose water stood against their roofs when the
 /// solver last stepped. Every conduit has at least one.
@@ -202,17 +214,29 @@ pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
     }
 }
 
-/// Forget every conduit, as when the ground they ran through has changed:
-/// the next step finds them again.
-pub(super) fn forget(cells: &mut FieldCells) {
-    dissolve(cells);
+/// Find the field's conduits again after an edit, when the solver has not
+/// seen the ground as it is. Left to the flow law for even a step, the water
+/// of a hole run full would lose most of its speed.
+pub(super) fn find_after_edit(cells: &mut FieldCells) {
+    let pressed: Vec<FaceRef> = (cells.chunks.iter().enumerate())
+        .filter(|(_, chunk)| chunk.awake)
+        .flat_map(|(slot, chunk)| {
+            let faces = chunk.faces.iter().enumerate();
+            let pressed = faces.filter(|(_, face)| is_pressed(cells, chunk, face));
+            pressed.map(move |(index, _)| FaceRef {
+                slot: slot as u32,
+                index: index as u32,
+            })
+        })
+        .collect();
+    find(cells, &pressed);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::water::field::solver::FieldSolver;
-    use crate::water::field::testing::{basin, cell, open, roofed};
+    use crate::water::field::testing::{basin, cell, open, roofed, undermine};
     use crate::water::geometry::CHUNK_COLUMNS;
 
     /// Stand water at `level` in the columns `columns` of every row inside
@@ -299,8 +323,35 @@ mod tests {
         assert!((heads[0] - 3.5).abs() < 1e-4 && (heads[1] - 3.0).abs() < 1e-4);
         assert!((heads[2] - 2.5).abs() < 1e-4, "{heads:?}");
         assert_eq!(head(&cells, 3), None, "open water has its own");
-        forget(&mut cells);
-        assert_eq!(head(&cells, 7), None);
+        fill(&mut cells, 6..9, 1.2);
+        find(&mut cells, &faces);
+        assert_eq!(head(&cells, 7), None, "nor has water with air over it");
+    }
+
+    #[test]
+    fn a_hole_s_water_runs_on_through_an_edit() {
+        let (mut graph, mut cells) = basin(true, |i, _| match i {
+            11..=13 => roofed(1.0, 1.5),
+            14.. => open(-4.0),
+            _ => open(0.0),
+        });
+        fill(&mut cells, 1..11, 4.0);
+        let mut solver = FieldSolver::default();
+        run(&mut cells, &mut solver, 1.5);
+        let through = |cells: &FieldCells| {
+            let conduit = &cells.conduits[cells.conduits.len() / 2];
+            (cells.conduits.len(), face_at(cells, conduit.faces[2]).q)
+        };
+        let before = through(&cells);
+        undermine(&mut graph, &mut cells);
+        find_after_edit(&mut cells);
+        assert_eq!(through(&cells), before);
+        run(&mut cells, &mut solver, 1.0 / 60.0 + 1.0e-4);
+        let after = through(&cells).1;
+        assert!(
+            (after - before.1).abs() < 0.02 * before.1,
+            "{after} from {before:?}"
+        );
     }
 
     #[test]

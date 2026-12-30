@@ -192,8 +192,11 @@ below its old height.
   removes ground, so a floor that comes back higher, or a ceiling lower, was
   only triangulated differently, and both are held where they were: the
   water under a roof still fits there. What a new span still has no room
-  for goes to the span above it. Faces
-  are laid again only in the rebuilt chunks and the chunks owning faces into them.
+  for goes to the span above it. Foam and velocity go with the water. Faces
+  are laid again only in the rebuilt chunks and the chunks owning faces into them,
+  and carry what ran between the same two cells before. A rebuilt chunk's cells
+  are counted afresh, so the edit says what each old one is called now
+  (`remap::Renames`), by which the falls go on over their edges.
   An edit costs 1.7–2.2 ms: about 1 ms re-pairing, the rest carrying water.
 - **Sleep** (`activity.rs`). An 8 m chunk sleeps after 2 s calm. Any flow into
   it, an edit or a source wakes it. Still water costs nothing.
@@ -261,6 +264,7 @@ seiche.
 | Films stood on steep banks beside a river, 15–30 cm above it | θ blended the river's discharge into the film's shallow face every substep, pushing water up the bank | Faces trade speed, not discharge |
 | A river running diagonally stood 11 cm deeper than the same river along the lattice | θ blended each face towards the dry bank ahead of it | A dry neighbour face counts as the face itself, as a wall does (`bearing` scenario) |
 | A stream left alone began to heave after a minute, by up to 60 cm (room W4), and deep, still water ran at 2 m/s (water_park) | Each face took up its neighbours' speed over its own whole depth, so a thin fast film set all the deep water beside it moving: momentum from nothing | Two faces trade speed over the shallower of their depths, so what one gains the other loses (`room_w4_stream` scenario) |
+| A grenade beside a waterfall took part of it away for a second, and the foam off every 8 m chunk it touched | An edit counts a chunk's cells afresh, and the falls could not tell which of the new cells was theirs | The edit says what each cell is called now (`remap::Renames`); falls, foam, velocities and discharges go with the water |
 | Water ran at other levels at 120 fps, and in slow motion was another water altogether | Faces evened out a share of their speed each substep, however short | They do so at a rate per second (`FlowParams::mixing`) |
 | A cave filling from its blind end stood up to 16 cm over its roof | A full cell's room counted what it passed on, though the cell beyond took none | Inflows are fitted again against what the cells beyond take |
 | Metres of water stood over the roof of a hole in a dam (`water_fuzz`) | A jet shut in by rock kept sending water into the air with nowhere to land, and its last water was forced into a full cell | A face sends up no more than has room to land; a spent fall's last water backs up to the nearest room |
