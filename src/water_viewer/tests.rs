@@ -1,6 +1,8 @@
 //! The scenarios as tests: each runs headlessly and checks what the water
 //! did.
 
+use rayon::prelude::*;
+
 use super::driver::{run as run_scenario, Run, RunConfig};
 use super::scenarios::{catalogue, find};
 
@@ -46,8 +48,8 @@ fn a_crater_in_a_river_leaves_the_river_above_it_alone() {
 /// nothing becomes infinite or NaN.
 #[test]
 fn every_scenario_conserves_water_and_stays_finite() {
-    for scenario in catalogue() {
-        let run = run_scenario(&scenario, RunConfig::default(), &[], |_, _, _| {}).unwrap();
+    catalogue().par_iter().for_each(|scenario| {
+        let run = run_scenario(scenario, RunConfig::default(), &[], |_, _, _| {}).unwrap();
         for s in &run.samples {
             assert!(s.finite, "{}: not finite at {} s", run.scenario, s.time);
             assert!(
@@ -66,7 +68,7 @@ fn every_scenario_conserves_water_and_stays_finite() {
                 s.time
             );
         }
-    }
+    });
 }
 
 /// Water nothing disturbs does not move, and once it has been seen to be
@@ -179,4 +181,27 @@ fn room_w2_only_a_low_breach_drains_the_pit() {
         high > 5.0,
         "holed high, the pit fell to {high}: the exit is in reach"
     );
+}
+
+/// Room W4's stream runs smooth for as long as nothing touches it. Faces
+/// that trade speed over a deep face's whole depth make momentum from
+/// nothing where a thin film runs beside it, and the stream then heaves by
+/// itself after less than a minute, by a quarter of its depth.
+#[test]
+fn room_w4_the_stream_lies_smooth_left_alone() {
+    let run = run("room_w4_stream");
+    let end = run.samples.last().unwrap().time;
+    for name in ["head", "above", "gap", "below", "foot"] {
+        let levels = probe(&run, name);
+        let last: Vec<f32> = (run.samples.iter().zip(&levels))
+            .filter(|(sample, _)| sample.time > end - 10.0)
+            .map(|(_, level)| level.unwrap_or_else(|| panic!("the stream is dry at its {name}")))
+            .collect();
+        let highest = last.iter().copied().fold(f32::MIN, f32::max);
+        let lowest = last.iter().copied().fold(f32::MAX, f32::min);
+        assert!(
+            highest - lowest < 0.01,
+            "at its {name} the stream ranges from {lowest} to {highest}"
+        );
+    }
 }

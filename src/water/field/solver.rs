@@ -69,11 +69,12 @@ pub struct FlowParams {
     pub dry_depth: f32,
     /// Share of the stable step `dx / (√(g·h) + |u|)` a substep takes.
     pub courant: f32,
-    /// Weight of a face's own discharge against the mean of the faces behind
-    /// and ahead of it on its axis (de Almeida et al. 2012). Below 1 the
-    /// update diffuses discharge along the flow, which damps the grid-scale
-    /// oscillation the scheme shows over deep, slow water.
-    pub theta: f32,
+    /// How quickly a face's water evens out its speed with that of the faces
+    /// behind and ahead of it on its axis, 1/s (after the θ of de Almeida et
+    /// al. 2012): it damps the grid-scale oscillation the scheme shows over
+    /// deep, slow water. A rate, so that water runs the same however short
+    /// its steps are.
+    pub mixing: f32,
     /// Linear drag on slow, deep water, 1/s, scaled by
     /// `exp(−|u| / still_speed) · h / (h + still_depth)`. It stands in for
     /// the turbulence and wind that stop a pond sloshing, which the scheme
@@ -94,7 +95,7 @@ impl Default for FlowParams {
             froude_limit: 1.0,
             dry_depth: 1.0e-3,
             courant: 0.7,
-            theta: 0.9,
+            mixing: 6.3,
             still_drag: 0.3,
             still_speed: 0.1,
             still_depth: 0.5,
@@ -287,6 +288,7 @@ impl FieldSolver {
                     .map(|f| carried(cells, a(f.a), f)),
             );
         }
+        let share = 1.0 - (-p.mixing * dt).exp();
         let mut count = 0;
         let mut brinks = std::mem::take(&mut self.brinks);
         brinks.clear();
@@ -311,8 +313,8 @@ impl FieldSolver {
                     });
                 }
                 if !in_conduit {
-                    let blended = self.blended(cells, face, depth);
-                    face.q = inertial(blended, depth, step / DX, dt, &p);
+                    let mixed = self.mixed(cells, face, depth, share);
+                    face.q = inertial(mixed, depth, step / DX, dt, &p);
                 }
             }
             count += faces.len() as u64;
@@ -436,42 +438,42 @@ impl FieldSolver {
         &self.fast
     }
 
-    /// A face's discharge at the start of the substep, blended with the mean
-    /// of the faces behind and ahead of it, the face's flow `depth` deep.
-    /// What blends is each face's velocity, carried at this face's depth:
-    /// blended as discharge, a film's face beside a river's took a share of
-    /// the river's flow each substep and pushed it up the bank. A missing or
-    /// dry neighbour counts as the face itself, as a wall does: blended
-    /// towards a dry face's nothing, every face of a river running
-    /// diagonally, each with dry bank ahead of it, dragged and held the
-    /// river 20 cm high. A neighbour in a chunk not
-    /// stepped this frame has not moved, so its discharge now is its
-    /// discharge then.
-    fn blended(&self, cells: &FieldCells, face: &Face, depth: f32) -> f32 {
-        let own = face.q;
-        let theta = self.params.theta;
-        if theta >= 1.0 {
-            return own;
-        }
-        let dry = self.params.dry_depth;
-        let old = |r: Option<FaceRef>| {
-            r.and_then(|r| {
-                let (slot, index) = (r.slot as usize, r.index as usize);
-                let (q, d) = if self.is_stepped[slot] {
-                    self.previous[slot][index]
-                } else {
-                    let f = &cells.chunks[slot].faces[index];
-                    let a = SpanIndex {
-                        slot: r.slot,
-                        flat: f.a,
-                    };
-                    carried(cells, a, f)
+    /// A face's discharge at the start of the substep, its flow `depth` deep,
+    /// once its water has evened out `share` of its speed with that of the
+    /// faces behind and ahead of it, half with each. Two faces trade speed
+    /// over the shallower of their depths, so that what the one gains the
+    /// other loses. Over a face's own depth, a thin fast film would lend its
+    /// speed to all the deep water beside it, and drive it from nothing; and
+    /// traded as discharge, a river's flow would run up into the films on
+    /// its banks. With a missing or dry neighbour a face trades nothing, as
+    /// with a wall: evened out with a dry face's nothing, every face of a
+    /// river running diagonally, each with dry bank ahead of it, would drag
+    /// and hold the river 20 cm high. A neighbour in a chunk not stepped
+    /// this frame has not moved, so its discharge now is its discharge then.
+    fn mixed(&self, cells: &FieldCells, face: &Face, depth: f32, share: f32) -> f32 {
+        let speed = face.q / depth;
+        let gained = |r: Option<FaceRef>| {
+            let Some(r) = r else {
+                return 0.0;
+            };
+            let (slot, index) = (r.slot as usize, r.index as usize);
+            let (q, d) = if self.is_stepped[slot] {
+                self.previous[slot][index]
+            } else {
+                let f = &cells.chunks[slot].faces[index];
+                let a = SpanIndex {
+                    slot: r.slot,
+                    flat: f.a,
                 };
-                (d > dry).then(|| q * depth / d)
-            })
-            .unwrap_or(own)
+                carried(cells, a, f)
+            };
+            if d > self.params.dry_depth {
+                (q / d - speed) * depth.min(d)
+            } else {
+                0.0
+            }
         };
-        theta * own + 0.5 * (1.0 - theta) * (old(face.behind) + old(face.ahead))
+        face.q + 0.5 * share * (gained(face.behind) + gained(face.ahead))
     }
 
     /// Scale each face's flow so that no cell gives more than it holds, and
@@ -795,7 +797,7 @@ pub(super) fn flow_depth(cells: &FieldCells, a: SpanIndex, face: &Face) -> f32 {
 }
 
 /// A face's discharge and the depth it carries it at, as its neighbours on
-/// its axis blend with it: its flow depth, or none in a conduit, whose
+/// its axis mix with it: its flow depth, or none in a conduit, whose
 /// water is driven by its ends and stands to the open water beside it as a
 /// wall does.
 fn carried(cells: &FieldCells, a: SpanIndex, face: &Face) -> (f32, f32) {
@@ -879,7 +881,10 @@ mod tests {
                 over = over.max(-cells.room(cell(i, 5)));
             }
         }
-        assert!(over < 1.0e-3, "{over} m over its roof");
+        assert!(
+            over < CUT_VOLUME / CELL_AREA,
+            "{over} m over its roof, more than a cut not worth fitting again for"
+        );
         assert!(cells.full(cell(11, 5)), "it has filled to its end");
         assert!((cells.volume() - before).abs() < 1.0e-9 * before);
     }

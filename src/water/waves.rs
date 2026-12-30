@@ -361,33 +361,37 @@ mod in_a_level {
 
     /// A splash on island_sea's river below the cascade ripples it, and the
     /// current, faster there than the waves, carries every ripple
-    /// downstream: none reaches as far upstream. Read from the ripples
-    /// themselves, as the river is still settling under them.
+    /// downstream: none reaches as far upstream. Held against the same river
+    /// without the splash, since the cascade's own ripples come down it too.
     #[test]
     fn a_splash_on_a_river_is_carried_downstream() {
         let level = load_level(Path::new("levels/island_sea.level.ron")).unwrap();
         let terrain = build_terrain(&level);
-        let mut water = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
+        let river = || WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
+        let (mut left_alone, mut splashed) = (river(), river());
         let at = Point3::new(13.75, 10.0, -10.75);
-        let cell = water.field().cell_at(at).expect("the river runs there");
-        let current = water.field().velocity(cell);
+        let cell = splashed.field().cell_at(at).expect("the river runs there");
+        let current = splashed.field().velocity(cell);
         assert!(current.norm() > 1.5, "the river runs at {current:?} there");
         let along = current.normalize() * 1.25;
-        water.apply(&Disturbances {
+        splashed.apply(&Disturbances {
             pending: vec![(at, 0.3, Disturbance::Velocity(-3.0))],
         });
-        assert!(water.waves().ripples().active_count() >= 1, "a tile woken");
-        let ripple = |water: &WaterWorld, sign: f32| {
-            water
-                .waves()
-                .ripple_at(at.x + sign * along.x, at.z + sign * along.y)
-                .abs()
-        };
+        assert!(
+            splashed.waves().ripples().active_count() >= 1,
+            "a tile woken"
+        );
         let (mut downstream, mut upstream): (f32, f32) = (0.0, 0.0);
         for _ in 0..60 {
-            water.step(1.0 / 60.0);
-            downstream = downstream.max(ripple(&water, 1.0));
-            upstream = upstream.max(ripple(&water, -1.0));
+            left_alone.step(1.0 / 60.0);
+            splashed.step(1.0 / 60.0);
+            let ripple = |sign: f32| {
+                let (x, z) = (at.x + sign * along.x, at.z + sign * along.y);
+                let height = |water: &WaterWorld| water.waves().ripple_at(x, z);
+                (height(&splashed) - height(&left_alone)).abs()
+            };
+            downstream = downstream.max(ripple(1.0));
+            upstream = upstream.max(ripple(-1.0));
         }
         assert!(
             downstream > 1.0e-2 && upstream < 1.0e-3,

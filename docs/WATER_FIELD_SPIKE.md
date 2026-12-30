@@ -57,7 +57,8 @@ below its old height.
   in the physics step (`pump::PumpRecoil`).
 
 - **Flow law** (`water/field/solver.rs`). The local inertial scheme (Bates et al.
-  2010) with de Almeida et al.'s θ (2012). Momentum lives on faces, volume in
+  2010), each face's water evening out its speed with that of the faces behind
+  and ahead of it, after de Almeida et al.'s θ (2012). Momentum lives on faces, volume in
   cells. Each face moves the same volume out of one cell and into the other, so
   the ledger balances to rounding (1e-13 m³).
 - **Limits.** A cell never gives more than it holds, nor takes more than fits
@@ -253,12 +254,14 @@ seiche.
 | The island's pond was never filled | A seed on a slope read as beyond a crest | Start the flood from the bottom of the seed's hollow |
 | The tunnel's water stood at 4.35 m under a 3 m roof | Inflow was not limited by the ceiling | Each cell's inflow is limited to the room under its ceiling |
 | Unlimited outflow from some cells | The limiter skipped cells in chunks just past the stepped ones | The limiter covers every cell a stepped face touches |
-| Lakes jittered ±1.5 cm and shattered when drawn | The local inertial scheme oscillates over deep, slow water | θ = 0.9 |
+| Lakes jittered ±1.5 cm and shattered when drawn | The local inertial scheme oscillates over deep, slow water | Each face's water evens out its speed with that behind and ahead of it (θ) |
 | A centimetre's seiche for minutes, never asleep | Nothing in the scheme stops a pond sloshing | A linear drag on slow, deep water that fades out with speed and depth |
 | Films crept down slopes for ever | Friction grows without bound as a film thins | Water under 5 mm (never drawn) seeps away at 0.5 mm/s, booked as lost |
 | A 30 cm mound under a source | θ cancels the outflow at a point source | A source pours over its landing cell and the cells around it |
-| Films stood on steep banks beside a river, 15–30 cm above it | θ blended the river's discharge into the film's shallow face every substep, pushing water up the bank | θ blends each neighbour's velocity, carried at the face's own depth |
+| Films stood on steep banks beside a river, 15–30 cm above it | θ blended the river's discharge into the film's shallow face every substep, pushing water up the bank | Faces trade speed, not discharge |
 | A river running diagonally stood 11 cm deeper than the same river along the lattice | θ blended each face towards the dry bank ahead of it | A dry neighbour face counts as the face itself, as a wall does (`bearing` scenario) |
+| A stream left alone began to heave after a minute, by up to 60 cm (room W4), and deep, still water ran at 2 m/s (water_park) | Each face took up its neighbours' speed over its own whole depth, so a thin fast film set all the deep water beside it moving: momentum from nothing | Two faces trade speed over the shallower of their depths, so what one gains the other loses (`room_w4_stream` scenario) |
+| Water ran at other levels at 120 fps, and in slow motion was another water altogether | Faces evened out a share of their speed each substep, however short | They do so at a rate per second (`FlowParams::mixing`) |
 | A cave filling from its blind end stood up to 16 cm over its roof | A full cell's room counted what it passed on, though the cell beyond took none | Inflows are fitted again against what the cells beyond take |
 | Metres of water stood over the roof of a hole in a dam (`water_fuzz`) | A jet shut in by rock kept sending water into the air with nowhere to land, and its last water was forced into a full cell | A face sends up no more than has room to land; a spent fall's last water backs up to the nearest room |
 | Water draining through a hole in a pond's floor into the cave below was drawn as a fan of arcs flying out under the roof, flickering, and on some frames not at all (water_park's undercroft, in play) | Streams off the hole's opposite sides flew through each other; landing under the roof, each fall's room was only that of the few cells it landed in, so the solver cut its face to nothing every other step | Falls flying at each other meet; the room is that of the body of roofed cells the water spreads through |
@@ -366,9 +369,9 @@ Open:
   on, with nothing feeding it (`water_fuzz`: "still running"; 1 seed in 8
   here, 4 in 16 with the fuzzer as it was before falls flew). A ring has no
   slope to stop it, only friction, and something is keeping it up. Not
-  traced: a guess is the θ blend, which carries each neighbour's velocity
-  at the face's own depth and so makes discharge where a current passes
-  from shallow water into deep.
+  traced. It is not the evening out of speed between faces, which damps it:
+  of 40 rounds of random blasts 12 left one running two minutes on, and 22
+  with none.
 - **Only a straight tunnel runs under pressure.** A conduit is one run of full
   cells along one axis. Round a bend, or through a flooded cave wider than a
   run, the water moves by the flow law alone, which passes at most Froude 1

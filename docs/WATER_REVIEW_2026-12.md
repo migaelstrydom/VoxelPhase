@@ -1,13 +1,17 @@
 # Water review, December 2026
 
 A review of the water code as of d681e2a9: `src/water/`, `src/rendering/water/`, the
-water's shaders, its systems and its tools, about 18,000 lines without tests. Nothing
-in the code was changed.
+water's shaders, its systems and its tools, about 18,000 lines without tests.
+
+The findings are being fixed on this branch in the order of section 10, which says what is
+done. A finding that is fixed ends with a line that says how; the rest of its text is as
+the review found it.
 
 **How to read it**
 
 - **✔** means that the finding was seen by running the code or measured, or, for the
   findings on code quality, checked by hand. Anything unmarked is from reading only.
+- **☑** means that it is fixed.
 - `file:line` references are as of d681e2a9 and will drift.
 - D, F, B, P and Q number the findings on the drawing, the simulation, bodies and
   tools, performance and quality.
@@ -71,7 +75,7 @@ steps, in order; none is large.
 | D5 ✔ | Chunks lay shared corners from different moments | seams on the 8 m grid | small; prototype |
 | D6 ✔ | No check looks for holes | the above going unseen | small; probes exist |
 | D9 ✔ | Water in a full hole keeps its old shape | wrong surfaces in tunnels; not seen in a picture | two lines |
-| F1 ✔ | The solver's smoothing makes momentum from nothing | a stream that heaves and never stops; currents in still, deep water | one line; tried |
+| F1 ✔ ☑ | The solver's smoothing makes momentum from nothing | a stream that heaves and never stops; currents in still, deep water | one line; tried |
 | F2 ✔ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
 | F3 ✔ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
 | F4, F5 ✔ | Sleeping chunks go out of step, or flap | steps of up to 16 mm; cost | small |
@@ -443,6 +447,14 @@ height. Of the 257 water tests, scenarios included, 256 pass. The other,
 `a_splash_on_a_river_is_carried_downstream`, is in that same river: ripples of 1.6 mm reach a
 metre upstream of the splash, where it allows 1, against 107 mm downstream.
 
+**☑ Fixed**, by the even exchange (`FieldSolver::mixed`). A test runs W4's stream for 90 s and
+holds it to a centimetre; with the old exchange it ranges over 18. The splash's upstream
+ripples turned out to be the cascade's, which come down that river with or without it, so the
+test now measures what the splash adds. In the rooms: W1's and W2's promises hold (tests), the
+raft room plays through, W4's breach fills the pit as before and no longer rocks by 3 cm all
+the while, W3's west pit stands 9 cm lower after four minutes, and C11's flood runs 9 cm
+deeper where the stalker stands.
+
 ### F2 ✔ A blast takes a piece out of a waterfall, and the foam off every chunk it touches
 
 An edit lays the touched chunks out afresh and carries over depths and discharges
@@ -494,6 +506,8 @@ another water altogether, and slow motion is where one goes to look at a glitch:
 - Two more things run once a frame and are not the cause: breaking (held to 60 times a
   second at 120 and 600 fps, nothing changed) and the kick a landing gives the ripples
   (13 to 41 % weaker at 30 fps, no trend above 60).
+
+**☑ The blend is fixed**: it is a rate per second (`FlowParams::mixing`).
 
 ### F4 ✔ Sleeping chunks go out of step with their neighbours
 
