@@ -566,8 +566,7 @@ impl ConstraintKind {
     /// space) it leaves that body free to turn about: a `KeepUpright` its
     /// target up, a `KeepAttitude` world up. `None` for any other kind, and
     /// for a hold that gives (compliant, bounded, or still righting its body):
-    /// a body so held still
-    /// tips under a blow.
+    /// a body so held still tips under a blow.
     pub fn holds_upright(&self) -> Option<(RigidBodyHandle, UnitVector3<f32>)> {
         let (body, free, compliance, max_impulse) = match *self {
             ConstraintKind::KeepUpright {

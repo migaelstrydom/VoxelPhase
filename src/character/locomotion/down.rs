@@ -43,8 +43,11 @@ pub struct DownConfig {
     /// Within this lean of upright, rad, a body getting up is on its feet;
     /// the rigid hold that takes over stands it the rest of the way at once.
     pub upright_tilt: f32,
-    /// Seconds a body may take to right itself before it is stood up
-    /// regardless: one wedged where it cannot turn.
+    /// Seconds a body may take to right itself before it is in control again
+    /// regardless, on its feet or not: one wedged where it cannot turn. The
+    /// rigid hold goes on righting it, no harder than `AttitudeControl` lets
+    /// it, so under a load too heavy for that (the player, a tonne or so) it
+    /// lies there until the load goes or it walks out from under.
     pub rise_limit: f32,
     /// How fast, rad/s, a body knocked down where it stands pitches forward
     /// as its legs give way. The capsule has no legs to buckle: balanced on
@@ -55,7 +58,7 @@ pub struct DownConfig {
 /// How hard gravity tips the player's body over as it leans, N·m per
 /// radian: its weight times the height of its centre over the end it
 /// stands on. The default springs are tuned against it.
-pub const PLAYER_TIPPING: f32 = 275.0;
+const PLAYER_TIPPING: f32 = 275.0;
 
 impl DownConfig {
     /// The player's, for a body gravity tips over `tipping` N·m per radian

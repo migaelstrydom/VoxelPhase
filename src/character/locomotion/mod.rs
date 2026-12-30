@@ -36,7 +36,7 @@ mod ledge_tests;
 mod tests;
 
 pub use conditioning::Conditioning;
-pub use down::{Down, DownConfig, DownPhase, PLAYER_TIPPING};
+pub use down::{Down, DownConfig, DownPhase};
 pub use effects::EntryEffects;
 pub use fall::Fall;
 pub use hop::Hop;

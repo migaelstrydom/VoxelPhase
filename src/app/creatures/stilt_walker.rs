@@ -24,7 +24,7 @@ use crate::animation::FootSide;
 use crate::app::spawnables::shared::ground::named_ground;
 use crate::character::locomotion::DownConfig;
 use crate::character::{
-    AttitudeControl, CharacterIntent, CharacterState, Grounding, LocomotionConfig,
+    tipping, AttitudeControl, CharacterIntent, CharacterState, Grounding, LocomotionConfig,
 };
 use crate::collision::ConvexShape;
 use crate::components::{
@@ -327,12 +327,7 @@ impl StiltWalker {
                     righting: None,
                 });
             // It gets up as the player does, however heavy and tall it is.
-            let mass = physics
-                .world
-                .body(body_handle)
-                .map_or(0.0, |body| body.mass());
-            let gravity = physics.world.config().gravity.norm();
-            let tipping = mass * gravity * clearance;
+            let tipping = tipping(&physics.world, body_handle, clearance);
             locomotion.down = DownConfig::tipped_at(tipping);
             (body_handle, upright, tipping)
         };

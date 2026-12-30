@@ -3,10 +3,9 @@ use specs::{Builder, Entity, World, WorldExt};
 
 use crate::animation::{CharacterAnimator, CharacterRigConfig};
 use crate::character::ledge::LedgeSensor;
-use crate::character::locomotion::PLAYER_TIPPING;
 use crate::character::{
-    AttitudeControl, CharacterIntent, CharacterState, Grounding, Immersion, LocomotionConfig,
-    Throws,
+    tipping, AttitudeControl, CharacterIntent, CharacterState, Grounding, Immersion,
+    LocomotionConfig, Throws,
 };
 use crate::collision::ConvexShape;
 use crate::components::{
@@ -155,9 +154,11 @@ pub fn spawn_player(world: &mut World, initial_pos: Point3<f32>) -> Entity {
         INITIAL_YAW,
     );
 
-    let (body_handle, upright_handle) = {
+    let (body_handle, attitude) = {
         let mut physics = world.write_resource::<PhysicsResource>();
-        create_player_body(&mut physics.world, initial_pos, &locomotion)
+        let (body, upright) = create_player_body(&mut physics.world, initial_pos, &locomotion);
+        let tipping = tipping(&physics.world, body, locomotion.collider_half_height);
+        (body, AttitudeControl::new(upright, tipping))
     };
     let actuator = player_actuator(&locomotion);
 
@@ -174,7 +175,7 @@ pub fn spawn_player(world: &mut World, initial_pos: Point3<f32>) -> Entity {
         .with(locomotion)
         .with(Grounding::default())
         .with(Immersion::default())
-        .with(AttitudeControl::new(upright_handle, PLAYER_TIPPING))
+        .with(attitude)
         .with(Harm::default())
         .with(animator)
         .with(Position(Vector3::new(

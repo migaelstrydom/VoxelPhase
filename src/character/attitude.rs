@@ -3,7 +3,7 @@ use std::f32::consts::PI;
 use specs::{Component, DenseVecStorage};
 
 use crate::physics::constraint::keep_attitude;
-use crate::physics::{ConstraintHandle, ConstraintKind, PhysicsWorld, Righting};
+use crate::physics::{ConstraintHandle, ConstraintKind, PhysicsWorld, Righting, RigidBodyHandle};
 
 /// Within this of its attitude, rad, a body is righted: a rigid hold stands it
 /// the rest of the way at once.
@@ -106,6 +106,13 @@ impl AttitudeControl {
     }
 }
 
+/// How hard gravity tips `body` over as it leans, N·m per radian: its weight
+/// times how high its centre stands, m.
+pub fn tipping(physics: &PhysicsWorld, body: RigidBodyHandle, centre_height: f32) -> f32 {
+    let mass = physics.body(body).map_or(0.0, |body| body.mass());
+    mass * physics.config().gravity.norm() * centre_height
+}
+
 /// Move `current` toward `target` at no more than `rate` per second.
 pub fn approach(current: f32, target: f32, rate: f32, dt: f32) -> f32 {
     let step = rate * dt;
@@ -125,17 +132,10 @@ mod tests {
     use crate::harm::{worst_blow, Band, HarmConfig};
     use crate::physics::bench_harness::geometry::{EmptyGeometry, FlatQuadGeometry};
     use crate::physics::{
-        ColliderDesc, PhysicsConfig, RigidBodyDesc, RigidBodyHandle, SequentialStepper,
-        StaticGeometry, Stepper,
+        ColliderDesc, PhysicsConfig, RigidBodyDesc, SequentialStepper, StaticGeometry, Stepper,
     };
 
     const FRAME_DT: f32 = 1.0 / 60.0;
-
-    /// How hard gravity tips a body of `locomotion`'s size over, N·m per radian.
-    fn tipping(world: &PhysicsWorld, body: RigidBodyHandle, locomotion: &LocomotionConfig) -> f32 {
-        let gravity = PhysicsConfig::default().gravity.norm();
-        world.body(body).unwrap().mass() * gravity * locomotion.collider_half_height
-    }
 
     /// The player's body laid on flat ground turned by `lying`, let go, and held at
     /// `hold` and the pitch `pitch` gives each frame: its rotation and
@@ -152,7 +152,10 @@ mod tests {
         let (body, constraint) = create_player_body(&mut world, at, &locomotion);
         world.body_mut(body).unwrap().set_rotation(lying);
         world.wake_body(body);
-        let mut control = AttitudeControl::new(constraint, tipping(&world, body, &locomotion));
+        let mut control = AttitudeControl::new(
+            constraint,
+            tipping(&world, body, locomotion.collider_half_height),
+        );
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
         let ground = FlatQuadGeometry::new(50.0);
         let mut debug = DebugLines::default();
@@ -358,7 +361,7 @@ mod tests {
             world.wake_body(block);
         }
 
-        let mut control = AttitudeControl::new(constraint, tipping(&world, body, locomotion));
+        let mut control = AttitudeControl::new(constraint, tipping(&world, body, half));
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
         let flat = FlatQuadGeometry::new(50.0);
         let ground: &dyn StaticGeometry = if afloat { &EmptyGeometry } else { &flat };
