@@ -67,7 +67,7 @@ fn scenario(
             probe("rise pit", -13.0, 7.0, 43.0),
             probe("drain pit", -29.0, 8.0, 11.0),
             probe("reservoir", -36.0, 20.0, -55.0),
-            probe("well", -24.0, 15.0, -55.0),
+            probe("well", -24.0, 16.0, -55.0),
             probe("pool", -28.0, 15.0, -80.0),
             probe("lake", 10.0, 26.0, -54.0),
         ],

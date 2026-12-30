@@ -65,8 +65,9 @@
 // - A ramp goes down into the pit of 2: a drained pit is 8 m deep.
 // - The terrace of 1 is walled to the north and south, for the piper's bomb knocks
 //   whoever stands there about.
-// - The well of 3 is 5 m deep: whoever falls in before it is filled jumps out off
-//   the crate.
+// - The well of 3 is 5 m deep, or the flood throws the crate out over its lip (at
+//   3 m it does). A step half way up, too narrow for the crate, lets out whoever
+//   falls in with the crate blown up and no water in it.
 // - Nothing is spent for good: with the lake still held and every pool let go,
 //   the whole ring can be walked again without a throw.
 Level(
@@ -131,6 +132,7 @@ Level(
                         Hollow(outline: (points: [(-38.0, -61.0), (-34.0, -61.0), (-34.0, -49.0), (-38.0, -49.0)], sharp: true), floor: 19.0),
                         Hollow(outline: (points: [(-34.5, -58.0), (-31.5, -58.0), (-31.5, -52.0), (-34.5, -52.0)], sharp: true), floor: 19.0),
                         Hollow(outline: (points: [(-32.2, -55.5), (-25.0, -55.5), (-25.0, -54.5), (-32.2, -54.5)], sharp: true), floor: 17.0),
+                        Hollow(outline: (points: [(-23.5, -55.75), (-21.2, -55.75), (-21.2, -54.25), (-23.5, -54.25)], sharp: true), floor: 15.5),
                     ]),
                     Platform(center: (-32.0, 24.0, -55.0), half_extents: (0.5, 4.0), thickness: 6.5, material: Sand),
                     Shaft(center: (-24.0, -55.0), from_y: 13.0, to_y: 19.0, radius: 1.6),
