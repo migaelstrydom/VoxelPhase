@@ -103,7 +103,7 @@ Level(
                         relief: Some((amplitude: 0.3, wavelength: 3.0, seed: 50)),
                         skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 0.5, material: Limestone)], under: [(depth: 0.5, material: Limestone)], core: Rock),
                         parts: [
-                            Mass(outline: (points: [(17.0, 10.3), (17.0, 11.6), (17.1, 13.6), (17.2, 16.0), (18.4, 18.2), (20.2, 15.6), (22.4, 15.8), (23.9, 14.2), (22.9, 12.6), (22.0, 11.6), (22.6, 10.0), (20.0, 10.1)]),
+                            Mass(outline: (points: [(17.05, 10.3), (17.1, 11.2), (17.15, 13.6), (17.2, 16.0), (18.4, 18.2), (20.2, 15.6), (22.4, 15.8), (23.9, 14.2), (22.9, 12.6), (22.0, 11.6), (22.6, 10.0), (20.0, 10.1)]),
                                  top: 15.0, rim: 13.2, bottom: 12.4, taper: 2.4),
                             Mass(outline: (points: [(17.1, 13.3), (17.1, 15.4), (17.2, 18.3), (18.2, 19.6), (19.5, 18.7), (19.6, 16.4), (19.5, 13.4), (18.4, 12.7)]),
                                  top: 20.4, shoulder: 1.0, rim: 14.4, bottom: 11.4, taper: 1.6),
@@ -112,11 +112,11 @@ Level(
                     ),
                     // Its brow, sloping down to the brink: bare stone, to show where to
                     // stand. It reaches back under the turf, so that the brink the ferry
-                    // is boarded from is one straight edge, x 17.
+                    // is boarded from is one straight edge, x 17.05.
                     Massif(
                         skin: (top: [(depth: 0.1, material: Limestone)], side: [(depth: 0.5, material: Limestone)], under: [(depth: 0.5, material: Limestone)], core: Rock),
                         parts: [
-                            Mass(outline: (points: [(17.0, 13.0), (17.0, 10.8), (17.0, 9.0), (18.0, 9.0), (19.0, 7.9), (20.6, 7.9), (21.9, 7.9), (22.5, 9.0), (23.9, 9.6), (22.9, 11.2), (20.0, 12.8)]),
+                            Mass(outline: (points: [(17.15, 13.0), (17.1, 11.2), (17.05, 10.6), (17.05, 9.0), (18.0, 9.0), (19.0, 7.9), (20.6, 7.9), (21.9, 7.9), (22.5, 9.0), (23.9, 9.6), (22.9, 11.2), (20.0, 12.8)]),
                                  top: 15.0, rim: 13.2, bottom: 12.4, taper: 2.0,
                                  slope: Some((from: (20.0, 10.0), to: (20.0, 7.7), rise: -1.6)))],
                     ),
@@ -206,12 +206,12 @@ Level(
 
                     // S1, with the piper, and its root. The brink is
                     // straight, and stands where it is measured from, at the two docks:
-                    // z 31.4 about x 15.3 and z 39.6 about x 20.
+                    // z 31.4 about x 15.3 and z 39.45 about x 20.
                     Massif(
                         blend: 1.5, fuse: 3.0,
                         skin: (top: [(depth: 0.5, material: Grass), (depth: 2.5, material: Dirt)], side: [(depth: 1.0, material: Limestone)], core: Limestone),
                         parts: [
-                            Mass(outline: (points: [(11.0, 32.4), (12.8, 31.4), (15.3, 31.4), (18.0, 31.4), (22.6, 31.2), (24.6, 32.4), (25.2, 35.2), (24.6, 38.4), (22.8, 39.6), (20.0, 39.6), (17.4, 39.6), (14.0, 38.9), (11.4, 39.4), (10.6, 36.0)]),
+                            Mass(outline: (points: [(11.0, 32.4), (12.8, 31.4), (15.3, 31.4), (18.0, 31.4), (22.6, 31.2), (24.6, 32.4), (25.2, 35.2), (24.6, 38.4), (22.8, 39.45), (20.0, 39.45), (17.4, 39.45), (14.0, 38.9), (11.4, 39.4), (10.6, 36.0)]),
                                  top: 10.0, shoulder: 0.1, swell: 0.2, rim: 8.4, bottom: 6.0, taper: 4.0),
                             Mass(outline: (points: [(12.0, 32.6), (17.0, 32.0), (23.4, 32.4), (24.0, 36.4), (22.0, 38.8), (13.0, 38.4)]),
                                  top: 7.5, rim: 3.5, bottom: -4.0, taper: 3.2),
