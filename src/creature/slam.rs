@@ -151,7 +151,7 @@ impl Slam {
     }
 
     /// Let the body down, or up again, `dt` more, whatever broke the hop off.
-    fn let_down(&mut self, dt: f32, gravity: f32) {
+    fn move_body(&mut self, dt: f32, gravity: f32) {
         let config = &self.config;
         let flight = config.flight(gravity);
         let down = dt / ((DOWN_BY - 0.5) * flight);
@@ -230,7 +230,7 @@ impl Slam {
             ),
         };
         self.phase = phase;
-        self.let_down(dt, gravity);
+        self.move_body(dt, gravity);
         now
     }
 }

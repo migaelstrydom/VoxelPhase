@@ -124,8 +124,8 @@ pub struct StiltAnimator {
     /// How shut the eyes are held, in `[0, 1]`. Chases the mood rather
     /// than snapping to it.
     lid_close: f32,
-    /// How far its body is dropped on the ground, in `[0, 1]`: as the mood
-    /// last gave it, and let go of once it is knocked down.
+    /// How far its body is dropped on the ground, in `[0, 1]`, as the mood last
+    /// gave it.
     dropped: f32,
     /// Which way the ground it last stood on faces: its body lies on it so.
     ground_up: Vector3<f32>,
@@ -295,7 +295,7 @@ impl StiltAnimator {
         let lowered = GATHERED_DROP * mood.gathered + STUCK_DROP * mood.stuck;
         let lowered = self.carriage.dip()
             + lowered * self.config.standing_height()
-            + self.dropped * self.config.drop;
+            + self.dropped * self.config.drop();
         let carried = pelvis - Vector3::y() * lowered;
         // Dropped, it lies as the ground does, and its legs rock it no more.
         let laid = UnitQuaternion::rotation_between(&Vector3::y(), &self.ground_up)
@@ -326,7 +326,6 @@ impl StiltAnimator {
         self.lying = Some(body);
         self.tuck += (folded.clamp(0.0, 1.0) - self.tuck) * approach(TUCK_RATE, dt);
         self.lid_close += (1.0 - self.lid_close) * approach(self.config.lid_rate, dt);
-        self.dropped -= self.dropped * approach(TUCK_RATE, dt);
         self.thrust = 0.0;
         self.watching = None;
         self.idle(dt);
@@ -344,7 +343,7 @@ impl StiltAnimator {
         });
         self.skeleton.update(
             &self.config,
-            pelvis - Vector3::y() * (self.dropped * self.config.drop),
+            pelvis,
             facing,
             self.neck_pitch(0.0),
             UnitQuaternion::identity(),
@@ -702,33 +701,6 @@ mod tests {
             let back = from_body.translation + body.coords;
             assert!((back - world.translation).norm() < 1.0e-4);
         }
-    }
-
-    /// Knocked down with its body dropped on the ground, it is drawn from
-    /// there, with no jump, and stands as tall as ever afterwards.
-    #[test]
-    fn a_walker_knocked_down_while_dropped_does_not_jump() {
-        const DROP: f32 = 0.3;
-        let mut walker = walker();
-        walker.config.drop = DROP;
-        let head = |walker: &StiltAnimator| walker.poses()[0].translation.y;
-        stand(&mut walker, 1.0, Mood::default());
-        let standing = head(&walker);
-        let dropped = Mood {
-            dropped: 1.0,
-            ..Mood::default()
-        };
-        stand(&mut walker, 0.5, dropped);
-        let mut last = head(&walker);
-        assert!((standing - last - DROP).abs() < 0.03, "dropped to {last}");
-        for _ in 0..60 {
-            walker.lie(1.0 / 60.0, Isometry3::translation(0.0, 1.0, 0.0), 1.0);
-            let now = head(&walker);
-            assert!((now - last).abs() < 0.08, "jumped from {last} to {now}");
-            last = now;
-        }
-        stand(&mut walker, 1.0, Mood::default());
-        assert!((head(&walker) - standing).abs() < 0.03);
     }
 
     #[test]

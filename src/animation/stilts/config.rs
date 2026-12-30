@@ -73,9 +73,11 @@ pub struct StiltRigConfig {
     /// forward, like a man's.
     pub knee_bend: f32,
 
-    /// How far its body comes down off its legs, m, when it drops its whole
-    /// weight on the ground ([`Mood::dropped`](super::Mood::dropped)).
-    pub drop: f32,
+    /// How far below the middle of its head the underside hangs that it lands
+    /// on when it drops its body on the ground
+    /// ([`Mood::dropped`](super::Mood::dropped)), m. `None` for one that never
+    /// does.
+    pub underside: Option<f32>,
 
     pub foot_placer: FootPlacerConfig,
     /// How the body rides the legs: its dip, lean, rock and heft.
@@ -112,6 +114,14 @@ impl StiltRigConfig {
     #[inline]
     pub fn head_height(&self) -> f32 {
         self.standing_height() + self.haunch_height + self.neck_length
+    }
+
+    /// How far its body comes down off its legs, m, for its underside to lie
+    /// on the ground.
+    #[inline]
+    pub fn drop(&self) -> f32 {
+        self.underside
+            .map_or(0.0, |hangs| self.head_height() - hangs)
     }
 
     /// Overall standing height, foot centres to the crown of the head.
@@ -162,7 +172,7 @@ impl Default for StiltRigConfig {
             probe_length_factor: 1.3,
             stride_gain: 0.6,
             knee_bend: -1.0,
-            drop: 0.0,
+            underside: None,
 
             foot_placer: FootPlacerConfig::default(),
             carriage: Carriage::default(),

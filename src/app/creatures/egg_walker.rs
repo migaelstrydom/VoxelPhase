@@ -150,7 +150,7 @@ impl EggWalkerDef {
             stride_gain: 0.6,
             // Knees that bend the way a man's do.
             knee_bend: 1.0,
-            drop: 0.0,
+            underside: None,
             foot_placer: FootPlacerConfig::default(),
             carriage: Carriage::default(),
         }

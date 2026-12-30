@@ -428,7 +428,7 @@ fn strokes(letter: char) -> &'static [&'static [(f32, f32)]] {
 impl BellCarrierDef {
     /// Its proportions: short legs, and the bell over everything above them.
     pub fn rig() -> StiltRigConfig {
-        let rig = StiltRigConfig {
+        StiltRigConfig {
             upper_leg_length: 0.2,
             lower_leg_length: 0.2,
             ankle_height: anatomy::ANKLE_RISE,
@@ -448,7 +448,8 @@ impl BellCarrierDef {
             probe_length_factor: 1.3,
             stride_gain: 0.6,
             knee_bend: 1.0,
-            drop: 0.0,
+            // The bell's lip.
+            underside: Some(LIP_DROP),
             foot_placer: FootPlacerConfig::default(),
             // A bronze bell on short legs: it waddles, rolling well over
             // each planted foot and swinging past it, slow to answer and
@@ -463,11 +464,6 @@ impl BellCarrierDef {
                 damping: 0.22,
                 ..Carriage::default()
             },
-        };
-        StiltRigConfig {
-            // The bell's lip on the ground.
-            drop: rig.head_height() - LIP_DROP,
-            ..rig
         }
     }
 
