@@ -42,7 +42,7 @@ const SPRAY_RANGE: f32 = 80.0;
 
 /// How far back up its fall, as seconds of its speed where it is gone,
 /// water broken up in the void hangs as haze: about the time it takes to
-/// break up (`SHEET_BREAKUP` in `shader/water.frag`).
+/// break up (`SHEET_BREAKUP` in `shader/fall.frag`).
 const HAZE_SPREAD: f32 = 0.6;
 
 /// Spray and mist where falls land, on budgets carried between frames.

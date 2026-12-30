@@ -52,6 +52,7 @@ mod bytecode {
     /// Water rendering shaders
     pub const WATER_VERTEX: &[u8] = embedded_spirv!("water.vert");
     pub const WATER_FRAGMENT: &[u8] = embedded_spirv!("water.frag");
+    pub const FALL_FRAGMENT: &[u8] = embedded_spirv!("fall.frag");
     pub const RIPPLE_VERTEX: &[u8] = embedded_spirv!("ripple.vert");
     pub const RIVER_VERTEX: &[u8] = embedded_spirv!("river.vert");
 
@@ -202,6 +203,11 @@ impl ShaderManager {
     /// Load the water fragment shader.
     pub fn load_water_fragment(device: &ManagedDevice) -> EngineResult<vk::ShaderModule> {
         Self::load_shader(device, bytecode::WATER_FRAGMENT, ShaderStage::Fragment)
+    }
+
+    /// Load the fragment shader of falling water.
+    pub fn load_fall_fragment(device: &ManagedDevice) -> EngineResult<vk::ShaderModule> {
+        Self::load_shader(device, bytecode::FALL_FRAGMENT, ShaderStage::Fragment)
     }
 
     /// Load a compute shader module from SPIR-V bytecode.

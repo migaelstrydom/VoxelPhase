@@ -301,7 +301,10 @@ impl<'a> FieldScene<'a> {
             .vertices
             .extend(std::iter::repeat_n(VertexSource::Curtain, vertices.len()));
         mesh.vertices.extend(vertices);
+        let first_index = mesh.sheet_indices.len() as u32;
         Curtain::join(mesh, first, beside.map(|b| b.is_none()));
+        let surface = SurfaceId(mesh.sources.slot);
+        mesh.add_sheet(surface, first_index, first + Curtain::MIDDLE);
         mesh.sources.curtains.push(CurtainSource {
             fall: (fall.from, fall.direction),
             beside: beside.map(|b| b.map(|(other, _)| (other.from, other.direction))),
@@ -578,6 +581,8 @@ impl FieldScene<'_> {
         let Some(jet) = Jet::new(&source, self.drawn_cells().surface(landing) as f32) else {
             return;
         };
+        let first_index = mesh.sheet_indices.len() as u32;
+        let middle = mesh.vertices.len() as u32 + JET_ROWS / 2 * JET_RING;
         let mut rows = Vec::with_capacity(JET_ROWS as usize + 1);
         for row in 0..=JET_ROWS {
             let first = mesh.vertices.len() as u32;
@@ -609,6 +614,7 @@ impl FieldScene<'_> {
             .map(|k| first + 1 + k % PLUNGE_CORNERS)
             .collect();
         fan(mesh, first, &ring);
+        mesh.add_sheet(SurfaceId(mesh.sources.slot), first_index, middle);
     }
 }
 
@@ -914,13 +920,11 @@ impl WaterScene for FieldScene<'_> {
         for index in 0..mesh.sources.jets.len() {
             self.jet(&mut mesh, index);
         }
-        if !mesh.indices.is_empty() || !mesh.sheet_indices.is_empty() {
+        if !mesh.indices.is_empty() || !mesh.sheets.is_empty() {
             mesh.draws.push(RiverDraw {
                 id,
                 first_index: 0,
                 index_count: mesh.indices.len() as u32,
-                first_sheet_index: 0,
-                sheet_index_count: mesh.sheet_indices.len() as u32,
             });
         }
         mesh

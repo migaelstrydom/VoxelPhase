@@ -56,18 +56,13 @@ tonemaps it with the rest of the scene.
 
 Surfaces replace the pixel and write depth; they composite with the
 refraction target themselves (refraction, absorption, their soft edges). Falls'
-curtains and jets are drawn after every surface by a second pipeline that blends by alpha
-and writes no depth (`Composite` in `pipeline.rs`), so a curtain of strands
-shows the pool it falls into, which the target does not hold. It culls back
-faces: falling water is a body with a top face and an under face, and only
+curtains and jets are drawn after every surface by a second pipeline, with a
+fragment shader of its own (`fall.frag`), that blends by alpha and writes no
+depth (`Composite` in `pipeline.rs`), so a curtain of strands shows the pool
+it falls into, which the target does not hold. It culls back faces: falling water is a body with a top face and an under face, and only
 the one turned to the eye is drawn. Falls side by side, or one inside
-another's arc, would be blended in the order they come, a far one over a
-near one; so first a depth-only pass (`SHEET_DEPTHS` in `water.frag`) lays
-the depth of every curtain where it hides at least `SHEET_SOLID` of what is
-behind it, and only the nearest solid water is blended there. It reads only
-how much the water hides (`sheetCover`), not how it is lit, so it costs a
-fraction of the blended pass, and saves as much again in falls not shaded
-behind it. Clearer water hides nothing and is blended in order, as before.
+another's arc, are blended the farthest first, each fall and jet a run of
+indices of its own (`Sheet`, `far_to_near` in `renderer.rs`).
 
 ## Meshes
 
@@ -89,8 +84,8 @@ It offers two kinds of surface:
 - **River surfaces** (`RiverMesh`, `river.vert`): every vertex at the water's
   own height, with its depth (negative over a bank, so the shore depth cuts
   a contour) and its flow, one draw per surface. A surface's falling sheets
-  are indexed apart (`sheet_indices`); `RiverParts` uploads every surface's
-  triangles, then every sheet's, and each surface has a draw for each.
+  are indexed apart (`sheet_indices`, `sheets`); `RiverParts` uploads every
+  surface's triangles, then every sheet's.
 
 ## The field
 
@@ -514,5 +509,7 @@ src/rendering/water/
 Shaders:
 ```
 shader/water.vert, ripple.vert, river.vert -- surfaces
-shader/water.frag  -- Fresnel, specular, volumetric depth, refraction
+shader/water.frag  -- a surface: Fresnel, specular, volumetric depth, refraction
+shader/fall.frag   -- falling water, and the foam where it lands
+shader/water_scene.glsl -- what both read: the scene beyond the water, and noise
 ```

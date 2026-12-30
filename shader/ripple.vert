@@ -25,7 +25,6 @@ layout(push_constant) uniform PushConstants {
     vec4 tile;   // (origin x, origin z, layer, sealed edges: +x, -x, +z, -z)
 } pc;
 
-layout(location = 0) out vec3 fragNormal;
 layout(location = 1) out vec3 fragWorldPos;
 layout(location = 2) flat out int fragLayer;
 layout(location = 3) flat out vec2 fragTileOrigin;
@@ -34,11 +33,7 @@ layout(location = 5) out float fragWetDepth;
 layout(location = 6) flat out vec2 fragWetRange;
 layout(location = 7) out vec4 fragSwell;
 layout(location = 8) flat out int fragMasked;
-layout(location = 9) out vec4 fragSheet;
-layout(location = 11) out vec2 fragFace;
 layout(location = 12) out float fragAir;
-layout(location = 13) out vec2 fragLife;
-layout(location = 10) out float fragFray;
 
 
 // Water depth at a column corner; none where no wet column touches it.
@@ -99,16 +94,11 @@ void main() {
 
     vec3 position = vec3(xz.x, level + swell.x + ripple, xz.y);
     gl_Position = pc.proj * pc.view * vec4(position, 1.0);
-    fragNormal = vec3(0.0, 1.0, 0.0);
     fragSwell = vec4(pc.body.y * swellShoreFade(depth), pc.body.z, pc.body.w, windPeakAt(xz));
     fragWorldPos = position;
     fragLayer = layer;
     fragMasked = 1;
-    fragSheet = vec4(0.0);
-    fragFace = vec2(0.0);
     fragAir = 0.0;
-    fragLife = vec2(1.0e9, -1.0e9);
-    fragFray = 0.0;
     fragTileOrigin = origin;
     fragFlow = vec2(0.0);
     // No field depth here: taken as deep, never as a film, and without a shore.

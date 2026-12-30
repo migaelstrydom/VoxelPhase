@@ -389,6 +389,10 @@ pub(super) struct Curtain {
 }
 
 impl Curtain {
+    /// The vertex halfway down its middle strand's top face, counted from
+    /// its first.
+    pub const MIDDLE: u32 = CURTAIN_ROWS + 1 + CURTAIN_ROWS / 2;
+
     /// The curtain of `fall` as the water's clock stands at `clock`,
     /// running on at each end of its lip into the fall `beside` it there,
     /// if any, and hung along its lip from the surface at `hung`: at its
@@ -609,6 +613,8 @@ mod tests {
         );
         let foot = middle[rows - 1];
         assert!((at(&foot) - fall(0.25).foot.coords).norm() < 1e-4);
+        let halfway = &vertices[Curtain::MIDDLE as usize];
+        assert_eq!(at(halfway), at(&middle[rows / 2]));
         assert!(foot.normal.x > 0.9, "facing out once it falls fast");
         assert_eq!(foot.sheet.x, foot.sheet.y);
         assert_eq!(vertices.len(), Curtain::vertex_count([true, true]));

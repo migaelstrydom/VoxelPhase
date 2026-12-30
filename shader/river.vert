@@ -8,10 +8,10 @@
 #include "ripple.glsl"
 
 // A river surface: each vertex at the water's own height, carrying its depth
-// (negative over a bank) and its flow. Falling water is a body with a top
-// face and an under face, each vertex carrying its face's normal; the surface
-// faces up. The fragment shader cuts the surface
-// where the depth falls below the shore depth, so a shoreline is a contour.
+// (negative over a bank) and its flow. `water.frag` cuts it where the depth
+// falls below the shore depth, so a shoreline is a contour. Falling water,
+// which `fall.frag` draws, is a body with a top face and an under face, each
+// vertex carrying its face's normal.
 //
 // Where its chunk's ripple tile is awake, each vertex is lifted by the tile's
 // ripples, and the fragment shader takes their normal per pixel.
@@ -40,7 +40,7 @@ layout(location = 0) out vec3 fragNormal;
 layout(location = 1) out vec3 fragWorldPos;
 layout(location = 2) flat out int fragLayer;
 layout(location = 3) flat out vec2 fragTileOrigin;
-layout(location = 4) out vec2 fragFlow;
+layout(location = 4) out vec2 fragFlow; // on falling water, where it left its lip
 layout(location = 5) out float fragWetDepth;
 layout(location = 6) flat out vec2 fragWetRange;
 layout(location = 7) out vec4 fragSwell;
@@ -75,7 +75,7 @@ void main() {
     vec2 xz = inXz + square * inSheet.z * inFray * FRAY_REACH;
     vec3 position = vec3(xz.x, surface + swell.x + ripple, xz.y);
     gl_Position = pc.proj * pc.view * vec4(position, 1.0);
-    fragNormal = inSheet.y > 0.0 ? inNormal : vec3(0.0, 1.0, 0.0);
+    fragNormal = inNormal;
     fragSwell = vec4(amplitude * swellShoreFade(depth), pc.body.z, pc.body.w, windPeakAt(xz));
     fragWorldPos = position;
     fragLayer = layer;

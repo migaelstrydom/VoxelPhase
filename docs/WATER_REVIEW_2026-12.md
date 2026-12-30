@@ -69,7 +69,7 @@ steps, in order; none is large.
 | | Finding | Seen as | Effort |
 |---|---|---|---|
 | D1 ✔ | A third cell parts two squares that are one water | holes in fast water | medium; prototype |
-| D2 ✔ | A thin fall removes the fall behind it | holes and torn tongues in falls | one number, then check the GPU |
+| D2 ✔ ☑ | A thin fall removes the fall behind it | holes and torn tongues in falls | one number, then check the GPU |
 | D3 ✔ | Shore pieces laid by two squares do not meet | bright lines along shores | medium; prototype |
 | D4 ✔ | Falls come away from the water they leave | slits at lips, sheets ending in the air | small; prototypes |
 | D5 ✔ | Chunks lay shared corners from different moments | seams on the 8 m grid | small; prototype |
@@ -187,6 +187,14 @@ of 0.6, and nothing else changed, the holes at 3 s turn into soft spray, and the
 tongues that hang over the torrent at 2 s are gone. More falls are then shaded behind one
 another, so check the GPU time of a close view. If half-clear falls then show in the wrong
 order, which is what the bar was put in for (c4319c3b), sort the curtains by distance.
+
+**☑ Fixed** by sorting, not by the bar: the depth pass is gone, and falls and jets are
+blended the farthest first (`Sheet`, `far_to_near`), so every one of them shows through
+those in front of it. Shading every layer cost 1.5 ms more in a close view of W1's breach
+(gpu/water at 2400×1600: 11.3 ms before, 12.8 after). Falling water was paying for the
+shore, the wind and the refraction of a surface, none of which it uses, so it now has a
+fragment shader of its own (`fall.frag`): 8.7 ms, and `water.frag` no longer asks what it
+is drawing.
 
 ### D3 ✔ The pieces of a shore do not meet
 
@@ -1063,7 +1071,7 @@ So that nobody spends time on them again:
 
 ## 10. Suggested order of work
 
-1. **Three small ones, for what is seen most**: F1 with F3's line (one line each,
+1. ☑ **Three small ones, for what is seen most**: F1 with F3's line (one line each,
    then a look at the rooms with streams); F2 (falls looked up by their lip, foam carried
    over); and D2 (one number, after a look at the GPU time of a close view).
 2. **Make the rest visible (D6, B6).** The two probes as permanent audits, and the viewer's
@@ -1080,5 +1088,6 @@ So that nobody spends time on them again:
    the solver's results down. Worth doing for its own sake: Q2 and Q4 are where new bugs
    would come from.
 7. **The split itself**, for the last millisecond, if it is still wanted by then.
+   *Decided: not needed for a millisecond.*
 8. **For you to decide**: B2 and B3 change how floating things feel, and P3 how the sea
-   behaves. Each wants a play test.
+   behaves. Each wants a play test. *Decided: all three are to be made.*

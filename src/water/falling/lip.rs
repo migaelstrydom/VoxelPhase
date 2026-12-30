@@ -20,7 +20,7 @@ const LEDGE: f64 = 0.2;
 
 /// How far water falling into the void, off the world's edge, is followed,
 /// m: until it has broken up in the air, as `SHEET_BREAKUP` in
-/// `shader/water.frag` draws it. Nothing catches it, so there is nowhere
+/// `shader/fall.frag` draws it. Nothing catches it, so there is nowhere
 /// else for it to end.
 pub const VOID_DROP: f64 = 30.0;
 
@@ -117,13 +117,13 @@ mod tests {
     #[test]
     fn the_void_drop_is_where_the_shader_has_broken_falling_water_up() {
         let glsl =
-            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/shader/water.frag"))
-                .expect("shader/water.frag");
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/shader/fall.frag"))
+                .expect("shader/fall.frag");
         let breakup = glsl
             .split_once("SHEET_BREAKUP = vec2(")
             .and_then(|(_, rest)| rest.split_once(')'))
             .map(|(pair, _)| pair)
-            .expect("water.frag declares SHEET_BREAKUP");
+            .expect("fall.frag declares SHEET_BREAKUP");
         let gone: f64 = breakup
             .split(',')
             .nth(1)

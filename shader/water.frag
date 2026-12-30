@@ -7,6 +7,7 @@
 #include "swell.glsl"
 #include "chop.glsl"
 #include "aerial.glsl"
+#include "water_scene.glsl"
 
 // --- Tuning constants ---
 const float REFRACTION_STRENGTH = 0.01;
@@ -30,48 +31,6 @@ const vec3  SSS_COLOR = vec3(0.15, 0.5, 0.4);
 const float FLOW_PERIOD = 2.0;
 // Steepest a ripple may tilt the normal: past this the surface is noise.
 const float MAX_RIPPLE_SLOPE = 1.0;
-// How fast falling water's two layers of streaks run down it, m/s.
-const float SHEET_FALL_SPEED = 4.0;
-const float SHEET_FALL_SPEED_FINE = 6.5;
-// How far water falls clear and glassy before it is white water, m.
-const float SHEET_GLASS_DROP = 0.8;
-// How far above its foot falling water breaks up into the spray it lands in,
-// m.
-const float SHEET_FOOT_FADE = 0.7;
-// How far falling water drops before it breaks up in the air, m: its ropes
-// part from the first, and by the second it is all spray and gone. Only
-// water falling into the void goes so far, and is followed that far
-// (`VOID_DROP` in `src/water/falling/lip.rs`; a test holds them together).
-const vec2 SHEET_BREAKUP = vec2(14.0, 30.0);
-// How thick falling glass is when it is two-thirds opaque, m.
-const float SHEET_GLASS_THICKNESS = 0.15;
-// How far light wraps round a falling curtain past its terminator: white
-// water scatters it, so its shadowed side is only dimmer.
-const float SHEET_WRAP = 0.4;
-// How much of the light falling on the far side of a curtain comes through
-// it: seen from under, white water is lit from above.
-const float SHEET_THROUGH = 0.8;
-// Most of the sky a falling sheet mirrors where it is seen edge on. Its face
-// is ruffled; mirrored whole, the line along which it turns away from the eye
-// is drawn across the fall as a bright wire.
-const float SHEET_MAX_MIRROR = 0.25;
-// How far the ropes of white water stand out of a curtain, as the slope
-// their streaks tilt its face by.
-const float SHEET_RELIEF = 0.9;
-// Most a patch of foam where falling water lands covers what is under it.
-const float PLUNGE_OPACITY = 0.8;
-// Pour depth at which falling water is a full curtain, not a few strands, m.
-const float SHEET_FULL_POUR = 0.12;
-// Whether the pipeline only lays the depth of falling water where it is
-// solid enough to hide what is behind it, before the sheets are blended:
-// then the nearest solid fall hides those behind it, whatever order they
-// are drawn in. Clearer water is blended over what is behind it unhidden.
-layout(constant_id = 0) const bool SHEET_DEPTHS = false;
-// How opaque falling water must be to hide another fall behind it.
-const float SHEET_SOLID = 0.6;
-// Share of the way from a fall's middle out to its frayed end past which it
-// frays away.
-const float FRAY_SHARE = 0.5;
 // Foam the water carries (`fragAir` on the surface): how far past covering
 // the water it must lie to cover it whole, and over what share of the
 // billows' range its patches' edges fade.
@@ -83,15 +42,6 @@ const vec2 RIDING_FOAM_DEPTH = vec2(0.03, 0.2);
 // water under the thickest foam is turned to it.
 const vec3 AERATED_COLOR = vec3(0.62, 0.86, 0.88);
 const float AERATED_SHARE = 0.4;
-// Gravity, m/s²: how long falling water has taken to drop as far as it has.
-const float FALL_GRAVITY = 9.81;
-// How far the head and the tail of a fall's water are torn up and down it, s
-// of falling, and over how long of it each fades in.
-const float FLYING_RAGGED = 0.16;
-const float FLYING_EDGE = 0.03;
-// How long behind its head a new fall's water is still broken white, s.
-const float FLYING_HEAD = 0.3;
-
 // --- Soft edges ---
 // Length of view ray through the water over which a surface fades in where
 // it meets what is behind it, m: the waterline against a bank, a body, the
@@ -137,7 +87,6 @@ const float LACE_STRETCH = 3.0;
 // shear would only tear them.
 const float MAX_CARRY_SPEED = 1.5;
 
-layout(location = 0) in vec3 fragNormal;
 layout(location = 1) in vec3 fragWorldPos;
 // The ripple tile under this fragment, or -1 where none is awake, and the
 // tile's corner.
@@ -155,42 +104,10 @@ layout(location = 7) in vec4 fragSwell;
 // Whether this is a tile's own fine grid, which covers the whole tile and is
 // masked to its body's columns.
 layout(location = 8) flat in int fragMasked;
-// On falling water: how far below its lip and its whole fall, m; which side
-// of its curtain's middle, -1 to 1 between the ends of a fall's lip; and how
-// thick the water is, m. On the foam where it lands the first is its fall
-// and 1 more and where across the foam, -1 behind its foot to 1 at its outer
-// edge. Zero on a surface. There `fragFlow` is where its water left its lip,
-// `fragFace` the way it flies, level, `fragFray` how far an end of the fall
-// frays out, and `fragAir` how much air it had taken in as it left its lip.
-layout(location = 9) in vec4 fragSheet;
-layout(location = 10) in float fragFray;
-layout(location = 11) in vec2 fragFace;
+// How much foam the water carries, 0 to 1.
 layout(location = 12) in float fragAir;
-// On falling water, how long ago its fall began and how long ago it stopped
-// pouring, s (negative while it pours): only the stretch of it its water
-// has reached, and has not yet left, is drawn.
-layout(location = 13) in vec2 fragLife;
-
-// The scene beyond the water, resolved before the water is drawn (sampled at
-// offset UVs for refraction)
-layout(set = 0, binding = 0) uniform sampler2D colorSampler;
-
-// Its depth, the farthest of each pixel's samples (sampled at both current and refracted UVs)
-layout(set = 0, binding = 1) uniform sampler2D depthSampler;
-
-layout(push_constant) uniform FragPushConstants {
-    layout(offset = 160) vec4 cameraPos;     // xyz, w = aerial visibility
-    layout(offset = 176) vec4 sunDir;
-    layout(offset = 192) vec4 projParams;    // (near, far, time, unused)
-    layout(offset = 208) vec4 screenParams;  // (width, height, unused, unused)
-} fpc;
 
 layout(location = 0) out vec4 outColor;
-
-// Linearize a [0,1] depth buffer value to a view-space distance.
-float linearizeDepth(float d, float near, float far) {
-    return near * far / (far - d * (far - near));
-}
 
 // Where the scene behind a water surface lies, seen through the point
 // `surface` of it `surfaceDist` from the eye (view depth) at `uv`.
@@ -217,35 +134,6 @@ float groundSlope(vec2 uv, vec3 surface, float surfaceDist, vec3 behind, float n
         steepest = max(steepest, abs(toward.y) / max(length(toward.xz), 1.0e-4));
     }
     return steepest;
-}
-
-// Hash-based pseudo-random for procedural noise (no texture needed).
-vec2 hash2(vec2 p) {
-    p = vec2(dot(p, vec2(127.1, 311.7)),
-             dot(p, vec2(269.5, 183.3)));
-    return fract(sin(p) * 43758.5453);
-}
-
-// Value noise with smooth interpolation.
-float valueNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-
-    float a = dot(hash2(i + vec2(0.0, 0.0)), vec2(1.0));
-    float b = dot(hash2(i + vec2(1.0, 0.0)), vec2(1.0));
-    float c = dot(hash2(i + vec2(0.0, 1.0)), vec2(1.0));
-    float d = dot(hash2(i + vec2(1.0, 1.0)), vec2(1.0));
-
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-// Two-octave FBM for richer detail.
-float fbm(vec2 p) {
-    float v = 0.0;
-    v += 0.5 * valueNoise(p);
-    v += 0.25 * valueNoise(p * 2.0 + vec2(1.7, 9.2));
-    return v;
 }
 
 // Foam's lace: the borders between drifting cells, as bubbles crowd. One at
@@ -301,18 +189,6 @@ float streakedLace(vec2 p, vec2 downstream, float time) {
     return lace;
 }
 
-// Sample a normal perturbation from procedural noise at a given position.
-// Uses central differences on the noise heightfield.
-vec3 proceduralNormal(vec2 pos, float scale, float strength) {
-    float eps = 0.1;
-    float h  = fbm(pos * scale);
-    float hx = fbm((pos + vec2(eps, 0.0)) * scale);
-    float hz = fbm((pos + vec2(0.0, eps)) * scale);
-    float dx = (hx - h) / eps * strength;
-    float dz = (hz - h) / eps * strength;
-    return normalize(vec3(-dx, 1.0, -dz));
-}
-
 // Where the scene seen through the water at `screenUV` is looked up, for
 // something `opticalDepth` metres of view ray beyond the surface. Nothing
 // under 0.5 m shifts: at that depth the offset would be too small to clear
@@ -321,198 +197,6 @@ vec2 refractedLookup(vec2 screenUV, vec3 N, float opticalDepth) {
     float refractionDepth = smoothstep(0.5, 2.0, opticalDepth) * 3.0;
     vec2 offset = N.xz * REFRACTION_STRENGTH * refractionDepth;
     return clamp(screenUV + offset, vec2(0.001), vec2(0.999));
-}
-
-// The streaks of falling water whose water left its lip at `lip`, flying the
-// way `facing` does, at height `y`: a coarse layer and a fine one, each
-// falling at its own speed. They hang from the lip, so they run straight down
-// a curtain however it is thrown, and are laid along whichever of the world's
-// axes the curtain runs along (both, faded into each other, for one running
-// between them), so they run on from each fall to the next round any lip.
-vec2 sheetStreaks(vec2 lip, vec2 facing, float y, float time) {
-    vec2 weight = facing * facing;
-    weight /= max(weight.x + weight.y, 1.0e-4);
-    // How far along the lip one pixel covers: seen edge on, a curtain's
-    // streaks are finer than its pixels, and are left out before they alias.
-    vec2 grain = fwidth(lip);
-    vec2 streaks = vec2(0.0);
-    for (int axis = 0; axis < 2; axis++) {
-        // A curtain facing along x runs along z, and the other way about.
-        float share = axis == 0 ? weight.x : weight.y;
-        if (share < 0.03) {
-            continue;
-        }
-        float along = axis == 0 ? lip.y : lip.x + 31.7;
-        float pixel = axis == 0 ? grain.y : grain.x;
-        vec2 laid = vec2(
-            fbm(vec2(along * 6.0, (y + time * SHEET_FALL_SPEED) * 0.35)),
-            fbm(vec2(along * 14.0 + 3.1, (y + time * SHEET_FALL_SPEED_FINE) * 0.7))) / 1.5;
-        vec2 blurred = smoothstep(vec2(0.25), vec2(0.6), pixel * vec2(6.0, 14.0));
-        streaks += share * mix(laid, vec2(0.5), blurred);
-    }
-    return streaks;
-}
-
-// The face normal `N` tilted by the slope of a height `h` laid over the
-// surface, from its screen-space derivatives (Mikkelsen 2010): relief with
-// no second look at the height.
-vec3 embossed(vec3 N, float h, float scale) {
-    vec3 across = dFdx(fragWorldPos);
-    vec3 down = dFdy(fragWorldPos);
-    vec3 r1 = cross(down, N);
-    vec3 r2 = cross(N, across);
-    float area = dot(across, r1);
-    vec3 slope = sign(area) * (dFdx(h) * r1 + dFdy(h) * r2);
-    return normalize(abs(area) * N - scale * slope);
-}
-
-// How much of a fall's water is there `seconds` into its fall, 0 to 1: none
-// ahead of its first water, which has fallen only as long as the fall has
-// run, and none behind its last, which left the lip when it stopped. Each
-// end is `ragged` (-0.5 to 0.5) by a share of a second, so the water's head
-// and tail are torn, not cut.
-float flying(float seconds, float ragged) {
-    float torn = ragged * FLYING_RAGGED;
-    float head = fragLife.x - seconds + torn;
-    float tail = seconds - fragLife.y + torn;
-    return smoothstep(0.0, FLYING_EDGE, head) * smoothstep(0.0, FLYING_EDGE, tail);
-}
-
-// Falling water at a fragment, as its look and how much it hides both take
-// it.
-struct Sheet {
-    // How far it has fallen from its lip, and how far its foot lies below
-    // it, m.
-    float drop;
-    float fall;
-    // Where across its lip it lies, 0 in the middle to 1 at an end.
-    float across;
-    // The face seen: the pipeline culls the one turned away.
-    vec3 face;
-    // Its streaks: the coarse layer, and both layers blended into ropes.
-    float coarse;
-    float strands;
-    // How long its water has been falling, s.
-    float seconds;
-    // How white it is, 0 for glass to 1 for white water.
-    float aerated;
-    // How full a curtain it pours, and how much of its glass's depth it
-    // has, 0 to 1.
-    float pour;
-    float body;
-};
-
-Sheet sheetHere(float time) {
-    Sheet s;
-    s.drop = max(fragSheet.x, 0.0);
-    s.fall = max(fragSheet.y, 1.0e-3);
-    s.across = abs(fragSheet.z);
-    s.face = normalize(fragNormal);
-    vec2 facing = dot(fragFace, fragFace) > 1.0e-6 ? normalize(fragFace) : vec2(1.0, 0.0);
-    vec2 streaks = sheetStreaks(fragFlow, facing, fragWorldPos.y, time);
-    s.coarse = streaks.x;
-    s.strands = 0.6 * streaks.x + 0.4 * streaks.y;
-
-    // It takes in air as it falls; a jet bursts out white already, and so
-    // does the head of water that has only just begun to fall.
-    s.seconds = sqrt(2.0 * s.drop / FALL_GRAVITY);
-    float head = 1.0 - smoothstep(0.0, FLYING_HEAD, fragLife.x - s.seconds);
-    float air = max(clamp(fragAir, 0.0, 1.0), head);
-    // Its under face springs clear of the ledge torn and white: only its
-    // top slides over the lip as glass.
-    bool under = s.face.y < -1.0e-3;
-    air = under ? 1.0 : air;
-    s.aerated = 1.0 - (1.0 - air) * (1.0 - smoothstep(0.0, SHEET_GLASS_DROP, s.drop));
-    s.pour = smoothstep(0.0, SHEET_FULL_POUR, fragWetDepth);
-    // Thick glass is deep green and hides what is behind it.
-    float thickness = max(fragSheet.w, 0.0);
-    s.body = 1.0 - exp(-thickness / SHEET_GLASS_THICKNESS);
-    return s;
-}
-
-// How much of what is behind falling water it hides, 0 to 1: its alpha,
-// with `fresnel` of the sky mirrored in its glass, `behindDepth` m in front
-// of what is behind it.
-float sheetCover(Sheet s, float fresnel, float behindDepth) {
-    // Glass is clear where it is thin and deep where it is thick; white
-    // water is ropes with air between them, closing up where much pours and
-    // where the body is thick.
-    float glassAlpha = min(mix(0.25, 0.96, s.body) + 0.25 * fresnel, 1.0) * mix(0.4, 1.0, s.pour);
-    float full = max(s.pour, s.body);
-    float strandAlpha = smoothstep(0.62 - 0.4 * full, 0.82 - 0.35 * full, s.strands + 0.12 * s.aerated);
-    float alpha = mix(glassAlpha, mix(0.92, 0.98, s.body) * strandAlpha, s.aerated);
-    // It breaks up over the white water at its foot.
-    alpha *= smoothstep(0.0, SHEET_FOOT_FADE * (0.5 + s.coarse), s.fall - s.drop);
-    // Falling far, it breaks up in the air: its ropes part, thinnest first,
-    // and the last of them go to spray.
-    float broken = smoothstep(SHEET_BREAKUP.x, SHEET_BREAKUP.y, s.drop);
-    alpha *= smoothstep(1.15 * broken - 0.15, 1.15 * broken, s.strands);
-    // A frayed end thins out into strands and is gone.
-    float frayed = s.across + (s.coarse - 0.5) * FRAY_SHARE;
-    alpha *= 1.0 - fragFray * smoothstep(1.0 - FRAY_SHARE, 1.0, frayed);
-    // Where it runs against rock, it fades into it rather than cutting it.
-    alpha *= smoothstep(0.0, 0.12, behindDepth);
-    alpha *= flying(s.seconds, s.strands - 0.5);
-    return alpha;
-}
-
-// Water falling over an edge, a body with a top face and an under face:
-// clear glass where it leaves the lip, as deep as it is thick; white water in
-// ropes as it falls and takes in air; breaking up over the pool at its foot.
-// Blended over what is drawn, by alpha.
-vec4 shadeSheet(vec3 noiseN, vec3 V, vec3 L, float behindDepth, float time) {
-    Sheet s = sheetHere(time);
-
-    // Lit by its own shape, so the curl over the lip and the round of the
-    // curtain show; its ropes stand out of it as it turns white (the coarse
-    // ones: the fine layer's would comb its highlights into hairs), and the
-    // noise ruffles it.
-    vec3 sheetN = embossed(s.face, s.coarse, SHEET_RELIEF * s.aerated);
-    sheetN = normalize(sheetN + 0.35 * vec3(noiseN.x, 0.0, noiseN.z));
-    float lit = dot(sheetN, L);
-    float wrapped = clamp((max(lit, -SHEET_THROUGH * lit) + SHEET_WRAP) / (1.0 + SHEET_WRAP), 0.0, 1.0);
-    float skyward = 0.5 + 0.5 * abs(sheetN.y);
-    vec3 H = normalize(L + V);
-    float NdotH = max(dot(sheetN, H), 0.0);
-    float fresnel = min(0.02 + 0.98 * pow(1.0 - max(dot(sheetN, V), 0.0), 5.0), SHEET_MAX_MIRROR);
-    vec3 sky = mix(vec3(0.6, 0.7, 0.8), vec3(0.25, 0.4, 0.7), max(reflect(-V, sheetN).y, 0.0));
-    vec3 tint = mix(vec3(0.10, 0.30, 0.32), vec3(0.03, 0.15, 0.17), s.body);
-    vec3 glass = mix(tint, sky, 0.1 + 0.6 * fresnel)
-        + vec3(1.0, 0.95, 0.8) * pow(NdotH, 96.0) * 0.6;
-    // White water is brightest on its ropes and bluer in the hollows between.
-    vec3 white = mix(vec3(0.62, 0.78, 0.9), vec3(0.94, 0.97, 1.0), smoothstep(0.25, 0.7, s.strands))
-        * (0.5 + 0.42 * wrapped + 0.15 * skyward)
-        + vec3(1.0, 0.95, 0.8) * pow(NdotH, 24.0) * 0.15;
-    vec3 color = mix(glass, white, s.aerated * (0.6 + 0.4 * s.strands));
-    return vec4(color, sheetCover(s, fresnel, behindDepth));
-}
-
-// Foam churned up where falling water lands, lying on the water round its
-// foot: `fragSheet.x` past the fall by 1 and where across the patch it lies,
-// from -1 behind the foot, under the fall, to 1 at its outer edge. White and
-// boiling at the foot, breaking into patches and thinning out to nothing at
-// its edges.
-vec4 shadePlunge(vec3 L, float time) {
-    float outward = abs(fragSheet.x - fragSheet.y - 1.0);
-    vec2 xz = fragWorldPos.xz;
-    // The foam is carried out from the foot as it breaks up.
-    vec2 drift = fragFace * (0.6 * time) + vec2(0.31, -0.27) * time;
-    float billows = fbm(xz * 1.7 - drift) / 1.5;
-    float froth = fbm(xz * 5.5 - drift * 1.8 + 3.7) / 1.5;
-    // Solid at the foot, in billows further out, gone before its edge, which
-    // the billows carry in and out.
-    float churn = 1.0 - outward;
-    float cover = smoothstep(0.0, 0.6, 0.9 * churn + 1.3 * (billows - 0.5) - 0.05);
-    cover *= 1.0 - smoothstep(0.45, 0.95, outward + 0.5 * (billows - 0.5));
-    float pour = smoothstep(0.0, SHEET_FULL_POUR, fragWetDepth);
-    float alpha = cover * pour * mix(0.55, 1.0, froth) * PLUNGE_OPACITY;
-    // The ends of a fall's foam thin out too.
-    float frayed = abs(fragSheet.z) + (billows - 0.5) * FRAY_SHARE;
-    alpha *= 1.0 - fragFray * smoothstep(1.0 - FRAY_SHARE, 1.0, frayed);
-    // There is foam only while water is landing.
-    alpha *= flying(sqrt(2.0 * fragSheet.y / FALL_GRAVITY), billows - 0.5);
-    vec3 color = vec3(0.92, 0.96, 1.0) * (0.74 + 0.2 * max(L.y, 0.0) + 0.16 * froth);
-    return vec4(color, alpha);
 }
 
 void main() {
@@ -525,7 +209,6 @@ void main() {
         discard;
     }
 
-    bool sheet = fragSheet.y > 0.0;
     float time = fpc.projParams.z;
     float near = fpc.projParams.x;
     float far = fpc.projParams.y;
@@ -540,18 +223,6 @@ void main() {
     vec3 behindPos = fpc.cameraPos.xyz + (fragWorldPos - fpc.cameraPos.xyz) * (terrainDist / waterDist);
     float groundDepth = fragWorldPos.y - behindPos.y;
 
-    // Laying falling water's depth needs only how much it hides, and that
-    // at its least: without the sky its glass mirrors, which only adds to
-    // it. Water pouring past its foot is foam lying on the pool, which
-    // hides no other fall.
-    if (SHEET_DEPTHS) {
-        bool poured = fragWetDepth >= fragWetRange.x && fragWetDepth <= fragWetRange.y;
-        float behind = max(terrainDist - waterDist, 0.0);
-        if (fragSheet.x > fragSheet.y || !poured || sheetCover(sheetHere(time), 0.0, behind) < SHEET_SOLID) {
-            discard;
-        }
-        return;
-    }
     float fieldSlope = fwidth(fragWetDepth) / max(footprint, 1.0e-4);
     float slope = groundSlope(screenUV, fragWorldPos, waterDist, behindPos, near, far);
 
@@ -562,20 +233,18 @@ void main() {
     // meets a wall, the wall cuts it, softened only by the contact below. A
     // skirt reads the field's depth at its cell's edge.
     float trust = 1.0 - smoothstep(GROUND_TRUSTED_DEPTH.x, GROUND_TRUSTED_DEPTH.y, fragWetDepth);
-    bool byGround = !sheet && groundDepth < fragWetDepth && trust > 0.0;
+    bool byGround = groundDepth < fragWetDepth && trust > 0.0;
     float wetDepth = byGround ? mix(fragWetDepth, groundDepth, trust) : fragWetDepth;
     // How fast the water thins across the ground, per metre of it.
     float thinning = byGround ? mix(fieldSlope, slope, trust) : fieldSlope;
     // Shallow water lies on the ground: where what is behind it lies well
     // below the field's depth, its quad stands in the air over a drop its
     // column cannot draw, and there is no water there.
-    float lifted = sheet ? 0.0
-        : trust * smoothstep(LIFTED_GAP.x, LIFTED_GAP.y, groundDepth - fragWetDepth);
+    float lifted = trust * smoothstep(LIFTED_GAP.x, LIFTED_GAP.y, groundDepth - fragWetDepth);
 
     // A river surface is drawn only where its water is deep enough: past its
     // shore depth it fades in over a wandering edge, not a cut along its
-    // triangles. A sheet's depth is how deep it pours; it is cut where
-    // nothing pours, and thins out below a full curtain on its own.
+    // triangles.
     // Only water near an edge wanders; deep water against a wall fades into
     // it straight.
     bool nearEdge = wetDepth - fragWetRange.x < FOAMY_DEPTH;
@@ -587,21 +256,18 @@ void main() {
     }
     float shoreWidth = max(SHORE_SOFTNESS_DEPTH,
                            thinning * SHORE_SOFTNESS);
-    float shore = sheet
-        ? step(fragWetRange.x, wetDepth)
-        : smoothstep(0.0, shoreWidth,
-                     wetDepth - fragWetRange.x + wander * EDGE_WANDER * shoreWidth)
-          * (1.0 - lifted);
+    float shore = smoothstep(0.0, shoreWidth,
+                             wetDepth - fragWetRange.x + wander * EDGE_WANDER * shoreWidth)
+        * (1.0 - lifted);
     if (shore <= 0.0) {
         discard;
     }
 
-    // --- The chop, and the falls' noise ---
+    // --- The chop ---
     // Running water carries its detail downstream: the chop and foam are
     // carried with the flow, in two phases that start over in turn.
     vec2 worldXZ = fragWorldPos.xz;
-    // Falling water carries where it left its lip in place of a flow.
-    vec2 flow = sheet ? vec2(0.0) : fragFlow;
+    vec2 flow = fragFlow;
     float speed = length(flow);
     float phases[2] = float[2](fract(time / FLOW_PERIOD), fract(time / FLOW_PERIOD + 0.5));
     float firstWeight = 1.0 - abs(1.0 - 2.0 * phases[0]);
@@ -610,8 +276,7 @@ void main() {
     float roughness = (1.0 + 0.2 * min(speed, 2.0)) * mix(CHOP_GUST_RANGE.x, CHOP_GUST_RANGE.y, gust);
     bool flowing = speed > 1.0e-3;
     float peak = chopPeak(fragSwell.w, speed);
-    vec2 chopSlope = !sheet && !flowing ? chopSlopeAt(worldXZ, roughness, peak, footprint) : vec2(0.0);
-    vec3 noiseN1 = vec3(0.0);
+    vec2 chopSlope = !flowing ? chopSlopeAt(worldXZ, roughness, peak, footprint) : vec2(0.0);
     float whiteNoise = 0.0;
     float lace = 0.0;
     // Foam is drawn out along the current where it runs white, and lies as
@@ -623,17 +288,15 @@ void main() {
     // edge; open water goes without.
     // A film has no foam to carry: it is what is left when the foam's water
     // has run out from under it.
-    float riding = sheet ? 0.0
-        : clamp(fragAir, 0.0, 1.0) * smoothstep(RIDING_FOAM_DEPTH.x, RIDING_FOAM_DEPTH.y, wetDepth);
-    bool foamy = !sheet && (speed > WHITE_WATER_SPEED.x || nearEdge || riding > 0.02);
+    float riding = clamp(fragAir, 0.0, 1.0)
+        * smoothstep(RIDING_FOAM_DEPTH.x, RIDING_FOAM_DEPTH.y, wetDepth);
+    bool foamy = speed > WHITE_WATER_SPEED.x || nearEdge || riding > 0.02;
     for (int p = 0; p < 2; p++) {
         // Each phase starts over at its own offset, so the restart is not
         // seen as the same pattern coming back.
         vec2 carried = -carrying * phases[p] * FLOW_PERIOD + vec2(0.5 * float(p), 0.37 * float(p));
         float weight = p == 0 ? firstWeight : 1.0 - firstWeight;
-        if (sheet) {
-            noiseN1 += weight * proceduralNormal(worldXZ + carried + vec2(time * 0.3, time * 0.2), 0.5, 0.07 + 0.015 * min(speed, 2.0));
-        } else if (flowing) {
+        if (flowing) {
             // No offset of its own: the waves already differ from one restart
             // to the next, and as the current dies away both phases must come
             // to the still water's chop, or a seam shows where it stops.
@@ -750,14 +413,6 @@ void main() {
     // --- Subsurface scattering approximation ---
     float sss = pow(max(dot(V, -L), 0.0), 4.0) * (1.0 - depthFactor) * SSS_INTENSITY;
     color += SSS_COLOR * sss;
-
-    if (sheet) {
-        // Past its foot, falling water is the foam where it lands.
-        vec4 fall = fragSheet.x > fragSheet.y ? shadePlunge(L, time)
-                                              : shadeSheet(noiseN1, V, L, opticalDepth, time);
-        outColor = vec4(applyAerialPerspective(fall.rgb, fragWorldPos, fpc.cameraPos, L), fall.a);
-        return;
-    }
 
     // --- Foam: a frill along the edge, lace where a river runs fast ---
     // Both are lace broken into patches, so neither reads as a net.

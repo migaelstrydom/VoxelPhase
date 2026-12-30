@@ -1,7 +1,7 @@
 //! River surfaces as the renderer holds them: vertices that carry their own
 //! surface height, depth and flow, and one draw per surface. A surface's
-//! falling sheets are indexed apart from it, because they are drawn after
-//! every surface, blended over them.
+//! falling sheets are indexed apart from it, and each apart from the others,
+//! because they are blended over every surface, the farthest first.
 
 use nalgebra::Point3;
 
@@ -18,9 +18,19 @@ pub struct RiverDraw {
     /// Its surface's triangles, in `RiverMesh::indices`.
     pub first_index: u32,
     pub index_count: u32,
-    /// Its falling sheets' triangles, in `RiverMesh::sheet_indices`.
-    pub first_sheet_index: u32,
-    pub sheet_index_count: u32,
+}
+
+/// One body of falling water, with the foam where it lands: a fall's
+/// curtain, or a jet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sheet {
+    /// The surface it was built with.
+    pub surface: SurfaceId,
+    /// Its triangles, in `RiverMesh::sheet_indices`.
+    pub first_index: u32,
+    pub index_count: u32,
+    /// The vertex halfway along it, which says how far away it is.
+    pub middle: u32,
 }
 
 /// River surfaces, in one vertex and index buffer.
@@ -30,6 +40,7 @@ pub struct RiverMesh {
     pub indices: Vec<u32>,
     /// The falling sheets' triangles, into the same vertices.
     pub sheet_indices: Vec<u32>,
+    pub sheets: Vec<Sheet>,
     pub draws: Vec<RiverDraw>,
     /// Where each vertex reads its water, for a surface that can be read
     /// again without being built; empty for one that cannot, and in a mesh
@@ -52,6 +63,17 @@ impl RiverMesh {
         Some(AABB::new(min, max))
     }
 
+    /// Note the falling sheets' triangles from `first_index` on as one body
+    /// of falling water of `surface`, `middle` the vertex halfway along it.
+    pub fn add_sheet(&mut self, surface: SurfaceId, first_index: u32, middle: u32) {
+        self.sheets.push(Sheet {
+            surface,
+            first_index,
+            index_count: self.sheet_indices.len() as u32 - first_index,
+            middle,
+        });
+    }
+
     /// Add another mesh's surfaces after this one's.
     pub fn append(&mut self, other: &RiverMesh) {
         let base = self.vertices.len() as u32;
@@ -61,9 +83,13 @@ impl RiverMesh {
         self.indices.extend(other.indices.iter().map(|i| i + base));
         self.sheet_indices
             .extend(other.sheet_indices.iter().map(|i| i + base));
+        self.sheets.extend(other.sheets.iter().map(|s| Sheet {
+            first_index: s.first_index + first_sheet,
+            middle: s.middle + base,
+            ..*s
+        }));
         self.draws.extend(other.draws.iter().map(|d| RiverDraw {
             first_index: d.first_index + first,
-            first_sheet_index: d.first_sheet_index + first_sheet,
             ..*d
         }));
     }

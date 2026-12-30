@@ -29,6 +29,7 @@ use super::divide::WaterPatch;
 use super::ocean_ring::RING_TILE;
 use super::patches::SurfacePatches;
 use super::pipeline::{WaterPipeline, BODY_PUSH_OFFSET, FRAGMENT_PUSH_OFFSET};
+use super::river_mesh::{RiverMesh, Sheet};
 use super::river_parts::RiverParts;
 use super::scene::{MeshKey, WaterMesh, WaterScene};
 use super::vertex::FineVertex;
@@ -126,8 +127,6 @@ enum WaterSurface {
     Ripples,
     /// The falling sheets of the river surfaces, drawn last and blended.
     Sheets,
-    /// The same sheets' solid parts, laid in depth before they are blended.
-    SheetDepths,
 }
 
 /// One draw of the frame's plan, with every constant it pushes.
@@ -573,18 +572,12 @@ impl WaterRenderer {
             });
         }
 
-        // Falling sheets are drawn over every surface, so they blend over
-        // the pool they fall into, after every one's solid parts are laid
-        // in depth: blended in the order they come, a far fall drawn after
-        // a near one would be drawn over it.
-        let sheet_base = self.rivers.sheet_base();
-        let sheets_from = self.plan.len();
-        for draw in &self.rivers.mesh().draws {
-            if draw.sheet_index_count == 0 || !seen.contains(&draw.id) {
-                continue;
-            }
+        // Falling sheets are blended over every surface, so over the pool
+        // they fall into, and over one another, the farthest first.
+        let base = rivers.sheet_base();
+        for (first_index, index_count) in far_to_near(rivers.mesh(), &seen, view.camera) {
             self.plan.push(PlannedDraw {
-                surface: WaterSurface::SheetDepths,
+                surface: WaterSurface::Sheets,
                 constants: [
                     -1.0,
                     swell.amplitude,
@@ -595,18 +588,10 @@ impl WaterRenderer {
                     0.0,
                     0.0,
                 ],
-                first_index: sheet_base + draw.first_sheet_index,
-                index_count: draw.sheet_index_count,
+                first_index: base + first_index,
+                index_count,
             });
         }
-        let blended: Vec<PlannedDraw> = self.plan[sheets_from..]
-            .iter()
-            .map(|draw| PlannedDraw {
-                surface: WaterSurface::Sheets,
-                ..*draw
-            })
-            .collect();
-        self.plan.extend(blended);
 
         self.view = Some(*view);
         Ok(patches)
@@ -689,7 +674,7 @@ impl WaterRenderer {
         match surface {
             WaterSurface::Basins => self.slots[self.slot].buffers.as_ref(),
             WaterSurface::Ocean => self.ocean_slots[self.slot].buffers.as_ref(),
-            WaterSurface::Rivers | WaterSurface::Sheets | WaterSurface::SheetDepths => {
+            WaterSurface::Rivers | WaterSurface::Sheets => {
                 self.river_slots[self.slot].buffers.as_ref()
             }
             WaterSurface::Ripples => Some(&self.fine_grid),
@@ -702,7 +687,6 @@ impl WaterRenderer {
             WaterSurface::Rivers => self.pipeline.river_pipeline(),
             WaterSurface::Ripples => self.pipeline.fine_pipeline(),
             WaterSurface::Sheets => self.pipeline.sheet_pipeline(),
-            WaterSurface::SheetDepths => self.pipeline.sheet_depth_pipeline(),
         }
     }
 }
@@ -842,6 +826,35 @@ impl WaterRenderer {
     }
 }
 
+/// The runs of `mesh`'s falling sheets' indices to draw, as (first, count),
+/// to blend each sheet of the surfaces `seen` over those farther from
+/// `camera`. Sheets that follow on in the indices too are one run.
+fn far_to_near(
+    mesh: &RiverMesh,
+    seen: &FxHashSet<SurfaceId>,
+    camera: Vector3<f32>,
+) -> Vec<(u32, u32)> {
+    let distance = |sheet: &Sheet| {
+        let middle = &mesh.vertices[sheet.middle as usize];
+        (Vector3::new(middle.xz.x, middle.surface, middle.xz.y) - camera).norm_squared()
+    };
+    let mut sheets: Vec<(f32, &Sheet)> = (mesh.sheets.iter())
+        .filter(|sheet| seen.contains(&sheet.surface))
+        .map(|sheet| (distance(sheet), sheet))
+        .collect();
+    sheets.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for (_, sheet) in sheets {
+        match runs.last_mut() {
+            Some((first, count)) if *first + *count == sheet.first_index => {
+                *count += sheet.index_count;
+            }
+            _ => runs.push((sheet.first_index, sheet.index_count)),
+        }
+    }
+    runs
+}
+
 /// Bytes a wind map of `texels` texels takes, with its header.
 fn wind_bytes(texels: usize) -> vk::DeviceSize {
     ((WIND_HEADER + texels.max(1)) * std::mem::size_of::<f32>()) as vk::DeviceSize
@@ -909,5 +922,41 @@ fn bytemuck_cast_slice(slice: &[f32]) -> &[u8] {
             slice.as_ptr() as *const u8,
             slice.len() * std::mem::size_of::<f32>(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::Vector4;
+
+    use super::*;
+    use crate::rendering::water::RiverVertex;
+
+    #[test]
+    fn falling_sheets_are_drawn_farthest_first() {
+        // Four sheets a metre apart along x, the last of a surface out of view.
+        let (near, hidden) = (SurfaceId(1), SurfaceId(2));
+        let mut mesh = RiverMesh::default();
+        for (i, surface) in [near, near, near, hidden].into_iter().enumerate() {
+            mesh.vertices.push(RiverVertex {
+                xz: Vector2::new(i as f32, 0.0),
+                surface: 0.0,
+                depth: 1.0,
+                flow: Vector2::zeros(),
+                face: Vector2::zeros(),
+                sheet: Vector4::zeros(),
+                normal: Vector3::y(),
+                fray: 0.0,
+                air: 0.0,
+                life: RiverVertex::ALWAYS,
+            });
+            let first = mesh.sheet_indices.len() as u32;
+            mesh.sheet_indices.extend([i as u32; 6]);
+            mesh.add_sheet(surface, first, i as u32);
+        }
+        let seen = FxHashSet::from_iter([near]);
+        let from = |x: f32| far_to_near(&mesh, &seen, Vector3::new(x, 0.0, 0.0));
+        assert_eq!(from(-5.0), [(12, 6), (6, 6), (0, 6)]);
+        assert_eq!(from(5.0), [(0, 18)], "one run where they follow on");
     }
 }

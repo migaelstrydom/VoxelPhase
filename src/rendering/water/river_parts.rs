@@ -152,6 +152,7 @@ impl RiverParts {
         self.joined.vertices.clear();
         self.joined.indices.clear();
         self.joined.sheet_indices.clear();
+        self.joined.sheets.clear();
         self.joined.draws.clear();
         for part in self.parts.values_mut() {
             part.joined_at = self.joined.vertices.len();
