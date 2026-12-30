@@ -330,9 +330,9 @@ fn high_water_let_go_opens_every_way_on() {
             "the crate up at the floor's level, 18.0",
         ),
         (
-            "pool",
-            19.0..21.0,
-            "a swim in at the door, from 19.0 to 21.5",
+            "shaft",
+            20.3..21.5,
+            "a hop out over its lip, 21.5, and no flood over that",
         ),
         (
             "cistern",

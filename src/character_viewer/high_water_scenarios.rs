@@ -23,7 +23,7 @@ pub fn catalogue() -> Vec<Scenario> {
 }
 
 fn high_water() -> Scenario {
-    let stages = [rise(), drain(), raft(), how_high(), ride(), home()];
+    let stages = [rise(), drain(), raft(), lift(), ride(), home()];
     Scenario {
         name: "high_water",
         summary: "High Water: the whole ring, the ride down and the brazier",
@@ -118,25 +118,21 @@ fn raft() -> Vec<Beat> {
     ]
 }
 
-/// Down to the shelf, the pool's dam at the height that suits the door, and
-/// round to swim for it.
-fn how_high() -> Vec<Beat> {
+/// Down the pit's steps and through its tunnel into the shaft; from there the
+/// pool's dam, back up the tunnel; up with the water and out.
+fn lift() -> Vec<Beat> {
     vec![
-        walk((-39.0, -69.5), (-47.5, -72.5)).named("to the ramp"),
-        walk((-47.5, -72.5), (-52.0, -81.0)).named("down to the shelf"),
-        lob(28.0, [-52.0, 20.0, -81.0], [-37.0, 20.5, -80.0]).named("the pool's dam"),
-        walk((-52.0, -81.0), (-47.3, -72.2)).named("back up"),
-        walk((-47.3, -72.2), (-36.0, -72.5)).named("round the rim"),
-        walk((-36.0, -72.5), (-29.0, -72.5)).named("round the rim"),
-        walk((-29.0, -72.5), (-28.8, -76.0)).named("in"),
-        swim((-29.0, -76.0), (-29.0, -80.0)),
-        swim((-29.0, -80.0), (-21.5, -80.0)),
-        walk((-21.5, -80.0), (-20.5, -80.0)).named("in at the door"),
-        jump(1.0, 1.0, 0.0).named("in at the door"),
-        walk((-20.5, -80.0), (-8.0, -80.0)).named("through"),
-        walk((-8.0, -80.0), (-1.2, -80.0)).named("to the dock"),
-        await_platform(1.2, 1.6, 24.95, -80.0).named("wait for it"),
-        walk((-1.2, -80.0), (1.2, -80.0)).named("aboard"),
+        walk((-39.0, -69.5), (-39.1, -74.9)).named("to the steps"),
+        walk((-39.1, -75.0), (-32.4, -75.0)).named("down the steps"),
+        walk((-32.4, -75.0), (-33.0, -80.0)).named("across the pit"),
+        walk((-33.0, -80.0), (-22.5, -80.0)).named("through the tunnel"),
+        lob(27.0, [-22.5, 13.5, -80.0], [-41.0, 19.6, -80.0]).named("the pool's dam"),
+        swim((-22.5, -80.0), (-20.6, -80.0)),
+        jump(1.2, 1.0, 0.0).named("out of the shaft"),
+        walk((-18.0, -82.0), (-17.6, -79.6)).named("level with the dock"),
+        walk((-17.6, -79.6), (-11.2, -79.6)).named("to the dock"),
+        await_platform(1.2, -8.4, 21.45, -80.0).named("wait for it"),
+        walk((-11.2, -79.6), (-8.6, -79.6)).named("aboard"),
         await_platform(0.5, 6.0, 29.35, -71.65).named("ride"),
         walk((6.0, -71.6), (6.0, -68.6)).named("off"),
     ]
