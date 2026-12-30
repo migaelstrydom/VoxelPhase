@@ -86,6 +86,7 @@ pub use collider::{Collider, ColliderDesc, ColliderMaterial, FrictionModel, HARD
 pub use collider_shape::{ColliderShape, SolidSurface, CORNER_ROUNDING};
 pub use collider_view::ColliderView;
 pub use collision_filter::{CollisionFilter, Layers};
+pub use constraint::keep_attitude::Righting;
 pub use constraint::spring::Spring;
 pub use constraint::spring_slider::SpringSlider;
 pub use constraint::suspension::{

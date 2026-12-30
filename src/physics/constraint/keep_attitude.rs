@@ -58,6 +58,16 @@ pub fn attitude(heading: &Vector3<f32>, pitch: f32) -> UnitQuaternion<f32> {
         * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), pitch)
 }
 
+/// How a body far off its attitude is turned back onto it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Righting {
+    /// How fast at most, rad/s.
+    pub rate: f32,
+    /// How hard at most, N·m about each locked axis: jammed against something,
+    /// the body leans on it no harder.
+    pub torque: f32,
+}
+
 /// How far a body at `rotation` is from its attitude, as a world-space
 /// rotation vector restricted to the two locked axes, and those axes:
 /// `(error, lateral, heading)`.
@@ -91,7 +101,7 @@ pub fn expand(
     pitch: f32,
     compliance: f32,
     max_impulse: f32,
-    righting_rate: f32,
+    righting: Option<Righting>,
     dt: f32,
     beta: f32,
     constraint_index: generational_arena::Index,
@@ -99,7 +109,13 @@ pub fn expand(
 ) -> [ConstraintRow; 2] {
     let (error, lateral, heading) = attitude_error(&body.rotation(), pitch);
 
-    let righted_now = error.cap_magnitude(righting_rate * dt / beta);
+    let (righted_now, max_impulse) = match righting {
+        Some(Righting { rate, torque }) => (
+            error.cap_magnitude(rate * dt / beta),
+            max_impulse.min(torque * dt),
+        ),
+        None => (error, max_impulse),
+    };
 
     let compliance_term = if compliance > 0.0 {
         compliance / (dt * dt)

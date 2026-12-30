@@ -97,7 +97,7 @@ fn swimmer(
         pitch: pitch.to_radians(),
         compliance: 0.0,
         max_impulse: f32::INFINITY,
-        righting_rate: f32::INFINITY,
+        righting: None,
     });
     (body, attitude)
 }

@@ -295,7 +295,7 @@ impl StiltWalker {
         // aside from each other at a walk.
         let spacing = 2.0 * radius + self.speed * self.speed / LUNGE_GRIP;
 
-        let (body_handle, upright) = {
+        let (body_handle, upright, tipping) = {
             let mut physics = world.write_resource::<PhysicsResource>();
             let body_handle = physics.world.create_body(
                 RigidBodyDesc::dynamic()
@@ -324,7 +324,7 @@ impl StiltWalker {
                     pitch: 0.0,
                     compliance: 0.0,
                     max_impulse: f32::INFINITY,
-                    righting_rate: f32::INFINITY,
+                    righting: None,
                 });
             // It gets up as the player does, however heavy and tall it is.
             let mass = physics
@@ -332,8 +332,9 @@ impl StiltWalker {
                 .body(body_handle)
                 .map_or(0.0, |body| body.mass());
             let gravity = physics.world.config().gravity.norm();
-            locomotion.down = DownConfig::tipped_at(mass * gravity * clearance);
-            (body_handle, upright)
+            let tipping = mass * gravity * clearance;
+            locomotion.down = DownConfig::tipped_at(tipping);
+            (body_handle, upright, tipping)
         };
 
         let mut entity = world
@@ -345,7 +346,7 @@ impl StiltWalker {
             .with(CharacterState::default())
             .with(locomotion)
             .with(Grounding::default())
-            .with(AttitudeControl::new(upright))
+            .with(AttitudeControl::new(upright, tipping))
             .with(animator)
             .with(posed)
             .with(Position(initial_pos.coords))

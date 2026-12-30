@@ -5,6 +5,7 @@ use smallvec::SmallVec;
 
 use crate::physics::handle::RigidBodyHandle;
 
+use super::keep_attitude::Righting;
 use super::spring_slider::{self, SpringSlider};
 use super::suspension::{self, Suspension};
 
@@ -74,12 +75,11 @@ pub enum ConstraintKind {
         /// Bound on the angular impulse each row may accumulate. As
         /// `KeepUpright`'s.
         max_impulse: f32,
-        /// How fast at most it turns the body back onto its attitude, rad/s.
-        /// Unbounded, all of the error is put right within a frame or so,
-        /// which is right for drift: a body found lying down it would spin
-        /// upright at some 75 rad/s, and what the body touches would make a
-        /// throw of that.
-        righting_rate: f32,
+        /// How it turns back a body that is far off its attitude. `None`
+        /// puts all of the error right within a frame or so, which is right
+        /// for drift: a body found lying down it would spin upright at some
+        /// 75 rad/s, and what the body touches would make a throw of that.
+        righting: Option<Righting>,
     },
 
     /// Locks all 6 DOF between two bodies (or body to world). Equivalent
@@ -565,7 +565,8 @@ impl ConstraintKind {
     /// The body this holds rigidly from tipping, and the one axis (world
     /// space) it leaves that body free to turn about: a `KeepUpright` its
     /// target up, a `KeepAttitude` world up. `None` for any other kind, and
-    /// for a hold that gives (compliant, or bounded): a body so held still
+    /// for a hold that gives (compliant, bounded, or still righting its body):
+    /// a body so held still
     /// tips under a blow.
     pub fn holds_upright(&self) -> Option<(RigidBodyHandle, UnitVector3<f32>)> {
         let (body, free, compliance, max_impulse) = match *self {
@@ -579,6 +580,7 @@ impl ConstraintKind {
                 body,
                 compliance,
                 max_impulse,
+                righting: None,
                 ..
             } => (body, Vector3::y_axis(), compliance, max_impulse),
             _ => return None,

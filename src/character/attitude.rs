@@ -3,7 +3,7 @@ use std::f32::consts::PI;
 use specs::{Component, DenseVecStorage};
 
 use crate::physics::constraint::keep_attitude;
-use crate::physics::{ConstraintHandle, ConstraintKind, PhysicsWorld};
+use crate::physics::{ConstraintHandle, ConstraintKind, PhysicsWorld, Righting};
 
 /// Within this of its attitude, rad, a body is righted: a rigid hold stands it
 /// the rest of the way at once.
@@ -11,10 +11,14 @@ pub const RIGHTED: f32 = 8.0 * PI / 180.0;
 
 /// How fast a body that was let go is turned back onto its attitude, rad/s.
 /// Quicker than a swimmer is laid over (`SwimConfig::pitch_rate`), which it
-/// has to keep up with; and slow enough that under a roof too low to stand
-/// under, neither the player nor a creature taller than them knocks itself
-/// down on it.
+/// has to keep up with; and slow enough that what it touches on the way is
+/// bumped and no more.
 const RIGHTING_RATE: f32 = 4.0;
+
+/// How hard it is turned back, as a multiple of how hard gravity tips it over:
+/// enough to stand it up from lying, and too little to do anything but lean
+/// on a roof too low to stand under.
+const RIGHTING_STRENGTH: f32 = 3.0;
 
 /// The constraint holding a character's body at its attitude, for a character
 /// whose body can lie down — to swim, or knocked down.
@@ -30,6 +34,8 @@ pub struct AttitudeControl {
     /// Whether the body, held rigidly, has still to be turned back onto its
     /// attitude, having been let go.
     righting: bool,
+    /// How it is turned back.
+    turned_back: Righting,
 }
 
 /// How firmly the attitude is held.
@@ -46,11 +52,16 @@ pub enum AttitudeHold {
 }
 
 impl AttitudeControl {
-    /// Of a body at its attitude, held by `constraint`.
-    pub fn new(constraint: ConstraintHandle) -> Self {
+    /// Of a body at its attitude, held by `constraint`, which gravity tips
+    /// over `tipping` N·m per radian it leans.
+    pub fn new(constraint: ConstraintHandle, tipping: f32) -> Self {
         Self {
             constraint,
             righting: false,
+            turned_back: Righting {
+                rate: RIGHTING_RATE,
+                torque: RIGHTING_STRENGTH * tipping,
+            },
         }
     }
 
@@ -66,7 +77,7 @@ impl AttitudeControl {
             pitch: held,
             compliance,
             max_impulse,
-            righting_rate,
+            righting,
             ..
         } = &mut constraint.kind
         {
@@ -76,10 +87,7 @@ impl AttitudeControl {
                 AttitudeHold::Sprung { compliance } => (compliance, f32::INFINITY),
                 AttitudeHold::Released => (0.0, 0.0),
             };
-            *righting_rate = match hold {
-                AttitudeHold::Rigid if self.righting => RIGHTING_RATE,
-                _ => f32::INFINITY,
-            };
+            *righting = (hold == AttitudeHold::Rigid && self.righting).then_some(self.turned_back);
         }
     }
 
@@ -117,10 +125,17 @@ mod tests {
     use crate::harm::{worst_blow, Band, HarmConfig};
     use crate::physics::bench_harness::geometry::{EmptyGeometry, FlatQuadGeometry};
     use crate::physics::{
-        ColliderDesc, PhysicsConfig, RigidBodyDesc, SequentialStepper, StaticGeometry, Stepper,
+        ColliderDesc, PhysicsConfig, RigidBodyDesc, RigidBodyHandle, SequentialStepper,
+        StaticGeometry, Stepper,
     };
 
     const FRAME_DT: f32 = 1.0 / 60.0;
+
+    /// How hard gravity tips a body of `locomotion`'s size over, N·m per radian.
+    fn tipping(world: &PhysicsWorld, body: RigidBodyHandle, locomotion: &LocomotionConfig) -> f32 {
+        let gravity = PhysicsConfig::default().gravity.norm();
+        world.body(body).unwrap().mass() * gravity * locomotion.collider_half_height
+    }
 
     /// The player's body laid on flat ground turned by `lying`, held at
     /// `hold` and the pitch `pitch` gives each frame: its rotation and
@@ -137,7 +152,7 @@ mod tests {
         let (body, constraint) = create_player_body(&mut world, at, &locomotion);
         world.body_mut(body).unwrap().set_rotation(lying);
         world.wake_body(body);
-        let mut control = AttitudeControl::new(constraint);
+        let mut control = AttitudeControl::new(constraint, tipping(&world, body, &locomotion));
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
         let ground = FlatQuadGeometry::new(50.0);
         let mut debug = DebugLines::default();
@@ -259,6 +274,9 @@ mod tests {
         }
     }
 
+    /// How far below lying a body hangs head down, rad.
+    const HEAD_DOWN: f32 = 0.7;
+
     /// What a body lies against, let go, when it is held upright again.
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum Against {
@@ -266,6 +284,9 @@ mod tests {
         Ground,
         /// A wall at its head.
         Wall,
+        /// A wall it hangs head down beside, afloat: to come upright it has to
+        /// pass through lying, for which there is no room.
+        WallAfloat,
         /// A roof as high over the ground as this share of the body's height.
         LowRoof(f32),
         /// A roof it floats up against, no ground under it.
@@ -276,14 +297,15 @@ mod tests {
 
     /// A body of `locomotion`'s size lying turned by `lying`, let go, and held
     /// upright from now on: its fastest, m/s, and its worst blow, in two
-    /// seconds.
+    /// seconds at `frame_rate`.
     fn stood_up_from(
         lying: UnitQuaternion<f32>,
         against: Against,
         locomotion: &LocomotionConfig,
+        frame_rate: f32,
     ) -> (f32, Band) {
         let (radius, half) = (locomotion.collider_radius, locomotion.collider_half_height);
-        let afloat = matches!(against, Against::Roof | Against::Slab);
+        let afloat = matches!(against, Against::WallAfloat | Against::Roof | Against::Slab);
         let mut config = PhysicsConfig::default();
         if afloat {
             config.gravity = Vector3::zeros();
@@ -291,13 +313,24 @@ mod tests {
         let mut world = PhysicsWorld::new(config);
         let at = Point3::new(3.0, radius + 0.005, 1.0);
         let (body, constraint) = create_player_body(&mut world, at, locomotion);
-        world.body_mut(body).unwrap().set_rotation(lying);
+        let turned = if against == Against::WallAfloat {
+            let head_down = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), HEAD_DOWN);
+            head_down * lying
+        } else {
+            lying
+        };
+        let reach = (half - radius) * (turned * Vector3::y()).z.abs() + radius;
+        world.body_mut(body).unwrap().set_rotation(turned);
         world.wake_body(body);
         let over = at.y + radius + 0.005;
         let (desc, half_extents) = match against {
             Against::Ground => (None, Vector3::zeros()),
             Against::Wall => (
                 Some(at + Vector3::z() * (half + 0.51)),
+                Vector3::new(5.0, 3.0, 0.5),
+            ),
+            Against::WallAfloat => (
+                Some(at + Vector3::z() * (reach + 0.51)),
                 Vector3::new(5.0, 3.0, 0.5),
             ),
             Against::LowRoof(share) => (
@@ -324,7 +357,7 @@ mod tests {
             world.wake_body(block);
         }
 
-        let mut control = AttitudeControl::new(constraint);
+        let mut control = AttitudeControl::new(constraint, tipping(&world, body, locomotion));
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
         let flat = FlatQuadGeometry::new(50.0);
         let ground: &dyn StaticGeometry = if afloat { &EmptyGeometry } else { &flat };
@@ -332,9 +365,9 @@ mod tests {
         let harm = HarmConfig::default();
         let (mut fastest, mut worst) = (0.0_f32, Band::Light);
         control.hold(&mut world, 0.0, AttitudeHold::Released);
-        for _ in 0..120 {
+        for _ in 0..(2.0 * frame_rate) as usize {
             control.hold(&mut world, 0.0, AttitudeHold::Rigid);
-            stepper.step(&mut world, FRAME_DT, ground, &[], &[], &mut debug);
+            stepper.step(&mut world, 1.0 / frame_rate, ground, &[], &[], &mut debug);
             let now = world.body(body).unwrap();
             fastest = fastest.max(now.linear_velocity().norm());
             if let Some(blow) = worst_blow(&world, body, true, &[], &harm) {
@@ -354,18 +387,26 @@ mod tests {
         for against in [
             Against::Ground,
             Against::Wall,
+            Against::WallAfloat,
+            Against::LowRoof(0.6),
             Against::LowRoof(0.7),
+            Against::LowRoof(0.85),
             Against::LowRoof(0.95),
             Against::Roof,
             Against::Slab,
         ] {
             for locomotion in [&player, &tall] {
                 for (face_up, roll) in [(false, 0.0), (true, 0.0), (false, 1.2), (true, 1.2)] {
-                    let (fastest, worst) = stood_up_from(lying(face_up, roll), against, locomotion);
-                    assert!(
-                        fastest < 4.0 && worst == Band::Light,
-                        "{against:?}, face up {face_up}, rolled {roll}: {fastest} m/s, {worst:?}"
-                    );
+                    for frame_rate in [60.0, 30.0] {
+                        let lying = lying(face_up, roll);
+                        let (fastest, worst) =
+                            stood_up_from(lying, against, locomotion, frame_rate);
+                        assert!(
+                            fastest < 4.0 && worst == Band::Light,
+                            "{against:?}, face up {face_up}, rolled {roll}, {frame_rate} fps: \
+                             {fastest} m/s, {worst:?}"
+                        );
+                    }
                 }
             }
         }

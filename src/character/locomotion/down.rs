@@ -55,7 +55,7 @@ pub struct DownConfig {
 /// How hard gravity tips the player's body over as it leans, N·m per
 /// radian: its weight times the height of its centre over the end it
 /// stands on. The default springs are tuned against it.
-const PLAYER_TIPPING: f32 = 275.0;
+pub const PLAYER_TIPPING: f32 = 275.0;
 
 impl DownConfig {
     /// The player's, for a body gravity tips over `tipping` N·m per radian
