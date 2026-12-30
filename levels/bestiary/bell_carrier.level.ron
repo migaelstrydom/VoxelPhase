@@ -24,9 +24,10 @@ Level(
                     // A low swell, so the lawn is not a table.
                     TerrainRoughness(frequency: 0.05, amplitude: 0.5, octaves: 2, seed: 3),
                 ],
-                // A stub of wall north of it, to sit out its shock behind.
+                // A stub of wall beside the way to it, to sit out its shock
+                // behind.
                 volumes: [
-                    Platform(center: (0.0, 1.6, -7.0), half_extents: (3.0, 0.5), thickness: 3.0, material: Limestone),
+                    Platform(center: (-6.0, 1.6, 8.0), half_extents: (3.0, 0.5), thickness: 3.0, material: Limestone),
                 ],
             ),
 

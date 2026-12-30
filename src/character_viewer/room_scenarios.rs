@@ -6,8 +6,9 @@ use std::f32::consts::FRAC_PI_2;
 
 use nalgebra::{Point3, Vector3};
 
-use crate::anim_viewer::{Beat, Script};
+use crate::anim_viewer::{Beat, Cue, Script};
 
+use super::moves::{jump, lob, run, walk};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 const E3: &str = "levels/rooms/e3_rubble_ramp.level.ron";
@@ -18,6 +19,7 @@ const O3: &str = "levels/rooms/o3_trampoline.level.ron";
 const B2: &str = "levels/rooms/b2_shimmy.level.ron";
 const M2: &str = "levels/rooms/m2_platform_and_column.level.ron";
 const O2: &str = "levels/rooms/o2_raft.level.ron";
+const C4: &str = "levels/rooms/c4_bell_on_the_bridge.level.ron";
 const NORTH: Vector3<f32> = Vector3::new(0.0, 0.0, 1.0);
 const EAST: Vector3<f32> = Vector3::new(1.0, 0.0, 0.0);
 const WEST: Vector3<f32> = Vector3::new(-1.0, 0.0, 0.0);
@@ -36,6 +38,9 @@ pub fn catalogue() -> Vec<Scenario> {
         o2_raft(),
         o1_brazier(),
         o1_brazier_blast(),
+        c4_draw_off(),
+        c4_jump_over(),
+        c4_dig(),
     ]
 }
 
@@ -295,4 +300,94 @@ fn o2_raft() -> Scenario {
             .watching(Point3::new(14.0, 10.0, 20.0)),
         judged: Judged::Motion,
     }
+}
+
+/// Wait for the bell-carrier's ring, and jump it where they stand.
+fn jump_the_ring(script: Script) -> Script {
+    let ring = Cue::Shock { within: 2.4 };
+    script
+        .then(Beat::stand(12.0).named("wait").until(ring))
+        .then(Beat::hop(1.4).named("jump"))
+}
+
+/// A way past C4's bell-carrier, from the wide island.
+fn c4(name: &'static str, summary: &'static str, script: Script, judged: Judged) -> Scenario {
+    Scenario {
+        name,
+        summary,
+        level: C4,
+        start: C4_START,
+        yaw: 0.0,
+        script,
+        camera: CameraRig::side()
+            .with_azimuth(-60.0)
+            .with_distance(26.0)
+            .with_elevation(35.0)
+            .watching(Point3::new(20.0, 10.0, 20.0)),
+        judged,
+    }
+}
+
+/// On the wide island, before the bridge.
+const C4_START: (f32, f32) = (20.0, 14.0);
+/// On the bridge's near end, where the bell-carrier, its back turned, hears
+/// them.
+const C4_HEARD: (f32, f32) = (20.0, 19.4);
+/// In the island's corner, where the bell-carrier is drawn to; along the
+/// island's far side; the bridge's two ends; and before the brazier.
+const C4_CORNER: (f32, f32) = (14.0, 6.0);
+const C4_ROUND: (f32, f32) = (25.0, 7.0);
+const C4_BRIDGE: (f32, f32) = (20.0, 18.0);
+const C4_ACROSS: (f32, f32) = (20.0, 31.0);
+const C4_BRAZIER: (f32, f32) = (20.0, 33.8);
+
+/// Walk up to the bell-carrier until it hears them.
+fn c4_is_heard() -> Script {
+    Script::new().then(walk(C4_START, C4_HEARD).named("up"))
+}
+
+/// C4: draw the bell-carrier off the bridge into a corner of the wide island,
+/// and run round it.
+fn c4_draw_off() -> Scenario {
+    let drawn = jump_the_ring(c4_is_heard()).then(run(C4_HEARD, C4_CORNER).named("draw"));
+    c4(
+        "room_c4_draw_off",
+        "Room C4: draw the bell-carrier off the bridge, and run round it",
+        jump_the_ring(drawn)
+            .then(run(C4_CORNER, C4_ROUND).named("round"))
+            .then(run(C4_ROUND, C4_BRIDGE).named("back"))
+            .then(run(C4_BRIDGE, C4_ACROSS).named("across"))
+            .then(run(C4_ACROSS, C4_BRAZIER).named("in"))
+            .then(Beat::stand(3.0).named("end")),
+        Judged::Objective,
+    )
+}
+
+/// C4: jump the bell-carrier's ring, then the bell-carrier.
+fn c4_jump_over() -> Scenario {
+    const TAKEOFF: (f32, f32) = (20.0, 20.2);
+    c4(
+        "room_c4_jump_over",
+        "Room C4: jump the bell-carrier's ring, then the bell-carrier on the bridge",
+        jump_the_ring(c4_is_heard())
+            .then(run(C4_HEARD, TAKEOFF).named("run"))
+            .then(jump(1.4, 0.0, 1.0).named("over"))
+            .then(run(TAKEOFF, C4_ACROSS).named("across"))
+            .then(run(C4_ACROSS, C4_BRAZIER).named("in"))
+            .then(Beat::stand(3.0).named("end")),
+        Judged::Objective,
+    )
+}
+
+/// C4: dig the bridge out from under the bell-carrier. The far island falls
+/// with it, so nobody crosses.
+fn c4_dig() -> Scenario {
+    c4(
+        "room_c4_dig",
+        "Room C4: dig the bridge out from under the bell-carrier",
+        Script::new()
+            .then(lob(0.5, [20.0, 10.0, 14.0], [20.0, 10.0, 24.5]).named("dig"))
+            .then(Beat::stand(5.0).named("after")),
+        Judged::Encounter,
+    )
 }

@@ -159,13 +159,13 @@ Make the egg walkers a nest.
 ## Enemy attacks
 
 Blows that punch and aim ahead are in (`creature::Punch`), the stalker's
-pounce, and the fish-walker's drag (`creature::Haul`). Next, one attack to each
-of the others, the bell-carrier before the rest: each needs one as much its own
-as those are.
+pounce, the fish-walker's drag (`creature::Haul`), and the bell-carrier's slam
+(`creature::Slam`, `creature::ShockRing`). Next, one attack to each of the
+others: each needs one as much its own as those are.
 
-- **Bell-carrier: toll.** It slams its bell down, and a shock wave runs out
-  along the ground in a ring, shoving the player and anything loose. Jumped
-  over.
+- **The shock ring runs over terrain and static bodies only.** A crate or a
+  loose boulder gives no shelter from it, and it does not run along a moving
+  platform.
 - **The drag's animation, and the mussel's.** Nothing is drawn of either hold:
   the player who is held only walks or slides, and the fish-walker's jaw and
   neck do not follow what it has bitten.

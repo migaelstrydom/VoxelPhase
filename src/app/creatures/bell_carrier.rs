@@ -90,7 +90,7 @@ const RAM: Punch = Punch { speed: 6.0 };
 const SLAM: SlamConfig = SlamConfig {
     within: 8.0,
     windup: 0.9,
-    rise: 0.6,
+    rise: 0.4,
     recovery: 1.0,
     rest: 3.0,
     ring: ShockRingConfig {

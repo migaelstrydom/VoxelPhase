@@ -10,19 +10,24 @@ use super::ring::ShockRing;
 use crate::particles::{ColourRamp, Particle, ParticleConfig, ParticleEffectType, ParticlePool};
 
 /// Puffs of dust, and blades of grass, to the square metre of ground crossed.
-const DUST_DENSITY: f32 = 7.0;
-const GRASS_DENSITY: f32 = 2.0;
+const DUST_DENSITY: f32 = 9.0;
+const GRASS_DENSITY: f32 = 4.0;
+/// How much further out, m, a ring raises as much as: where it is set off, all
+/// that is thrown up by what set it off.
+const FURTHER_OUT: f32 = 0.6;
+/// How much bigger than a leaf a torn-up blade of grass is.
+const GRASS_SCALE: f32 = 1.7;
 
 /// How fast the dust runs on with the ring, and the grass, as a share of its
 /// speed: the dust keeps up with it for a moment and is left behind.
-const DUST_KEEPS_UP: f32 = 0.6;
-const GRASS_KEEPS_UP: f32 = 0.3;
+const DUST_KEEPS_UP: f32 = 0.9;
+const GRASS_KEEPS_UP: f32 = 0.35;
 
 /// Colour of the dust: a pale earth, whatever the ground.
-const DUST: Vector3<f32> = Vector3::new(0.58, 0.53, 0.45);
+const DUST: Vector3<f32> = Vector3::new(0.6, 0.52, 0.4);
 /// How solid it is where the ring is set off, and at its reach.
 const DUST_NEAR: f32 = 0.6;
-const DUST_FAR: f32 = 0.25;
+const DUST_FAR: f32 = 0.4;
 
 /// Throw up what `ring` raises off the ground it has crossed since its front
 /// was at `from` m.
@@ -33,7 +38,8 @@ pub(super) fn raise(
     pool: &mut ParticlePool,
     rng: &mut impl Rng,
 ) {
-    let crossed = 0.5 * TAU * (ring.front.powi(2) - from.powi(2));
+    let round = TAU * (0.5 * (ring.front + from) + FURTHER_OUT);
+    let crossed = round * (ring.front - from);
     let speed = ring.config.speed;
     for _ in 0..some(crossed * DUST_DENSITY, rng) {
         if let Some((at, way, _)) = somewhere(ring, from, rng) {
@@ -45,7 +51,7 @@ pub(super) fn raise(
     let grass = config.spec(ParticleEffectType::Leaves);
     for _ in 0..some(crossed * GRASS_DENSITY, rng) {
         if let Some((at, way, true)) = somewhere(ring, from, rng) {
-            let mut blade = grass.sample(at.coords, 1.0, rng);
+            let mut blade = grass.sample(at.coords, GRASS_SCALE, rng);
             blade.velocity += way * speed * GRASS_KEEPS_UP;
             pool.spawn(blade);
         }
@@ -73,12 +79,12 @@ fn puff(at: Point3<f32>, velocity: Vector3<f32>, solid: f32, rng: &mut impl Rng)
     let colour = |alpha: f32| Vector4::new(DUST.x, DUST.y, DUST.z, alpha);
     let mut puff = Particle::new(
         at.coords + Vector3::y() * 0.08,
-        velocity * rng.gen_range(0.7..1.0) + Vector3::y() * rng.gen_range(0.3..1.3),
-        rng.gen_range(0.1..0.2),
-        rng.gen_range(0.35..0.8),
+        velocity * rng.gen_range(0.7..1.0) + Vector3::y() * rng.gen_range(0.4..2.0),
+        rng.gen_range(0.08..0.18),
+        rng.gen_range(0.2..0.5),
         ColourRamp::fade(colour(solid), colour(0.0)),
     )
-    .with_dynamics(0.1, 3.0);
+    .with_dynamics(0.1, 1.5);
     puff.growth = 3.0;
     puff.billow = 1.0;
     puff.angle = rng.gen_range(0.0..TAU);
