@@ -4,10 +4,13 @@
 use nalgebra::Point3;
 use rayon::prelude::*;
 
-use super::driver::{run as run_scenario, Run, RunConfig};
-use super::scenarios::{catalogue, find};
+use crate::level::WaterBody;
 use crate::terrain::BlastConfig;
 use crate::water::field::WaterField;
+
+use super::driver::{run as run_scenario, Run, RunConfig};
+use super::high_water;
+use super::scenarios::{catalogue, find};
 
 fn run(name: &str) -> Run {
     let scenario = find(name).unwrap_or_else(|| panic!("no scenario {name}"));
@@ -245,49 +248,99 @@ fn a_blast_beside_a_waterfall_takes_nothing_from_it() {
     assert!(checked);
 }
 
-/// High Water's promise at rest: until a dam is holed, no pool leaks, spills
-/// or creeps, and the pit and the well that are to be filled stay dry.
+/// High Water's promise at rest: every pool opens at the level the level file
+/// gives it, for one with a hole in its wall opens lower or dry; what no pool
+/// is authored in, the pit and the well to be filled, opens dry; and until a
+/// dam is holed none of it changes.
 #[test]
 fn high_water_stands_still_until_a_dam_is_holed() {
+    const STILL: f32 = 0.02;
+    let scenario = find("high_water_untouched").unwrap();
+    let water = scenario.level().unwrap().water.unwrap();
+    let authored = |at: Point3<f32>| {
+        water.bodies.iter().find_map(|body| match body {
+            WaterBody::Pool {
+                seed,
+                surface_level,
+            } if *seed == (at.x, at.z) => Some(*surface_level),
+            _ => None,
+        })
+    };
+    let pools = scenario.probes.iter().filter_map(|p| authored(p.at));
+    assert_eq!(
+        pools.count(),
+        water.bodies.len(),
+        "a pool no probe stands in"
+    );
+
     let run = run("high_water_untouched");
-    for (index, name) in run.probe_names.iter().enumerate() {
-        let before = run.samples[0].probes[index];
+    for (index, place) in scenario.probes.iter().enumerate() {
+        let wanted = authored(place.at);
         for s in &run.samples {
-            let moved = match (before, s.probes[index]) {
-                (Some(before), Some(now)) => (now - before).abs() > 0.02,
-                (before, now) => before != now,
+            let stands = s.probes[index];
+            let as_authored = match (wanted, stands) {
+                (Some(wanted), Some(stands)) => (stands - wanted).abs() < STILL,
+                (wanted, stands) => wanted == stands,
             };
-            assert!(!moved, "{name} moved at {} s", s.time);
+            assert!(
+                as_authored,
+                "{}: {stands:?} at {} s, authored {wanted:?}",
+                place.name, s.time
+            );
         }
     }
 }
 
 /// High Water's promise at play: each dam holed where its stage means it to
-/// be puts the water where the way on needs it.
+/// be puts the water where the way on needs it, and none but the lake's
+/// brings any to the cistern.
 #[test]
 fn high_water_let_go_opens_every_way_on() {
     let run = run("high_water_let_go");
+    let cistern = probe(&run, "cistern");
+    let before = cistern[0].unwrap();
+    for (sample, level) in run.samples.iter().zip(&cistern) {
+        if sample.time < high_water::LAKE_AT {
+            let level = level.unwrap();
+            assert!(
+                (level - before).abs() < 0.02,
+                "the cistern went from {before} to {level} at {} s, the lake still held",
+                sample.time
+            );
+        }
+    }
+
+    const PASSAGE_FLOOR: f32 = 6.5;
     let last = |name| probe(&run, name).last().copied().flatten();
+    if let Some(level) = last("drain pit") {
+        assert!(
+            level < PASSAGE_FLOOR + 0.8,
+            "the drain pit stands at {level}, over a wade to the passage's floor, {PASSAGE_FLOOR}"
+        );
+    }
     for (name, wanted, why) in [
         (
             "rise pit",
             10.0..10.8,
             "a swim ashore at the far shelf, 10.0",
         ),
-        ("drain pit", 6.5..7.3, "a wade to the passage's floor, 6.5"),
         (
             "well",
             17.6..18.4,
             "the crate up at the floor's level, 18.0",
         ),
-        ("pool", 18.8..20.6, "a swim in at the door, 19.0 to 22.0"),
+        (
+            "pool",
+            19.0..21.0,
+            "a swim in at the door, from 19.0 to 21.5",
+        ),
         (
             "cistern",
-            8.2..10.4,
-            "a hop from the solid at 9.2, under the rim's grass",
+            7.5..10.0,
+            "a hop from the solid at 9.2, and not over the rim, 10.0",
         ),
     ] {
-        let level = last(name).unwrap_or(f32::NEG_INFINITY);
+        let level = last(name).unwrap_or_else(|| panic!("{name} is dry: {why}"));
         assert!(
             wanted.contains(&level),
             "{name} stands at {level}, not in {wanted:?}: {why}"

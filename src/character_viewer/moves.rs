@@ -24,6 +24,8 @@ const RING_NEAR: f32 = 2.4;
 const RING_WAIT: f32 = 15.0;
 /// The longest a walk lasts, s, over what it needs at the player's pace.
 pub const DAWDLE: f32 = 1.5;
+/// The longest a swim to a place lasts, s: a swimmer's pace depends on the water.
+const SWIM: f32 = 12.0;
 /// How finely a lob's aim is searched, rad, and over how many steps to either
 /// side of level.
 const AIM_STEP: f32 = 0.002;
@@ -59,9 +61,27 @@ pub fn run(from: (f32, f32), to: (f32, f32)) -> Beat {
         .until(end)
 }
 
+/// Swim the way from `from` to `to`, `(x, z)`, until level with `to`.
+pub fn swim(from: (f32, f32), to: (f32, f32)) -> Beat {
+    let (way, _, end) = leg(from, to);
+    Beat::walk(SWIM)
+        .timed()
+        .towards(way)
+        .until(end)
+        .named("swim")
+}
+
 /// Jump towards `(x, z)`, steering that way for `seconds`.
 pub fn jump(seconds: f32, x: f32, z: f32) -> Beat {
     Beat::jump(seconds).towards(Vector3::new(x, 0.0, z).normalize())
+}
+
+/// A level's stages played one after another, after a moment to come to rest.
+pub fn in_order(stages: impl IntoIterator<Item = Vec<Beat>>) -> Script {
+    stages
+        .into_iter()
+        .flatten()
+        .fold(Script::new().then(Beat::stand(0.5)), Script::then)
 }
 
 /// Wait for a ring of shock to come, and jump it where they stand.

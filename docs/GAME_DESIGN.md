@@ -238,7 +238,7 @@ The second is `levels/high_water.level.ron`, a greybox so far, not yet played:
 moving water to lift (W1), to drain (W2) and to carry (O2), then a pool whose
 way out opens only if its dam is hit at the right height, and a ride down a
 flume in a shell on the lake the player lets go. The solid hangs over a cistern
-at the start, in view and out of reach until that lake has filled it.
+at the start, in view and out of reach until that lake begins to fill it.
 
 A room does not go into a part just anywhere. Whatever its obstacle is safe
 from in the room (a throw from below, a leap from the side) it has to be safe

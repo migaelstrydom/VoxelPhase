@@ -22,23 +22,29 @@ fn untouched() -> Scenario {
     )
 }
 
-/// The five dams, each where a throw from the place meant for it strikes.
-/// The pools are apart, so they can all go at once.
+/// When the lake's dam is holed in `high_water_let_go`, s: long after the
+/// others, so that whatever of theirs could reach the cistern has.
+pub(super) const LAKE_AT: f32 = 60.0;
+
+/// The five dams, each where a throw from the place meant for it strikes: the
+/// four round the ring together, then the lake's.
 fn let_go() -> Scenario {
-    let dams = [
+    let ring = [
         Point3::new(-12.5, 7.7, 47.7),
         Point3::new(-39.5, 8.2, 10.7),
         Point3::new(-31.3, 19.6, -54.6),
         Point3::new(-37.4, 20.8, -80.0),
-        Point3::new(31.2, 25.4, -53.5),
     ];
+    let lake = Point3::new(31.2, 25.4, -53.5);
     scenario(
         "high_water_let_go",
-        "High Water: every dam holed where its stage means it to be",
-        150.0,
-        dams.into_iter()
-            .map(|centre| Beat {
-                at: 1.0,
+        "High Water: every dam holed where its stage means it to be, the lake's last",
+        LAKE_AT + 150.0,
+        ring.into_iter()
+            .map(|centre| (1.0, centre))
+            .chain([(LAKE_AT, lake)])
+            .map(|(at, centre)| Beat {
+                at,
                 action: Action::Grenade { centre },
             })
             .collect(),

@@ -3,9 +3,9 @@
 
 use nalgebra::Point3;
 
-use crate::anim_viewer::{Beat, Script};
+use crate::anim_viewer::Beat;
 
-use super::moves::{await_platform, jump, lob, platform_docked, run, walk};
+use super::moves::{await_platform, in_order, jump, lob, platform_docked, run, walk};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 /// Where it begins, `(x, z)`.
@@ -23,10 +23,7 @@ fn crossing() -> Scenario {
         level: "levels/peak_to_peak.level.ron",
         start: START,
         yaw: 0.0,
-        script: stages
-            .into_iter()
-            .flatten()
-            .fold(Script::new().then(Beat::stand(0.5)), Script::then),
+        script: in_order(stages),
         camera: CameraRig::side()
             .with_azimuth(60.0)
             .with_elevation(30.0)

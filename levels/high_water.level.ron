@@ -48,18 +48,19 @@
 // - The lake holds what the cistern takes to about its rim. A larger one goes
 //   on running over the rim and sweeps off whoever stands there.
 // - The lake is shallow so that a hit anywhere on its dam opens most of its depth. The
-//   rock round the flume's head is 4 m thick and more: through the 1 m it had
-//   first, a throw at the dam's foot let the lake out into the void.
-// - The lake's west wall is 6 m thick. It is the one that can be hit from
+//   rock round the flume's head is 4 m thick and more: through 1 m of it a throw
+//   at the dam's foot lets the lake out into the void.
+// - The lake's west wall is 7 m thick. It is the one that can be hit from
 //   an earlier island (3), and three grenades go through 3 m.
-// - No other water reaches the cistern: between the islands is open air. It needs
-//   1300 m³ to lift a swimmer to the solid; the tank of 1 (1400), the pit of 2
-//   (1200) and the pool of 4 (1700) would do, so the gaps must stay. The lake
-//   holds 3300. The tank holds more than its pit, and runs over the far shelf.
+// - No other water reaches the cistern: between the islands is open air. With
+//   500 m³ more in it (0.8 m) the solid is in a swimmer's reach. The tank of 1
+//   holds about 1500, the pit of 2 1200 and the pool of 4 1800, so any of them
+//   would do and the gaps must stay; the reservoir of 3 holds 100. The lake holds
+//   3300. The tank holds more than its pit, and runs over the far shelf.
 // - A throw follows the camera's pitch only half way, so no dam can be hit from high
 //   over it: 2 and 4 each have a shelf level with theirs, 12 m off.
 // - A door under water is a drain. What leads out of 2 and 4 climbs, under the
-//   cliff, to above the water's first level. Sand frames them, to be seen by from
+//   cliff, to above the water's first level. Sand frames them, to be seen from
 //   the rims through the water.
 // - The far shelf of 1 overhangs its pit by 2.5 m, against stairs of craters.
 // - A ramp goes down into the pit of 2: a drained pit is 8 m deep.

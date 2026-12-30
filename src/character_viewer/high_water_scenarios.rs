@@ -1,11 +1,11 @@
 //! The water part (`levels/high_water.level.ron`), played from its start to
 //! its lit brazier.
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::Point3;
 
-use crate::anim_viewer::{Beat, Cue, Script};
+use crate::anim_viewer::Beat;
 
-use super::moves::{await_platform, jump, lob, run, throw, walk};
+use super::moves::{await_platform, in_order, jump, lob, run, swim, throw, walk};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 /// Where it begins, `(x, z)`: the foot of the ramp out of the cistern.
@@ -13,9 +13,6 @@ const START: (f32, f32) = (12.0, 27.6);
 
 /// Under the solid, `(x, z)`.
 const SOLID: (f32, f32) = (12.0, 13.0);
-
-/// The longest a swim to a place lasts, s.
-const SWIM: f32 = 12.0;
 
 /// How often they turn back under the solid and jump at it, as the cistern
 /// fills: about 3 s each.
@@ -33,10 +30,7 @@ fn high_water() -> Scenario {
         level: "levels/high_water.level.ron",
         start: START,
         yaw: 180.0,
-        script: stages
-            .into_iter()
-            .flatten()
-            .fold(Script::new().then(Beat::stand(0.5)), Script::then),
+        script: in_order(stages),
         camera: CameraRig::side()
             .with_azimuth(40.0)
             .with_elevation(45.0)
@@ -44,16 +38,6 @@ fn high_water() -> Scenario {
             .watching(Point3::new(0.0, 15.0, -15.0)),
         judged: Judged::Objective,
     }
-}
-
-/// Swim the way from `from` to `to`, `(x, z)`, until level with `to`.
-fn swim(from: (f32, f32), to: (f32, f32)) -> Beat {
-    let way = Vector3::new(to.0 - from.0, 0.0, to.1 - from.1);
-    Beat::walk(SWIM)
-        .timed()
-        .towards(way.normalize())
-        .until(Cue::AsFarAs(Point3::new(to.0, 0.0, to.1)))
-        .named("swim")
 }
 
 /// Up the ramp, past the brazier, over to the tank; the piper first, from
