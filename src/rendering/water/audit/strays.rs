@@ -1,5 +1,4 @@
-//! A drawn river mesh checked against the water it was drawn from: is any
-//! water drawn where none is?
+//! Is any water drawn where none is?
 //!
 //! The mesh is built from the field by rules of its own (`field_mesher`,
 //! `curtain`), and a rule gone wrong draws water the field does not have: a
@@ -20,8 +19,8 @@ use crate::water::falling::GRAVITY;
 use crate::water::geometry::{Column, COLUMN_SIZE};
 use crate::water::WaterWorld;
 
-use super::river_mesh::RiverMesh;
-use super::vertex::RiverVertex;
+use crate::rendering::water::river_mesh::RiverMesh;
+use crate::rendering::water::vertex::RiverVertex;
 
 /// How far over the water near it a surface vertex may stand, m: the
 /// surface between two cells is drawn on a slope.

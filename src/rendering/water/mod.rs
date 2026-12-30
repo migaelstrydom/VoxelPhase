@@ -14,7 +14,7 @@ mod river_parts;
 mod scene;
 mod vertex;
 
-pub use audit::{indexed_within, worst_stray, Drawn, Stray};
+pub use audit::{gaps, indexed_within, worst_stray, Drawn, Gap, GapKind, Stray};
 pub use divide::{Side, WaterDivide, WaterPatch, NO_CLIP};
 pub use field_mesher::FieldScene;
 pub use renderer::{WaterRenderer, WaterView, RIPPLE_TILE_STRIDE};

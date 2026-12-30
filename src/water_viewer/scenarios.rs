@@ -7,6 +7,7 @@
 use nalgebra::Point3;
 
 use super::hunt::hunt;
+use super::levels;
 use super::rooms;
 use super::scenario::{Action, Beat, Probe, Scenario};
 
@@ -16,6 +17,7 @@ pub fn catalogue() -> Vec<Scenario> {
     let mut all = acceptance();
     all.extend(hunt());
     all.extend(rooms::scenarios());
+    all.extend(levels::scenarios());
     all
 }
 

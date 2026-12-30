@@ -73,7 +73,7 @@ steps, in order; none is large.
 | D3 ✔ | Shore pieces laid by two squares do not meet | bright lines along shores | medium; prototype |
 | D4 ✔ | Falls come away from the water they leave | slits at lips, sheets ending in the air | small; prototypes |
 | D5 ✔ | Chunks lay shared corners from different moments | seams on the 8 m grid | small; prototype |
-| D6 ✔ | No check looks for holes | the above going unseen | small; probes exist |
+| D6 ✔ ☑ | No check looks for holes | the above going unseen | small; probes exist |
 | D9 ✔ | Water in a full hole keeps its old shape | wrong surfaces in tunnels; not seen in a picture | two lines |
 | F1 ✔ ☑ | The solver's smoothing makes momentum from nothing | a stream that heaves and never stops; currents in still, deep water | one line; tried |
 | F2 ✔ ☑ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
@@ -328,6 +328,13 @@ Every check of the drawn water passes over the moments that go wrong:
 That is why these were so hard to catch in play. **Fix.** Make the probe a
 permanent audit beside `audit.rs`, run by `water_fuzz` on every frame and by a
 scenario test over the breaches above.
+
+**☑ Fixed.** `rendering::water::gaps` walks every edge of the drawn surface that no second
+triangle shares, reading triangles, falls' lips and the ground and nothing of how they were
+laid, and `water_viewer <scenario|all> --seams` runs it over every frame of a scenario. As
+the review found things, 34 of 41 scenarios show a hole of over 5 cm at some time, 28 of them
+in more than half their frames, and island_sea, left alone, has 16 m² standing open in every
+frame: most of it shores laid out over their own falls (D4).
 
 ### D7 ✔ Corners jump when their group changes
 
@@ -711,6 +718,8 @@ shows looks just like seams on the 8 m grid. The probe levels and the ledger com
 the field and are right, and the game is not affected. **Fix.** Pass the capture's
 number as `replaced` and `now`. Until then, judge the drawn water by the first tile only.
 
+**☑ Fixed**, so.
+
 ### B7 Smaller things
 
 - Two waters in one column, a cave pool under a lake, share their ripples
@@ -1074,7 +1083,7 @@ So that nobody spends time on them again:
 1. ☑ **Three small ones, for what is seen most**: F1 with F3's line (one line each,
    then a look at the rooms with streams); F2 (falls looked up by their lip, foam carried
    over); and D2 (one number, after a look at the GPU time of a close view).
-2. **Make the rest visible (D6, B6).** The two probes as permanent audits, and the viewer's
+2. ☑ **Make the rest visible (D6, B6).** The two probes as permanent audits, and the viewer's
    stamps. Everything after this can then be judged by a number and a picture.
 3. **The seams (D1, D3, D4, D5).** One question, "does water fall over this edge?", asked of
    the field and of nobody else (Q1); each corner laid once and shared; border cells read

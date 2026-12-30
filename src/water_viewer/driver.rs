@@ -155,7 +155,8 @@ fn sample(scenario: &Scenario, field: &WaterField, time: f32) -> Sample {
     }
 }
 
-fn apply(terrain: &mut TerrainWorld, action: Action) -> String {
+/// Do `action` to the terrain, and say what was done.
+pub(super) fn apply(terrain: &mut TerrainWorld, action: Action) -> String {
     match action {
         Action::Blast { centre, radius } => {
             terrain.detonate(centre, &BlastConfig::fixed_radius(radius));

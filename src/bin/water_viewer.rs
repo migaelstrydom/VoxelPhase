@@ -15,12 +15,14 @@
 //! cargo run --bin water_viewer -- breach --no-render --every 5 --csv /tmp/breach.csv
 //! cargo run --bin water_viewer -- island_pool --tiles 8 --from 0 --to 1
 //! cargo run --bin water_viewer -- sea_wall --eye 2,2,-4 --look 0,-1,-8   # a closer look
+//! cargo run --bin water_viewer -- intro_breach --seams      # holes in the drawn surface, every frame
 //! ```
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use nalgebra::Point3;
+use rayon::prelude::*;
 
 use voxel_phase::level::Settle;
 use voxel_phase::level_viewer::{custom_shot, LevelViewer};
@@ -28,13 +30,14 @@ use voxel_phase::rendering::visual_bench::contact_sheet;
 use voxel_phase::rendering::water::FieldScene;
 use voxel_phase::water::field::DrawnDepths;
 use voxel_phase::water_viewer::{
-    catalogue, report, run, select, summary_line, write_csv, Run, RunConfig, Scenario,
+    catalogue, report, run, seams, select, summary_line, write_csv, Run, RunConfig, Scenario,
 };
 
 const USAGE: &str = "usage: water_viewer <scenario|all> [--no-render] [--fast-forward N]
                     [--settle steady|as-authored] [--every SECONDS] [--csv <out.csv>]
                     [--tiles N] [--from F] [--to F] [--columns N]
                     [--width W] [--height H] [--out <sheet.png>]
+       water_viewer <scenario|all> --seams
        water_viewer --list";
 
 /// Seconds between report rows when `--every` is not given.
@@ -46,6 +49,8 @@ struct Options {
     every: f32,
     csv: Option<PathBuf>,
     render: bool,
+    /// Audit the drawn surface for holes, in place of the report.
+    seams: bool,
     film: Film,
 }
 
@@ -79,6 +84,20 @@ fn main() -> ExitCode {
     if scenarios.is_empty() {
         eprintln!("no scenario matches {}; try --list", options.scenario);
         return ExitCode::FAILURE;
+    }
+
+    if options.seams {
+        let audited: Vec<_> = scenarios.par_iter().map(seams).collect();
+        for found in audited {
+            match found {
+                Ok(found) => println!("{found}"),
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        return ExitCode::SUCCESS;
     }
 
     let single = scenarios.len() == 1;
@@ -123,7 +142,8 @@ fn film(scenario: &Scenario, options: &Options) -> Result<Run, String> {
     let mut failure = None;
     let mut capture = 0;
     let recorded = run(scenario, options.config, &captures, |at, terrain, field| {
-        // Each capture is drawn afresh: every chunk's version moves.
+        // Each capture is drawn afresh: every chunk's version moves, and all
+        // its depths are new.
         capture += 1;
         let versions = vec![capture; field.cells().chunks.len()];
         let depths: Vec<Vec<f64>> = field
@@ -132,7 +152,7 @@ fn film(scenario: &Scenario, options: &Options) -> Result<Run, String> {
             .iter()
             .map(|c| c.depth.clone())
             .collect();
-        let replaced = vec![0; depths.len()];
+        let replaced = vec![capture as u64; depths.len()];
         viewer.swap_terrain(terrain);
         let mut shot = custom_shot(&level, eye, look);
         shot.label = format!("t = {at:.1} s");
@@ -144,7 +164,7 @@ fn film(scenario: &Scenario, options: &Options) -> Result<Run, String> {
                 depths: DrawnDepths {
                     depths: &depths,
                     replaced: &replaced,
-                    now: 0,
+                    now: capture as u64,
                 },
                 clock: at,
                 waves: None,
@@ -193,6 +213,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Options>, Str
         every: DEFAULT_EVERY,
         csv: None,
         render: true,
+        seams: false,
         film: Film {
             tiles: 8,
             from: 0.0,
@@ -215,6 +236,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Options>, Str
                 return Ok(None);
             }
             "--no-render" => options.render = false,
+            "--seams" => options.seams = true,
             "--fast-forward" => options.config.fast_forward = parse_number(&value(&arg)?)?,
             "--settle" => {
                 options.config.settle = Some(match value(&arg)?.as_str() {
