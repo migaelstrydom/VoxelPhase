@@ -1,8 +1,9 @@
 //! A bite that hangs on, and hauls whom it caught to the water.
 //!
 //! ```text
-//!   PunchSystem ─MeleeAttack::landed─▶ bite: a joint from the mouth
-//!                                      to its victim's shoulders
+//!   PunchSystem ─MeleeAttack::landed─▶ bite: a joint to its victim's
+//!                                      shoulders from where they are, which
+//!                                      then brings them round to its mouth
 //!                                          │
 //!            ┌─────────── each frame ──────┴───────────┐
 //!            ▼                                         ▼
@@ -63,7 +64,8 @@ const FALTERS: f32 = 0.45;
 /// at a run at most.
 const SWINGS: f32 = 3.0;
 
-/// How fast it brings whom it bit to its mouth from where it bit them, m/s.
+/// How fast it brings whom it bit to its mouth from where it bit them, m/s,
+/// each of round it, out from it and up.
 const GATHERS: f32 = 3.0;
 
 /// The slowest, m/s, somebody counts as going somewhere.
@@ -117,8 +119,9 @@ impl HaulConfig {
     }
 
     /// Where it has what it held `at`, in its body's frame, once that is
-    /// brought up to `most` m nearer to its mouth, there at `height`: round
-    /// its body, not across it.
+    /// brought nearer to its mouth, there at `height`: round its body, not
+    /// across it. It goes up to `most` m each of round, out and up, so up to
+    /// √3 times that in all.
     fn gathered(&self, at: Vector3<f32>, height: f32, most: f32) -> Vector3<f32> {
         let level = |v: Vector3<f32>| Vector3::new(v.x, 0.0, v.z);
         let nearer = |from: f32, to: f32| from + (to - from).clamp(-most, most);

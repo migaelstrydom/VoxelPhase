@@ -2,17 +2,17 @@
 //! brow.
 //!
 //! ```text
-//!   ways round it ──▶ how far on is there deep water?   (the water alone)
-//!                          │ the nearest first
-//!                          ▼
-//!                     does the ground go on to it?      (`Ground::steps`)
-//!                     does anything stand in the way?   (`is_clear`)
-//!                          │ the first way that will do
-//!                          ▼
+//!   ways round it ──▶ how far on is there deep water, at whatever height?
+//!                          │ (the water alone)         the nearest first,
+//!                          ▼                           until no other can be
+//!                     how far does the ground go       nearer than the best
+//!                     on to some it can get into?      (`Ground::steps`)
+//!                     does anything stand in the way?  (`is_clear`)
 //! ```
 //!
 //! The ground is felt for by casts, which are dear: only a way that leads to
-//! water costs any.
+//! water costs any. The water found first may lie under the ground, so it
+//! says only how near a way's water is at best.
 
 use std::f32::consts::TAU;
 
@@ -54,12 +54,24 @@ pub(super) fn nearest_water(
             Some((steps_to_deep(&water, from, way)?, way))
         })
         .collect();
-    ways.sort_by_key(|&(steps, _)| steps);
-    ways.into_iter().find_map(|(_, way)| {
-        let path = path_to_water(ground, &water, from, stands, way)?;
-        let there = path.last().copied()?;
-        is_clear(ground, from, &path, victim).then_some(there)
-    })
+    ways.sort_by_key(|&(at_best, _)| at_best);
+    // The best yet: how many steps off, and where.
+    let mut nearest: Option<(usize, Point3<f32>)> = None;
+    let nearer = |steps: usize, nearest: Option<(usize, Point3<f32>)>| {
+        nearest.is_none_or(|(best, _)| steps < best)
+    };
+    for (at_best, way) in ways {
+        if !nearer(at_best, nearest) {
+            break;
+        }
+        let Some(path) = path_to_water(ground, &water, from, stands, way) else {
+            continue;
+        };
+        if nearer(path.len(), nearest) && is_clear(ground, from, &path, victim) {
+            nearest = path.last().map(|&there| (path.len(), there));
+        }
+    }
+    nearest.map(|(_, there)| there)
 }
 
 /// How many `STEP`s along `way` (level, unit length) from `from` the first
@@ -69,8 +81,8 @@ fn steps_to_deep(water: &WaterQuery, from: Point3<f32>, way: Vector3<f32>) -> Op
         .find(|&step| water.deepest_at(from + way * (step as f32 * STEP)) >= DEEP)
 }
 
-/// The ground along `way` (level, unit length) from `from`, which stands at
-/// `stands`, up to the first water `DEEP` deep.
+/// The ground each `STEP` along `way` (level, unit length) from `from`, which
+/// stands at `stands`, up to the first water `DEEP` deep.
 fn path_to_water(
     ground: &Ground,
     water: &WaterQuery,
@@ -134,54 +146,73 @@ mod tests {
     use crate::level::loader::parse_level;
     use crate::level_check::build_terrain;
     use crate::physics::{ColliderDesc, PhysicsWorld, RigidBodyDesc};
+    use crate::terrain::TerrainWorld;
     use crate::water::WaterWorld;
 
-    /// A bank with a puddle to the east of it, and a pond further off to the
-    /// west.
-    const BANK: &str = r#"Level(
-        name: "Bank",
-        segments: [(
-            name: "main",
-            terrain: Terrain(
-                voxel_size: 0.5,
-                bounds: (min: (-16.0, -8.0, -16.0), max: (16.0, 8.0, 16.0)),
-                base_height: 0.0,
-                material_layers: [(depth: 999.0, material: Rock)],
-                features: [
-                    Basin(center: (5.5, 0.0), radius: 3.0, floor: -0.4),
-                    Basin(center: (-10.0, 0.0), radius: 4.0, floor: -3.0),
-                ],
-            ),
-        )],
-        placements: [Root(segment: "main")],
-        player_spawn: (0.0, 2.0, 0.0),
-        water: Some((
-            bodies: [
-                Pool(seed: (5.5, 0.0), surface_level: -0.1),
-                Pool(seed: (-10.0, 0.0), surface_level: -0.3),
-            ],
-        )),
-    )"#;
+    /// Flat rock with two round pools in it, one to the east of the origin and
+    /// one to the west: how far off each one's middle is, its radius, its
+    /// floor and its surface, m.
+    fn between_pools(east: [f32; 4], west: [f32; 4]) -> (TerrainWorld, WaterWorld) {
+        let basin = |x: f32, [_, radius, floor, _]: [f32; 4]| {
+            format!("Basin(center: ({x:.1}, 0.0), radius: {radius:.1}, floor: {floor:.1})")
+        };
+        let pool = |x: f32, [.., surface]: [f32; 4]| {
+            format!("Pool(seed: ({x:.1}, 0.0), surface_level: {surface:.1})")
+        };
+        let level = parse_level(&format!(
+            r#"Level(
+                name: "Between pools",
+                segments: [(
+                    name: "main",
+                    terrain: Terrain(
+                        voxel_size: 0.5,
+                        bounds: (min: (-16.0, -8.0, -16.0), max: (16.0, 8.0, 16.0)),
+                        base_height: 0.0,
+                        material_layers: [(depth: 999.0, material: Rock)],
+                        features: [{}, {}],
+                    ),
+                )],
+                placements: [Root(segment: "main")],
+                player_spawn: (0.0, 2.0, 0.0),
+                water: Some((bodies: [{}, {}])),
+            )"#,
+            basin(east[0], east),
+            basin(-west[0], west),
+            pool(east[0], east),
+            pool(-west[0], west),
+        ))
+        .unwrap();
+        let terrain = build_terrain(&level);
+        let water = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
+        (terrain, water)
+    }
+
+    /// A world with a slab in it, centred at `at` and `half` its size each
+    /// way, and two standing at the origin on ground at `stands`.
+    fn two_by_a_slab(
+        at: Point3<f32>,
+        half: Vector3<f32>,
+        stands: f32,
+    ) -> (PhysicsWorld, [RigidBodyHandle; 2]) {
+        let mut world = PhysicsWorld::default();
+        let slab = world.create_body(RigidBodyDesc::static_body().position(at));
+        world.attach_collider(slab, ColliderDesc::box_shape(half));
+        let two = [0.0, 0.6].map(|x| {
+            let at = Point3::new(x, stands + 0.8, 0.0);
+            let body = world.create_body(RigidBodyDesc::dynamic().position(at));
+            world.attach_collider(body, ColliderDesc::sphere(0.3).density(500.0));
+            body
+        });
+        (world, two)
+    }
 
     /// It steps off a bank into a puddle and goes on through it, but it is no
     /// water to haul anybody to: the pond is, though further.
     #[test]
     fn a_puddle_under_a_bank_is_not_deep_water() {
-        let level = parse_level(BANK).unwrap();
-        let terrain = build_terrain(&level);
-        let water = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
-        let mut world = PhysicsWorld::default();
-        let bank =
-            world.create_body(RigidBodyDesc::static_body().position(Point3::new(0.0, 0.0, 0.0)));
-        let half = Vector3::new(4.0, 1.05, 4.0);
-        world.attach_collider(bank, ColliderDesc::box_shape(half));
-        let mut stand = |x: f32| {
-            let at = Point3::new(x, half.y + 0.8, 0.0);
-            let body = world.create_body(RigidBodyDesc::dynamic().position(at));
-            world.attach_collider(body, ColliderDesc::sphere(0.3).density(500.0));
-            body
-        };
-        let (me, them) = (stand(0.0), stand(0.6));
+        let (terrain, water) = between_pools([5.5, 3.0, -0.4, -0.1], [10.0, 4.0, -3.0, -0.3]);
+        let bank = Vector3::new(4.0, 1.05, 4.0);
+        let (world, [me, them]) = two_by_a_slab(Point3::origin(), bank, bank.y);
         let from = world.body(me).unwrap().position();
         let ground = KeepsOffEdges::new(0.3, 5.0).ground(&world, &terrain, me, Some(water.query()));
 
@@ -195,6 +226,23 @@ mod tests {
 
         let at = nearest_water(&ground, from, them).expect("no water found");
         assert!(at.x < -5.0, "{at:?}");
+    }
+
+    /// To the east there is water close by under a lid, open only at its far
+    /// end; the pond to the west is further than the first and nearer than the
+    /// second.
+    #[test]
+    fn water_under_the_ground_makes_no_way_a_near_one() {
+        let (terrain, water) = between_pools([8.0, 5.0, -3.0, -0.3], [8.0, 3.0, -3.0, -0.3]);
+        let lid = Vector3::new(4.5, 0.1, 8.0);
+        let (world, [me, them]) = two_by_a_slab(Point3::new(5.5, 0.0, 0.0), lid, 0.0);
+        let from = world.body(me).unwrap().position();
+        let ground = KeepsOffEdges::new(0.3, 5.0).ground(&world, &terrain, me, Some(water.query()));
+
+        let at_best = |way| steps_to_deep(&water.query(), from, way).unwrap();
+        assert!(at_best(Vector3::x()) < at_best(-Vector3::x()));
+        let at = nearest_water(&ground, from, them).expect("no water found");
+        assert!(at.x < -4.0, "{at:?}");
     }
 }
 
