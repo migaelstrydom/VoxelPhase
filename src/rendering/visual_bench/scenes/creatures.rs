@@ -35,6 +35,7 @@ use crate::rendering::visual_bench::scene::{
 };
 
 use super::flat_ground::{ground, probe_flat_ground};
+use super::placed_model::posed_model;
 
 /// Frames a second a walker is driven at, and seconds it stands before a
 /// shot so its gait and its lids have settled.
@@ -108,24 +109,7 @@ impl Creature {
 /// A model's parts, each at its pose and moved `aside`, in the bestiary's
 /// materials.
 fn posed_meshes(model: &Model, poses: &[Transform], aside: Vector3<f32>) -> Vec<SceneMesh> {
-    let materials = creature_materials();
-    let mut meshes = Vec::new();
-    for (index, part) in model.parts().iter().enumerate() {
-        let pose = poses.get(index).cloned().unwrap_or_default();
-        let matrix = pose.to_matrix();
-        for mesh in &part.primitives {
-            let mut vertices = mesh.vertices.clone();
-            for vertex in &mut vertices {
-                vertex.pos = matrix.transform_point(&Point3::from(vertex.pos)).coords + aside;
-                vertex.normal = pose.rotation * vertex.normal;
-            }
-            meshes.push(
-                SceneMesh::new(vertices, mesh.indices.clone())
-                    .with_surface(materials[mesh.material.0 as usize].surface_params()),
-            );
-        }
-    }
-    meshes
+    posed_model(model, poses, &creature_materials(), aside)
 }
 
 /// Meshes shaped in a creature's own frame, set `aside`.

@@ -2,16 +2,15 @@
 //! whoever waits for it sees it, from the side as it passes, from above, from
 //! under it, and from on it.
 
-use nalgebra::{Matrix4, Point3, Vector3};
+use nalgebra::{Point3, Vector3};
 
 use crate::app::spawnables::{thistle_materials, thistle_states};
-use crate::components::PosedModel;
 use crate::core::error::EngineResult;
 use crate::rendering::colour::Colour;
-use crate::rendering::material::Material;
 use crate::rendering::visual_bench::scene::{
-    SceneCamera, SceneContext, SceneEnvironment, SceneMesh, SceneShot, VisualScene,
+    SceneCamera, SceneContext, SceneEnvironment, SceneShot, VisualScene,
 };
+use crate::rendering::visual_bench::scenes::placed_model::posed_model;
 
 /// How high over nothing its middle is, m: it is flown over a void.
 const MIDDLE: Point3<f32> = Point3::new(0.0, 3.0, 0.0);
@@ -83,7 +82,12 @@ impl VisualScene for Thistle {
                     let camera = SceneCamera::looking_at(MIDDLE + eye, MIDDLE + at);
                     SceneShot::new(format!("{name}_{view}"), camera.with_fov(42.0))
                         .with_environment(late_afternoon())
-                        .with_meshes(meshes(posed, materials))
+                        .with_meshes(posed_model(
+                            &posed.model,
+                            &posed.poses,
+                            materials,
+                            MIDDLE.coords,
+                        ))
                 })
             })
         });
@@ -97,25 +101,4 @@ fn late_afternoon() -> SceneEnvironment {
         .with_sun(Vector3::new(0.6, 0.62, 0.4))
         .with_sun_colour(Colour::rgb(1.0, 0.82, 0.6))
         .with_ambient(Colour::rgb(0.2, 0.22, 0.28))
-}
-
-/// Every part of it where it is posed.
-fn meshes(posed: &PosedModel, materials: &[Material]) -> Vec<SceneMesh> {
-    let parts = posed.model.parts().iter().zip(&posed.poses);
-    parts
-        .flat_map(|(part, pose)| {
-            let placed = Matrix4::new_translation(&MIDDLE.coords)
-                * part.local_transform.compose(pose).to_matrix();
-            part.primitives.iter().map(move |mesh| {
-                let material = &materials[mesh.material.0 as usize];
-                let drawn = SceneMesh::new(mesh.vertices.clone(), mesh.indices.clone())
-                    .with_transform(placed)
-                    .with_surface(material.surface_params());
-                match &material.diffuse_texture {
-                    Some(texture) => drawn.with_texture(texture.clone()),
-                    None => drawn,
-                }
-            })
-        })
-        .collect()
 }
