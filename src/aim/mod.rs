@@ -20,7 +20,6 @@
 //! point; turning that into something on the display is the HUD's business.
 
 mod gate;
-mod probe;
 mod source;
 mod state;
 mod system;
@@ -30,7 +29,6 @@ pub mod launch;
 
 pub use gate::AimGate;
 pub use launch::Launch;
-pub use probe::BodiesExcept;
 pub use source::{AimContext, AimKind, AimSource, GrenadeAim, HeldObjectAim};
 pub use state::{AimSolution, AimState};
 pub use system::AimPredictionSystem;

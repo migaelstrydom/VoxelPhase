@@ -1,13 +1,12 @@
 //! A flinder: a small piece of a break in flight, outside the physics world.
 
-use nalgebra::{Point3, Vector3};
 use specs::{Component, VecStorage};
 
 use super::flight::Flight;
 use super::shards::Shards;
 use crate::particles::ParticleEmitter;
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
-use crate::sensing::{ProbeHit, ProbeTarget};
+use crate::sensing::BodiesExcept;
 use crate::stains::Splash;
 
 /// Seconds a flinder passes through what it broke off: it starts at that
@@ -82,38 +81,23 @@ impl Flinder {
     pub fn flight_among<'a>(
         &'a mut self,
         world: &'a PhysicsWorld,
-    ) -> (&'a mut Flight, BodiesBut<'a>) {
+    ) -> (&'a mut Flight, BodiesExcept<'a>) {
         let except: &[RigidBodyHandle] = if self.flight.age < CLEAR_OF_ITS_BODY {
             &self.came_off
         } else {
             &[]
         };
-        (&mut self.flight, BodiesBut { world, except })
-    }
-}
-
-/// Every body of a world but a few.
-pub struct BodiesBut<'a> {
-    world: &'a PhysicsWorld,
-    except: &'a [RigidBodyHandle],
-}
-
-impl ProbeTarget for BodiesBut<'_> {
-    fn raycast(
-        &self,
-        origin: Point3<f32>,
-        direction: Vector3<f32>,
-        length: f32,
-    ) -> Option<ProbeHit> {
-        self.world
-            .raycast_excluding(origin, direction, length, self.except)
+        (&mut self.flight, BodiesExcept::new(world, except))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::{Point3, Vector3};
+
     use super::*;
     use crate::physics::{ColliderDesc, RigidBodyDesc};
+    use crate::sensing::ProbeTarget;
 
     /// A seed flies out through the pieces of rind it burst out among, and
     /// strikes them once it has had time to be clear.

@@ -32,6 +32,6 @@ mod shards;
 mod system;
 
 pub use flight::{surface_area, Flight, FlightRules, Landing, Outcome, Surroundings};
-pub use flinder::{BodiesBut, Flinder};
+pub use flinder::Flinder;
 pub use shards::{Scatter, Shard, Shards};
 pub use system::FlinderSystem;

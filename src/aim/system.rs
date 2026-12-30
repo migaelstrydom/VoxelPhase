@@ -10,12 +10,11 @@ use crate::components::{Position, RigidBodyComponent, Rotation};
 use crate::debug::DebugLog;
 use crate::player::Player;
 use crate::projectile::{GrenadeBelt, GrenadeConfig};
-use crate::sensing::{ProbeSet, ProbeTarget};
+use crate::sensing::{BodiesExcept, ProbeSet, ProbeTarget};
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 
 use super::gate::AimGate;
-use super::probe::BodiesExcept;
 use super::source::{AimContext, AimSource, GrenadeAim, HeldObjectAim};
 use super::state::{AimSolution, AimState};
 use super::trajectory::TrajectoryPredictor;
@@ -128,7 +127,7 @@ impl<'a> System<'a> for AimPredictionSystem {
         };
 
         let ignored = source.ignored_bodies(&ctx);
-        let bodies = BodiesExcept::new(&physics.world, &ignored, source.projectile(&ctx));
+        let bodies = BodiesExcept::new(&physics.world, &ignored).met_by(source.projectile(&ctx));
         let world = ProbeSet::new([
             terrain.as_ref().map(|t| &**t as &dyn ProbeTarget),
             Some(&bodies as &dyn ProbeTarget),
