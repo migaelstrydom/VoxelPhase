@@ -10,6 +10,10 @@
 //!       (`MeleeAttack::reach`) and near enough for the ring
 //! ```
 //!
+//! Its body comes down with it, off its folding legs and onto the ground
+//! (`Slam::dropped`), and rises on them again as it recovers. That is drawn
+//! only: it collides as tall as it stands.
+//!
 //! It neither strikes while it slams nor slams while it strikes
 //! (`Commitment`). It takes no turns with other creatures, as strikers at one
 //! target do: a slam may come while another of them is striking.
@@ -47,6 +51,14 @@ const GOT_UP: f32 = 0.5;
 /// multiple: by then it is held down, or has fallen off something or into
 /// water.
 const OVERDUE_AFTER: f32 = 1.5;
+
+/// By when it has let its body all the way down on its way down, as a share of
+/// its hop: just before it lands, on the level.
+const DOWN_BY: f32 = 0.9;
+
+/// How long it stays down once it has landed, as a share of its recovery; it
+/// is up again when that is over.
+const STAYS_DOWN: f32 = 0.3;
 
 /// How a creature slams the ground.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,7 +99,7 @@ enum Phase {
     Winding { elapsed: f32 },
     /// Pushed off at the height `from`, and got up to `top` since, m.
     Hopping { elapsed: f32, from: f32, top: f32 },
-    /// Down again, and standing.
+    /// Down again, and standing up.
     Recovering { remaining: f32 },
 }
 
@@ -105,6 +117,8 @@ enum Now {
 pub struct Slam {
     config: SlamConfig,
     phase: Phase,
+    /// How far it has let its body down, in `[0, 1]`, at an even pace.
+    let_down: f32,
 }
 
 impl Slam {
@@ -112,6 +126,7 @@ impl Slam {
         Self {
             config,
             phase: Phase::Ready { remaining: 0.0 },
+            let_down: 0.0,
         }
     }
 
@@ -126,6 +141,32 @@ impl Slam {
             Phase::Winding { elapsed } => (elapsed / self.config.windup).clamp(0.0, 1.0),
             _ => 0.0,
         }
+    }
+
+    /// How far it has dropped its body on the ground, in `[0, 1]`: from the top
+    /// of its hop until it lands, and up again as it recovers.
+    pub fn dropped(&self) -> f32 {
+        let t = self.let_down;
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// Let the body down, or up again, `dt` more, whatever broke the hop off.
+    fn let_down(&mut self, dt: f32, gravity: f32) {
+        let config = &self.config;
+        let flight = config.flight(gravity);
+        let down = dt / ((DOWN_BY - 0.5) * flight);
+        let up = dt / ((1.0 - STAYS_DOWN) * config.recovery);
+        let by = match self.phase {
+            Phase::Hopping { elapsed, .. } if elapsed >= 0.5 * flight => down,
+            Phase::Hopping { .. } => 0.0,
+            Phase::Recovering { remaining }
+                if self.let_down > 0.0 && remaining > (1.0 - STAYS_DOWN) * config.recovery =>
+            {
+                down
+            }
+            _ => -up,
+        };
+        self.let_down = (self.let_down + by).clamp(0.0, 1.0);
     }
 
     /// `dt` more of it: `wanted` if there is cause to begin one, on its feet if
@@ -189,6 +230,7 @@ impl Slam {
             ),
         };
         self.phase = phase;
+        self.let_down(dt, gravity);
         now
     }
 }
@@ -370,11 +412,70 @@ mod tests {
         assert!((again - down - between).abs() < 5.0 * DT, "{again}");
     }
 
+    /// Its body is all the way down when it lands, or within two frames of it
+    /// where the ground met it early, up again when it has recovered, and
+    /// never jumps on the way.
+    #[test]
+    fn its_body_comes_down_as_it_lands_and_rises_as_it_recovers() {
+        for early in [0.0, 0.05] {
+            let mut slam = Slam::new(CONFIG);
+            let flight = CONFIG.flight(GRAVITY) - early;
+            let (mut last, mut off, mut since_landing) = (0.0, None, None);
+            for frame in 0..(4.0 / DT) as usize {
+                let now = frame as f32 * DT;
+                let up = off.map_or(0.0, |off: f32| {
+                    let t = now - off;
+                    if t < flight {
+                        (CONFIG.takeoff(GRAVITY) - 0.5 * GRAVITY * t) * t
+                    } else {
+                        0.0
+                    }
+                });
+                match slam.advance(DT, off.is_none(), up <= 0.0, up, GRAVITY) {
+                    Now::PushesOff => off = Some(now),
+                    Now::Lands => since_landing = Some(0),
+                    Now::Nothing => {}
+                }
+                let dropped = slam.dropped();
+                assert!((dropped - last).abs() < 0.15, "it jumped at {now} s");
+                last = dropped;
+                if let Some(frames) = &mut since_landing {
+                    if *frames == 2 || (*frames == 0 && early == 0.0) {
+                        assert!(
+                            dropped > 0.99,
+                            "{early}: down {dropped}, {frames} frames in"
+                        );
+                    }
+                    *frames += 1;
+                } else if up <= 0.0 {
+                    assert_eq!(dropped, 0.0, "down before it hopped");
+                }
+                if since_landing.is_some() && !slam.is_committed() {
+                    assert!(dropped < 0.01, "still down {dropped} when it goes on");
+                }
+            }
+            assert!(since_landing.is_some());
+        }
+    }
+
     /// Off a brink, it lands as anything does.
     #[test]
     fn it_shakes_nothing_when_it_falls_off_something() {
         let done = slammed(4.0, 8.0);
         assert!(matches!(done[..], [(Now::PushesOff, _)]), "{done:?}");
+    }
+
+    /// Fallen off something with its body let down, it draws it up again.
+    #[test]
+    fn its_body_comes_up_again_when_its_hop_is_broken_off() {
+        let mut slam = Slam::new(CONFIG);
+        let mut furthest = 0.0_f32;
+        for frame in 0..(4.0 / DT) as usize {
+            slam.advance(DT, frame == 0, frame as f32 * DT < 0.9, 0.0, GRAVITY);
+            furthest = furthest.max(slam.dropped());
+        }
+        assert!(furthest > 0.99, "it never let itself down: {furthest}");
+        assert!(slam.dropped() == 0.0 && !slam.is_committed());
     }
 
     /// Its hop rises as high as it is meant to.

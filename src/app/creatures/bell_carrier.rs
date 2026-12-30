@@ -428,7 +428,7 @@ fn strokes(letter: char) -> &'static [&'static [(f32, f32)]] {
 impl BellCarrierDef {
     /// Its proportions: short legs, and the bell over everything above them.
     pub fn rig() -> StiltRigConfig {
-        StiltRigConfig {
+        let rig = StiltRigConfig {
             upper_leg_length: 0.2,
             lower_leg_length: 0.2,
             ankle_height: anatomy::ANKLE_RISE,
@@ -448,6 +448,7 @@ impl BellCarrierDef {
             probe_length_factor: 1.3,
             stride_gain: 0.6,
             knee_bend: 1.0,
+            drop: 0.0,
             foot_placer: FootPlacerConfig::default(),
             // A bronze bell on short legs: it waddles, rolling well over
             // each planted foot and swinging past it, slow to answer and
@@ -462,6 +463,11 @@ impl BellCarrierDef {
                 damping: 0.22,
                 ..Carriage::default()
             },
+        };
+        StiltRigConfig {
+            // The bell's lip on the ground.
+            drop: rig.head_height() - LIP_DROP,
+            ..rig
         }
     }
 
@@ -1060,7 +1066,11 @@ fn sculpture() -> Sculpture {
 mod tests {
     use std::time::Instant;
 
+    use nalgebra::Point3;
+
     use super::*;
+    use crate::animation::stilts::{Mood, StiltAnimator};
+    use crate::character::{CharacterIntent, Grounding};
 
     #[test]
     fn its_dress_is_tens_of_thousands_of_triangles_and_every_part_is_worn() {
@@ -1102,9 +1112,107 @@ mod tests {
         let low = skin().map(|v| v.y).fold(f32::MAX, f32::min);
         let wide = skin().map(|v| v.xz().norm()).fold(f32::MIN, f32::max);
         // The head's middle rides this far above the ground.
-        let head = rig.standing_height() + rig.haunch_height + rig.neck_length;
+        let head = rig.head_height();
         let clear = head + low;
         assert!((0.18..0.28).contains(&clear), "the lip clears by {clear} m");
         assert!((wide - BELL_RADIUS).abs() < 0.02, "its mouth is {wide} m");
+    }
+
+    /// Landed from its hop, its body on the ground and dropped, the bell's lip
+    /// lies along the ground all round, level or on a slope, and its feet and
+    /// knees are inside the bell and over the ground.
+    #[test]
+    fn the_bells_lip_meets_the_ground_it_drops_on() {
+        let rig = BellCarrierDef::rig();
+        let dress = BellCarrierDef::dress();
+        let bell = &dress.model.parts()[0].primitives;
+        let lip: Vec<Vector3<f32>> = bell
+            .iter()
+            .flat_map(|mesh| &mesh.vertices)
+            .map(|vertex| vertex.pos)
+            .filter(|at| at.y < -LIP_DROP + 0.03 && at.xz().norm() > 0.9 * BELL_RADIUS)
+            .collect();
+        for (slope, facing) in [(0.0_f32, 0.0_f32), (0.15, 0.0), (0.15, 1.3), (0.15, 3.0)] {
+            let up = Vector3::new(slope.sin(), slope.cos(), 0.0);
+            // A capsule's round end stands a little off the foot of its axis
+            // on a slope.
+            let foot = rig.head_radius * (1.0 / slope.cos() - 1.0);
+            let clearance = rig.body_height() * 0.5;
+            let body = |hop: f32| Point3::new(0.0, clearance + foot + hop, 0.0);
+            let mut animator =
+                StiltAnimator::new(rig, body(0.0), clearance, facing).wearing(dress.clone());
+            let mut frame = |hop: f32, dropped: f32| {
+                let grounding = if hop > 0.0 {
+                    Grounding::airborne()
+                } else {
+                    Grounding::on(up)
+                };
+                let mood = Mood {
+                    alertness: 1.0,
+                    dropped,
+                    ..Mood::default()
+                };
+                let pelvis = animator.pelvis_for(body(hop));
+                animator.update(
+                    1.0 / 60.0,
+                    pelvis,
+                    facing,
+                    Vector3::zeros(),
+                    &grounding,
+                    &CharacterIntent::default(),
+                    &[],
+                    mood,
+                );
+                let legs = [FootSide::Left, FootSide::Right].map(|side| {
+                    let skeleton = &animator.skeleton;
+                    [skeleton.leg(side).knee, skeleton.sole(side)]
+                });
+                (animator.poses()[0].clone(), legs)
+            };
+            (0..60).for_each(|_| drop(frame(0.0, 0.0)));
+            // Up in the air for as long as half its hop, and coming down for
+            // most of the rest: no more of its knees shows under the lip than
+            // does with its legs tucked at the top.
+            (0..17).for_each(|_| drop(frame(0.4, 0.0)));
+            for i in 0..=14 {
+                let (head, legs) = frame(0.4, i as f32 / 14.0);
+                let lip = head.translation.y - LIP_DROP;
+                for [knee, _] in legs {
+                    let under = lip - knee.y;
+                    assert!(
+                        under < 0.03,
+                        "{i} frames down, a knee {under} m under the lip"
+                    );
+                }
+            }
+            for landed in 0..18 {
+                let (head, legs) = frame(0.0, 1.0);
+                let over = lip.iter().map(|at| {
+                    let at = head.translation + head.rotation * at;
+                    at.dot(&up)
+                });
+                let (low, high) = over.fold((f32::MAX, f32::MIN), |(low, high), at| {
+                    (low.min(at), high.max(at))
+                });
+                assert!(
+                    low > -0.04 && low < 0.01 && high < 0.06,
+                    "slope {slope}, facing {facing}, {landed} frames in: the lip is {low} to \
+                     {high} m over the ground"
+                );
+                for [knee, sole] in legs {
+                    // A knee folded into the ground is out of sight, under
+                    // the bell.
+                    for (joint, at, least) in [("knee", knee, -0.08), ("sole", sole, -0.02)] {
+                        let over = at.coords.dot(&up);
+                        let out = (at.coords - head.translation).xz().norm();
+                        assert!(
+                            over > least && out < 0.85 * BELL_RADIUS,
+                            "slope {slope}, facing {facing}, {landed} frames in: its {joint} is \
+                             {over} m over the ground and {out} m from the bell's axis"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

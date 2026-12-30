@@ -73,6 +73,10 @@ pub struct StiltRigConfig {
     /// forward, like a man's.
     pub knee_bend: f32,
 
+    /// How far its body comes down off its legs, m, when it drops its whole
+    /// weight on the ground ([`Mood::dropped`](super::Mood::dropped)).
+    pub drop: f32,
+
     pub foot_placer: FootPlacerConfig,
     /// How the body rides the legs: its dip, lean, rock and heft.
     pub carriage: Carriage,
@@ -103,11 +107,18 @@ impl StiltRigConfig {
         self.leg_length() * self.probe_length_factor
     }
 
+    /// Height of the middle of its head above the foot centres at rest, held
+    /// straight up.
+    #[inline]
+    pub fn head_height(&self) -> f32 {
+        self.standing_height() + self.haunch_height + self.neck_length
+    }
+
     /// Overall standing height, foot centres to the crown of the head.
     /// What a collider around this creature has to cover.
     #[inline]
     pub fn body_height(&self) -> f32 {
-        self.standing_height() + self.haunch_height + self.neck_length + self.head_radius
+        self.head_height() + self.head_radius
     }
 
     /// The subset of this rig the gait is planned against.
@@ -151,6 +162,7 @@ impl Default for StiltRigConfig {
             probe_length_factor: 1.3,
             stride_gain: 0.6,
             knee_bend: -1.0,
+            drop: 0.0,
 
             foot_placer: FootPlacerConfig::default(),
             carriage: Carriage::default(),

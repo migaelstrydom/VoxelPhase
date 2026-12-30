@@ -1108,6 +1108,7 @@ impl PeeperDef {
             probe_length_factor: 1.3,
             stride_gain: 0.6,
             knee_bend: -1.0,
+            drop: 0.0,
             foot_placer: FootPlacerConfig::default(),
             carriage: Carriage::default(),
         }

@@ -52,6 +52,15 @@ const STUCK_BOW: f32 = 1.2;
 /// height.
 const TUCK_HEIGHT_FRACTION: f32 = 0.55;
 
+/// How fast what it takes for the lie of the ground follows it, 1/s: past the
+/// bumps under one step.
+const GROUND_RATE: f32 = 10.0;
+
+/// How far ahead of its hips a walker dropping its body on the ground sets its
+/// feet, as a fraction of standing height: it squats, and its knees fold up
+/// before it.
+const SQUAT_AHEAD_FRACTION: f32 = 0.35;
+
 /// How far under the hips a knocked-down walker's feet are drawn, folded up,
 /// as a fraction of standing height: a heap of bent leg.
 const FOLD_HEIGHT_FRACTION: f32 = 0.3;
@@ -89,6 +98,9 @@ pub struct Mood {
     pub gathered: f32,
     /// How far it is bent over with its beak in the ground, in `[0, 1]`.
     pub stuck: f32,
+    /// How far it has dropped its body on the ground, legs folded under it,
+    /// in `[0, 1]`: all of [`StiltRigConfig::drop`] at 1.
+    pub dropped: f32,
     /// What it is watching, if anything: its eyes turn to it.
     pub watching: Option<Point3<f32>>,
 }
@@ -112,6 +124,11 @@ pub struct StiltAnimator {
     /// How shut the eyes are held, in `[0, 1]`. Chases the mood rather
     /// than snapping to it.
     lid_close: f32,
+    /// How far its body is dropped on the ground, in `[0, 1]`: as the mood
+    /// last gave it, and let go of once it is knocked down.
+    dropped: f32,
+    /// Which way the ground it last stood on faces: its body lies on it so.
+    ground_up: Vector3<f32>,
     /// How the body rides the legs this frame.
     carriage: CarriageMotion,
     /// Where a strike is, as the mood last gave it.
@@ -168,6 +185,8 @@ impl StiltAnimator {
             drape: DrapeMotion::default(),
             tuck: 0.0,
             lid_close: 1.0,
+            dropped: 0.0,
+            ground_up: Vector3::y(),
             carriage: CarriageMotion::default(),
             thrust: 0.0,
             watching: None,
@@ -244,6 +263,12 @@ impl StiltAnimator {
         let tuck_target = if airborne { 1.0 } else { 0.0 };
         self.tuck += (tuck_target - self.tuck) * approach(TUCK_RATE, dt);
 
+        self.dropped = mood.dropped.clamp(0.0, 1.0);
+        if grounding.is_grounded {
+            let turned = (grounding.normal_or_up() - self.ground_up) * approach(GROUND_RATE, dt);
+            self.ground_up += turned;
+        }
+
         let lid_target = 1.0 - mood.alertness.clamp(0.0, 1.0);
         self.lid_close += (lid_target - self.lid_close) * approach(self.config.lid_rate, dt);
         self.thrust = mood.thrust.clamp(-1.0, 1.0);
@@ -268,8 +293,15 @@ impl StiltAnimator {
             },
         );
         let lowered = GATHERED_DROP * mood.gathered + STUCK_DROP * mood.stuck;
-        let carried =
-            pelvis - Vector3::y() * (self.carriage.dip() + lowered * self.config.standing_height());
+        let lowered = self.carriage.dip()
+            + lowered * self.config.standing_height()
+            + self.dropped * self.config.drop;
+        let carried = pelvis - Vector3::y() * lowered;
+        // Dropped, it lies as the ground does, and its legs rock it no more.
+        let laid = UnitQuaternion::rotation_between(&Vector3::y(), &self.ground_up)
+            .unwrap_or_default()
+            .powf(self.dropped);
+        let rocked = self.carriage.tilt(facing).powf(1.0 - self.dropped);
         let bow = UnitQuaternion::from_scaled_axis(
             Vector3::y().cross(&facing) * (STUCK_BOW * mood.stuck + GATHERED_BOW * mood.gathered),
         );
@@ -278,7 +310,7 @@ impl StiltAnimator {
             carried,
             facing,
             self.neck_pitch(self.thrust),
-            bow * self.carriage.tilt(facing),
+            laid * bow * rocked,
             feet,
         );
         self.step_drape(dt);
@@ -294,6 +326,7 @@ impl StiltAnimator {
         self.lying = Some(body);
         self.tuck += (folded.clamp(0.0, 1.0) - self.tuck) * approach(TUCK_RATE, dt);
         self.lid_close += (1.0 - self.lid_close) * approach(self.config.lid_rate, dt);
+        self.dropped -= self.dropped * approach(TUCK_RATE, dt);
         self.thrust = 0.0;
         self.watching = None;
         self.idle(dt);
@@ -311,7 +344,7 @@ impl StiltAnimator {
         });
         self.skeleton.update(
             &self.config,
-            pelvis,
+            pelvis - Vector3::y() * (self.dropped * self.config.drop),
             facing,
             self.neck_pitch(0.0),
             UnitQuaternion::identity(),
@@ -461,15 +494,19 @@ impl StiltAnimator {
 
     /// Where each foot should be drawn: where the gait put it, pulled
     /// toward a tucked stance under the hip by however airborne the
-    /// creature is.
+    /// creature is. Dropping its body, it reaches down and ahead with them, so
+    /// that its hips never sink past its ankles.
     fn foot_poses(&self, pelvis: Point3<f32>, facing: Vector3<f32>) -> [FootPose; 2] {
         let right = right_vector(facing);
-        let tucked_drop = Vector3::y() * (self.config.standing_height() * TUCK_HEIGHT_FRACTION);
+        let standing = self.config.standing_height();
+        let down = TUCK_HEIGHT_FRACTION + (1.0 - TUCK_HEIGHT_FRACTION) * self.dropped;
+        let tucked_at =
+            (facing * (SQUAT_AHEAD_FRACTION * self.dropped) - Vector3::y() * down) * standing;
 
         [FootSide::Left, FootSide::Right].map(|side| {
             let foot = self.locomotion.foot(side);
             let hip = pelvis + right * (side.side_sign() * self.config.hip_width);
-            let tucked = hip - tucked_drop;
+            let tucked = hip + tucked_at;
 
             FootPose {
                 position: foot.position + (tucked - foot.position) * self.tuck,
@@ -665,6 +702,33 @@ mod tests {
             let back = from_body.translation + body.coords;
             assert!((back - world.translation).norm() < 1.0e-4);
         }
+    }
+
+    /// Knocked down with its body dropped on the ground, it is drawn from
+    /// there, with no jump, and stands as tall as ever afterwards.
+    #[test]
+    fn a_walker_knocked_down_while_dropped_does_not_jump() {
+        const DROP: f32 = 0.3;
+        let mut walker = walker();
+        walker.config.drop = DROP;
+        let head = |walker: &StiltAnimator| walker.poses()[0].translation.y;
+        stand(&mut walker, 1.0, Mood::default());
+        let standing = head(&walker);
+        let dropped = Mood {
+            dropped: 1.0,
+            ..Mood::default()
+        };
+        stand(&mut walker, 0.5, dropped);
+        let mut last = head(&walker);
+        assert!((standing - last - DROP).abs() < 0.03, "dropped to {last}");
+        for _ in 0..60 {
+            walker.lie(1.0 / 60.0, Isometry3::translation(0.0, 1.0, 0.0), 1.0);
+            let now = head(&walker);
+            assert!((now - last).abs() < 0.08, "jumped from {last} to {now}");
+            last = now;
+        }
+        stand(&mut walker, 1.0, Mood::default());
+        assert!((head(&walker) - standing).abs() < 0.03);
     }
 
     #[test]
