@@ -29,6 +29,7 @@ use specs::{
     WriteStorage,
 };
 
+use super::commitment::Commitment;
 use super::edges::KeepsOffEdges;
 use super::ground::{Ground, DROP};
 use super::hold::Hold;
@@ -347,7 +348,8 @@ impl<'a> System<'a> for HaulSystem {
         ReadStorage<'a, Dead>,
         ReadStorage<'a, SnapTrap>,
         WriteStorage<'a, Haul>,
-        WriteStorage<'a, MeleeAttack>,
+        ReadStorage<'a, MeleeAttack>,
+        WriteStorage<'a, Commitment>,
         WriteStorage<'a, KeepsOffEdges>,
         WriteStorage<'a, CharacterIntent>,
         WriteStorage<'a, Dragged>,
@@ -367,7 +369,8 @@ impl<'a> System<'a> for HaulSystem {
             deads,
             traps,
             mut hauls,
-            mut attacks,
+            attacks,
+            mut commitments,
             mut keepers,
             mut intents,
             mut dragged,
@@ -393,10 +396,11 @@ impl<'a> System<'a> for HaulSystem {
         held.extend(trapped);
         dragged.clear();
 
-        for (entity, haul, attack, perception, body, mut keeper) in (
+        for (entity, haul, attack, commitment, perception, body, mut keeper) in (
             &entities,
             &mut hauls,
-            &mut attacks,
+            &attacks,
+            &mut commitments,
             &perceptions,
             &bodies,
             (&mut keepers).maybe(),
@@ -431,7 +435,7 @@ impl<'a> System<'a> for HaulSystem {
             }
             if !still_on {
                 if haul.let_go(world) {
-                    attack.holds_off = attack.holds_off.max(config.rest);
+                    commitment.wait(config.rest);
                 }
                 continue;
             }
@@ -500,6 +504,7 @@ mod tests {
         world.register::<Dead>();
         world.register::<Haul>();
         world.register::<MeleeAttack>();
+        world.register::<Commitment>();
         world.register::<KeepsOffEdges>();
         world.register::<CharacterIntent>();
         world.register::<Dragged>();
@@ -552,6 +557,7 @@ mod tests {
             .with(CharacterState::default())
             .with(CharacterIntent::default())
             .with(attack)
+            .with(Commitment::default())
             .with(Haul::new(CONFIG))
             .with(Perception {
                 target: Some(PerceivedTarget {
@@ -607,8 +613,10 @@ mod tests {
     fn assert_let_go(world: &World, hauler: Entity, victim: Entity, why: &str) {
         assert_eq!(victim_of(world, hauler), None, "{why}");
         assert!(!world.read_storage::<Dragged>().contains(victim), "{why}");
-        let attacks = world.read_storage::<MeleeAttack>();
-        assert_eq!(attacks.get(hauler).unwrap().holds_off, CONFIG.rest, "{why}");
+        let mut rests = Commitment::default();
+        rests.wait(CONFIG.rest);
+        let commitments = world.read_storage::<Commitment>();
+        assert_eq!(commitments.get(hauler), Some(&rests), "{why}");
     }
 
     #[test]

@@ -121,12 +121,13 @@ blasts) knocks down at worst:
   which a grenade thrown in its face does, to both of them. It tires after five seconds, and
   rests four before it bites again; no two haul one player, and none strikes a
   player who is being hauled. A bell-carrier also hops where it stands and
-  slams its bell down, from up to eight metres off, and a ring of shock runs
-  out along the ground at 8 m/s for ten metres, marked by dust and torn
-  grass. It strikes whatever stands on the ground, crates and other creatures
-  too, once and outwards: close in it knocks the player down, from about five
-  metres it staggers them. It is jumped over. It does not cross a wall, a
-  drop, a crater or water, so a hole dug in its way shelters whoever is in it.
+  slams its bell down at whoever is too far off to ram, and a ring of shock
+  runs out along the ground from it, marked by dust and torn grass. It strikes
+  whatever is loose on the ground, crates and other creatures too, once and
+  outwards: close in it knocks the player down, farther out it staggers them.
+  It is jumped over. It runs up and down slopes, but not over a wall, a drop, a
+  crater or water, so a hole dug in its way shelters whoever is in it. Under a
+  roof too low to hop, it makes none.
   All of them, chasing, make for where
   the player is going, and let one who was down find their feet. Running
   into a blow stops the player harder and harms them no more. A creature backs off to its run-up
@@ -475,7 +476,7 @@ that grenades are short.
 | C1 | A roller in a pen, seen through a gap, with a soft wall between it and the exit. Stand behind the wall. | T | | Safety |
 | C2 | A roller patrols the hollow the player must cross. Crater its path and it is stranded in the hole. **Prototyped:** `c2_roller_in_the_hollow`: the hollow's sides are open to the sky, so a hit throws the player off. Played: too easy to run past the roller in a 16 m hollow; now 5 m wide and 18 m long. | C | Earth | Blast |
 | C3 | The same hollow with a pool above it. Flood it. **Needs a rethink:** it rested on having no grenades; with them, cratering the roller's path (C2) works here too. | C | Water | Water |
-| C4 | A bell-carrier follows, slowly. Lead it onto a float, a seesaw or a weak earth bridge: it is the heaviest thing in the room. **Prototyped:** `c4_bell_on_the_bridge`: it stands on the only bridge; shove it off, dig it out, or draw it off and go round. Played: a blast on the bridge dropped the far island as rubble, since nothing holds a floating island up but the bridge; and the carrier is jumped over. The ring of its slam is jumped where one stands; it knocks whoever stands still within about 3.5 m off the bridge, near its edge, and only staggers them farther back. Wants islands that hold without the bridge, and a carrier that fills the way (a low roof, a narrow ledge). | C | Objects | Safety |
+| C4 | A bell-carrier follows, slowly. Lead it onto a float, a seesaw or a weak earth bridge: it is the heaviest thing in the room. **Prototyped:** `c4_bell_on_the_bridge`: it stands on the only bridge; shove it off, dig it out, or draw it off and go round. Played: a blast on the bridge dropped the far island as rubble, since nothing holds a floating island up but the bridge; and the carrier is jumped over. The ring of its slam is jumped where one stands; close in it knocks whoever stands still near the bridge's edge off it, and farther back only staggers them. Wants islands that hold without the bridge, and a carrier that fills the way (a low roof, a narrow ledge). | C | Objects | Safety |
 | C5 | A piper on a rock. Stand where its throw should land. **Needs a rethink:** the player has grenades of their own, so the piper's bomb has to land where theirs cannot. | C | Earth | Safety |
 | C6 | A mussel beside a path a stalker walks. Draw the stalker across it. **Prototyped:** `c6_mussel_and_stalker`. Played: the mussel is jumped over. Wants a mussel that fills the way, under a low roof. | X | | Safety |
 | C8 | A roller cannot be led to a far bank the player cannot reach. Dig a groove that carries it there once it is rolling. | C | Earth | Blast |

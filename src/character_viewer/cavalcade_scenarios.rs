@@ -8,9 +8,9 @@
 
 use nalgebra::Vector3;
 
-use crate::anim_viewer::{Beat, Cue, Script};
+use crate::anim_viewer::{Beat, Script};
 
-use super::moves::run;
+use super::moves::{jump_the_ring, run};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 const CAVALCADE: &str = "levels/cavalcade.level.ron";
@@ -85,16 +85,13 @@ fn leap() -> Scenario {
 
 /// Over the bell-carrier's ring where they stand, and round it to the brazier.
 fn landing() -> Scenario {
-    let ring = Cue::Shock { within: 2.4 };
     Scenario {
         name: "cavalcade_landing",
         summary: "Cavalcade: jump the bell-carrier's ring on the landing, and go round it",
         level: CAVALCADE,
         start: LANDING,
         yaw: FACING_OUT,
-        script: Script::new()
-            .then(Beat::stand(12.0).named("wait").until(ring))
-            .then(Beat::hop(1.4).named("jump"))
+        script: jump_the_ring(Script::new())
             .then(run(LANDING, ROUND_THE_BELL).named("round"))
             .then(run(ROUND_THE_BELL, BY_THE_BRAZIER).named("to the brazier"))
             .then(Beat::stand(1.0).named("there")),

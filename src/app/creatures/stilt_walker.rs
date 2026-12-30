@@ -32,8 +32,8 @@ use crate::components::{
     Rotation, Velocity,
 };
 use crate::creature::{
-    Brain, Haul, HaulConfig, KeepsOffEdges, MeleeAttack, Perception, Punch, Rush, RushAim, Shell,
-    Slam, SlamConfig,
+    Brain, Commitment, Haul, HaulConfig, KeepsOffEdges, MeleeAttack, Perception, Punch, Rush,
+    RushAim, Shell, Slam, SlamConfig,
 };
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
@@ -172,7 +172,7 @@ pub struct StiltWalker {
     /// Its strike. A walker without one only crowds its target.
     pub peck: Option<Peck>,
     /// How it slams the ground at a target its strike does not reach; `None`
-    /// for one that does not.
+    /// for one that does not. Only a walker with a strike (`peck`) slams.
     pub slam: Option<SlamConfig>,
     /// How the blows it takes are judged; `None` for one nothing harms.
     pub harm: Option<HarmConfig>,
@@ -376,10 +376,12 @@ impl StiltWalker {
             .with(Perception::ground_creature(self.sight_range))
             .with((self.brain)(standoff).keeping_apart(spacing));
         if let Some(peck) = self.peck {
-            entity = entity.with(
-                MeleeAttack::new(peck.damage, reach, rush(peck, reach), peck.punch)
-                    .with_timing(peck.windup, peck.recovery),
-            );
+            entity = entity
+                .with(
+                    MeleeAttack::new(peck.damage, reach, rush(peck, reach), peck.punch)
+                        .with_timing(peck.windup, peck.recovery),
+                )
+                .with(Commitment::default());
             if let Some(haul) = peck.haul {
                 entity = entity.with(Haul::new(haul));
             }

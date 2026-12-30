@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 use nalgebra::{Point3, Vector3, Vector4};
 use rand::Rng;
 
-use super::ring::ShockRing;
+use super::ring::{Crossed, ShockRing};
 use crate::particles::{ColourRamp, Particle, ParticleConfig, ParticleEffectType, ParticlePool};
 
 /// Puffs of dust, and blades of grass, to the square metre of ground crossed.
@@ -29,20 +29,18 @@ const DUST: Vector3<f32> = Vector3::new(0.6, 0.52, 0.4);
 const DUST_NEAR: f32 = 0.6;
 const DUST_FAR: f32 = 0.4;
 
-/// Throw up what `ring` raises off the ground it has crossed since its front
-/// was at `from` m.
+/// Throw up what `ring` raises off the ground it crossed in the last frame.
 pub(super) fn raise(
     ring: &ShockRing,
-    from: f32,
     config: &ParticleConfig,
     pool: &mut ParticlePool,
     rng: &mut impl Rng,
 ) {
-    let round = TAU * (0.5 * (ring.front + from) + FURTHER_OUT);
-    let crossed = round * (ring.front - from);
+    let round = TAU * (0.5 * (ring.front + ring.before) + FURTHER_OUT);
+    let crossed = round * (ring.front - ring.before);
     let speed = ring.config.speed;
     for _ in 0..some(crossed * DUST_DENSITY, rng) {
-        if let Some((at, way, _)) = somewhere(ring, from, rng) {
+        if let Some(Crossed { at, way, .. }) = somewhere(ring, rng) {
             let share = ring.front / ring.config.reach;
             let solid = DUST_NEAR + (DUST_FAR - DUST_NEAR) * share;
             pool.spawn(puff(at, way * speed * DUST_KEEPS_UP, solid, rng));
@@ -50,7 +48,12 @@ pub(super) fn raise(
     }
     let grass = config.spec(ParticleEffectType::Leaves);
     for _ in 0..some(crossed * GRASS_DENSITY, rng) {
-        if let Some((at, way, true)) = somewhere(ring, from, rng) {
+        if let Some(Crossed {
+            at,
+            way,
+            turf: true,
+        }) = somewhere(ring, rng)
+        {
             let mut blade = grass.sample(at.coords, GRASS_SCALE, rng);
             blade.velocity += way * speed * GRASS_KEEPS_UP;
             pool.spawn(blade);
@@ -63,14 +66,10 @@ fn some(wanted: f32, rng: &mut impl Rng) -> usize {
     (wanted + rng.gen_range(0.0..1.0)) as usize
 }
 
-/// Somewhere on the ground the ring has crossed since its front was at
-/// `from`, if it ran that way.
-fn somewhere(
-    ring: &ShockRing,
-    from: f32,
-    rng: &mut impl Rng,
-) -> Option<(Point3<f32>, Vector3<f32>, bool)> {
-    let away = from + (ring.front - from) * rng.gen_range(0.0..1.0);
+/// Somewhere on the ground the ring crossed in the last frame, if it ran that
+/// way.
+fn somewhere(ring: &ShockRing, rng: &mut impl Rng) -> Option<Crossed> {
+    let away = ring.before + (ring.front - ring.before) * rng.gen_range(0.0..1.0);
     ring.ground_at(rng.gen_range(0.0..1.0), away)
 }
 

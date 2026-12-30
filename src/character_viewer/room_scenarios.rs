@@ -6,9 +6,9 @@ use std::f32::consts::FRAC_PI_2;
 
 use nalgebra::{Point3, Vector3};
 
-use crate::anim_viewer::{Beat, Cue, Script};
+use crate::anim_viewer::{Beat, Script};
 
-use super::moves::{jump, lob, run, walk};
+use super::moves::{jump, jump_the_ring, lob, run, walk};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 const E3: &str = "levels/rooms/e3_rubble_ramp.level.ron";
@@ -300,14 +300,6 @@ fn o2_raft() -> Scenario {
             .watching(Point3::new(14.0, 10.0, 20.0)),
         judged: Judged::Motion,
     }
-}
-
-/// Wait for the bell-carrier's ring, and jump it where they stand.
-fn jump_the_ring(script: Script) -> Script {
-    let ring = Cue::Shock { within: 2.4 };
-    script
-        .then(Beat::stand(12.0).named("wait").until(ring))
-        .then(Beat::hop(1.4).named("jump"))
 }
 
 /// A way past C4's bell-carrier, from the wide island.

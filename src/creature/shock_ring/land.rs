@@ -2,6 +2,7 @@
 
 use nalgebra::{Point3, Vector3};
 
+use crate::creature::ground::FEELER;
 use crate::physics::{
     CastObstacles, CollisionFilter, Layers, PhysicsWorld, SphereCast, SphereCastHit,
     StaticGeometry, SweptSurface,
@@ -9,15 +10,11 @@ use crate::physics::{
 use crate::terrain::VoxelMaterial;
 use crate::water::WaterQuery;
 
-/// The width of what feels for the ground, m: it does not fall through a
-/// crack.
-const FEELER: f32 = 0.1;
-
 /// Water shallower than this, m, is a film the shock runs through.
 const FILM: f32 = 0.1;
 
 /// The ground as a shock finds it: what moves is no part of it.
-pub(in crate::creature) struct Land<'a> {
+pub(super) struct Land<'a> {
     pub world: &'a PhysicsWorld,
     pub scenery: &'a dyn StaticGeometry,
     pub water: Option<WaterQuery<'a>>,

@@ -140,6 +140,9 @@ fn is_clear(
 }
 
 #[cfg(test)]
+pub(super) use tests::between_pools;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::creature::KeepsOffEdges;
@@ -152,7 +155,7 @@ mod tests {
     /// Flat rock with two round pools in it, one to the east of the origin and
     /// one to the west: how far off each one's middle is, its radius, its
     /// floor and its surface, m.
-    fn between_pools(east: [f32; 4], west: [f32; 4]) -> (TerrainWorld, WaterWorld) {
+    pub fn between_pools(east: [f32; 4], west: [f32; 4]) -> (TerrainWorld, WaterWorld) {
         let basin = |x: f32, [_, radius, floor, _]: [f32; 4]| {
             format!("Basin(center: ({x:.1}, 0.0), radius: {radius:.1}, floor: {floor:.1})")
         };

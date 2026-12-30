@@ -40,7 +40,8 @@ use crate::components::{
 };
 use crate::core::error::EngineResult;
 use crate::creature::{
-    Brain, FlightPose, Flyer, MeleeAttack, Punch, Rush, RushAim, Territory, Wing, WingBeat,
+    Brain, Commitment, FlightPose, Flyer, MeleeAttack, Punch, Rush, RushAim, Territory, Wing,
+    WingBeat,
 };
 use crate::damage::Ragdoll;
 use crate::harm::{Band, Death, Harm, HarmConfig, FLESH_GIVE};
@@ -1164,6 +1165,7 @@ impl Spawnable for FlyingFishDef {
                 MeleeAttack::new(BITE, reach, Self::bite(carry), STOOP)
                     .with_timing(BITE_WINDUP, BITE_RECOVERY),
             )
+            .with(Commitment::default())
             // A blast close by kills it outright, as it does an egg: nothing
             // throws it into anything up there. Nothing knocks it down
             // either, so it dies the moment it is struck, its fins let go.

@@ -41,6 +41,7 @@ use specs::{
 };
 
 use super::brain::{Behaviour, Brain};
+use super::commitment::{open_to_attack, Attack, Commitment};
 use super::edges::KeepsOffEdges;
 use super::perception::Perception;
 use super::punch::Punch;
@@ -61,11 +62,6 @@ use crate::time::Time;
 /// winds up, as the cosine of the angle it is off it: within 45°. It turns
 /// the rest of the way as it winds up.
 const CAN_SQUARE_UP: f32 = std::f32::consts::FRAC_1_SQRT_2;
-
-/// Seconds after its target gets up, or free of what dragged it, before a
-/// creature begins a blow at it: long enough for it to find its feet and get
-/// clear.
-const FINDS_ITS_FEET: f32 = 1.2;
 
 /// The least speed over the ground, m/s, at which a leaping creature is on
 /// its way rather than stopped by what it met.
@@ -130,9 +126,6 @@ pub struct MeleeAttack {
     /// Seconds after its rush before another blow can start.
     pub recovery: f32,
     pub phase: StrikePhase,
-    /// Seconds before it begins a blow: its target has been down or
-    /// dragged, or it has let go of one itself.
-    pub holds_off: f32,
 }
 
 impl MeleeAttack {
@@ -147,7 +140,6 @@ impl MeleeAttack {
             windup: 0.45,
             recovery: 0.8,
             phase: StrikePhase::Ready,
-            holds_off: 0.0,
         }
     }
 
@@ -236,6 +228,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
         ReadStorage<'a, Brain>,
         ReadStorage<'a, Perception>,
         WriteStorage<'a, MeleeAttack>,
+        WriteStorage<'a, Commitment>,
         WriteStorage<'a, CharacterIntent>,
         ReadStorage<'a, RigidBodyComponent>,
         ReadStorage<'a, CharacterState>,
@@ -256,6 +249,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
             brains,
             perceptions,
             mut attacks,
+            mut commitments,
             mut intents,
             bodies,
             states,
@@ -283,8 +277,14 @@ impl<'a> System<'a> for MeleeAttackSystem {
         // Intent is looked up rather than joined on: a creature that swings
         // without walking has no `CharacterIntent`, and joining on one would
         // silently cost it its attack rather than just its footwork.
-        for (entity, brain, perception, attack) in
-            (&entities, &brains, &perceptions, &mut attacks).join()
+        for (entity, brain, perception, attack, commitment) in (
+            &entities,
+            &brains,
+            &perceptions,
+            &mut attacks,
+            &mut commitments,
+        )
+            .join()
         {
             // A creature knocked down, or dead, drops whatever blow it was
             // throwing.
@@ -294,24 +294,14 @@ impl<'a> System<'a> for MeleeAttackSystem {
                     .is_some_and(|state| !state.locomotion.in_control())
             {
                 attack.phase = StrikePhase::Ready;
+                commitment.set(Attack::Blow, false);
                 continue;
             }
             // A body already knocked down is not struck, nor one another
             // creature is dragging: the creature waits for it to be up or
             // free, and a moment longer, so that it can step away.
-            let seen = perception.target.filter(|target| target.visible);
-            let target = seen.filter(|target| {
-                !dragged.contains(target.entity)
-                    && !states
-                        .get(target.entity)
-                        .is_some_and(|state| state.locomotion.is_down())
-            });
-            let least = if seen.is_some() && target.is_none() {
-                FINDS_ITS_FEET
-            } else {
-                0.0
-            };
-            attack.holds_off = (attack.holds_off - dt).max(least);
+            let target = open_to_attack(perception, &states, &dragged);
+            commitment.pass(dt, perception, target.is_some());
             let committed = matches!(
                 brain.behaviour,
                 Behaviour::Chasing | Behaviour::Attacking { .. }
@@ -385,8 +375,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
             // faces it at its target), and too near it backs off to its
             // standoff (its brain keeps it there) to get its run-up.
             let in_reach = committed
-                && !attack.is_committed()
-                && attack.holds_off <= 0.0
+                && commitment.may_begin()
                 && target.is_some_and(|target| {
                     !striking
                         .iter()
@@ -429,6 +418,7 @@ impl<'a> System<'a> for MeleeAttackSystem {
                 }
             }
             attack.phase = phase;
+            commitment.set(Attack::Blow, attack.is_committed());
             let takeoff = striker
                 .zip(target)
                 .filter(|_| thrown && rush.aim == RushAim::Leap)
@@ -825,6 +815,11 @@ mod tests {
             .with(MeleeAttack {
                 phase,
                 ..an_attack()
+            })
+            .with({
+                let mut commitment = Commitment::default();
+                commitment.set(Attack::Blow, phase != StrikePhase::Ready);
+                commitment
             })
             .with(CharacterIntent {
                 direction: Vector3::x(),

@@ -39,7 +39,6 @@ impl<'a> System<'a> for ShockRingSystem {
         let mut rng = rand::thread_rng();
 
         for (entity, ring) in (&entities, &mut rings).join() {
-            let from = ring.front;
             let shoves = {
                 let land = Land {
                     world: &physics.world,
@@ -47,12 +46,12 @@ impl<'a> System<'a> for ShockRingSystem {
                     water,
                 };
                 ring.advance(time.delta_seconds(), &land);
-                ring.strike(&land)
+                ring.struck(&land)
             };
             for shove in shoves {
                 physics.world.strike(shove);
             }
-            dust::raise(ring, from, &config, &mut pool, &mut rng);
+            dust::raise(ring, &config, &mut pool, &mut rng);
             if ring.is_spent() {
                 let _ = entities.delete(entity);
             }

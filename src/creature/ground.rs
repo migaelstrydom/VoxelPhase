@@ -40,7 +40,7 @@ const STANDS_WITHIN: f32 = 3.0;
 
 /// The width of what feels for the ground, m: it does not fall through a
 /// crack.
-const FEELER: f32 = 0.1;
+pub(super) const FEELER: f32 = 0.1;
 
 /// How fast, m/s, a body the ground is made of may move: a loose thing at
 /// rest carries a creature, one flying past does not.

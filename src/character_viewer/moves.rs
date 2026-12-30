@@ -9,7 +9,7 @@
 use nalgebra::{Point3, Vector3};
 
 use crate::aim::Launch;
-use crate::anim_viewer::{Beat, Cue};
+use crate::anim_viewer::{Beat, Cue, Script};
 use crate::character::LocomotionConfig;
 use crate::projectile::{grenade_launch, look_along, GrenadeConfig};
 
@@ -18,6 +18,10 @@ use super::pace::player_pace;
 /// The longest a wait for a platform lasts, s: more than any of them takes to
 /// come round.
 const ROUND: f32 = 40.0;
+/// How far off a ring of shock is jumped, m: about a third of a second.
+const RING_NEAR: f32 = 2.4;
+/// The longest a wait for one lasts, s.
+const RING_WAIT: f32 = 15.0;
 /// The longest a walk lasts, s, over what it needs at the player's pace.
 pub const DAWDLE: f32 = 1.5;
 /// How finely a lob's aim is searched, rad, and over how many steps to either
@@ -58,6 +62,14 @@ pub fn run(from: (f32, f32), to: (f32, f32)) -> Beat {
 /// Jump towards `(x, z)`, steering that way for `seconds`.
 pub fn jump(seconds: f32, x: f32, z: f32) -> Beat {
     Beat::jump(seconds).towards(Vector3::new(x, 0.0, z).normalize())
+}
+
+/// Wait for a ring of shock to come, and jump it where they stand.
+pub fn jump_the_ring(script: Script) -> Script {
+    let ring = Cue::Shock { within: RING_NEAR };
+    script
+        .then(Beat::stand(RING_WAIT).named("wait").until(ring))
+        .then(Beat::hop(1.4).named("jump"))
 }
 
 /// Throw towards `(x, y, z)`, and stand for `seconds`.

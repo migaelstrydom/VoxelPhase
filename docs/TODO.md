@@ -163,9 +163,9 @@ pounce, the fish-walker's drag (`creature::Haul`), and the bell-carrier's slam
 (`creature::Slam`, `creature::ShockRing`). Next, one attack to each of the
 others: each needs one as much its own as those are.
 
-- **The shock ring runs over terrain and static bodies only.** A crate or a
-  loose boulder gives no shelter from it, and it does not run along a moving
-  platform.
+- **The shock ring runs over terrain and static bodies only.** A crate, a
+  loose boulder, a tree or a menhir gives no shelter from it, and it does not
+  run along a moving platform.
 - **The drag's animation, and the mussel's.** Nothing is drawn of either hold:
   the player who is held only walks or slides, and the fish-walker's jaw and
   neck do not follow what it has bitten.

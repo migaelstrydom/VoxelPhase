@@ -28,6 +28,9 @@
 //! its `Punch` says, however light the creature is. None strikes a
 //! character that is down.
 //!
+//! Whom a creature may attack, and that it makes one attack at a time, is said
+//! in one place for all of them (`Commitment`).
+//!
 //! A creature that hauls (`Haul`) hangs on to whom its blow landed on, and
 //! drags them to the nearest water (`to_water`): it walks and they are pulled
 //! along by its jaws, until they have tugged themselves free or it tires. A trap's hold is
@@ -53,6 +56,7 @@
 mod alert_telegraph;
 mod brain;
 mod collectable;
+mod commitment;
 mod edges;
 mod flyer;
 mod ground;
@@ -76,6 +80,7 @@ mod to_water;
 pub use alert_telegraph::{AlertTelegraph, AlertTelegraphSystem};
 pub use brain::{Behaviour, Brain, BrainSystem, Temperament};
 pub use collectable::{Collectable, CollectionSystem, Reward};
+pub use commitment::Commitment;
 pub use edges::{EdgeSystem, KeepsOffEdges};
 pub use flyer::{FlightPose, Flyer, FlyerLocomotionSystem, Wing, WingBeat};
 pub use haul::{Haul, HaulConfig, HaulSystem};

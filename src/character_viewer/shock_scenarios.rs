@@ -10,9 +10,9 @@ use std::f32::consts::PI;
 
 use nalgebra::Point3;
 
-use crate::anim_viewer::{Beat, Cue, Script};
+use crate::anim_viewer::{Beat, Script};
 
-use super::moves::{lob, walk};
+use super::moves::{jump_the_ring, lob, walk};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 const LAWN: &str = "levels/bestiary/bell_carrier.level.ron";
@@ -33,10 +33,6 @@ const BEHIND_THE_WALL: (f32, f32) = (-6.0, 10.5);
 /// brink.
 const ON_THE_BRIDGE: (f32, f32) = (20.0, 19.5);
 const ON_ITS_BRINK: (f32, f32) = (20.6, 19.5);
-/// How far off a ring is jumped, m: about a third of a second.
-const JUMPED_AT: f32 = 2.4;
-/// The longest a script waits for a ring, s.
-const SLAMS_WITHIN: f32 = 15.0;
 
 pub fn catalogue() -> Vec<Scenario> {
     vec![
@@ -53,11 +49,7 @@ pub fn catalogue() -> Vec<Scenario> {
 
 /// Jumps the first ring that comes, where they stand.
 fn jumps() -> Script {
-    let ring = Cue::Shock { within: JUMPED_AT };
-    Script::new()
-        .then(Beat::stand(SLAMS_WITHIN).named("wait").until(ring))
-        .then(Beat::hop(1.4).named("jump"))
-        .then(Beat::stand(0.5).named("after"))
+    jump_the_ring(Script::new()).then(Beat::stand(0.5).named("after"))
 }
 
 /// A scenario on the lawn, facing the bell-carrier from the south.
