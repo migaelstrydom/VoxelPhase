@@ -100,10 +100,10 @@ what it is for in a puzzle.
 
 A moving platform is a yellow and black deck, a hazard sign in a Bosch
 painting. The ferry fish fits, and so does the flying thistle (`look: Thistle`
-on a `MovingPlatform`). More like them are wanted, for
-levels of peaks and air such as `peak_to_peak` above all. Whatever they look
-like, a player must tell at a glance that they carry, where they may stand, and
-which way they are going.
+on a `MovingPlatform`), which carries the player and the solid through
+`peak_to_peak`; the rooms still have the deck. More like them are wanted, for
+levels of peaks and air above all. Whatever they look like, a player must tell
+at a glance that they carry, where they may stand, and which way they are going.
 
 ---
 

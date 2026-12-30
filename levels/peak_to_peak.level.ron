@@ -231,6 +231,7 @@ Level(
                     // is over the slot and beside it, level underneath at 10.3 where the
                     // deck goes through; the other is the sill under it. It is thin where
                     // it is to be cut, too high to get over and too wide to get round.
+                    // The slot's sides stand far enough apart for the ferry's petals.
                     Massif(
                         blend: 1.0,
                         relief: Some((amplitude: 0.25, wavelength: 3.0, seed: 58)),
@@ -240,9 +241,9 @@ Level(
                                  top: 15.2, shoulder: 0.5, rim: 10.3, bottom: 10.3),
                             Mass(outline: (points: [(17.6, 50.2), (19.6, 49.9), (21.0, 50.4), (20.6, 51.2), (18.2, 51.2)]),
                                  top: 16.4, shoulder: 0.6, rim: 13.4, bottom: 13.0),
-                            Mass(outline: (points: [(14.8, 50.4), (16.4, 49.8), (18.1, 50.2), (18.0, 51.2), (16.2, 51.6), (14.8, 51.2)]),
+                            Mass(outline: (points: [(14.8, 50.4), (16.4, 49.8), (17.7, 50.2), (17.6, 51.2), (16.2, 51.6), (14.8, 51.2)]),
                                  top: 14.8, shoulder: 0.8, swell: 0.5, rim: 8.0, bottom: 2.0, taper: 1.0),
-                            Mass(outline: (points: [(21.9, 50.2), (23.4, 49.7), (25.2, 50.2), (25.3, 51.0), (23.8, 51.5), (22.0, 51.1)]),
+                            Mass(outline: (points: [(22.3, 50.2), (23.4, 49.7), (25.2, 50.2), (25.3, 51.0), (23.8, 51.5), (22.4, 51.1)]),
                                  top: 14.5, shoulder: 0.7, swell: 0.5, rim: 8.4, bottom: 4.0, taper: 1.0)],
                     ),
                     Massif(
@@ -448,6 +449,7 @@ Level(
             objects: [
                 // The solid's platform.
                 MovingPlatform(
+                    look: Thistle,
                     waypoints: [
                         (44.0, 16.85, 30.0),
                         (44.0, 16.85, 56.0),
@@ -468,6 +470,7 @@ Level(
                 // From the near peak to S1: past the column, up beside the island, and
                 // down.
                 MovingPlatform(
+                    look: Thistle,
                     waypoints: [(23.0, 9.0, 2.5), (15.3, 9.0, 2.5), (15.3, 14.85, 9.5), (15.3, 9.85, 29.7)],
                     half_extents: (1.5, 0.15, 1.5),
                     speed: 3.0,
@@ -475,6 +478,7 @@ Level(
                 ),
                 // From S1 to S2, through the wall.
                 MovingPlatform(
+                    look: Thistle,
                     waypoints: [(20.0, 9.85, 41.2), (20.0, 9.85, 61.0)],
                     half_extents: (1.5, 0.15, 1.5),
                     speed: 3.0,
@@ -483,6 +487,7 @@ Level(
                 // The lift from S2 to S3. Its far edge is a metre short of the arm, so that
                 // nothing left hanging there is over it.
                 MovingPlatform(
+                    look: Thistle,
                     waypoints: [(20.0, 12.35, 74.3), (20.0, 18.85, 74.3)],
                     half_extents: (1.2, 0.15, 1.2),
                     speed: 3.0,
@@ -493,6 +498,7 @@ Level(
                 ),
                 // From S3 to the far peak, across the solid's track.
                 MovingPlatform(
+                    look: Thistle,
                     waypoints: [(21.0, 18.85, 88.0), (21.0, 18.85, 120.4)],
                     half_extents: (1.5, 0.15, 1.5),
                     speed: 3.0,
