@@ -17,7 +17,7 @@ use crate::character::{
     CharacterIntent, CharacterState, Grounding, LocomotionConfig, LocomotionState,
 };
 use crate::components::{Orientation, PosedModel, Position, ProceduralMesh, Rotation, Velocity};
-use crate::creature::{Behaviour, Brain, MeleeAttack, Perception};
+use crate::creature::{Behaviour, Brain, MeleeAttack, Perception, Slam};
 use crate::debug::DebugLines;
 use crate::sensing::{ContactCandidates, SensorSet};
 use crate::time::Time;
@@ -65,6 +65,7 @@ impl<'a> System<'a> for StiltAnimationSystem {
         ReadStorage<'a, ContactCandidates>,
         ReadStorage<'a, Brain>,
         ReadStorage<'a, MeleeAttack>,
+        ReadStorage<'a, Slam>,
         ReadStorage<'a, Perception>,
         WriteStorage<'a, StiltAnimator>,
         WriteStorage<'a, PosedModel>,
@@ -87,6 +88,7 @@ impl<'a> System<'a> for StiltAnimationSystem {
             candidates,
             brains,
             attacks,
+            slams,
             perceptions,
             mut animators,
             mut posed,
@@ -122,7 +124,10 @@ impl<'a> System<'a> for StiltAnimationSystem {
                     .get(entity)
                     .map_or(1.0, |brain| alertness_of(brain.behaviour)),
                 thrust: attacks.get(entity).map_or(0.0, |attack| attack.thrust()),
-                gathered: attacks.get(entity).map_or(0.0, |attack| attack.gathered()),
+                gathered: attacks
+                    .get(entity)
+                    .map_or(0.0, |attack| attack.gathered())
+                    .max(slams.get(entity).map_or(0.0, |slam| slam.gathered())),
                 stuck: attacks.get(entity).map_or(0.0, |attack| attack.stuck()),
                 // Its eyes follow what it can see, and for a moment after.
                 watching: perceptions

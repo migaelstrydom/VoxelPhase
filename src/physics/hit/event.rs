@@ -86,7 +86,7 @@ pub struct Shove {
     /// adds to: the two are one blow. Zero for a blast.
     pub completes: f32,
     /// The body that struck it, whose contact with it is part of the blow;
-    /// `None` for a blast.
+    /// `None` for a blast, or a blow no body's touch gave.
     pub by: Option<RigidBodyHandle>,
     /// The most, m/s, the blow is to be judged as, however fast the two met:
     /// what it is meant to give. Unbounded for a blast.

@@ -2,7 +2,7 @@
 //! walks on the stilt rig shares.
 //!
 //! ```text
-//!   StiltWalker { rig, dress, speed, sight, peck, health, brain }
+//!   StiltWalker { rig, dress, speed, sight, peck, slam, harm, brain }
 //!        │ spawn
 //!        ▼
 //!   capsule body held upright ── StiltAnimator ──poses──▶ PosedModel (the dress)
@@ -33,6 +33,7 @@ use crate::components::{
 };
 use crate::creature::{
     Brain, Haul, HaulConfig, KeepsOffEdges, MeleeAttack, Perception, Punch, Rush, RushAim, Shell,
+    Slam, SlamConfig,
 };
 use crate::damage::Ragdoll;
 use crate::drive::{Actuator, Allowance, BodyMotion, DriveIntent};
@@ -170,6 +171,9 @@ pub struct StiltWalker {
     pub turn_authority: f32,
     /// Its strike. A walker without one only crowds its target.
     pub peck: Option<Peck>,
+    /// How it slams the ground at a target its strike does not reach; `None`
+    /// for one that does not.
+    pub slam: Option<SlamConfig>,
     /// How the blows it takes are judged; `None` for one nothing harms.
     pub harm: Option<HarmConfig>,
     /// Its shell, if it wears one, which the blow that kills it breaks off
@@ -379,6 +383,9 @@ impl StiltWalker {
             if let Some(haul) = peck.haul {
                 entity = entity.with(Haul::new(haul));
             }
+        }
+        if let Some(slam) = self.slam {
+            entity = entity.with(Slam::new(slam));
         }
         if self.keeps_off_edges {
             entity = entity.with(KeepsOffEdges::new(radius, BRAKES));

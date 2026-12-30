@@ -1223,6 +1223,7 @@ impl FishWalkerDef {
                 recovery: BITE_RECOVERY,
                 haul: Some(Self::haul()),
             }),
+            slam: None,
             harm: Some(HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)),
             shell: None,
             keeps_off_edges: true,

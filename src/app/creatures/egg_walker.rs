@@ -474,6 +474,7 @@ impl EggWalkerDef {
                 recovery: BUTT_RECOVERY,
                 haul: None,
             }),
+            slam: None,
             harm: Some(HarmConfig {
                 deadly: SHELL_STRENGTH,
                 ..HarmConfig::default().blasted_within(BLAST_KILLS, BLAST_FELLS)

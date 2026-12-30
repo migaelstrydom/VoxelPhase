@@ -35,8 +35,8 @@ const BRUSH: f32 = 0.25;
 /// more is moved by as much less; what weighs less goes no faster.
 const STATED_FOR: f32 = 56.0;
 
-/// How far up a punch throws what it lands on, as a share of how far along
-/// the rush: enough to take the weight off its feet.
+/// How far up a blow throws what it lands on, as a share of how far along:
+/// enough to take the weight off its feet.
 const LIFT: f32 = 0.2;
 
 /// How hard a creature's blow hits, whatever the creature weighs.
@@ -49,7 +49,18 @@ pub struct Punch {
     pub speed: f32,
 }
 
+/// The way (unit length) a blow along `along` (level, unit length) throws what
+/// it lands on.
+pub(super) fn lifted(along: Vector3<f32>) -> Vector3<f32> {
+    (along + Vector3::y() * LIFT).normalize()
+}
+
 impl Punch {
+    /// The change of speed it gives a body of `mass`, landing in full, m/s.
+    pub(super) fn speed_for(&self, mass: f32) -> f32 {
+        self.speed * (STATED_FOR / mass).min(1.0)
+    }
+
     /// What this makes of `hit`, by which `striker` met another body on a
     /// rush along `along` (unit length) at up to `rush_speed`: the shove
     /// that completes it, and whether the blow landed. It did not on a body
@@ -75,15 +86,14 @@ impl Punch {
         let mass = body.mass();
         let given = (hit.delta_v(mass) * square).max(0.0);
         let wanted = if landed {
-            self.speed * share * (STATED_FOR / mass).min(1.0)
+            self.speed_for(mass) * share
         } else {
             0.0
         };
         let level = Vector3::new(along.x, 0.0, along.z).try_normalize(1e-4)?;
-        let way = (level + Vector3::y() * LIFT).normalize();
         let shove = Shove {
             body: struck,
-            impulse: way * (wanted - given).max(0.0) * mass,
+            impulse: lifted(level) * (wanted - given).max(0.0) * mass,
             point: hit.point,
             completes: given,
             by: Some(striker),

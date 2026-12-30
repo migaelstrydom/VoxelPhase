@@ -33,6 +33,10 @@
 //! along by its jaws, until they have tugged themselves free or it tires. A trap's hold is
 //! broken by the same tugs (`hold`).
 //!
+//! A creature that slams (`Slam`) hops where it stands at a target too far off
+//! to strike, and its landing sets off a ring of shock (`shock_ring`) that runs
+//! out along the ground and knocks about what stands on it.
+//!
 //! A creature with a `Territory` notices nobody outside it, and goes home
 //! when it has nothing to do.
 //!
@@ -61,6 +65,8 @@ mod punch;
 mod roller;
 mod rush;
 mod shell;
+mod shock_ring;
+mod slam;
 mod snap_trap;
 pub mod steering;
 mod swimmer;
@@ -82,6 +88,8 @@ pub use punch::{Punch, PunchSystem};
 pub use roller::{Drive, Lunge, LungePhase, Quarry, Roller, RollerLocomotionSystem};
 pub use rush::{Meeting, Rush, RushAim};
 pub use shell::{Cracks, Remains, Shell, ShellSystem};
+pub use shock_ring::{ShockRing, ShockRingConfig, ShockRingSystem};
+pub use slam::{Slam, SlamConfig, SlamSystem};
 pub use snap_trap::{Caught, Cycle, Hinge, Moment, SnapTrap, SnapTrapSystem, TrapPart, TrapRig};
 pub use swimmer::{Swimmer, SwimmerLocomotionSystem};
 pub use territory::Territory;

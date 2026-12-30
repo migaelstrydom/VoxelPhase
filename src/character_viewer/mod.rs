@@ -22,6 +22,7 @@ mod report;
 mod room_scenarios;
 mod scenario;
 mod scenarios;
+mod shock_scenarios;
 mod shrub_scenarios;
 mod soak;
 mod traversal;

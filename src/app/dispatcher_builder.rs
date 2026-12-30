@@ -13,7 +13,8 @@ use crate::cleave::{SolidCleaveSystem, SolidShareSystem};
 use crate::creature::{
     AlertTelegraphSystem, BrainSystem, CollectionSystem, EdgeSystem, FlyerLocomotionSystem,
     HaulSystem, LobberSystem, MeleeAttackSystem, PerceptionSystem, PunchSystem,
-    RollerLocomotionSystem, ShellSystem, SnapTrapSystem, SwimmerLocomotionSystem,
+    RollerLocomotionSystem, ShellSystem, ShockRingSystem, SlamSystem, SnapTrapSystem,
+    SwimmerLocomotionSystem,
 };
 use crate::damage::{
     BlastDamageSystem, BurnDamageSystem, DamageApplySystem, DeathSystem, ImpactDamageSystem,
@@ -86,9 +87,11 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // meant to do; the jump that breaks its hold is let go in time for
         // `character_control` to make it.
         .with(HaulSystem, "haul", &["melee_attack", "player_input"])
+        // A creature slams the ground where its body's blow does not reach.
+        .with(SlamSystem, "slam", &["melee_attack", "haul"])
         // Where a creature means to go, its blow included, kept off edges
         // before anything takes it there.
-        .with(EdgeSystem, "edges", &["melee_attack", "haul"])
+        .with(EdgeSystem, "edges", &["melee_attack", "haul", "slam"])
         .with(RollerLocomotionSystem, "roller_locomotion", &["edges"])
         // Swimming creatures likewise, as thrust through the water.
         .with(SwimmerLocomotionSystem, "swimmer_locomotion", &["brain"])
@@ -139,6 +142,9 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // What a creature's blow gives beyond the collision, added as it
         // lands: the two are judged as one.
         .with(PunchSystem, "punch", &["physics_sync"])
+        // What rings of shock strike as they run on, judged with the step's
+        // own blows.
+        .with(ShockRingSystem, "shock_ring", &["punch"])
         // Brittle sheets craze under this frame's impacts first, so that a
         // hit on a pane is judged against a web of shards and not one slab.
         .with(GlassCrackSystem, "glass_crack", &["physics_sync"])
@@ -173,8 +179,12 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(OutOfWorldSystem, "out_of_world", &["debris_cull"])
         // The step's blows on the player, judged: a knockdown the next
         // frame's control takes, a deadly one the room's restart a beat on.
-        .with(HarmSystem, "harm", &["physics_sync", "punch"])
-        .with(BurstSystem::default(), "burst", &["physics_sync", "punch"])
+        .with(HarmSystem, "harm", &["physics_sync", "shock_ring"])
+        .with(
+            BurstSystem::default(),
+            "burst",
+            &["physics_sync", "shock_ring"],
+        )
         // Breakable bodies drawn as their parts now stand, after everything
         // that cut, split or re-centred them this frame.
         .with(
@@ -243,7 +253,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(
             StiltAnimationSystem,
             "stilt_animation",
-            &["sensor_probe", "contact_grounding", "melee_attack"],
+            &["sensor_probe", "contact_grounding", "melee_attack", "slam"],
         )
         // A fish's fins, wings and eyes are drawn from this frame's speed.
         .with(FishRigSystem, "fish_rig", &["physics_sync"])

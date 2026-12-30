@@ -34,7 +34,7 @@ use crate::animation::stilts::{Carriage, Dress, Drive, Joint, StiltRigConfig, Wo
 use crate::animation::{FootPlacerConfig, FootSide};
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::creature::{Brain, Punch};
+use crate::creature::{Brain, Punch, ShockRingConfig, SlamConfig};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::{Blush, Grime, Mottle, Part, Sculpture, Slot, Spot};
 use crate::shape::{Clay, Lump, Relief, Trimmed};
@@ -83,6 +83,23 @@ const RAM_RECOVERY: f32 = 1.2;
 const RAM_LUNGE: f32 = 4.0;
 /// It knocks the player down.
 const RAM: Punch = Punch { speed: 6.0 };
+/// Too far off to ram anybody, it hops where it stands, bell and all, and the
+/// shock of its landing runs out along the ground: jumped over, or sat out
+/// behind a wall or in a hole. It knocks the player down out to about 4 m, and
+/// staggers them beyond.
+const SLAM: SlamConfig = SlamConfig {
+    within: 8.0,
+    windup: 0.9,
+    rise: 0.6,
+    recovery: 1.0,
+    rest: 3.0,
+    ring: ShockRingConfig {
+        speed: 8.0,
+        reach: 10.0,
+        near: Punch { speed: 7.0 },
+        far: Punch { speed: 2.2 },
+    },
+};
 
 /// The bell's half-width at its mouth, m.
 const BELL_RADIUS: f32 = 0.42;
@@ -999,6 +1016,7 @@ impl BellCarrierDef {
                 recovery: RAM_RECOVERY,
                 haul: None,
             }),
+            slam: Some(SLAM),
             // Nothing breaks the bell.
             harm: None,
             shell: None,

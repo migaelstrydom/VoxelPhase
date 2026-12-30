@@ -26,6 +26,9 @@ pub enum Cue {
     SolidsTaken,
     /// Something has caught hold of the character and drags it.
     Caught,
+    /// The front of a ring of shock has `within` metres to go at most to the
+    /// character.
+    Shock { within: f32 },
     /// The character has come as far as this place, along the way the beat
     /// sends it.
     AsFarAs(Point3<f32>),
