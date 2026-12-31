@@ -1231,7 +1231,7 @@ Level(
             // The lake, held by its outlet's sill.
             Pool(seed: (0.0, 12.5), surface_level: 0.3),
             // The swim pool, and the falls into it from the crag.
-            Pool(seed: (0.0, -92.0), surface_level: 12.9),
+            Pool(seed: (0.0, -92.0), surface_level: 13.16),
             Spring(position: (-11.0, 21.0, -98.5), direction: (6.2, 0.0, 3.5), discharge: 1.0),
             // The reservoir.
             Pool(seed: (6.0, -120.0), surface_level: 18.1),

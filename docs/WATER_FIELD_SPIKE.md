@@ -226,9 +226,14 @@ below its old height.
   A pool fills everything joined to its seed under `min(authored, spill)`, so
   a pool authored above its rim opens at its rim. The sea fills everything
   joined to its open edges below sea level. A level with springs then fills
-  each hollow below each spring to its crest plus a weir head over its lip,
-  wets the channel between them at normal depth, and runs (at most 30 s in
-  the game) to settle what those guesses got wrong.
+  each hollow below each spring to the level of the pool authored in it, where
+  that lies over its crest, or else to its crest plus a guessed weir head over
+  its lip; wets the channel between them at normal depth; and runs (at most
+  30 s in the game) to settle what those guesses got wrong. The authored pools
+  are then stood at their levels again, since they took in and lost water while
+  the streams filled, and the streams get 3 s to follow. The guess can be
+  40 cm out, and a lake drains that for a quarter of an hour, so a fed pool is
+  authored at the level `level_check` says it comes to rest at.
 
 ## 3. Results
 

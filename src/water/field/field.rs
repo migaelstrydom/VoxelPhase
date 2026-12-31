@@ -37,7 +37,7 @@ use super::conduits;
 use super::currents::{self, MEASURED_DEPTH};
 use super::faces::{lay_faces, link_faces, SeaBoundary};
 use super::falls::{Fall, Falls};
-use super::fill::{fill_fed, fill_pool, fill_sea, pool_seed, SpillLevels};
+use super::fill::{fill_fed, fill_pool, fill_sea, pool_seed, AuthoredPool, SpillLevels};
 use super::foam::Foam;
 use super::fronts::{self, Front};
 use super::open_sea;
@@ -105,11 +105,30 @@ pub struct FieldFrame {
     pub edit_time: Option<Duration>,
 }
 
+/// How the run that opens a level steady went.
+#[derive(Debug, Clone, Copy)]
+pub struct Settled {
+    /// Simulated seconds it ran.
+    pub seconds: f32,
+    /// Whether the water came to rest within its limit.
+    pub still: bool,
+}
+
+impl Settled {
+    /// Water that opens as it was filled, with no run.
+    pub const AT_ONCE: Self = Self {
+        seconds: 0.0,
+        still: true,
+    };
+}
+
 pub struct WaterField {
     rasteriser: SpanRasteriser,
     graph: SpanGraph,
     cells: FieldCells,
     solver: FieldSolver,
+    /// The pools its level was authored with, for opening it steady.
+    pools: Vec<AuthoredPool>,
     sources: Vec<Source>,
     sinks: Vec<Sink>,
     pumps: Pumps,
@@ -155,6 +174,7 @@ impl WaterField {
             fill_sea(&graph, &mut cells, sea);
         }
         let spill = SpillLevels::find(&graph, &cells, sea.as_ref());
+        let mut pools = Vec::new();
         let mut sources = Vec::new();
         let mut sinks = Vec::new();
         for body in &config.bodies {
@@ -163,8 +183,11 @@ impl WaterField {
                     seed,
                     surface_level,
                 } => {
-                    if let Some(span) = pool_seed(&graph, seed.0, seed.1, *surface_level) {
-                        fill_pool(&graph, &mut cells, &spill, span, *surface_level);
+                    let level = *surface_level;
+                    if let Some(seed) = pool_seed(&graph, seed.0, seed.1, level) {
+                        let pool = AuthoredPool { seed, level };
+                        fill_pool(&graph, &mut cells, &spill, pool);
+                        pools.push(pool);
                     } else {
                         log::warn!(
                             "pool at ({:.1}, {:.1}) has no ground under {:.2} m to fill",
@@ -217,6 +240,7 @@ impl WaterField {
             graph,
             cells,
             solver: FieldSolver::new(params),
+            pools,
             sources,
             sinks,
             pumps: Pumps::default(),
@@ -231,18 +255,19 @@ impl WaterField {
 
     /// Run the field until it stops changing, or for `limit` seconds: the
     /// steady state a level opens in. Water nothing feeds is already as it
-    /// stands, so a level without sources is left as authored. Returns the
-    /// seconds it ran. The ledger starts again from what it holds then.
+    /// stands, so a level without sources is left as authored. The ledger
+    /// starts again from what it holds then.
     ///
     /// Every hollow a source's water would fill on its way down is filled
-    /// first, to its crest and a guess at the head over it, so the run only
-    /// has to set the water flowing and settle the heads. Still
-    /// means its volume held to a part in ten thousand over a window: waves
-    /// under a fall never stop.
-    pub fn settle(&mut self, dt: f32, limit: f32) -> f32 {
-        const WINDOW: f32 = 5.0;
+    /// first, to its crest and the head over it: the author's, or a guess. So
+    /// the run only has to set the water flowing and settle the guesses. The
+    /// pools with a head of the author's take in and lose water meanwhile, as
+    /// the streams between them fill, so at its end they are stood at their
+    /// levels again and the streams given `TAKE_UP` to follow.
+    pub fn settle(&mut self, dt: f32, limit: f32) -> Settled {
+        const TAKE_UP: f32 = 3.0;
         if self.sources.is_empty() {
-            return 0.0;
+            return Settled::AT_ONCE;
         }
         let starts: Vec<(SpanRef, f32)> = self
             .sources
@@ -252,20 +277,50 @@ impl WaterField {
             .collect();
         let held: Vec<f64> = self.cells.water.iter().map(|c| c.volume()).collect();
         let manning_n = self.solver.params.manning_n;
+        let mut fed = Vec::new();
         for (start, discharge) in starts {
-            fill_fed(&self.graph, &mut self.cells, start, discharge, manning_n);
+            fed.extend(fill_fed(
+                &self.graph,
+                &mut self.cells,
+                start,
+                discharge,
+                manning_n,
+                &self.pools,
+            ));
         }
         for (slot, before) in held.into_iter().enumerate() {
             if self.cells.water[slot].volume() != before {
                 self.cells.wake(slot);
             }
         }
-        let mut time = 0.0;
+        let mut settled = self.run_until_still(dt, limit);
+        if !fed.is_empty() {
+            for pool in &fed {
+                pool.stand(&self.graph, &mut self.cells);
+            }
+            for _ in 0..(TAKE_UP / dt).round() as usize {
+                self.step(dt);
+            }
+            settled.seconds += TAKE_UP;
+        }
+        self.ledger = FieldLedger {
+            initial: self.volume(),
+            ..FieldLedger::default()
+        };
+        settled
+    }
+
+    /// Step until the field is still, or for `limit` seconds. Still means its
+    /// volume held to a part in ten thousand over a window: waves under a
+    /// fall never stop.
+    fn run_until_still(&mut self, dt: f32, limit: f32) -> Settled {
+        const WINDOW: f32 = 5.0;
+        let mut seconds = 0.0;
         let mut since = 0.0;
         let mut before = self.volume();
-        while time < limit {
+        while seconds < limit {
             self.step(dt);
-            time += dt;
+            seconds += dt;
             since += dt;
             if since >= WINDOW {
                 let now = self.volume();
@@ -273,15 +328,14 @@ impl WaterField {
                 before = now;
                 since = 0.0;
                 if still {
-                    break;
+                    return Settled { seconds, still };
                 }
             }
         }
-        self.ledger = FieldLedger {
-            initial: self.volume(),
-            ..FieldLedger::default()
-        };
-        time
+        Settled {
+            seconds,
+            still: false,
+        }
     }
 
     /// Advance by `dt` seconds.

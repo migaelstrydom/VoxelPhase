@@ -27,7 +27,7 @@ pub use cells::{ChunkFlow, ChunkWater, FieldCells, CELL_AREA};
 pub use conduits::Conduit;
 pub use faces::{past_edge, Axis, BoundaryFace, Face, FaceRef, Flight, Inbound, Push, SeaBoundary};
 pub use falls::{beside, Fall, Falls};
-pub use field::{FieldFrame, FieldLedger, WaterField, WET_DEPTH};
+pub use field::{FieldFrame, FieldLedger, Settled, WaterField, WET_DEPTH};
 pub use fill::{pool_seed, SpillLevels};
 pub use fronts::Front;
 pub use ground::ChunkGround;

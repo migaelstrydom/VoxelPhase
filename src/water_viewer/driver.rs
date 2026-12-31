@@ -86,7 +86,7 @@ pub fn run(
     let mut field = WaterField::build(&water, &terrain);
     let dt = 1.0 / TICK_RATE;
     let settled_for = match settle {
-        Settle::Steady => field.settle(dt, SETTLE_LIMIT),
+        Settle::Steady => field.settle(dt, SETTLE_LIMIT).seconds,
         Settle::AsAuthored => 0.0,
     };
 

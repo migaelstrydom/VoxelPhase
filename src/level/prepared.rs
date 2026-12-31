@@ -181,8 +181,9 @@ pub fn create_level_water(level: &Level, terrain: &TerrainWorld) -> Option<Water
     let water = WaterWorld::from_config(config, terrain);
     let (settled, took) = water.opened();
     log::info!(
-        "Water placed: {:.0} m³, settled {settled:.0} s in {:.2} s",
+        "Water placed: {:.0} m³, settled {:.0} s in {:.2} s",
         water.volume(),
+        settled.seconds,
         took.as_secs_f64()
     );
     Some(water)

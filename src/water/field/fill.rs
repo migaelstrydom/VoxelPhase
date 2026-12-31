@@ -67,18 +67,73 @@ impl SpillLevels {
     }
 }
 
-/// Fill the pool seeded at `seed` to `level`, or to the spill level where
-/// that is lower: water above it would run off. Water already standing
-/// higher is left as it is.
+/// A pool as its author set it.
+#[derive(Debug, Clone, Copy)]
+pub struct AuthoredPool {
+    /// A span the pool stands over.
+    pub seed: SpanRef,
+    /// Where its surface is to stand, world y.
+    pub level: f32,
+}
+
+/// A hollow a source keeps full whose author gave it a level over its crest:
+/// the head its outflow needs, which nothing here can work out.
+#[derive(Debug, Clone)]
+pub struct FedPool {
+    spans: Vec<SpanRef>,
+    level: f32,
+}
+
+impl FedPool {
+    /// Stand the pool at its level, whatever its cells hold. Its spans lie
+    /// about its crest and below it; the water it has raised over the shore
+    /// above them comes down with it.
+    pub fn stand(&self, graph: &SpanGraph, cells: &mut FieldCells) {
+        let mut seen: FxHashSet<SpanRef> = self.spans.iter().copied().collect();
+        let mut stack = self.spans.clone();
+        while let Some(span) = stack.pop() {
+            if let Some(at) = cells.index(graph, span.column, span.ordinal) {
+                *cells.depth_mut(at) = depth_under(graph, span, self.level);
+                cells.wake(at.slot as usize);
+            }
+            for next in graph.orthogonal_neighbours(span) {
+                let key = SpanRef::key(next.span.column, next.span.ordinal);
+                let over = cells
+                    .index(graph, key.column, key.ordinal)
+                    .is_some_and(|at| cells.surface(at) as f32 > self.level);
+                if over && graph.span(key).bed < self.level && seen.insert(key) {
+                    stack.push(key);
+                }
+            }
+        }
+    }
+}
+
+/// The depth of water in a span with its surface at `level`, m.
+fn depth_under(graph: &SpanGraph, span: SpanRef, level: f32) -> f64 {
+    let here = graph.span(span);
+    (level.min(here.ceiling) - here.bed).max(0.0) as f64
+}
+
+/// Raise the water in a span to `level`; water already higher stays.
+fn raise(graph: &SpanGraph, cells: &mut FieldCells, span: SpanRef, level: f32) {
+    if let Some(at) = cells.index(graph, span.column, span.ordinal) {
+        let cell = cells.depth_mut(at);
+        *cell = cell.max(depth_under(graph, span, level));
+    }
+}
+
+/// Fill a pool to its level, or to the spill level where that is lower:
+/// water above it would run off. Water already standing higher is left as it
+/// is.
 pub fn fill_pool(
     graph: &SpanGraph,
     cells: &mut FieldCells,
     spill: &SpillLevels,
-    seed: SpanRef,
-    level: f32,
+    pool: AuthoredPool,
 ) {
-    let surface = |cells: &FieldCells, span: SpanRef| level.min(spill.at(cells, graph, span));
-    fill_under(graph, cells, &[bottom(graph, seed)], surface);
+    let surface = |cells: &FieldCells, span: SpanRef| pool.level.min(spill.at(cells, graph, span));
+    fill_under(graph, cells, &[bottom(graph, pool.seed)], surface);
 }
 
 /// Fill everything joined to the map's open edges below sea level.
@@ -102,13 +157,8 @@ fn fill_under(
         }
     }
     while let Some(span) = stack.pop() {
-        let here = *graph.span(span);
         let level = surface(cells, span);
-        if let Some(at) = cells.index(graph, span.column, span.ordinal) {
-            let depth = (level.min(here.ceiling) - here.bed).max(0.0) as f64;
-            let cell = cells.depth_mut(at);
-            *cell = cell.max(depth);
-        }
+        raise(graph, cells, span, level);
         for next in graph.orthogonal_neighbours(span) {
             let key = SpanRef::key(next.span.column, next.span.ordinal);
             if next.saddle < level && graph.span(key).bed < surface(cells, key) && seen.insert(key)
@@ -128,16 +178,20 @@ fn fill_under(
 /// until a span lies beyond the crest; the water runs on down from that
 /// span to the next hollow. It ends where the water leaves the map, at a
 /// hollow with no way out (left as it is: it would fill to its roof), or
-/// after `MAX_HOLLOWS`. The head is a guess, made as for a weir over the
-/// crest's lip: the run that follows settles it.
+/// after `MAX_HOLLOWS`. The head is the author's where one of `pools` lies in
+/// the hollow with its level over the crest; those hollows are returned. Any
+/// other is a guess, made as for a weir over the crest's lip: the run that
+/// follows settles it.
 pub fn fill_fed(
     graph: &SpanGraph,
     cells: &mut FieldCells,
     start: SpanRef,
     discharge: f32,
     manning_n: f32,
-) {
+    pools: &[AuthoredPool],
+) -> Vec<FedPool> {
     const MAX_HOLLOWS: usize = 64;
+    let mut fed = Vec::new();
     let mut start = start;
     // The channel a hollow's water runs on down is taken as wide as the lip
     // it left over; from the source to the first, as one column.
@@ -183,7 +237,7 @@ pub fn fill_fed(
             }
         }
         if spill.is_none() && !off_map {
-            return;
+            break;
         }
         // Off the map's edge the water just leaves: there is no lip to stand
         // a head over.
@@ -193,20 +247,27 @@ pub fn fill_fed(
         } else {
             weir_head(discharge, width)
         };
-        let level = crest + head;
+        let authored = pools
+            .iter()
+            .filter(|pool| pool.level > crest && members.contains(&pool.seed))
+            .map(|pool| pool.level)
+            .reduce(f32::max);
+        let level = authored.unwrap_or(crest + head);
         for &span in &members {
-            let here = graph.span(span);
-            if let Some(at) = cells.index(graph, span.column, span.ordinal) {
-                let depth = (level.min(here.ceiling) - here.bed).max(0.0) as f64;
-                let cell = cells.depth_mut(at);
-                *cell = cell.max(depth);
-            }
+            raise(graph, cells, span, level);
+        }
+        if authored.is_some() {
+            fed.push(FedPool {
+                spans: members,
+                level,
+            });
         }
         match spill {
             Some(next) => start = next,
-            None => return,
+            None => break,
         }
     }
+    fed
 }
 
 /// How wide a hollow's lip is, m: its spans at the crest beside ground
@@ -304,12 +365,7 @@ fn wet_channel(
         let mut stack = vec![pair[1]];
         seen.insert(pair[1]);
         while let Some(span) = stack.pop() {
-            let here = graph.span(span);
-            if let Some(at) = cells.index(graph, span.column, span.ordinal) {
-                let depth = (level.min(here.ceiling) - here.bed).max(0.0) as f64;
-                let cell = cells.depth_mut(at);
-                *cell = cell.max(depth);
-            }
+            raise(graph, cells, span, level);
             for n in graph.orthogonal_neighbours(span) {
                 let key = SpanRef::key(n.span.column, n.span.ordinal);
                 let near = (key.column.i - centre.i)
@@ -374,4 +430,76 @@ fn sea_seeds(graph: &SpanGraph, sea: &SeaBoundary) -> Vec<SpanRef> {
         }
     }
     seeds
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::water::field::testing::{basin, cell, open};
+    use crate::water::geometry::CHUNK_COLUMNS;
+
+    /// The column of the weir across the basin, and its crest, m.
+    const WEIR: i32 = 8;
+    const CREST: f32 = 1.0;
+
+    /// The pond's shore opposite the weir, over its crest, m.
+    const SHORE: f32 = CREST + 0.2;
+
+    /// A pond behind a weir, whose water runs off the map past it.
+    fn pond() -> (SpanGraph, FieldCells) {
+        basin(true, |i, _| {
+            open(match i {
+                1 => SHORE,
+                WEIR => CREST,
+                _ if i < WEIR => 0.0,
+                _ => -0.1 * i as f32,
+            })
+        })
+    }
+
+    /// Fill the pond as a spring does, with a pool authored at `level` in it.
+    /// Returns the hollows filled to an authored level.
+    fn fill(graph: &SpanGraph, cells: &mut FieldCells, level: f32) -> Vec<FedPool> {
+        let seed = |i, k| SpanRef::key(Column::new(i, k), 0);
+        let pool = AuthoredPool {
+            seed: seed(5, 9),
+            level,
+        };
+        fill_fed(graph, cells, seed(3, 5), 0.5, 0.03, &[pool])
+    }
+
+    #[test]
+    fn a_fed_pool_fills_to_the_level_authored_over_its_crest() {
+        let (graph, mut cells) = pond();
+        let level = CREST + 0.4;
+        let fed = fill(&graph, &mut cells, level);
+        assert_eq!(fed.len(), 1);
+        assert!((cells.surface(cell(5, 9)) as f32 - level).abs() < 1.0e-5);
+        // Whatever it takes in or loses meanwhile, it stands there again.
+        for off in [-0.3, 0.3] {
+            *cells.depth_mut(cell(5, 9)) += off;
+            fed[0].stand(&graph, &mut cells);
+            assert!((cells.surface(cell(5, 9)) as f32 - level).abs() < 1.0e-5);
+        }
+    }
+
+    #[test]
+    fn a_pool_stood_at_its_level_takes_the_water_off_its_shore() {
+        let (graph, mut cells) = pond();
+        let level = CREST + 0.4;
+        let fed = fill(&graph, &mut cells, level);
+        let shore = cell(1, 9);
+        *cells.depth_mut(shore) = (level + 0.3 - SHORE) as f64;
+        fed[0].stand(&graph, &mut cells);
+        assert!((cells.surface(shore) as f32 - level).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn a_fed_pool_authored_under_its_crest_gets_the_head_of_a_weir() {
+        let (graph, mut cells) = pond();
+        assert!(fill(&graph, &mut cells, CREST - 0.2).is_empty());
+        let width = (CHUNK_COLUMNS - 2) as f32 * COLUMN_SIZE;
+        let head = cells.surface(cell(5, 9)) as f32 - CREST;
+        assert!((head - weir_head(0.5, width)).abs() < 1.0e-5, "{head}");
+    }
 }

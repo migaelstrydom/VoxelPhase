@@ -151,7 +151,7 @@ pub fn run_field_level(
         blast,
         transient,
         load,
-        settled,
+        settled: settled.seconds,
         chunks: field.cells().len(),
         cells: (0..field.cells().len())
             .map(|slot| field.cells().ground(slot).len())

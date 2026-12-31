@@ -24,7 +24,7 @@ use crate::terrain::{TerrainChange, TerrainWorld, TrailingChange};
 use super::coupling::{Disturbance, Disturbances};
 use super::drawn::DrawnWater;
 use super::falling::FallingWater;
-use super::field::{PumpId, PumpPlacement, WaterField};
+use super::field::{PumpId, PumpPlacement, Settled, WaterField};
 use super::query::WaterQuery;
 use super::waves::SurfaceWaves;
 
@@ -33,9 +33,9 @@ use super::waves::SurfaceWaves;
 const SETTLE_STEP: f32 = 0.1;
 
 /// Longest the opening settle runs, simulated s. The fill before it has
-/// already wet the channels and raised each fed lake to a guess at its
-/// head, so by then lakes stand within centimetres of steady and settle the
-/// rest of the way in play.
+/// already wet the channels and raised each fed lake to its authored level or
+/// a guess at it; what is not steady by then settles the rest of the way in
+/// play.
 const SETTLE_LIMIT: f32 = 30.0;
 
 /// Longest frame the field steps in one go, s: a hitch is not a flood.
@@ -70,8 +70,8 @@ pub struct WaterWorld {
     stir: u32,
     /// Seconds simulated: the clock the drawn currents run on.
     clock: f64,
-    /// Simulated seconds the level's opening settle ran, and what it cost.
-    opened: (f32, Duration),
+    /// How the level's opening settle went, and what it and the build cost.
+    opened: (Settled, Duration),
 }
 
 impl WaterWorld {
@@ -82,7 +82,7 @@ impl WaterWorld {
         let mut field = WaterField::build(config, terrain);
         let settled = match config.settle {
             Settle::Steady => field.settle(SETTLE_STEP, SETTLE_LIMIT),
-            Settle::AsAuthored => 0.0,
+            Settle::AsAuthored => Settled::AT_ONCE,
         };
         Self {
             drawn: DrawnWater::new(&field),
@@ -218,16 +218,9 @@ impl WaterWorld {
         self.field.volume()
     }
 
-    /// Simulated seconds the opening settle ran, and the wall time it and
-    /// the build took.
-    pub fn opened(&self) -> (f32, Duration) {
+    /// How the opening settle went, and the wall time it and the build took.
+    pub fn opened(&self) -> (Settled, Duration) {
         self.opened
-    }
-
-    /// Whether the opening settle ran to its limit, so the level opens still
-    /// settling.
-    pub fn still_settling(&self) -> bool {
-        self.opened.0 >= SETTLE_LIMIT
     }
 
     /// Write the F3 statistics.
@@ -269,7 +262,11 @@ impl WaterWorld {
         let (settled, took) = self.opened;
         log.add(
             "Water/Time/Opening",
-            format!("{:.3} s ({settled:.0} s settled)", took.as_secs_f64()),
+            format!(
+                "{:.3} s ({:.0} s settled)",
+                took.as_secs_f64(),
+                settled.seconds
+            ),
         );
     }
 }

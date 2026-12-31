@@ -285,8 +285,8 @@ Level(
     water: Some((
         ocean: Some((level: 0.0)),
         bodies: [
-            Pool(seed: (2.5, -19.5), surface_level: 13.3),
-            Pool(seed: (24.0, 1.0), surface_level: 2.5),
+            Pool(seed: (2.5, -19.5), surface_level: 13.83),
+            Pool(seed: (24.0, 1.0), surface_level: 3.14),
             // Out of the crag's east face into the tarn.
             Spring(position: (-5.0, 19.5, -19.5), direction: (7.0, 0.0, 0.0), discharge: 3.0),
             // Out of the north cliff into the sea.

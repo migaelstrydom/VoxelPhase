@@ -179,7 +179,7 @@ Level(
 
     water: Some((
         bodies: [
-            Pool(seed: (12.0, -12.0), surface_level: 4.7),
+            Pool(seed: (12.0, -12.0), surface_level: 4.94),
             // Out of the crag's face into the pond: set just inside the
             // rock, and moved out along its way to the face.
             Spring(position: (6.0, 8.5, -14.0), direction: (4.0, 0.0, 0.0), discharge: 1.5),

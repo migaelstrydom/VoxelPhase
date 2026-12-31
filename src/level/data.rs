@@ -3990,7 +3990,11 @@ pub enum WaterBody {
     Pool {
         /// Seed point (x, z) — must be inside a terrain depression.
         seed: (f32, f32),
-        /// Target water surface height (world Y).
+        /// Target water surface height (world Y). Still water stands no higher
+        /// than its rim. A pool a spring feeds stands a head over its rim, so
+        /// that as much runs out as runs in: give it the level `level_check`
+        /// says it comes to rest at, or it opens there wrongly and drains or
+        /// fills in play. Below its rim, the head is guessed.
         surface_level: f32,
     },
     /// Water issuing from a point, as from a cliff face, and falling from

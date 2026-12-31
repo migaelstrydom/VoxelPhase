@@ -5,18 +5,40 @@
 //! run off, so the level opens with the pool at its lip instead. Nothing else
 //! in the pipeline says so, so it is reported here, with where each pool
 //! stands once the level has opened.
+//!
+//! A pool a spring feeds comes to rest a head over its lip, at a level only
+//! the water running can tell. Authored there it opens at rest; anywhere else
+//! it drains or fills in play. So the water is run on until it rests, and the
+//! level each pool came to is reported, to be copied into the level.
 
 use nalgebra::Point3;
 
 use crate::level::{Level, WaterBody};
 use crate::terrain::TerrainWorld;
 use crate::water::field::{pool_seed, SpillLevels, WET_DEPTH};
+use crate::water::geometry::SpanIndex;
 use crate::water::WaterWorld;
 
 use super::report::{Report, Section};
 
-/// Farthest below its authored surface a pool may open, m.
+/// Farthest below its authored surface a pool may open, and farthest from
+/// where it opens it may come to rest, m.
 const POOL_TOLERANCE: f32 = 0.05;
+
+/// Frame the water is run on at to find where it rests, s: the longest it
+/// takes in one go.
+const REST_FRAME: f32 = 0.1;
+
+/// Frames a pool's level is averaged over, 30 s: waves cross it all the while.
+const REST_WINDOW: usize = 300;
+
+/// Windows the water is run on for at most: a wide lake opened far off its
+/// level takes a quarter of an hour to drain to it.
+const REST_WINDOWS: usize = 30;
+
+/// Least a pool's level moves from one window to the next while it is still
+/// draining or filling, m.
+const REST_CREEP: f32 = 0.001;
 
 /// Place every body and report where each went.
 ///
@@ -36,7 +58,7 @@ pub fn check_water(level: &Level, terrain: &TerrainWorld, report: &mut Report) -
         );
     }
 
-    let world = WaterWorld::from_config(config, terrain);
+    let mut world = WaterWorld::from_config(config, terrain);
     let field = world.field();
     let (graph, cells) = (field.graph(), field.cells());
     let spill = SpillLevels::find(graph, cells, field.sea().as_ref());
@@ -44,16 +66,18 @@ pub fn check_water(level: &Level, terrain: &TerrainWorld, report: &mut Report) -
     section.row(
         "Opening",
         format!(
-            "{:.0} m³ after {settled:.0} s settled, in {:.2} s",
+            "{:.0} m³ after {:.0} s settled, in {:.2} s",
             world.volume(),
+            settled.seconds,
             took.as_secs_f64()
         ),
     );
-    if world.still_settling() {
+    if !settled.still {
         report.warn(
             "water",
             format!(
-                "the water did not come to rest in {settled:.0} s; the level opens still settling"
+                "the water did not come to rest in {:.0} s; the level opens still settling",
+                settled.seconds
             ),
         );
     }
@@ -65,6 +89,7 @@ pub fn check_water(level: &Level, terrain: &TerrainWorld, report: &mut Report) -
         } => Some((*seed, *surface_level)),
         _ => None,
     });
+    let mut pooled = Vec::new();
     for (i, ((x, z), authored)) in pools.enumerate() {
         let name = format!("Pool {i}");
         let Some(span) = pool_seed(graph, x, z, authored) else {
@@ -76,10 +101,10 @@ pub fn check_water(level: &Level, terrain: &TerrainWorld, report: &mut Report) -
             continue;
         };
         let spills = spill.at(cells, graph, span);
-        let stands = cells
+        let at = cells
             .index(graph, span.column, span.ordinal)
-            .filter(|&at| cells.depth(at) > WET_DEPTH)
-            .map(|at| cells.surface(at) as f32);
+            .filter(|&at| cells.depth(at) > WET_DEPTH);
+        let stands = at.map(|at| cells.surface(at) as f32);
         let spill_text = if spills.is_finite() {
             format!("spills at {spills:.2}")
         } else {
@@ -98,6 +123,9 @@ pub fn check_water(level: &Level, terrain: &TerrainWorld, report: &mut Report) -
                      ({spill_text}). Raise the lip or lower the surface."
                 ),
             );
+        }
+        if let (Some(at), Some(stands)) = (at, stands) {
+            pooled.push(PoolCell { at, x, z, stands });
         }
     }
 
@@ -152,9 +180,108 @@ pub fn check_water(level: &Level, terrain: &TerrainWorld, report: &mut Report) -
         );
     }
 
+    // Water nothing feeds already rests.
+    if !field.sources().is_empty() {
+        check_rest_levels(&mut world, &pooled, report, &mut section);
+    }
+
     section.note(
         "Each pool fills its hollow from its seed, no higher than where the hollow spills; \
-         the level then settles as it opens. A pool authored above its spill opens at it.",
+         the level then settles as it opens. A pool authored above its spill opens at it, \
+         unless a spring feeds it: then it opens as authored.",
     );
     Some(section)
+}
+
+/// The cell a pool is seeded in, and where the level opens with it.
+struct PoolCell {
+    at: SpanIndex,
+    /// The seed, as authored.
+    x: f32,
+    z: f32,
+    /// Its surface as the level opens, m.
+    stands: f32,
+}
+
+/// Report the level each pool comes to rest at, and warn of those that open
+/// off it.
+fn check_rest_levels(
+    world: &mut WaterWorld,
+    pools: &[PoolCell],
+    report: &mut Report,
+    section: &mut Section,
+) {
+    let rests = rest_levels(world, pools);
+    for (pool, rest) in pools.iter().zip(rests) {
+        let PoolCell { x, z, stands, .. } = pool;
+        let off = rest - stands;
+        section.row(
+            format!("Rest at ({x:.1}, {z:.1})"),
+            format!("{rest:.2}, {off:+.2} from where it opens"),
+        );
+        if off.abs() > POOL_TOLERANCE {
+            report.warn(
+                "water",
+                format!(
+                    "pool at ({x:.1}, {z:.1}) opens at {stands:.2} and comes to rest at \
+                     {rest:.2} in play. Author its surface at {rest:.2}."
+                ),
+            );
+        }
+    }
+}
+
+/// Run the water on until no pool creeps, or for `REST_WINDOWS`, and read the
+/// level of each.
+fn rest_levels(world: &mut WaterWorld, pools: &[PoolCell]) -> Vec<f32> {
+    let mut levels: Vec<f32> = pools.iter().map(|pool| pool.stands).collect();
+    for _ in 0..REST_WINDOWS {
+        let mut sums = vec![0.0; pools.len()];
+        for _ in 0..REST_WINDOW {
+            world.step(REST_FRAME);
+            let cells = world.field().cells();
+            for (sum, pool) in sums.iter_mut().zip(pools) {
+                *sum += cells.surface(pool.at);
+            }
+        }
+        let now = sums.iter().map(|sum| (sum / REST_WINDOW as f64) as f32);
+        let before = std::mem::replace(&mut levels, now.collect());
+        let mut moved = levels.iter().zip(&before).map(|(now, before)| now - before);
+        if moved.all(|by| by.abs() < REST_CREEP) {
+            break;
+        }
+    }
+    levels
+}
+
+#[cfg(all(test, feature = "level_scenarios"))]
+mod tests {
+    use super::*;
+    use crate::level::load_level;
+    use crate::level::loader::shipped_levels;
+    use crate::level_check::build_terrain;
+
+    /// Every pool a spring feeds is authored where it comes to rest.
+    #[test]
+    fn fed_pools_open_where_they_rest() {
+        let mut fed = 0;
+        for path in shipped_levels() {
+            let level = load_level(&path).expect("shipped level should load");
+            let bodies = level.water.iter().flat_map(|water| &water.bodies);
+            let has = |of: fn(&WaterBody) -> bool| bodies.clone().any(of);
+            let springs =
+                has(|body| matches!(body, WaterBody::Spring { .. } | WaterBody::SkySource { .. }));
+            if !springs || !has(|body| matches!(body, WaterBody::Pool { .. })) {
+                continue;
+            }
+            fed += 1;
+            let mut report = Report::default();
+            check_water(&level, &build_terrain(&level), &mut report);
+            let off: Vec<_> = (report.findings.iter())
+                .filter(|finding| finding.message.contains("comes to rest"))
+                .collect();
+            assert!(off.is_empty(), "{}: {off:?}", path.display());
+        }
+        assert!(fed > 0, "no shipped level has a pool a spring feeds");
+    }
 }
