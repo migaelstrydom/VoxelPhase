@@ -200,7 +200,7 @@ impl FieldCells {
     /// Whether a face may carry water: the flow law steps it, or a conduit
     /// drives it.
     pub fn runs(&self, at: FaceRef) -> bool {
-        self.flow[at.slot as usize].conduit[at.index as usize].is_some() || self.steps(at)
+        self.in_conduit(at) || self.steps(at)
     }
 
     /// Whether a step steps the chunk in a slot.
@@ -351,6 +351,11 @@ impl FieldCells {
     pub fn flow_depth(&self, at: FaceRef) -> f32 {
         let face = self.face(at);
         face.flow_depth(self.standing(self.owner(at)), self.standing(face.b))
+    }
+
+    /// Whether a face is one of a conduit's (`Conduit`).
+    pub fn in_conduit(&self, at: FaceRef) -> bool {
+        self.flow[at.slot as usize].conduit[at.index as usize].is_some()
     }
 
     /// The discharge over a face, m²/s: positive from its `a` to its `b`.

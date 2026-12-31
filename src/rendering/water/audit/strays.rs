@@ -130,8 +130,9 @@ fn surface_stray(vertex: &RiverVertex, water: &WaterWorld) -> Option<Stray> {
     (over > SLACK).then(|| stray(over))
 }
 
-/// How far a vertex of falling water stands over the lip it left. It is drawn
-/// as a body round its arc, half as thick again over it as the water is there.
+/// How far a vertex of falling water stands over the lip it left, and over the
+/// water near that. It is drawn as a body round its arc, half as thick again
+/// over it as the water is there.
 fn fall_stray(vertex: &FallVertex, water: &WaterWorld) -> Option<Stray> {
     let FallVertex {
         position,
@@ -159,7 +160,11 @@ fn fall_stray(vertex: &FallVertex, water: &WaterWorld) -> Option<Stray> {
     if !finite {
         return Some(stray(f32::NAN));
     }
-    let over = position.y - (lip_of(water, *lip)? + 0.5 * sheet.w);
+    // Its top hangs from the surface it leaves, which is drawn up to deeper
+    // water beside it.
+    let beside = stands_near(water, *lip).unwrap_or(f32::NEG_INFINITY);
+    let top = lip_of(water, *lip)?.max(beside);
+    let over = position.y - (top + 0.5 * sheet.w);
     (over > LIP_SLACK).then(|| stray(over))
 }
 

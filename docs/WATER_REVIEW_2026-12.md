@@ -3,9 +3,9 @@
 A review of the water code as of d681e2a9: `src/water/`, `src/rendering/water/`, the
 water's shaders, its systems and its tools, about 18,000 lines without tests.
 
-The findings are being fixed on this branch in the order of section 10, which says what is
-done. A finding that is fixed ends with a line that says how; the rest of its text is as
-the review found it.
+The findings were then fixed on this branch in the order of section 10, which says what was
+done and what was left. A finding that is fixed ends with a line that says how; the rest of its
+text is as the review found it.
 
 **How to read it**
 
@@ -1011,6 +1011,24 @@ the TODO at `docs/TODO.md:65`, takes 0.7 ms a frame on island_sea and 0.5 on wat
 And cavalcade may do better than the table: with F1's fix all of it falls asleep within
 two minutes, which should take most of its 2 ms away (not timed).
 
+**☑ As it came out**, before this branch → at its end, ms a frame, both builds in turn and alone
+on the Mac. The first three rows are `water_perf`'s, the rest the game's at 1920 × 1200, where
+the mesh is part of the renderer's work.
+
+| | island_sea | water_park | cavalcade |
+|---|---|---|---|
+| Step and mesh, quiet | 6.3 → 2.3 | 5.8 → 3.4 | 1.9 → 1.8 |
+| after a blast | 8.4 → 2.9 | 6.9 → 3.7 | 3.3 → 1.7 |
+| the blast's own frame | 12.5 → 4.9 | 10.8 → 6.7 | 7.7 → 4.8 |
+| The renderer's work on the water, quiet | 4.1 → 1.1 | 4.2 → 1.2 | 1.1 → 0.7 |
+| GPU, scene and water, quiet | 7.1 → 6.2 | 6.4 → 4.9 | 5.8 → 5.7 |
+| **The whole frame**, quiet | 11.2 → 7.4 | 9.6 → 6.0 | 8.6 → 8.2 |
+| after a blast | 12.6 → 7.8 | 10.2 → 6.7 | 8.9 → 8.2 |
+
+More than the table above promised, though the split was not made: the sea sleeps (P3), and the
+currents, ripples and masks run on threads too (P1). Close up at w1's breach, where falls lie one
+behind another (D2), the GPU's water pass takes 8.9 ms at 2400 × 1600 where it took 10.9.
+
 ### Tried and not worth it
 
 - **Reading only the surfaces in view.** `prepare` reads them all before it works out what
@@ -1156,7 +1174,7 @@ torrent, for foam, fronts and breaking (5 cm).
 
 **☑ Put right**, all of them.
 
-### Q8 ✔ The files that go wrong most have the fewest tests
+### Q8 ✔ ☑ The files that go wrong most have the fewest tests
 
 Since October, 111 commits touched the water; `field_mesher.rs` was in 39 of them,
 `field_sources.rs` in 28, `falls.rs` in 19. `field_mesher.rs` (990 lines),
@@ -1168,7 +1186,10 @@ small ones. The scenario tests are good, but see D6 for what they step round.
 that undisturbed water is drawn whole on every frame, one that keeps what stands open in five
 breaches under a bar each, and the fuzz. The field has 72 tests of its own where it had 57, among them that a
 stream lies still, that threads change nothing, and what conduits, breaking, the open sea and
-sleeping chunks promise.
+sleeping chunks promise. A long fuzz at the end (20 to 40 seeds a room) found one more old fault: a
+jet kept on for a moment after its pond has sunk past the hole's roof was evened out with the jet
+beside it afresh on every step, and sank by up to a quarter of a metre each time. It now stays as
+it was. Two of the fuzz's own measures were wrong as well, at the mouths of tunnels.
 
 ## 7. Is it ready to be split up?
 

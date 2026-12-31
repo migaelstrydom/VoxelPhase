@@ -327,8 +327,7 @@ pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
     let before = dissolve(cells);
     let mut blind = FxHashSet::default();
     for &start in pressed {
-        let found = cells.flow[start.slot as usize].conduit[start.index as usize].is_some();
-        if found || blind.contains(&start) {
+        if cells.in_conduit(start) || blind.contains(&start) {
             continue;
         }
         let Some(conduit) = through(cells, start, &mut blind) else {

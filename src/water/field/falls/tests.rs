@@ -475,6 +475,38 @@ fn jets_side_by_side_even_out_how_high_their_tops_stand() {
 }
 
 #[test]
+fn a_jet_kept_on_for_a_moment_stays_as_it_was() {
+    // Two holes side by side, the ground running on from the floor of each,
+    // the one a metre lower, and a pond driving both.
+    let floor = |k: i32| if k == 5 { 1.0 } else { 0.0 };
+    let (graph, mut cells) = chunk_of(|i, k| match i {
+        3 | 4 => roofed(floor(k), floor(k) + 1.5),
+        _ => open(floor(k)),
+    });
+    let stand = |cells: &mut FieldCells, k: i32, pond: f64| {
+        for i in 0..5 {
+            let most = if i < 3 { pond } else { pond.min(1.5) };
+            *cells.depth_mut(cell(i, k)) = most;
+            pour(cells, i, k, 4.0);
+        }
+    };
+    stand(&mut cells, 5, 4.0);
+    stand(&mut cells, 6, 5.0);
+    let mut found = Falls::default();
+    found.find(&graph, &mut cells, None, 0.0);
+    let jet = *found.get(cell(4, 5), 0).expect("a jet");
+    assert!(jet.driven && jet.lip.y > 1.0, "{}", jet.lip.y);
+    // The upper pond sinks under its hole's roof, and drives none any more.
+    stand(&mut cells, 5, 1.0);
+    for _ in 0..8 {
+        found.find(&graph, &mut cells, None, 1.0 / 60.0);
+        let kept = found.get(cell(4, 5), 0).expect("kept on");
+        assert!(kept.driven && kept.lapsed > 0.0);
+        assert_eq!(kept.lip.y, jet.lip.y);
+    }
+}
+
+#[test]
 fn a_jet_into_a_cave_sends_over_no_more_than_has_room_to_land() {
     // Water 4 m deep behind a dam holed 1 m to 1.5 m up, and beyond the
     // dam a cave under the same ground, its roof no higher than the

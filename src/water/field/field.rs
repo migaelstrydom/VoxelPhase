@@ -471,20 +471,25 @@ impl WaterField {
         rise
     }
 
-    /// The fastest water anywhere, m/s: each face's discharge over the mean
-    /// depth either side, where both sides hold at least `MEASURED_DEPTH`.
+    /// The fastest water anywhere, m/s: each face's discharge over how deep it
+    /// flows through it, which in a conduit is the whole of the opening, where
+    /// that is at least `MEASURED_DEPTH`.
     pub fn max_speed(&self) -> f32 {
-        let mut fastest = 0.0f32;
-        for (slot, flow) in self.cells.flow.iter().enumerate() {
-            for (face, q) in self.cells.ground[slot].faces.iter().zip(&flow.q) {
-                let a = self.cells.water[slot].depth[face.a as usize];
-                let b = self.cells.depth(face.b);
-                if a > MEASURED_DEPTH && b > MEASURED_DEPTH {
-                    fastest = fastest.max(q.abs() / (0.5 * (a + b)) as f32);
-                }
-            }
-        }
-        fastest
+        let cells = &self.cells;
+        let faces = (0..cells.len()).flat_map(|slot| cells.faces(slot));
+        faces
+            .map(|at| {
+                let depth = if cells.in_conduit(at) {
+                    let face = cells.face(at);
+                    face.roof - face.floor
+                } else {
+                    cells.flow_depth(at)
+                };
+                (cells.q(at).abs(), depth)
+            })
+            .filter(|&(_, depth)| depth as f64 > MEASURED_DEPTH)
+            .map(|(q, depth)| q / depth)
+            .fold(0.0, f32::max)
     }
 
     pub fn ledger(&self) -> FieldLedger {

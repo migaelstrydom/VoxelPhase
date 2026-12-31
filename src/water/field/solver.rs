@@ -470,7 +470,7 @@ fn carry(cells: &FieldCells, slot: usize, carried: &mut Vec<Carried>) {
 
 /// The depth the face `at` carries its water at (`Carried::depth`).
 fn carried_depth(cells: &FieldCells, at: FaceRef) -> f32 {
-    if cells.flow[at.slot as usize].conduit[at.index as usize].is_some() {
+    if cells.in_conduit(at) {
         0.0
     } else {
         cells.flow_depth(at)

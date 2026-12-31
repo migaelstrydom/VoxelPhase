@@ -38,7 +38,8 @@ impl Falls {
     /// teeth. None sinks below its `floors`, the floor of its hole: round a
     /// corner, a jet's neighbour may come out of a hole a metre lower. A
     /// spent fall's water is already in the air, and keeps what it left
-    /// with.
+    /// with; and one kept on for a moment (`GRACE`) was evened out when last
+    /// it was found, and would sink a little further each step.
     pub(super) fn even_out(&mut self, graph: &SpanGraph, cells: &FieldCells, floors: &[Vec<f32>]) {
         let evened: Vec<Vec<(Vector2<f32>, [f32; 3])>> = self
             .chunks
@@ -48,7 +49,7 @@ impl Falls {
                     .map(|fall| {
                         let shape = |fall: &Fall| [fall.lip.y, fall.depth, fall.roof()];
                         let own = (fall.velocity, shape(fall));
-                        if fall.spent.is_some() {
+                        if fall.spent.is_some() || fall.lapsed > 0.0 {
                             return own;
                         }
                         let beside = |end: usize| match self.beside(graph, cells, fall, end) {
