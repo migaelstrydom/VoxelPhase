@@ -65,7 +65,7 @@
 //   cliff, to above the water's first level. Sand frames it, to be seen from the
 //   rim through the water.
 // - The tunnel of 4 is straight and 6 m long: the water runs under pressure through no
-//   more than 16 cells of half a metre. Its roof rises from 6 m to 8 m towards the pit,
+//   more than 16 cells of half a metre (conduits::LONGEST). Its roof rises from 6 m to 8 m towards the pit,
 //   for the throw, and for the dam to be seen from 8 m behind who stands there. The
 //   water stands over all but the last 2 m of it, so a pit that is flooded cannot
 //   be swum through.
@@ -91,8 +91,9 @@
 //   falls in with the crate blown up and no water in it.
 // - The platforms' decks stop 10 cm over the ground they are boarded from: level
 //   with it their petals cut into its edge, and a wider gap is fallen into.
-// - Nothing is spent for good: with the lake still held and every pool let go,
-//   the whole ring can be walked again without a throw.
+// - Nothing is spent for good: with the lake still held and every pool let go, the
+//   whole ring can be walked again, and without a throw but at 4: its tunnel is under
+//   water by then, and the way on is through the wall.
 Level(
     name: "High Water",
     segments: [

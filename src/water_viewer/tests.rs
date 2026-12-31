@@ -347,3 +347,48 @@ fn high_water_let_go_opens_every_way_on() {
         );
     }
 }
+
+/// High Water's promise on the ride: each curtain of sand crosses the whole
+/// flume, and hangs over its bed so that the water passes under it and the
+/// shell does not.
+#[test]
+fn high_water_curtains_hang_across_the_flume() {
+    /// How far from the middle of the flume, which is 7 m wide, they are
+    /// looked for, m, and in what steps.
+    const ACROSS: f32 = 3.25;
+    /// How far from the middle its bed is flat, short of the walls' feet, m.
+    const FLAT: f32 = 2.0;
+    const STEP: f32 = 0.25;
+    /// How finely heights are felt for, and how far off they may be, m.
+    const FEEL: f32 = 0.05;
+    const OFF: f32 = 0.3;
+
+    let (_, terrain) = find("high_water_let_go").unwrap().terrain().unwrap();
+    // The middle of each, a way across the flume, and how high it hangs.
+    let curtains = [
+        (Point3::new(57.0, 24.9, -36.0), (0.970, 0.242), 1.6),
+        (Point3::new(46.0, 23.7, -21.0), (0.707, 0.707), 1.9),
+        (Point3::new(39.5, 23.2, -14.5), (0.707, 0.707), 1.9),
+    ];
+    for (nth, (middle, (x, z), hangs)) in (1..).zip(curtains) {
+        let steps = (ACROSS / STEP) as i32;
+        for aside in (-steps..=steps).map(|step| step as f32 * STEP) {
+            let solid = |y| terrain.is_mesh_solid_at(middle.x + aside * x, y, middle.z + aside * z);
+            assert!(
+                solid(middle.y),
+                "curtain {nth} is not there {aside} m from the middle"
+            );
+            if aside.abs() > FLAT {
+                continue;
+            }
+            let down_from = |top: f32| (0..200).map(move |n| top - n as f32 * FEEL);
+            let foot = down_from(middle.y).find(|y| !solid(*y)).unwrap();
+            let bed = down_from(foot).find(|y| solid(*y)).unwrap();
+            assert!(
+                (foot - bed - hangs).abs() < OFF,
+                "curtain {nth} hangs {} m over the bed {aside} m from the middle, not {hangs}",
+                foot - bed
+            );
+        }
+    }
+}

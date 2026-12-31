@@ -5,7 +5,9 @@ use nalgebra::Point3;
 
 use crate::anim_viewer::Beat;
 
-use super::moves::{await_platform, carried, in_order, jump, lob, run, swim, throw, walk};
+use super::moves::{
+    await_platform, carried, in_order, jump, lob, run, running_jump, swim, throw, walk,
+};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 /// Where it begins, `(x, z)`: the foot of the ramp out of the cistern.
@@ -77,11 +79,7 @@ fn drain() -> Vec<Beat> {
         lob(30.0, [-52.0, 9.5, 11.0], [-39.0, 8.0, 11.0]).named("the pit's dam"),
         walk((-52.0, 11.0), (-47.2, 20.6)).named("back up"),
         walk((-47.2, 20.6), (-45.4, 19.7)).named("round the rim"),
-        Beat {
-            sprint: true,
-            ..jump(1.6, 1.0, 0.0)
-        }
-        .named("over the craters"),
+        running_jump(1.6, 1.0, 0.0).named("over the craters"),
         jump(1.4, 1.0, 0.0).named("over the craters"),
         walk((-34.4, 19.7), (-23.2, 19.0)).named("round the rim"),
         walk((-23.2, 19.0), (-23.2, 7.5)).named("down the ramp"),

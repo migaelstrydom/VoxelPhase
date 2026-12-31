@@ -22,6 +22,9 @@ const ROUND: f32 = 40.0;
 const RING_NEAR: f32 = 2.4;
 /// The longest a wait for one lasts, s.
 const RING_WAIT: f32 = 15.0;
+/// The longest a ride on what drifts with the water lasts, s: held up on the
+/// way it may never get there.
+const DRIFT: f32 = 40.0;
 /// The longest a walk lasts, s, over what it needs at the player's pace.
 pub const DAWDLE: f32 = 1.5;
 /// The longest a swim to a place lasts, s: a swimmer's pace depends on the water.
@@ -75,7 +78,7 @@ pub fn swim(from: (f32, f32), to: (f32, f32)) -> Beat {
 /// `(x, z)`.
 pub fn carried(within: f32, x: f32, z: f32) -> Beat {
     let place = Point3::new(x, 0.0, z);
-    Beat::stand(ROUND)
+    Beat::stand(DRIFT)
         .until(Cue::Near { place, within })
         .named("carried")
 }
@@ -83,6 +86,14 @@ pub fn carried(within: f32, x: f32, z: f32) -> Beat {
 /// Jump towards `(x, z)`, steering that way for `seconds`.
 pub fn jump(seconds: f32, x: f32, z: f32) -> Beat {
     Beat::jump(seconds).towards(Vector3::new(x, 0.0, z).normalize())
+}
+
+/// Jump at a run towards `(x, z)`, steering that way for `seconds`.
+pub fn running_jump(seconds: f32, x: f32, z: f32) -> Beat {
+    Beat {
+        sprint: true,
+        ..jump(seconds, x, z)
+    }
 }
 
 /// A level's stages played one after another, after a moment to come to rest.

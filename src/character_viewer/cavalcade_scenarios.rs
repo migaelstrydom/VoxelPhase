@@ -10,7 +10,7 @@ use nalgebra::Vector3;
 
 use crate::anim_viewer::{Beat, Script};
 
-use super::moves::{jump_the_ring, run};
+use super::moves::{jump_the_ring, run, running_jump};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 const CAVALCADE: &str = "levels/cavalcade.level.ron";
@@ -38,10 +38,7 @@ fn boarding() -> Script {
     Script::new()
         .then(Beat::stand(3.0).named("wait"))
         .then(Beat::run(0.2).towards(OUT).named("run-up"))
-        .then(Beat {
-            sprint: true,
-            ..Beat::jump(1.05).towards(OUT).named("board")
-        })
+        .then(running_jump(1.05, OUT.x, OUT.z).named("board"))
 }
 
 /// Round the whole lap standing still, which takes some 36 s: both bends and

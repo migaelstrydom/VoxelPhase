@@ -234,11 +234,12 @@ The first part built this way is `levels/peak_to_peak.level.ron`: M2 and M6 to
 M9 in a row, held together by a solid that travels beside the player, its way
 to be cleared as well as theirs.
 
-The second is `levels/high_water.level.ron`, a greybox, played once: moving
+The second is `levels/high_water.level.ron`, a greybox: moving
 water to lift (W1), to drain (W2) and to carry (O2), then to take along: from
 the bottom of a shaft the player lets a pool into the pit they came through, and
 its water follows and lifts them out. Last a ride down a flume in a shell, on
-the lake they let go, with curtains of sand to blast before it gets to them. The
+the lake they let go, with curtains of sand to blast before the shell gets to
+them. The
 solid hangs over a cistern at the start, in view and out of reach until that
 lake begins to fill it. Learnt in play: a variation that only asks for the same
 act at another height does not read as one, and a ride with nothing to do is a

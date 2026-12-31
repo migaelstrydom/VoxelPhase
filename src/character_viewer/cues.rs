@@ -98,6 +98,25 @@ mod tests {
         assert!(is_as_far_as(Vector3::new(15.9, 13.0, 9.0), place, west));
     }
 
+    /// Near is as far as `within` on the map, whatever the height between.
+    #[test]
+    fn a_place_is_near_by_its_distance_on_the_map() {
+        let cue = Cue::Near {
+            place: Point3::new(16.0, 0.0, 5.0),
+            within: 2.0,
+        };
+        let comes = |at: Vector3<f32>| {
+            let (world, character) = world_with(at, Vector3::zeros(), at);
+            given(&world, character, &Beat::stand(1.0), cue)
+        };
+        assert!(comes(Vector3::new(17.2, 0.0, 6.5)), "1.9 m off");
+        assert!(!comes(Vector3::new(17.5, 0.0, 6.5)), "2.1 m off");
+        assert!(
+            comes(Vector3::new(17.2, 30.0, 6.5)),
+            "1.9 m off, high over it"
+        );
+    }
+
     /// A world with a character in it and a platform at `at`, on its way from
     /// `from` to `to`.
     fn world_with(at: Vector3<f32>, from: Vector3<f32>, to: Vector3<f32>) -> (World, Entity) {
