@@ -34,7 +34,7 @@ use crate::water::geometry::{Column, SpanIndex};
 use crate::water::ids::SurfaceId;
 use crate::water::surface::{Swell, WindExposure};
 use crate::water::waves::{still_level, Sea, SurfaceWaves};
-use crate::water::{WaterWorld, FIELD_BODY};
+use crate::water::WaterWorld;
 
 use super::corners::{Corners, ROUND};
 use super::curtain::Lip;
@@ -44,6 +44,9 @@ use super::ocean_ring::{append_ring, occupied_bounds, MapRect};
 use super::river_mesh::RiverMesh;
 use super::scene::{MeshKey, RippleTileView, WaterMesh, WaterScene};
 use super::sources::{lay_falling, refresh, CurtainSource, Stand, VertexSource};
+
+/// The sea past the map's edges, among the still surfaces: the only one.
+const SEA_RING: SurfaceId = SurfaceId(0);
 
 /// The field, as the water renderer sees it.
 pub struct FieldScene<'a> {
@@ -67,19 +70,20 @@ impl<'a> FieldScene<'a> {
         }
     }
 
-    /// Each awake tile, over still water, drawn on its chunk's surface.
+    /// Each awake tile, drawn on its chunk's surface.
     fn ripple_views(&self) -> Vec<RippleTileView<'a>> {
         let Some(waves) = self.waves else {
             return Vec::new();
         };
-        let cells = self.field.cells();
-        waves
-            .ripples()
-            .active()
-            .filter_map(|(key, tile)| {
-                let level = tile.mask.level;
-                let surface = cells.slot_of(key.0).map(|slot| SurfaceId(slot as u32));
-                RippleTileView::new(waves.ripples(), key, level, waves.swell_at(level), surface)
+        let ripples = waves.ripples();
+        (ripples.active())
+            .filter_map(|(&tile, _)| {
+                let slot = self.field.cells().slot_of(tile)?;
+                Some(RippleTileView {
+                    tile,
+                    surface: SurfaceId(slot as u32),
+                    ripples,
+                })
             })
             .collect()
     }
@@ -256,7 +260,7 @@ impl WaterScene for FieldScene<'_> {
     fn level(&self, body: SurfaceId) -> Option<f32> {
         self.field
             .sea()
-            .filter(|_| body == FIELD_BODY)
+            .filter(|_| body == SEA_RING)
             .map(|sea| sea.level)
     }
 
@@ -267,7 +271,7 @@ impl WaterScene for FieldScene<'_> {
     /// The sea's swell, for its ring past the map's edges.
     fn swell(&self, body: SurfaceId) -> Swell {
         self.sea()
-            .filter(|_| body == FIELD_BODY)
+            .filter(|_| body == SEA_RING)
             .map_or(Swell::default(), |sea| sea.swell)
     }
 
@@ -305,7 +309,7 @@ impl WaterScene for FieldScene<'_> {
     fn ocean_key(&self) -> MeshKey {
         self.field
             .sea()
-            .map(|_| (FIELD_BODY, 0))
+            .map(|_| (SEA_RING, 0))
             .into_iter()
             .collect()
     }
@@ -324,7 +328,7 @@ impl WaterScene for FieldScene<'_> {
             };
             // The sea's edges run +x, +z, −x, −z; the ring's −x, +x, −z, +z.
             let open = [sea.open[2], sea.open[0], sea.open[3], sea.open[1]];
-            append_ring(&mut mesh, FIELD_BODY, sea.level, map, open);
+            append_ring(&mut mesh, SEA_RING, sea.level, map, open);
         }
         mesh
     }

@@ -32,7 +32,6 @@ use super::pipeline::{WaterPipeline, BODY_PUSH_OFFSET, FRAGMENT_PUSH_OFFSET};
 use super::river_mesh::{RiverMesh, Sheet};
 use super::river_parts::RiverParts;
 use super::scene::{MeshKey, WaterMesh, WaterScene};
-use super::vertex::FineVertex;
 use crate::collision::AABB;
 use crate::core::device::ManagedDevice;
 use crate::core::error::EngineResult;
@@ -41,11 +40,11 @@ use crate::rendering::frame::ManagedBuffer;
 use crate::rendering::in_flight::{FrameSlot, PerFrame, StreamedMesh};
 use crate::rendering::target::RefractionTarget;
 use crate::rendering::view_volume::ViewVolume;
-use crate::water::geometry::{CHUNK_COLUMNS, COLUMNS_PER_CHUNK, COLUMN_SIZE};
+use crate::water::geometry::{CHUNK_COLUMNS, COLUMN_SIZE};
 use crate::water::ids::SurfaceId;
 use crate::water::surface::{
     peak_wavelength, RippleConfig, Swell, WindExposure, FETCH_CAP, PADDED_CELLS_PER_TILE,
-    TEXEL_SIZE, TILE_CELLS, TILE_CORNERS,
+    TEXEL_SIZE,
 };
 use crate::water::waves::SEA_BAND;
 
@@ -55,13 +54,8 @@ fn ripple_layers() -> usize {
 }
 
 /// Floats per ripple tile in the storage buffer: its heights with their
-/// apron, the floor under each column, then the floor at each column corner.
-/// Mirrors `RIPPLE_TILE_STRIDE` in `ripple.glsl`.
-pub const RIPPLE_TILE_STRIDE: usize =
-    PADDED_CELLS_PER_TILE + COLUMNS_PER_CHUNK + TILE_CORNERS * TILE_CORNERS;
-
-/// Vertices along each side of the fine grid: one per ripple cell corner.
-const FINE_SIDE: usize = TILE_CELLS + 1;
+/// apron. Mirrors `RIPPLE_TILE_STRIDE` in `ripple.glsl`.
+pub const RIPPLE_TILE_STRIDE: usize = PADDED_CELLS_PER_TILE;
 
 /// One frame slot's ripple storage, wind map and chop tiles, and the
 /// descriptor set pointing at them.
@@ -109,12 +103,8 @@ const RIVER_SIDE_PAD: f32 = 0.25;
 struct RippleDraw {
     /// Its layer in the storage buffer.
     layer: usize,
-    /// Edges beside coarse water.
-    sealed: u32,
-    level: f32,
-    swell: Swell,
-    /// The river surface it ripples, which draws it.
-    surface: Option<SurfaceId>,
+    /// Its low corner, x and z.
+    origin: [f32; 2],
 }
 
 /// Which of the water's meshes a draw comes from; each has its own buffers
@@ -124,7 +114,6 @@ enum WaterSurface {
     Basins,
     Ocean,
     Rivers,
-    Ripples,
     /// The water falling from the river surfaces, drawn last and blended.
     Falls,
 }
@@ -223,9 +212,6 @@ pub struct WaterRenderer {
     ripple_slots: PerFrame<RippleSlot>,
     /// The chop's waves, summed each frame.
     chop: ChopTiles,
-    /// The fine grid every awake ripple tile is drawn with. Never changes.
-    fine_grid: StreamedMesh,
-    fine_indices: u32,
     /// The frame being recorded, as [`Self::begin_frame`] was told.
     slot: FrameSlot,
     /// This frame's draws, as [`Self::prepare`] planned them.
@@ -282,20 +268,11 @@ impl WaterRenderer {
                 chop,
             })
         })?;
-        let (grid_vertices, grid_indices) = fine_grid();
-        let fine_grid = StreamedMesh::new(
-            &device,
-            std::mem::size_of_val(grid_vertices.as_slice()) as vk::DeviceSize,
-            std::mem::size_of_val(grid_indices.as_slice()) as vk::DeviceSize,
-        )?;
-        fine_grid.upload(&grid_vertices, &grid_indices)?;
         Ok(Self {
             device,
             pipeline,
             ripple_slots,
             chop: ChopTiles::new(),
-            fine_grid,
-            fine_indices: grid_indices.len() as u32,
             mesh: WaterMesh::default(),
             key: MeshKey::new(),
             version: 0,
@@ -440,21 +417,21 @@ impl WaterRenderer {
         }
         self.patches.sync(water);
         patches.extend(self.patches.patches());
-        let layers = self.upload_ripples(water)?;
         self.upload_wind(water.wind())?;
         self.upload_chop(view.time)?;
         let clock = water.clock();
-        let body = |id: SurfaceId, level: f32, tile: [f32; 4]| {
+        let still = |id: SurfaceId, level: f32| {
             let swell = water.swell(id);
+            let rest = [0.0; 4];
             [
                 level,
                 swell.amplitude,
                 swell.phase,
                 clock,
-                tile[0],
-                tile[1],
-                tile[2],
-                tile[3],
+                rest[0],
+                rest[1],
+                rest[2],
+                rest[3],
             ]
         };
 
@@ -470,10 +447,6 @@ impl WaterRenderer {
                 // horizon all round, so it is always drawn.
                 if draw.tile != RING_TILE {
                     patches.push(WaterPatch::tile(draw.tile.x, draw.tile.z, level));
-                    // A tile whose ripples are awake is drawn fine, below.
-                    if layers.contains_key(&(draw.tile.x, draw.tile.z, draw.body)) {
-                        continue;
-                    }
                     if !in_view(
                         (draw.tile.x, draw.tile.z),
                         level,
@@ -484,7 +457,7 @@ impl WaterRenderer {
                 }
                 self.plan.push(PlannedDraw {
                     surface,
-                    constants: body(draw.body, level, [0.0; 4]),
+                    constants: still(draw.body, level),
                     first_index: draw.first_index,
                     index_count: draw.index_count,
                 });
@@ -493,16 +466,13 @@ impl WaterRenderer {
 
         // A surface whose chunk's ripples are awake reads them from its
         // tile's layer, about the tile's corner.
-        let rippling: FxHashMap<SurfaceId, (usize, i32, i32)> = layers
-            .iter()
-            .filter_map(|(&(tx, tz, _), t)| t.surface.map(|id| (id, (t.layer, tx, tz))))
-            .collect();
+        let rippling = self.upload_ripples(water)?;
         let sea = water.sea();
         let (swell, sea_level) = sea.map_or((Swell::default(), 0.0), |s| (s.swell, s.level));
         let river = |id: SurfaceId| {
-            let (layer, tx, tz) = rippling
+            let (layer, origin) = rippling
                 .get(&id)
-                .map_or((-1.0, 0, 0), |&(layer, tx, tz)| (layer as f32, tx, tz));
+                .map_or((-1.0, [0.0; 2]), |tile| (tile.layer as f32, tile.origin));
             [
                 layer,
                 swell.amplitude,
@@ -510,8 +480,8 @@ impl WaterRenderer {
                 clock,
                 sea_level,
                 SEA_BAND,
-                tx as f32 * extent,
-                tz as f32 * extent,
+                origin[0],
+                origin[1],
             ]
         };
         // Each surface whose box, raised and lowered as far as swell and
@@ -547,38 +517,6 @@ impl WaterRenderer {
                 constants: river(draw.id),
                 first_index: draw.first_index,
                 index_count: draw.index_count,
-            });
-        }
-
-        let mut tiles: Vec<(&(i32, i32, SurfaceId), &RippleDraw)> = layers.iter().collect();
-        tiles.sort_by_key(|(key, _)| **key);
-        for (&(tx, tz, _), ripple) in tiles {
-            if ripple.surface.is_some() {
-                continue;
-            }
-            if !in_view((tx, tz), ripple.level, ripple.swell.amplitude) {
-                continue;
-            }
-            let tile = [
-                tx as f32 * extent,
-                tz as f32 * extent,
-                ripple.layer as f32,
-                ripple.sealed as f32,
-            ];
-            self.plan.push(PlannedDraw {
-                surface: WaterSurface::Ripples,
-                constants: [
-                    ripple.level,
-                    ripple.swell.amplitude,
-                    ripple.swell.phase,
-                    clock,
-                    tile[0],
-                    tile[1],
-                    tile[2],
-                    tile[3],
-                ],
-                first_index: 0,
-                index_count: self.fine_indices,
             });
         }
 
@@ -677,7 +615,6 @@ impl WaterRenderer {
             WaterSurface::Ocean => self.ocean_slots[self.slot].buffers.as_ref(),
             WaterSurface::Rivers => self.river_slots[self.slot].buffers.as_ref(),
             WaterSurface::Falls => self.fall_slots[self.slot].buffers.as_ref(),
-            WaterSurface::Ripples => Some(&self.fine_grid),
         }
     }
 
@@ -685,7 +622,6 @@ impl WaterRenderer {
         match surface {
             WaterSurface::Basins | WaterSurface::Ocean => self.pipeline.pipeline(),
             WaterSurface::Rivers => self.pipeline.river_pipeline(),
-            WaterSurface::Ripples => self.pipeline.fine_pipeline(),
             WaterSurface::Falls => self.pipeline.fall_pipeline(),
         }
     }
@@ -693,18 +629,17 @@ impl WaterRenderer {
 
 impl WaterRenderer {
     /// Write this frame's awake ripple tiles into the slot's storage buffer.
-    /// Returns how to draw each, keyed by (tile x, tile z, body).
+    /// Returns where each is, by the river surface it ripples.
     fn upload_ripples(
         &self,
         water: &dyn WaterScene,
-    ) -> EngineResult<FxHashMap<(i32, i32, SurfaceId), RippleDraw>> {
+    ) -> EngineResult<FxHashMap<SurfaceId, RippleDraw>> {
         let mut layers = FxHashMap::default();
         let tiles = water.ripple_tiles();
         if tiles.is_empty() {
             return Ok(layers);
         }
-        // A tile left undrawn would be drawn coarse while its neighbours
-        // leave their edges open to its ripples.
+        // A tile left out would lie still beside its neighbours' ripples.
         debug_assert!(
             tiles.len() <= ripple_layers(),
             "{} ripple tiles awake, storage for {}",
@@ -717,26 +652,9 @@ impl WaterRenderer {
             for (layer, tile) in tiles.iter().take(ripple_layers()).enumerate() {
                 let base = ptr.add(layer * RIPPLE_TILE_STRIDE);
                 tile.write_heights(std::slice::from_raw_parts_mut(base, PADDED_CELLS_PER_TILE));
-                std::ptr::copy_nonoverlapping(
-                    tile.floors.as_ptr(),
-                    base.add(PADDED_CELLS_PER_TILE),
-                    COLUMNS_PER_CHUNK,
-                );
-                std::ptr::copy_nonoverlapping(
-                    tile.corners.as_ptr(),
-                    base.add(PADDED_CELLS_PER_TILE + COLUMNS_PER_CHUNK),
-                    TILE_CORNERS * TILE_CORNERS,
-                );
-                layers.insert(
-                    (tile.tile.x, tile.tile.z, tile.body),
-                    RippleDraw {
-                        layer,
-                        sealed: tile.sealed,
-                        level: tile.level,
-                        swell: tile.swell,
-                        surface: tile.surface,
-                    },
-                );
+                let (x, z) = tile.tile.column(0).min_corner();
+                let origin = [x, z];
+                layers.insert(tile.surface, RippleDraw { layer, origin });
             }
         }
         Ok(layers)
@@ -887,29 +805,6 @@ fn upload_slot<V: Copy>(
     }
     slot.version = version;
     Ok(())
-}
-
-/// The fine grid over one tile: 65 × 65 vertices across 8 m.
-fn fine_grid() -> (Vec<FineVertex>, Vec<u32>) {
-    let extent = CHUNK_COLUMNS as f32 * COLUMN_SIZE;
-    let step = extent / (FINE_SIDE - 1) as f32;
-    let mut vertices = Vec::with_capacity(FINE_SIDE * FINE_SIDE);
-    for k in 0..FINE_SIDE {
-        for i in 0..FINE_SIDE {
-            vertices.push(FineVertex {
-                local: Vector2::new(i as f32 * step, k as f32 * step),
-            });
-        }
-    }
-    let at = |i: usize, k: usize| (k * FINE_SIDE + i) as u32;
-    let mut indices = Vec::with_capacity((FINE_SIDE - 1) * (FINE_SIDE - 1) * 6);
-    for k in 0..FINE_SIDE - 1 {
-        for i in 0..FINE_SIDE - 1 {
-            let (a, b, c, d) = (at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1));
-            indices.extend_from_slice(&[a, d, c, a, c, b]);
-        }
-    }
-    (vertices, indices)
 }
 
 /// Helper to cast a slice of f32 to bytes.

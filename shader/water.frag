@@ -101,9 +101,6 @@ layout(location = 6) flat in vec2 fragWetRange;
 // clock, the wind sea's peak wavelength from wind.glsl); zero amplitude where
 // there is none.
 layout(location = 7) in vec4 fragSwell;
-// Whether this is a tile's own fine grid, which covers the whole tile and is
-// masked to its body's columns.
-layout(location = 8) flat in int fragMasked;
 // How much foam the water carries, 0 to 1.
 layout(location = 12) in float fragAir;
 
@@ -202,12 +199,6 @@ vec2 refractedLookup(vec2 screenUV, vec3 N, float opticalDepth) {
 void main() {
     // How much ground a pixel covers, taken before any fragment is discarded.
     float footprint = max(length(dFdx(fragWorldPos.xz)), length(dFdy(fragWorldPos.xz)));
-
-    // A tile's fine grid covers its whole 8 m square; only its body's
-    // columns are this body's water.
-    if (fragMasked != 0 && isnan(rippleFloorAt(fragLayer, fragWorldPos.xz - fragTileOrigin))) {
-        discard;
-    }
 
     float time = fpc.projParams.z;
     float near = fpc.projParams.x;

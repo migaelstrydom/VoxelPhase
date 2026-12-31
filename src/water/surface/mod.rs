@@ -4,10 +4,7 @@ mod swell;
 
 pub use exposure::{peak_wavelength, Survey, WindExposure, FETCH_CAP, TEXEL_SIZE};
 pub use ripple_tiles::{
-    MaskSource, RippleConfig, RippleKey, RippleTile, RippleTiles, TileMask, CELLS_PER_TILE,
-    PADDED_CELLS, PADDED_CELLS_PER_TILE, RIPPLE_CELL, TILE_CELLS, TILE_CORNERS,
+    MaskSource, RippleConfig, RippleTile, RippleTiles, TileMask, CELLS_PER_TILE, PADDED_CELLS,
+    PADDED_CELLS_PER_TILE, RIPPLE_CELL, TILE_CELLS,
 };
-pub use swell::{
-    corner_floor, shore_fade, Swell, SwellWave, AMPLITUDE_PER_FETCH, MAX_BASIN_AMPLITUDE,
-    SHORE_FADE, SPECTRUM,
-};
+pub use swell::{shore_fade, Swell, SwellWave, SHORE_FADE, SPECTRUM};

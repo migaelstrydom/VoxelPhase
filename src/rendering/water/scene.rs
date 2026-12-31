@@ -7,9 +7,9 @@
 //!              ──▶ wind exposure (WindExposure): how long the chop runs
 //! ```
 
-use crate::water::geometry::{SpanChunkCoord, COLUMNS_PER_CHUNK};
+use crate::water::geometry::SpanChunkCoord;
 use crate::water::ids::SurfaceId;
-use crate::water::surface::{RippleKey, RippleTiles, Swell, WindExposure, TILE_CORNERS};
+use crate::water::surface::{RippleTiles, Swell, WindExposure};
 use crate::water::waves::Sea;
 
 use super::divide::WaterPatch;
@@ -41,49 +41,15 @@ pub type MeshKey = Vec<(SurfaceId, u32)>;
 #[derive(Clone, Copy)]
 pub struct RippleTileView<'a> {
     pub tile: SpanChunkCoord,
-    pub body: SurfaceId,
-    /// Floor under each column; NaN where the body holds no water there.
-    pub floors: &'a [f32; COLUMNS_PER_CHUNK],
-    /// Floor at each column corner, as the coarse surface takes it.
-    pub corners: &'a [f32; TILE_CORNERS * TILE_CORNERS],
-    /// Edges beside coarse water, one bit each: +x, −x, +z, −z.
-    pub sealed: u32,
-    /// The still level the tile ripples about, and the swell on it.
-    pub level: f32,
-    pub swell: Swell,
-    /// The river surface it ripples, which draws it; none for a still
-    /// draw's tile, drawn on its own fine grid.
-    pub surface: Option<SurfaceId>,
-    ripples: &'a RippleTiles,
+    /// The river surface it ripples.
+    pub surface: SurfaceId,
+    pub ripples: &'a RippleTiles,
 }
 
-impl<'a> RippleTileView<'a> {
-    /// The awake tile at `key`, rippling about `level` under `swell`, drawn
-    /// on the river surface `surface` if it has one.
-    pub fn new(
-        ripples: &'a RippleTiles,
-        key: &RippleKey,
-        level: f32,
-        swell: Swell,
-        surface: Option<SurfaceId>,
-    ) -> Option<Self> {
-        let (_, tile) = ripples.active().find(|(k, _)| *k == key)?;
-        Some(Self {
-            tile: key.0,
-            body: key.1,
-            floors: &tile.mask.floors,
-            corners: &tile.mask.corners,
-            sealed: ripples.sealed_edges(key),
-            level,
-            swell,
-            surface,
-            ripples,
-        })
-    }
-
+impl RippleTileView<'_> {
     /// Write the tile's heights as drawn, over `PADDED_CELLS`².
     pub fn write_heights(&self, out: &mut [f32]) {
-        self.ripples.write_padded(&(self.tile, self.body), out);
+        self.ripples.write_padded(&self.tile, out);
     }
 }
 

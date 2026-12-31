@@ -141,11 +141,6 @@ impl SpanGraph {
         self.chunk_index(column.chunk()).is_some()
     }
 
-    /// Number of chunk slots: `slot` in a [`SpanIndex`] is below this.
-    pub fn slot_count(&self) -> usize {
-        self.chunks.len()
-    }
-
     /// The slot of a chunk coordinate, if it is in the graph.
     pub fn slot(&self, coord: SpanChunkCoord) -> Option<usize> {
         self.chunk_index(coord)
@@ -373,15 +368,6 @@ impl SpanGraph {
                 });
             }
         }
-    }
-
-    /// Whether any orthogonal neighbour column of `column` is outside the
-    /// graph or holds no span at all: water leaving that way leaves the world.
-    pub fn borders_void(&self, column: Column) -> bool {
-        ORTHOGONAL.iter().any(|step| {
-            let next = column.offset(step.di, step.dk);
-            !self.contains_column(next) || self.spans(next).is_empty()
-        })
     }
 
     /// Total spans held.

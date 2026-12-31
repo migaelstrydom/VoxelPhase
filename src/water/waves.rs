@@ -19,11 +19,8 @@ use crate::level::WaterConfig;
 use crate::water::coupling::{Disturbance, Disturbances};
 use crate::water::field::{WaterField, WET_DEPTH};
 use crate::water::geometry::{Column, SpanChunkCoord, CHUNK_COLUMNS, COLUMNS_PER_CHUNK};
-use crate::water::ids::WaterBodyId;
-use crate::water::query::FIELD_BODY;
 use crate::water::surface::{
-    corner_floor, MaskSource, RippleConfig, RippleTiles, Survey, Swell, TileMask, WindExposure,
-    TILE_CORNERS,
+    MaskSource, RippleConfig, RippleTiles, Survey, Swell, TileMask, WindExposure,
 };
 
 /// How far from sea level water still takes some of the swell, m: full at
@@ -121,8 +118,7 @@ impl SurfaceWaves {
         radius: f32,
         disturbance: Disturbance,
     ) {
-        self.ripples
-            .disturb(FIELD_BODY, at.x, at.z, radius, disturbance, masks);
+        self.ripples.disturb(at.x, at.z, radius, disturbance, masks);
     }
 
     /// Where the camera is, for ranking ripple tiles against their budget.
@@ -136,7 +132,7 @@ impl SurfaceWaves {
 
     /// The ripples' displacement at (x, z); zero where no tile is awake.
     pub fn ripple_at(&self, x: f32, z: f32) -> f32 {
-        self.ripples.height_at(FIELD_BODY, x, z)
+        self.ripples.height_at(x, z)
     }
 
     pub fn sea(&self) -> Option<Sea> {
@@ -191,21 +187,14 @@ struct ColumnWater {
     floor: f32,
     surface: f32,
     flow: Vector2<f32>,
-    /// Whether it holds water itself, rather than banking the water beside
-    /// it.
-    wet: bool,
 }
 
 impl MaskSource for FieldMasks<'_> {
-    fn mask(&self, tile: SpanChunkCoord, body: WaterBodyId) -> Option<TileMask> {
-        if body != FIELD_BODY {
-            return None;
-        }
-        // The tile's columns, a ring of its neighbours' for the corners on
-        // its edges, and one more ring to find the banks beside them.
-        const SIDE: usize = CHUNK_COLUMNS as usize + 4;
+    fn mask(&self, tile: SpanChunkCoord) -> Option<TileMask> {
+        // The tile's columns, and a ring of its neighbours' beside them.
+        const SIDE: usize = CHUNK_COLUMNS as usize + 2;
         const ORTHOGONAL: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
-        let origin = tile.column(0).offset(-2, -2);
+        let origin = tile.column(0).offset(-1, -1);
         let at = |i: usize, k: usize| origin.offset(i as i32, k as i32);
         let beside = |i: usize, k: usize| {
             ORTHOGONAL.iter().filter_map(move |&(di, dk)| {
@@ -220,68 +209,44 @@ impl MaskSource for FieldMasks<'_> {
                 water[k * SIDE + i] = self.wet_column(at(i, k));
             }
         }
-        // A dry column is water's only where it banks wet water: its foot
-        // under the surface beside it.
-        let mut drawn = water;
-        for k in 0..SIDE {
-            for i in 0..SIDE {
-                if water[k * SIDE + i].is_some() {
-                    continue;
-                }
-                let surface = beside(i, k)
-                    .filter_map(|n| water[n].map(|w| w.surface))
-                    .fold(f32::NAN, f32::max);
-                if !surface.is_nan() {
-                    drawn[k * SIDE + i] = self.bank(at(i, k), surface);
-                }
-            }
-        }
-
         let n = CHUNK_COLUMNS as usize;
         let mut mask = TileMask {
             floors: [f32::NAN; COLUMNS_PER_CHUNK],
-            corners: [f32::NAN; TILE_CORNERS * TILE_CORNERS],
             surfaces: [f32::NAN; COLUMNS_PER_CHUNK],
             flows: [Vector2::zeros(); COLUMNS_PER_CHUNK],
             breaks: [false; COLUMNS_PER_CHUNK],
             level: 0.0,
         };
         let (mut sum, mut count) = (0.0, 0);
-        for k in 0..n {
-            for i in 0..n {
-                let here = (k + 2) * SIDE + i + 2;
-                let Some(column) = drawn[here] else {
-                    continue;
-                };
-                let at = k * n + i;
-                mask.floors[at] = column.floor;
-                mask.surfaces[at] = column.surface;
-                mask.flows[at] = column.flow;
-                mask.breaks[at] = column.wet
-                    && beside(i + 2, k + 2).any(|b| {
-                        water[b].is_some_and(|w| (w.surface - column.surface).abs() > BREAK_STEP)
-                    });
-                if column.wet {
-                    sum += column.surface;
-                    count += 1;
-                }
+        for (k, i) in (0..n).flat_map(|k| (0..n).map(move |i| (k, i))) {
+            let wet = water[(k + 1) * SIDE + i + 1];
+            let round = || beside(i + 1, k + 1).filter_map(|n| water[n]);
+            // A dry column is water's only where it banks wet water: its foot
+            // under the surface beside it.
+            let bank = || {
+                let surface = round().map(|w| w.surface).fold(f32::NAN, f32::max);
+                (!surface.is_nan())
+                    .then(|| self.bank(at(i + 1, k + 1), surface))
+                    .flatten()
+            };
+            let Some(column) = wet.or_else(bank) else {
+                continue;
+            };
+            let here = k * n + i;
+            mask.floors[here] = column.floor;
+            mask.surfaces[here] = column.surface;
+            mask.flows[here] = column.flow;
+            if wet.is_some() {
+                mask.breaks[here] =
+                    round().any(|w| (w.surface - column.surface).abs() > BREAK_STEP);
+                sum += column.surface;
+                count += 1;
             }
         }
         if count == 0 {
             return None;
         }
         mask.level = sum / count as f32;
-        let floor = |i: usize, k: usize| drawn[k * SIDE + i].map_or(f32::NAN, |c| c.floor);
-        for k in 0..TILE_CORNERS {
-            for i in 0..TILE_CORNERS {
-                mask.corners[k * TILE_CORNERS + i] = corner_floor([
-                    floor(i + 1, k + 1),
-                    floor(i + 2, k + 1),
-                    floor(i + 1, k + 2),
-                    floor(i + 2, k + 2),
-                ]);
-            }
-        }
         Some(mask)
     }
 }
@@ -305,7 +270,6 @@ impl FieldMasks<'_> {
                     floor: span.floor_min,
                     surface: cells.surface(at) as f32,
                     flow: cells.velocity(at),
-                    wet: true,
                 })
             })
             .max_by(|a, b| a.surface.total_cmp(&b.surface))
@@ -323,7 +287,6 @@ impl FieldMasks<'_> {
             floor,
             surface,
             flow: Vector2::zeros(),
-            wet: false,
         })
     }
 }

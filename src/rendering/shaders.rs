@@ -54,7 +54,6 @@ mod bytecode {
     pub const WATER_FRAGMENT: &[u8] = embedded_spirv!("water.frag");
     pub const FALL_VERTEX: &[u8] = embedded_spirv!("fall.vert");
     pub const FALL_FRAGMENT: &[u8] = embedded_spirv!("fall.frag");
-    pub const RIPPLE_VERTEX: &[u8] = embedded_spirv!("ripple.vert");
     pub const RIVER_VERTEX: &[u8] = embedded_spirv!("river.vert");
 
     /// Post-processing shaders (HDR resolve, bloom)
@@ -189,11 +188,6 @@ impl ShaderManager {
     /// Load the water vertex shader.
     pub fn load_water_vertex(device: &ManagedDevice) -> EngineResult<vk::ShaderModule> {
         Self::load_shader(device, bytecode::WATER_VERTEX, ShaderStage::Vertex)
-    }
-
-    /// Load the vertex shader of an awake ripple tile's fine surface.
-    pub fn load_ripple_vertex(device: &ManagedDevice) -> EngineResult<vk::ShaderModule> {
-        Self::load_shader(device, bytecode::RIPPLE_VERTEX, ShaderStage::Vertex)
     }
 
     /// Load the vertex shader of a river surface.

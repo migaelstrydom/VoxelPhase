@@ -1,12 +1,10 @@
 //! Water rendering pipelines.
 //!
 //! Pipelines over one layout, sharing the water fragment shader: the coarse
-//! surface (a quad per column), the fine surface of an awake ripple tile (a
-//! static grid displaced from the ripple storage buffer), a river surface
-//! (each vertex at the water's own height), and a river surface's falling
-//! sheets, blended over the surfaces. All are drawn in the HDR scene pass and
-//! depth-test against it,
-//! read the refraction target's depth for volumetric tint, and sample its
+//! surface (a quad per column), a river surface (each vertex at the water's own
+//! height), and a river surface's falling sheets, blended over the surfaces.
+//! All are drawn in the HDR scene pass and depth-test against it, read the
+//! refraction target's depth for volumetric tint, and sample its
 //! colour at offset UVs for refraction.
 
 use std::sync::Arc;
@@ -20,7 +18,7 @@ use crate::rendering::target::frame_targets::SCENE_SAMPLES;
 
 use crate::rendering::in_flight::FRAMES_IN_FLIGHT;
 
-use super::vertex::{BasinVertex, FallVertex, FineVertex, RiverVertex};
+use super::vertex::{BasinVertex, FallVertex, RiverVertex};
 
 /// Where each draw's constants start (its body, then its tile), and how many
 /// bytes they are.
@@ -54,8 +52,6 @@ pub const FRAGMENT_PUSH_OFFSET: u32 = BODY_PUSH_OFFSET + BODY_PUSH_SIZE;
 pub struct WaterPipeline {
     device: Arc<ManagedDevice>,
     pipeline: vk::Pipeline,
-    /// The fine surface of an awake ripple tile.
-    fine_pipeline: vk::Pipeline,
     /// A river surface.
     river_pipeline: vk::Pipeline,
     /// The water falling from the river surfaces, blended over every surface.
@@ -90,16 +86,6 @@ impl WaterPipeline {
             ShaderManager::load_water_vertex(&device)?,
             BasinVertex::binding_description(),
             &BasinVertex::attribute_descriptions(),
-            ShaderManager::load_water_fragment(&device)?,
-            Composite::Replace,
-        )?;
-        let fine_pipeline = Self::create_pipeline(
-            &device,
-            render_pass,
-            pipeline_layout,
-            ShaderManager::load_ripple_vertex(&device)?,
-            FineVertex::binding_description(),
-            &FineVertex::attribute_descriptions(),
             ShaderManager::load_water_fragment(&device)?,
             Composite::Replace,
         )?;
@@ -139,7 +125,6 @@ impl WaterPipeline {
         Ok(Self {
             device,
             pipeline,
-            fine_pipeline,
             river_pipeline,
             fall_pipeline,
             pipeline_layout,
@@ -251,9 +236,8 @@ impl WaterPipeline {
     ) -> EngineResult<vk::PipelineLayout> {
         // Push constants layout:
         //   0..128  — view matrix (64) + projection matrix (64) [vertex]
-        // 128..160  — body (vec4: level, swell amplitude, swell phase, clock)
-        //             + tile (vec4: origin x, origin z, ripple layer, sealed edges),
-        //             one per draw [vertex]
+        // 128..160  — what a surface is drawn by (two vec4, laid out in
+        //             `src/rendering/water/README.md`), one per draw [vertex]
         // 160..224  — camera_pos and aerial visibility (vec4) + sun_dir (vec4) + proj_params (vec4)
         //             + screen_params (vec4) [fragment]
         let push_constant_ranges = [
@@ -466,11 +450,6 @@ impl WaterPipeline {
         self.pipeline
     }
 
-    /// The pipeline for an awake ripple tile's fine surface.
-    pub fn fine_pipeline(&self) -> vk::Pipeline {
-        self.fine_pipeline
-    }
-
     /// The pipeline for a river surface.
     pub fn river_pipeline(&self) -> vk::Pipeline {
         self.river_pipeline
@@ -546,9 +525,6 @@ impl Drop for WaterPipeline {
     fn drop(&mut self) {
         unsafe {
             self.device.device.destroy_pipeline(self.pipeline, None);
-            self.device
-                .device
-                .destroy_pipeline(self.fine_pipeline, None);
             self.device
                 .device
                 .destroy_pipeline(self.river_pipeline, None);

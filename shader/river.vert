@@ -22,7 +22,6 @@ layout(location = 4) out vec2 fragFlow;
 layout(location = 5) out float fragWetDepth;
 layout(location = 6) flat out vec2 fragWetRange;
 layout(location = 7) out vec4 fragSwell;
-layout(location = 8) flat out int fragMasked;
 layout(location = 12) out float fragAir;
 
 // Depth at which the surface is cut, m: the shoreline's contour. Thinner
@@ -39,7 +38,6 @@ void main() {
     fragWorldPos = position;
     fragLayer = int(pc.body.x);
     fragTileOrigin = pc.tile.zw;
-    fragMasked = 0;
     fragAir = inFoam;
     fragFlow = inFlow;
     fragWetDepth = depth;

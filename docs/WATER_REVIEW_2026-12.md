@@ -1060,7 +1060,7 @@ each a list of its own (`FieldCells`), written only from within the field. The s
 it met (`Stepped`), a flight is kept with the chunk whose face it goes over, and a stale face is
 no longer passed over in silence.
 
-### Q5 ✔ Dead code
+### Q5 ✔ ☑ Dead code
 
 The crate is a library, so the compiler does not report these:
 
@@ -1076,6 +1076,10 @@ The crate is a library, so the compiler does not report these:
   threaded through ripples and queries where there is only ever `FIELD_BODY`. The
   headers of `swell.rs` and `ripple_tiles.rs` still describe a swell per body that
   grows with its fetch, and bodies that merge and split.
+
+**☑ Gone**, both, 440 lines in all, and with the network's body ids the last word of it in the
+ripples and the queries. An awake tile's mask is read from 18 × 18 columns in place of 20 × 20 and
+works out no corners.
 
 ### Q6 ✔ Constants with several homes
 

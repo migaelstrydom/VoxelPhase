@@ -25,4 +25,4 @@ pub use renderer::{WaterRenderer, WaterView, RIPPLE_TILE_STRIDE};
 pub use river_mesh::{RiverDraw, RiverMesh, Sheet};
 pub use river_parts::RiverParts;
 pub use scene::{MeshKey, RippleTileView, WaterDraw, WaterMesh, WaterScene};
-pub use vertex::{BasinVertex, FallVertex, FineVertex, RiverVertex};
+pub use vertex::{BasinVertex, FallVertex, RiverVertex};

@@ -253,12 +253,8 @@ per pixel, so a rippling chunk is the same surface as its neighbours: along
 their border two tiles have the same ripples, and beside a sleeping one a tile's
 come to nothing.
 
-A still draw's tile (a bench's pool) is not drawn from the coarse mesh. Instead a
-static 65 × 65 grid over the 8 m tile (`ripple.vert`) is displaced by the
-tile's ripple heights, read from a storage buffer (set 1) the CPU fills each
-frame: per awake tile, 32 × 32 heights with a two-cell apron (36 × 36),
-then the floor under each of its 16 × 16 columns, NaN where the tile's body
-holds no water, then the floor at each of its 17 × 17 column corners. The
+The heights are read from a storage buffer (set 1) the CPU fills each frame: per
+awake tile, 32 × 32 heights with a two-cell apron (36 × 36). The
 apron reaches as far past an edge as the normal's central difference does,
 so two awake tiles take the same slope, not just the same height, along
 their shared edge; otherwise the crease shows in the sun's glare. The fragment
@@ -272,7 +268,7 @@ descriptor set per frame slot, both allocated once.
 | 0      | 64   | Vertex   | View matrix (mat4)                        |
 | 64     | 64   | Vertex   | Projection matrix (mat4)                  |
 | 128    | 16   | Vertex   | Body: level, swell amplitude, phase, clock — per draw; a river surface or its falls: ripple layer or −1, the sea's swell amplitude, phase, clock |
-| 144    | 16   | Vertex   | Tile: origin x, origin z, ripple layer — fine draws only; a river surface or its falls: sea level, the band about it that swells, tile origin x, z |
+| 144    | 16   | Vertex   | A river surface or its falls: sea level, the band about it that swells, tile origin x, z |
 | 160    | 16   | Fragment | Camera position (vec3 + padding)          |
 | 176    | 16   | Fragment | Sun direction (vec3 + padding)            |
 | 192    | 16   | Fragment | Near, far planes, time                    |
@@ -536,7 +532,7 @@ src/rendering/water/
 
 Shaders:
 ```
-shader/water.vert, ripple.vert, river.vert -- surfaces
+shader/water.vert, river.vert -- surfaces
 shader/fall.vert   -- falling water
 shader/river_lift.glsl -- how far ripples and swell lift the field's surface, and the
                       tops of its falls with it

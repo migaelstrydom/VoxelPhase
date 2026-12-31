@@ -7,7 +7,6 @@ use smallvec::SmallVec;
 use super::buoyancy::{WaterSample as SurfaceSample, WaterSurface};
 use super::falling::{FallingWater, Strike};
 use super::field::{WaterField, WET_DEPTH};
-use super::ids::{SurfaceId, WaterBodyId};
 use super::waves::SurfaceWaves;
 
 /// The water at a point.
@@ -21,13 +20,7 @@ pub struct WaterSample {
     pub velocity: Vector3<f32>,
     /// How fast the surface rises here, m/s: the swell's heave.
     pub rise: f32,
-    /// The body this point belongs to.
-    pub body: WaterBodyId,
 }
-
-/// The one body the field's water belongs to: a field has no stores, so
-/// all its water is one body.
-pub const FIELD_BODY: WaterBodyId = SurfaceId(0);
 
 /// Point queries against one [`WaterField`] and the waves over it.
 #[derive(Clone, Copy)]
@@ -94,7 +87,6 @@ impl<'a> WaterQuery<'a> {
             floor: cells.bed(cell),
             velocity: Vector3::new(current.x, 0.0, current.y),
             rise: swell.rise_rate(x, z, t, depth),
-            body: FIELD_BODY,
         })
     }
 }

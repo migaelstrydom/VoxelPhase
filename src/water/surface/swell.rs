@@ -1,4 +1,4 @@
-//! Swell: the analytic long waves on every body of still water.
+//! Swell: the analytic long waves of the sea, and of a bench's pool.
 //!
 //! A vertical sum of a few sines, not Gerstner waves: Gerstner displaces
 //! horizontally, so the CPU would have to invert it to find the height over
@@ -7,10 +7,8 @@
 //! a float bobs on exactly the wave that is drawn. The spectrum below is
 //! mirrored in `shader/swell.glsl`, and a test holds the two together.
 //!
-//! Each body scales the shared spectrum by its own amplitude, which grows
-//! with fetch (√area), and offsets its phase so neighbouring ponds do not
-//! heave in step. Near a shore the swell fades out over the last metre of
-//! depth.
+//! Each water scales the one spectrum by its own amplitude. Near a shore the
+//! swell fades out over the last metre of depth.
 
 use nalgebra::Vector2;
 
@@ -75,12 +73,6 @@ pub const SPECTRUM: [SwellWave; 8] = [
     },
 ];
 
-/// Swell amplitude per metre of fetch (√area).
-pub const AMPLITUDE_PER_FETCH: f32 = 0.0015;
-
-/// The largest amplitude a basin's swell reaches, m.
-pub const MAX_BASIN_AMPLITUDE: f32 = 0.15;
-
 /// Depth over which swell fades out towards a shore, m.
 pub const SHORE_FADE: f32 = 1.0;
 
@@ -94,15 +86,6 @@ pub struct Swell {
 }
 
 impl Swell {
-    /// The swell of a basin with this wetted area.
-    pub fn for_basin(area: f64, seed: u32) -> Self {
-        let fetch = (area as f32).max(0.0).sqrt();
-        Self {
-            amplitude: (AMPLITUDE_PER_FETCH * fetch).min(MAX_BASIN_AMPLITUDE),
-            phase: phase_for(seed),
-        }
-    }
-
     /// Height above the level at (x, z), time `t`, over water `depth` deep.
     pub fn height(&self, x: f32, z: f32, t: f32, depth: f32) -> f32 {
         if self.amplitude <= 0.0 {
@@ -165,22 +148,6 @@ pub fn shore_fade(depth: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The floor a surface corner fades its swell by: the lowest of the wet
-/// columns touching it (NaN for a dry one); NaN if none is wet. Every
-/// surface that meets another at a corner — coarse tile, fine tile — takes
-/// it this way, so the two stand at the same height there.
-pub fn corner_floor(touching: [f32; 4]) -> f32 {
-    touching
-        .into_iter()
-        .filter(|f| !f.is_nan())
-        .fold(f32::NAN, f32::min)
-}
-
-/// A phase in [0, 2π) from a seed, spread by the golden ratio.
-fn phase_for(seed: u32) -> f32 {
-    (seed as f32 * 0.618_034).fract() * std::f32::consts::TAU
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,14 +193,6 @@ mod tests {
             .map(|i| swell.height(i as f32 * 0.37, 0.0, 0.0, 3.0).abs())
             .fold(0.0f32, f32::max);
         assert!(deep > 0.03);
-    }
-
-    #[test]
-    fn a_bigger_basin_swells_more_up_to_a_limit() {
-        let small = Swell::for_basin(100.0, 1).amplitude;
-        let large = Swell::for_basin(4000.0, 1).amplitude;
-        let huge = Swell::for_basin(1.0e8, 1).amplitude;
-        assert!(small < large && large <= huge && huge == MAX_BASIN_AMPLITUDE);
     }
 
     /// The shader's spectrum must be this one, wave for wave.

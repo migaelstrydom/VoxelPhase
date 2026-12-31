@@ -30,6 +30,6 @@ pub use coupling::{
     WaveBodyCoupler, WaveCouplingConfig,
 };
 pub use field::{PumpId, PumpPlacement};
-pub use query::{WaterQuery, WaterSample as WaterPointSample, FIELD_BODY};
+pub use query::{WaterQuery, WaterSample as WaterPointSample};
 pub use sleep_tracker::WaterSleepTracker;
 pub use world::WaterWorld;

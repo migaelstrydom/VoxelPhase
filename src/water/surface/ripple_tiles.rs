@@ -1,7 +1,7 @@
 //! Ripple tiles: the short waves bodies make, simulated only near them.
 //!
 //! ```text
-//!   8 m tile (one span chunk) × 32 × 32 cells of 0.25 m, keyed by (tile, body)
+//!   8 m tile (one span chunk) × 32 × 32 cells of 0.25 m
 //!   woken by a disturbance, or by energy crossing in from an active neighbour
 //!   asleep after 2 s quiet; at most 32 awake, a tile woken past that kept only
 //!   if it outranks the weakest and farthest by a margin, which it displaces
@@ -13,11 +13,9 @@
 //! instead of letting it spread upstream. Where the surface breaks, down a
 //! fall or a step in rapids, they die.
 //!
-//! Keyed by body, so an island pool and the sea beneath it ripple apart, and
-//! each tile is masked to its body's columns. A merge or split makes a new
-//! body, so its tiles restart calm. The edges of a tile with no awake
-//! neighbour absorb what reaches them through a sponge, rather than
-//! reflecting it back; energy entering the sponge wakes the neighbour first.
+//! The edges of a tile with no awake neighbour absorb what reaches them
+//! through a sponge, rather than reflecting it back; energy entering the
+//! sponge wakes the neighbour first.
 //!
 //! The step is explicit, so it never takes more than [`RippleTiles::stable_dt`]:
 //! a long frame runs the ripples slow rather than past the stencil's limit.
@@ -31,7 +29,6 @@ use crate::water::coupling::Disturbance;
 use crate::water::geometry::{
     Column, SpanChunkCoord, CHUNK_COLUMNS, COLUMNS_PER_CHUNK, COLUMN_SIZE,
 };
-use crate::water::ids::WaterBodyId;
 
 /// Cells along each side of a tile.
 pub const TILE_CELLS: usize = 32;
@@ -50,30 +47,20 @@ pub const PADDED_CELLS: usize = TILE_CELLS + 2 * APRON_CELLS;
 /// Cells in a tile as drawn.
 pub const PADDED_CELLS_PER_TILE: usize = PADDED_CELLS * PADDED_CELLS;
 
-/// Column corners along each side of a tile.
-pub const TILE_CORNERS: usize = CHUNK_COLUMNS as usize + 1;
-
 /// Width of a cell, m.
 pub const RIPPLE_CELL: f32 = COLUMN_SIZE * CHUNK_COLUMNS as f32 / TILE_CELLS as f32;
 
 /// Cells along each side of a column.
 const CELLS_PER_COLUMN: usize = TILE_CELLS / CHUNK_COLUMNS as usize;
 
-/// A tile's identity: where it is, and whose water it ripples.
-pub type RippleKey = (SpanChunkCoord, WaterBodyId);
-
-/// Which columns of a tile hold the body's water, and the floor under each.
+/// Which columns of a tile hold water, and the floor under each.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileMask {
-    /// Per column, row-major; NaN where the body holds no water there.
+    /// Per column, row-major; NaN where there is no water.
     pub floors: [f32; COLUMNS_PER_CHUNK],
-    /// Per column corner, row-major over `TILE_CORNERS`²: the
-    /// [`corner_floor`](super::corner_floor) of the columns touching it, this tile's and its
-    /// neighbours'.
-    pub corners: [f32; TILE_CORNERS * TILE_CORNERS],
     /// Per column: the surface its water stands at, the one a dry column
-    /// banking the water takes from the water beside it; NaN where the body
-    /// holds no water there.
+    /// banking the water takes from the water beside it; NaN where there
+    /// is none.
     pub surfaces: [f32; COLUMNS_PER_CHUNK],
     /// Per column: the water's current, m/s, x and z.
     pub flows: [Vector2<f32>; COLUMNS_PER_CHUNK],
@@ -86,14 +73,9 @@ pub struct TileMask {
 
 impl TileMask {
     /// Still water at `level` over the columns whose floor is not NaN.
-    pub fn still(
-        floors: [f32; COLUMNS_PER_CHUNK],
-        corners: [f32; TILE_CORNERS * TILE_CORNERS],
-        level: f32,
-    ) -> Self {
+    pub fn still(floors: [f32; COLUMNS_PER_CHUNK], level: f32) -> Self {
         Self {
             floors,
-            corners,
             surfaces: floors.map(|f| if f.is_nan() { f32::NAN } else { level }),
             flows: [Vector2::zeros(); COLUMNS_PER_CHUNK],
             breaks: [false; COLUMNS_PER_CHUNK],
@@ -143,10 +125,10 @@ fn column_of(cell: usize) -> usize {
     (ck / CELLS_PER_COLUMN) * CHUNK_COLUMNS as usize + ci / CELLS_PER_COLUMN
 }
 
-/// Where tile masks come from: whatever knows each body's columns.
+/// Where tile masks come from: whatever knows the water's columns.
 pub trait MaskSource {
-    /// The body's mask over a tile, or `None` if it has no water there.
-    fn mask(&self, tile: SpanChunkCoord, body: WaterBodyId) -> Option<TileMask>;
+    /// The mask of a tile, or `None` if it holds no water.
+    fn mask(&self, tile: SpanChunkCoord) -> Option<TileMask>;
 }
 
 /// How ripples move and settle.
@@ -199,7 +181,7 @@ pub struct RippleTile {
     /// Surface displacement per cell, m.
     pub height: Vec<f32>,
     velocity: Vec<f32>,
-    /// 1 where the cell holds the body's water, 0 where it is dry: the
+    /// 1 where the cell holds water, 0 where it is dry: the
     /// mask per cell, as a factor the step multiplies through.
     wet: Vec<f32>,
     /// The most a cell's height may stray from the surface, m.
@@ -274,7 +256,7 @@ impl RippleTile {
 /// Every awake ripple tile.
 #[derive(Debug, Default)]
 pub struct RippleTiles {
-    tiles: BTreeMap<RippleKey, RippleTile>,
+    tiles: BTreeMap<SpanChunkCoord, RippleTile>,
     config: RippleConfig,
     /// Where the camera is, for ranking tiles against the budget.
     focus: Option<Point3<f32>>,
@@ -297,7 +279,7 @@ impl RippleTiles {
     }
 
     /// Awake tiles, in key order.
-    pub fn active(&self) -> impl Iterator<Item = (&RippleKey, &RippleTile)> {
+    pub fn active(&self) -> impl Iterator<Item = (&SpanChunkCoord, &RippleTile)> {
         self.tiles.iter()
     }
 
@@ -305,16 +287,11 @@ impl RippleTiles {
         self.tiles.len()
     }
 
-    /// Drop tiles whose body is gone or whose mask no longer holds water.
-    pub fn retain(&mut self, mut keep: impl FnMut(&RippleKey) -> bool) {
-        self.tiles.retain(|key, _| keep(key));
-    }
-
-    /// Refresh the mask of every awake tile, as a body's water moves.
+    /// Refresh the mask of every awake tile, as the water moves.
     pub fn refresh_masks(&mut self, masks: &dyn MaskSource) {
-        let keys: Vec<RippleKey> = self.tiles.keys().copied().collect();
+        let keys: Vec<SpanChunkCoord> = self.tiles.keys().copied().collect();
         for key in keys {
-            match masks.mask(key.0, key.1) {
+            match masks.mask(key) {
                 Some(mask) if !mask.is_empty() => {
                     let tile = self.tiles.get_mut(&key).expect("key from this map");
                     tile.set_mask(mask, &self.config);
@@ -326,11 +303,10 @@ impl RippleTiles {
         }
     }
 
-    /// Disturb a body's surface over a disc about (x, z), waking the tile
+    /// Disturb the surface over a disc about (x, z), waking the tile
     /// under it if it sleeps.
     pub fn disturb(
         &mut self,
-        body: WaterBodyId,
         x: f32,
         z: f32,
         radius: f32,
@@ -343,9 +319,8 @@ impl RippleTiles {
         for tz in lo.z..=hi.z {
             for tx in lo.x..=hi.x {
                 let coord = SpanChunkCoord { x: tx, z: tz };
-                let key = (coord, body);
-                let woken = !self.tiles.contains_key(&key);
-                let Some(tile) = self.wake(key, masks) else {
+                let woken = !self.tiles.contains_key(&coord);
+                let Some(tile) = self.wake(coord, masks) else {
                     continue;
                 };
                 let (x0, z0) = coord.column(0).min_corner();
@@ -388,26 +363,26 @@ impl RippleTiles {
                     .map(|(h, v)| h * h + v * v / 3600.0)
                     .sum();
                 if woken {
-                    self.admit(key);
+                    self.admit(coord);
                 }
             }
         }
     }
 
     /// The tile for a key, woken with a fresh mask if it was asleep. `None`
-    /// if the body has no water there.
-    fn wake(&mut self, key: RippleKey, masks: &dyn MaskSource) -> Option<&mut RippleTile> {
+    /// if it holds no water.
+    fn wake(&mut self, key: SpanChunkCoord, masks: &dyn MaskSource) -> Option<&mut RippleTile> {
         if !self.tiles.contains_key(&key) {
-            let mask = masks.mask(key.0, key.1).filter(|m| !m.is_empty())?;
+            let mask = masks.mask(key).filter(|m| !m.is_empty())?;
             self.tiles.insert(key, RippleTile::new(mask, &self.config));
         }
         self.tiles.get_mut(&key)
     }
 
-    /// Displacement of a body's surface at (x, z); zero where no tile is awake.
-    pub fn height_at(&self, body: WaterBodyId, x: f32, z: f32) -> f32 {
+    /// Displacement of the surface at (x, z); zero where no tile is awake.
+    pub fn height_at(&self, x: f32, z: f32) -> f32 {
         let coord = Column::containing(x, z).chunk();
-        let Some(tile) = self.tiles.get(&(coord, body)) else {
+        let Some(tile) = self.tiles.get(&coord) else {
             return 0.0;
         };
         let (x0, z0) = coord.column(0).min_corner();
@@ -441,7 +416,7 @@ impl RippleTiles {
         }
         let dt = dt.min(self.stable_dt());
         let c2_dx2 = self.config.wave_speed.powi(2) / (RIPPLE_CELL * RIPPLE_CELL);
-        let keys: Vec<RippleKey> = self.tiles.keys().copied().collect();
+        let keys: Vec<SpanChunkCoord> = self.tiles.keys().copied().collect();
         const P: usize = TILE_CELLS + 2;
 
         // New velocities first, reading every tile's heights, so neighbouring
@@ -460,7 +435,7 @@ impl RippleTiles {
             .collect();
         let mut sponges: Vec<([f32; TILE_CELLS], [f32; TILE_CELLS])> =
             Vec::with_capacity(keys.len());
-        let mut wakes: Vec<RippleKey> = Vec::new();
+        let mut wakes: Vec<SpanChunkCoord> = Vec::new();
         let mut padded = vec![0.0f32; P * P];
         for (key, next) in keys.iter().zip(next_velocities.iter_mut()) {
             let tile = &self.tiles[key];
@@ -504,13 +479,10 @@ impl RippleTiles {
                 if neighbours[edge].is_none()
                     && edge_energy(tile, edge, self.config.sponge) > self.config.wake_energy
                 {
-                    wakes.push((
-                        SpanChunkCoord {
-                            x: key.0.x + dx,
-                            z: key.0.z + dz,
-                        },
-                        key.1,
-                    ));
+                    wakes.push(SpanChunkCoord {
+                        x: key.x + dx,
+                        z: key.z + dz,
+                    });
                 }
             }
             sponges.push((sponge_x, sponge_z));
@@ -563,8 +535,8 @@ impl RippleTiles {
     /// some speed on the shortest ripples, which ride at 70–85 % of the
     /// current and die sooner than on still water. Every tile reads its
     /// neighbours' cells as they were before any moved.
-    fn carry(&mut self, dt: f32, keys: &[RippleKey]) {
-        let mut carried: Vec<(RippleKey, Vec<f32>, Vec<f32>)> = Vec::new();
+    fn carry(&mut self, dt: f32, keys: &[SpanChunkCoord]) {
+        let mut carried: Vec<(SpanChunkCoord, Vec<f32>, Vec<f32>)> = Vec::new();
         let mut scratch = Carry::default();
         for key in keys {
             let tile = &self.tiles[key];
@@ -587,26 +559,13 @@ impl RippleTiles {
     }
 
     /// The awake tiles beside a tile, in [`EDGES`] order.
-    fn neighbours(&self, key: &RippleKey) -> [Option<&RippleTile>; 4] {
+    fn neighbours(&self, key: &SpanChunkCoord) -> [Option<&RippleTile>; 4] {
         EDGES.map(|(dx, dz)| {
-            self.tiles.get(&(
-                SpanChunkCoord {
-                    x: key.0.x + dx,
-                    z: key.0.z + dz,
-                },
-                key.1,
-            ))
+            self.tiles.get(&SpanChunkCoord {
+                x: key.x + dx,
+                z: key.z + dz,
+            })
         })
-    }
-
-    /// Edges of a tile with no awake neighbour, one bit each in [`EDGES`]
-    /// order: drawn beside the coarse surface, which stands still.
-    pub fn sealed_edges(&self, key: &RippleKey) -> u32 {
-        self.neighbours(key)
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| n.is_none())
-            .fold(0, |bits, (edge, _)| bits | 1 << edge)
     }
 
     /// A tile's heights as drawn, row-major over [`PADDED_CELLS`]²: the
@@ -614,8 +573,8 @@ impl RippleTiles {
     /// two tiles interpolate their shared edge, and take its slope, from the
     /// same values. Over a sleeping neighbour it holds the tile's edge
     /// mirrored with its sign flipped, so the edge interpolates to the still
-    /// surface the coarse tile beside it draws.
-    pub fn write_padded(&self, key: &RippleKey, out: &mut [f32]) {
+    /// surface drawn beside it.
+    pub fn write_padded(&self, key: &SpanChunkCoord, out: &mut [f32]) {
         let hood = Neighbourhood::around(&self.tiles, key);
         let n = TILE_CELLS as i32;
         let a = APRON_CELLS as i32;
@@ -681,7 +640,7 @@ impl RippleTiles {
     /// outranks the weakest awake tile by [`ADMISSION_MARGIN`] and displaces
     /// it. So the budget holds whenever the tiles are read, and two tiles of
     /// near-equal claim do not take turns being drawn.
-    fn admit(&mut self, key: RippleKey) {
+    fn admit(&mut self, key: SpanChunkCoord) {
         if self.tiles.len() <= self.config.max_active {
             return;
         }
@@ -902,15 +861,12 @@ struct Neighbourhood<'a> {
 }
 
 impl<'a> Neighbourhood<'a> {
-    fn around(tiles: &'a BTreeMap<RippleKey, RippleTile>, key: &RippleKey) -> Self {
+    fn around(tiles: &'a BTreeMap<SpanChunkCoord, RippleTile>, key: &SpanChunkCoord) -> Self {
         let at = |dx: i32, dz: i32| {
-            tiles.get(&(
-                SpanChunkCoord {
-                    x: key.0.x + dx,
-                    z: key.0.z + dz,
-                },
-                key.1,
-            ))
+            tiles.get(&SpanChunkCoord {
+                x: key.x + dx,
+                z: key.z + dz,
+            })
         };
         Self {
             tiles: [-1, 0, 1].map(|dz| [-1, 0, 1].map(|dx| at(dx, dz))),
@@ -966,11 +922,11 @@ fn mirror(index: i32) -> Option<i32> {
 
 /// How much a tile deserves to stay awake: its energy, less with distance
 /// from the camera.
-fn priority(key: &RippleKey, tile: &RippleTile, focus: Option<Point3<f32>>) -> f32 {
+fn priority(key: &SpanChunkCoord, tile: &RippleTile, focus: Option<Point3<f32>>) -> f32 {
     let Some(focus) = focus else {
         return tile.energy;
     };
-    let (x0, z0) = key.0.column(0).min_corner();
+    let (x0, z0) = key.column(0).min_corner();
     let half = CHUNK_COLUMNS as f32 * COLUMN_SIZE * 0.5;
     let d2 = (x0 + half - focus.x).powi(2) + (z0 + half - focus.z).powi(2);
     tile.energy / (1.0 + d2 / 64.0)
@@ -979,29 +935,22 @@ fn priority(key: &RippleKey, tile: &RippleTile, focus: Option<Point3<f32>>) -> f
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::water::ids::SurfaceId;
 
     /// Water everywhere, one metre deep.
     struct Everywhere;
 
     impl MaskSource for Everywhere {
-        fn mask(&self, _tile: SpanChunkCoord, _body: WaterBodyId) -> Option<TileMask> {
-            Some(TileMask::still(
-                [-1.0; COLUMNS_PER_CHUNK],
-                [-1.0; TILE_CORNERS * TILE_CORNERS],
-                0.0,
-            ))
+        fn mask(&self, _tile: SpanChunkCoord) -> Option<TileMask> {
+            Some(TileMask::still([-1.0; COLUMNS_PER_CHUNK], 0.0))
         }
     }
-
-    const BODY: WaterBodyId = SurfaceId(0);
 
     /// Water everywhere, one metre deep, running along +x at `0` m/s.
     struct Running(f32);
 
     impl MaskSource for Running {
-        fn mask(&self, tile: SpanChunkCoord, body: WaterBodyId) -> Option<TileMask> {
-            let mut mask = Everywhere.mask(tile, body)?;
+        fn mask(&self, tile: SpanChunkCoord) -> Option<TileMask> {
+            let mut mask = Everywhere.mask(tile)?;
             mask.flows = [Vector2::new(self.0, 0.0); COLUMNS_PER_CHUNK];
             Some(mask)
         }
@@ -1013,7 +962,7 @@ mod tests {
         let mut ripples = RippleTiles::new(config);
         for push in [3.0, -3.0] {
             let push = Disturbance::Displacement(push);
-            ripples.disturb(BODY, 4.0, 4.0, 1.0, push, &Everywhere);
+            ripples.disturb(4.0, 4.0, 1.0, push, &Everywhere);
             let (_, tile) = ripples.active().next().expect("a tile awake");
             let furthest = tile.height.iter().map(|h| h.abs()).fold(0.0, f32::max);
             assert_eq!(furthest, config.max_height);
@@ -1048,7 +997,7 @@ mod tests {
         let energy = |speed: f32| {
             let masks = Running(speed);
             let mut ripples = RippleTiles::new(RippleConfig::default());
-            ripples.disturb(BODY, 3.0, 4.0, 0.3, Disturbance::Velocity(-3.0), &masks);
+            ripples.disturb(3.0, 4.0, 0.3, Disturbance::Velocity(-3.0), &masks);
             for _ in 0..60 {
                 ripples.step(1.0 / 60.0, &masks);
             }
@@ -1063,7 +1012,7 @@ mod tests {
         let drift = |speed: f32| {
             let masks = Running(speed);
             let mut ripples = RippleTiles::new(RippleConfig::default());
-            ripples.disturb(BODY, 3.0, 4.0, 0.5, Disturbance::Displacement(0.1), &masks);
+            ripples.disturb(3.0, 4.0, 0.5, Disturbance::Displacement(0.1), &masks);
             let before = centre_of(&ripples);
             for _ in 0..60 {
                 ripples.step(1.0 / 60.0, &masks);
@@ -1084,20 +1033,13 @@ mod tests {
     #[test]
     fn a_splash_spreads_and_dies_away() {
         let mut ripples = RippleTiles::new(RippleConfig::default());
-        ripples.disturb(
-            BODY,
-            4.0,
-            4.0,
-            0.5,
-            Disturbance::Velocity(-2.0),
-            &Everywhere,
-        );
+        ripples.disturb(4.0, 4.0, 0.5, Disturbance::Velocity(-2.0), &Everywhere);
         assert_eq!(ripples.active_count(), 1);
         for _ in 0..30 {
             ripples.step(1.0 / 60.0, &Everywhere);
         }
         // The ring has left the centre.
-        assert!(ripples.height_at(BODY, 5.5, 4.0).abs() > 1e-4);
+        assert!(ripples.height_at(5.5, 4.0).abs() > 1e-4);
         for _ in 0..60 * 30 {
             ripples.step(1.0 / 60.0, &Everywhere);
         }
@@ -1107,14 +1049,7 @@ mod tests {
     #[test]
     fn energy_reaching_an_edge_wakes_the_neighbour() {
         let mut ripples = RippleTiles::new(RippleConfig::default());
-        ripples.disturb(
-            BODY,
-            7.5,
-            4.0,
-            0.5,
-            Disturbance::Displacement(0.3),
-            &Everywhere,
-        );
+        ripples.disturb(7.5, 4.0, 0.5, Disturbance::Displacement(0.3), &Everywhere);
         for _ in 0..20 {
             ripples.step(1.0 / 60.0, &Everywhere);
         }
@@ -1132,7 +1067,6 @@ mod tests {
         ripples.set_focus(focus);
         for (i, &strength) in strengths.iter().enumerate() {
             ripples.disturb(
-                BODY,
                 4.0 + 40.0 * i as f32,
                 4.0,
                 1.0,
@@ -1147,20 +1081,16 @@ mod tests {
     fn the_budget_holds_as_tiles_are_woken() {
         let ripples = woken_in_turn(&[0.1, 0.5, 0.3], None);
         assert_eq!(ripples.active_count(), 2, "held before any step");
-        assert_eq!(ripples.height_at(BODY, 4.0, 4.0), 0.0, "the weakest went");
+        assert_eq!(ripples.height_at(4.0, 4.0), 0.0, "the weakest went");
     }
 
     #[test]
     fn a_tile_woken_past_the_budget_must_clearly_outrank_the_weakest() {
         let ripples = woken_in_turn(&[0.3, 0.5, 0.32], None);
         assert_eq!(ripples.active_count(), 2);
-        assert_ne!(
-            ripples.height_at(BODY, 4.0, 4.0),
-            0.0,
-            "the incumbent stays"
-        );
+        assert_ne!(ripples.height_at(4.0, 4.0), 0.0, "the incumbent stays");
         assert_eq!(
-            ripples.height_at(BODY, 84.0, 4.0),
+            ripples.height_at(84.0, 4.0),
             0.0,
             "the newcomer is turned away"
         );
@@ -1170,21 +1100,14 @@ mod tests {
     fn the_budget_keeps_the_tiles_near_the_camera() {
         let ripples = woken_in_turn(&[0.5, 0.5, 0.3], Some(Point3::new(84.0, 6.0, 4.0)));
         assert_eq!(ripples.active_count(), 2);
-        assert_ne!(ripples.height_at(BODY, 84.0, 4.0), 0.0, "the nearest stays");
-        assert_eq!(ripples.height_at(BODY, 4.0, 4.0), 0.0, "the farthest went");
+        assert_ne!(ripples.height_at(84.0, 4.0), 0.0, "the nearest stays");
+        assert_eq!(ripples.height_at(4.0, 4.0), 0.0, "the farthest went");
     }
 
     #[test]
     fn a_long_frame_stays_calm() {
         let mut ripples = RippleTiles::new(RippleConfig::default());
-        ripples.disturb(
-            BODY,
-            4.0,
-            4.0,
-            0.5,
-            Disturbance::Velocity(-2.0),
-            &Everywhere,
-        );
+        ripples.disturb(4.0, 4.0, 0.5, Disturbance::Velocity(-2.0), &Everywhere);
         // The frame clock's cap: far past the stencil's own limit.
         for _ in 0..30 {
             ripples.step(0.1, &Everywhere);
@@ -1199,14 +1122,7 @@ mod tests {
     #[test]
     fn a_ring_wakes_the_neighbour_before_the_sponge_eats_it() {
         let mut ripples = RippleTiles::new(RippleConfig::default());
-        ripples.disturb(
-            BODY,
-            4.0,
-            4.0,
-            0.5,
-            Disturbance::Velocity(-2.0),
-            &Everywhere,
-        );
+        ripples.disturb(4.0, 4.0, 0.5, Disturbance::Velocity(-2.0), &Everywhere);
         for _ in 0..120 {
             ripples.step(1.0 / 60.0, &Everywhere);
         }
@@ -1261,19 +1177,9 @@ mod tests {
     #[test]
     fn awake_tiles_draw_their_shared_edge_alike() {
         let mut ripples = RippleTiles::new(RippleConfig::default());
-        ripples.disturb(
-            BODY,
-            8.0,
-            4.0,
-            1.0,
-            Disturbance::Displacement(0.2),
-            &Everywhere,
-        );
+        ripples.disturb(8.0, 4.0, 1.0, Disturbance::Displacement(0.2), &Everywhere);
         ripples.step(1.0 / 60.0, &Everywhere);
-        let (west, east) = (
-            (SpanChunkCoord { x: 0, z: 0 }, BODY),
-            (SpanChunkCoord { x: 1, z: 0 }, BODY),
-        );
+        let (west, east) = (SpanChunkCoord { x: 0, z: 0 }, SpanChunkCoord { x: 1, z: 0 });
         let mut a = vec![0.0; PADDED_CELLS_PER_TILE];
         let mut b = vec![0.0; PADDED_CELLS_PER_TILE];
         ripples.write_padded(&west, &mut a);
@@ -1290,21 +1196,11 @@ mod tests {
     fn awake_tiles_slope_alike_across_their_shared_edge() {
         let mut ripples = RippleTiles::new(RippleConfig::default());
         // Off the edge, so the ring crosses it on a slope.
-        ripples.disturb(
-            BODY,
-            7.0,
-            4.0,
-            1.0,
-            Disturbance::Displacement(0.2),
-            &Everywhere,
-        );
+        ripples.disturb(7.0, 4.0, 1.0, Disturbance::Displacement(0.2), &Everywhere);
         for _ in 0..10 {
             ripples.step(1.0 / 60.0, &Everywhere);
         }
-        let (west, east) = (
-            (SpanChunkCoord { x: 0, z: 0 }, BODY),
-            (SpanChunkCoord { x: 1, z: 0 }, BODY),
-        );
+        let (west, east) = (SpanChunkCoord { x: 0, z: 0 }, SpanChunkCoord { x: 1, z: 0 });
         let mut a = vec![0.0; PADDED_CELLS_PER_TILE];
         let mut b = vec![0.0; PADDED_CELLS_PER_TILE];
         ripples.write_padded(&west, &mut a);
@@ -1327,26 +1223,11 @@ mod tests {
     #[test]
     fn an_edge_beside_a_sleeping_tile_draws_still_water() {
         let mut ripples = RippleTiles::new(RippleConfig::default());
-        ripples.disturb(
-            BODY,
-            7.45,
-            4.0,
-            0.5,
-            Disturbance::Displacement(0.2),
-            &Everywhere,
-        );
+        ripples.disturb(7.45, 4.0, 0.5, Disturbance::Displacement(0.2), &Everywhere);
         // One cell at the low corner.
-        ripples.disturb(
-            BODY,
-            0.13,
-            0.13,
-            0.0,
-            Disturbance::Displacement(0.2),
-            &Everywhere,
-        );
-        let key = (SpanChunkCoord { x: 0, z: 0 }, BODY);
-        assert_eq!(ripples.active_count(), 1);
-        assert_eq!(ripples.sealed_edges(&key), 0b1111);
+        ripples.disturb(0.13, 0.13, 0.0, Disturbance::Displacement(0.2), &Everywhere);
+        let key = SpanChunkCoord { x: 0, z: 0 };
+        assert_eq!(ripples.active_count(), 1, "nothing awake round it");
         let mut padded = vec![0.0; PADDED_CELLS_PER_TILE];
         ripples.write_padded(&key, &mut padded);
         let n = TILE_CELLS as i32;
@@ -1358,7 +1239,7 @@ mod tests {
             let k = k as i32;
             assert_eq!(drawn(&padded, n + 1, k), -drawn(&padded, n - 2, k));
         }
-        // The corner, where two sealed edges meet.
+        // The corner, where two such edges meet.
         for (i, k) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             let square = drawn(&padded, -1 - i, -1 - k)
                 + drawn(&padded, i, -1 - k)
@@ -1379,6 +1260,7 @@ mod tests {
             format!("const float RIPPLE_CELL = {RIPPLE_CELL};"),
             format!("const int RIPPLE_COLUMNS = {CHUNK_COLUMNS};"),
             format!("const float RIPPLE_COLUMN = {COLUMN_SIZE};"),
+            "const int RIPPLE_TILE_STRIDE = RIPPLE_PADDED * RIPPLE_PADDED;".to_string(),
         ] {
             assert!(glsl.contains(&line), "ripple.glsl lacks `{line}`");
         }
