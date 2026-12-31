@@ -216,7 +216,9 @@ fn a_blast_beside_a_waterfall_takes_nothing_from_it() {
     /// The falls pouring, the water in the air, m³, and the foam in all.
     fn waterfall(field: &WaterField) -> (usize, f64, f32) {
         let falls = field.falls();
-        let foam = field.cells().chunks.iter().flat_map(|c| &c.foam).sum();
+        let foam = (0..field.cells().len())
+            .flat_map(|slot| &field.cells().water(slot).foam)
+            .sum();
         let pouring = falls.iter().filter(|fall| fall.flies()).count();
         (pouring, falls.aloft(), foam)
     }

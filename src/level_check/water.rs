@@ -105,9 +105,7 @@ pub fn check_water(level: &Level, terrain: &TerrainWorld, report: &mut Report) -
         let p = source.origin;
         let name = format!("Source {i}");
         let lands = source.landing.first().map(|&at| {
-            let chunk = &cells.chunks[at.slot as usize];
-            let (local, _) = chunk.column_of(at.flat as usize);
-            let (lx, lz) = chunk.coord.column(local).centre();
+            let (lx, lz) = cells.span(at).column.centre();
             Point3::new(lx, cells.bed(at), lz)
         });
         let text = match lands {

@@ -38,6 +38,7 @@ use voxel_phase::level_check::build_terrain;
 use voxel_phase::rendering::water::{gaps, indexed_within, worst_stray, GapKind, RiverParts};
 use voxel_phase::terrain::{BlastConfig, TerrainWorld};
 use voxel_phase::water::field::WET_DEPTH;
+use voxel_phase::water::geometry::SpanIndex;
 use voxel_phase::water::WaterWorld;
 
 /// While the water is left to rest, the drawn mesh is audited every this
@@ -358,29 +359,27 @@ fn check(water: &WaterWorld, rng: &mut StdRng, time: f32, findings: &mut Vec<Str
 fn blast_site(water: &WaterWorld, rng: &mut StdRng) -> Option<Point3<f32>> {
     let field = water.field();
     let cells = field.cells();
-    let wet: Vec<(usize, usize)> = cells
-        .chunks
-        .iter()
-        .enumerate()
-        .flat_map(|(slot, chunk)| {
-            (0..chunk.depth.len())
-                .filter(move |&flat| chunk.depth[flat] > WET_DEPTH)
-                .map(move |flat| (slot, flat))
+    let wet: Vec<SpanIndex> = (0..cells.len())
+        .flat_map(|slot| {
+            let depths = cells.water(slot).depth.iter().enumerate();
+            let wet = depths.filter(|&(_, &depth)| depth > WET_DEPTH);
+            wet.map(move |(flat, _)| SpanIndex {
+                slot: slot as u32,
+                flat: flat as u32,
+            })
         })
         .collect();
     if wet.is_empty() {
         return None;
     }
-    let (slot, flat) = wet[rng.gen_range(0..wet.len())];
-    let chunk = &cells.chunks[slot];
-    let (local, _) = chunk.column_of(flat);
-    let (x, z) = chunk.coord.column(local).centre();
+    let at = wet[rng.gen_range(0..wet.len())];
+    let (x, z) = cells.span(at).column.centre();
     let drop = if rng.gen_bool(0.5) {
         rng.gen_range(0.0..3.0)
     } else {
         0.0
     };
-    Some(Point3::new(x, chunk.bed[flat] - drop, z))
+    Some(Point3::new(x, cells.bed(at) - drop, z))
 }
 
 fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {

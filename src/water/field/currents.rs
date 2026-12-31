@@ -10,7 +10,7 @@
 use nalgebra::Vector2;
 
 use super::cells::FieldCells;
-use super::faces::{face_owners, Axis};
+use super::faces::Axis;
 use super::field::WET_DEPTH;
 
 /// Least depth a face's discharge is divided by, m.
@@ -46,56 +46,55 @@ impl Tally {
     }
 }
 
-/// Read the velocity of every cell in `slots` off its faces: those its
-/// chunk owns, and those owned by the chunks to its −x and −z.
-pub fn refresh(cells: &mut FieldCells, slots: &[usize]) {
-    let mut tallies: Vec<Option<Vec<Tally>>> = vec![None; cells.chunks.len()];
-    for &slot in slots {
-        tallies[slot] = Some(vec![Tally::default(); cells.chunks[slot].depth.len()]);
-    }
-    let mut owners: Vec<usize> = slots
-        .iter()
-        .flat_map(|&s| face_owners(cells.chunks[s].coord))
-        .filter_map(|c| cells.slot_of(c))
-        .collect();
-    owners.sort_unstable();
-    owners.dedup();
-    for owner in owners {
-        let chunk = &cells.chunks[owner];
-        for face in &chunk.faces {
-            let a = chunk.depth[face.a as usize];
-            let b = cells.depth(face.b);
-            let u = face.q / (0.5 * (a + b)).max(MEASURED_DEPTH) as f32;
-            if let Some(tally) = tallies[owner].as_mut() {
-                tally[face.a as usize].add(face.axis, u);
-            }
-            if let Some(tally) = tallies[face.b.slot as usize].as_mut() {
-                tally[face.b.flat as usize].add(face.axis, u);
+/// Reads currents. Holds only scratch space between calls.
+#[derive(Debug, Default)]
+pub(super) struct Currents {
+    /// Per cell of the chunk being read.
+    tally: Vec<Tally>,
+}
+
+impl Currents {
+    /// Read the velocity of every cell in `slots` off its faces: those its
+    /// chunk owns, and those that reach into it.
+    pub fn refresh(&mut self, cells: &mut FieldCells, slots: &[usize]) {
+        for &slot in slots {
+            self.read(cells, slot);
+            let water = &mut cells.water[slot];
+            for ((velocity, tally), &depth) in
+                (water.velocity.iter_mut().zip(&self.tally)).zip(&water.depth)
+            {
+                *velocity = if depth > WET_DEPTH {
+                    tally.mean()
+                } else {
+                    Vector2::zeros()
+                };
             }
         }
     }
-    for &slot in slots {
-        let chunk = &cells.chunks[slot];
-        let Some(tally) = tallies[slot].as_mut() else {
-            continue;
-        };
-        for face in &chunk.boundary {
-            let depth = chunk.depth[face.cell as usize];
-            let u = face.outward * face.q / depth.max(MEASURED_DEPTH) as f32;
-            tally[face.cell as usize].add(face.axis, u);
+
+    /// Tally the faces round the cells of chunk `slot`.
+    fn read(&mut self, cells: &FieldCells, slot: usize) {
+        let (ground, flow) = (&cells.ground[slot], &cells.flow[slot]);
+        let depth = &cells.water[slot].depth;
+        self.tally.clear();
+        self.tally.resize(ground.len(), Tally::default());
+        let speed = |q: f32, depth: f64| q / depth.max(MEASURED_DEPTH) as f32;
+        for inbound in &ground.inbound {
+            let face = cells.face(inbound.face);
+            let mean = 0.5 * (cells.depth(cells.owner(inbound.face)) + cells.depth(face.b));
+            let u = speed(cells.q(inbound.face), mean);
+            self.tally[inbound.cell as usize].add(face.axis, u);
         }
-    }
-    for &slot in slots {
-        let Some(tally) = tallies[slot].take() else {
-            continue;
-        };
-        let chunk = &mut cells.chunks[slot];
-        for (flat, t) in tally.iter().enumerate() {
-            chunk.velocity[flat] = if chunk.depth[flat] > WET_DEPTH {
-                t.mean()
-            } else {
-                Vector2::zeros()
-            };
+        for (face, &q) in ground.faces.iter().zip(&flow.q) {
+            let u = speed(q, 0.5 * (depth[face.a as usize] + cells.depth(face.b)));
+            self.tally[face.a as usize].add(face.axis, u);
+            if face.b.slot as usize == slot {
+                self.tally[face.b.flat as usize].add(face.axis, u);
+            }
+        }
+        for (face, &q) in ground.boundary.iter().zip(&flow.out) {
+            let u = speed(face.outward * q, depth[face.cell as usize]);
+            self.tally[face.cell as usize].add(face.axis, u);
         }
     }
 }

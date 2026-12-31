@@ -18,7 +18,7 @@ use crate::water::geometry::{SpanChunkCoord, SpanIndex, CHUNK_COLUMNS, COLUMN_SI
 
 use super::activity::CALM_DISCHARGE;
 use super::cells::FieldCells;
-use super::faces::{Axis, FaceRef};
+use super::faces::Axis;
 use super::field::WET_DEPTH;
 
 /// Least depth a front's discharge is divided by for its speed, m, so a
@@ -56,31 +56,31 @@ pub fn fronts(
     cells: &FieldCells,
     near: Option<(Point3<f32>, f32)>,
 ) -> impl Iterator<Item = Front> + '_ {
-    cells
-        .chunks
-        .iter()
-        .enumerate()
-        .filter(|(_, chunk)| chunk.awake)
-        .filter(move |(_, chunk)| near.is_none_or(|(at, range)| within(chunk.coord, at, range)))
-        .flat_map(move |(slot, chunk)| {
-            chunk.faces.iter().filter_map(move |face| {
+    (cells.awake_slots())
+        .filter(move |&slot| {
+            near.is_none_or(|(at, range)| within(cells.ground[slot].coord, at, range))
+        })
+        .flat_map(move |slot| {
+            let (faces, flow) = (cells.ground[slot].faces.iter(), &cells.flow[slot]);
+            faces.enumerate().filter_map(move |(index, face)| {
                 let a = SpanIndex {
                     slot: slot as u32,
                     flat: face.a,
                 };
-                let (from, to, outward, upstream) = if face.q >= 0.0 {
-                    (a, face.b, 1.0, face.behind.map(|f| owner(cells, f)))
+                let q = flow.q[index];
+                let (from, to, outward, upstream) = if q >= 0.0 {
+                    (a, face.b, 1.0, face.behind.map(|f| cells.owner(f)))
                 } else {
-                    (face.b, a, -1.0, face.ahead.map(|f| neighbour(cells, f)))
+                    (face.b, a, -1.0, face.ahead.map(|f| cells.face(f).b))
                 };
-                let q = face.q.abs();
+                let q = q.abs();
                 let (behind, ahead) = (cells.depth(from), cells.depth(to));
                 if q < CALM_DISCHARGE || behind <= WET_DEPTH || ahead > WET_DEPTH {
                     return None;
                 }
                 // Water going over an edge is a fall, not a front: the dry
                 // cell across is the foot of a cliff its arc clears.
-                if face.flight.is_some() {
+                if flow.flight[index].is_some() {
                     return None;
                 }
                 let (x, z) = centre(cells, a);
@@ -115,67 +115,24 @@ fn within(coord: SpanChunkCoord, at: Point3<f32>, range: f32) -> bool {
     dx * dx + dz * dz <= range * range
 }
 
-/// The cell on the − side of a face: its owner.
-fn owner(cells: &FieldCells, face: FaceRef) -> SpanIndex {
-    let a = cells.chunks[face.slot as usize].faces[face.index as usize].a;
-    SpanIndex {
-        slot: face.slot,
-        flat: a,
-    }
-}
-
-/// The cell on the + side of a face.
-fn neighbour(cells: &FieldCells, face: FaceRef) -> SpanIndex {
-    cells.chunks[face.slot as usize].faces[face.index as usize].b
-}
-
 /// The centre of a cell's column, x and z.
 fn centre(cells: &FieldCells, at: SpanIndex) -> (f32, f32) {
-    let chunk = &cells.chunks[at.slot as usize];
-    let (local, _) = chunk.column_of(at.flat as usize);
-    chunk.coord.column(local).centre()
+    cells.span(at).column.centre()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::water::field::faces::{link_faces, Face};
-    use crate::water::geometry::{Span, SpanChunk, SpanGraph, COLUMNS_PER_CHUNK};
+    use crate::water::field::testing::{cell, chunk_of, face_east, open};
 
-    /// One awake chunk of open columns on a level floor, with a face from
-    /// the first column to the next along x carrying `q`.
+    /// One awake chunk of open columns on a level floor, `q` running from the
+    /// first column to the next along x.
     fn two_cells(behind: f64, ahead: f64, q: f32) -> FieldCells {
-        let coord = SpanChunkCoord { x: 0, z: 0 };
-        let open = Span {
-            floor_c: 0.0,
-            bed: 0.0,
-            quarters: [0.0; 4],
-            floor_min: 0.0,
-            floor_max: 0.0,
-            ceiling: f32::INFINITY,
-        };
-        let mut graph = SpanGraph::new(coord, coord);
-        graph.replace_chunk(
-            coord,
-            SpanChunk::from_columns(&vec![vec![open]; COLUMNS_PER_CHUNK], 1),
-        );
-        let mut cells = FieldCells::build(&graph);
-        let chunk = &mut cells.chunks[0];
-        chunk.awake = true;
-        chunk.depth[0] = behind;
-        chunk.depth[1] = ahead;
-        chunk.faces.push(Face {
-            a: 0,
-            b: SpanIndex { slot: 0, flat: 1 },
-            axis: Axis::X,
-            floor: 0.0,
-            roof: f32::INFINITY,
-            q,
-            behind: None,
-            ahead: None,
-            flight: None,
-            conduit: None,
-        });
+        let (_, mut cells) = chunk_of(|_, _| open(0.0));
+        *cells.depth_mut(cell(0, 0)) = behind;
+        *cells.depth_mut(cell(1, 0)) = ahead;
+        let between = face_east(&cells, 0, 0);
+        *cells.q_mut(between) = q;
         cells
     }
 
@@ -211,22 +168,8 @@ mod tests {
     #[test]
     fn a_film_ahead_of_a_surge_fronts_at_the_surge_s_top() {
         let mut cells = two_cells(1.0, 0.01, 1.0);
-        let chunk = &mut cells.chunks[0];
-        chunk.depth[2] = 0.0;
-        chunk.depth[1] = 0.01;
-        chunk.faces.push(Face {
-            a: 1,
-            b: SpanIndex { slot: 0, flat: 2 },
-            axis: Axis::X,
-            floor: 0.0,
-            roof: f32::INFINITY,
-            q: 0.1,
-            behind: None,
-            ahead: None,
-            flight: None,
-            conduit: None,
-        });
-        link_faces(&mut cells, &[0]);
+        let onward = face_east(&cells, 1, 0);
+        *cells.q_mut(onward) = 0.1;
         let front = fronts(&cells, None).next().expect("a front");
         assert!(
             (front.top.x - 2.0 * COLUMN_SIZE).abs() < 1e-6,
@@ -248,7 +191,7 @@ mod tests {
     #[test]
     fn a_sleeping_chunk_has_no_fronts() {
         let mut cells = two_cells(0.5, 0.0, 1.0);
-        cells.chunks[0].awake = false;
+        cells.activity[0].awake = false;
         assert_eq!(fronts(&cells, None).count(), 0);
     }
 }

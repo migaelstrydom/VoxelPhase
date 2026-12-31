@@ -152,8 +152,10 @@ pub fn run_field_level(
         transient,
         load,
         settled,
-        chunks: field.cells().chunks.len(),
-        cells: field.cells().chunks.iter().map(|c| c.depth.len()).sum(),
+        chunks: field.cells().len(),
+        cells: (0..field.cells().len())
+            .map(|slot| field.cells().ground(slot).len())
+            .sum(),
         mesh_indices: indices,
         volume: (before, volume),
         ledger_error: field.ledger().error(volume),

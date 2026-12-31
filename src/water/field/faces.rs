@@ -1,15 +1,16 @@
 //! Faces: where two cells meet, and where a cell meets the edge of the world.
 //!
 //! A face joins two spans in orthogonally adjacent columns whose air
-//! intervals overlap, the span graph's own rule. It carries the discharge
-//! per metre of face, which the solver integrates: momentum lives on faces,
-//! volume in cells.
+//! intervals overlap, the span graph's own rule. Momentum lives on faces,
+//! volume in cells: the solver integrates the discharge per metre over each
+//! face, kept beside the faces by chunk (`ChunkFlow`), since the faces
+//! themselves change only when an edit lays them again.
 
 use crate::water::geometry::{
     saddle, Span, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, Step, ORTHOGONAL,
 };
 
-use super::cells::{FieldCells, FieldChunk};
+use super::cells::FieldCells;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Horizontal axis a face is normal to.
@@ -32,19 +33,19 @@ pub struct Face {
     pub floor: f32,
     /// Top of the opening: the lower ceiling.
     pub roof: f32,
-    /// Discharge per metre of face, m²/s; positive from `a` to `b`.
-    pub q: f32,
     /// The face into `a` on the same axis, if there is one.
     pub behind: Option<FaceRef>,
     /// The face out of `b` on the same axis, if there is one.
     pub ahead: Option<FaceRef>,
-    /// Where its water goes instead of into the cell across it, while it
-    /// falls (`super::falls`): an index into `FieldCells::flights`.
-    pub flight: Option<u32>,
-    /// The conduit it is a face of while its water runs full under its roof
-    /// (`super::conduits`): an index into `FieldCells::conduits`. Its
-    /// discharge is then the conduit's, not the momentum law's.
-    pub conduit: Option<u32>,
+}
+
+impl Face {
+    /// How deep water flows through it, m, its owner's surface standing at
+    /// `own` and the one across it at `across`: from its floor to the higher
+    /// of the two, under its roof.
+    pub fn flow_depth(&self, own: f64, across: f64) -> f32 {
+        (own as f32).max(across as f32).min(self.roof) - self.floor
+    }
 }
 
 /// The water over a face while it falls rather than runs on into the cell
@@ -52,8 +53,8 @@ pub struct Face {
 /// down where and when its arc does.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Flight {
-    /// The face whose water it is.
-    pub face: FaceRef,
+    /// The face whose water it is, by its place in its chunk's list.
+    pub face: u32,
     /// Whether the water falls from the face's owning cell, `a`; from `b`
     /// otherwise. Water going the other way runs across as on any face.
     pub from_owner: bool,
@@ -96,8 +97,15 @@ pub struct BoundaryFace {
     /// The water level outside: the sea's, or `None` for the void, which
     /// takes whatever reaches it.
     pub outside: Option<f32>,
-    /// Discharge per metre of face, m²/s; positive outwards.
-    pub q: f32,
+}
+
+/// A face that reaches into a chunk from the one that owns it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Inbound {
+    pub face: FaceRef,
+    /// The cell it reaches (the face's `b`), by flat index in the chunk it
+    /// reaches into.
+    pub cell: u32,
 }
 
 /// The sea beyond the map's open edges, as the faces need it.
@@ -143,9 +151,11 @@ fn opening_floor(here: &Span, there: &Span, saddle: f32) -> f32 {
     }
 }
 
-/// Lay a chunk's faces from the graph as it stands. The chunk's cells must
-/// already mirror the graph's spans, and so must every neighbour's.
-pub fn lay_faces(chunk: &mut FieldChunk, graph: &SpanGraph, sea: Option<SeaBoundary>) {
+/// Lay a chunk's faces from the graph as it stands, no water running over
+/// them. The chunk's cells must already mirror the graph's spans, and so must
+/// every neighbour's.
+pub fn lay_faces(cells: &mut FieldCells, slot: usize, graph: &SpanGraph, sea: Option<SeaBoundary>) {
+    let chunk = &mut cells.ground[slot];
     let coord = chunk.coord;
     let mut faces = Vec::new();
     let mut boundary = Vec::new();
@@ -164,7 +174,6 @@ pub fn lay_faces(chunk: &mut FieldChunk, graph: &SpanGraph, sea: Option<SeaBound
                     axis,
                     outward: sign,
                     outside,
-                    q: 0.0,
                 });
                 continue;
             }
@@ -184,27 +193,26 @@ pub fn lay_faces(chunk: &mut FieldChunk, graph: &SpanGraph, sea: Option<SeaBound
                     axis,
                     floor: opening_floor(&here, there, saddle),
                     roof: here.ceiling.min(there.ceiling),
-                    q: 0.0,
                     behind: None,
                     ahead: None,
-                    flight: None,
-                    conduit: None,
                 });
             }
         }
     }
+    cells.flow[slot].relay(faces.len(), boundary.len());
     chunk.faces = faces;
     chunk.boundary = boundary;
 }
 
 /// Link each face of the chunks in `slots` to the faces behind and ahead of
-/// it on its axis. Every chunk's faces must already be laid.
+/// it on its axis, and list for each of those chunks the faces that reach into
+/// it. Every chunk's faces must already be laid.
 pub fn link_faces(cells: &mut FieldCells, slots: &[usize]) {
     let mut outgoing: FxHashMap<(u32, u32, Axis), u32> = FxHashMap::default();
     let mut incoming: FxHashMap<(u32, u32, Axis), FaceRef> = FxHashMap::default();
     let mut indexed: FxHashSet<usize> = FxHashSet::default();
     for &slot in slots {
-        let coord = cells.chunks[slot].coord;
+        let coord = cells.ground[slot].coord;
         let near = [
             (coord.x, coord.z),
             (coord.x - 1, coord.z),
@@ -219,7 +227,7 @@ pub fn link_faces(cells: &mut FieldCells, slots: &[usize]) {
             if !indexed.insert(s) {
                 continue;
             }
-            for (index, face) in cells.chunks[s].faces.iter().enumerate() {
+            for (index, face) in cells.ground[s].faces.iter().enumerate() {
                 let here = FaceRef {
                     slot: s as u32,
                     index: index as u32,
@@ -234,7 +242,7 @@ pub fn link_faces(cells: &mut FieldCells, slots: &[usize]) {
         }
     }
     for &slot in slots {
-        let mut faces = std::mem::take(&mut cells.chunks[slot].faces);
+        let mut faces = std::mem::take(&mut cells.ground[slot].faces);
         for face in &mut faces {
             face.behind = incoming.get(&(slot as u32, face.a, face.axis)).copied();
             face.ahead = outgoing
@@ -244,8 +252,35 @@ pub fn link_faces(cells: &mut FieldCells, slots: &[usize]) {
                     index,
                 });
         }
-        cells.chunks[slot].faces = faces;
+        cells.ground[slot].faces = faces;
     }
+    for &slot in slots {
+        cells.ground[slot].inbound = inbound(cells, slot);
+    }
+}
+
+/// The faces of the chunks to `slot`'s −z and −x that reach into it.
+fn inbound(cells: &FieldCells, slot: usize) -> Vec<Inbound> {
+    let coord = cells.ground[slot].coord;
+    let owners = [(0, -1), (-1, 0)].map(|(x, z)| SpanChunkCoord {
+        x: coord.x + x,
+        z: coord.z + z,
+    });
+    (owners.into_iter())
+        .filter_map(|owner| cells.slot_of(owner))
+        .flat_map(|owner| {
+            let faces = cells.ground[owner].faces.iter().enumerate();
+            faces
+                .filter(|(_, face)| face.b.slot as usize == slot)
+                .map(move |(index, face)| Inbound {
+                    face: FaceRef {
+                        slot: owner as u32,
+                        index: index as u32,
+                    },
+                    cell: face.b.flat,
+                })
+        })
+        .collect()
 }
 
 /// The face between two cells, whichever of them owns it, if they share
@@ -261,7 +296,7 @@ pub(super) fn owned_face(
     across: SpanIndex,
 ) -> Option<FaceRef> {
     // A chunk's faces lie in the order of their owners.
-    let faces = &cells.chunks[owner.slot as usize].faces;
+    let faces = &cells.ground[owner.slot as usize].faces;
     let first = faces.partition_point(|face| face.a < owner.flat);
     faces[first..]
         .iter()

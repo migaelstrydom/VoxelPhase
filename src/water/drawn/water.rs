@@ -27,7 +27,7 @@ impl DrawnWater {
 
     /// Take again whatever `field` now shows differently, `clock` seconds in.
     pub fn update_all(&mut self, field: &WaterField, clock: f32) {
-        self.update(field, clock, 0..field.cells().chunks.len());
+        self.update(field, clock, 0..field.cells().len());
     }
 
     /// Take again whatever `field` now shows differently, `clock` seconds in,
@@ -39,13 +39,12 @@ impl DrawnWater {
         stepped: impl IntoIterator<Item = usize>,
     ) {
         let cells = field.cells();
-        self.chunks
-            .resize_with(cells.chunks.len(), DrawnChunk::default);
-        let mut look = vec![false; cells.chunks.len()];
+        self.chunks.resize_with(cells.len(), DrawnChunk::default);
+        let mut look = vec![false; cells.len()];
         // A chunk draws its neighbours' water along its border, and its faces
         // may run into a neighbour's.
         for slot in (stepped.into_iter()).chain(self.restless(field)) {
-            for (_, near) in around(cells.chunks[slot].coord) {
+            for (_, near) in around(cells.ground(slot).coord) {
                 if let Some(near) = cells.slot_of(near) {
                     look[near] = true;
                 }
@@ -56,7 +55,7 @@ impl DrawnWater {
             .filter_map(|(slot, chunk)| Some((slot, chunk.take(field, slot, clock)?)))
             .collect();
         for (slot, told) in told {
-            for (side, near) in around(cells.chunks[slot].coord) {
+            for (side, near) in around(cells.ground(slot).coord) {
                 let Some(near) = cells.slot_of(near) else {
                     continue;
                 };

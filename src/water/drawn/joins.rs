@@ -1,7 +1,7 @@
 //! Where the drawn surface runs on from one cell into the next.
 
 use crate::water::falling::falls;
-use crate::water::field::{Axis, Face, Fall, WaterField};
+use crate::water::field::{Axis, FaceRef, Fall, WaterField};
 use crate::water::geometry::SpanIndex;
 
 use super::cell::{has_room, DRY};
@@ -15,25 +15,18 @@ const RUNS: f32 = 5.0e-3;
 /// surface with it, m: that much the rock hides.
 const OVER_ROOF: f64 = 0.2;
 
-/// Whether the drawn surface runs on between the two cells of `face`, a face
-/// of the chunk in `slot`: unless water falls from one into the other; one
+/// Whether the drawn surface runs on between the two cells of a face: unless water falls from one into the other; one
 /// stands well over the other's roof; or next to nothing runs between them,
 /// down a step it would fall over.
-pub(super) fn runs_on(field: &WaterField, slot: usize, face: &Face) -> bool {
+pub(super) fn runs_on(field: &WaterField, face: FaceRef) -> bool {
     let cells = field.cells();
-    let (a, b) = (
-        SpanIndex {
-            slot: slot as u32,
-            flat: face.a,
-        },
-        face.b,
-    );
+    let (a, b) = (cells.owner(face), cells.face(face).b);
     let open = |at| cells.depth(at) > DRY && has_room(cells, at);
     if !open(a) || !open(b) {
         return true;
     }
     // Which way the face looks, as an index into `ORTHOGONAL`; back is two on.
-    let forward = match face.axis {
+    let forward = match cells.face(face).axis {
         Axis::X => 0,
         Axis::Z => 1,
     };
@@ -53,5 +46,5 @@ pub(super) fn runs_on(field: &WaterField, slot: usize, face: &Face) -> bool {
     if high > cells.ceiling(lower) as f64 + OVER_ROOF {
         return false;
     }
-    face.q.abs() >= RUNS || !falls(high, cells.bed(upper) as f64, low)
+    cells.q(face).abs() >= RUNS || !falls(high, cells.bed(upper) as f64, low)
 }

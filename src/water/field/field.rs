@@ -22,7 +22,7 @@
 
 use std::time::{Duration, Instant};
 
-use nalgebra::{Point3, Vector2, Vector3};
+use nalgebra::{Point3, Vector3};
 
 use crate::level::{MapEdge, WaterBody, WaterConfig};
 use crate::terrain::{TerrainChange, TerrainWorld};
@@ -34,7 +34,7 @@ use super::activity;
 use super::breaking;
 use super::cells::{FieldCells, CELL_AREA};
 use super::conduits;
-use super::currents;
+use super::currents::Currents;
 use super::faces::{lay_faces, link_faces, SeaBoundary};
 use super::falls::{Fall, Falls};
 use super::fill::{fill_fed, fill_pool, fill_sea, pool_seed, SpillLevels};
@@ -62,13 +62,12 @@ const SEEP_RATE: f64 = 5.0e-4;
 fn seep(cells: &mut FieldCells, dt: f32) -> f64 {
     let step = SEEP_RATE * dt as f64;
     let mut lost = 0.0;
-    for chunk in cells.chunks.iter_mut().filter(|c| c.awake) {
-        for depth in &mut chunk.depth {
-            if *depth > 0.0 && *depth < FILM_DEPTH {
-                let taken = depth.min(step);
-                *depth -= taken;
-                lost += taken * CELL_AREA;
-            }
+    let awake = (cells.water.iter_mut().zip(&cells.activity)).filter(|(_, a)| a.awake);
+    for depth in awake.flat_map(|(water, _)| &mut water.depth) {
+        if *depth > 0.0 && *depth < FILM_DEPTH {
+            let taken = depth.min(step);
+            *depth -= taken;
+            lost += taken * CELL_AREA;
         }
     }
     lost
@@ -110,6 +109,7 @@ pub struct WaterField {
     graph: SpanGraph,
     cells: FieldCells,
     solver: FieldSolver,
+    currents: Currents,
     sources: Vec<Source>,
     sinks: Vec<Sink>,
     pumps: Pumps,
@@ -145,10 +145,10 @@ impl WaterField {
                 ],
             }
         });
-        for slot in 0..cells.chunks.len() {
-            lay_faces(&mut cells.chunks[slot], &graph, sea);
+        let all: Vec<usize> = (0..cells.len()).collect();
+        for &slot in &all {
+            lay_faces(&mut cells, slot, &graph, sea);
         }
-        let all: Vec<usize> = (0..cells.chunks.len()).collect();
         link_faces(&mut cells, &all);
         if let Some(sea) = &sea {
             fill_sea(&graph, &mut cells, sea);
@@ -202,8 +202,8 @@ impl WaterField {
                 )),
             }
         }
-        for slot in 0..cells.chunks.len() {
-            if cells.chunks[slot].depth.iter().any(|&d| d > 0.0) {
+        for slot in all {
+            if cells.water[slot].depth.iter().any(|&d| d > 0.0) {
                 cells.wake(slot);
             }
         }
@@ -216,6 +216,7 @@ impl WaterField {
             graph,
             cells,
             solver: FieldSolver::new(params),
+            currents: Currents::default(),
             sources,
             sinks,
             pumps: Pumps::default(),
@@ -247,19 +248,15 @@ impl WaterField {
             .sources
             .iter()
             .filter_map(|s| Some((s.landing.first()?, s.discharge)))
-            .map(|(at, discharge)| {
-                let chunk = &self.cells.chunks[at.slot as usize];
-                let (local, ordinal) = chunk.column_of(at.flat as usize);
-                (SpanRef::key(chunk.coord.column(local), ordinal), discharge)
-            })
+            .map(|(&at, discharge)| (self.cells.span(at), discharge))
             .collect();
-        let held: Vec<f64> = self.cells.chunks.iter().map(|c| c.volume()).collect();
+        let held: Vec<f64> = self.cells.water.iter().map(|c| c.volume()).collect();
         let manning_n = self.solver.params.manning_n;
         for (start, discharge) in starts {
             fill_fed(&self.graph, &mut self.cells, start, discharge, manning_n);
         }
         for (slot, before) in held.into_iter().enumerate() {
-            if self.cells.chunks[slot].volume() != before {
+            if self.cells.water[slot].volume() != before {
                 self.cells.wake(slot);
             }
         }
@@ -301,22 +298,20 @@ impl WaterField {
         // Chunks whose faces may carry water this step, before and after it:
         // their cells' velocities, and those of the cells their faces reach
         // into to the +x and +z, are read again after it.
-        let mut moving: Vec<usize> = (0..self.cells.chunks.len())
-            .filter(|&s| self.cells.chunks[s].awake)
-            .collect();
-        let stats = self.solver.step(&mut self.cells, dt);
-        breaking::settle(&mut self.cells, self.solver.brinks());
-        self.ledger.sunk += stats.boundary_out;
+        let mut moving: Vec<usize> = self.cells.awake_slots().collect();
+        let stepped = self.solver.step(&mut self.cells, dt);
+        breaking::settle(&mut self.cells, &stepped.brinks);
+        self.ledger.sunk += stepped.stats.boundary_out;
         for sink in &self.sinks {
             self.ledger.sunk += sink.drain(&mut self.cells);
         }
         self.ledger.lost += seep(&mut self.cells, dt);
         let awake = activity::settle(&mut self.cells, dt);
-        moving.extend((0..self.cells.chunks.len()).filter(|&s| self.cells.chunks[s].awake));
+        moving.extend(self.cells.awake_slots());
         let downstream: Vec<usize> = moving
             .iter()
             .flat_map(|&s| {
-                let c = self.cells.chunks[s].coord;
+                let c = self.cells.ground[s].coord;
                 [
                     SpanChunkCoord { x: c.x + 1, z: c.z },
                     SpanChunkCoord { x: c.x, z: c.z + 1 },
@@ -327,15 +322,14 @@ impl WaterField {
         moving.extend(downstream);
         moving.sort_unstable();
         moving.dedup();
-        currents::refresh(&mut self.cells, &moving);
-        conduits::find(&mut self.cells, self.solver.pressed());
-        let brinks = Some(self.solver.brinks());
+        self.currents.refresh(&mut self.cells, &moving);
+        conduits::find(&mut self.cells, &stepped.pressed);
+        let brinks = Some(&stepped.brinks[..]);
         self.ledger.sunk += self.falls.find(&self.graph, &mut self.cells, brinks, dt);
-        let fast = self.solver.fast();
         self.foam
-            .step(&mut self.cells, self.falls.landings(), fast, dt);
+            .step(&mut self.cells, self.falls.landings(), &stepped.fast, dt);
         self.frame = FieldFrame {
-            stats,
+            stats: stepped.stats,
             awake,
             step_time: started.elapsed(),
             edit_time: self.edit_time.take(),
@@ -418,16 +412,6 @@ impl WaterField {
         self.falls.get(cell, direction)
     }
 
-    /// The foam riding a cell's water (`FieldChunk::foam`).
-    pub fn foam(&self, cell: SpanIndex) -> f32 {
-        self.cells.chunks[cell.slot as usize].foam[cell.flat as usize]
-    }
-
-    /// Depth-averaged velocity in a cell, m/s, x and z.
-    pub fn velocity(&self, cell: SpanIndex) -> Vector2<f32> {
-        self.cells.chunks[cell.slot as usize].velocity[cell.flat as usize]
-    }
-
     /// Water held, m³: in its cells, and in the air over its falls.
     pub fn volume(&self) -> f64 {
         self.cells.volume() + self.falls.aloft()
@@ -438,12 +422,12 @@ impl WaterField {
     pub fn health(&self) -> (f64, bool) {
         let mut shallowest = f64::INFINITY;
         let mut finite = true;
-        for chunk in &self.cells.chunks {
-            for &d in &chunk.depth {
-                shallowest = shallowest.min(d);
-                finite &= d.is_finite();
-            }
-            finite &= chunk.faces.iter().all(|f| f.q.is_finite());
+        for &depth in self.cells.water.iter().flat_map(|water| &water.depth) {
+            shallowest = shallowest.min(depth);
+            finite &= depth.is_finite();
+        }
+        for q in self.cells.flow.iter().flat_map(|flow| &flow.q) {
+            finite &= q.is_finite();
         }
         (shallowest, finite)
     }
@@ -452,9 +436,9 @@ impl WaterField {
     /// height of its middle. Water left alone only ever loses it.
     pub fn potential(&self) -> f64 {
         let mut potential = 0.0;
-        for chunk in &self.cells.chunks {
-            for (flat, &depth) in chunk.depth.iter().enumerate() {
-                potential += depth * CELL_AREA * (chunk.bed[flat] as f64 + 0.5 * depth);
+        for (ground, water) in self.cells.ground.iter().zip(&self.cells.water) {
+            for (&bed, &depth) in ground.bed.iter().zip(&water.depth) {
+                potential += depth * CELL_AREA * (bed as f64 + 0.5 * depth);
             }
         }
         potential
@@ -464,10 +448,9 @@ impl WaterField {
     /// every cell under a roof holds no more than it has room for.
     pub fn over_roof(&self) -> f64 {
         let mut over = 0.0f64;
-        for chunk in &self.cells.chunks {
-            for (flat, &depth) in chunk.depth.iter().enumerate() {
-                let room = (chunk.ceiling[flat] - chunk.bed[flat]) as f64;
-                over = over.max(depth - room);
+        for (ground, water) in self.cells.ground.iter().zip(&self.cells.water) {
+            for (flat, &depth) in water.depth.iter().enumerate() {
+                over = over.max(depth - ground.headroom(flat));
             }
         }
         over
@@ -492,12 +475,12 @@ impl WaterField {
     pub fn max_speed(&self) -> f32 {
         const MEASURED_DEPTH: f64 = 0.01;
         let mut fastest = 0.0f32;
-        for chunk in &self.cells.chunks {
-            for face in &chunk.faces {
-                let a = chunk.depth[face.a as usize];
+        for (slot, flow) in self.cells.flow.iter().enumerate() {
+            for (face, q) in self.cells.ground[slot].faces.iter().zip(&flow.q) {
+                let a = self.cells.water[slot].depth[face.a as usize];
                 let b = self.cells.depth(face.b);
                 if a > MEASURED_DEPTH && b > MEASURED_DEPTH {
-                    fastest = fastest.max(face.q.abs() / (0.5 * (a + b)) as f32);
+                    fastest = fastest.max(q.abs() / (0.5 * (a + b)) as f32);
                 }
             }
         }
@@ -572,11 +555,9 @@ impl WaterField {
 
     /// Total discharge leaving through boundary faces now, m³/s.
     pub fn boundary_discharge(&self) -> f32 {
-        self.cells
-            .chunks
-            .iter()
-            .flat_map(|c| c.boundary.iter())
-            .map(|f| f.q * COLUMN_SIZE)
+        (self.cells.flow.iter())
+            .flat_map(|flow| &flow.out)
+            .map(|q| q * COLUMN_SIZE)
             .sum()
     }
 }

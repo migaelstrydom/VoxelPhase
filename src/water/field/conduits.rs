@@ -23,8 +23,9 @@ use smallvec::SmallVec;
 use crate::water::falling::GRAVITY;
 use crate::water::geometry::{SpanIndex, COLUMN_SIZE};
 
-use super::cells::{FieldCells, FieldChunk, FULL_SLACK};
-use super::faces::{Face, FaceRef};
+use super::cells::{FieldCells, FULL_SLACK};
+use super::faces::FaceRef;
+use super::solver::{friction, FlowParams};
 
 /// Most faces a conduit runs through.
 const LONGEST: usize = 16;
@@ -84,14 +85,21 @@ impl Conduit {
     }
 }
 
-fn face_at(cells: &FieldCells, at: FaceRef) -> &Face {
-    &cells.chunks[at.slot as usize].faces[at.index as usize]
-}
-
-/// The opening a face leaves, floor to roof.
-fn opening(cells: &FieldCells, at: FaceRef) -> (f32, f32) {
-    let face = face_at(cells, at);
-    (face.floor, face.roof)
+/// Move each conduit's water as one column over `dt` seconds: every face of
+/// it takes the discharge its head drives (`Conduit::driven`), from the mean
+/// of what they carried.
+pub(super) fn drive(cells: &mut FieldCells, p: &FlowParams, dt: f32) {
+    let conduits = std::mem::take(&mut cells.conduits);
+    for conduit in &conduits {
+        let carried = conduit.faces.iter().map(|&at| cells.q(at));
+        let q = carried.sum::<f32>() / conduit.faces.len() as f32;
+        let levels = conduit.ends.map(|end| cells.surface(end) as f32);
+        let q = conduit.driven(q, levels, friction(q, conduit.throat, dt, p), dt);
+        for &at in &conduit.faces {
+            *cells.q_mut(at) = q;
+        }
+    }
+    cells.conduits = conduits;
 }
 
 /// The conduit through `start`: the faces back and on along its axis
@@ -101,15 +109,11 @@ fn through(cells: &FieldCells, start: FaceRef) -> Option<Conduit> {
     let mut faces: SmallVec<[FaceRef; 6]> = smallvec::smallvec![start];
     let mut at = start;
     let low = loop {
-        let face = face_at(cells, at);
-        let cell = SpanIndex {
-            slot: at.slot,
-            flat: face.a,
-        };
+        let cell = cells.owner(at);
         if !cells.full(cell) {
             break cell;
         }
-        at = face.behind?;
+        at = cells.face(at).behind?;
         faces.insert(0, at);
         if faces.len() > LONGEST {
             return None;
@@ -117,24 +121,24 @@ fn through(cells: &FieldCells, start: FaceRef) -> Option<Conduit> {
     };
     let mut at = start;
     let high = loop {
-        let cell = face_at(cells, at).b;
+        let cell = cells.face(at).b;
         if !cells.full(cell) {
             break cell;
         }
-        at = face_at(cells, at).ahead?;
+        at = cells.face(at).ahead?;
         faces.push(at);
         if faces.len() > LONGEST {
             return None;
         }
     };
     let middle = |at: FaceRef| {
-        let (floor, roof) = opening(cells, at);
-        0.5 * (floor + roof)
+        let face = cells.face(at);
+        0.5 * (face.floor + face.roof)
     };
     let throat = (faces.iter())
         .map(|&at| {
-            let (floor, roof) = opening(cells, at);
-            roof - floor
+            let face = cells.face(at);
+            face.roof - face.floor
         })
         .fold(f32::INFINITY, f32::min);
     (throat >= LEAST_THROAT).then(|| Conduit {
@@ -150,19 +154,20 @@ fn through(cells: &FieldCells, start: FaceRef) -> Option<Conduit> {
 fn dissolve(cells: &mut FieldCells) {
     let mut conduits = std::mem::take(&mut cells.conduits);
     for at in conduits.drain(..).flat_map(|conduit| conduit.faces) {
-        let chunk = cells.chunks.get_mut(at.slot as usize);
-        if let Some(face) = chunk.and_then(|c| c.faces.get_mut(at.index as usize)) {
-            face.conduit = None;
+        let marks = &mut cells.flow[at.slot as usize].conduit;
+        if let Some(mark) = marks.get_mut(at.index as usize) {
+            *mark = None;
         }
     }
     cells.conduits = conduits;
 }
 
-/// Whether the water over a `face` of `chunk` stands against its roof.
+/// Whether the water over a face stands against its roof.
 #[inline]
-pub(super) fn is_pressed(cells: &FieldCells, chunk: &FieldChunk, face: &Face) -> bool {
+pub(super) fn is_pressed(cells: &FieldCells, at: FaceRef) -> bool {
+    let face = cells.face(at);
     face.roof.is_finite()
-        && chunk.surface(face.a as usize).max(cells.surface(face.b)) as f32
+        && cells.surface(cells.owner(at)).max(cells.surface(face.b)) as f32
             >= face.roof - PRESSED_SLACK
 }
 
@@ -172,11 +177,7 @@ pub(super) fn is_pressed(cells: &FieldCells, chunk: &FieldChunk, face: &Face) ->
 pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
     dissolve(cells);
     for &start in pressed {
-        let chunk = &cells.chunks[start.slot as usize];
-        let Some(face) = chunk.faces.get(start.index as usize) else {
-            continue;
-        };
-        if face.conduit.is_some() {
+        if cells.flow[start.slot as usize].conduit[start.index as usize].is_some() {
             continue;
         }
         let Some(conduit) = through(cells, start) else {
@@ -184,7 +185,7 @@ pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
         };
         let index = cells.conduits.len() as u32;
         for at in &conduit.faces {
-            cells.chunks[at.slot as usize].faces[at.index as usize].conduit = Some(index);
+            cells.flow[at.slot as usize].conduit[at.index as usize] = Some(index);
         }
         cells.conduits.push(conduit);
     }
@@ -194,16 +195,9 @@ pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
 /// seen the ground as it is. Left to the flow law for even a step, the water
 /// of a hole run full would lose most of its speed.
 pub(super) fn find_after_edit(cells: &mut FieldCells) {
-    let pressed: Vec<FaceRef> = (cells.chunks.iter().enumerate())
-        .filter(|(_, chunk)| chunk.awake)
-        .flat_map(|(slot, chunk)| {
-            let faces = chunk.faces.iter().enumerate();
-            let pressed = faces.filter(|(_, face)| is_pressed(cells, chunk, face));
-            pressed.map(move |(index, _)| FaceRef {
-                slot: slot as u32,
-                index: index as u32,
-            })
-        })
+    let pressed: Vec<FaceRef> = (cells.awake_slots())
+        .flat_map(|slot| cells.faces(slot))
+        .filter(|&at| is_pressed(cells, at))
         .collect();
     find(cells, &pressed);
 }
@@ -231,8 +225,8 @@ mod tests {
     fn run(cells: &mut FieldCells, solver: &mut FieldSolver, seconds: f32) {
         let dt = 1.0 / 60.0;
         for _ in 0..(seconds / dt) as usize {
-            solver.step(cells, dt);
-            find(cells, solver.pressed());
+            let stepped = solver.step(cells, dt);
+            find(cells, &stepped.pressed);
         }
     }
 
@@ -288,7 +282,7 @@ mod tests {
         let conduit = &cells.conduits[cells.conduits.len() / 2];
         assert_eq!(conduit.faces.len(), 4, "from the pond to the open air");
         let level = cells.surface(conduit.ends[0]) as f32;
-        let q = face_at(&cells, conduit.faces[3]).q;
+        let q = cells.q(conduit.faces[3]);
         let rated = DISCHARGE * 0.5 * (2.0 * GRAVITY * (level - 1.25)).sqrt();
         assert!((q - rated).abs() < 0.1 * rated, "{q} against {rated}");
         let critical = 0.5 * (GRAVITY * 0.5).sqrt();
@@ -307,7 +301,7 @@ mod tests {
         run(&mut cells, &mut solver, 1.5);
         let through = |cells: &FieldCells| {
             let conduit = &cells.conduits[cells.conduits.len() / 2];
-            (cells.conduits.len(), face_at(cells, conduit.faces[2]).q)
+            (cells.conduits.len(), cells.q(conduit.faces[2]))
         };
         let before = through(&cells);
         undermine(&mut graph, &mut cells);
@@ -332,6 +326,6 @@ mod tests {
         let mut solver = FieldSolver::default();
         run(&mut cells, &mut solver, 2.0);
         assert!(cells.conduits.is_empty());
-        assert!(cells.chunks[0].faces.iter().all(|f| f.conduit.is_none()));
+        assert!(cells.flow[0].conduit.iter().all(Option::is_none));
     }
 }

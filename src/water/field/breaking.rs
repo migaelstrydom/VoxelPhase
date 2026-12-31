@@ -11,7 +11,7 @@
 
 use super::cells::FieldCells;
 use super::faces::FaceRef;
-use crate::water::geometry::{SpanIndex, COLUMN_SIZE};
+use crate::water::geometry::COLUMN_SIZE;
 
 /// The steepest a surface stands across a face, as a slope.
 const STEEPEST: f64 = 0.6;
@@ -28,18 +28,12 @@ const DEEP: f64 = 0.3;
 /// faces the solver found a step across.
 pub(super) fn settle(cells: &mut FieldCells, brinks: &[FaceRef]) {
     for &at in brinks {
-        let chunk = &cells.chunks[at.slot as usize];
-        let Some(face) = chunk.faces.get(at.index as usize) else {
-            continue;
-        };
-        if face.flight.is_some() || face.conduit.is_some() || face.roof.is_finite() {
+        let (face, flow) = (cells.face(at), &cells.flow[at.slot as usize]);
+        let index = at.index as usize;
+        if flow.flight[index].is_some() || flow.conduit[index].is_some() || face.roof.is_finite() {
             continue;
         }
-        let a = SpanIndex {
-            slot: at.slot,
-            flat: face.a,
-        };
-        let b = face.b;
+        let (a, b) = (cells.owner(at), face.b);
         let (high, low) = if cells.surface(a) >= cells.surface(b) {
             (a, b)
         } else {
@@ -58,7 +52,7 @@ pub(super) fn settle(cells: &mut FieldCells, brinks: &[FaceRef]) {
         *cells.depth_mut(high) -= down;
         *cells.depth_mut(low) += down;
         for cell in [high, low] {
-            if !cells.chunks[cell.slot as usize].awake {
+            if !cells.awake(cell.slot as usize) {
                 cells.wake(cell.slot as usize);
             }
         }
@@ -68,14 +62,8 @@ pub(super) fn settle(cells: &mut FieldCells, brinks: &[FaceRef]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::water::field::testing::{cell, chunk_of, open};
+    use crate::water::field::testing::{cell, chunk_of, every_face, open};
     use crate::water::geometry::CHUNK_COLUMNS;
-
-    fn every_face(cells: &FieldCells) -> Vec<FaceRef> {
-        (0..cells.chunks[0].faces.len() as u32)
-            .map(|index| FaceRef { slot: 0, index })
-            .collect()
-    }
 
     fn fill(cells: &mut FieldCells, depth: impl Fn(i32, i32) -> f64) {
         for k in 0..CHUNK_COLUMNS {
@@ -98,7 +86,7 @@ mod tests {
             assert!(cells.depth(beside) > 2.0);
         }
         assert!((cells.volume() - before).abs() < 1.0e-9);
-        assert!(cells.chunks[0].faces.iter().all(|face| face.q == 0.0));
+        assert!(cells.flow[0].q.iter().all(|&q| q == 0.0));
         // What is left stands no steeper than water can, in the end.
         for _ in 0..200 {
             settle(&mut cells, &faces);
@@ -117,16 +105,16 @@ mod tests {
         // Half a metre of water on a ledge 4 m over a pool 2 m deep.
         let (_, mut cells) = chunk_of(|i, _| open(if i < 4 { 4.0 } else { 0.0 }));
         fill(&mut cells, |i, _| if i < 4 { 0.5 } else { 2.0 });
-        let before = cells.chunks[0].depth.clone();
+        let before = cells.water[0].depth.clone();
         let faces = every_face(&cells);
         settle(&mut cells, &faces);
-        assert_eq!(cells.chunks[0].depth, before, "it falls");
+        assert_eq!(cells.water[0].depth, before, "it falls");
         // Two metres of water running out over a film.
         let (_, mut cells) = chunk_of(|_, _| open(0.0));
         fill(&mut cells, |i, _| if i < 4 { 2.0 } else { 0.1 });
-        let before = cells.chunks[0].depth.clone();
+        let before = cells.water[0].depth.clone();
         let faces = every_face(&cells);
         settle(&mut cells, &faces);
-        assert_eq!(cells.chunks[0].depth, before, "it runs");
+        assert_eq!(cells.water[0].depth, before, "it runs");
     }
 }

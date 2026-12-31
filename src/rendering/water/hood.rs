@@ -30,7 +30,7 @@ pub(super) struct Hood<'a> {
 impl<'a> Hood<'a> {
     /// The hood of the chunk in `slot`.
     pub fn round(field: &'a WaterField, drawn: &'a DrawnWater, slot: usize) -> Self {
-        let chunk = field.cells().chunks[slot].coord;
+        let chunk = field.cells().ground(slot).coord;
         let mut hood = Self {
             field,
             drawn,
@@ -38,7 +38,7 @@ impl<'a> Hood<'a> {
             cells: vec![SmallVec::new(); (SIDE * SIDE) as usize],
         };
         for (near, locals) in hood.strips() {
-            let layout = &field.cells().chunks[near];
+            let layout = field.cells().ground(near);
             for local in locals {
                 let (i, k) = hood.place(near, local);
                 let cells = (layout.offsets[local]..layout.offsets[local + 1])
@@ -81,7 +81,7 @@ impl<'a> Hood<'a> {
 
     /// The hood's name for a column of the chunk in `slot`.
     fn place(&self, slot: usize, local: usize) -> (i32, i32) {
-        let near = self.field.cells().chunks[slot].coord;
+        let near = self.field.cells().ground(slot).coord;
         let local = local as i32;
         (
             (near.x - self.chunk.x) * CHUNK_COLUMNS + local % CHUNK_COLUMNS,
@@ -127,7 +127,7 @@ impl<'a> Hood<'a> {
     /// second lies.
     pub fn joins(&self) -> impl Iterator<Item = (SpanIndex, SpanIndex, (i32, i32), Axis)> + '_ {
         self.strips().into_iter().flat_map(move |(slot, locals)| {
-            let chunk = &self.field.cells().chunks[slot];
+            let chunk = self.field.cells().ground(slot);
             let runs_on = self.drawn.runs_on(slot);
             locals.into_iter().flat_map(move |local| {
                 let (i, k) = self.place(slot, local);

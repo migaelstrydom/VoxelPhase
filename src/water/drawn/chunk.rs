@@ -45,9 +45,9 @@ impl DrawnChunk {
     /// changed.
     pub(super) fn take(&mut self, field: &WaterField, slot: usize, clock: f32) -> Option<Told> {
         let cells = field.cells();
-        let chunk = &cells.chunks[slot];
+        let ground = cells.ground(slot);
         let relaid = self.generation != Some(cells.generation(slot));
-        let now: Vec<DrawnCell> = (0..chunk.depth.len())
+        let now: Vec<DrawnCell> = (0..ground.len())
             .map(|flat| {
                 let was = !relaid && self.cells[flat].surface.is_some();
                 let at = SpanIndex {
@@ -57,8 +57,8 @@ impl DrawnChunk {
                 DrawnCell::of(field, at, was)
             })
             .collect();
-        let runs_on: Vec<bool> = (chunk.faces.iter())
-            .map(|face| runs_on(field, slot, face))
+        let runs_on: Vec<bool> = (cells.faces(slot))
+            .map(|face| runs_on(field, face))
             .collect();
         // Water that is not drawn is not drawn falling either, unless it bursts
         // out of a hole it fills or has long left its cell.
@@ -93,10 +93,10 @@ impl DrawnChunk {
             });
         }
 
-        let column = |flat: u32| chunk.column_of(flat as usize).0;
+        let column = |flat: u32| ground.column_of(flat as usize).0;
         let (mut version, mut shape) = (Sides::OWN, None::<Sides>);
         let mut moved = false;
-        for (face, (was, now)) in chunk.faces.iter().zip(self.runs_on.iter().zip(&runs_on)) {
+        for (face, (was, now)) in ground.faces.iter().zip(self.runs_on.iter().zip(&runs_on)) {
             if was != now {
                 shape.get_or_insert(Sides::OWN).add(column(face.a));
                 if face.b.slot as usize == slot {
@@ -140,7 +140,7 @@ impl DrawnChunk {
             return None;
         }
 
-        for (local, cells) in chunk.offsets.windows(2).enumerate() {
+        for (local, cells) in ground.offsets.windows(2).enumerate() {
             let border = Sides::on_border(local);
             for flat in cells[0] as usize..cells[1] as usize {
                 let (was, now) = (&mut self.cells[flat], now[flat]);

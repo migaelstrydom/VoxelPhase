@@ -7,7 +7,7 @@ use crate::water::geometry::{
 };
 
 use super::cells::FieldCells;
-use super::faces::{lay_faces, link_faces};
+use super::faces::{lay_faces, link_faces, Axis, FaceRef};
 use super::remap::{carry, Carried};
 
 /// Ground no water in a test reaches the top of.
@@ -50,9 +50,9 @@ pub fn stacked(spans: impl Fn(i32, i32) -> Vec<Span>) -> (SpanGraph, FieldCells)
     let mut graph = SpanGraph::new(coord, coord);
     graph.replace_chunk(coord, SpanChunk::from_columns(&columns, 1));
     let mut cells = FieldCells::build(&graph);
-    lay_faces(&mut cells.chunks[0], &graph, None);
+    lay_faces(&mut cells, 0, &graph, None);
     link_faces(&mut cells, &[0]);
-    cells.chunks[0].awake = true;
+    cells.wake(0);
     (graph, cells)
 }
 
@@ -106,4 +106,23 @@ pub fn cell(i: i32, k: i32) -> SpanIndex {
         slot: 0,
         flat: (k * CHUNK_COLUMNS + i) as u32,
     }
+}
+
+/// Every face of the one chunk.
+pub fn every_face(cells: &FieldCells) -> Vec<FaceRef> {
+    (0..cells.ground[0].faces.len() as u32)
+        .map(|index| FaceRef { slot: 0, index })
+        .collect()
+}
+
+/// The +x face of the cell `at`.
+pub fn face_east_of(cells: &FieldCells, at: SpanIndex) -> FaceRef {
+    (every_face(cells).into_iter())
+        .find(|&face| cells.owner(face) == at && cells.face(face).axis == Axis::X)
+        .expect("a face to the +x side")
+}
+
+/// The +x face of the cell of column (i, k) of the one chunk.
+pub fn face_east(cells: &FieldCells, i: i32, k: i32) -> FaceRef {
+    face_east_of(cells, cell(i, k))
 }

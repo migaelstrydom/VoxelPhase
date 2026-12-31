@@ -106,14 +106,10 @@ impl WaterWorld {
     /// Advance by one frame.
     pub fn step(&mut self, frame_dt: f32) {
         let dt = frame_dt.min(LONGEST_FRAME);
-        let awake = |field: &WaterField| -> Vec<usize> {
-            let chunks = &field.cells().chunks;
-            (0..chunks.len()).filter(|&s| chunks[s].awake).collect()
-        };
-        let mut moving = awake(&self.field);
+        let mut moving: Vec<usize> = self.field.cells().awake_slots().collect();
         self.field.step(dt);
         self.clock += dt as f64;
-        moving.extend(awake(&self.field));
+        moving.extend(self.field.cells().awake_slots());
         self.drawn.update(&self.field, self.clock(), moving);
         self.falling = FallingWater::build(&self.field);
         self.stir_landings();
@@ -230,7 +226,7 @@ impl WaterWorld {
             format!(
                 "{} of {} chunks, {} substeps",
                 frame.awake,
-                self.field.cells().chunks.len(),
+                self.field.cells().len(),
                 frame.stats.substeps
             ),
         );

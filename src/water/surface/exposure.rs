@@ -170,7 +170,7 @@ impl Survey {
         let stage = self.done;
         self.done += 1;
         if stage < COVER_STAGES {
-            let chunks = field.cells().chunks.len();
+            let chunks = field.cells().len();
             let share = |n: usize| chunks * n / COVER_STAGES;
             self.read_cover(field, share(stage)..share(stage + 1));
         } else if let Some(&direction) = DIRECTIONS.get(stage - COVER_STAGES) {
@@ -213,14 +213,12 @@ impl Survey {
     fn read_cover(&mut self, field: &WaterField, slots: Range<usize>) {
         let (min, width, depth) = (self.min, self.width, self.depth);
         let cells = field.cells();
-        for chunk in &cells.chunks[slots] {
-            let coord = chunk.coord;
+        for slot in slots {
+            let (ground, water) = (cells.ground(slot), cells.water(slot));
+            let coord = ground.coord;
             for local in 0..(CHUNK_COLUMNS * CHUNK_COLUMNS) as usize {
-                let (start, end) = (
-                    chunk.offsets[local] as usize,
-                    chunk.offsets[local + 1] as usize,
-                );
-                if start == end {
+                let column = ground.column(local);
+                if column.is_empty() {
                     continue;
                 }
                 let i = coord.x * CHUNK_COLUMNS + local as i32 % CHUNK_COLUMNS - min.i;
@@ -232,9 +230,9 @@ impl Survey {
                 if x >= width || z >= depth {
                     continue;
                 }
-                let here = match (start..end).rev().find(|&c| chunk.depth[c] > WET_DEPTH) {
+                let here = match column.rev().find(|&c| water.depth[c] > WET_DEPTH) {
                     None => Cover::Dry,
-                    Some(top) if chunk.ceiling[top].is_finite() => Cover::Roofed,
+                    Some(top) if ground.ceiling[top].is_finite() => Cover::Roofed,
                     Some(_) => Cover::Open,
                 };
                 // Open water anywhere in the texel makes it open; else any water

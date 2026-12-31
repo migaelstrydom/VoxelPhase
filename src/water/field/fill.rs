@@ -26,10 +26,8 @@ impl SpillLevels {
     /// Water leaves over the map's edges and into holes through it; with a
     /// sea, it can fall no lower than sea level there.
     pub fn find(graph: &SpanGraph, cells: &FieldCells, sea: Option<&SeaBoundary>) -> Self {
-        let mut levels: Vec<Vec<f32>> = cells
-            .chunks
-            .iter()
-            .map(|c| vec![f32::INFINITY; c.depth.len()])
+        let mut levels: Vec<Vec<f32>> = (cells.ground.iter())
+            .map(|chunk| vec![f32::INFINITY; chunk.len()])
             .collect();
         let floor_at_edge = sea.map_or(f32::NEG_INFINITY, |sea| sea.level);
         let mut queue: BinaryHeap<Reverse<(Height, SpanRef)>> = BinaryHeap::new();

@@ -52,7 +52,7 @@ pub struct DrawnCell {
     pub full: bool,
     /// Depth-averaged velocity, m/s, x and z.
     pub flow: Vector2<f32>,
-    /// Foam, as the field has it (`FieldChunk::foam`).
+    /// Foam, as the field has it (`ChunkWater::foam`).
     pub foam: f32,
 }
 
@@ -72,8 +72,8 @@ impl DrawnCell {
             surface: surface.then(|| cells.surface(at) as f32),
             depth: depth as f32,
             full,
-            flow: field.velocity(at),
-            foam: field.foam(at),
+            flow: cells.velocity(at),
+            foam: cells.foam(at),
         }
     }
 

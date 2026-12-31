@@ -1,21 +1,35 @@
-//! The field's cells: one per span, holding the water standing in it.
+//! The field's cells, one per span, and the water in them and over the faces
+//! between them, chunk by chunk.
 //!
-//! Cells are stored per span chunk, parallel to the chunk's spans, so an
-//! edit that rebuilds a chunk rebuilds only that chunk's cells. Each chunk
-//! keeps its own copy of the geometry the solver reads (bed and ceiling) and
-//! of the column layout, so the cells can be carried across a rebuild after
-//! the graph has already replaced the chunk.
+//! ```text
+//!   ground     floors, roofs, and which cells each face joins: an edit lays
+//!              it, a step only reads it
+//!   water      each cell's depth, foam and current
+//!   flow       each face's discharge, and what falls over it
+//!   activity   which chunks a step steps
+//! ```
+//!
+//! The four are held apart so that a pass can write one of them chunk by
+//! chunk while it reads the others: a step's passes each write only their
+//! chunk's own, and gather what crosses its borders from the faces that
+//! reach into it (`ChunkGround::inbound`).
+//!
+//! Cells lie as the chunk's spans do, so an edit that rebuilds a chunk
+//! rebuilds only that chunk's cells. The ground is the field's own copy, so
+//! that the water can be carried across a rebuild after the graph has already
+//! replaced the chunk.
 
 use nalgebra::Vector2;
 use smallvec::SmallVec;
 
 use crate::water::geometry::{
-    Column, SpanChunk, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, CHUNK_COLUMNS,
-    COLUMNS_PER_CHUNK, COLUMN_SIZE,
+    Column, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, CHUNK_COLUMNS, COLUMN_SIZE,
 };
 
+use super::activity::Activity;
 use super::conduits::Conduit;
-use super::faces::{BoundaryFace, Face, Flight, Push};
+use super::faces::{Face, FaceRef, Flight, Push};
+use super::ground::ChunkGround;
 
 /// Plan area of one cell, m².
 pub const CELL_AREA: f64 = (COLUMN_SIZE * COLUMN_SIZE) as f64;
@@ -28,94 +42,27 @@ pub const FULL_SLACK: f64 = 5.0e-3;
 /// chunk, m.
 const WAKE_DEPTH: f64 = 1.0e-5;
 
-/// One span chunk's cells and the faces they own.
-#[derive(Debug, Clone)]
-pub struct FieldChunk {
-    pub coord: SpanChunkCoord,
-    /// `cells[offsets[c]..offsets[c + 1]]` are column `c`'s cells, bottom to
-    /// top, as the chunk's spans were when the cells were built.
-    pub offsets: Vec<u32>,
-    /// The floor water rests on, per cell (`Span::bed`): that under most of the
-    /// column.
-    pub bed: Vec<f32>,
-    /// Ceiling at the column centre, per cell; infinite under open sky.
-    pub ceiling: Vec<f32>,
-    /// Water depth over the bed, m, per cell.
+/// One chunk's water, by cell.
+#[derive(Debug, Clone, Default)]
+pub struct ChunkWater {
+    /// Over the cell's bed, m.
     pub depth: Vec<f64>,
-    /// Foam riding the water, per cell (`super::foam`): 0 for none, 1 for
-    /// water covered with it, more where it lies thicker.
+    /// Foam riding the water (`super::foam`): 0 for none, 1 for water covered
+    /// with it, more where it lies thicker.
     pub foam: Vec<f32>,
-    /// Depth-averaged velocity, m/s, per cell: x and z, as of the last step
-    /// whose water moved here.
+    /// Depth-averaged velocity, m/s: x and z, as of the last step whose water
+    /// moved here.
     pub velocity: Vec<Vector2<f32>>,
-    /// Faces to the +x and +z neighbours, each owned by the cell on its −
-    /// side, so every face between two cells is held exactly once.
-    pub faces: Vec<Face>,
-    /// Faces through which water leaves the field: open map edges onto the
-    /// sea, and edges onto the void.
-    pub boundary: Vec<BoundaryFace>,
-    /// Whether the solver steps this chunk.
-    pub awake: bool,
-    /// Seconds this chunk has been calm, towards sleeping.
-    pub calm_for: f32,
 }
 
-impl FieldChunk {
-    /// Dry cells over a span chunk's spans.
-    pub fn from_spans(coord: SpanChunkCoord, chunk: &SpanChunk) -> Self {
-        let mut offsets = Vec::with_capacity(COLUMNS_PER_CHUNK + 1);
-        let mut bed = Vec::with_capacity(chunk.span_count());
-        let mut ceiling = Vec::with_capacity(chunk.span_count());
-        offsets.push(0);
-        for local in 0..COLUMNS_PER_CHUNK {
-            for span in chunk.column_spans(local) {
-                bed.push(span.bed);
-                ceiling.push(span.ceiling);
-            }
-            offsets.push(bed.len() as u32);
-        }
-        let depth = vec![0.0; bed.len()];
-        let foam = vec![0.0; bed.len()];
-        let velocity = vec![Vector2::zeros(); bed.len()];
+impl ChunkWater {
+    /// No water in any of `cells` cells.
+    pub fn dry(cells: usize) -> Self {
         Self {
-            coord,
-            offsets,
-            bed,
-            ceiling,
-            depth,
-            foam,
-            velocity,
-            faces: Vec::new(),
-            boundary: Vec::new(),
-            awake: false,
-            calm_for: 0.0,
+            depth: vec![0.0; cells],
+            foam: vec![0.0; cells],
+            velocity: vec![Vector2::zeros(); cells],
         }
-    }
-
-    /// The flat index of a column's `ordinal`-th cell.
-    pub fn flat(&self, local: usize, ordinal: u8) -> Option<usize> {
-        let start = self.offsets[local] as usize;
-        let index = start + ordinal as usize;
-        (index < self.offsets[local + 1] as usize).then_some(index)
-    }
-
-    /// The column-local index and ordinal of every cell, in flat order.
-    pub fn cell_columns(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
-        (0..COLUMNS_PER_CHUNK).flat_map(move |local| {
-            let count = self.offsets[local + 1] - self.offsets[local];
-            (0..count).map(move |ordinal| (local, ordinal as u8))
-        })
-    }
-
-    /// The column-local index and ordinal of a cell.
-    pub fn column_of(&self, flat: usize) -> (usize, u8) {
-        let local = self.offsets.partition_point(|&o| o as usize <= flat) - 1;
-        (local, (flat - self.offsets[local] as usize) as u8)
-    }
-
-    /// Water surface over a cell, m.
-    pub fn surface(&self, flat: usize) -> f64 {
-        self.bed[flat] as f64 + self.depth[flat]
     }
 
     /// Water held by the chunk, m³.
@@ -124,45 +71,80 @@ impl FieldChunk {
     }
 }
 
+/// The water running over one chunk's own faces.
+#[derive(Debug, Clone, Default)]
+pub struct ChunkFlow {
+    /// Discharge per metre of face, m²/s, by face: positive from its `a` to
+    /// its `b`.
+    pub q: Vec<f32>,
+    /// ... and by boundary face: positive outwards.
+    pub out: Vec<f32>,
+    /// By face: where its water goes instead of into the cell across it,
+    /// while it falls (`super::falls`): an index into `flights`.
+    pub flight: Vec<Option<u32>>,
+    /// By face: the conduit it is a face of while its water runs full under
+    /// its roof (`super::conduits`), an index into `FieldCells::conduits`.
+    /// Its discharge is then the conduit's, not the momentum law's.
+    pub conduit: Vec<Option<u32>>,
+    /// The water each falling face has sent into the air, as the falls were
+    /// last found. An edit that lays the faces again leaves them until the
+    /// falls have taken what they hold.
+    pub flights: Vec<Flight>,
+}
+
+impl ChunkFlow {
+    /// Stand all the water still over `faces` faces and `boundary` boundary
+    /// faces, laid out afresh.
+    pub fn relay(&mut self, faces: usize, boundary: usize) {
+        self.q = vec![0.0; faces];
+        self.out = vec![0.0; boundary];
+        self.flight = vec![None; faces];
+        self.conduit = vec![None; faces];
+    }
+}
+
 /// Every chunk's cells, in the graph's slot order.
 #[derive(Debug, Clone)]
 pub struct FieldCells {
-    pub chunks: Vec<FieldChunk>,
-    /// The water each falling face has sent into the air (`Face::flight`
-    /// counts into these), as the falls were last found.
-    pub flights: Vec<Flight>,
+    pub(super) ground: Vec<ChunkGround>,
+    pub(super) water: Vec<ChunkWater>,
+    pub(super) flow: Vec<ChunkFlow>,
+    pub(super) activity: Vec<Activity>,
     /// The momentum falling water lands with, as the falls were last found.
-    pub pushes: Vec<Push>,
+    pub(super) pushes: Vec<Push>,
     /// The runs of faces whose water moves as one column under a roof
-    /// (`Face::conduit` counts into these), as they were last found.
-    pub conduits: Vec<Conduit>,
+    /// (`ChunkFlow::conduit` counts into these), as they were last found.
+    pub(super) conduits: Vec<Conduit>,
     /// Per slot: how many times its chunk's cells have been laid out again,
     /// after which a `SpanIndex` into it means a different cell.
     generations: Vec<u32>,
-    /// Coordinate of `chunks[0]`, and the graph's width in chunks.
+    /// Coordinate of the first chunk, and the graph's width in chunks.
     origin: SpanChunkCoord,
     width: i32,
 }
 
 impl FieldCells {
-    /// Dry cells over every span in the graph.
+    /// Dry cells over every span in the graph, their faces still to be laid.
     pub fn build(graph: &SpanGraph) -> Self {
-        let chunks: Vec<FieldChunk> = graph
+        let ground: Vec<ChunkGround> = graph
             .chunk_coords()
             .enumerate()
-            .map(|(slot, coord)| FieldChunk::from_spans(coord, graph.chunk_at_slot(slot)))
+            .map(|(slot, coord)| ChunkGround::from_spans(coord, graph.chunk_at_slot(slot)))
             .collect();
         let (min, max) = graph.column_bounds();
-        let width = (max.i - min.i + 1) / CHUNK_COLUMNS;
-        let origin = chunks.first().map_or(min.chunk(), |c| c.coord);
+        let count = ground.len();
         Self {
-            generations: vec![0; chunks.len()],
-            chunks,
-            flights: Vec::new(),
+            water: (ground.iter())
+                .map(|chunk| ChunkWater::dry(chunk.len()))
+                .collect(),
+            flow: vec![ChunkFlow::default(); count],
+            activity: vec![Activity::default(); count],
             pushes: Vec::new(),
             conduits: Vec::new(),
-            origin,
-            width,
+            generations: vec![0; count],
+            origin: ground.first().map_or(min.chunk(), |c| c.coord),
+            width: (max.i - min.i + 1) / CHUNK_COLUMNS,
+            ground,
         }
     }
 
@@ -171,29 +153,73 @@ impl FieldCells {
         self.width
     }
 
+    /// How many chunks there are.
+    pub fn len(&self) -> usize {
+        self.ground.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ground.is_empty()
+    }
+
+    /// The ground of the chunk in a slot.
+    pub fn ground(&self, slot: usize) -> &ChunkGround {
+        &self.ground[slot]
+    }
+
+    /// The water of the chunk in a slot.
+    pub fn water(&self, slot: usize) -> &ChunkWater {
+        &self.water[slot]
+    }
+
+    /// The water running over the faces of the chunk in a slot.
+    pub fn flow(&self, slot: usize) -> &ChunkFlow {
+        &self.flow[slot]
+    }
+
+    /// Whether a step steps the chunk in a slot.
+    pub fn awake(&self, slot: usize) -> bool {
+        self.activity[slot].awake
+    }
+
+    /// The slots of the chunks awake.
+    pub fn awake_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.len()).filter(|&slot| self.awake(slot))
+    }
+
+    /// Wake a chunk, by slot.
+    pub fn wake(&mut self, slot: usize) {
+        self.activity[slot].wake();
+    }
+
     /// How many times a slot's cells have been laid out again.
     pub fn generation(&self, slot: usize) -> u32 {
         self.generations[slot]
     }
 
-    /// Put fresh cells in a slot, as an edit lays them out again.
-    pub fn relay(&mut self, slot: usize, fresh: FieldChunk) -> FieldChunk {
+    /// Put fresh ground in a slot, dry, as an edit lays it out again. Returns
+    /// the ground and the water that were there.
+    pub fn relay(&mut self, slot: usize, fresh: ChunkGround) -> (ChunkGround, ChunkWater) {
         self.generations[slot] = self.generations[slot].wrapping_add(1);
-        std::mem::replace(&mut self.chunks[slot], fresh)
+        let dry = ChunkWater::dry(fresh.len());
+        (
+            std::mem::replace(&mut self.ground[slot], fresh),
+            std::mem::replace(&mut self.water[slot], dry),
+        )
     }
 
     /// The slot of a chunk coordinate, if it is in the field.
     pub fn slot_of(&self, coord: SpanChunkCoord) -> Option<usize> {
         let x = coord.x - self.origin.x;
         let z = coord.z - self.origin.z;
-        let depth = self.chunks.len() as i32 / self.width.max(1);
+        let depth = self.len() as i32 / self.width.max(1);
         (x >= 0 && z >= 0 && x < self.width && z < depth).then(|| (z * self.width + x) as usize)
     }
 
     /// The cell of a span in a column, if there is one.
     pub fn index(&self, graph: &SpanGraph, column: Column, ordinal: u8) -> Option<SpanIndex> {
         let slot = graph.slot(column.chunk())?;
-        let flat = self.chunks[slot].flat(column.local_index(), ordinal)?;
+        let flat = self.ground[slot].flat(column.local_index(), ordinal)?;
         Some(SpanIndex {
             slot: slot as u32,
             flat: flat as u32,
@@ -202,36 +228,46 @@ impl FieldCells {
 
     /// The span a cell is.
     pub fn span(&self, at: SpanIndex) -> SpanRef {
-        let chunk = &self.chunks[at.slot as usize];
+        let chunk = &self.ground[at.slot as usize];
         let (local, ordinal) = chunk.column_of(at.flat as usize);
         SpanRef::key(chunk.coord.column(local), ordinal)
     }
 
     pub fn depth(&self, at: SpanIndex) -> f64 {
-        self.chunks[at.slot as usize].depth[at.flat as usize]
+        self.water[at.slot as usize].depth[at.flat as usize]
     }
 
-    pub fn depth_mut(&mut self, at: SpanIndex) -> &mut f64 {
-        &mut self.chunks[at.slot as usize].depth[at.flat as usize]
+    pub(super) fn depth_mut(&mut self, at: SpanIndex) -> &mut f64 {
+        &mut self.water[at.slot as usize].depth[at.flat as usize]
     }
 
     pub fn bed(&self, at: SpanIndex) -> f32 {
-        self.chunks[at.slot as usize].bed[at.flat as usize]
+        self.ground[at.slot as usize].bed[at.flat as usize]
     }
 
     pub fn ceiling(&self, at: SpanIndex) -> f32 {
-        self.chunks[at.slot as usize].ceiling[at.flat as usize]
+        self.ground[at.slot as usize].ceiling[at.flat as usize]
     }
 
     pub fn surface(&self, at: SpanIndex) -> f64 {
-        self.chunks[at.slot as usize].surface(at.flat as usize)
+        self.bed(at) as f64 + self.depth(at)
+    }
+
+    /// Foam riding a cell's water (`ChunkWater::foam`).
+    pub fn foam(&self, at: SpanIndex) -> f32 {
+        self.water[at.slot as usize].foam[at.flat as usize]
+    }
+
+    /// Depth-averaged velocity in a cell, m/s, x and z.
+    pub fn velocity(&self, at: SpanIndex) -> Vector2<f32> {
+        self.water[at.slot as usize].velocity[at.flat as usize]
     }
 
     /// How much deeper a cell's water can stand before it meets its
     /// ceiling, m: without end under open sky, and none, or less, where it
     /// is pressed against its roof.
     pub fn room(&self, at: SpanIndex) -> f64 {
-        (self.ceiling(at) - self.bed(at)) as f64 - self.depth(at)
+        self.ground[at.slot as usize].headroom(at.flat as usize) - self.depth(at)
     }
 
     /// Whether a cell's water is pressed against its ceiling: it has no
@@ -240,27 +276,56 @@ impl FieldCells {
         self.room(at) <= FULL_SLACK
     }
 
-    /// Water held by every cell, m³.
-    pub fn volume(&self) -> f64 {
-        self.chunks.iter().map(FieldChunk::volume).sum()
+    /// Every face the chunk in a slot owns.
+    pub fn faces(&self, slot: usize) -> impl Iterator<Item = FaceRef> {
+        (0..self.ground[slot].faces.len() as u32).map(move |index| FaceRef {
+            slot: slot as u32,
+            index,
+        })
     }
 
-    /// Wake a chunk, by slot.
-    pub fn wake(&mut self, slot: usize) {
-        let chunk = &mut self.chunks[slot];
-        chunk.awake = true;
-        chunk.calm_for = 0.0;
+    /// A face, which must be one of those laid now.
+    pub fn face(&self, at: FaceRef) -> &Face {
+        &self.ground[at.slot as usize].faces[at.index as usize]
+    }
+
+    /// The cell that owns a face.
+    pub fn owner(&self, at: FaceRef) -> SpanIndex {
+        SpanIndex {
+            slot: at.slot,
+            flat: self.face(at).a,
+        }
+    }
+
+    /// How deep water flows through a face (`Face::flow_depth`).
+    pub fn flow_depth(&self, at: FaceRef) -> f32 {
+        let face = self.face(at);
+        face.flow_depth(self.surface(self.owner(at)), self.surface(face.b))
+    }
+
+    /// The discharge over a face, m²/s: positive from its `a` to its `b`.
+    pub fn q(&self, at: FaceRef) -> f32 {
+        self.flow[at.slot as usize].q[at.index as usize]
+    }
+
+    pub(super) fn q_mut(&mut self, at: FaceRef) -> &mut f32 {
+        &mut self.flow[at.slot as usize].q[at.index as usize]
+    }
+
+    /// Water held by every cell, m³.
+    pub fn volume(&self) -> f64 {
+        self.water.iter().map(ChunkWater::volume).sum()
     }
 
     /// Pour `volume` m³ into the cells `into`, each an equal share, but no
     /// more into a cell under a roof than it has room for: what one cannot
     /// take, the others share. Returns what none of them had room for.
-    pub fn pour_into(&mut self, into: &[SpanIndex], volume: f64) -> f64 {
+    pub(super) fn pour_into(&mut self, into: &[SpanIndex], volume: f64) -> f64 {
         self.pour_up_to(into, volume, f64::INFINITY)
     }
 
     /// `pour_into`, but no cell taking more than `most` m deep.
-    pub fn pour_up_to(&mut self, into: &[SpanIndex], volume: f64, most: f64) -> f64 {
+    pub(super) fn pour_up_to(&mut self, into: &[SpanIndex], volume: f64, most: f64) -> f64 {
         let mut left = volume.max(0.0);
         // Each cell, and how deep it may still take, m.
         let mut taking: SmallVec<[(SpanIndex, f64); 8]> = (into.iter())
@@ -275,7 +340,7 @@ impl FieldCells {
                 *room -= taken;
                 *self.depth_mut(*cell) += taken;
                 given += taken * CELL_AREA;
-                if taken > WAKE_DEPTH && !self.chunks[cell.slot as usize].awake {
+                if taken > WAKE_DEPTH && !self.awake(cell.slot as usize) {
                     self.wake(cell.slot as usize);
                 }
                 taken == each

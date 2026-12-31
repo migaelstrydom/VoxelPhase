@@ -84,7 +84,7 @@ impl<'a> WaterQuery<'a> {
         if cells.depth(cell) <= WET_DEPTH {
             return None;
         }
-        let current = self.field.velocity(cell);
+        let current = cells.velocity(cell);
         let still = cells.surface(cell) as f32;
         let depth = cells.depth(cell) as f32;
         let swell = self.waves.swell_at(still);

@@ -286,10 +286,11 @@ impl WaterScene for FieldScene<'_> {
     /// The chunk's tile at its level if its water stands still, else every
     /// drawn column at its surface.
     fn surface_patches(&self, id: SurfaceId) -> Vec<WaterPatch> {
-        let slot = id.0 as usize;
-        let Some(chunk) = self.field.cells().chunks.get(slot) else {
+        let (slot, cells) = (id.0 as usize, self.field.cells());
+        if slot >= cells.len() {
             return Vec::new();
-        };
+        }
+        let chunk = cells.ground(slot);
         if let Some(level) = still_level(self.field, chunk.coord) {
             return vec![WaterPatch::tile(chunk.coord.x, chunk.coord.z, level)];
         }

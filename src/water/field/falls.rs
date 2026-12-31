@@ -329,8 +329,8 @@ pub struct Falls {
 #[derive(Debug, Clone, Copy)]
 enum Edge {
     /// A face (by its owning chunk's slot and its place there), to the cell
-    /// across it, sending its water into `flight` (an index into
-    /// `FieldCells::flights`) once it is followed down.
+    /// across it, sending its water into `flight` (an index into its chunk's
+    /// `ChunkFlow::flights`) once it is followed down.
     Face {
         slot: u32,
         index: u32,
@@ -345,10 +345,11 @@ enum Edge {
 }
 
 impl Edge {
-    /// The flight of the face it is, once its fall has been followed down.
-    fn flight(&self) -> Option<u32> {
-        match self {
-            Edge::Face { flight, .. } => *flight,
+    /// The flight of the face it is, once its fall has been followed down:
+    /// the slot of its chunk, and its place in `ChunkFlow::flights` there.
+    fn flight(&self) -> Option<(u32, u32)> {
+        match *self {
+            Edge::Face { slot, flight, .. } => Some((slot, flight?)),
             Edge::Map { .. } | Edge::Spent => None,
         }
     }
@@ -488,7 +489,7 @@ impl Falls {
         brinks: Option<&[FaceRef]>,
         dt: f32,
     ) -> f64 {
-        let count = cells.chunks.len();
+        let count = cells.len();
         self.take_flights(cells);
         cells.pushes.clear();
         let mut found: Vec<Vec<(Fall, Edge)>> = vec![Vec::new(); count];
@@ -496,14 +497,8 @@ impl Falls {
         let brinks = match brinks {
             Some(brinks) => brinks,
             None => {
-                every = (cells.chunks.iter().enumerate())
-                    .filter(|(_, chunk)| chunk.awake)
-                    .flat_map(|(slot, chunk)| {
-                        (0..chunk.faces.len() as u32).map(move |index| FaceRef {
-                            slot: slot as u32,
-                            index,
-                        })
-                    })
+                every = (cells.awake_slots())
+                    .flat_map(|slot| cells.faces(slot))
                     .collect();
                 &every
             }
@@ -512,16 +507,15 @@ impl Falls {
         // whatever the solver saw across them, so each is held to by a
         // margin (`HELD_STEP`).
         let held = self.held_faces();
-        for &FaceRef { slot, index } in brinks.iter().chain(&held) {
-            let chunk = &cells.chunks[slot as usize];
-            let Some(face) = chunk.faces.get(index as usize).filter(|_| chunk.awake) else {
-                continue;
-            };
-            if face.q.abs() < MIN_POUR {
+        for &at in brinks.iter().chain(&held) {
+            if !cells.awake(at.slot as usize) {
                 continue;
             }
-            let owner = SpanIndex { slot, flat: face.a };
-            let (upper, lower, sign) = if face.q > 0.0 {
+            let (face, owner, q) = (cells.face(at), cells.owner(at), cells.q(at));
+            if q.abs() < MIN_POUR {
+                continue;
+            }
+            let (upper, lower, sign) = if q > 0.0 {
                 (owner, face.b, 1.0)
             } else {
                 (face.b, owner, -1.0)
@@ -531,7 +525,7 @@ impl Falls {
             // Water falls only where it pours between surfaces a step apart.
             // A jet found the step before is judged by its lines alone: the
             // step out of a hole run full is the height its top stands clear.
-            let step = chunk.surface(face.a as usize) - cells.surface(face.b);
+            let step = cells.surface(owner) - cells.surface(face.b);
             let least = match was {
                 Some(was) if was.driven => 0.0,
                 Some(_) => HELD_STEP,
@@ -545,13 +539,13 @@ impl Falls {
             if cells.full(lower) {
                 continue;
             }
-            let head = driving_head(cells, upper, face, face.q > 0.0);
+            let head = driving_head(cells, upper, face, q > 0.0);
             let pour = match was {
                 Some(was) => {
                     let take = 1.0 - (-dt / POUR_EASE).exp();
-                    was.pour + (face.q.abs() - was.pour) * take
+                    was.pour + (q.abs() - was.pour) * take
                 }
-                None => face.q.abs(),
+                None => q.abs(),
             };
             let lines = JetLines::after(was);
             let brink = Brink {
@@ -571,8 +565,8 @@ impl Falls {
                 }
             }
             let edge = Edge::Face {
-                slot,
-                index,
+                slot: at.slot,
+                index: at.index,
                 below: lower,
                 flight: None,
             };
@@ -586,17 +580,16 @@ impl Falls {
             }
         }
         self.keep_lapsed(cells, &mut found, dt);
-        for (slot, (chunk, list)) in cells.chunks.iter().zip(&mut found).enumerate() {
-            if !chunk.awake {
-                continue;
-            }
-            for edge in &chunk.boundary {
+        for slot in cells.awake_slots() {
+            let list = &mut found[slot];
+            let boundary = cells.ground[slot].boundary.iter();
+            for (edge, &q) in boundary.zip(&cells.flow[slot].out) {
                 let from = SpanIndex {
                     slot: slot as u32,
                     flat: edge.cell,
                 };
                 let direction = direction_of(edge.axis, edge.outward);
-                list.extend(off_edge(cells, from, direction, edge.q, edge.outside));
+                list.extend(off_edge(cells, from, direction, q, edge.outside));
             }
         }
         self.chunks.resize_with(count, Vec::new);
@@ -647,19 +640,17 @@ impl Falls {
                 {
                     continue;
                 }
-                let chunk = &cells.chunks[slot as usize];
-                let Some(face) = chunk.faces.get(index as usize) else {
-                    continue;
-                };
-                let owner = SpanIndex { slot, flat: face.a };
-                let pouring = if (owner, face.b) == (fall.from, below) {
-                    face.q
-                } else if (owner, face.b) == (below, fall.from) {
-                    -face.q
+                let at = FaceRef { slot, index };
+                let ends = (cells.owner(at), cells.face(at).b);
+                let pouring = if ends == (fall.from, below) {
+                    cells.q(at)
+                } else if ends == (below, fall.from) {
+                    -cells.q(at)
                 } else {
                     continue;
                 };
-                if !chunk.awake || pouring < MIN_POUR || cells.full(below) {
+                let awake = cells.awake(slot as usize);
+                if !awake || pouring < MIN_POUR || cells.full(below) {
                     continue;
                 }
                 let edge = Edge::Face {
@@ -698,22 +689,21 @@ impl Falls {
     fn take_flights(&mut self, cells: &mut FieldCells) {
         for (list, edges) in self.chunks.iter_mut().zip(&mut self.edges) {
             for (fall, edge) in list.iter_mut().zip(edges) {
-                let Edge::Face { flight, .. } = edge else {
+                let Edge::Face { slot, flight, .. } = edge else {
                     continue;
                 };
                 if let Some(flight) = flight.take() {
-                    fall.aloft += cells.flights[flight as usize].aloft;
+                    fall.aloft += cells.flow[*slot as usize].flights[flight as usize].aloft;
                 }
             }
         }
-        let mut flights = std::mem::take(&mut cells.flights);
-        for flight in flights.drain(..) {
-            let chunk = cells.chunks.get_mut(flight.face.slot as usize);
-            if let Some(face) = chunk.and_then(|c| c.faces.get_mut(flight.face.index as usize)) {
-                face.flight = None;
+        for flow in &mut cells.flow {
+            for flight in flow.flights.drain(..) {
+                if let Some(mark) = flow.flight.get_mut(flight.face as usize) {
+                    *mark = None;
+                }
             }
         }
-        cells.flights = flights;
     }
 
     /// Even each fall's velocity out with those of the falls its lip runs
@@ -801,15 +791,16 @@ impl Falls {
                 if fall.drowned {
                     continue;
                 }
-                *flight = Some(cells.flights.len() as u32);
-                let face = &mut cells.chunks[*slot as usize].faces[*index as usize];
-                face.flight = *flight;
-                let from_owner = fall.from.slot == *slot && fall.from.flat == face.a;
-                cells.flights.push(Flight {
-                    face: FaceRef {
-                        slot: *slot,
-                        index: *index,
-                    },
+                let at = FaceRef {
+                    slot: *slot,
+                    index: *index,
+                };
+                let from_owner = fall.from == cells.owner(at);
+                let flow = &mut cells.flow[*slot as usize];
+                *flight = Some(flow.flights.len() as u32);
+                flow.flight[*index as usize] = *flight;
+                flow.flights.push(Flight {
+                    face: *index,
                     from_owner,
                     aloft: 0.0,
                     room: f64::INFINITY,
@@ -971,8 +962,9 @@ struct Roofed {
     /// down: its water does not spread back into them, which the water
     /// behind it fills as soon as it stops.
     behind: SmallVec<[SpanIndex; 8]>,
-    /// Its face's flight, while it pours.
-    flight: Option<u32>,
+    /// Its face's flight, while it pours: the slot of its chunk, and its place
+    /// in `ChunkFlow::flights` there.
+    flight: Option<(u32, u32)>,
     /// The water it has in the air, m³.
     aloft: f64,
     /// The room it asks of where it lands, m³: the water it has in the
@@ -1049,12 +1041,13 @@ fn make_room(graph: &SpanGraph, cells: &mut FieldCells, roofed: &[Roofed]) {
         joins.push(body);
     }
     for (fall, body) in roofed.iter().zip(joins) {
-        let (Some(flight), body) = (fall.flight, &bodies[body]) else {
+        let (Some((slot, flight)), body) = (fall.flight, &bodies[body]) else {
             continue;
         };
         if body.room.is_finite() && body.need > 0.0 {
             let share = body.room * fall.need / body.need;
-            cells.flights[flight as usize].room = (share - fall.aloft).max(0.0);
+            let flight = &mut cells.flow[slot as usize].flights[flight as usize];
+            flight.room = (share - fall.aloft).max(0.0);
         }
     }
 }
@@ -1467,13 +1460,9 @@ fn driving_head(
     let mut link = if from_owner { face.behind } else { face.ahead };
     for _ in 0..LONGEST_CONDUIT {
         let back = link?;
-        let behind = &cells.chunks[back.slot as usize].faces[back.index as usize];
+        let behind = cells.face(back);
         let (cell, further) = if from_owner {
-            let owner = SpanIndex {
-                slot: back.slot,
-                flat: behind.a,
-            };
-            (owner, behind.behind)
+            (cells.owner(back), behind.behind)
         } else {
             (behind.b, behind.ahead)
         };
@@ -1618,7 +1607,7 @@ fn leaving(
     if jet.as_ref().is_some_and(|jet| !jet.drowned) {
         return jet;
     }
-    let flow = cells.chunks[upper.slot as usize].velocity[upper.flat as usize];
+    let flow = cells.velocity(upper);
     let over = falls(level, ledge, below).then(|| Leaving {
         top: level as f32,
         depth: depth as f32,
@@ -1704,7 +1693,7 @@ fn off_edge(
     let middle = edge_middle(cells.span(from).column, face);
     let lip = Point3::new(middle.x, level as f32, middle.y);
     let speed = pour / depth.max(MEASURED_DEPTH) as f32;
-    let flow = cells.chunks[from.slot as usize].velocity[from.flat as usize];
+    let flow = cells.velocity(from);
     let fall = Fall {
         from,
         direction,
@@ -1966,7 +1955,9 @@ mod tests {
     use super::*;
     use crate::water::field::conduits;
     use crate::water::field::solver::FieldSolver;
-    use crate::water::field::testing::{cell, chunk_of, open, roofed, stacked, undermine};
+    use crate::water::field::testing::{
+        cell, chunk_of, every_face, face_east, face_east_of, open, roofed, stacked, undermine,
+    };
     use crate::water::geometry::CHUNK_COLUMNS;
 
     /// One chunk whose floor is `floor(i)` along x, the same on every row,
@@ -1977,13 +1968,18 @@ mod tests {
 
     /// Set the discharge of the +x face of cell (i, k).
     fn pour(cells: &mut FieldCells, i: i32, k: i32, q: f32) {
-        let flat = cell(i, k).flat;
-        let face = cells.chunks[0]
-            .faces
-            .iter_mut()
-            .find(|f| f.a == flat && f.axis == Axis::X)
-            .expect("a face to the +x side");
-        face.q = q;
+        let at = face_east(cells, i, k);
+        *cells.q_mut(at) = q;
+    }
+
+    /// The flight of the +x face of cell (i, k), by its place in the chunk's.
+    fn flight_east(cells: &FieldCells, i: i32, k: i32) -> Option<u32> {
+        cells.flow[0].flight[face_east(cells, i, k).index as usize]
+    }
+
+    /// Whether no face's water flies.
+    fn none_flies(cells: &FieldCells) -> bool {
+        cells.flow[0].flights.is_empty() && cells.flow[0].flight.iter().all(Option::is_none)
     }
 
     /// A cliff 4 m high at x = 2 m: columns 0..4 stand on it.
@@ -2004,12 +2000,8 @@ mod tests {
         // out as `cell` finds them.
         let ledge = cells.index(&graph, Column::new(3, 5), 0).unwrap();
         *cells.depth_mut(ledge) = 0.5;
-        let face = cells.chunks[0]
-            .faces
-            .iter_mut()
-            .find(|f| f.a == ledge.flat && f.axis == Axis::X)
-            .expect("a face to the +x side");
-        face.q = 1.0;
+        let over = face_east_of(&cells, ledge);
+        *cells.q_mut(over) = 1.0;
         let mut found = Falls::default();
         found.find(&graph, &mut cells, None, 0.0);
         let fall = *found.get(ledge, 0).expect("it falls to +x");
@@ -2050,13 +2042,8 @@ mod tests {
         let landed = Column::containing(fall.foot.x, fall.foot.z);
         assert_eq!(fall.into, Some(cell(landed.i, landed.k)));
         assert!(landed.i > 4, "it clears the cell at the cliff's foot");
-        let face = cells.chunks[0]
-            .faces
-            .iter()
-            .find(|f| f.a == cell(3, 5).flat && f.axis == Axis::X)
-            .unwrap();
-        let flight = &cells.flights[face.flight.expect("its face flies") as usize];
-        assert!(flight.from_owner);
+        let flight = flight_east(&cells, 3, 5).expect("its face flies");
+        assert!(cells.flow[0].flights[flight as usize].from_owner);
         assert_eq!(footprint(&graph, &cells, &fall)[0], fall.into.unwrap());
         assert_eq!(found.len(), 1);
     }
@@ -2138,8 +2125,8 @@ mod tests {
             for &at in &ledge {
                 *cells.depth_mut(at) = 1.0;
             }
-            solver.step(&mut cells, dt);
-            found.find(&graph, &mut cells, Some(solver.brinks()), dt);
+            let stepped = solver.step(&mut cells, dt);
+            found.find(&graph, &mut cells, Some(&stepped.brinks), dt);
             let pouring = |at: &SpanIndex| found.get(*at, 0).is_some_and(|f| f.spent.is_none());
             if poured > 0 || ledge.iter().all(pouring) {
                 assert!(
@@ -2249,9 +2236,9 @@ mod tests {
         // A pillar one column wide standing 4 m over the floor.
         let (graph, mut cells) = chunk_of(|i, k| open(if (i, k) == (3, 5) { 4.0 } else { 0.0 }));
         *cells.depth_mut(cell(3, 5)) = 0.5;
-        for face in &mut cells.chunks[0].faces {
-            if face.a == cell(3, 5).flat {
-                face.q = 1.0;
+        for at in every_face(&cells) {
+            if cells.owner(at) == cell(3, 5) {
+                *cells.q_mut(at) = 1.0;
             }
         }
         let mut found = Falls::default();
@@ -2315,7 +2302,7 @@ mod tests {
         let jet = *found.get(cell(4, 5), 0).expect("its top clears the water");
         assert!(jet.driven && !jet.drowned && jet.lip.y > 1.95);
         assert!((jet.roof() - 2.5).abs() < 1.0e-3, "it fills its hole");
-        assert_eq!(cells.flights.len(), 1);
+        assert_eq!(cells.flow[0].flights.len(), 1);
     }
 
     #[test]
@@ -2330,7 +2317,7 @@ mod tests {
         found.find(&graph, &mut cells, None, 0.0);
         let jet = *found.get(cell(4, 5), 0).expect("the hole's top is clear");
         assert!(jet.driven && jet.drowned && jet.spent.is_none());
-        assert!(cells.flights.is_empty(), "its water runs on over its face");
+        assert!(none_flies(&cells), "its water runs on over its face");
         // Water up to the hole's roof: nothing of it is left to see, once
         // it has stood there longer than a surge would.
         for i in 5..CHUNK_COLUMNS {
@@ -2387,7 +2374,7 @@ mod tests {
         let jet = found
             .get(cell(4, 5), 0)
             .expect("it is seen running into it");
-        assert!(jet.drowned && cells.flights.is_empty());
+        assert!(jet.drowned && none_flies(&cells));
         // Up to the hole's roof, and once it has stood there longer than a
         // surge would, it is no fall at all.
         for i in 6..CHUNK_COLUMNS {
@@ -2457,9 +2444,9 @@ mod tests {
         let dt = 1.0 / 60.0;
         let mut jetted = 0.0;
         for _ in 0..(10.0 / dt) as usize {
-            solver.step(&mut cells, dt);
-            conduits::find(&mut cells, solver.pressed());
-            let lost = found.find(&graph, &mut cells, Some(solver.brinks()), dt);
+            let stepped = solver.step(&mut cells, dt);
+            conduits::find(&mut cells, &stepped.pressed);
+            let lost = found.find(&graph, &mut cells, Some(&stepped.brinks), dt);
             assert_eq!(lost, 0.0);
             let room: f64 = (cave.iter())
                 .map(|&at| cells.room(at).max(0.0) * CELL_AREA)
@@ -2469,7 +2456,7 @@ mod tests {
             // through the hole, may fill the cave under it before it lands.
             let pouring = found.iter().filter(|fall| fall.spent.is_none());
             let aloft: f64 = pouring.map(|fall| fall.aloft).sum::<f64>()
-                + cells.flights.iter().map(|f| f.aloft).sum::<f64>();
+                + cells.flow[0].flights.iter().map(|f| f.aloft).sum::<f64>();
             if found.iter().any(|fall| fall.driven) {
                 jetted += aloft;
             }
@@ -2508,9 +2495,9 @@ mod tests {
         let dt = 1.0 / 60.0;
         let mut jetted = false;
         for _ in 0..(20.0 / dt) as usize {
-            solver.step(&mut cells, dt);
-            conduits::find(&mut cells, solver.pressed());
-            let lost = found.find(&graph, &mut cells, Some(solver.brinks()), dt);
+            let stepped = solver.step(&mut cells, dt);
+            conduits::find(&mut cells, &stepped.pressed);
+            let lost = found.find(&graph, &mut cells, Some(&stepped.brinks), dt);
             assert_eq!(lost, 0.0);
             for fall in found.iter().filter(|fall| fall.spent.is_none()) {
                 assert!(fall.driven, "nothing goes over the top of the lake");
@@ -2540,7 +2527,7 @@ mod tests {
         assert!(cells.room(cell(4, 5)).abs() < 1.0e-9 && cells.room(cell(5, 5)).abs() < 1.0e-9);
         // It spreads out of the cave as a sheet over the nearest cells
         // with room, not a column in the first of them.
-        let held: f64 = cells.chunks[0].depth.iter().sum::<f64>() * CELL_AREA;
+        let held = cells.volume();
         assert!((held - 1.0).abs() < 1.0e-9, "all of it is down: {held}");
         let outside = (0..CHUNK_COLUMNS).flat_map(|i| (0..CHUNK_COLUMNS).map(move |k| (i, k)));
         for (i, k) in outside.filter(|&(i, k)| k != 5 || !(4..=5).contains(&i)) {
@@ -2614,11 +2601,9 @@ mod tests {
         let dt = 1.0 / 60.0;
         let mut landed = 0.0;
         for _ in 0..(seconds / dt).round() as usize {
-            let flight = (cells.chunks[0].faces.iter())
-                .find(|f| f.a == cell(3, 5).flat && f.axis == Axis::X)
-                .and_then(|f| f.flight);
-            if let Some(flight) = flight {
-                cells.flights[flight as usize].aloft += 1.0 * COLUMN_SIZE as f64 * dt as f64;
+            if let Some(flight) = flight_east(cells, 3, 5) {
+                let flight = &mut cells.flow[0].flights[flight as usize];
+                flight.aloft += 1.0 * COLUMN_SIZE as f64 * dt as f64;
             }
             landed += settle(graph, cells, found, dt, pool);
         }
@@ -2734,8 +2719,7 @@ mod tests {
         assert_eq!(spent.spent, Some(0.25));
         assert_eq!(spent.flying().0, 0.25);
         assert!(spent.aloft > 0.0);
-        assert!(cells.flights.is_empty(), "nothing more goes over");
-        assert!(cells.chunks[0].faces.iter().all(|f| f.flight.is_none()));
+        assert!(none_flies(&cells), "nothing more goes over");
         landed += settle(&graph, &mut cells, &mut found, 1.0, 0.0);
         assert!(found.is_empty(), "the last of it is down");
         assert!((landed - 3.0 * 0.5).abs() < 1.0e-6, "{landed}");
@@ -2790,12 +2774,8 @@ mod tests {
         let into = footprint(&graph, &cells, &fall);
         assert_eq!(cells.pushes.len(), into.len());
         for push in &cells.pushes {
-            let face = &cells.chunks[0].faces[push.face.index as usize];
-            assert_eq!(face.axis, Axis::X);
-            let from = SpanIndex {
-                slot: 0,
-                flat: face.a,
-            };
+            assert_eq!(cells.face(push.face).axis, Axis::X);
+            let from = cells.owner(push.face);
             assert!(into.contains(&from), "the far face of a cell it lands in");
         }
         // 1 m²/s at 2 m/s over cells half a metre long, half of it kept.
@@ -2810,10 +2790,9 @@ mod tests {
         pour(&mut cells, 3, 5, 1.0);
         let mut found = Falls::default();
         found.find(&graph, &mut cells, None, 0.0);
-        cells.chunks[0].awake = false;
+        cells.activity[0].awake = false;
         found.find(&graph, &mut cells, None, 0.0);
         assert!(found.iter().all(|fall| fall.spent.is_some()));
-        assert!(cells.chunks[0].faces.iter().all(|f| f.flight.is_none()));
-        assert!(cells.flights.is_empty());
+        assert!(none_flies(&cells));
     }
 }

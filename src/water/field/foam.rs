@@ -21,9 +21,8 @@ use crate::water::geometry::{SpanChunkCoord, SpanIndex, COLUMN_SIZE};
 
 use super::activity::CALM_DISCHARGE;
 use super::cells::FieldCells;
-use super::faces::{Face, FaceRef};
+use super::faces::FaceRef;
 use super::field::WET_DEPTH;
-use super::solver::flow_depth;
 
 /// How long foam lasts, s: it fades to a third in this long.
 const FOAM_LIFE: f32 = 2.5;
@@ -86,7 +85,7 @@ pub(super) fn landing_power(pour: f32, speed: f32, height: f32) -> f32 {
 }
 
 /// What steps the field's foam. The foam itself is in the cells
-/// (`FieldChunk::foam`).
+/// (`ChunkWater::foam`).
 #[derive(Debug, Clone, Default)]
 pub struct Foam {
     /// Per chunk slot, per cell: what the currents bring it this step, less
@@ -118,7 +117,7 @@ impl Foam {
         fast: &[FaceRef],
         dt: f32,
     ) {
-        let count = cells.chunks.len();
+        let count = cells.len();
         for buffer in [&mut self.carried, &mut self.made] {
             buffer.resize_with(count, Vec::new);
         }
@@ -132,7 +131,7 @@ impl Foam {
             self.break_at(cells, at);
         }
         for slot in 0..count {
-            if cells.chunks[slot].awake && self.reaches_foam(cells, slot) {
+            if cells.awake(slot) && self.reaches_foam(cells, slot) {
                 self.carry(cells, slot, dt);
             }
         }
@@ -143,11 +142,11 @@ impl Foam {
                 continue;
             }
             self.stir(cells, slot);
-            let chunk = &mut cells.chunks[slot];
+            let water = &mut cells.water[slot];
             let (carried, made) = (&mut self.carried[slot], &mut self.made[slot]);
             let mut any = false;
-            for (flat, foam) in chunk.foam.iter_mut().enumerate() {
-                let wet = chunk.depth[flat] > WET_DEPTH;
+            for (flat, foam) in water.foam.iter_mut().enumerate() {
+                let wet = water.depth[flat] > WET_DEPTH;
                 let mut now = if wet {
                     (*foam + carried[flat]).max(0.0)
                 } else {
@@ -169,7 +168,7 @@ impl Foam {
 
     /// Have this step read and write chunk `slot`'s foam.
     fn stir(&mut self, cells: &FieldCells, slot: usize) {
-        let cells = cells.chunks[slot].depth.len();
+        let cells = cells.ground[slot].len();
         if !self.stirred[slot] || self.carried[slot].len() != cells {
             self.stirred[slot] = true;
             self.carried[slot].resize(cells, 0.0);
@@ -192,7 +191,7 @@ impl Foam {
     /// foam: its own, or those of the chunks its faces reach into on its +x
     /// and +z sides.
     fn reaches_foam(&self, cells: &FieldCells, slot: usize) -> bool {
-        let coord = cells.chunks[slot].coord;
+        let coord = cells.ground[slot].coord;
         let holds = |slot: usize| self.foamy[slot] || self.stirred[slot];
         let beside = |x: i32, z: i32| {
             let near = SpanChunkCoord {
@@ -208,24 +207,18 @@ impl Foam {
     /// surges out over dry ground, a jump where it runs into water going
     /// slower. Water going over a fall makes its foam where it lands.
     fn break_at(&mut self, cells: &FieldCells, at: FaceRef) {
-        let Some(face) = cells.chunks[at.slot as usize].faces.get(at.index as usize) else {
-            return;
-        };
-        let owner = SpanIndex {
-            slot: at.slot,
-            flat: face.a,
-        };
-        let forward = face.q > 0.0;
+        let (face, owner, q) = (cells.face(at), cells.owner(at), cells.q(at));
+        let forward = q > 0.0;
         let (giver, taker) = if forward {
             (owner, face.b)
         } else {
             (face.b, owner)
         };
         let held = cells.depth(giver);
-        if held <= WET_DEPTH || falls_over(cells, face, forward) {
+        if held <= WET_DEPTH || falls_over(cells, at, forward) {
             return;
         }
-        let speed = face.q.abs() / flow_depth(cells, owner, face).max(MEASURED_DEPTH);
+        let speed = q.abs() / cells.flow_depth(at).max(MEASURED_DEPTH);
         let ahead = cells.depth(taker);
         if ahead <= WET_DEPTH {
             let made = FRONT_FOAM * ramp(FRONT_HEIGHT, held as f32) * ramp(FRONT_SPEED, speed);
@@ -241,30 +234,27 @@ impl Foam {
     /// Carry foam across the faces of awake chunk `slot`, with the water.
     /// Foam going over a fall is lost in it.
     fn carry(&mut self, cells: &FieldCells, slot: usize, dt: f32) {
-        let chunk = &cells.chunks[slot];
-        for face in &chunk.faces {
-            if face.q.abs() < CALM_DISCHARGE {
+        for at in cells.faces(slot) {
+            let q = cells.q(at);
+            if q.abs() < CALM_DISCHARGE {
                 continue;
             }
-            let owner = SpanIndex {
-                slot: slot as u32,
-                flat: face.a,
-            };
-            let forward = face.q > 0.0;
+            let (face, owner) = (cells.face(at), cells.owner(at));
+            let forward = q > 0.0;
             let (giver, taker) = if forward {
                 (owner, face.b)
             } else {
                 (face.b, owner)
             };
-            let foam = cells.chunks[giver.slot as usize].foam[giver.flat as usize];
+            let foam = cells.foam(giver);
             let held = cells.depth(giver);
             if foam <= 0.0 || held <= WET_DEPTH {
                 continue;
             }
-            let share = (face.q.abs() * dt / (held as f32 * COLUMN_SIZE)).min(MOST_CARRIED);
+            let share = (q.abs() * dt / (held as f32 * COLUMN_SIZE)).min(MOST_CARRIED);
             self.stir(cells, giver.slot as usize);
             self.carried[giver.slot as usize][giver.flat as usize] -= foam * share;
-            if !falls_over(cells, face, forward) {
+            if !falls_over(cells, at, forward) {
                 self.stir(cells, taker.slot as usize);
                 self.carried[taker.slot as usize][taker.flat as usize] += foam * share;
             }
@@ -272,29 +262,24 @@ impl Foam {
     }
 }
 
-/// Whether the water through `face`, running the way `forward` says, goes
+/// Whether the water through a face, running the way `forward` says, goes
 /// over a fall there.
-fn falls_over(cells: &FieldCells, face: &Face, forward: bool) -> bool {
-    face.flight
-        .is_some_and(|flight| cells.flights[flight as usize].from_owner == forward)
+fn falls_over(cells: &FieldCells, at: FaceRef, forward: bool) -> bool {
+    let flow = &cells.flow[at.slot as usize];
+    flow.flight[at.index as usize]
+        .is_some_and(|flight| flow.flights[flight as usize].from_owner == forward)
 }
 
 /// How fast water runs through a face, m/s: positive from its `a` to its
 /// `b`.
 fn speed_through(cells: &FieldCells, at: FaceRef) -> f32 {
-    let face: &Face = &cells.chunks[at.slot as usize].faces[at.index as usize];
-    let owner = SpanIndex {
-        slot: at.slot,
-        flat: face.a,
-    };
-    face.q / flow_depth(cells, owner, face).max(MEASURED_DEPTH)
+    cells.q(at) / cells.flow_depth(at).max(MEASURED_DEPTH)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::water::field::faces::Axis;
-    use crate::water::field::testing::{basin, cell, open};
+    use crate::water::field::testing::{basin, cell, every_face, face_east, open};
     use crate::water::geometry::CHUNK_COLUMNS;
 
     /// A walled basin of still water 1 m deep.
@@ -309,27 +294,20 @@ mod tests {
     }
 
     fn foam(cells: &FieldCells, at: SpanIndex) -> f32 {
-        cells.chunks[at.slot as usize].foam[at.flat as usize]
+        cells.foam(at)
     }
 
     /// Set the discharge of the +x face of cell (i, k).
     fn run(cells: &mut FieldCells, i: i32, k: i32, q: f32) {
-        let flat = cell(i, k).flat;
-        let face = (cells.chunks[0].faces.iter_mut())
-            .find(|f| f.a == flat && f.axis == Axis::X)
-            .unwrap();
-        face.q = q;
+        let at = face_east(cells, i, k);
+        *cells.q_mut(at) = q;
     }
 
     /// Every face carrying water, as the solver would note the fast ones.
     fn fast_faces(cells: &FieldCells) -> Vec<FaceRef> {
-        (cells.chunks[0].faces.iter().enumerate())
-            .filter(|(_, face)| face.q != 0.0)
-            .map(|(index, _)| FaceRef {
-                slot: 0,
-                index: index as u32,
-            })
-            .collect()
+        let mut faces = every_face(cells);
+        faces.retain(|&at| cells.q(at) != 0.0);
+        faces
     }
 
     #[test]

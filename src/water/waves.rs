@@ -164,11 +164,11 @@ pub fn swell_share(sea_level: f32, surface: f32) -> f32 {
 /// blended surfaces by.
 pub fn still_level(field: &WaterField, tile: SpanChunkCoord) -> Option<f32> {
     let cells = field.cells();
-    let chunk = &cells.chunks[cells.slot_of(tile)?];
+    let slot = cells.slot_of(tile)?;
     let (mut low, mut high, mut sum, mut count) = (f64::INFINITY, f64::NEG_INFINITY, 0.0, 0);
-    for flat in 0..chunk.depth.len() {
-        if chunk.depth[flat] > WET_DEPTH {
-            let surface = chunk.surface(flat);
+    for (&bed, &depth) in cells.ground(slot).bed.iter().zip(&cells.water(slot).depth) {
+        if depth > WET_DEPTH {
+            let surface = bed as f64 + depth;
             low = low.min(surface);
             high = high.max(surface);
             sum += surface;
@@ -304,7 +304,7 @@ impl FieldMasks<'_> {
                 (cells.depth(at) > WET_DEPTH).then(|| ColumnWater {
                     floor: span.floor_min,
                     surface: cells.surface(at) as f32,
-                    flow: self.field.velocity(at),
+                    flow: cells.velocity(at),
                     wet: true,
                 })
             })
@@ -371,7 +371,7 @@ mod in_a_level {
         let (mut left_alone, mut splashed) = (river(), river());
         let at = Point3::new(13.75, 10.0, -10.75);
         let cell = splashed.field().cell_at(at).expect("the river runs there");
-        let current = splashed.field().velocity(cell);
+        let current = splashed.field().cells().velocity(cell);
         assert!(current.norm() > 1.5, "the river runs at {current:?} there");
         let along = current.normalize() * 1.25;
         splashed.apply(&Disturbances {

@@ -18,8 +18,9 @@ use crate::water::geometry::{
     Column, SpanChunkCoord, SpanGraph, SpanIndex, SpanRemap, COLUMNS_PER_CHUNK,
 };
 
-use super::cells::{FieldCells, FieldChunk, CELL_AREA};
+use super::cells::{ChunkWater, FieldCells, CELL_AREA};
 use super::faces::{face_owners, lay_faces, link_faces, owned_face, SeaBoundary};
+use super::ground::ChunkGround;
 
 /// What the cells of the chunks an edit laid out again are called now.
 #[derive(Debug, Default)]
@@ -78,10 +79,10 @@ pub fn carry(
         let Some(slot) = graph.slot(coord) else {
             continue;
         };
-        let fresh = FieldChunk::from_spans(coord, graph.chunk_at_slot(slot));
-        let old = cells.relay(slot, fresh);
-        let new = &mut cells.chunks[slot];
-        let names: Vec<Option<u32>> = (old.cell_columns())
+        let fresh = ChunkGround::from_spans(coord, graph.chunk_at_slot(slot));
+        let (old_ground, old) = cells.relay(slot, fresh);
+        let (ground, new) = (&cells.ground[slot], &mut cells.water[slot]);
+        let names: Vec<Option<u32>> = (old_ground.cell_columns())
             .map(|(local, ordinal)| {
                 let column = coord.column(local);
                 let now = if repaired.contains(&column) {
@@ -89,7 +90,7 @@ pub fn carry(
                 } else {
                     ordinal
                 };
-                new.flat(local, now).map(|flat| flat as u32)
+                ground.flat(local, now).map(|flat| flat as u32)
             })
             .collect();
         for (from, to) in names.iter().enumerate() {
@@ -99,28 +100,27 @@ pub fn carry(
             }
         }
         for local in (0..COLUMNS_PER_CHUNK).filter(|&l| repaired.contains(&coord.column(l))) {
-            let column = new.offsets[local] as usize..new.offsets[local + 1] as usize;
-            let rooms: SmallVec<[f64; 4]> = (column.clone())
-                .map(|flat| (new.ceiling[flat] - new.bed[flat]) as f64)
-                .collect();
+            let column = ground.column(local);
+            let rooms: SmallVec<[f64; 4]> =
+                (column.clone()).map(|flat| ground.headroom(flat)).collect();
             pass_up(&mut new.depth[column], &rooms);
         }
         carried.renames.chunks.insert(slot as u32, names);
     }
 
     for &slot in &owners {
-        lay_faces(&mut cells.chunks[slot], graph, sea);
+        lay_faces(cells, slot, graph, sea);
     }
     for Running { from, to, q } in running {
         let ends = carried.renames.now(from).zip(carried.renames.now(to));
         if let Some(at) = ends.and_then(|(from, to)| owned_face(cells, from, to)) {
-            cells.chunks[at.slot as usize].faces[at.index as usize].q += q;
+            *cells.q_mut(at) += q;
         }
     }
     let relinked: Vec<usize> = owners
         .iter()
         .flat_map(|&slot| {
-            let c = cells.chunks[slot].coord;
+            let c = cells.ground[slot].coord;
             [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].map(|(dx, dz)| SpanChunkCoord {
                 x: c.x + dx,
                 z: c.z + dz,
@@ -149,7 +149,7 @@ pub fn carry(
 
 /// Give cell `to` of `new` the water of cell `from` of `old`: its foam and
 /// its velocity with it, but where deeper water is there already.
-fn take_water(new: &mut FieldChunk, to: usize, old: &FieldChunk, from: usize) {
+fn take_water(new: &mut ChunkWater, to: usize, old: &ChunkWater, from: usize) {
     if old.depth[from] > new.depth[to] {
         new.foam[to] = old.foam[from];
         new.velocity[to] = old.velocity[from];
@@ -184,14 +184,15 @@ struct Running {
 fn running(cells: &FieldCells, owners: &[usize]) -> Vec<Running> {
     (owners.iter())
         .flat_map(|&slot| {
-            let faces = cells.chunks[slot].faces.iter().filter(|face| face.q != 0.0);
-            faces.map(move |face| Running {
+            let faces = cells.ground[slot].faces.iter().zip(&cells.flow[slot].q);
+            let carrying = faces.filter(|(_, &q)| q != 0.0);
+            carrying.map(move |(face, &q)| Running {
                 from: SpanIndex {
                     slot: slot as u32,
                     flat: face.a,
                 },
                 to: face.b,
-                q: face.q,
+                q,
             })
         })
         .collect()
@@ -202,32 +203,31 @@ mod tests {
     use nalgebra::Vector2;
 
     use super::*;
-    use crate::water::field::testing::{cell, chunk_of, open, undermine};
+    use crate::water::field::testing::{cell, chunk_of, every_face, open, undermine};
 
     #[test]
     fn what_the_water_carries_goes_with_it_to_the_name_its_cell_has_now() {
         let (mut graph, mut cells) = chunk_of(|_, _| open(0.0));
         let wet = cell(5, 5);
         *cells.depth_mut(wet) = 1.5;
-        cells.chunks[0].foam[wet.flat as usize] = 0.7;
-        cells.chunks[0].velocity[wet.flat as usize] = Vector2::new(2.0, -1.0);
-        let pouring = (cells.chunks[0].faces.iter())
-            .position(|face| face.a == wet.flat)
+        cells.water[0].foam[wet.flat as usize] = 0.7;
+        cells.water[0].velocity[wet.flat as usize] = Vector2::new(2.0, -1.0);
+        let pouring = (every_face(&cells).into_iter())
+            .find(|&at| cells.owner(at) == wet)
             .unwrap();
-        cells.chunks[0].faces[pouring].q = 3.0;
-        let ahead = cells.chunks[0].faces[pouring].b;
+        *cells.q_mut(pouring) = 3.0;
+        let ahead = cells.face(pouring).b;
 
         let carried = undermine(&mut graph, &mut cells);
         let now = carried.renames.now(wet).expect("its ground is still there");
         assert_eq!(now.flat, wet.flat + 1);
-        let chunk = &cells.chunks[0];
-        let flat = now.flat as usize;
-        assert_eq!((chunk.depth[flat], chunk.foam[flat]), (1.5, 0.7));
-        assert_eq!(chunk.velocity[flat], Vector2::new(2.0, -1.0));
-        let running: Vec<_> = chunk.faces.iter().filter(|face| face.q != 0.0).collect();
+        assert_eq!((cells.depth(now), cells.foam(now)), (1.5, 0.7));
+        assert_eq!(cells.velocity(now), Vector2::new(2.0, -1.0));
+        let mut running = every_face(&cells);
+        running.retain(|&at| cells.q(at) != 0.0);
         assert_eq!(running.len(), 1);
-        assert_eq!((running[0].a, running[0].q), (now.flat, 3.0));
-        assert_eq!(Some(running[0].b), carried.renames.now(ahead));
+        assert_eq!((cells.owner(running[0]), cells.q(running[0])), (now, 3.0));
+        assert_eq!(Some(cells.face(running[0]).b), carried.renames.now(ahead));
         assert_eq!((carried.lost, cells.volume()), (0.0, 1.5 * CELL_AREA));
     }
 

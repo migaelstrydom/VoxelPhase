@@ -73,7 +73,7 @@ impl WaterPlan {
                     if let Some(at) = cells.index(graph, span.column, span.ordinal) {
                         if cells.depth(at) > (MIN_DEPTH as f64).max(WET_DEPTH) {
                             wet = true;
-                            running |= field.velocity(at).norm() > RUNNING_SPEED;
+                            running |= field.cells().velocity(at).norm() > RUNNING_SPEED;
                         }
                     }
                 }

@@ -12,22 +12,23 @@ use crate::water::field::WaterField;
 /// differently.
 pub fn water_fingerprint(field: &WaterField) -> u64 {
     let mut hasher = DefaultHasher::new();
-    for chunk in &field.cells().chunks {
-        for depth in &chunk.depth {
+    let cells = field.cells();
+    for slot in 0..cells.len() {
+        let (water, flow) = (cells.water(slot), cells.flow(slot));
+        for depth in &water.depth {
             hasher.write_u64(depth.to_bits());
         }
-        for velocity in &chunk.velocity {
+        for velocity in &water.velocity {
             hasher.write_u32(velocity.x.to_bits());
             hasher.write_u32(velocity.y.to_bits());
         }
-        for foam in &chunk.foam {
+        for foam in &water.foam {
             hasher.write_u32(foam.to_bits());
         }
-        let inside = chunk.faces.iter().map(|face| face.q);
-        for q in inside.chain(chunk.boundary.iter().map(|face| face.q)) {
+        for q in flow.q.iter().chain(&flow.out) {
             hasher.write_u32(q.to_bits());
         }
-        hasher.write_u8(chunk.awake as u8);
+        hasher.write_u8(cells.awake(slot) as u8);
     }
     hasher.finish()
 }
