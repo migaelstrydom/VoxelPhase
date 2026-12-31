@@ -32,9 +32,12 @@ impl Falls {
     /// Bring down what each fall's water is due over `dt` seconds (`due`),
     /// into the cells it lands in, and have each pouring fall whose water
     /// is landing push the water there the way it flies. What those cells
-    /// have no room for under their roofs stays in the air, and each face
-    /// is told how much more may follow it there (`Flight::room`). Returns
-    /// the volume that came down outside the world, m³.
+    /// have no room for under their roofs stays in the air while the fall
+    /// pours, and each face is told how much more may follow it there
+    /// (`Flight::room`); a spent fall's backs up to where there is room
+    /// (`back_up`) as it comes due, or all of it would be left to come down in
+    /// the fall's last step. Returns the volume that came down outside the
+    /// world, m³.
     pub(super) fn bring_down(&mut self, graph: &SpanGraph, cells: &mut FieldCells, dt: f32) -> f64 {
         let mut lost = 0.0;
         self.landings.clear();
@@ -50,7 +53,11 @@ impl Falls {
                     fall.aloft -= due;
                     lost += due;
                 } else {
-                    fall.aloft -= due - cells.pour_into(&into, due);
+                    let left = match fall.spent {
+                        None => cells.pour_into(&into, due),
+                        Some(_) => back_up(graph, cells, &into, due).0,
+                    };
+                    fall.aloft -= due - left;
                 }
                 if fall.lands() && !into.is_empty() {
                     let speed = fall.velocity.norm();
@@ -95,14 +102,11 @@ pub(super) fn end(graph: &SpanGraph, cells: &mut FieldCells, fall: &Fall) -> f64
 }
 
 /// Bring the last `volume` m³ of a fall down into the cells `into`, with
-/// no fall left to hold in the air what they have no room for: that backs
-/// up into the nearest cells joined to them that have room, ring by ring,
-/// as a sheet no deeper than `BACKED_UP` in each, and what they still have
-/// no room for is shared out over all of them. Poured whole into the first
-/// open cell it reached, it would stand there as a column metres high.
-/// Only where none within `SPILL_REACH` cells has room does it stand in
-/// `into` over their roofs, until the solver has carried it off. Returns
-/// what came down outside the world: all of it where there are no cells.
+/// no fall left to hold in the air what there is no room for (`back_up`):
+/// that is shared out over the cells it looked through, and only where none
+/// of them has room does it stand in `into` over their roofs, until the
+/// solver has carried it off. Returns what came down outside the world: all
+/// of it where there are no cells.
 pub(in crate::water::field) fn set_down(
     graph: &SpanGraph,
     cells: &mut FieldCells,
@@ -112,6 +116,29 @@ pub(in crate::water::field) fn set_down(
     if into.is_empty() {
         return volume.max(0.0);
     }
+    let (left, reached) = back_up(graph, cells, into, volume);
+    let left = cells.pour_into(&reached[into.len()..], left);
+    if left > 0.0 {
+        let over = left / into.len() as f64 / CELL_AREA;
+        for &cell in into {
+            *cells.depth_mut(cell) += over;
+        }
+    }
+    0.0
+}
+
+/// Bring `volume` m³ down into the cells `into`. What they have no room for
+/// backs up into the nearest cells joined to them that have room, ring by
+/// ring, as a sheet no deeper than `BACKED_UP` in each: poured whole into the
+/// first open cell it reached, it would stand there as a column metres high.
+/// Returns what found no room, m³, and the cells looked through, `into`
+/// first.
+fn back_up(
+    graph: &SpanGraph,
+    cells: &mut FieldCells,
+    into: &[SpanIndex],
+    volume: f64,
+) -> (f64, SmallVec<[SpanIndex; 32]>) {
     let mut left = cells.pour_into(into, volume);
     let mut reached: SmallVec<[SpanIndex; 32]> = into.iter().copied().collect();
     let mut ring = 0..reached.len();
@@ -130,14 +157,7 @@ pub(in crate::water::field) fn set_down(
         ring = outer..reached.len();
         left = cells.pour_up_to(&reached[ring.clone()], left, BACKED_UP);
     }
-    left = cells.pour_into(&reached[into.len()..], left);
-    if left > 0.0 {
-        let over = left / into.len() as f64 / CELL_AREA;
-        for &cell in into {
-            *cells.depth_mut(cell) += over;
-        }
-    }
-    0.0
+    (left, reached)
 }
 
 /// Have `fall`'s water push the water it lands in the way it flies: on each

@@ -639,6 +639,47 @@ fn the_last_of_a_fall_backs_up_out_of_a_full_cave() {
 }
 
 #[test]
+fn a_spent_fall_backs_up_out_of_a_full_cave_as_it_comes_due() {
+    // A ledge at 4 m over a cave three columns long that opens onto a pool.
+    let (graph, mut cells) = chunk_of(|i, k| match i {
+        3 if k == 5 => open(4.0),
+        4..=6 if k == 5 => roofed(0.0, 6.0),
+        7.. if k == 5 => open(0.0),
+        _ => open(50.0),
+    });
+    *cells.depth_mut(cell(3, 5)) = 0.5;
+    pour(&mut cells, 3, 5, 0.5);
+    let mut found = Falls::default();
+    let dt = 1.0 / 60.0;
+    for _ in 0..(2.0 / dt) as usize {
+        found.find(&graph, &mut cells, None, dt);
+    }
+    // The cave fills, and the fall stops, with this much in the air.
+    const ALOFT: f64 = 1.5;
+    pour(&mut cells, 3, 5, 0.0);
+    for i in 4..=6 {
+        *cells.depth_mut(cell(i, 5)) = 6.0;
+    }
+    let fall = &mut found.chunks[0][0];
+    fall.aloft = ALOFT;
+    let coming_down = fall.coming_down() as f64;
+    assert!(coming_down > 0.5);
+
+    let even = ALOFT * dt as f64 / coming_down;
+    let before = cells.volume();
+    let mut held = before;
+    for _ in 0..(2.0 * coming_down / dt as f64) as usize {
+        found.find(&graph, &mut cells, None, dt);
+        let came = cells.volume() - held;
+        assert!(came < 1.5 * even, "{came} m³ in a step, evenly {even}");
+        held += came;
+    }
+    assert!(found.is_empty() && found.aloft() == 0.0);
+    assert!((held - before - ALOFT).abs() < 1.0e-9, "all of it is down");
+    assert!((4..=6).all(|i| cells.room(cell(i, 5)).abs() < 1.0e-9));
+}
+
+#[test]
 fn an_arc_that_meets_water_pressed_under_a_roof_comes_down_before_it() {
     // Shallow open water below a ledge 1 m high, and from 2 m out a
     // cavity under a roof at 1 m, filled to it.
