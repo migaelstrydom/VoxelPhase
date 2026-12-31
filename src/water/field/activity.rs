@@ -2,6 +2,7 @@
 //! any flow into it, an edit or a source wakes it again.
 
 use super::cells::FieldCells;
+use super::faces::{face_owners, Face};
 
 /// Fastest a face may carry water in a chunk that counts as calm, m²/s: at a
 /// metre's depth, a millimetre a second.
@@ -14,7 +15,8 @@ const SLEEP_AFTER: f32 = 2.0;
 /// long enough. Returns the number of chunks still awake.
 pub fn settle(cells: &mut FieldCells, dt: f32) -> usize {
     let mut awake = 0;
-    for chunk in &mut cells.chunks {
+    let mut slept = Vec::new();
+    for (slot, chunk) in cells.chunks.iter_mut().enumerate() {
         if !chunk.awake {
             continue;
         }
@@ -33,8 +35,24 @@ pub fn settle(cells: &mut FieldCells, dt: f32) -> usize {
             chunk.awake = false;
             chunk.faces.iter_mut().for_each(|f| f.q = 0.0);
             chunk.boundary.iter_mut().for_each(|f| f.q = 0.0);
+            slept.push(slot);
         } else {
             awake += 1;
+        }
+    }
+    // Nothing steps a face between two chunks asleep, so it carries nothing.
+    for slot in slept {
+        for owner in face_owners(cells.chunks[slot].coord) {
+            let Some(owner) = cells.slot_of(owner) else {
+                continue;
+            };
+            if cells.chunks[owner].awake {
+                continue;
+            }
+            let into = |face: &&mut Face| face.b.slot as usize == slot;
+            for face in cells.chunks[owner].faces.iter_mut().filter(into) {
+                face.q = 0.0;
+            }
         }
     }
     awake
