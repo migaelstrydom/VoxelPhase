@@ -730,6 +730,10 @@ fall_in`); blocks and boulders do.
 
 **☑ Fixed** so. No corner of the table's four drops stands past 0.40 m on any frame now.
 
+**☑ Also fixed:** a hard impact held its dent at the 0.4 m cap for up to 4 s, as the ripples' step
+held the height there and not the motion. What meets the cap stops, so the dent closes within a
+second and rebounds.
+
 ### B2 ✔ ☑ Floats hang in the water instead of bobbing, more so at a higher frame rate
 
 Bobbing and wakes push the surface by metres per frame, not per second

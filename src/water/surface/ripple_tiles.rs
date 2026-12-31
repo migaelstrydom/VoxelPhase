@@ -499,8 +499,10 @@ impl RippleTiles {
                     // edge it guards comes to rest at the still surface.
                     let settle = 1.0 + (sponge_z[k].max(sponge_x[i]) + tile.breaking[cell]) * dt;
                     let cap = tile.cap[cell];
-                    let h = ((tile.height[cell] + v * dt) / settle).clamp(-cap, cap);
-                    tile.velocity[cell] = v;
+                    let free = (tile.height[cell] + v * dt) / settle;
+                    let h = free.clamp(-cap, cap);
+                    // What meets the cap stops there.
+                    tile.velocity[cell] = if h == free { v } else { 0.0 };
                     tile.height[cell] = h;
                     energy += h * h + (v * dt) * (v * dt);
                 }
@@ -992,6 +994,21 @@ mod tests {
 
     /// Carrying ripples must not smear them: a ring carried by a current
     /// keeps nearly the energy it keeps in still water.
+    #[test]
+    fn a_hard_push_leaves_no_hole_standing() {
+        let mut ripples = RippleTiles::default();
+        let push = Disturbance::Velocity(-60.0);
+        ripples.disturb(4.0, 4.0, 1.0, push, &Everywhere);
+        ripples.step(1.0 / 60.0, &Everywhere);
+        let cap = RippleConfig::default().max_height;
+        assert_eq!(ripples.height_at(4.0, 4.0), -cap);
+        for _ in 0..60 {
+            ripples.step(1.0 / 60.0, &Everywhere);
+        }
+        let after = ripples.height_at(4.0, 4.0);
+        assert!(after > -0.1 * cap, "{after} m a second on");
+    }
+
     #[test]
     fn a_current_carries_ripples_without_smearing_them() {
         let energy = |speed: f32| {
