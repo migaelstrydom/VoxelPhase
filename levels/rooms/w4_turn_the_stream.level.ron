@@ -87,8 +87,6 @@ Level(
     water: Some((
         bodies: [
             Spring(position: (11.0, 9.5, 1.8), direction: (0.0, 0.0, 1.5), discharge: 10.0),
-            // Where the channel runs off the room's edge.
-            Sink(min: (8.0, -8.0, 36.0), max: (14.0, 12.0, 48.0)),
         ],
     )),
 

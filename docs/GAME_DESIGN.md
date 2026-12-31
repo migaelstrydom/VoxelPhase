@@ -306,10 +306,12 @@ against.
   stands behind it. A breach that must fill something to a height has to be
   above that height: W1's pit stops rising at the top of a hole cut at chest
   height, short of the island, and fills to it from a hole 4.5 m up.
-- **A stream needs somewhere to go.** A spring never stops; a channel whose
-  sink does not drain it fills and spills over everything. Run the channel
-  past the room's edge and make the sink box generous, then watch a long run
-  in `level_viewer` before trusting it.
+- **A stream needs somewhere to go.** A spring never stops; a channel that
+  does not drain fills and spills over everything. Run it out to the room's
+  edge, where its water falls off the world, then watch a long run in
+  `level_viewer` before trusting it. A `Sink` empties the cells in its box, so
+  the water stops dead at the box's side: keep one for where that is out of
+  sight.
 - **Soft ground takes grip and bounce.** Grass, dirt and sand give
   whatever touches them their own friction and the lower of the two
   restitutions: ice grips on them, and a ball dies. Lay rock where a thing
