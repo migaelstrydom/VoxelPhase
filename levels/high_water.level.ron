@@ -65,15 +65,19 @@
 //   cliff, to above the water's first level. Sand frames it, to be seen from the
 //   rim through the water.
 // - The tunnel of 4 is straight and 6 m long: the water runs under pressure through no
-//   more than 16 cells of half a metre. Its roof rises from 5 m to 8 m towards the pit,
-//   for the throw; the water stands over all but the last 2 m of it, so a pit
-//   that is flooded cannot be swum through.
+//   more than 16 cells of half a metre. Its roof rises from 6 m to 8 m towards the pit,
+//   for the throw, and for the dam to be seen from 8 m behind who stands there. The
+//   water stands over all but the last 2 m of it, so a pit that is flooded cannot
+//   be swum through.
 // - Pool, pit and shaft of 4 come to one level, 21, whatever part of the dam is hit: it
 //   is their areas that set it. The shaft's lip is half a metre over that.
-// - The dam of 4 is set back in a niche that opens on the tunnel. From the pit's floor
-//   and steps it is all but out of reach, so that who lets the water go is in the
-//   tunnel or behind it. Who is not blasts through the wall at the water's
-//   level, about six grenades.
+// - The dam of 4 is set back in a niche with a lid, 4 m over the pit's floor, and a fin
+//   stands between it and the steps: it is hit from the tunnel and the shaft and hardly from
+//   anywhere else. Whoever lets the water go is then in its way up. If not, 7
+//   more grenades go through the wall at the water's level. The earth in it is the
+//   height to hit, and shows in the shade, where sand is as grey as rock.
+// - The wall of 4 is 6 m thick and 13 m at its north end, which can be walked to: 10
+//   grenades went through 6 m.
 // - A curtain of sand hangs over the flume's bed, for one that stood on it is floated
 //   over. The first hangs 1.6 m up and holds the shell most of a minute; the others 1.9 m, so
 //   that what a hit leaves of them is under water. They cross the whole flume:
@@ -162,8 +166,9 @@ Level(
                         Mass(outline: (points: [(-50.0, -78.0), (-36.0, -78.0), (-36.0, -66.0), (-50.0, -66.0)], sharp: true), top: 25.5, rim: 21.5, bottom: 21.5),
                         Mass(outline: (points: [(-31.0, -93.0), (-25.0, -93.0), (-25.0, -75.0), (-31.0, -75.0)], sharp: true), top: 30.0, rim: 10.5, bottom: 10.5),
                         Mass(outline: (points: [(-25.0, -93.0), (-10.0, -93.0), (-10.0, -80.0), (-25.0, -80.0)], sharp: true), top: 21.5, rim: 10.5, bottom: 10.5),
+                        Mass(outline: (points: [(-25.0, -93.0), (-18.0, -93.0), (-18.0, -88.0), (-25.0, -88.0)], sharp: true), top: 30.0, rim: 10.5, bottom: 10.5),
                         Hollow(outline: (points: [(-57.0, -91.5), (-41.0, -91.5), (-41.0, -79.0), (-57.0, -79.0)], sharp: true), floor: 17.0),
-                        Hollow(outline: (points: [(-42.0, -86.25), (-36.5, -86.25), (-36.5, -81.75), (-42.0, -81.75)], sharp: true), floor: 17.0),
+                        Hollow(outline: (points: [(-42.0, -86.25), (-36.5, -86.25), (-36.5, -81.75), (-42.0, -81.75)], sharp: true), floor: 17.5),
                         Hollow(outline: (points: [(-37.0, -88.0), (-31.0, -88.0), (-31.0, -80.0), (-37.0, -80.0)], sharp: true), floor: 13.5),
                         Hollow(outline: (points: [(-32.0, -85.5), (-24.5, -85.5), (-24.5, -82.5), (-32.0, -82.5)], sharp: true), floor: 13.5),
                         Hollow(outline: (points: [(-25.0, -86.5), (-20.0, -86.5), (-20.0, -81.5), (-25.0, -81.5)], sharp: true), floor: 13.5),
@@ -175,8 +180,12 @@ Level(
                     ]),
                     Platform(center: (-30.0, 30.0, -84.0), half_extents: (1.0, 2.0), thickness: 8.5, material: Rock),
                     Platform(center: (-28.0, 30.0, -84.0), half_extents: (1.0, 2.0), thickness: 10.0, material: Rock),
-                    Platform(center: (-26.0, 30.0, -84.0), half_extents: (1.0, 2.0), thickness: 11.5, material: Rock),
-                    Platform(center: (-41.5, 22.0, -84.0), half_extents: (0.5, 3.0), thickness: 5.5, material: Sand),
+                    Platform(center: (-26.0, 30.0, -84.0), half_extents: (1.0, 2.0), thickness: 10.5, material: Rock),
+                    Platform(center: (-35.25, 25.5, -81.12), half_extents: (2.25, 0.62), thickness: 12.5, material: Rock),
+                    Platform(center: (-38.75, 25.5, -84.0), half_extents: (2.25, 3.0), thickness: 1.5, material: Rock),
+                    Platform(center: (-41.5, 18.5, -84.0), half_extents: (0.5, 3.0), thickness: 1.5, material: Sand),
+                    Platform(center: (-41.5, 20.5, -84.0), half_extents: (0.5, 3.0), thickness: 2.0, material: Dirt),
+                    Platform(center: (-41.5, 22.0, -84.0), half_extents: (0.5, 3.0), thickness: 1.5, material: Sand),
                     Platform(center: (-41.25, 25.5, -84.0), half_extents: (0.75, 3.0), thickness: 3.5, material: Rock),
                     // 5, Ride: the lake, its dam, the thick rock round the flume's head.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [

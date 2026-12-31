@@ -123,9 +123,9 @@ fn raft() -> Vec<Beat> {
 fn lift() -> Vec<Beat> {
     vec![
         walk((-39.0, -69.5), (-39.1, -78.9)).named("to the steps"),
-        walk((-39.1, -79.0), (-32.4, -79.0)).named("down the steps"),
-        walk((-32.4, -79.0), (-33.0, -84.0)).named("across the pit"),
-        walk((-33.0, -84.0), (-22.5, -84.0)).named("through the tunnel"),
+        walk((-39.1, -79.0), (-32.0, -79.0)).named("down the steps"),
+        walk((-32.0, -79.0), (-32.0, -84.0)).named("across the pit"),
+        walk((-32.0, -84.0), (-22.5, -84.0)).named("through the tunnel"),
         lob(27.0, [-22.5, 13.5, -84.0], [-41.0, 19.6, -84.0]).named("the pool's dam"),
         swim((-22.5, -84.0), (-20.6, -84.0)),
         jump(1.2, 1.0, 0.0).named("out of the shaft"),
