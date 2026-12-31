@@ -47,6 +47,7 @@ use crate::traversal::{carriers, PathFrame, PhysicsCaster, TraversalPlanState};
 use crate::water::WaterWorld;
 use crate::water_audit::WaterAudit;
 
+use super::boatman::Boatman;
 use super::cues;
 use super::objective::Standing;
 use super::pilot::Pilot;
@@ -121,6 +122,7 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     }
     place_character(&mut harness, character, scenario)?;
     cues::check(harness.world(), &scenario.script)?;
+    let mut boatman = Boatman::wanted(harness.world(), &scenario.script)?;
 
     let duration = scenario.script.duration();
     let tile_times = tile_times(duration, config);
@@ -134,9 +136,12 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     let mut surface = None;
     let mut water = config.audit_water.then(WaterAudit::default);
 
-    while let Some((intent, beat)) = pilot.intent(time, dt, |beat, cue| {
+    while let Some((mut intent, beat)) = pilot.intent(time, dt, |beat, cue| {
         cues::given(harness.world(), character, beat, cue)
     }) {
+        if let (Some(boatman), Some(boating)) = (&mut boatman, beat.boating) {
+            boatman.work(harness.world(), character, boating, dt, &mut intent);
+        }
         let asked_speed = asked_speed(&harness, character, &intent);
         drive(&mut harness, character, intent);
         let (eye, look) = scenario.camera.frame(body, surface);

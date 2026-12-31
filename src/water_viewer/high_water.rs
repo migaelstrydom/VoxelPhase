@@ -77,7 +77,7 @@ fn scenario(
             probe("pool", -49.0, 19.0, -84.0),
             probe("lift pit", -34.0, 15.0, -84.0),
             probe("shaft", -22.5, 15.0, -84.0),
-            probe("lake", 10.0, 26.0, -54.0),
+            probe("lake", 20.0, 26.0, -54.0),
         ],
         camera: (Point3::new(-75.0, 85.0, 85.0), Point3::new(5.0, 5.0, -15.0)),
     }

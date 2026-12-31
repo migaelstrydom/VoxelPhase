@@ -68,6 +68,18 @@ pub struct Beat {
     /// Ends the beat when it comes, `duration` being the longest it waits. It
     /// takes a level to give one: only the character_viewer's pilot looks.
     pub until: Option<Cue>,
+    /// What to do about something afloat, in place of `direction` and `jump`.
+    /// It takes a level to have any: only the character_viewer does it.
+    pub boating: Option<Boating>,
+}
+
+/// Something afloat to be got onto, and a place over the water to leap at from
+/// it, wherever it has drifted by then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Boating {
+    /// Where it lies as the level begins, by which it is known.
+    pub craft: Point3<f32>,
+    pub place: Point3<f32>,
 }
 
 impl Beat {
@@ -87,6 +99,17 @@ impl Beat {
             timed: false,
             grab: false,
             until: None,
+            boating: None,
+        }
+    }
+
+    /// Get onto what is afloat and leap off it, as `boating` says, over and
+    /// over for `duration`.
+    pub fn boat(duration: f32, boating: Boating) -> Self {
+        Self {
+            label: "boat",
+            boating: Some(boating),
+            ..Self::stand(duration)
         }
     }
 

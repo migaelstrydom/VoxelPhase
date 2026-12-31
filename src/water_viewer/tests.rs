@@ -4,7 +4,7 @@
 use nalgebra::Point3;
 use rayon::prelude::*;
 
-use crate::level::WaterBody;
+use crate::level::{LevelObject, WaterBody};
 use crate::terrain::BlastConfig;
 use crate::water::field::WaterField;
 
@@ -336,8 +336,8 @@ fn high_water_let_go_opens_every_way_on() {
         ),
         (
             "cistern",
-            7.5..10.0,
-            "a hop from the solid at 9.2, and not over the rim, 10.0",
+            9.1..9.8,
+            "the shell under the solid, and kept in by the rim, 10.0",
         ),
     ] {
         let level = last(name).unwrap_or_else(|| panic!("{name} is dry: {why}"));
@@ -346,6 +346,43 @@ fn high_water_let_go_opens_every_way_on() {
             "{name} stands at {level}, not in {wanted:?}: {why}"
         );
     }
+}
+
+/// High Water's promise of the shell: with the cistern as full as the lake
+/// makes it the solid is out of a swimmer's reach, and well within a leap off
+/// the shell even if a good part of the water is lost on the way.
+#[test]
+fn high_water_solid_takes_the_shell() {
+    /// How high over still water the middle of a solid is at most that is
+    /// taken with a swimmer's best jump, and with one off the floating shell,
+    /// m: tried at every 0.2 m with the player's own jump.
+    const SWIMMER: f32 = 2.8;
+    const OFF_THE_SHELL: f32 = 4.2;
+    /// How far short the swimmer has to fall, and what there has to be to
+    /// spare off the shell, m.
+    const SHORT: f32 = 0.4;
+    const SPARE: f32 = 0.5;
+
+    let level = find("high_water_let_go").unwrap().level().unwrap();
+    let solid = level
+        .objects()
+        .find_map(|(_, object)| match object {
+            LevelObject::Solid { pos, .. } => Some(pos.1),
+            _ => None,
+        })
+        .unwrap();
+    let run = run("high_water_let_go");
+    let cistern = probe(&run, "cistern");
+    let fullest = cistern.iter().flatten().fold(f32::MIN, |a, b| a.max(*b));
+    let over = solid - fullest;
+    assert!(
+        over > SWIMMER + SHORT,
+        "the solid is {over} m over the fullest water, and a swimmer takes it at {SWIMMER}"
+    );
+    assert!(
+        over < OFF_THE_SHELL - SPARE,
+        "the solid is {over} m over the fullest water, and a leap off the shell reaches {OFF_THE_SHELL}"
+    );
 }
 
 /// High Water's promise on the ride: each curtain of sand crosses the whole

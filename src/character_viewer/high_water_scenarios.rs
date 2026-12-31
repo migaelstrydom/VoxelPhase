@@ -3,7 +3,7 @@
 
 use nalgebra::Point3;
 
-use crate::anim_viewer::Beat;
+use crate::anim_viewer::{Beat, Boating, Cue};
 
 use super::moves::{
     await_platform, carried, in_order, jump, lob, run, running_jump, swim, throw, walk,
@@ -11,14 +11,14 @@ use super::moves::{
 use super::scenario::{CameraRig, Judged, Scenario};
 
 /// Where it begins, `(x, z)`: the foot of the ramp out of the cistern.
-const START: (f32, f32) = (12.0, 27.6);
+const START: (f32, f32) = (12.0, 34.0);
 
-/// Under the solid, `(x, z)`.
-const SOLID: (f32, f32) = (12.0, 13.0);
+/// The shell where it waits in the flume, and the solid over the cistern.
+const SHELL: Point3<f32> = Point3::new(41.0, 24.0, -54.0);
+const SOLID: Point3<f32> = Point3::new(15.5, 12.75, 15.0);
 
-/// How often they turn back under the solid and jump at it, as the cistern
-/// fills: about 3 s each.
-const TRIES: usize = 20;
+/// The longest they are at it with the shell under the solid, s.
+const AT_IT: f32 = 150.0;
 
 pub fn catalogue() -> Vec<Scenario> {
     vec![high_water()]
@@ -84,7 +84,7 @@ fn drain() -> Vec<Beat> {
         walk((-34.4, 19.7), (-23.2, 19.0)).named("round the rim"),
         walk((-23.2, 19.0), (-23.2, 7.5)).named("down the ramp"),
         walk((-23.2, 7.5), (-29.0, 7.5)).named("to the passage"),
-        walk((-29.0, 7.5), (-29.0, -5.0)).named("through"),
+        swim((-29.0, 7.5), (-29.0, -5.0)).named("through"),
         walk((-29.0, -5.0), (-29.0, -12.0)).named("through"),
         walk((-29.0, -12.0), (-29.0, -18.0)).named("through"),
         walk((-29.0, -18.0), (-29.0, -26.4)).named("to the dock"),
@@ -131,8 +131,8 @@ fn lift() -> Vec<Beat> {
         walk((-17.8, -84.0), (-11.2, -84.0)).named("to the dock"),
         await_platform(1.2, -8.4, 21.45, -84.0).named("wait for it"),
         walk((-11.2, -84.0), (-8.6, -83.8)).named("aboard"),
-        await_platform(0.5, 6.0, 29.35, -71.65).named("ride"),
-        walk((6.0, -71.6), (6.0, -68.6)).named("off"),
+        await_platform(0.5, 14.0, 29.35, -71.65).named("ride"),
+        walk((14.0, -71.6), (14.0, -68.6)).named("off"),
     ]
 }
 
@@ -140,7 +140,7 @@ fn lift() -> Vec<Beat> {
 /// each curtain of sand as they come up to it.
 fn ride() -> Vec<Beat> {
     vec![
-        walk((6.0, -68.6), (29.4, -68.5)).named("round the lake"),
+        walk((14.0, -68.6), (29.4, -68.5)).named("round the lake"),
         walk((29.4, -68.5), (29.5, -62.5)).named("round the lake"),
         walk((29.5, -62.5), (33.0, -60.0)).named("down"),
         walk((33.0, -60.0), (33.2, -56.8)).named("down"),
@@ -154,29 +154,28 @@ fn ride() -> Vec<Beat> {
         carried(7.0, 47.4, -19.7),
         throw(0.3, -1.0, 0.0, 1.0).named("the second"),
         carried(5.5, 40.9, -13.2),
-        throw(10.0, -1.0, 0.0, 1.0).named("the third"),
+        throw(6.0, -1.0, 0.0, 1.0).named("the third"),
     ]
 }
 
-/// From where the flume drops them, north-east of the solid, to under it,
-/// jumping as the water rises; then to the brazier.
+/// The shell, wherever the water has taken it, and off it at the solid; then
+/// to the brazier, level with the ramp first, from whichever side.
 fn home() -> Vec<Beat> {
-    let (x, z) = SOLID;
-    let back_under = [
-        swim((x + 9.0, z), SOLID),
-        swim((x - 9.0, z), SOLID),
-        swim((x, z - 9.0), SOLID),
-        swim((x, z + 9.0), SOLID),
-        Beat::hop(1.0).named("jump at it"),
-    ];
-    let mut beats: Vec<Beat> = std::iter::repeat_n(back_under, TRIES).flatten().collect();
-    beats.extend([
-        swim(SOLID, (x, 31.0)).named("to the ramp"),
-        walk((x, 31.0), (x, 35.0)).named("up the ramp"),
-        walk((x, 35.0), (x, 39.0)).named("up the ramp"),
-        walk((x, 39.0), (x, 43.0)).named("up the ramp"),
-        walk((x, 43.0), (x, 46.0)).named("to the brazier"),
+    let boating = Boating {
+        craft: SHELL,
+        place: SOLID,
+    };
+    let x = START.0;
+    vec![
+        Beat::boat(AT_IT, boating)
+            .until(Cue::SolidsTaken)
+            .named("the shell and the solid"),
+        swim((x + 9.0, SOLID.z), (x, SOLID.z)),
+        swim((x - 9.0, SOLID.z), (x, SOLID.z)),
+        swim((x, SOLID.z), (x, 36.5)).named("to the ramp"),
+        walk((x, 36.5), (x, 40.0)).named("up the ramp"),
+        walk((x, 40.0), (x, 43.0)).named("up the ramp"),
+        walk((x, 43.0), (x, 45.0)).named("to the brazier"),
         Beat::stand(1.0),
-    ]);
-    beats
+    ]
 }

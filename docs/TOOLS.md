@@ -103,7 +103,7 @@ the plan drive the character, as it does in game unless F8 turns it off.
 | `outcrop_doorway`, `outcrop_over` | Run through the two glazed arches of the test arena's big dome, bursting both; hop onto a smaller dome and walk over it. |
 | `shrub_*` | Wade through the Shrub Garden's hedge, blast a shrub loose, kick a loose clump and shove one off the terrace (`FOLIAGE.md`). |
 | `harm_*` | Walk off a 9.6 m plateau; set off a grenade at a wall close by, walked clear of (knocked onto the front, the back, or over sideways) and stood by (knocked down hardest, down longest) (`src/harm/`). The `harm` transitions name each blow's band and how sudden it was; a knockdown shows as `down`, `gathering` and `rising`; the pose column names the posture the knocked-down figure is drawn in (`animation::humanoid::down`). |
-| `room_*`, `crossing` | Play the puzzle rooms (`levels/rooms/`), or `levels/peak_to_peak.level.ron`, through from the first throw to the exit. |
+| `room_*`, `crossing`, `high_water` | Play the puzzle rooms (`levels/rooms/`), `levels/peak_to_peak.level.ron` or `levels/high_water.level.ron` through from the first throw to the exit. |
 | `garden_weigh` | Carry the sphere and the cone of Archimedes' Garden to the balance's empty pan and wait for the beam to come level against the cylinder. |
 | `ferry_ride` | Hop onto the ferry fish as it passes the south cliff of `levels/ferry_fish.level.ron`, ride it round the strait and hop off onto the north cliff. |
 | `thistle_ride`, `ferry_tail` | Board the flying thistle of `levels/thistle_strait.level.ron`, ride it over the strait and hop off; or board it the same way, walk back onto its tail stalk and ride there round the strait's east end. |
@@ -113,7 +113,8 @@ the plan drive the character, as it does in game unless F8 turns it off.
 
 **Scripts** can aim a throw up or down and carry (`Beat::grabbing`), and wait for a cue (`Cue`: a
 platform due at a stop or docked there, a place reached, the solids taken, a shock ring,
-`Cue::Shock`). A cue that never came is printed as `cue missed` in every report mode, a wait for a
+`Cue::Shock`). `Beat::boat` gets onto something afloat, wherever it has drifted, and leaps off it at
+a place over the water. A cue that never came is printed as `cue missed` in every report mode, a wait for a
 platform where none stops is refused, and a run judged by its level's objective that is not won
 fails the tool.
 

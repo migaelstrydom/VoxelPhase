@@ -3,9 +3,10 @@
 // greybox: the ways, not the looks.
 //
 // A horseshoe of islands round a cistern. The solid hangs over the cistern's
-// water, 3.5 m up, and the flume's mouth is over its rim. The way there is all the
+// water, 5 m up, and the flume's mouth is over its rim. The way there is all the
 // way round: up through four pools, each let go in its own fashion, to a lake
-// whose water carries them back down in a shell and lifts them to the solid.
+// whose water carries them back down in a shell and lifts the shell to where
+// the solid is a leap away from it.
 //
 //        -52        -28          0           30        60
 //     z  ┆           ┆           ┆            ┆         ┆
@@ -20,7 +21,7 @@
 //  -20       ▓▓▓▓▓▓▓ passage                    ≡≡ ╱
 //            ▓▓▓▓▓▓▓                             ╱
 //    0       ▓▓▓▓▓▓▓            ┌─────────────◢       flume's lip, 13.9
-//   11   ⌂ ▐  pit  │            │      ◇      │       cistern: water 5.7, rim 10
+//   11   ⌂ ▐  pit  │            │      ◇      │       cistern: water 7.6, rim 10
 //   20   ─────────┘ 2 Drain,    │             │
 //   26        ▭      14.5       └────┐ ☺ ┌────┘
 //   43         ╲▭ ┌───────────┐      │   │
@@ -36,61 +37,67 @@
 // well. 4 Lift: stage 2 turned round. A dry pit, a tunnel out of its foot, and a
 // shaft too deep to climb; from in there the pool's dam is in sight, back up the
 // tunnel, and its water comes after them and lifts them out. 5 Ride: aboard first,
-// then the dam, then each curtain of sand before the shell gets to it.
+// then the dam, then each curtain of sand before the shell gets to it; and in the
+// cistern back onto the shell, wherever it lies, and off it at the solid.
 //
 // What the numbers hold:
-// - The solid is 3.5 m over the water. A swimmer's best jump comes 0.8 m short of it.
-//   From the rims a running leap passes 2 m from its middle and it is taken at
-//   1.2. The rims are 13 m from it for this.
+// - The solid takes the shell. It is taken from 1.2 m off: by a swimmer's best jump
+//   up to 2.8 m over still water, by one off the floating shell up to 4.2 m. It hangs
+//   3.3 m over the cistern at its fullest, 9.5.
+// - It hangs over open water, 9 m and more from every rim: near a wall one grenade
+//   makes a step to leap from. A leap off a rim passes half a metre too far off.
+// - It hangs where the water leaves the shell: within 3 m of there, most times, if
+//   nobody touches it. A swimmer can shove it.
 // - The flume's lip is 3.9 m over the rim: lower than 3.2 m and it could be caught,
 //   and the flume climbed to the lake from the start.
-// - The cistern starts part full: the flood then has a metre to rise and not four, and
-//   whoever falls out of the flume falls into water. It is 26 m across;
-//   at 28 m the wait after landing grows from 28 s to 32 s at worst.
-// - The lake holds what the cistern takes to about its rim. A larger one goes
-//   on running over the rim and sweeps off whoever stands there.
-// - The lake is shallow so that a hit anywhere on its dam opens most of its depth. The
-//   rock round the flume's head is 4 m thick and more: through 1 m of it a throw
+// - The lake holds what fills the cistern from 7.6 to 9.5, under its rim. So it comes
+//   to one level every time, and nothing runs over the rim: a flood that did carried
+//   the shell off the island.
+// - The cistern starts nearly full: the water is high enough some 25 s after the
+//   shell lands, and whoever falls out of the flume falls into water.
+// - The lake is shallow so that a hit anywhere on its dam opens most of its depth.
+//   The rock round the flume's head is 4 m thick and more: through 1 m of it a throw
 //   at the dam's foot lets the lake out into the void.
-// - The lake's west wall is 7 m thick. It is the one that can be hit from
-//   an earlier island (3), and three grenades go through 3 m.
-// - No other water reaches the cistern: between the islands is open air. With
-//   500 m³ more in it (0.8 m) the solid is in a swimmer's reach. The tank of 1
-//   holds about 1500, the pit of 2 1200 and the pool of 4 1500, so any of them
-//   would do and the gaps must stay; the reservoir of 3 holds 100. The lake holds
-//   3300. The tank holds more than its pit, and runs over the far shelf.
+// - The lake's west wall is 7 m thick. It is the one that can be hit from an earlier
+//   island (3), and three grenades go through 3 m.
+// - No other water reaches the cistern: between the islands is open air. It takes
+//   1100 m³. The tank of 1 holds about 1500, the pit of 2 1200 and the pool of 4
+//   1500, so any of them on top of the lake would bring the solid into a swimmer's
+//   reach, and the gaps must stay; the reservoir of 3 holds 100. The tank holds more
+//   than its pit, and runs over the far shelf.
 // - A throw follows the camera's pitch only half way, so no dam can be hit from high
 //   over it: 2 has a shelf level with its own, 12 m off.
-// - A door under water is a drain. What leads out of 2 climbs, under the
-//   cliff, to above the water's first level. Sand frames it, to be seen from the
-//   rim through the water.
-// - The tunnel of 4 is straight and 6 m long: the water runs under pressure through no
-//   more than 16 cells of half a metre (conduits::LONGEST). Its roof rises from 6 m to 8 m towards the pit,
-//   for the throw, and for the dam to be seen from 8 m behind who stands there. The
-//   water stands over all but the last 2 m of it, so a pit that is flooded cannot
-//   be swum through.
-// - Pool, pit and shaft of 4 come to one level, 21, whatever part of the dam is hit: it
-//   is their areas that set it. The shaft's lip is half a metre over that.
-// - The dam of 4 is set back in a niche with a lid, 4 m over the pit's floor, and a fin
-//   stands between it and the steps: it is hit from the tunnel and the shaft and hardly from
-//   anywhere else. Whoever lets the water go is then in its way up. If not, 7
-//   more grenades go through the wall at the water's level. The earth in it is the
-//   height to hit, and shows in the shade, where sand is as grey as rock.
+// - A door under water is a drain. What leads out of 2 climbs, under the cliff, to
+//   above the water's first level. Sand frames it, to be seen from the rim through
+//   the water.
+// - The tunnel of 4 is straight and 6 m long: the water runs under pressure through
+//   no more than 16 cells of half a metre (conduits::LONGEST). Its roof rises from 6
+//   m to 8 m towards the pit, for the throw, and for the dam to be seen from 8 m
+//   behind who stands there. The water stands over all but the last 2 m of it, so a
+//   pit that is flooded cannot be swum through.
+// - Pool, pit and shaft of 4 come to one level, 21, whatever part of the dam is hit:
+//   it is their areas that set it. The shaft's lip is half a metre over that.
+// - The dam of 4 is set back in a niche with a lid, 4 m over the pit's floor, and a
+//   fin stands between it and the steps: it is hit from the tunnel and the shaft and
+//   hardly from anywhere else. Whoever lets the water go is then in its way up. If
+//   not, 7 more grenades go through the wall at the water's level, where it is marked
+//   with earth too; aimed up, for a flat throw off the water sinks. The earth in it
+//   is the height to hit, and shows in the shade, where sand is as grey as rock.
 // - The wall of 4 is 6 m thick and 13 m at its north end, which can be walked to: 10
 //   grenades went through 6 m.
 // - A curtain of sand hangs over the flume's bed, for one that stood on it is floated
-//   over. The first hangs 1.6 m up and holds the shell most of a minute; the others 1.9 m, so
-//   that what a hit leaves of them is under water. They cross the whole flume:
-//   the shell runs along the outside of the bends.
+//   over. The first hangs 1.6 m up and holds the shell most of a minute; the others
+//   1.9 m, so that what a hit leaves of them is under water. They cross the whole
+//   flume: the shell runs along the outside of the bends.
 // - The far shelf of 1 overhangs its pit by 2.5 m, against stairs of craters.
 // - A ramp goes down into the pit of 2: a drained pit is 8 m deep.
 // - The terrace of 1 is walled to the north and south, for the piper's bomb knocks
 //   whoever stands there about.
-// - The well of 3 is 5 m deep, or the flood throws the crate out over its lip (at
-//   3 m it does). A step half way up, too narrow for the crate, lets out whoever
-//   falls in with the crate blown up and no water in it.
-// - The platforms' decks stop 10 cm over the ground they are boarded from: level
-//   with it their petals cut into its edge, and a wider gap is fallen into.
+// - The well of 3 is 5 m deep, or the flood throws the crate out over its lip (at 3 m
+//   it does). A step half way up, too narrow for the crate, lets out whoever falls in
+//   with the crate blown up and no water in it.
+// - The platforms' decks stop 10 cm over the ground they are boarded from: level with
+//   it their petals cut into its edge, and a wider gap is fallen into.
 // - Nothing is spent for good: with the lake still held and every pool let go, the
 //   whole ring can be walked again, and without a throw but at 4: its tunnel is under
 //   water by then, and the way on is through the wall.
@@ -112,7 +119,7 @@ Level(
                         Mass(outline: (points: [(-4.0, -3.0), (28.0, -3.0), (28.0, 29.0), (-4.0, 29.0)], sharp: true), top: 10.0, rim: -2.0, bottom: -2.0),
                         Mass(outline: (points: [(5.5, 26.0), (18.5, 26.0), (18.5, 50.0), (5.5, 50.0)], sharp: true), top: 10.5, rim: 1.0, bottom: 1.0),
                         Hollow(outline: (points: [(-1.0, 7.0), (6.0, 0.0), (25.0, 0.0), (25.0, 19.0), (18.0, 26.0), (6.0, 26.0), (-1.0, 19.0)], sharp: true), floor: 3.5),
-                        Hollow(outline: (points: [(9.0, 25.0), (15.0, 25.0), (15.0, 42.0), (9.0, 42.0)], sharp: true), floor: 6.0, slope: Some((from: (12.0, 29.0), to: (12.0, 42.0), rise: 4.5))),
+                        Hollow(outline: (points: [(9.0, 25.0), (15.0, 25.0), (15.0, 42.0), (9.0, 42.0)], sharp: true), floor: 6.7, slope: Some((from: (12.0, 29.0), to: (12.0, 42.0), rise: 3.8))),
                         Hollow(outline: (points: [(13.0, 2.0), (23.0, 2.0), (23.0, 12.0), (13.0, 12.0)], sharp: true), floor: 0.0),
                     ]),
                     // 1, Rise: the pit, its far side a shelf that overhangs, and the tank.
@@ -184,15 +191,17 @@ Level(
                     Platform(center: (-26.0, 30.0, -84.0), half_extents: (1.0, 2.0), thickness: 10.5, material: Rock),
                     Platform(center: (-35.25, 25.5, -81.12), half_extents: (2.25, 0.62), thickness: 12.5, material: Rock),
                     Platform(center: (-38.75, 25.5, -84.0), half_extents: (2.25, 3.0), thickness: 1.5, material: Rock),
+                    Platform(center: (-31.0, 22.0, -89.5), half_extents: (0.6, 3.5), thickness: 2.0, material: Dirt),
+                    Platform(center: (-31.0, 22.0, -78.5), half_extents: (0.6, 3.5), thickness: 2.0, material: Dirt),
                     Platform(center: (-41.5, 18.5, -84.0), half_extents: (0.5, 3.0), thickness: 1.5, material: Sand),
                     Platform(center: (-41.5, 20.5, -84.0), half_extents: (0.5, 3.0), thickness: 2.0, material: Dirt),
                     Platform(center: (-41.5, 22.0, -84.0), half_extents: (0.5, 3.0), thickness: 1.5, material: Sand),
                     Platform(center: (-41.25, 25.5, -84.0), half_extents: (0.75, 3.0), thickness: 3.5, material: Rock),
                     // 5, Ride: the lake, its dam, the thick rock round the flume's head.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [], under: [], core: Rock, waver: 0.0), parts: [
-                        Mass(outline: (points: [(-4.0, -70.0), (31.0, -70.0), (31.0, -38.0), (-4.0, -38.0)], sharp: true), top: 29.4, rim: 21.7, bottom: 21.7),
-                        Hollow(outline: (points: [(-1.0, -67.0), (28.0, -67.0), (28.0, -41.0), (-1.0, -41.0)], sharp: true), floor: 24.2),
-                        Mass(outline: (points: [(-8.0, -70.0), (-3.0, -70.0), (-3.0, -38.0), (-8.0, -38.0)], sharp: true), top: 29.4, rim: 21.7, bottom: 21.7),
+                        Mass(outline: (points: [(14.0, -70.0), (31.0, -70.0), (31.0, -38.0), (14.0, -38.0)], sharp: true), top: 29.4, rim: 21.7, bottom: 21.7),
+                        Hollow(outline: (points: [(17.0, -67.0), (28.0, -67.0), (28.0, -41.0), (17.0, -41.0)], sharp: true), floor: 24.2),
+                        Mass(outline: (points: [(10.0, -70.0), (15.0, -70.0), (15.0, -38.0), (10.0, -38.0)], sharp: true), top: 29.4, rim: 21.7, bottom: 21.7),
                         Hollow(outline: (points: [(26.0, -57.5), (33.0, -57.5), (33.0, -50.5), (26.0, -50.5)], sharp: true), floor: 24.2),]),
                     Platform(center: (30.5, 29.4, -54.0), half_extents: (0.5, 4.5), thickness: 5.7, material: Sand),
                     Massif(skin: (top: [], side: [], under: [], core: Rock, waver: 0.0), parts: [
@@ -226,13 +235,13 @@ Level(
             ),
             anchors: [],
             objects: [
-                Solid(pos: (12.0, 9.2, 13.0), kind: Icosahedron),
+                Solid(pos: (15.5, 12.75, 15.0), kind: Icosahedron),
                 Brazier(pos: (12.0, 10.5, 46.0), radius: 2.0),
                 MovingPlatform(look: Thistle, waypoints: [(-27.6, 9.95, 43.0), (-43.0, 14.45, 26.6)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
                 MovingPlatform(look: Thistle, waypoints: [(-29.0, 13.95, -29.6), (-29.0, 17.95, -44.4)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
                 Crate(pos: (-24.0, 14.05, -55.0), size: 1.0),
                 MovingPlatform(look: Thistle, waypoints: [(-24.0, 21.65, -62.2), (-34.4, 25.45, -68.5)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
-                MovingPlatform(look: Thistle, waypoints: [(-8.4, 21.45, -84.0), (6.0, 29.35, -71.65)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
+                MovingPlatform(look: Thistle, waypoints: [(-8.4, 21.45, -84.0), (14.0, 29.35, -71.65)], half_extents: (1.5, 0.15, 1.5), speed: 3.0, density: 300.0),
                 Dropped(OysterShell(pos: (41.0, 24.33, -54.0), yaw: 0.0)),
                 Piper(pos: (-24.0, 41.0)),
                 FishWalker(pos: (-26.5, 19.5)),
@@ -241,16 +250,16 @@ Level(
     ],
     placements: [Root(segment: "ring", origin: (0.0, 0.0, 0.0), yaw: 0.0)],
     connections: [],
-    player_spawn: (12.0, 7.0, 27.6),
+    player_spawn: (12.0, 9.2, 34.0),
     opening_view: (bearing: 0.0, down: 0.0),
     water: Some((
         bodies: [
-            Pool(seed: (18.0, 7.0), surface_level: 5.7),
+            Pool(seed: (18.0, 7.0), surface_level: 7.6),
             Pool(seed: (-13.0, 58.0), surface_level: 14.6),
             Pool(seed: (-29.0, 11.0), surface_level: 12.5),
             Pool(seed: (-36.0, -55.0), surface_level: 20.7),
             Pool(seed: (-49.0, -84.0), surface_level: 25.0),
-            Pool(seed: (10.0, -54.0), surface_level: 28.6),
+            Pool(seed: (20.0, -54.0), surface_level: 28.6),
         ],
     )),
     daylight: (
