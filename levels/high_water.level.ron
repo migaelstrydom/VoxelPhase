@@ -205,6 +205,13 @@ Level(
                     Path(points: [(60.98, 26.5, -35.01), (53.02, 26.5, -36.99)], width: 1.0, thickness: 3.2, material: Sand),
                     Path(points: [(48.9, 25.16, -18.1), (43.1, 25.16, -23.9)], width: 1.0, thickness: 2.9, material: Sand),
                     Path(points: [(42.4, 24.64, -11.6), (36.6, 24.64, -17.4)], width: 1.0, thickness: 2.9, material: Sand),
+                    // The flume's walls and floor thicker about them, on the outside: that is where grenades land.
+                    Path(points: [(58.46, 20.78, -41.82), (55.3, 19.52, -29.21)], width: 9.0, thickness: 3.0, material: Rock),
+                    Path(points: [(63.79, 25.78, -40.49), (60.64, 24.8, -27.88)], width: 3.0, thickness: 7.5, material: Rock),
+                    Path(points: [(53.12, 25.78, -43.15), (50.69, 24.81, -33.45)], width: 3.0, thickness: 7.5, material: Rock),
+                    Path(points: [(48.83, 19.09, -23.83), (36.81, 18.12, -11.81)], width: 9.0, thickness: 3.0, material: Rock),
+                    Path(points: [(52.72, 24.09, -19.94), (40.7, 23.3, -7.92)], width: 3.0, thickness: 7.5, material: Rock),
+                    Path(points: [(44.94, 24.09, -27.72), (32.92, 23.3, -15.7)], width: 3.0, thickness: 7.5, material: Rock),
                 ],
             ),
             anchors: [],
