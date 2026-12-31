@@ -82,7 +82,9 @@ below its old height.
   deep on both sides and with no ledge between (the faces the solver found a
   step across are the only ones asked), half of what stands over that slope
   goes to the lower side each step and gains no speed by it: what a
-  breaking wave loses to its own turbulence. Falls, fronts running out over
+  breaking wave loses to its own turbulence. What comes down over each face is
+  worked out from how the water stood, so it does not matter which is taken
+  first. Falls, fronts running out over
   a film and water under roofs are left alone.
 - **Conduits** (`conduits.rs`). Water pressed against a roof has no surface
   slope for the flow law to read: two full cells stand level whatever pushes on

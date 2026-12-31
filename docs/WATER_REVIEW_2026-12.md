@@ -1168,6 +1168,13 @@ leaves the results as they are or changes them once, on purpose.
 6. Then run the phases over chunks in parallel, and leave the refit on one thread:
    it only runs where water fills a space to its roof.
 
+**☑ Steps 1 to 5 are done.** `water_perf` prints a fingerprint of the water, by which steps 2 to 4
+were seen to change nothing on nine levels. Breaking works out every transfer from the depths as
+they stood, a cell with several steep faces giving or taking less over each; taken in reverse,
+the faces give the same water to a rounding. Every pass of a substep now writes only its own
+chunk's faces or cells, so step 6 would be a small change to `solver.rs` and `limits.rs`, if it
+is ever wanted.
+
 The drawing needs one thing of its own first: the snapshot of Q2, so that a surface
 never reads the field while it steps.
 
@@ -1223,10 +1230,10 @@ So that nobody spends time on them again:
    from one snapshot (Q2). Prototypes exist for all four.
 4. ☑ **The small faults that are sure**: B1 (one line), D9 (two), B4, F6, F7, B5, then F4 with
    F5.
-5. **The performance work that needs no split**: surfaces read on threads (P1), the four
+5. ☑ **The performance work that needs no split**: surfaces read on threads (P1), the four
    savings of P2, then the momentum pass on threads (P1). Each with a test that the result
    is the same to the bit. Then measure again.
-6. **The clean-up that splitting needs (section 7)**, starting with the test that pins
+6. ☑ **The clean-up that splitting needs (section 7)**, starting with the test that pins
    the solver's results down. Worth doing for its own sake: Q2 and Q4 are where new bugs
    would come from.
 7. **The split itself**, for the last millisecond, if it is still wanted by then.
