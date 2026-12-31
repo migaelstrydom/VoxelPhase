@@ -79,7 +79,7 @@ steps, in order; none is large.
 | F2 ✔ ☑ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
 | F3 ✔ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
 | F4, F5 ✔ | Sleeping chunks go out of step, or flap | steps of up to 16 mm; cost | small |
-| F6 ✔ | A pump fills a pocket past its roof | none in a shipped level yet | small |
+| F6 ✔ ☑ | A pump fills a pocket past its roof | none in a shipped level yet | small |
 | B1 ✔ ☑ | A block's splash goes past its cap | spikes that strobe | one line; prototype |
 | B2 ✔ ☑ | Bobbing and wakes act per frame | floats hang instead of bobbing | small, then a play test |
 | B4 ✔ ☑ | Water wakes bodies it does not touch | nothing over the sea ever rests | small; tried |
@@ -623,7 +623,7 @@ water_park, 0.5 % on island_sea). A cost, not a glitch.
 
 **Fix.** Put the waking bar above the sleeping one, together with F4.
 
-### F6 ✔ A pump pours over a full pocket's roof without limit
+### F6 ✔ ☑ A pump pours over a full pocket's roof without limit
 
 `Pump::run` adds its share to each landing cell without asking for room
 (`pumps.rs:170-174`). Springs had the same fault and were fixed in 1f1bfbec;
@@ -633,6 +633,8 @@ No shipped level has a roof within reach of a pump, so this waits for one that
 does.
 
 **Fix.** Give pumps the springs' room check.
+
+**☑ Fixed** so: what there is no room for where a pump pours, it does not draw.
 
 ### F7 ✔ An opening below a column's usual floor passes no water
 

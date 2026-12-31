@@ -8,7 +8,8 @@
 //! ```
 //!
 //! A pump makes no water and loses none: what it cannot draw it does not
-//! pour, so one whose intake stands dry is still. Whoever owns a pump names
+//! pour, so one whose intake stands dry is still, and what there is no room
+//! for where it pours it does not draw. Whoever owns a pump names
 //! it, says where it stands ([`PumpPlacement`]) and moves it as its body
 //! moves.
 
@@ -150,7 +151,14 @@ impl Pump {
             .collect();
         let standing: f64 = over.iter().sum::<f64>() * CELL_AREA;
         let wanted = self.placement.rate.max(0.0) as f64 * dt as f64;
-        let drawn = wanted.min(standing);
+        let offered = wanted.min(standing);
+        let lost = self.landing.is_empty();
+        let held_back = if lost {
+            0.0
+        } else {
+            cells.pour_into(&self.landing, offered)
+        };
+        let drawn = offered - held_back;
         self.discharge = if dt > 0.0 {
             (drawn / dt as f64) as f32
         } else {
@@ -162,17 +170,15 @@ impl Pump {
         let share = drawn / standing;
         for (&at, over) in self.intake.iter().zip(&over) {
             *cells.depth_mut(at) -= over * share;
+        }
+        for at in self.intake.iter().chain(&self.landing) {
             cells.wake(at.slot as usize);
         }
-        if self.landing.is_empty() {
-            return drawn;
+        if lost {
+            drawn
+        } else {
+            0.0
         }
-        let rise = drawn / self.landing.len() as f64 / CELL_AREA;
-        for &at in &self.landing {
-            *cells.depth_mut(at) += rise;
-            cells.wake(at.slot as usize);
-        }
-        0.0
     }
 }
 
@@ -244,8 +250,38 @@ impl Pumps {
     }
 }
 
-#[cfg(all(test, feature = "water_scenarios"))]
+#[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::water::field::testing::{cell, chunk_of, open, roofed};
+
+    #[test]
+    fn a_pump_fills_a_pocket_to_its_roof_and_no_fuller() {
+        let (_, mut cells) = chunk_of(|i, _| if i == 5 { roofed(0.0, 1.0) } else { open(0.0) });
+        let (well, pocket) = (cell(2, 2), cell(5, 5));
+        *cells.depth_mut(well) = 8.0;
+        let mut pump = Pump {
+            placement: PumpPlacement {
+                intake: Point3::new(1.25, 0.0, 1.25),
+                outlet: Point3::new(2.75, 0.5, 2.75),
+                velocity: Vector3::zeros(),
+                rate: 1.0,
+            },
+            intake: vec![well],
+            landing: vec![pocket],
+            discharge: 0.0,
+        };
+        for _ in 0..60 {
+            pump.run(&mut cells, 1.0 / 60.0);
+        }
+        assert!((cells.depth(pocket) - 1.0).abs() < 1.0e-9);
+        assert!((cells.depth(well) - 7.0).abs() < 1.0e-9, "no more is drawn");
+        assert_eq!(pump.discharge, 0.0);
+    }
+}
+
+#[cfg(all(test, feature = "water_scenarios"))]
+mod in_a_pond {
     use super::*;
     use crate::water::field::WaterField;
     use crate::water_viewer::find;
