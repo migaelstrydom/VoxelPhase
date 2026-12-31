@@ -89,7 +89,7 @@ const REST_SPEED: f32 = 0.05;
 /// round and round does neither.
 const WATCHED: f32 = 10.0;
 const DRAINING: f64 = 1.0e-2;
-const SINKING: f64 = 1.0;
+const SINKING: f64 = 0.05;
 
 /// Random points read each frame, as floating bodies would.
 const READS: usize = 16;

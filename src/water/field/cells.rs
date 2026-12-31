@@ -28,7 +28,7 @@ use crate::water::geometry::{
 
 use super::activity::Activity;
 use super::conduits::Conduit;
-use super::faces::{Face, FaceRef, Flight, Push};
+use super::faces::{Face, FaceRef, Flight, Push, Standing, DIP_OPENS};
 use super::ground::ChunkGround;
 
 /// Plan area of one cell, m².
@@ -253,6 +253,23 @@ impl FieldCells {
         self.bed(at) as f64 + self.depth(at)
     }
 
+    /// How a cell's water stands.
+    pub fn standing(&self, at: SpanIndex) -> Standing {
+        let depth = self.depth(at);
+        Standing {
+            surface: self.bed(at) as f64 + depth,
+            depth,
+        }
+    }
+
+    /// How high the water of a cell stands against `face`, one of its own, m:
+    /// at its surface, but where the face opens below the cell's bed no higher
+    /// than it fills the dip there. A dry ledge over a hole puts no head on it.
+    pub fn level_at(&self, at: SpanIndex, face: &Face) -> f64 {
+        let filled = face.floor as f64 + self.depth(at) / DIP_OPENS as f64;
+        self.surface(at).min(filled)
+    }
+
     /// Foam riding a cell's water (`ChunkWater::foam`).
     pub fn foam(&self, at: SpanIndex) -> f32 {
         self.water[at.slot as usize].foam[at.flat as usize]
@@ -300,7 +317,7 @@ impl FieldCells {
     /// How deep water flows through a face (`Face::flow_depth`).
     pub fn flow_depth(&self, at: FaceRef) -> f32 {
         let face = self.face(at);
-        face.flow_depth(self.surface(self.owner(at)), self.surface(face.b))
+        face.flow_depth(self.standing(self.owner(at)), self.standing(face.b))
     }
 
     /// The discharge over a face, m²/s: positive from its `a` to its `b`.

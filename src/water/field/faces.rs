@@ -40,12 +40,25 @@ pub struct Face {
     pub ahead: Option<FaceRef>,
 }
 
+/// How a cell's water stands beside a face.
+#[derive(Debug, Clone, Copy)]
+pub struct Standing {
+    pub surface: f64,
+    pub depth: f64,
+}
+
 impl Face {
-    /// How deep water flows through it, m, its owner's surface standing at
-    /// `own` and the one across it at `across`: from its floor to the higher
-    /// of the two, under its roof.
-    pub fn flow_depth(&self, own: f64, across: f64) -> f32 {
-        (own as f32).max(across as f32).min(self.roof) - self.floor
+    /// How deep water flows through it, m, standing as `own` in its owner and
+    /// as `across` beyond: from its floor to the higher of the two surfaces,
+    /// under its roof. Where that side's bed lies over its floor, it is no
+    /// deeper than the water there: a film runs through a dip as a film.
+    pub fn flow_depth(&self, own: Standing, across: Standing) -> f32 {
+        let higher = if own.surface >= across.surface {
+            own
+        } else {
+            across
+        };
+        ((higher.surface as f32).min(self.roof) - self.floor).min(higher.depth as f32)
     }
 }
 
@@ -137,18 +150,23 @@ fn axis_of(step: Step) -> (Axis, f32) {
     }
 }
 
+/// How high an opening a dip in the ground makes for water to run through, as
+/// a share of its height at its deepest: it lies under less than half of its
+/// column, and is half as deep on average.
+pub(super) const DIP_OPENS: f32 = 0.25;
+
 /// The bottom of the opening between two spans joined at `saddle`, for the
 /// water running through it: the higher of their beds, the floor under most
 /// of each column. Where the lower ceiling comes down so near that floor, or
-/// below it, that most of the opening is under it, the ground dips beneath
-/// the roof and the water runs through the dip, so it is the saddle.
+/// below it, that the dip down to the saddle leaves the water more room, that
+/// is what it has.
 fn opening_floor(here: &Span, there: &Span, saddle: f32) -> f32 {
     let usual = here.bed.max(there.bed);
     let roof = here.ceiling.min(there.ceiling);
-    if roof - usual < 0.5 * (roof - saddle) {
-        saddle
-    } else {
+    if roof.is_infinite() {
         usual
+    } else {
+        usual.min(roof - DIP_OPENS * (roof - saddle))
     }
 }
 

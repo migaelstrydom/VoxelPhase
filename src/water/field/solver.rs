@@ -27,7 +27,7 @@ use rayon::prelude::*;
 use super::cells::{ChunkFlow, FieldCells, CELL_AREA};
 use super::conduits;
 use super::conduits::is_pressed;
-use super::faces::{Face, FaceRef};
+use super::faces::{Face, FaceRef, Standing};
 use super::flows::{Flows, Taker};
 use super::foam::{BREAKING_SPEED, MEASURED_DEPTH};
 use super::limits::Limits;
@@ -462,8 +462,11 @@ fn carry(cells: &FieldCells, slot: usize, carried: &mut Vec<Carried>) {
     let flow = &cells.flow[slot];
     carried.clear();
     carried.extend(ground.faces.iter().enumerate().map(|(index, face)| {
-        let own = ground.bed[face.a as usize] as f64 + depth[face.a as usize];
-        let across = cells.surface(face.b);
+        let own = Standing {
+            surface: ground.bed[face.a as usize] as f64 + depth[face.a as usize],
+            depth: depth[face.a as usize],
+        };
+        let across = cells.standing(face.b);
         Carried {
             q: flow.q[index],
             depth: if flow.conduit[index].is_some() {
@@ -471,7 +474,7 @@ fn carry(cells: &FieldCells, slot: usize, carried: &mut Vec<Carried>) {
             } else {
                 face.flow_depth(own, across)
             },
-            step: (across - own) as f32,
+            step: (across.surface - own.surface) as f32,
         }
     }));
 }

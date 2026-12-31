@@ -60,16 +60,25 @@ pub struct Conduit {
     pub throat: f32,
 }
 
+/// How the water stands at one end of a conduit, m: both its surface, but
+/// where the conduit opens by a dip in the end cell's bed.
+#[derive(Debug, Clone, Copy)]
+pub struct End {
+    /// How high it stands against the opening (`FieldCells::level_at`).
+    pushes: f32,
+    /// How high water from the conduit must rise to come out there.
+    surface: f32,
+}
+
 impl Conduit {
-    /// The head driving its water towards its + end, m: the higher end's
-    /// surface over the lower end's, or over the middle of the mouth it
-    /// leaves by where that stands clear of the water outside.
-    pub fn head(&self, levels: [f32; 2]) -> f32 {
-        if levels[0] >= levels[1] {
-            (levels[0] - levels[1].max(self.mouths[1])).max(0.0)
-        } else {
-            -(levels[1] - levels[0].max(self.mouths[0])).max(0.0)
-        }
+    /// The head driving its water towards its + end, m: how high the water at
+    /// one end pushes over the surface at the other, or over the middle of
+    /// the mouth it leaves by where that stands clear of the water outside.
+    pub fn head(&self, ends: [End; 2]) -> f32 {
+        let over = |from: usize, to: usize| {
+            (ends[from].pushes - ends[to].surface.max(self.mouths[to])).max(0.0)
+        };
+        over(0, 1) - over(1, 0)
     }
 
     /// Its discharge per metre of face after `dt` seconds, from `q`: the
@@ -77,11 +86,11 @@ impl Conduit {
     /// its mouth and by `friction` (the solver's own, for water this deep
     /// and fast), both taken implicitly so neither reverses it. At rest
     /// against a steady head it carries `DISCHARGE · throat · √(2·g·head)`.
-    pub fn driven(&self, q: f32, levels: [f32; 2], friction: f32, dt: f32) -> f32 {
+    pub fn driven(&self, q: f32, ends: [End; 2], friction: f32, dt: f32) -> f32 {
         let length = self.faces.len() as f32 * COLUMN_SIZE;
         let speed = q / self.throat;
         let loss = dt * speed.abs() / (2.0 * length * DISCHARGE * DISCHARGE);
-        let pushed = speed + dt * GRAVITY * self.head(levels) / length;
+        let pushed = speed + dt * GRAVITY * self.head(ends) / length;
         (pushed / (1.0 + friction + loss)).clamp(-MAX_SPEED, MAX_SPEED) * self.throat
     }
 }
@@ -94,8 +103,15 @@ pub(super) fn drive(cells: &mut FieldCells, p: &FlowParams, dt: f32) {
     for conduit in &conduits {
         let carried = conduit.faces.iter().map(|&at| cells.q(at));
         let q = carried.sum::<f32>() / conduit.faces.len() as f32;
-        let levels = conduit.ends.map(|end| cells.surface(end) as f32);
-        let q = conduit.driven(q, levels, friction(q, conduit.throat, dt, p), dt);
+        let mouths = [conduit.faces[0], conduit.faces[conduit.faces.len() - 1]];
+        let ends = [0, 1].map(|side| {
+            let end = conduit.ends[side];
+            End {
+                pushes: cells.level_at(end, cells.face(mouths[side])) as f32,
+                surface: cells.surface(end) as f32,
+            }
+        });
+        let q = conduit.driven(q, ends, friction(q, conduit.throat, dt, p), dt);
         for &at in &conduit.faces {
             *cells.q_mut(at) = q;
         }
@@ -231,7 +247,7 @@ pub(super) fn find_after_edit(cells: &mut FieldCells) {
 mod tests {
     use super::*;
     use crate::water::field::solver::FieldSolver;
-    use crate::water::field::testing::{basin, cell, open, roofed, undermine};
+    use crate::water::field::testing::{basin, cell, face_east, open, roofed, undermine};
     use crate::water::geometry::{Span, CHUNK_COLUMNS};
 
     /// Stand water at `level` in the columns `columns` of every row inside
@@ -272,11 +288,12 @@ mod tests {
         assert!((cells.volume() - before).abs() < 1.0e-6 * before);
     }
 
-    #[test]
-    fn a_hole_under_most_of_a_columns_floor_lets_its_water_out() {
-        // As above, the tunnel 0 m to 1 m up and the column before its mouth
-        // 2 m high but for a dip down to it.
-        let (_, mut cells) = basin(false, |i, _| match i {
+    /// A tunnel 0 m to 1 m up through columns 6 to 8, and the ground before
+    /// it standing at `before`, but that of the last column at 2 m but for a
+    /// dip down to the tunnel's mouth.
+    fn tunnel_from_a_dip(before: f32) -> FieldCells {
+        let (_, cells) = basin(false, |i, _| match i {
+            0..=4 => open(before),
             5 => Span {
                 floor_min: 0.0,
                 ..open(2.0)
@@ -284,12 +301,44 @@ mod tests {
             6..=8 => roofed(0.0, 1.0),
             _ => open(0.0),
         });
+        cells
+    }
+
+    #[test]
+    fn a_hole_under_most_of_a_columns_floor_lets_its_water_out() {
+        let mut cells = tunnel_from_a_dip(0.0);
         fill(&mut cells, 1..9, 4.0);
         fill(&mut cells, 9..15, 2.0);
         let mut solver = FieldSolver::default();
         run(&mut cells, &mut solver, 30.0);
         let (left, right) = (cells.surface(cell(3, 5)), cells.surface(cell(12, 5)));
         assert!((left - right).abs() < 0.05, "{left} against {right}");
+    }
+
+    #[test]
+    fn a_film_runs_through_a_dip_as_a_film() {
+        let mut cells = tunnel_from_a_dip(2.0);
+        fill(&mut cells, 1..6, 2.05);
+        let into = face_east(&cells, 5, 5);
+        let mut solver = FieldSolver::default();
+        for _ in 0..60 {
+            solver.step(&mut cells, 1.0 / 60.0);
+            let q = cells.q(into);
+            assert!(q <= 0.05 * (GRAVITY * 0.05).sqrt(), "{q} m²/s");
+        }
+        assert!(cells.depth(cell(6, 5)) > 0.0, "it runs");
+    }
+
+    #[test]
+    fn a_dry_ledge_over_a_dip_neither_drives_water_nor_draws_it_up() {
+        let mut cells = tunnel_from_a_dip(2.0);
+        fill(&mut cells, 6..15, 1.5);
+        let mut solver = FieldSolver::default();
+        run(&mut cells, &mut solver, 10.0);
+        assert_eq!(cells.depth(cell(5, 5)), 0.0, "the ledge stays dry");
+        assert!((6..=8).all(|i| cells.full(cell(i, 5))), "the tunnel full");
+        let level = cells.surface(cell(12, 5));
+        assert!((level - 1.5).abs() < 1.0e-3, "and the pool at {level}");
     }
 
     #[test]

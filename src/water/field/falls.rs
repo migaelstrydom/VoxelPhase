@@ -1454,7 +1454,7 @@ fn driving_head(
 ) -> Option<f32> {
     let roof = cells.ceiling(upper);
     if !roof.is_finite() {
-        let head = cells.surface(upper) as f32;
+        let head = cells.level_at(upper, face) as f32;
         return (head > face.roof + PRESSED_HEAD).then_some(head);
     }
     let mut link = if from_owner { face.behind } else { face.ahead };
@@ -1467,7 +1467,7 @@ fn driving_head(
             (behind.b, behind.ahead)
         };
         if !cells.ceiling(cell).is_finite() {
-            let head = cells.surface(cell) as f32;
+            let head = cells.level_at(cell, behind) as f32;
             return (head > roof + PRESSED_HEAD).then_some(head);
         }
         link = further;
@@ -1570,11 +1570,10 @@ fn leaving(
         return None;
     }
     let roof = cells.ceiling(upper).min(cells.ceiling(lower)) as f64;
-    let level = cells.surface(upper).min(roof);
-    // It leaves over its cell's bed, or through a dip in it.
-    let dip = (cells.bed(upper) - floor).max(0.0) as f64;
-    let ledge = cells.bed(upper) as f64 - dip;
-    let depth = (cells.depth(upper) + dip).min(level - ledge);
+    // It leaves over its cell's bed, or as deep through a dip in it.
+    let ledge = cells.bed(upper).min(floor) as f64;
+    let depth = cells.depth(upper).min(roof - ledge);
+    let level = ledge + depth;
     if depth <= WET_DEPTH {
         return None;
     }
@@ -1591,7 +1590,7 @@ fn leaving(
         // fills the hole to its mouth, however thin it flies: it is seen
         // there, drowned, for as long as the top of the hole stands clear
         // of the water outside, though its own top does not.
-        let pressed = cells.surface(upper) >= roof - lines.fills;
+        let pressed = level >= roof - lines.fills;
         let clear = |top: f32, by: f32| top - below as f32 >= by;
         let seen = clear(top, lines.seen) || (pressed && clear(floor + opening, lines.seen));
         (opening >= JET_OPENING && seen).then(|| Leaving {
