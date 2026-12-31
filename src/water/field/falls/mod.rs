@@ -62,6 +62,8 @@ mod rows;
 mod tests;
 
 pub(super) use arc::FOOTPRINT_RISE;
+pub(super) use coming_down::set_down;
 pub use fall::Fall;
 pub use falls::Falls;
+pub(super) use leaving::set_off;
 pub use rows::beside;

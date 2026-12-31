@@ -211,6 +211,16 @@ below its old height.
   and carry what ran between the same two cells before. A rebuilt chunk's cells
   are counted afresh, so the edit says what each old one is called now
   (`remap::Renames`), by which the falls go on over their edges.
+  Where a blast breaks through a pond's floor into a cave, two old spans
+  become one, and nothing holds the upper one's water but the cave's floor
+  metres down. Where it has further to fall than it is deep, that water falls (`dropped.rs`): it is in the air, part of the
+  field's volume but in no cell, until it has had time to come down, and lands
+  with the falls off the hole's edges, which are what is seen of it. The water
+  at the hole's edges is still, and a fall is found by the water pouring over
+  it, so it is set going (`set_off`): else a whole step's worth of it went
+  straight to the foot of each before its fall was found. At a crater's edge
+  it is not: the crater fills as deep water runs in, and slows it, where a
+  fall would have thrown it all into the air first.
   An edit costs 1.7–2.2 ms: about 1 ms re-pairing, the rest carrying water.
 - **Sleep** (`activity.rs`). An 8 m chunk sleeps after 2 s calm, and wakes
   once the water in any of its cells has risen or sunk 2 mm from where it went
@@ -294,6 +304,7 @@ seiche.
 | Water ran at other levels at 120 fps, and in slow motion was another water altogether | Faces evened out a share of their speed each substep, however short | They do so at a rate per second (`FlowParams::mixing`) |
 | A cave filling from its blind end stood up to 16 cm over its roof | A full cell's room counted what it passed on, though the cell beyond took none | Inflows are fitted again against what the cells beyond take |
 | Metres of water stood over the roof of a hole in a dam (`water_fuzz`) | A jet shut in by rock kept sending water into the air with nowhere to land, and its last water was forced into a full cell | A face sends up no more than has room to land; a spent fall's last water backs up to the nearest room |
+| Blowing through a pond's floor stood its water on the floor of the cave below at once, 2.5 m deep, 1.4 s before the falls came down (water_park's undercroft, in play) | An edit moved each span's water into the span that took it in, however far down its floor; and the first step's water over the new edges went straight to their foot | That water falls (`dropped.rs`); still water at the hole's edges is set going, so its falls are found at once |
 | Water draining through a hole in a pond's floor into the cave below was drawn as a fan of arcs flying out under the roof, flickering, and on some frames not at all (water_park's undercroft, in play) | Streams off the hole's opposite sides flew through each other; landing under the roof, each fall's room was only that of the few cells it landed in, so the solver cut its face to nothing every other step | Falls flying at each other meet; the room is that of the body of roofed cells the water spreads through |
 | A pocket a blast carved under W4's spring filled over its roof at the spring's rate (`water_fuzz`) | A source poured its share into each landing cell whatever room it had | A source pours as falls do, no deeper than a cell's roof; a pocket full to its roof chokes it, and it pours only as fast as the pocket lets water out |
 | A hairline crack ran across the water from a cave's mouth (water_park's courtyard, in play), and dark wedges opened under W1's breach | A cell found the diagonal across a corner by its x side first: where a column round the corner held water under a roof and dry ground over it, one cell met the corner's water and its neighbour the ground, and the two laid their shared corner apart, by 0.4 mm to 0.8 m | Each column round a corner is reached from either side, and the soonest met taken |

@@ -103,7 +103,7 @@ pub(super) fn end(graph: &SpanGraph, cells: &mut FieldCells, fall: &Fall) -> f64
 /// Only where none within `SPILL_REACH` cells has room does it stand in
 /// `into` over their roofs, until the solver has carried it off. Returns
 /// what came down outside the world: all of it where there are no cells.
-pub(super) fn set_down(
+pub(in crate::water::field) fn set_down(
     graph: &SpanGraph,
     cells: &mut FieldCells,
     into: &[SpanIndex],

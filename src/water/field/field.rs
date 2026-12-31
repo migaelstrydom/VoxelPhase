@@ -35,8 +35,9 @@ use super::breaking;
 use super::cells::{FieldCells, CELL_AREA};
 use super::conduits;
 use super::currents::{self, MEASURED_DEPTH};
+use super::dropped::Dropped;
 use super::faces::{lay_faces, link_faces, SeaBoundary};
-use super::falls::{Fall, Falls};
+use super::falls::{set_off, Fall, Falls};
 use super::fill::{fill_fed, fill_pool, fill_sea, pool_seed, AuthoredPool, SpillLevels};
 use super::foam::Foam;
 use super::fronts::{self, Front};
@@ -135,6 +136,8 @@ pub struct WaterField {
     sea: Option<SeaBoundary>,
     /// The water going over edges as it stood after the last step or edit.
     falls: Falls,
+    /// The water falling through floors blasts have broken.
+    dropped: Dropped,
     /// What steps the foam riding the water.
     foam: Foam,
     ledger: FieldLedger,
@@ -246,6 +249,7 @@ impl WaterField {
             pumps: Pumps::default(),
             sea,
             falls: Falls::default(),
+            dropped: Dropped::default(),
             foam: Foam::default(),
             ledger,
             frame: FieldFrame::default(),
@@ -380,6 +384,7 @@ impl WaterField {
         conduits::find(&mut self.cells, &stepped.pressed);
         let brinks = Some(&stepped.brinks[..]);
         self.ledger.sunk += self.falls.find(&self.graph, &mut self.cells, brinks, dt);
+        self.dropped.bring_down(&self.graph, &mut self.cells, dt);
         self.foam
             .step(&mut self.cells, self.falls.landings(), &stepped.fast, dt);
         self.frame = FieldFrame {
@@ -407,6 +412,9 @@ impl WaterField {
         let carried = carry(&mut self.cells, &self.graph, &remap, self.sea);
         open_sea::chart(&mut self.cells, self.sea);
         self.ledger.sunk += carried.lost;
+        self.ledger.sunk += self.dropped.rename(&carried.renames);
+        let holes = self.dropped.let_go(&mut self.cells, &carried.loosed);
+        set_off(&mut self.cells, &carried.laid, &holes);
         self.ledger.sunk += self
             .falls
             .rename(&self.graph, &mut self.cells, &carried.renames);
@@ -467,9 +475,9 @@ impl WaterField {
         self.falls.get(cell, direction)
     }
 
-    /// Water held, m³: in its cells, and in the air over its falls.
+    /// Water held, m³: in its cells, and in the air on its way down.
     pub fn volume(&self) -> f64 {
-        self.cells.volume() + self.falls.aloft()
+        self.cells.volume() + self.falls.aloft() + self.dropped.aloft()
     }
 
     /// The shallowest cell and whether every depth and discharge is finite:

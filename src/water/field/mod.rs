@@ -6,6 +6,7 @@ mod breaking;
 mod cells;
 mod conduits;
 mod currents;
+mod dropped;
 mod faces;
 mod falls;
 mod field;

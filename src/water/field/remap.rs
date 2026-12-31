@@ -3,7 +3,9 @@
 //! An edit re-pairs a few columns' spans. The water standing in each old
 //! span moves into the new span that holds its old floor, so a crater under
 //! water leaves the water where it was, over a floor that has dropped away,
-//! and the flow law does the rest. What a new span has no room for under
+//! and the flow law does the rest. Where the edit has broken through the floor
+//! into the span below, there is nothing under that water but the floor down
+//! there, and it is left to fall (`dropped`). What a new span has no room for under
 //! its roof goes to the span above it. Faces are laid again only in the chunks
 //! the edit rebuilt and the chunks owning faces into them, and the water
 //! goes on over every face its two cells still share as it ran before.
@@ -19,6 +21,7 @@ use crate::water::geometry::{
 };
 
 use super::cells::{ChunkWater, FieldCells, CELL_AREA};
+use super::dropped::Loosed;
 use super::faces::{face_owners, lay_faces, link_faces, owned_face, SeaBoundary};
 use super::ground::ChunkGround;
 
@@ -49,6 +52,11 @@ impl Renames {
 #[derive(Debug, Default)]
 pub struct Carried {
     pub renames: Renames,
+    /// Water that has lost the floor between it and the span below, for the
+    /// caller to let fall: it is in no cell.
+    pub loosed: Vec<Loosed>,
+    /// The slots of the chunks whose faces were laid again.
+    pub laid: Vec<usize>,
     /// Volume that fell into the void, m³.
     pub lost: f64,
 }
@@ -94,7 +102,26 @@ pub fn carry(
             })
             .collect();
         for (from, to) in names.iter().enumerate() {
+            // The span below in the same column is in the same new span, and
+            // that reaches up past the water: the floor between them is gone.
+            // One roofed over lower down is a pocket under the water, which
+            // `pass_up` finds its place.
+            let top = old_ground.bed[from] as f64 + old.depth[from];
+            let broken_through = |to: u32| {
+                let merged = from > 0 && names[from - 1] == Some(to);
+                merged && ground.ceiling[to as usize] as f64 >= top
+            };
             match to {
+                Some(to) if old.depth[from] > 0.0 && broken_through(*to) => {
+                    carried.loosed.push(Loosed {
+                        into: SpanIndex {
+                            slot: slot as u32,
+                            flat: *to,
+                        },
+                        bed: old_ground.bed[from],
+                        depth: old.depth[from],
+                    });
+                }
                 Some(to) => take_water(new, *to as usize, &old, from),
                 None => carried.lost += old.depth[from] * CELL_AREA,
             }
@@ -131,6 +158,7 @@ pub fn carry(
         .filter_map(|c| cells.slot_of(c))
         .collect();
     link_faces(cells, &relinked);
+    carried.laid = owners;
     for &coord in &rebuilt {
         for dx in -1..=1 {
             for dz in -1..=1 {

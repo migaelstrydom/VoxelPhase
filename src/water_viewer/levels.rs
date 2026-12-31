@@ -3,7 +3,7 @@
 
 use nalgebra::Point3;
 
-use super::scenario::{Action, Beat, Scenario};
+use super::scenario::{Action, Beat, Probe, Scenario};
 
 const INTRO: &str = include_str!("../../levels/intro.level.ron");
 const WATER_PARK: &str = include_str!("../../levels/water_park.level.ron");
@@ -11,7 +11,12 @@ const ISLAND_SEA: &str = include_str!("../../levels/island_sea.level.ron");
 
 /// Every scenario in a shipped level, in the order `--list` prints them.
 pub fn scenarios() -> Vec<Scenario> {
-    vec![intro_breach(), water_park_dam(), island_sea()]
+    vec![
+        intro_breach(),
+        water_park_dam(),
+        water_park_undercroft(),
+        island_sea(),
+    ]
 }
 
 /// Grenades at one second in, all at once.
@@ -55,6 +60,21 @@ fn water_park_dam() -> Scenario {
         beats: grenades(&[(-49.0, 8.0, 40.0), (-49.0, 6.5, 40.0)]),
         probes: Vec::new(),
         camera: (Point3::new(-46.8, 9.6, 40.6), Point3::new(-49.8, 7.9, 41.8)),
+    }
+}
+
+fn water_park_undercroft() -> Scenario {
+    Scenario {
+        name: "water_park_undercroft",
+        description: "water_park's pond let through the roof of the cavern under it",
+        level: WATER_PARK,
+        duration: 10.0,
+        beats: grenades(&[(-60.0, 4.8, -6.0)]),
+        probes: vec![Probe {
+            name: "cavern",
+            at: Point3::new(-60.0, 0.0, -6.0),
+        }],
+        camera: (Point3::new(-47.2, 2.6, -6.9), Point3::new(-60.0, 2.0, -6.4)),
     }
 }
 

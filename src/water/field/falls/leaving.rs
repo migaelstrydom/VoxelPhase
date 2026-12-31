@@ -2,6 +2,7 @@
 //! hole as a jet.
 
 use nalgebra::{Point3, Vector2};
+use rustc_hash::FxHashSet;
 
 use crate::water::falling::{edge_ends, falls, launch, ledge_reach, off_map};
 use crate::water::field::cells::{FieldCells, FULL_SLACK};
@@ -45,6 +46,43 @@ const JET_OPENING: f32 = 0.1;
 /// Share of the speed its head would give it that a jet leaves at: what the
 /// hole's edges leave of it.
 pub(super) const JET_SPEED_SHARE: f32 = 0.95;
+
+/// Set water at rest going, by the least that is a fall, over every edge it
+/// `falls` from into the cells `holes`, which an edit has just opened under
+/// it; `slots` are the chunks whose faces it laid. A fall is found by the
+/// water pouring over it, and what a face moves before its fall is found goes
+/// straight to the foot of it. Not over any other edge the edit laid: a
+/// crater beside deep water fills as fast as that runs in, which slows it,
+/// and none of it flies.
+pub(in crate::water::field) fn set_off(
+    cells: &mut FieldCells,
+    slots: &[usize],
+    holes: &FxHashSet<SpanIndex>,
+) {
+    if holes.is_empty() {
+        return;
+    }
+    for &slot in slots {
+        let faces: Vec<_> = cells.faces(slot).collect();
+        for at in faces {
+            if cells.q(at).abs() >= MIN_POUR {
+                continue;
+            }
+            let ends = (cells.owner(at), cells.face(at).b);
+            let falls = |upper: SpanIndex, lower: SpanIndex| {
+                let (level, bed) = (cells.surface(upper), cells.bed(upper) as f64);
+                holes.contains(&lower)
+                    && cells.depth(upper) > WET_DEPTH
+                    && falls(level, bed, cells.surface(lower))
+            };
+            if falls(ends.0, ends.1) {
+                *cells.q_mut(at) = MIN_POUR;
+            } else if falls(ends.1, ends.0) {
+                *cells.q_mut(at) = -MIN_POUR;
+            }
+        }
+    }
+}
 
 /// The middle of the edge of `column` facing `face`, x and z.
 fn edge_middle(column: Column, face: Vector2<f32>) -> Vector2<f32> {
