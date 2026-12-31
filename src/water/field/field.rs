@@ -472,20 +472,19 @@ impl WaterField {
     }
 
     /// The fastest water anywhere, m/s: each face's discharge over how deep it
-    /// flows through it, which in a conduit is the whole of the opening, where
-    /// that is at least `MEASURED_DEPTH`.
+    /// flows through it, or stood in the opening on the side it came from,
+    /// where that is at least `MEASURED_DEPTH`. The other side may be a ledge
+    /// with a film on it, which says nothing of how much of the opening the
+    /// water took.
     pub fn max_speed(&self) -> f32 {
         let cells = &self.cells;
         let faces = (0..cells.len()).flat_map(|slot| cells.faces(slot));
         faces
             .map(|at| {
-                let depth = if cells.in_conduit(at) {
-                    let face = cells.face(at);
-                    face.roof - face.floor
-                } else {
-                    cells.flow_depth(at)
-                };
-                (cells.q(at).abs(), depth)
+                let (q, face) = (cells.q(at), cells.face(at));
+                let from = if q > 0.0 { cells.owner(at) } else { face.b };
+                let stood = (cells.surface(from) as f32).min(face.roof) - face.floor;
+                (q.abs(), cells.flow_depth(at).max(stood))
             })
             .filter(|&(_, depth)| depth as f64 > MEASURED_DEPTH)
             .map(|(q, depth)| q / depth)

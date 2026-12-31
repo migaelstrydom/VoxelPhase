@@ -39,10 +39,13 @@ use crate::objective::LevelProgress;
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
 use crate::player::{InputDriven, Player};
 use crate::render_perf::GameHarness;
+use crate::rendering::renderer::Renderer;
+use crate::rendering::water::RiverMesh;
 use crate::systems::{resolve_ground_speed, LevelRestart, PhysicsResource};
 use crate::terrain::TerrainWorld;
 use crate::traversal::{carriers, PathFrame, PhysicsCaster, TraversalPlanState};
 use crate::water::WaterWorld;
+use crate::water_audit::WaterAudit;
 
 use super::cues;
 use super::objective::Standing;
@@ -83,6 +86,8 @@ pub struct RunConfig {
     pub plan: bool,
     /// Whether the traversal plan drives the character.
     pub track: bool,
+    /// Whether the level's water is audited every frame.
+    pub audit_water: bool,
 }
 
 impl Default for RunConfig {
@@ -96,6 +101,7 @@ impl Default for RunConfig {
             to: 1.0,
             plan: false,
             track: false,
+            audit_water: false,
         }
     }
 }
@@ -126,6 +132,7 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     let mut time = 0.0;
     let mut body = body_position(&harness, character);
     let mut surface = None;
+    let mut water = config.audit_water.then(WaterAudit::default);
 
     while let Some((intent, beat)) = pilot.intent(time, dt, |beat, cue| {
         cues::given(harness.world(), character, beat, cue)
@@ -135,6 +142,11 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
         let (eye, look) = scenario.camera.frame(body, surface);
         harness.place_camera(eye, look);
         harness.step();
+        if let Some(audit) = &mut water {
+            with_water(harness.world(), |world, mesh, terrain| {
+                audit.look(time, mesh, world, terrain)
+            });
+        }
         // A character that is no `Player` is taken out of the world if it
         // falls out of it (`OutOfWorldSystem`).
         if !harness.world().is_alive(character) {
@@ -170,7 +182,14 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
         }
     }
 
+    if let Some(audit) = &mut water {
+        with_water(harness.world(), |world, _, terrain| {
+            audit.close(time, world, terrain)
+        });
+    }
+
     Ok(Take {
+        water,
         scenario: scenario.name.to_string(),
         judged: scenario.judged,
         frames,
@@ -184,6 +203,19 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
             })
             .collect(),
     })
+}
+
+/// Hands `look` the level's water, the mesh the renderer last drew of it, and
+/// the terrain, if the level has any water.
+fn with_water(world: &World, look: impl FnOnce(&WaterWorld, &RiverMesh, &TerrainWorld)) {
+    let (Some(water), Some(terrain)) = (
+        world.try_fetch::<WaterWorld>(),
+        world.try_fetch::<TerrainWorld>(),
+    ) else {
+        return;
+    };
+    let renderer = world.read_resource::<Renderer>();
+    look(&water, renderer.water_renderer.river_mesh(), &terrain);
 }
 
 /// Script times at which to film a tile; those a cue skips past make one.

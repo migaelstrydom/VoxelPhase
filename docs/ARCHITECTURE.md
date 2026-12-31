@@ -13,7 +13,7 @@ Physics sees terrain only through the `StaticGeometry` trait (triangle patches b
 
 ### A blast over frames
 
-In play a blast is spread a stage a frame, because all of it at once misses 60 fps: `ExplosionSystem` carves, `TerrainWorld::update_in_stages` builds the new meshes unseen, then swaps them in together (a seam holds only between chunks of one moment); on that frame `AftermathSystem` (`src/explosion/aftermath.rs`) lets go the shove, the rubble and the stains, and the water follows two frames later. The rubble is worked out meanwhile, on threads of its own (`RubbleWorks`). Between carve and swap the voxels are ahead of the surface: what must not meet the old ground waits for `TerrainWorld::has_surfaced`. Tools and tests call `update()`, which does it all at once.
+In play a blast is spread a stage a frame, because all of it at once misses 60 fps: `ExplosionSystem` carves, `TerrainWorld::update_in_stages` builds the new meshes unseen, then swaps them in together (a seam holds only between chunks of one moment); on that frame `AftermathSystem` (`src/explosion/aftermath.rs`) lets go the shove, the rubble and the stains, and the water follows two frames later (`WaterWorld::follow`, which the water tools step by too). The rubble is worked out meanwhile, on threads of its own (`RubbleWorks`). Between carve and swap the voxels are ahead of the surface: what must not meet the old ground waits for `TerrainWorld::has_surfaced`. Tools and tests call `update()`, which does it all at once.
 
 ### Terrain → rubble
 

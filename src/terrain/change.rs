@@ -56,6 +56,11 @@ impl TrailingChange {
         }
     }
 
+    /// Whether a change is held that the reader has yet to follow.
+    pub fn is_behind(&self) -> bool {
+        !self.held.is_empty()
+    }
+
     /// Take in the frame's `latest` change; returns what the reader is to
     /// follow this frame, if anything.
     pub fn follow(&mut self, latest: TerrainChange) -> Option<TerrainChange> {

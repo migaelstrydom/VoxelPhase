@@ -340,6 +340,11 @@ impl WaterRenderer {
         self.view = None;
     }
 
+    /// The rivers and falls as last drawn.
+    pub fn river_mesh(&self) -> &RiverMesh {
+        self.rivers.mesh()
+    }
+
     /// Bring the mesh up to date with the water's topology, and this frame
     /// slot's buffers up to date with the mesh.
     fn sync(&mut self, water: &dyn WaterScene) -> EngineResult<()> {

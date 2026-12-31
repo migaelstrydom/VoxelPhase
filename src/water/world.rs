@@ -10,7 +10,7 @@
 //!     clock     f64              seconds simulated: the shaders' and swell's clock
 //! ```
 //!
-//! Each frame: carry the water over any terrain edit, step the field, find
+//! Each frame: follow any terrain edit, a little behind it, step the field, find
 //! its falling water, stir the ripples where it lands, then step the ripples.
 
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ use nalgebra::Point3;
 
 use crate::debug::DebugLog;
 use crate::level::{Settle, WaterConfig};
-use crate::terrain::{TerrainChange, TerrainWorld};
+use crate::terrain::{TerrainChange, TerrainWorld, TrailingChange};
 
 use super::coupling::{Disturbance, Disturbances};
 use super::drawn::DrawnWater;
@@ -41,6 +41,11 @@ const SETTLE_LIMIT: f32 = 30.0;
 /// Longest frame the field steps in one go, s: a hitch is not a flood.
 const LONGEST_FRAME: f32 = 0.1;
 
+/// Frames the water follows a terrain edit behind. Following one takes a good
+/// part of a frame, and the frame after a crater appears is taken by what the
+/// shove breaks.
+const TERRAIN_LAG: u32 = 2;
+
 /// The least power a fall must land with to stir the water it lands in,
 /// m³/s · (m/s)², and the power at which it stirs it hardest.
 const STIR_LEAST_POWER: f32 = 2.0;
@@ -59,6 +64,8 @@ pub struct WaterWorld {
     drawn: DrawnWater,
     /// The field's falling water, as it stood after the last step or edit.
     falling: FallingWater,
+    /// The terrain edits it has yet to follow.
+    behind: TrailingChange,
     /// The state of the generator that draws each landing's kick.
     stir: u32,
     /// Seconds simulated: the clock the drawn currents run on.
@@ -81,6 +88,7 @@ impl WaterWorld {
             drawn: DrawnWater::new(&field),
             falling: FallingWater::build(&field),
             waves: SurfaceWaves::new(config, &field),
+            behind: TrailingChange::new(TERRAIN_LAG),
             stir: 0x9E37_79B9,
             field,
             clock: 0.0,
@@ -88,13 +96,27 @@ impl WaterWorld {
         }
     }
 
-    /// Carry the water over the terrain's most recent update.
+    /// Follow the terrain as the game does, for calling once a frame after
+    /// its update: an edit is carried `TERRAIN_LAG` frames after it shows.
+    pub fn follow(&mut self, terrain: &TerrainWorld) {
+        if let Some(change) = self.behind.follow(TerrainChange::latest(terrain)) {
+            self.catch_up(terrain, &change);
+        }
+    }
+
+    /// Whether the terrain shows an edit the water has yet to follow.
+    pub fn is_behind(&self) -> bool {
+        self.behind.is_behind()
+    }
+
+    /// Carry the water over the terrain's most recent update at once: for
+    /// tools and tests that are not about the frames in between.
     pub fn on_terrain_update(&mut self, terrain: &TerrainWorld) {
         self.catch_up(terrain, &TerrainChange::latest(terrain));
     }
 
     /// Carry the water over `change`, which `terrain` already shows.
-    pub fn catch_up(&mut self, terrain: &TerrainWorld, change: &TerrainChange) {
+    fn catch_up(&mut self, terrain: &TerrainWorld, change: &TerrainChange) {
         if change.is_empty() {
             return;
         }

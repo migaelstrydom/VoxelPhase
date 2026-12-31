@@ -75,5 +75,6 @@ pub mod traversal;
 pub mod traversal_perf;
 pub mod utils;
 pub mod water;
+pub mod water_audit;
 pub mod water_perf;
 pub mod water_viewer;

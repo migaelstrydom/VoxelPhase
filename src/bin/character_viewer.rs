@@ -62,6 +62,13 @@
 //! `--feet` ends each report row with where each foot was drawn against the
 //! pelvis.
 //!
+//! `--audit-water` checks the level's water after every frame of the game, as
+//! the renderer drew it (`water_audit`): that it holds together, that nothing
+//! is drawn where there is none, how much of its surface stands open once it
+//! has caught up with a blast and while it follows one, and at the end that it
+//! knows all the ground the blasts dug. It prints that in place of the report
+//! and fails on any fault. `--fps 240` plays the same in slow motion's steps.
+//!
 //! `soak` audits seeded random play (`character_viewer/soak.rs`): for each
 //! level (`--levels a,b`, by default every soak level) and each seed of
 //! `--seeds A..B`, a run from a random start under a random script of the
@@ -89,7 +96,7 @@ use voxel_phase::rendering::visual_bench::contact_sheet;
 const START_STAGGER: f32 = 0.11;
 
 const USAGE: &str =
-    "usage: character_viewer <scenario|all|traversal|turning|contract|soak> [--list] [--summary] [--audit] [--feet] [--starts N] [--back M] [--plan] [--track] [--tiles N]
+    "usage: character_viewer <scenario|all|traversal|turning|contract|soak> [--list] [--summary] [--audit] [--audit-water] [--feet] [--starts N] [--back M] [--plan] [--track] [--tiles N]
                         [--seeds A..B] [--levels a,b]
                         [--from F] [--to F]
                         [--fps HZ] [--width W] [--height H] [--columns C]
@@ -148,6 +155,9 @@ fn main() -> ExitCode {
     }
     if let Some(soak) = &args.soak {
         return run_soak(soak, &args.config);
+    }
+    if args.config.audit_water {
+        return audit_water(&args);
     }
     let mut all_won = true;
     if args.audit {
@@ -238,6 +248,30 @@ fn main() -> ExitCode {
     exit_code(all_won)
 }
 
+/// Plays each scenario with its level's water audited every frame, and prints
+/// what was found in place of its report; fails if any water was unsound.
+fn audit_water(args: &Args) -> ExitCode {
+    let mut sound = true;
+    for scenario in &args.scenarios {
+        match run(scenario, &args.config) {
+            Ok(take) => {
+                let audit = take.water.unwrap_or_default();
+                sound &= audit.is_sound();
+                if audit.seams.settled.frames == 0 {
+                    println!("{}: no water", scenario.name);
+                } else {
+                    print!("{}\n{audit}", scenario.name);
+                }
+            }
+            Err(e) => {
+                eprintln!("{}: {e}", scenario.name);
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    exit_code(sound)
+}
+
 /// Whether nothing was asked of `take`'s objective, or it was won.
 fn won(take: &Take) -> bool {
     Verdict::of(take).is_none_or(|verdict| verdict.is_won())
@@ -300,6 +334,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
             }
             "--summary" => summary = true,
             "--audit" => audit = true,
+            "--audit-water" => config.audit_water = true,
             "--feet" => feet = true,
             "--seeds" => seeds = parse_seeds(&value("--seeds")?)?,
             "--levels" => {

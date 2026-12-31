@@ -7,6 +7,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 
 use super::objective::Standing;
 use super::scenario::Judged;
+use crate::water_audit::WaterAudit;
 
 /// One frame of the character, as the game left it.
 #[derive(Clone, Debug)]
@@ -137,6 +138,8 @@ pub struct Take {
     pub tiles: Vec<Tile>,
     /// The cues its script waited for in vain.
     pub missed: Vec<MissedCue>,
+    /// What an audit of its water found, if the run had one.
+    pub water: Option<WaterAudit>,
 }
 
 /// A beat that waited for its cue as long as it could, and went on without.

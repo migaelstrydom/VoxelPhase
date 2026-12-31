@@ -418,6 +418,11 @@ impl TerrainWorld {
         carve <= self.surfaced
     }
 
+    /// Whether the surface shows every carve there has been.
+    pub fn surface_is_current(&self) -> bool {
+        self.has_surfaced(self.carved)
+    }
+
     /// Clear what the last update reported, so that readers see nothing on a
     /// frame that changes nothing.
     fn begin_update(&mut self) {

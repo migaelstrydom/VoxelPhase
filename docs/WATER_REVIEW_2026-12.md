@@ -864,8 +864,12 @@ number as `replaced` and `now`. Until then, judge the drawn water by the first t
   starts at version 1.
 - `ANGULAR_DRAG_FLOOR` is one number for a body of any size (`buoyancy.rs:58`), so
   small debris stops turning within milliseconds of touching water.
-- No tool or test runs the two frames by which the water follows a blast in play,
-  slow motion, or the coupler together with buoyancy.
+- ☑ No tool or test runs the two frames by which the water follows a blast in play,
+  slow motion, or the coupler together with buoyancy. *`water_fuzz` and `water_viewer --seams`
+  now take blasts in as the game does, and `character_viewer --audit-water` audits the game's
+  own loop. Once the water has caught up it is drawn as whole as after a blast done at once, in
+  all 41 scenes. For the two frames before that it stands over a crater already drawn, with up
+  to 18 m² of its cut side open; the fireball covers them.*
 
 ## 5. Performance
 
@@ -1328,7 +1332,8 @@ Looked through at the end. I would do none of it now:
 - **The split (7).** The whole step takes 1.2 ms on island_sea and 2.1 on water_park, the momentum
   pass on its threads included. Spreading the passes still on one thread, the limits and the moving
   of the water, can save only a part of that.
-- **Levels that open off steady (F9).** Pools go on sinking or rising in the first minute.
+- **Levels that open off steady (F9).** Of the 16 levels with pools, two still drift in the first
+  minute: one of island_sea's drops 30 cm, and in water_park one rises 40 cm and one drops 8.
   Settling for longer costs loading time, and three ways of finding the steady level directly have
   failed before. Keeping the settled water on disk, as looks are, would do it: for when a level's
   play hangs on it.
@@ -1337,9 +1342,8 @@ Looked through at the end. I would do none of it now:
   off, and the audit does not look for cover there; no picture shows a gap.
 - **Uploading all the water when one surface changes** (`docs/TODO.md`), and the shores built again
   in quiet water (P4): all the renderer does for the water takes about 1.1 ms a frame.
-- **Small things**: debris that soon stops turning in water, and no tool that runs the two frames
-  by which the water follows a blast in play (B7); two thresholds in the shader that no picture
-  shows (D10).
+- **Small things**: debris that soon stops turning in water (B7); two thresholds in the shader
+  that no picture shows (D10).
 
 What wants a look in play: floats, which bob now (B2, B3); the sea, which sleeps (P3); streams,
 which stand 7 to 13 cm lower where I measured one (F1); and foam at 120 Hz (F3).

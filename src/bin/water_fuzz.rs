@@ -1,7 +1,9 @@
 //! Blow a level's water about at random and check it holds together.
 //!
 //! Each seed loads the level, then sets off grenades at random points in and
-//! under its water, with the frame after each blast a long one. After every
+//! under its water, with the frame after each blast a long one. A blast is
+//! taken in as in play: carved, shown some frames later, and followed by the
+//! water after that, at times with the next blast already gone off. After every
 //! frame it checks:
 //!
 //! - nothing panicked, reading the water at random points as floating bodies
@@ -19,7 +21,8 @@
 //!
 //! Then it leaves the water alone for a while and, on a level nothing
 //! feeds, checks it has come to rest, or is still running out of the world
-//! or down to somewhere lower.
+//! or down to somewhere lower, and that the ground it stands on is the ground
+//! the blasts left.
 //!
 //! ```text
 //! cargo run --release --bin water_fuzz -- levels/test_arena.level.ron --seeds 20 --blasts 12
@@ -35,11 +38,12 @@ use rand::{Rng, SeedableRng};
 
 use voxel_phase::level::load_level;
 use voxel_phase::level_check::build_terrain;
-use voxel_phase::rendering::water::{gaps, indexed_within, worst_stray, GapKind, RiverParts};
+use voxel_phase::rendering::water::RiverParts;
 use voxel_phase::terrain::{BlastConfig, TerrainWorld};
 use voxel_phase::water::field::WET_DEPTH;
 use voxel_phase::water::geometry::SpanIndex;
 use voxel_phase::water::WaterWorld;
+use voxel_phase::water_audit::{field_faults, ground_faults, mesh_faults, SeamAudit};
 
 /// While the water is left to rest, the drawn mesh is audited every this
 /// many frames.
@@ -57,24 +61,13 @@ static PANICKED_AT: Mutex<Option<String>> = Mutex::new(None);
 /// Frames run after each blast, at 60 Hz.
 const FRAMES_BETWEEN: usize = 45;
 
+/// The share of blasts another follows hard on, and within how many frames:
+/// the ground takes three to show a crater, the water two more to follow it.
+const HARD_ON: f64 = 0.3;
+const HARD_ON_FRAMES: usize = 7;
+
 /// How long a blast's frame lasts, s: the frame clock's cap.
 const BLAST_DT: f32 = 0.1;
-
-/// Deepest below zero a cell may stand, m: rounding, as the field's own
-/// tests allow.
-const NEGATIVE_DEPTH: f64 = -1.0e-9;
-
-/// Most a ledger may be out by, as a share of the water held.
-const LEDGER_TOLERANCE: f64 = 1.0e-6;
-
-/// Fastest water any level could make, m/s: a fall of some twenty metres.
-const MAX_SPEED: f32 = 20.0;
-
-/// Furthest a cell's water may stand over its roof, m, and a fall's water
-/// come down above its lip, m. Either reads as water where none can be: a
-/// level far over a slab, a landing on the ground above a hole.
-const OVER_ROOF: f64 = 0.05;
-const LANDED_ABOVE: f32 = 0.05;
 
 /// How long the water is left alone after the last blast, s, and the
 /// fastest it may still run then on a level nothing feeds, m/s.
@@ -120,7 +113,7 @@ fn main() {
     }));
     let mut failures = 0;
     for seed in 0..options.seeds {
-        let mut torn = Torn::default();
+        let mut torn = SeamAudit::default();
         let run = AssertUnwindSafe(|| run_seed(&options, seed, &mut torn));
         let findings = match panic::catch_unwind(run) {
             Ok(Ok(findings)) => findings,
@@ -138,7 +131,7 @@ fn main() {
             }
         };
         if findings.is_empty() {
-            println!("seed {seed}: ok, {torn}");
+            println!("seed {seed}: ok, {}", means(&torn));
         } else {
             failures += 1;
             println!("seed {seed}:");
@@ -153,40 +146,7 @@ fn main() {
     }
 }
 
-/// What of the drawn surface did not run on, summed over some frames.
-#[derive(Debug, Default)]
-struct Torn {
-    frames: usize,
-    /// What stood open, m².
-    open: f64,
-    /// Stretches of edge a ripple would part.
-    loose: usize,
-}
-
-impl Torn {
-    fn audit(&mut self, rivers: &RiverParts, water: &WaterWorld, terrain: &TerrainWorld) {
-        self.frames += 1;
-        for gap in gaps(rivers.mesh(), water, terrain) {
-            self.open += (gap.wide * gap.tall) as f64;
-            self.loose += (gap.kind == GapKind::Loose) as usize;
-        }
-    }
-
-    /// What stood open and what was loose, a frame.
-    fn means(&self) -> (f64, f64) {
-        let frames = self.frames.max(1) as f64;
-        (self.open / frames, self.loose as f64 / frames)
-    }
-}
-
-impl std::fmt::Display for Torn {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (open, loose) = self.means();
-        write!(f, "{open:.2} m² open and {loose:.1} edges loose a frame")
-    }
-}
-
-fn run_seed(options: &Options, seed: u64, torn: &mut Torn) -> Result<Vec<String>, String> {
+fn run_seed(options: &Options, seed: u64, torn: &mut SeamAudit) -> Result<Vec<String>, String> {
     let level = load_level(&options.level).map_err(|e| e.to_string())?;
     let config = level
         .water
@@ -205,32 +165,21 @@ fn run_seed(options: &Options, seed: u64, torn: &mut Torn) -> Result<Vec<String>
                      rng: &mut StdRng,
                      dt: f32,
                      findings: &mut Vec<String>,
-                     torn: Option<&mut Torn>| {
-        terrain.update();
-        water.on_terrain_update(terrain);
+                     torn: Option<&mut SeamAudit>| {
+        terrain.update_in_stages();
+        water.follow(terrain);
         water.step(dt);
         time += dt;
         check(water, rng, time, findings);
         rivers.sync(&*water);
-        if !indexed_within(rivers.mesh()) {
-            findings.push(format!(
-                "t {time:.2}: the drawn mesh has a triangle of vertices it has not got"
-            ));
-        }
-        // Every vertex is asked about, which is slow: while the water is left
-        // to rest, only every so many frames.
+        // Slow: while the water is left to rest, only every so many frames.
         frames += 1;
         if torn.is_some() || frames % RESTING_AUDIT == 0 {
-            if let Some(stray) = worst_stray(rivers.mesh(), water) {
-                findings.push(format!(
-                    "t {time:.2}: a {:?} vertex at ({:.1}, {:.1}, {:.1}) is drawn {:.2} m over \
-                     its water",
-                    stray.drawn, stray.at.x, stray.at.y, stray.at.z, stray.over
-                ));
-            }
+            let faults = mesh_faults(rivers.mesh(), water);
+            findings.extend(faults.iter().map(|fault| format!("t {time:.2}: {fault}")));
         }
         if let Some(torn) = torn {
-            torn.audit(&rivers, water, terrain);
+            torn.look(time, rivers.mesh(), water, terrain);
         }
     };
 
@@ -248,7 +197,7 @@ fn run_seed(options: &Options, seed: u64, torn: &mut Torn) -> Result<Vec<String>
             &mut findings,
             Some(torn),
         );
-        for _ in 0..FRAMES_BETWEEN {
+        for _ in 0..frames_between(&mut rng) {
             frame(
                 &mut terrain,
                 &mut water,
@@ -270,9 +219,8 @@ fn run_seed(options: &Options, seed: u64, torn: &mut Torn) -> Result<Vec<String>
         }
     }
 
-    let (open, loose) = torn.means();
-    if open > MOST_OPEN || loose > MOST_LOOSE {
-        findings.push(format!("the surface is torn: {torn}"));
+    if torn.settled.open() > MOST_OPEN || torn.settled.loose() > MOST_LOOSE {
+        findings.push(format!("the surface is torn: {}", means(torn)));
     }
 
     let frames = (REST * 60.0) as usize;
@@ -290,6 +238,7 @@ fn run_seed(options: &Options, seed: u64, torn: &mut Torn) -> Result<Vec<String>
             before = (water.field().ledger().sunk, water.field().potential());
         }
     }
+    findings.extend(ground_faults(&water, &terrain));
     let field = water.field();
     let draining = (field.ledger().sunk - before.0).abs() > DRAINING;
     let sinking = before.1 - field.potential() > SINKING;
@@ -302,39 +251,37 @@ fn run_seed(options: &Options, seed: u64, torn: &mut Torn) -> Result<Vec<String>
     Ok(findings)
 }
 
+/// What stood open and what was loose, a frame: with the water caught up, and
+/// while it followed a blast.
+fn means(torn: &SeamAudit) -> String {
+    let (settled, following) = (&torn.settled, &torn.following);
+    format!(
+        "{:.2} m² open and {:.1} edges loose a frame; following a blast, {:.2} m²",
+        settled.open(),
+        settled.loose(),
+        following.open()
+    )
+}
+
+/// Frames until the next blast: mostly enough to see what the last one did,
+/// at times so few that it goes off while the ground or the water is still
+/// taking that in.
+fn frames_between(rng: &mut StdRng) -> usize {
+    if rng.gen_bool(HARD_ON) {
+        rng.gen_range(0..HARD_ON_FRAMES)
+    } else {
+        FRAMES_BETWEEN
+    }
+}
+
 /// One frame's checks.
 fn check(water: &WaterWorld, rng: &mut StdRng, time: f32, findings: &mut Vec<String>) {
     let field = water.field();
-    let (shallowest, finite) = field.health();
-    if !finite {
-        findings.push(format!("t {time:.2}: a depth or discharge is not finite"));
-    }
-    if shallowest < NEGATIVE_DEPTH {
-        findings.push(format!("t {time:.2}: a cell holds {shallowest:.3e} m"));
-    }
-    let volume = water.volume();
-    let error = field.ledger().error(volume);
-    if error.abs() > LEDGER_TOLERANCE * volume.max(1.0) {
-        findings.push(format!(
-            "t {time:.2}: the ledger is out by {error:+.3e} m³ of {volume:.1}"
-        ));
-    }
-    let speed = field.max_speed();
-    if speed > MAX_SPEED {
-        findings.push(format!("t {time:.2}: water runs at {speed:.1} m/s"));
-    }
-    let over = field.over_roof();
-    if over > OVER_ROOF {
-        findings.push(format!(
-            "t {time:.2}: a cell stands {over:.2} m over its roof"
-        ));
-    }
-    let rise = field.highest_landing();
-    if rise > LANDED_ABOVE {
-        findings.push(format!(
-            "t {time:.2}: a fall lands {rise:.2} m above its lip"
-        ));
-    }
+    findings.extend(
+        field_faults(water)
+            .iter()
+            .map(|fault| format!("t {time:.2}: {fault}")),
+    );
     let (min, max) = field.graph().column_bounds();
     let query = water.query();
     for _ in 0..READS {

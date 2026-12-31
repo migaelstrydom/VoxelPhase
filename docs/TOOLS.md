@@ -35,8 +35,8 @@ in its header.
 
 | Tool | Use it to |
 |---|---|
-| `water_viewer <scenario>` | Scripted water scenarios on synthetic terrain and the puzzle rooms (`levels/rooms/`), on the field the game uses (`WATER_FIELD_SPIKE.md`): probe levels, volume, ledger, filmstrip. `--seams` looks for holes in the drawn surface, every frame; compare `all --seams` before and after a change to how water is drawn. Its tests are `cargo test --profile quick --lib --features water_scenarios water_viewer`. |
-| `water_perf`, `water_fuzz` | The field's CPU cost per frame on every water level, opening included, and a fingerprint of the water (a speed-only change must leave it unchanged); random blasts checking that the field holds together (depths, ledger, speeds, roofs, landings, coming to rest) and that the mesh drawn from it has nothing where there is no water, and no holes. Give it 20 seeds or more: rare faults do not show in 6. |
+| `water_viewer <scenario>` | Scripted water scenarios on synthetic terrain and the puzzle rooms (`levels/rooms/`), on the field the game uses (`WATER_FIELD_SPIKE.md`): probe levels, volume, ledger, filmstrip. `--seams` looks for holes in the drawn surface, every frame, with blasts taken in a stage a frame as in play; compare `all --seams` before and after a change to how water is drawn. Its tests are `cargo test --profile quick --lib --features water_scenarios water_viewer`. |
+| `water_perf`, `water_fuzz` | The field's CPU cost per frame on every water level, opening included, and a fingerprint of the water (a speed-only change must leave it unchanged); random blasts, taken in a stage a frame as in play and at times hard on each other, checking that the field holds together (depths, ledger, speeds, roofs, landings, coming to rest), that the mesh drawn from it has nothing where there is no water and no holes, and that the water ends up knowing all the ground they dug. Give it 20 seeds or more: rare faults do not show in 6. |
 
 ## Physics and speed
 
@@ -87,6 +87,10 @@ The same stage timings print in game on F3 under `Physics/Time/`, `Terrain/LastU
 - `soak --track --seeds A..B` audits seeded random play in four levels, each run a scenario
   `soak:<level>:<seed>` to play again or film.
 - `--feet` ends each report row with the feet against the pelvis.
+- `--audit-water` makes `water_fuzz`'s checks (`src/water_audit/`) after every frame of the real
+  game, on the mesh the renderer drew, and fails on any fault: run it on `room_o2_raft`, which
+  holes a dam, after a change to the water, to how a blast is staged or to the systems' order.
+  `--fps 240` takes slow motion's smaller steps.
 
 Run `--audit` and `soak` after any change to the legs (`FOOT_PLACEMENT_PLAN.md`). `--track` has
 the plan drive the character, as it does in game unless F8 turns it off.
