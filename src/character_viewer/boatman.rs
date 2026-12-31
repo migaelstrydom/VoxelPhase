@@ -11,7 +11,8 @@
 //! ```
 //!
 //! While it lies too far from the place, whoever is in the water swims round
-//! behind it and shoves it there.
+//! behind it and shoves it there. Whoever comes up under it, in the cup of one
+//! turned over, first swims straight out.
 
 use nalgebra::{Point3, Vector2, Vector3};
 use specs::{Entity, Join, World, WorldExt};
@@ -46,6 +47,9 @@ const STEADY: f32 = 0.6;
 const PATIENCE: f32 = 6.0;
 /// How far from its middle they keep swimming round it, and shoving it, m.
 const CLEAR: f32 = 2.3;
+/// Nearer its middle than this in the water they are under it and not beside
+/// it, m.
+const UNDER: f32 = 1.2;
 /// How far off the line through craft and place they may be to shove, m.
 const IN_LINE: f32 = 0.9;
 /// How near its middle they need not move on it, m, and how briskly they do.
@@ -190,11 +194,15 @@ impl Doing {
 
     fn swim(&mut self, sight: Sight) -> Stroke {
         let gap = sight.place - sight.craft;
+        let (off, way) = (sight.craft.norm(), towards(sight.craft));
         if gap.norm() > SHOVE_OVER {
+            if off < UNDER || (*self == Self::BackingOff && off < CLEAR) {
+                *self = Self::BackingOff;
+                return steer(-way);
+            }
             *self = Self::Making;
             return steer(shove(sight.craft, towards(gap)));
         }
-        let (off, way) = (sight.craft.norm(), towards(sight.craft));
         if off < HOP_FROM && *self == Self::Making && sight.speed > WAY_ON {
             *self = Self::Hopping(HOP);
             return Stroke { way, jump: true };
@@ -291,6 +299,22 @@ mod tests {
         far = Doing::Aboard(PATIENCE);
         let off = far.stroke(on_it(6.0), DT);
         assert!(off.way.x < 0.0, "off it on the side to shove from");
+    }
+
+    /// Shoving from in there would carry it about with them.
+    #[test]
+    fn who_comes_up_under_it_swims_out_before_shoving() {
+        let far_place = |craft| Sight {
+            place: Vector2::new(10.0, 0.0),
+            ..beside(craft, 0.5)
+        };
+        let mut doing = Doing::Making;
+        for off in [0.3, UNDER, CLEAR - 0.1] {
+            let stroke = doing.stroke(far_place(off), DT);
+            assert!(stroke.way.x < 0.0, "straight out at {off} m");
+        }
+        let stroke = doing.stroke(far_place(CLEAR), DT);
+        assert!(stroke.way.x > 0.0, "clear, and behind it: shoves");
     }
 
     /// It is shoved from the far side, and gone round to get there, not

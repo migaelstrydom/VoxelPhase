@@ -131,8 +131,8 @@ fn lift() -> Vec<Beat> {
         walk((-17.8, -84.0), (-11.2, -84.0)).named("to the dock"),
         await_platform(1.2, -8.4, 21.45, -84.0).named("wait for it"),
         walk((-11.2, -84.0), (-8.6, -83.8)).named("aboard"),
-        await_platform(0.5, 14.0, 29.35, -71.65).named("ride"),
-        walk((14.0, -71.6), (14.0, -68.6)).named("off"),
+        await_platform(0.5, 9.0, 29.35, -71.65).named("ride"),
+        walk((9.0, -71.6), (9.0, -68.6)).named("off"),
     ]
 }
 
@@ -140,7 +140,7 @@ fn lift() -> Vec<Beat> {
 /// each curtain of sand as they come up to it.
 fn ride() -> Vec<Beat> {
     vec![
-        walk((14.0, -68.6), (29.4, -68.5)).named("round the lake"),
+        walk((9.0, -68.6), (29.4, -68.5)).named("round the lake"),
         walk((29.4, -68.5), (29.5, -62.5)).named("round the lake"),
         walk((29.5, -62.5), (33.0, -60.0)).named("down"),
         walk((33.0, -60.0), (33.2, -56.8)).named("down"),

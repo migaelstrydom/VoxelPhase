@@ -360,7 +360,7 @@ fn high_water_solid_takes_the_shell() {
     const OFF_THE_SHELL: f32 = 4.2;
     /// How far short the swimmer has to fall, and what there has to be to
     /// spare off the shell, m.
-    const SHORT: f32 = 0.4;
+    const SHORT: f32 = 0.5;
     const SPARE: f32 = 0.5;
 
     let level = find("high_water_let_go").unwrap().level().unwrap();

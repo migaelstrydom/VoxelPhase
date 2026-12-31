@@ -241,7 +241,9 @@ follows and lifts them out. Last a ride down a flume in a shell, on the lake
 they let go, with curtains of sand to blast before the shell gets to them. The
 solid hangs over a cistern at the start, in view and further over the water
 than a swimmer can jump however full it gets: it takes the shell, which the
-water brings, and a leap off it. Learnt in play: a variation that only asks for
+water brings, and a leap off it. What a solid takes comes in twos: a second
+shell comes down behind the first, for a grenade can throw one off the island.
+Learnt in play: a variation that only asks for
 the same act at another height does not read as one, and a ride with nothing to
 do is a spectacle and not a game.
 
