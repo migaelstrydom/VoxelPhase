@@ -299,16 +299,9 @@ impl<'a> System<'a> for PhysicsSyncSystem {
         // Wake sleeping bodies whose water surface has changed, or that
         // falling water strikes.
         if let Some(ref query) = water_query {
-            let sleeping = physics.world.sleeping_bodies();
-            for handle in &sleeping {
-                if let Some(body) = physics.world.body(*handle) {
-                    let reach = physics.world.reach(*handle);
-                    if self
-                        .water_sleep_tracker
-                        .should_wake(*handle, query, body.position(), reach)
-                    {
-                        physics.world.wake_body(*handle);
-                    }
+            for handle in physics.world.sleeping_bodies() {
+                if (self.water_sleep_tracker).should_wake(&physics.world, handle, query) {
+                    physics.world.wake_body(handle);
                 }
             }
         }
@@ -381,11 +374,9 @@ impl<'a> System<'a> for PhysicsSyncSystem {
                 if physics.world.is_sleeping(handle) {
                     continue;
                 }
-                if let Some(body) = physics.world.body(handle) {
-                    if body.is_dynamic() {
-                        self.water_sleep_tracker
-                            .record(handle, query, body.position());
-                    }
+                if (physics.world.body(handle)).is_some_and(|body| body.is_dynamic()) {
+                    self.water_sleep_tracker
+                        .record(&physics.world, handle, query);
                 }
             }
             self.water_sleep_tracker
