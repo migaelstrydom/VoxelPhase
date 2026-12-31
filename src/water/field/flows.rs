@@ -6,6 +6,9 @@
 //! pass over the chunks writes nothing but each one's own cells. A chunk
 //! always meets its flows in one order, that of the chunks and the faces in
 //! them, so a cell's sum is the same to the last bit whoever works it out.
+//!
+//! Nothing stands on a face that does not run (`FieldCells::runs`), so what
+//! carries water is what moves it.
 
 use crate::water::geometry::{SpanIndex, COLUMN_SIZE};
 
@@ -35,9 +38,6 @@ pub(super) struct Flow {
 #[derive(Clone, Copy)]
 pub(super) struct Flows<'a> {
     pub cells: &'a FieldCells,
-    /// Per slot: whether the chunk's faces are stepped. No water moves over
-    /// those that are not, whatever they are marked with.
-    pub stepped: &'a [bool],
     pub dt: f32,
 }
 
@@ -81,16 +81,11 @@ impl<'a> Flows<'a> {
     #[inline]
     pub fn round(&self, slot: usize, mut visit: impl FnMut(Flow)) {
         for inbound in &self.cells.ground[slot].inbound {
-            if !self.stepped[inbound.face.slot as usize] {
-                continue;
-            }
             if let Some(flow) = self.over(inbound.face) {
                 visit(flow);
             }
         }
-        if self.stepped[slot] {
-            self.own(slot, visit);
-        }
+        self.own(slot, visit);
     }
 
     /// Every flow over the faces chunk `slot` owns.
@@ -109,7 +104,6 @@ impl<'a> Flows<'a> {
         let flows = *self;
         let boundary = self.cells.ground[slot].boundary.iter();
         (boundary.zip(&self.cells.flow[slot].out))
-            .filter(move |_| flows.stepped[slot])
             .map(move |(face, &q)| (face.cell as usize, flows.volume(q)))
             .filter(|&(_, volume)| volume != 0.0)
     }

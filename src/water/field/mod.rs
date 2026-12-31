@@ -15,6 +15,7 @@ mod foam;
 mod fronts;
 mod ground;
 mod limits;
+mod open_sea;
 mod pumps;
 mod remap;
 mod solver;

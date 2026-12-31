@@ -40,6 +40,7 @@ use super::falls::{Fall, Falls};
 use super::fill::{fill_fed, fill_pool, fill_sea, pool_seed, SpillLevels};
 use super::foam::Foam;
 use super::fronts::{self, Front};
+use super::open_sea;
 use super::pumps::{Jet, PumpId, PumpPlacement, Pumps};
 use super::remap::carry;
 use super::solver::{FieldSolver, FlowParams, StepStats};
@@ -150,6 +151,7 @@ impl WaterField {
             lay_faces(&mut cells, slot, &graph, sea);
         }
         link_faces(&mut cells, &all);
+        open_sea::chart(&mut cells, sea);
         if let Some(sea) = &sea {
             fill_sea(&graph, &mut cells, sea);
         }
@@ -306,7 +308,7 @@ impl WaterField {
             self.ledger.sunk += sink.drain(&mut self.cells);
         }
         self.ledger.lost += seep(&mut self.cells, dt);
-        let awake = activity::settle(&mut self.cells, dt);
+        self.ledger.sunk += activity::settle(&mut self.cells, dt);
         moving.extend(self.cells.awake_slots());
         let downstream: Vec<usize> = moving
             .iter()
@@ -330,7 +332,7 @@ impl WaterField {
             .step(&mut self.cells, self.falls.landings(), &stepped.fast, dt);
         self.frame = FieldFrame {
             stats: stepped.stats,
-            awake,
+            awake: self.cells.awake_slots().count(),
             step_time: started.elapsed(),
             edit_time: self.edit_time.take(),
         };
@@ -351,6 +353,7 @@ impl WaterField {
             self.rasteriser
                 .rebuild(terrain, &mut self.graph, &change.chunks, &change.regions);
         let carried = carry(&mut self.cells, &self.graph, &remap, self.sea);
+        open_sea::chart(&mut self.cells, self.sea);
         self.ledger.sunk += carried.lost;
         self.ledger.sunk += self
             .falls

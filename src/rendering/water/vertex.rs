@@ -99,7 +99,7 @@ pub struct RiverVertex {
     pub depth: f32,
     /// Depth-averaged velocity, m/s, x and z.
     pub flow: Vector2<f32>,
-    /// The foam riding it, as the field has it (`FieldChunk::foam`): 0 for
+    /// The foam riding it, as the field has it (`ChunkWater::foam`): 0 for
     /// none, 1 for water covered with it, more where it lies thicker.
     pub foam: f32,
 }

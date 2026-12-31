@@ -171,9 +171,6 @@ impl Pump {
         for (&at, over) in self.intake.iter().zip(&over) {
             *cells.depth_mut(at) -= over * share;
         }
-        for at in self.intake.iter().chain(&self.landing) {
-            cells.wake(at.slot as usize);
-        }
         if lost {
             drawn
         } else {

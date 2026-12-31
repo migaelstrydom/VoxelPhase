@@ -78,14 +78,14 @@ steps, in order; none is large.
 | F1 ✔ ☑ | The solver's smoothing makes momentum from nothing | a stream that heaves and never stops; currents in still, deep water | one line; tried |
 | F2 ✔ ☑ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
 | F3 ✔ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
-| F4, F5 ✔ | Sleeping chunks go out of step, or flap | steps of up to 16 mm; cost | small |
+| F4, F5 ✔ ☑ | Sleeping chunks go out of step, or flap | steps of up to 16 mm; cost | small |
 | F6 ✔ ☑ | A pump fills a pocket past its roof | none in a shipped level yet | small |
 | B1 ✔ ☑ | A block's splash goes past its cap | spikes that strobe | one line; prototype |
 | B2 ✔ ☑ | Bobbing and wakes act per frame | floats hang instead of bobbing | small, then a play test |
 | B4 ✔ ☑ | Water wakes bodies it does not touch | nothing over the sea ever rests | small; tried |
-| P1 ✔ | Work that could go to threads today runs on one | 2 to 3 ms a frame on the heavy levels | small |
-| P2 ✔ | The same things worked out several times | 6 to 12 % of the water's time | small; prototypes |
-| P3 ✔ | The sea never sleeps | 9 to 22 % on the heavy levels | medium; a choice |
+| P1 ✔ ☑ | Work that could go to threads today runs on one | 2 to 3 ms a frame on the heavy levels | small |
+| P2 ✔ ☑ | The same things worked out several times | 6 to 12 % of the water's time | small; prototypes |
+| P3 ✔ ☑ | The sea never sleeps | 9 to 22 % on the heavy levels | medium; a choice |
 | Q1–Q4 ✔ | One rule in three places; a shared blackboard | what the bugs come from | medium |
 
 
@@ -587,7 +587,7 @@ another water altogether, and slow motion is where one goes to look at a glitch:
 
 **☑ The blend is fixed**: it is a rate per second (`FlowParams::mixing`).
 
-### F4 ✔ Sleeping chunks go out of step with their neighbours
+### F4 ✔ ☑ Sleeping chunks go out of step with their neighbours
 
 Both ways come of a chunk owning the faces to its +x and +z neighbours:
 
@@ -611,7 +611,13 @@ anything wakes the chunk.
 **Fix.** Wake a chunk on the depth it has drifted since it slept, not on one substep's
 flux; and tell the surface of every chunk the solver stepped.
 
-### F5 ✔ Chunks fall asleep and wake again without end
+**☑ Fixed**, with F5. A sleeping chunk remembers how deep each cell stood as it fell asleep, and
+wakes once one has risen or sunk 2 mm from that, whatever brought it about: a neighbour's flow,
+a pump, a fall. The three ponds in a row stay within 6 mm of each other, whichever end is
+drained. The drawn half went with Q2: what is drawn is taken again in all eight chunks round
+one that was stepped.
+
+### F5 ✔ ☑ Chunks fall asleep and wake again without end
 
 A chunk sleeps once all its faces run below 1e-3 m²/s for 2 s, but a flux worth
 about 3e-4 m²/s wakes it (`activity.rs`, `solver.rs:779`): the waking bar is
@@ -622,6 +628,18 @@ in room w1 after its blast go to wakings that never came up to the sleeping bar 
 water_park, 0.5 % on island_sea). A cost, not a glitch.
 
 **Fix.** Put the waking bar above the sleeping one, together with F4.
+
+**☑ Fixed.** That bar, in millimetres of depth, lies above what a calm chunk's last ripples come
+to. A sleeping chunk runs only the faces it shares with a waking one, not all of its own, and a
+chunk counts as calm by every face round it, those of its neighbours too.
+
+| 300 s left alone | wakes before | after | chunks awake a frame before | after |
+|---|---|---|---|---|
+| intro | 1,746 | 81 | 31.5 | 23.1 |
+| cavalcade | 153 | 6 | 2.8 | 1.7 |
+
+Water between two sleeping chunks may stand up to 2 mm apart until one wakes. With a bar of 1 mm
+the intro wakes 144 times, with 4 mm 45.
 
 ### F6 ✔ ☑ A pump pours over a full pocket's roof without limit
 
@@ -649,9 +667,12 @@ flow for 36 frames, until the ground changed again.
 **Fix.** Measure such a face from the saddle that joined it.
 
 **☑ Fixed.** A face keeps the floor of its opening, made with the face: the higher usual floor,
-or the saddle where most of the opening lies under that. The jets, falls and full tunnels that
-leave by such an opening measure from it too. It changes the water a little on seven of the
-nine levels tried, wherever a blast or a rock leaves such a gap.
+or, where the lower ceiling comes down to that floor or below it, what leaves the opening a
+quarter as high as the dip is deep there, a dip lying under less than half of its column. The
+jets, falls and full tunnels that leave by such an opening measure from it too. A cell whose
+floor lies over the opening puts no more head on it than its water fills the dip to: as if a dry
+ledge stood full, a tunnel would pump the water beside it round in circles. `water_fuzz` found
+that, and nothing now.
 
 ### F8 ✔ Relaying a chunk stalls the full tunnels through it
 
@@ -845,7 +866,7 @@ Not every millisecond saved shortens the frame. In the view measured of island_s
 (2400 × 1600) the GPU sets the pace, and 0.9 ms less on the CPU made the frame 0.06 ms
 shorter. In water_park's, 1.1 ms less made it 1.1 ms shorter.
 
-### P1 ✔ Three quarters of the water's work could go to threads without the split
+### P1 ✔ ☑ Three quarters of the water's work could go to threads without the split
 
 On the heavy levels 75 % of the time is in passes that write only their own chunk's data,
 and all of it runs on one thread. The two largest were tried on rayon:
@@ -872,7 +893,10 @@ and all of it runs on one thread. The two largest were tried on rayon:
 Both were timed on their own, not in the game, and that they give the same result to the
 bit follows from the code and was not compared: make that a test.
 
-### P2 ✔ The same things are worked out several times
+**☑ Done**, both: reading the surfaces, with the snapshot (Q2), and the momentum pass. A test holds
+the water to the bit on one thread and on four.
+
+### P2 ✔ ☑ The same things are worked out several times
 
 Four changes that leave the water the same: every depth, flow and velocity to the bit and
 the height of every drawn vertex, compared at the end of a run through a blast on at least
@@ -886,7 +910,13 @@ one level each. Together they save 6 to 12 % of the water's time on all four lev
 - A run of a conduit that leads nowhere is walked again for each of its faces: 0.12 ms on
   cavalcade, whose tunnels stand still.
 
-### P3 ✔ The sea never sleeps
+**☑ Done.** Shares are worked out only where they can bind, `Meeting` went with the old mesher,
+the currents keep their arrays, and a blind tunnel is followed once. With the momentum pass on
+threads the solver's step takes 2.7 ms on island_sea in place of 3.8, 2.5 on water_park in place
+of 3.3 and 1.7 on cavalcade in place of 2.0, and `water_perf`'s fingerprint of the water was the
+same to the bit on nine levels.
+
+### P3 ✔ ☑ The sea never sleeps
 
 A chunk sleeps once no face in it carries 1e-3 m²/s (`activity.rs:8`). The springs' 4 m³/s
 cross the whole sea to the map's edges, and in 8 m of water that bar is an eighth of a
@@ -905,6 +935,13 @@ Depths end up to 9 mm apart, and the slow drift across the far sea stops. It sta
 in the last 20 s of two minutes no chunk of either level woke, against 10 and 28 wakings
 as it is. Nobody has looked at it drawn. It is a choice about the sea, not only a saving,
 so I would leave it until P1 and P2 are in.
+
+**☑ Done** (`water/field/open_sea.rs`), by those bars. A pond, a stream or a dry pit in a chunk of
+the sea keeps the ordinary rule, so that none is laid at sea level. Over the first minute left
+alone 61 chunks of island_sea are awake a frame in place of 168, and 33 at its end; on water_park
+86 in place of 135, and 65. No chunk woke twice. The step falls to 1.5 ms on island_sea. Drawn
+side by side with the sea awake, calm and after a splash, I can see no difference; it wants a
+look in play.
 
 ### P4 ✔ In quiet water the shores are still being rebuilt
 
@@ -1007,7 +1044,7 @@ something only for a jet (`opening`, `fills`, `drowned`), only for a spent fall
 `allow(clippy::too_many_arguments)`. The arc itself is worked out three times
 over: `sources::trace`, `falls::land` and `FallPath`.
 
-### Q4 ✔ `FieldCells` is a blackboard
+### Q4 ✔ ☑ `FieldCells` is a blackboard
 
 Every field of `FieldCells` and `FieldChunk` is `pub`, and sixteen other files
 index into them. Faces hold indices into the shared `flights` and `conduits`
@@ -1017,6 +1054,11 @@ which must run in the right order to read them before they go stale. A stale
 (`let Some(face) = … else { continue }` in the solver, breaking, conduits, foam
 and falls), so a mistake here shows up as water behaving oddly, not as a panic. A
 `debug_assert!` at each of those would turn it into one.
+
+**☑ Done.** A chunk's cells are its ground, which only an edit changes, its water, and its flow,
+each a list of its own (`FieldCells`), written only from within the field. The solver returns what
+it met (`Stepped`), a flight is kept with the chunk whose face it goes over, and a stale face is
+no longer passed over in silence.
 
 ### Q5 ✔ Dead code
 
@@ -1179,7 +1221,7 @@ So that nobody spends time on them again:
 3. ☑ **The seams (D1, D3, D4, D5).** One question, "does water fall over this edge?", asked of
    the field and of nobody else (Q1); each corner laid once and shared; border cells read
    from one snapshot (Q2). Prototypes exist for all four.
-4. **The small faults that are sure**: B1 (one line), D9 (two), B4, F6, F7, B5, then F4 with
+4. ☑ **The small faults that are sure**: B1 (one line), D9 (two), B4, F6, F7, B5, then F4 with
    F5.
 5. **The performance work that needs no split**: surfaces read on threads (P1), the four
    savings of P2, then the momentum pass on threads (P1). Each with a test that the result
@@ -1189,5 +1231,5 @@ So that nobody spends time on them again:
    would come from.
 7. **The split itself**, for the last millisecond, if it is still wanted by then.
    *Decided: not needed for a millisecond.*
-8. **For you to decide**: B2 and B3 change how floating things feel, and P3 how the sea
+8. ☑ **For you to decide**: B2 and B3 change how floating things feel, and P3 how the sea
    behaves. Each wants a play test. *Decided: all three are to be made.*

@@ -32,6 +32,8 @@ pub struct ChunkGround {
     pub roofed: bool,
     /// The most faces any one of its cells has, the map's edge among them.
     pub crowd: u32,
+    /// The level of the sea, m, where the chunk is open sea (`open_sea`).
+    pub sea: Option<f64>,
 }
 
 impl ChunkGround {
@@ -58,6 +60,7 @@ impl ChunkGround {
             boundary: Vec::new(),
             inbound: Vec::new(),
             crowd: 0,
+            sea: None,
         }
     }
 

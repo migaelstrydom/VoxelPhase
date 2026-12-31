@@ -49,7 +49,7 @@ pub(super) struct Limits {
     /// not worked out.
     gives_all: Vec<bool>,
     takes_all: Vec<bool>,
-    /// Per stepped chunk: the most any of its own faces carries, m²/s.
+    /// Per chunk: the most any of its own faces carries, m²/s.
     fastest: Vec<f32>,
     /// The chunks with a cell whose share of its inflow was just cut, or
     /// whose water was held back from falling.
@@ -75,6 +75,7 @@ impl Limits {
         self.gives_all.resize(cells.len(), false);
         self.takes_all.clear();
         (self.takes_all).extend(cells.ground.iter().map(|ground| !ground.roofed));
+        self.fastest.clear();
         self.fastest.resize(cells.len(), 0.0);
     }
 
@@ -138,22 +139,13 @@ impl Limits {
         let cells = flows.cells;
         for &slot in touched {
             let flow = &cells.flow[slot];
-            self.fastest[slot] = if flows.stepped[slot] {
-                (flow.q.iter().chain(&flow.out)).fold(0.0, |most, q| q.abs().max(most))
-            } else {
-                0.0
-            };
+            let carried = flow.q.iter().chain(&flow.out);
+            self.fastest[slot] = carried.fold(0.0, |most, q| q.abs().max(most));
         }
-        let width = cells.width().max(1) as usize;
         for &slot in touched {
             let ground = &cells.ground[slot];
             self.gives_all[slot] = !ground.roofed && {
-                let behind = [
-                    (slot % width > 0).then(|| slot - 1),
-                    slot.checked_sub(width),
-                ];
-                let fastest = (behind.into_iter().flatten())
-                    .filter(|&owner| flows.stepped[owner])
+                let fastest = (cells.behind(slot))
                     .map(|owner| self.fastest[owner])
                     .fold(self.fastest[slot], f32::max);
                 // A little over, for what the sum of them rounds to.
@@ -166,7 +158,7 @@ impl Limits {
 
     /// Note the chunks whose water a fall has no room to bring down.
     fn hold_back_falls(&mut self, flows: &Flows, touched: &[usize]) {
-        for &slot in touched.iter().filter(|&&slot| flows.stepped[slot]) {
+        for &slot in touched {
             for flight in &flows.cells.flow[slot].flights {
                 let at = FaceRef {
                     slot: slot as u32,
@@ -226,7 +218,6 @@ impl Limits {
     /// chunk or one of the four beside it.
     fn refit(&mut self, flows: Flows, touched: &[usize]) {
         let cells = flows.cells;
-        let width = cells.width().max(1) as usize;
         let mut round = std::mem::take(&mut self.round);
         for _ in 0..REFITS {
             if self.cut.is_empty() {
@@ -234,17 +225,10 @@ impl Limits {
             }
             round.clear();
             for slot in self.cut.drain(..) {
-                let x = slot % width;
-                let beside = [
-                    Some(slot),
-                    (x > 0).then(|| slot - 1),
-                    (x + 1 < width).then_some(slot + 1),
-                    slot.checked_sub(width),
-                    Some(slot + width),
-                ];
+                let near = cells.behind(slot).chain([slot]).chain(cells.beyond(slot));
                 // Only a cell under a roof counts on what it passes on.
                 let counts = |s: &usize| touched.binary_search(s).is_ok() && !self.takes_all[*s];
-                round.extend(beside.into_iter().flatten().filter(counts));
+                round.extend(near.filter(counts));
             }
             round.sort_unstable();
             round.dedup();
@@ -274,6 +258,13 @@ impl Limits {
             }
         }
         self.round = round;
+    }
+
+    /// Whether every flow over the faces chunk `slot` owns moves whole.
+    pub fn moves_all(&self, cells: &FieldCells, slot: usize) -> bool {
+        cells.flow[slot].flights.is_empty()
+            && ([slot].into_iter().chain(cells.beyond(slot)))
+                .all(|slot| self.gives_all[slot] && self.takes_all[slot])
     }
 
     /// How much of a flow moves, m³.

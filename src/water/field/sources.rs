@@ -76,11 +76,7 @@ impl Source {
         if self.landing.is_empty() {
             return volume;
         }
-        let held_back = cells.pour_into(&self.landing, volume);
-        for &at in &self.landing {
-            cells.wake(at.slot as usize);
-        }
-        volume - held_back
+        volume - cells.pour_into(&self.landing, volume)
     }
 }
 

@@ -31,6 +31,7 @@ use super::faces::{Face, FaceRef, Standing};
 use super::flows::{Flows, Taker};
 use super::foam::{BREAKING_SPEED, MEASURED_DEPTH};
 use super::limits::Limits;
+use super::open_sea;
 use crate::water::geometry::COLUMN_SIZE;
 
 /// Gravity, m/s².
@@ -50,9 +51,6 @@ const DX: f32 = COLUMN_SIZE;
 
 /// Fewest chunks worth handing a thread: about 30 µs of work.
 const CHUNKS_A_TASK: usize = 4;
-
-/// Depth a flux must change a sleeping chunk's cell by to wake the chunk, m.
-const WAKE_DEPTH: f64 = 1.0e-5;
 
 /// The constants of the flow law.
 #[derive(Debug, Clone, Copy)]
@@ -108,8 +106,8 @@ pub struct StepStats {
     /// Chunks stepped, and faces evaluated over all substeps.
     pub chunks: u32,
     pub faces: u64,
-    /// Volume let out through boundary faces, m³: positive to the void or
-    /// the sea, negative when the sea flowed in.
+    /// Volume let out through boundary faces, and to open sea asleep, m³:
+    /// positive to the void or the sea, negative when the sea flowed in.
     pub boundary_out: f64,
 }
 
@@ -156,11 +154,12 @@ struct Update {
 #[derive(Debug, Default)]
 pub struct FieldSolver {
     pub params: FlowParams,
-    /// Chunks stepped this frame: the awake ones and those owning faces into
-    /// them.
+    /// Chunks with a face that runs this frame (`FieldCells::runs`): the
+    /// awake ones, those with a face into one, and those a conduit runs
+    /// through.
     stepped: Vec<usize>,
-    /// Chunks with a cell a stepped face gives to or takes from: the
-    /// stepped ones and their +x and +z neighbours.
+    /// Chunks with a cell such a face gives to or takes from: the stepped
+    /// ones and their +x and +z neighbours.
     touched: Vec<usize>,
     /// Per chunk: whether it is stepped this frame.
     is_stepped: Vec<bool>,
@@ -192,35 +191,27 @@ impl FieldSolver {
         }
     }
 
-    /// Choose this frame's chunks: every awake chunk, and every chunk whose
-    /// faces reach into one.
+    /// Choose this frame's chunks.
     fn choose_chunks(&mut self, cells: &FieldCells) {
         let count = cells.len();
-        let width = cells.width().max(1) as usize;
-        // The chunks a chunk's own faces reach into: to its +x and its +z.
-        let beyond = |slot: usize| {
-            let east = (slot % width + 1 < width).then_some(slot + 1);
-            let north = Some(slot + width).filter(|&s| s < count);
-            [east, north].into_iter().flatten()
-        };
-        self.stepped.clear();
-        self.stepped.extend(
-            (0..count).filter(|&slot| {
-                cells.awake(slot) || beyond(slot).any(|across| cells.awake(across))
+        self.is_stepped.clear();
+        self.is_stepped.extend(
+            (0..count).map(|slot| {
+                cells.awake(slot) || cells.beyond(slot).any(|across| cells.awake(across))
             }),
         );
+        for at in cells.conduits.iter().flat_map(|conduit| &conduit.faces) {
+            self.is_stepped[at.slot as usize] = true;
+        }
+        self.stepped.clear();
+        (self.stepped).extend((0..count).filter(|&slot| self.is_stepped[slot]));
         self.touched.clear();
         for &slot in &self.stepped {
             self.touched.push(slot);
-            self.touched.extend(beyond(slot));
+            self.touched.extend(cells.beyond(slot));
         }
         self.touched.sort_unstable();
         self.touched.dedup();
-        self.is_stepped.clear();
-        self.is_stepped.resize(count, false);
-        for &slot in &self.stepped {
-            self.is_stepped[slot] = true;
-        }
         self.carried.resize_with(count, Vec::new);
         self.brinks.resize_with(count, Vec::new);
         self.limits.lay_out(cells, &self.touched);
@@ -246,23 +237,15 @@ impl FieldSolver {
             push_faces(cells, &self.params, h);
             self.update_faces(cells, h);
             conduits::drive(cells, &self.params, h);
-            let flows = Flows {
-                cells,
-                stepped: &self.is_stepped,
-                dt: h,
-            };
-            self.limits.fit(flows, &self.touched);
+            self.limits.fit(Flows { cells, dt: h }, &self.touched);
             stats.boundary_out += self.move_water(cells, h);
+            self.cut_discharges(cells, h);
         }
-        let faces: usize = (self.stepped.iter())
-            .map(|&slot| cells.ground[slot].faces.len())
-            .sum();
-        stats.faces = faces as u64 * stats.substeps as u64;
         self.note_faces(cells, stats)
     }
 
-    /// The momentum update on every stepped face, on threads: most of what a
-    /// step costs.
+    /// The momentum update on every face the flow law steps, on threads: most
+    /// of what a step costs.
     fn update_faces(&mut self, cells: &mut FieldCells, dt: f32) {
         let is_stepped = &self.is_stepped;
         (self.carried.par_iter_mut().enumerate())
@@ -287,12 +270,16 @@ impl FieldSolver {
     }
 
     /// The momentum update on the faces of one chunk, `share` of each one's
-    /// speed evened out (`mixed`).
+    /// speed evened out (`mixed`). One asleep steps only the faces it shares
+    /// with a chunk awake.
     fn update_chunk(&self, cells: &FieldCells, update: &mut Update, share: f32, dt: f32) {
         let Update { slot, flow, brinks } = update;
-        let (p, ground) = (&self.params, &cells.ground[*slot]);
+        let (p, ground, awake) = (&self.params, &cells.ground[*slot], cells.awake(*slot));
         brinks.clear();
         for (index, (face, &was)) in ground.faces.iter().zip(&self.carried[*slot]).enumerate() {
+            if !awake && !cells.awake(face.b.slot as usize) {
+                continue;
+            }
             let in_conduit = flow.conduit[index].is_some();
             if !in_conduit && was.depth <= p.dry_depth {
                 flow.q[index] = 0.0;
@@ -305,6 +292,9 @@ impl FieldSolver {
                 let mixed = self.mixed(cells, face, was, share);
                 flow.q[index] = inertial(mixed, was.depth, was.step / DX, dt, p);
             }
+        }
+        if !awake {
+            return;
         }
         let depth = &cells.water[*slot].depth;
         for (face, out) in ground.boundary.iter().zip(&mut flow.out) {
@@ -324,8 +314,8 @@ impl FieldSolver {
     /// or dry neighbour a face trades nothing, as with a wall: evened out with
     /// a dry face's nothing, every face of a river running diagonally, each
     /// with dry bank ahead of it, would drag and hold the river 20 cm high.
-    /// A face in a chunk not stepped this frame has not moved, so what it
-    /// carries now is what it carried then.
+    /// A chunk with no face that runs is not written to, so what stands on its
+    /// faces is still there to read.
     fn mixed(&self, cells: &FieldCells, face: &Face, was: Carried, share: f32) -> f32 {
         let speed = was.q / was.depth;
         let gained = |beside: Option<FaceRef>| {
@@ -348,30 +338,24 @@ impl FieldSolver {
         was.q + 0.5 * share * (gained(face.behind) + gained(face.ahead))
     }
 
-    /// Move the water of every stepped flow, as limited: out of the cell that
-    /// gives it, and into the one across or into the air where it falls.
-    /// Returns the volume that left the field through boundary faces.
+    /// Move the water of every flow, as limited, out of the cell that gives it
+    /// and into the one across. Returns the volume that left the field
+    /// through boundary faces, and into open sea holding its level.
     fn move_water(&self, cells: &mut FieldCells, dt: f32) -> f64 {
         let mut boundary_out = 0.0;
         for &slot in &self.touched {
             let mut depth = std::mem::take(&mut cells.water[slot].depth);
-            let flows = Flows {
-                cells,
-                stepped: &self.is_stepped,
-                dt,
-            };
-            let mut most = 0.0f64;
+            let before = (cells.activity[slot].holds_sea).then(|| depth.clone());
+            let flows = Flows { cells, dt };
             flows.round(slot, |flow| {
                 let moved = self.limits.moved(&flows, &flow);
                 if let Taker::Across(taker) = flow.taker {
                     if taker.slot as usize == slot {
                         depth[taker.flat as usize] += moved / CELL_AREA;
-                        most = most.max(moved);
                     }
                 }
                 if flow.giver.slot as usize == slot {
                     depth[flow.giver.flat as usize] -= moved / CELL_AREA;
-                    most = most.max(moved);
                 }
             });
             for (cell, volume) in flows.past_edge(slot) {
@@ -380,29 +364,33 @@ impl FieldSolver {
                 boundary_out += moved;
             }
             cells.water[slot].depth = depth;
-            if most / CELL_AREA > WAKE_DEPTH && !cells.awake(slot) {
-                cells.wake(slot);
+            if let Some(before) = before {
+                boundary_out += open_sea::hold(cells, slot, &before);
             }
         }
-        // What moved over each face is its discharge from here on.
-        let (mut cut, mut sent) = (Vec::new(), Vec::new());
+        boundary_out
+    }
+
+    /// Have each face carry on only what moved over it, and each flight take
+    /// up what fell.
+    fn cut_discharges(&self, cells: &mut FieldCells, dt: f32) {
+        let (mut cut, mut fell) = (Vec::new(), Vec::new());
         for &slot in &self.stepped {
-            let flows = Flows {
-                cells,
-                stepped: &self.is_stepped,
-                dt,
-            };
+            if self.limits.moves_all(cells, slot) {
+                continue;
+            }
+            let flows = Flows { cells, dt };
             flows.own(slot, |flow| {
                 let moved = self.limits.moved(&flows, &flow);
                 if let Taker::Air(flight) = flow.taker {
-                    sent.push((flight, moved));
+                    fell.push((flight, moved));
                 }
                 if moved < flow.volume {
                     cut.push((flow.face.index, (moved / flow.volume) as f32));
                 }
             });
             let flow = &mut cells.flow[slot];
-            for (flight, moved) in sent.drain(..) {
+            for (flight, moved) in fell.drain(..) {
                 flow.flights[flight as usize].aloft += moved;
             }
             for (index, share) in cut.drain(..) {
@@ -415,12 +403,11 @@ impl FieldSolver {
                 }
             }
         }
-        boundary_out
     }
 
-    /// Note, as the step ends, the brinks the last substep met, and the
-    /// stepped faces whose water stands against their roofs and whose water
-    /// runs fast.
+    /// Note, as the step ends, how many faces the flow law stepped, the brinks
+    /// the last substep met, and the faces whose water stands against their
+    /// roofs and whose water runs fast.
     fn note_faces(&self, cells: &FieldCells, stats: StepStats) -> Stepped {
         let mut stepped = Stepped {
             stats,
@@ -434,6 +421,10 @@ impl FieldSolver {
             stepped.brinks.extend(brinks);
             let flow = &cells.flow[slot];
             for (at, was) in cells.faces(slot).zip(&self.carried[slot]) {
+                if !cells.steps(at) {
+                    continue;
+                }
+                stepped.stats.faces += stats.substeps as u64;
                 if is_pressed(cells, at) {
                     stepped.pressed.push(at);
                 }
@@ -497,7 +488,7 @@ fn push_faces(cells: &mut FieldCells, p: &FlowParams, dt: f32) {
     for i in 0..cells.pushes.len() {
         let push = cells.pushes[i];
         let depth = cells.flow_depth(push.face);
-        if depth <= p.dry_depth {
+        if depth <= p.dry_depth || !cells.steps(push.face) {
             continue;
         }
         let q = cells.q(push.face);
@@ -598,7 +589,7 @@ mod tests {
     /// discharge it ends with, and the faces its last step noted.
     fn let_go(threads: usize) -> (Vec<u64>, Vec<u32>, Vec<FaceRef>) {
         let ground = |i: i32, k: i32| (0.7 * i as f32).sin() + (0.4 * k as f32).cos();
-        let (graph, mut cells) = chunks_of(6, 5, |i, k| {
+        let (graph, mut cells) = chunks_of(6, 5, None, |i, k| {
             let ground = ground(i, k);
             let cave = (i % 7 < 3).then(|| roofed(ground - 2.0, ground - 1.2));
             cave.into_iter().chain([open(ground)]).collect()

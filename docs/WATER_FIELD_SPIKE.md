@@ -69,6 +69,13 @@ below its old height.
   chunks round a cut are visited, and only for cuts of a centimetre's depth
   or more, which is the most a cell can stand over its roof. A face never
   runs faster than Froude 1, which stands in for critical flow over an edge.
+- **A chunk gathers its own** (`cells.rs`, `flows.rs`). A chunk's cells are its
+  ground, which only an edit changes, its water, and the flow over the faces it
+  owns, to its +x and +z. It also lists the faces that reach into it from its
+  −z and −x neighbours, so each pass of a substep writes only its own chunk's
+  faces or cells and reads the rest as the last pass left it. The momentum
+  pass, most of the work, runs on threads; the water is the same to the bit on
+  any number.
 - **Breaking** (`breaking.rs`). The flow law turns a slope into speed and
   loses none of its energy on the way, so a wave run up a wall comes back as
   high as it went. Where open water stands steeper than 0.6 across a face,
@@ -196,8 +203,15 @@ below its old height.
   are counted afresh, so the edit says what each old one is called now
   (`remap::Renames`), by which the falls go on over their edges.
   An edit costs 1.7–2.2 ms: about 1 ms re-pairing, the rest carrying water.
-- **Sleep** (`activity.rs`). An 8 m chunk sleeps after 2 s calm. Any flow into
-  it, an edit or a source wakes it. Still water costs nothing.
+- **Sleep** (`activity.rs`). An 8 m chunk sleeps after 2 s calm, and wakes
+  once the water in any of its cells has risen or sunk 2 mm from where it went
+  to sleep, whatever brought that about, or on an edit. Asleep it runs only
+  the faces it shares with a chunk awake. Still water costs nothing.
+- **The open sea** (`open_sea.rs`). What an island's springs pour out crosses
+  the sea to the map's edge, too slowly to be seen, and would keep all of it
+  awake. Chunks joined to the sea's edge by deep water sleep below 2 cm/s
+  within 2 mm of sea level, and hold that level asleep: what runs into them
+  counts as let out to the sea. They wake at 4 cm/s or 5 mm.
 - **Load** (`fill.rs`). Every span's *spill level* is found first: the lowest
   surface it could keep, by Priority-Flood inward from every way off the map.
   A pool fills everything joined to its seed under `min(authored, spill)`, so

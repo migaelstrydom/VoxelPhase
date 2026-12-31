@@ -51,11 +51,6 @@ pub(super) fn settle(cells: &mut FieldCells, brinks: &[FaceRef]) {
         let down = (0.5 * SHARE * over).min(cells.depth(high));
         *cells.depth_mut(high) -= down;
         *cells.depth_mut(low) += down;
-        for cell in [high, low] {
-            if !cells.awake(cell.slot as usize) {
-                cells.wake(cell.slot as usize);
-            }
-        }
     }
 }
 

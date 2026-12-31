@@ -38,10 +38,6 @@ pub const CELL_AREA: f64 = (COLUMN_SIZE * COLUMN_SIZE) as f64;
 /// m.
 pub const FULL_SLACK: f64 = 5.0e-3;
 
-/// Depth water poured into a sleeping chunk's cell must add to wake the
-/// chunk, m.
-const WAKE_DEPTH: f64 = 1.0e-5;
-
 /// One chunk's water, by cell.
 #[derive(Debug, Clone, Default)]
 pub struct ChunkWater {
@@ -138,7 +134,9 @@ impl FieldCells {
                 .map(|chunk| ChunkWater::dry(chunk.len()))
                 .collect(),
             flow: vec![ChunkFlow::default(); count],
-            activity: vec![Activity::default(); count],
+            activity: (ground.iter())
+                .map(|chunk| Activity::asleep(&vec![0.0; chunk.len()]))
+                .collect(),
             pushes: Vec::new(),
             conduits: Vec::new(),
             generations: vec![0; count],
@@ -175,6 +173,34 @@ impl FieldCells {
     /// The water running over the faces of the chunk in a slot.
     pub fn flow(&self, slot: usize) -> &ChunkFlow {
         &self.flow[slot]
+    }
+
+    /// The slots of the chunks to a chunk's +x and +z, which its own faces
+    /// reach into.
+    pub fn beyond(&self, slot: usize) -> impl Iterator<Item = usize> {
+        let width = self.width.max(1) as usize;
+        let east = (slot % width + 1 < width).then_some(slot + 1);
+        let north = Some(slot + width).filter(|&north| north < self.len());
+        [east, north].into_iter().flatten()
+    }
+
+    /// The slots of the chunks to a chunk's −z and −x, whose faces reach into
+    /// it.
+    pub fn behind(&self, slot: usize) -> impl Iterator<Item = usize> {
+        let width = self.width.max(1) as usize;
+        let west = (slot % width > 0).then(|| slot - 1);
+        [slot.checked_sub(width), west].into_iter().flatten()
+    }
+
+    /// Whether the flow law steps a face: one side of it is awake.
+    pub fn steps(&self, at: FaceRef) -> bool {
+        self.awake(at.slot as usize) || self.awake(self.face(at).b.slot as usize)
+    }
+
+    /// Whether a face may carry water: the flow law steps it, or a conduit
+    /// drives it.
+    pub fn runs(&self, at: FaceRef) -> bool {
+        self.flow[at.slot as usize].conduit[at.index as usize].is_some() || self.steps(at)
     }
 
     /// Whether a step steps the chunk in a slot.
@@ -301,6 +327,13 @@ impl FieldCells {
         })
     }
 
+    /// Every face round the cells of the chunk in a slot: those it owns, and
+    /// those that reach into it.
+    pub fn faces_round(&self, slot: usize) -> impl Iterator<Item = FaceRef> + '_ {
+        let inbound = self.ground[slot].inbound.iter();
+        self.faces(slot).chain(inbound.map(|inbound| inbound.face))
+    }
+
     /// A face, which must be one of those laid now.
     pub fn face(&self, at: FaceRef) -> &Face {
         &self.ground[at.slot as usize].faces[at.index as usize]
@@ -357,9 +390,6 @@ impl FieldCells {
                 *room -= taken;
                 *self.depth_mut(*cell) += taken;
                 given += taken * CELL_AREA;
-                if taken > WAKE_DEPTH && !self.awake(cell.slot as usize) {
-                    self.wake(cell.slot as usize);
-                }
                 taken == each
             });
             if taking.len() == offered {

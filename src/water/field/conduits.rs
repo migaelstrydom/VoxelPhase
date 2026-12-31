@@ -188,17 +188,19 @@ fn follow(
     Some([low, high])
 }
 
-/// Take every face out of the conduit it was in. A face laid again since
-/// is in none.
-fn dissolve(cells: &mut FieldCells) {
-    let mut conduits = std::mem::take(&mut cells.conduits);
-    for at in conduits.drain(..).flat_map(|conduit| conduit.faces) {
+/// Take every face out of the conduit it was in, and return them. A face
+/// laid again since is in none.
+fn dissolve(cells: &mut FieldCells) -> Vec<FaceRef> {
+    let faces: Vec<FaceRef> = (cells.conduits.drain(..))
+        .flat_map(|conduit| conduit.faces)
+        .collect();
+    for at in &faces {
         let marks = &mut cells.flow[at.slot as usize].conduit;
         if let Some(mark) = marks.get_mut(at.index as usize) {
             *mark = None;
         }
     }
-    cells.conduits = conduits;
+    faces
 }
 
 /// Whether the water over a face stands against its roof.
@@ -213,8 +215,12 @@ pub(super) fn is_pressed(cells: &FieldCells, at: FaceRef) -> bool {
 /// Find the field's conduits again as its water stands. `pressed` are the
 /// faces to look from: those whose water stood against their roofs when the
 /// solver last stepped. Every conduit has at least one.
+///
+/// A conduit found from a chunk awake may run on through others asleep, and
+/// moves their water with its own. Where one has gone, nothing does any more,
+/// and it stops.
 pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
-    dissolve(cells);
+    let before = dissolve(cells);
     let mut blind = FxHashSet::default();
     for &start in pressed {
         let found = cells.flow[start.slot as usize].conduit[start.index as usize].is_some();
@@ -229,6 +235,12 @@ pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
             cells.flow[at.slot as usize].conduit[at.index as usize] = Some(index);
         }
         cells.conduits.push(conduit);
+    }
+    for at in before {
+        // A chunk laid again since is awake.
+        if !cells.awake(at.slot as usize) && !cells.runs(at) {
+            *cells.q_mut(at) = 0.0;
+        }
     }
 }
 
