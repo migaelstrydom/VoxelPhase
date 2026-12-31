@@ -71,6 +71,15 @@ pub fn swim(from: (f32, f32), to: (f32, f32)) -> Beat {
         .named("swim")
 }
 
+/// Stand on what carries them until it has brought them `within` metres of
+/// `(x, z)`.
+pub fn carried(within: f32, x: f32, z: f32) -> Beat {
+    let place = Point3::new(x, 0.0, z);
+    Beat::stand(ROUND)
+        .until(Cue::Near { place, within })
+        .named("carried")
+}
+
 /// Jump towards `(x, z)`, steering that way for `seconds`.
 pub fn jump(seconds: f32, x: f32, z: f32) -> Beat {
     Beat::jump(seconds).towards(Vector3::new(x, 0.0, z).normalize())

@@ -33,7 +33,7 @@ fn let_go() -> Scenario {
         Point3::new(-12.5, 7.7, 47.7),
         Point3::new(-39.5, 8.2, 10.7),
         Point3::new(-31.3, 19.6, -54.6),
-        Point3::new(-40.7, 19.5, -80.0),
+        Point3::new(-40.7, 19.5, -84.0),
     ];
     let lake = Point3::new(31.2, 25.4, -53.5);
     scenario(
@@ -74,9 +74,9 @@ fn scenario(
             probe("drain pit", -29.0, 8.0, 11.0),
             probe("reservoir", -36.0, 20.0, -55.0),
             probe("well", -24.0, 16.0, -55.0),
-            probe("pool", -49.0, 19.0, -80.0),
-            probe("lift pit", -34.0, 15.0, -80.0),
-            probe("shaft", -22.5, 15.0, -80.0),
+            probe("pool", -49.0, 19.0, -84.0),
+            probe("lift pit", -34.0, 15.0, -84.0),
+            probe("shaft", -22.5, 15.0, -84.0),
             probe("lake", 10.0, 26.0, -54.0),
         ],
         camera: (Point3::new(-75.0, 85.0, 85.0), Point3::new(5.0, 5.0, -15.0)),

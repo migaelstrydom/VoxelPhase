@@ -32,6 +32,9 @@ pub enum Cue {
     /// The character has come as far as this place, along the way the beat
     /// sends it.
     AsFarAs(Point3<f32>),
+    /// The character has come `within` this far of the place, m, height left
+    /// out: for one who stands on what carries them.
+    Near { place: Point3<f32>, within: f32 },
 }
 
 /// One steady intent, held for `duration`, or until its cue if it has one and

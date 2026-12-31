@@ -37,6 +37,9 @@ pub(super) fn given(world: &World, character: Entity, beat: &Beat, cue: Cue) -> 
         Cue::AsFarAs(place) => positions
             .get(character)
             .is_some_and(|position| is_as_far_as(position.0, place, beat.direction)),
+        Cue::Near { place, within } => positions
+            .get(character)
+            .is_some_and(|position| (position.0 - place.coords).xz().norm() <= within),
     }
 }
 

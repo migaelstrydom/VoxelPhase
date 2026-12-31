@@ -5,7 +5,7 @@ use nalgebra::Point3;
 
 use crate::anim_viewer::Beat;
 
-use super::moves::{await_platform, in_order, jump, lob, run, swim, throw, walk};
+use super::moves::{await_platform, carried, in_order, jump, lob, run, swim, throw, walk};
 use super::scenario::{CameraRig, Judged, Scenario};
 
 /// Where it begins, `(x, z)`: the foot of the ramp out of the cistern.
@@ -122,23 +122,24 @@ fn raft() -> Vec<Beat> {
 /// pool's dam, back up the tunnel; up with the water and out.
 fn lift() -> Vec<Beat> {
     vec![
-        walk((-39.0, -69.5), (-39.1, -74.9)).named("to the steps"),
-        walk((-39.1, -75.0), (-32.4, -75.0)).named("down the steps"),
-        walk((-32.4, -75.0), (-33.0, -80.0)).named("across the pit"),
-        walk((-33.0, -80.0), (-22.5, -80.0)).named("through the tunnel"),
-        lob(27.0, [-22.5, 13.5, -80.0], [-41.0, 19.6, -80.0]).named("the pool's dam"),
-        swim((-22.5, -80.0), (-20.6, -80.0)),
+        walk((-39.0, -69.5), (-39.1, -78.9)).named("to the steps"),
+        walk((-39.1, -79.0), (-32.4, -79.0)).named("down the steps"),
+        walk((-32.4, -79.0), (-33.0, -84.0)).named("across the pit"),
+        walk((-33.0, -84.0), (-22.5, -84.0)).named("through the tunnel"),
+        lob(27.0, [-22.5, 13.5, -84.0], [-41.0, 19.6, -84.0]).named("the pool's dam"),
+        swim((-22.5, -84.0), (-20.6, -84.0)),
         jump(1.2, 1.0, 0.0).named("out of the shaft"),
-        walk((-18.0, -82.0), (-17.6, -79.6)).named("level with the dock"),
-        walk((-17.6, -79.6), (-11.2, -79.6)).named("to the dock"),
-        await_platform(1.2, -8.4, 21.45, -80.0).named("wait for it"),
-        walk((-11.2, -79.6), (-8.6, -79.6)).named("aboard"),
+        walk((-18.0, -86.0), (-17.8, -84.2)).named("level with the dock"),
+        walk((-17.8, -84.0), (-11.2, -84.0)).named("to the dock"),
+        await_platform(1.2, -8.4, 21.45, -84.0).named("wait for it"),
+        walk((-11.2, -84.0), (-8.6, -83.8)).named("aboard"),
         await_platform(0.5, 6.0, 29.35, -71.65).named("ride"),
         walk((6.0, -71.6), (6.0, -68.6)).named("off"),
     ]
 }
 
-/// Round the lake, down into the flume, aboard, and the dam from aboard.
+/// Round the lake, down into the flume, aboard, and the dam from aboard; then
+/// each curtain of sand as they come up to it.
 fn ride() -> Vec<Beat> {
     vec![
         walk((6.0, -68.6), (29.4, -68.5)).named("round the lake"),
@@ -149,7 +150,13 @@ fn ride() -> Vec<Beat> {
         run((36.0, -54.0), (38.4, -54.0)).named("aboard"),
         walk((38.4, -54.0), (41.0, -54.0)).named("aboard"),
         Beat::stand(0.5),
-        throw(42.0, -10.0, 1.8, 0.0).named("the lake's dam"),
+        throw(0.5, -10.0, 1.8, 0.0).named("the lake's dam"),
+        carried(8.0, 59.1, -35.8),
+        throw(0.3, -0.25, 0.0, 1.0).named("the first curtain"),
+        carried(7.0, 47.4, -19.7),
+        throw(0.3, -1.0, 0.0, 1.0).named("the second"),
+        carried(5.5, 40.9, -13.2),
+        throw(10.0, -1.0, 0.0, 1.0).named("the third"),
     ]
 }
 
