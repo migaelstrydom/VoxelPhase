@@ -1324,8 +1324,9 @@ So that nobody spends time on them again:
 
 Looked through at the end. I would do none of it now:
 
-- **The split (7).** The whole step takes 1.2 ms on island_sea and 2.1 on water_park. The passes
-  still on one thread, the limits and the moving of the water, are about half of that.
+- **The split (7).** The whole step takes 1.2 ms on island_sea and 2.1 on water_park, the momentum
+  pass on its threads included. Spreading the passes still on one thread, the limits and the moving
+  of the water, can save only a part of that.
 - **Levels that open off steady (F9).** Pools go on sinking or rising in the first minute.
   Settling for longer costs loading time, and three ways of finding the steady level directly have
   failed before. Keeping the settled water on disk, as looks are, would do it: for when a level's
