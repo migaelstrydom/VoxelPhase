@@ -191,6 +191,13 @@ What is left lies where a hole's broken rim and the water in it part, and at the
 beside a bank. Rooms w2 and w4 are in the sum too: a sink cut their water off short of the
 room's edge, in a wall of water up to 1.4 m high, and now it runs off the edge and falls.
 
+That let one thing through at first. Where nothing falls over an edge the surface ran on over it,
+so a film a millimetre deep on a ledge was joined to the deep water under it through the next
+square along, and the water was drawn climbing the rock: pale wedges beside the intro's breach.
+What is left on a ledge when the rest has run off is now taken for what it is, and its column is
+drawn as the shore of the water below (`drawn::cell::perched`, with a test). A shore over a step
+also ends in the rock where most of its column is rock, not only the middle.
+
 ### D2 ✔ A thin fall cuts a hole in the fall behind it
 
 Falls are blended in no particular order, so a depth pass goes first and marks where a
@@ -378,7 +385,7 @@ frame: most of it shores laid out over their own falls (D4). `water_fuzz` audits
 of its blasts, and two scenario tests hold the drawing to it: undisturbed water has no hole and
 no loose edge on any frame, and five breaches stay under a limit.
 
-### D7 ✔ Corners jump when their group changes
+### D7 ✔ ☑ Corners jump when their group changes
 
 The grouping has no memory. The field holds on to a fall with a margin
 (`HELD_STEP`) and for a while (`GRACE`, 0.15 s), but a corner regroups the moment
@@ -395,6 +402,9 @@ over it, does not. The two need one rule (Q1).
 
 *Since D1's fix the corners go by the field's falls, with its margin and its patience, and
 a corner is weighed by depth, so a cell turning wet moves it by next to nothing.*
+
+**☑ Settled** with D1. In the ten seconds after a blast 0.02 to 0.13 joins a frame part and join
+again within a frame, in a whole level.
 
 ### D8 ✔ ☑ A flood over dry ground outruns the rebuild budget
 
@@ -453,6 +463,12 @@ water_park, thin_ice, cavalcade and room w1 through a blast.
   no picture where it did.
 - The finest band of chop is cut off at a threshold (`chop.glsl:101`) instead of
   fading, which could leave a faint line where the water speeds up.
+
+*Looked at again at the end.* The rows of dots are gone: two views of the intro's breach have
+three and two lone bright pixels, and the rest that my count took for them was a crystal
+sparkling. Fading the finest band of chop out in place of cutting it changes one pixel in 500 by
+more than 4 of 255 where water speeds up most, and I see no line in either picture. That and the
+fade in thin water stay as they are.
 
 ## 3. Correctness: the simulation
 
@@ -685,6 +701,15 @@ are those of single cells rather than of the one column of water they make.
 passes at most critical flow, took the water over. They are now found again with the edit
 (`conduits::find_after_edit`), and the hole's water runs on as it did (test).
 
+A fault next door came out of it: a tunnel that is full in one cell and not in the one beside it,
+as w1's is after a grenade, lost water sideways that nothing made up. It came off its roof and was
+filled again on every other step, in half of all frames before this work and in nine out of ten
+after F1's fix. A conduit now makes up what its cells lose (`conduits::keep_full`), and is one only
+while the water at one end covers its mouth, so a tunnel drains when what feeds it has sunk below
+that; before, once full it stayed full. Nor does it lift water to a cell from an end lower than
+that cell's roof, which ran round for ever in cavalcade's caves. Each has a test. Cells under w1's
+roofs that swing back and forth: 4.7 a frame then, 0.1 now.
+
 ### F9 ✔ Levels open well off steady
 
 `WaterField::settle` calls the water still when its whole volume, the sea's
@@ -829,9 +854,9 @@ number as `replaced` and `now`. Until then, judge the drawn water by the first t
 
 ### B7 Smaller things
 
-- Two waters in one column, a cave pool under a lake, share their ripples
-  (`waves.rs:117-126`), though `coupling.rs:33-35` says they do not.
-- A restart after editing the level can keep the old wind map: `forget_water` does
+- ☑ Two waters in one column, a cave pool under a lake, share their ripples
+  (`waves.rs:117-126`), though `coupling.rs:33-35` says they do not. *It now says that they do.*
+- ☑ A restart after editing the level can keep the old wind map: `forget_water` does
   not reset `wind_written` (`renderer.rs:345-355`, `:769`), and a new map always
   starts at version 1.
 - `ANGULAR_DRAG_FLOOR` is one number for a body of any size (`buoyancy.rs:58`), so

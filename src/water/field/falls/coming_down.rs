@@ -22,9 +22,10 @@ pub(super) const CARRIED: f32 = 0.5;
 const PUSHING_SPEED: f32 = 0.2;
 const PUSHED_SPEED: f32 = 1.0;
 
-/// How many cells out from where it lands a spent fall's last water looks
-/// for room, and how deep it lies in each before it looks further, m.
-const SPILL_REACH: usize = 48;
+/// How many cells a spent fall's last water looks through for room, out from
+/// where it lands, and how deep it lies in each before it looks further, m. In
+/// a flooded cave that is as far as its nearest open water.
+const SPILL_REACH: usize = 256;
 pub(super) const BACKED_UP: f64 = 0.1;
 
 impl Falls {

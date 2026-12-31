@@ -13,19 +13,23 @@
 //! pushes on them. So the water in a conduit moves as one column, by the
 //! difference in head between its ends against what its mouth takes of it
 //! (Torricelli, with a discharge coefficient), and every face of the run
-//! carries the same discharge, which keeps the cells between them full.
+//! carries the same discharge, but for making up what the cells between them
+//! lose over their other sides, which keeps them full (`keep_full`).
 //!
-//! Only a straight run between two free surfaces is a conduit. A tunnel
-//! that bends, or ends blind, is left to the solver's own law.
+//! Only a straight run between two free surfaces is a conduit, and only while
+//! the water at one end or the other covers its mouth: else air gets in. A
+//! tunnel that bends, ends blind or has both mouths clear is left to the
+//! solver's own law, by which it drains.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::water::geometry::{SpanIndex, COLUMN_SIZE};
 use crate::water::GRAVITY;
 
-use super::cells::{FieldCells, FULL_SLACK};
-use super::faces::FaceRef;
+use super::cells::{FieldCells, CELL_AREA, FULL_SLACK};
+use super::faces::{Face, FaceRef};
+use super::flows::{Flows, Taker};
 use super::solver::{friction, FlowParams};
 
 /// Most faces a conduit runs through.
@@ -41,6 +45,10 @@ const DISCHARGE: f32 = 0.8;
 
 /// The fastest a conduit's water runs, m/s.
 const MAX_SPEED: f32 = 14.0;
+
+/// The least a cell must be about to lose for the conduit through it to make
+/// it up, as the discharge that would, m²/s.
+const LEAST_LOSS: f32 = 1.0e-6;
 
 /// How near a face's roof the higher of its cells' surfaces must stand for
 /// its water to be pressed against it, m: as near as a full cell's.
@@ -71,6 +79,45 @@ pub struct End {
 }
 
 impl Conduit {
+    /// The cells between its faces, from its − end to its + end.
+    fn between<'a>(&'a self, cells: &'a FieldCells) -> impl Iterator<Item = SpanIndex> + 'a {
+        let inner = &self.faces[..self.faces.len() - 1];
+        inner.iter().map(|&at| cells.face(at).b)
+    }
+
+    /// The faces it opens by at its − and + ends.
+    fn openings<'a>(&self, cells: &'a FieldCells) -> [&'a Face; 2] {
+        let last = self.faces.len() - 1;
+        [0, last].map(|index| cells.face(self.faces[index]))
+    }
+
+    /// How the water stands at its − and + ends.
+    fn standing(&self, cells: &FieldCells) -> [End; 2] {
+        let openings = self.openings(cells);
+        [0, 1].map(|side| End {
+            pushes: cells.level_at(self.ends[side], openings[side]) as f32,
+            surface: cells.surface(self.ends[side]) as f32,
+        })
+    }
+
+    /// Whether its faces would lift water by carrying `flow`: to fill a cell
+    /// between them that takes more than it passes on, from an end where the
+    /// water stands lower than that cell's roof.
+    fn lifts(&self, cells: &FieldCells, flow: &[f32]) -> bool {
+        let [low, high] = self.standing(cells).map(|end| end.pushes);
+        let mut filled = (self.between(cells).zip(flow.windows(2)))
+            .filter(|(_, flow)| flow[0] > flow[1])
+            .map(|(cell, flow)| (cells.ceiling(cell), flow));
+        filled.any(|(roof, flow)| (flow[0] > 0.0 && low < roof) || (flow[1] < 0.0 && high < roof))
+    }
+
+    /// Whether the water at one end or the other stands to the roof of the
+    /// opening there.
+    fn is_covered(&self, cells: &FieldCells) -> bool {
+        (self.standing(cells).iter().zip(self.openings(cells)))
+            .any(|(end, opening)| end.pushes >= opening.roof - PRESSED_SLACK)
+    }
+
     /// The head driving its water towards its + end, m: how high the water at
     /// one end pushes over the surface at the other, or over the middle of
     /// the mouth it leaves by where that stands clear of the water outside.
@@ -97,37 +144,91 @@ impl Conduit {
 
 /// Move each conduit's water as one column over `dt` seconds: every face of
 /// it takes the discharge its head drives (`Conduit::driven`), from the mean
-/// of what they carried.
+/// of what they carried, and keeps the cells between them full.
 pub(super) fn drive(cells: &mut FieldCells, p: &FlowParams, dt: f32) {
     let conduits = std::mem::take(&mut cells.conduits);
     for conduit in &conduits {
         let carried = conduit.faces.iter().map(|&at| cells.q(at));
         let q = carried.sum::<f32>() / conduit.faces.len() as f32;
-        let mouths = [conduit.faces[0], conduit.faces[conduit.faces.len() - 1]];
-        let ends = [0, 1].map(|side| {
-            let end = conduit.ends[side];
-            End {
-                pushes: cells.level_at(end, cells.face(mouths[side])) as f32,
-                surface: cells.surface(end) as f32,
-            }
-        });
+        let ends = conduit.standing(cells);
         let q = conduit.driven(q, ends, friction(q, conduit.throat, dt, p), dt);
         for &at in &conduit.faces {
             *cells.q_mut(at) = q;
         }
     }
+    keep_full(cells, &conduits, dt);
     cells.conduits = conduits;
+}
+
+/// Have the faces of each conduit make up what the cells between them lose over
+/// their other sides in `dt` seconds, and what they lack of being full: those
+/// before such a cell carry the more, and those after it the less, by as
+/// much between them. Let go, the cell would drain from its roof and break
+/// the conduit, and the flow law fill it again, on every other step.
+///
+/// What would run into such a cell is not passed on: it finds no room there,
+/// and the limits hold it back. Nor is what a cell loses made up where water
+/// would have to climb to it from an end (`Conduit::lifts`): air gets in as it
+/// runs out. Held full, it would run round for ever.
+fn keep_full(cells: &mut FieldCells, conduits: &[Conduit], dt: f32) {
+    let flows = Flows { cells, dt };
+    let mut lost: FxHashMap<u32, Vec<f64>> = FxHashMap::default();
+    for cell in conduits.iter().flat_map(|conduit| conduit.between(cells)) {
+        (lost.entry(cell.slot)).or_insert_with(|| lost_by_cell(&flows, cell.slot as usize));
+    }
+    let carried = flows.volume(1.0);
+    let mut flow: SmallVec<[f32; 6]> = SmallVec::new();
+    for conduit in conduits {
+        flow.clear();
+        flow.push(0.0);
+        for cell in conduit.between(cells) {
+            let lost = lost
+                .get_mut(&cell.slot)
+                .map(|lost| &mut lost[cell.flat as usize]);
+            let lost = lost.map_or(0.0, std::mem::take) + cells.room(cell) * CELL_AREA;
+            flow.push(flow[flow.len() - 1] - (lost / carried).max(0.0) as f32);
+        }
+        let mean = flow.iter().sum::<f32>() / flow.len() as f32;
+        if flow.iter().all(|more| (more - mean).abs() < LEAST_LOSS) {
+            continue;
+        }
+        for (flow, &at) in flow.iter_mut().zip(&conduit.faces) {
+            *flow += cells.q(at) - mean;
+        }
+        if conduit.lifts(cells, &flow) {
+            continue;
+        }
+        for (&flow, &at) in flow.iter().zip(&conduit.faces) {
+            *cells.q_mut(at) = flow;
+        }
+    }
+}
+
+/// What each cell of chunk `slot` loses over all its faces, net, m³.
+fn lost_by_cell(flows: &Flows, slot: usize) -> Vec<f64> {
+    let mut lost = vec![0.0; flows.cells.ground[slot].len()];
+    flows.round(slot, |flow| {
+        if flow.giver.slot as usize == slot {
+            lost[flow.giver.flat as usize] += flow.volume;
+        }
+        if let Taker::Across(taker) = flow.taker {
+            if taker.slot as usize == slot {
+                lost[taker.flat as usize] -= flow.volume;
+            }
+        }
+    });
+    lost
 }
 
 /// The conduit through `start`: the faces back and on along its axis
 /// through every full cell, to a cell with a free surface at each end.
-/// None where the run ends blind, or runs on too far to follow: as it would
-/// from any face of it, so those followed are put in `blind`, and a run that
-/// comes to one of them is not followed again.
+/// None where the run ends blind, runs on too far to follow, is all but shut
+/// or has both mouths clear: as it would from any face of it, so those
+/// followed are put in `blind`, and a run that comes to one of them is not
+/// followed again.
 fn through(cells: &FieldCells, start: FaceRef, blind: &mut FxHashSet<FaceRef>) -> Option<Conduit> {
     let mut faces: SmallVec<[FaceRef; 6]> = smallvec::smallvec![start];
-    let ends = follow(cells, start, &mut faces, blind);
-    let Some([low, high]) = ends else {
+    let Some(ends) = follow(cells, start, &mut faces, blind) else {
         blind.extend(faces);
         return None;
     };
@@ -135,18 +236,21 @@ fn through(cells: &FieldCells, start: FaceRef, blind: &mut FxHashSet<FaceRef>) -
         let face = cells.face(at);
         0.5 * (face.floor + face.roof)
     };
-    let throat = (faces.iter())
-        .map(|&at| {
-            let face = cells.face(at);
-            face.roof - face.floor
-        })
-        .fold(f32::INFINITY, f32::min);
-    (throat >= LEAST_THROAT).then(|| Conduit {
+    let opening = |at: &FaceRef| {
+        let face = cells.face(*at);
+        face.roof - face.floor
+    };
+    let run = Conduit {
         mouths: [middle(faces[0]), middle(faces[faces.len() - 1])],
+        throat: faces.iter().map(opening).fold(f32::INFINITY, f32::min),
         faces,
-        ends: [low, high],
-        throat,
-    })
+        ends,
+    };
+    if run.throat < LEAST_THROAT || !run.is_covered(cells) {
+        blind.extend(run.faces);
+        return None;
+    }
+    Some(run)
 }
 
 /// Follow the run through `start` to the cell with a free surface at each end
@@ -258,6 +362,7 @@ pub(super) fn find_after_edit(cells: &mut FieldCells) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::water::field::faces::face_between;
     use crate::water::field::solver::FieldSolver;
     use crate::water::field::testing::{basin, cell, face_east, open, roofed, undermine};
     use crate::water::geometry::{Span, CHUNK_COLUMNS};
@@ -298,6 +403,60 @@ mod tests {
         let (left, right) = (cells.surface(cell(3, 5)), cells.surface(cell(12, 5)));
         assert!((left - right).abs() < 0.05, "{left} against {right}");
         assert!((cells.volume() - before).abs() < 1.0e-6 * before);
+    }
+
+    #[test]
+    fn a_tunnel_that_leaks_from_its_side_runs_full_all_the_same() {
+        // A wall over columns 6 to 8 with a tunnel through it on row 5, and
+        // beside its last two cells a pocket that opens onto the low pond.
+        let (_, mut cells) = basin(false, |i, k| match (i, k) {
+            (6..=8, 5) | (7..=8, 6) => roofed(1.0, 2.0),
+            (6..=8, _) => open(50.0),
+            _ => open(0.0),
+        });
+        fill(&mut cells, 1..6, 8.0);
+        let mut solver = FieldSolver::default();
+        run(&mut cells, &mut solver, 1.0);
+        let leak = |cells: &FieldCells| {
+            let at = face_between(cells, cell(7, 5), cell(7, 6)).unwrap();
+            cells.q(at)
+        };
+        for step in 0..120 {
+            run(&mut cells, &mut solver, 1.0 / 60.0);
+            assert!(leak(&cells) > 0.1, "{} m²/s leaks", leak(&cells));
+            assert!(cells.full(cell(7, 5)), "drained from its roof, step {step}");
+        }
+    }
+
+    /// How high the water comes to stand in the middle of a tunnel through
+    /// columns 6 to 8, left full between two ponds at `level`: 1.5 m high, but
+    /// `middle` where that is. In row 5 its middle opens on a shelf 2.2 m up,
+    /// from which water runs back to the first pond.
+    fn stands_inside(level: f64, middle: f32) -> f64 {
+        let (_, mut cells) = basin(false, |i, k| match (i, k) {
+            (6..=7, 6) => open(2.2),
+            (7, _) => roofed(0.0, middle),
+            (6 | 8, _) => roofed(0.0, 1.5),
+            _ => open(0.0),
+        });
+        fill(&mut cells, 1..15, level);
+        fill(&mut cells, 6..9, middle as f64);
+        *cells.depth_mut(cell(6, 6)) = 0.0;
+        *cells.depth_mut(cell(7, 6)) = 0.0;
+        run(&mut cells, &mut FieldSolver::default(), 30.0);
+        cells.surface(cell(7, 5))
+    }
+
+    #[test]
+    fn a_tunnel_drains_once_both_its_mouths_stand_clear() {
+        let inside = stands_inside(1.2, 1.5);
+        assert!((1.2..1.3).contains(&inside), "{inside}");
+    }
+
+    #[test]
+    fn a_dome_in_a_tunnel_that_leaks_drains_to_its_leak() {
+        let inside = stands_inside(2.0, 3.0);
+        assert!((2.0..2.22).contains(&inside), "{inside}");
     }
 
     /// A tunnel 0 m to 1 m up through columns 6 to 8, and the ground before

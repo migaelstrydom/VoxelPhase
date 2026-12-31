@@ -30,8 +30,8 @@ pub enum Disturbance {
 pub trait RippleField {
     /// Disturb the surface over a disc of `radius` about `at`, full at the
     /// centre and fading to nothing at the rim. A zero radius disturbs the
-    /// single point. `at` is on the surface, so its height picks the water
-    /// where one column holds two.
+    /// single point. `at` is on the surface; two waters in one column ripple
+    /// as one.
     fn disturb(&mut self, at: Point3<f32>, radius: f32, disturbance: Disturbance);
 }
 

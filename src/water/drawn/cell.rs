@@ -3,7 +3,7 @@
 use nalgebra::Vector2;
 
 use crate::water::field::{FieldCells, WaterField};
-use crate::water::geometry::{Span, SpanIndex, Step, ORTHOGONAL};
+use crate::water::geometry::{Span, SpanGraph, SpanIndex, Step, ORTHOGONAL};
 
 /// Depth from which a cell is drawn, and below which one that is drawn no
 /// longer is, m: water at the line between them would come and go.
@@ -13,10 +13,18 @@ pub(super) const DRY: f64 = 1.0e-3;
 /// Least room a cell must leave under its ceiling to have a surface, m.
 const ROOF_GAP: f64 = 0.01;
 
-/// How far a neighbour's water must stand into a column, above the floor on
-/// its side and below the column's bed, and how thin the water on that bed must
-/// be, for the column to be drawn as the neighbour's, m.
+/// How far below a column's bed a neighbour's water must stand, and how thin
+/// the water on that bed must be, for the column to be drawn as the
+/// neighbour's, m: where a riser crosses the column, with that water standing
+/// in it, as far above the floor on its side.
 const PERCH: f64 = 0.1;
+
+/// Elsewhere, as on a ledge or a bank, only what is left when the rest has run
+/// off is taken for the neighbour's: a film no deeper than this, m, that runs
+/// no more than so, m²/s, beside water at least so deep, m.
+const FILM: f64 = 0.01;
+const RUNS: f32 = 5.0e-3;
+const DEEP: f64 = 0.03;
 
 /// Least change in depth that is drawn, m.
 pub(super) const DEPTH_SEEN: f32 = 1.0e-3;
@@ -67,7 +75,7 @@ impl DrawnCell {
         let depth = cells.depth(at);
         let wet = depth > if was { DRY } else { WET };
         let full = wet && (!has_room(cells, at) || bursts(field, at));
-        let surface = wet && !full && !perched(field, at);
+        let surface = wet && !full && !perched(cells, field.graph(), at);
         Self {
             surface: surface.then(|| cells.surface(at) as f32),
             depth: depth as f32,
@@ -117,35 +125,35 @@ fn bursts(field: &WaterField, at: SpanIndex) -> bool {
         .any(|fall| fall.driven && fall.fills)
 }
 
-/// Whether a cell holds only a film perched on its bed while a neighbour's
-/// water stands in the column below it, as where a terrace's riser crosses a
-/// column whose upper tread is the wider: the column is then the neighbour's
-/// water, drawn on to the riser as its shore, since one square over the
-/// column would tilt the neighbour's surface up to the film's in front of
-/// the riser.
-fn perched(field: &WaterField, at: SpanIndex) -> bool {
-    let (cells, graph) = (field.cells(), field.graph());
-    let bed = cells.bed(at) as f64;
-    if cells.depth(at) >= PERCH {
+/// Whether a cell holds only a film, perched on its bed over the water beside
+/// it. The column is then drawn as the neighbour's water, on to the rock as its
+/// shore, since one square over the column would tilt the neighbour's surface
+/// up to the film's.
+fn perched(cells: &FieldCells, graph: &SpanGraph, at: SpanIndex) -> bool {
+    let (bed, depth) = (cells.bed(at) as f64, cells.depth(at));
+    if depth >= PERCH {
         return false;
     }
     let span = cells.span(at);
     let Some(&ground) = graph.try_span(span) else {
         return false;
     };
-    if ground.floor_min as f64 + 2.0 * PERCH > bed {
+    // A terrace's riser crosses the column, its upper tread the wider.
+    let on_riser = ground.floor_min as f64 + 2.0 * PERCH <= bed;
+    let left_behind = depth < FILM && cells.velocity(at).norm() * (depth as f32) < RUNS;
+    if !on_riser && !left_behind {
         return false;
     }
     ORTHOGONAL.iter().any(|&step| {
         let floor = floor_beside(&ground, step) as f64;
-        graph.joined(span, step).iter().any(|n| {
-            cells
-                .index(graph, n.span.column, n.span.ordinal)
-                .is_some_and(|c| {
-                    let s = cells.surface(c);
-                    let open = cells.depth(c) > WET && has_room(cells, c);
-                    open && s > floor + PERCH && s < bed - PERCH
-                })
+        let joined = graph.joined(span, step);
+        let mut beside =
+            (joined.iter()).filter_map(|n| cells.index(graph, n.span.column, n.span.ordinal));
+        beside.any(|c| {
+            let (level, deep) = (cells.surface(c), cells.depth(c));
+            let open = deep > WET && has_room(cells, c);
+            let stands_in = on_riser && level > floor + PERCH;
+            open && level < bed - PERCH && (stands_in || (left_behind && deep > DEEP))
         })
     })
 }
@@ -166,6 +174,25 @@ fn floor_beside(ground: &Span, step: Step) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::water::field::testing::{basin, cell, open, stand};
+
+    /// Whether water `film` deep at the brink of a ledge 1 m high is perched
+    /// there over water `deep` at its foot.
+    fn is_perched(film: f64, deep: f64) -> bool {
+        let (graph, mut cells) = basin(false, |i, _| open(if i < 8 { 1.0 } else { 0.0 }));
+        let brink = cell(7, 5);
+        stand(&mut cells, brink, film);
+        stand(&mut cells, cell(8, 5), deep);
+        perched(&cells, &graph, brink)
+    }
+
+    #[test]
+    fn a_film_left_on_a_ledge_is_no_part_of_the_deep_water_under_it() {
+        assert!(is_perched(0.003, 0.5));
+        assert!(!is_perched(0.02, 0.5), "more than what is left there");
+        assert!(!is_perched(0.003, 0.02), "a film under it too");
+        assert!(!is_perched(0.003, 0.95), "water all but level with it");
+    }
 
     #[test]
     fn deep_water_is_drawn_anew_by_a_share_of_its_depth_and_thin_water_by_a_millimetre() {

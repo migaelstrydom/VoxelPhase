@@ -21,7 +21,7 @@ mod remap;
 mod solver;
 mod sources;
 #[cfg(test)]
-mod testing;
+pub(super) mod testing;
 
 pub use cells::{ChunkFlow, ChunkWater, FieldCells, CELL_AREA};
 pub use conduits::Conduit;

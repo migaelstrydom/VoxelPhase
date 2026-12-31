@@ -165,6 +165,11 @@ pub fn cell(i: i32, k: i32) -> SpanIndex {
     }
 }
 
+/// Stand water `depth` deep in the cell `at`.
+pub fn stand(cells: &mut FieldCells, at: SpanIndex, depth: f64) {
+    *cells.depth_mut(at) = depth;
+}
+
 /// Every face of the one chunk.
 pub fn every_face(cells: &FieldCells) -> Vec<FaceRef> {
     (0..cells.ground[0].faces.len() as u32)

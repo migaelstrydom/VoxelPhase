@@ -95,10 +95,17 @@ below its old height.
   (Torricelli with a discharge coefficient of 0.8), and every face of it
   carries the same discharge. Its low end counts as no lower than the middle
   of the mouth there, so a hole that opens on air runs by the head over its
-  middle. The solver notes the faces whose water stands against their roofs,
-  and conduits are found again from those after each step. A tunnel that bends
-  or ends blind is left to the flow law.
-- **Falls** (`falls.rs`). Water going over an edge flies. After each step the
+  middle. What a cell of it loses sideways, as beside a pocket that is not
+  full, the faces before it bring in besides and those after it lack: left to
+  drain, the cell came off its roof and the flow law filled it again, on every
+  other step. It is not made up where water would have to climb to that cell
+  from an end that stands lower than its roof: it would run round for ever.
+  The solver notes the faces whose water stands against their roofs, and
+  conduits are found again from those after each step. A run is one only while
+  the water at one of its ends covers the mouth there; once it has sunk below
+  that, air gets in and the flow law drains the tunnel. One that bends or ends
+  blind is left to the flow law too.
+- **Falls** (`falls/`). Water going over an edge flies. After each step the
   field finds its falls: every face pouring from water that `falls` to what lies
   across it (a step over 0.5 m off a floor standing 0.2 m or more above the water
   or the dry ground below), with the velocity it leaves at (its discharge over

@@ -17,12 +17,13 @@
 //! and every other shore round it. Two waters far apart in height beside one
 //! column, as on either side of a dyke, are two pieces.
 //!
-//! Where the middle of a column is rock at the water's height, the water is
-//! carried just past it, to end in the rock and not come out through the far
-//! side of a thin wall. Where the ground slopes up from under it, or lies just
-//! under it and it has yet to run out over it, it goes all the way across.
-//! Over ground further down it is not carried at all: it is about to fall
-//! there, and would hang in the air. It thins to nothing on its way.
+//! Where the middle of a column, or most of it, is rock at the water's height,
+//! the water is carried just past the middle, to end in the rock and not come
+//! out through the far side of a thin wall or over a drop beside it. Where the
+//! ground slopes up from under it, or lies just under it and it has yet to run
+//! out over it, it goes all the way across. Over ground further down it is not
+//! carried at all: it is about to fall there, and would hang in the air. It
+//! thins to nothing on its way.
 
 use smallvec::{smallvec, SmallVec};
 
@@ -242,7 +243,7 @@ impl Laying<'_> {
             return Some(ACROSS);
         }
         let ground = *graph.span(self.hood.field.cells().span(at));
-        if !self.stands_over(cell, None, ground.floor_c) {
+        if !self.stands_over(cell, None, ground.floor_c.max(ground.bed)) {
             return Some(INTO_ROCK);
         }
         let near = !self.stands_over(cell, None, ground.floor_max + DROP);

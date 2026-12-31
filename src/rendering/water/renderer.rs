@@ -328,6 +328,9 @@ impl WaterRenderer {
         self.rivers.forget();
         self.river_version += 1;
         self.patches.forget();
+        for slot in self.ripple_slots.iter_mut() {
+            slot.wind_written = None;
+        }
     }
 
     /// Point uploads at this frame's buffers, and forget last frame's plan.
