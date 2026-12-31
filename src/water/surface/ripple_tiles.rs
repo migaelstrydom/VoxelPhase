@@ -24,6 +24,7 @@
 use std::collections::BTreeMap;
 
 use nalgebra::{Point3, Vector2};
+use rayon::prelude::*;
 
 use crate::water::coupling::Disturbance;
 use crate::water::geometry::{
@@ -49,6 +50,9 @@ pub const PADDED_CELLS_PER_TILE: usize = PADDED_CELLS * PADDED_CELLS;
 
 /// Width of a cell, m.
 pub const RIPPLE_CELL: f32 = COLUMN_SIZE * CHUNK_COLUMNS as f32 / TILE_CELLS as f32;
+
+/// Fewest tiles worth handing another thread.
+const TILES_A_TASK: usize = 4;
 
 /// Cells along each side of a column.
 const CELLS_PER_COLUMN: usize = TILE_CELLS / CHUNK_COLUMNS as usize;
@@ -125,8 +129,9 @@ fn column_of(cell: usize) -> usize {
     (ck / CELLS_PER_COLUMN) * CHUNK_COLUMNS as usize + ci / CELLS_PER_COLUMN
 }
 
-/// Where tile masks come from: whatever knows the water's columns.
-pub trait MaskSource {
+/// Where tile masks come from: whatever knows the water's columns. Tiles ask
+/// from threads of their own.
+pub trait MaskSource: Sync {
     /// The mask of a tile, or `None` if it holds no water.
     fn mask(&self, tile: SpanChunkCoord) -> Option<TileMask>;
 }
@@ -248,8 +253,104 @@ impl RippleTile {
         self.mask = mask;
     }
 
+    /// The motion of every cell `dt` seconds on, into `next`: pulled toward
+    /// the cells round it, damped, and none where it is dry. The tile is
+    /// copied into a buffer whose border is the facing edge of each awake
+    /// neighbour, or still water where there is none, so the stencil runs
+    /// without a branch.
+    fn accelerate(
+        &self,
+        neighbours: &[Option<&RippleTile>; 4],
+        sponge: &Sponge,
+        config: &RippleConfig,
+        dt: f32,
+        next: &mut [f32],
+    ) {
+        let mut padded = [0.0f32; PADDED * PADDED];
+        let edges = neighbours.map(|n| n.map(|t| &t.height[..]));
+        pad(&self.height, edges, &mut padded);
+        let c2_dx2 = config.wave_speed.powi(2) / (RIPPLE_CELL * RIPPLE_CELL);
+        for k in 0..TILE_CELLS {
+            let above = &padded[k * PADDED + 1..k * PADDED + 1 + TILE_CELLS];
+            let here = &padded[(k + 1) * PADDED..(k + 2) * PADDED];
+            let below = &padded[(k + 2) * PADDED + 1..(k + 2) * PADDED + 1 + TILE_CELLS];
+            let row = k * TILE_CELLS..(k + 1) * TILE_CELLS;
+            for ((((((out, w), (a, b)), v), wet), sx), br) in next[row.clone()]
+                .iter_mut()
+                .zip(here.windows(3))
+                .zip(above.iter().zip(below))
+                .zip(&self.velocity[row.clone()])
+                .zip(&self.wet[row.clone()])
+                .zip(&sponge.along_x)
+                .zip(&self.breaking[row])
+            {
+                let laplacian = w[0] + w[2] + a + b - 4.0 * w[1];
+                let damping = config.damping + sponge.along_z[k].max(*sx) + br;
+                *out = (v + c2_dx2 * laplacian * dt) / (1.0 + damping * dt) * wet;
+            }
+        }
+    }
+
+    /// Move every cell by its `next` motion for `dt` seconds, and count how
+    /// long the tile has been under `sleep_energy`.
+    fn settle(&mut self, next: Vec<f32>, sponge: &Sponge, sleep_energy: f32, dt: f32) {
+        let mut energy = 0.0;
+        for (cell, &v) in next.iter().enumerate() {
+            // The sponge settles heights as well as motion, so the edge it
+            // guards comes to rest at the still surface.
+            let settle = 1.0 + (sponge.at(cell) + self.breaking[cell]) * dt;
+            let cap = self.cap[cell];
+            let free = (self.height[cell] + v * dt) / settle;
+            let h = free.clamp(-cap, cap);
+            // What meets the cap stops there.
+            self.velocity[cell] = if h == free { v } else { 0.0 };
+            self.height[cell] = h;
+            energy += h * h + (v * dt) * (v * dt);
+        }
+        self.energy = energy;
+        self.next_velocity = next;
+        self.quiet = if energy < sleep_energy {
+            self.quiet + dt
+        } else {
+            0.0
+        };
+    }
+
     pub fn energy(&self) -> f32 {
         self.energy
+    }
+}
+
+/// Extra damping of a tile's cells along each axis, 1/s, up to the edges with
+/// nothing awake beyond them; a cell takes the larger of its two.
+struct Sponge {
+    along_x: [f32; TILE_CELLS],
+    along_z: [f32; TILE_CELLS],
+}
+
+impl Sponge {
+    /// The sponge, `width` cells wide, of a tile with these `neighbours`.
+    fn beside(neighbours: &[Option<&RippleTile>; 4], width: usize) -> Self {
+        let ramp = |d: usize, asleep: bool| {
+            let t = 1.0 - d.min(width) as f32 / width as f32;
+            if asleep {
+                SPONGE_DAMPING * t * t
+            } else {
+                0.0
+            }
+        };
+        let [high_x, low_x, high_z, low_z] = neighbours.map(|n| n.is_none());
+        let along = |high: bool, low: bool| {
+            std::array::from_fn(|c| ramp(TILE_CELLS - 1 - c, high).max(ramp(c, low)))
+        };
+        Self {
+            along_x: along(high_x, low_x),
+            along_z: along(high_z, low_z),
+        }
+    }
+
+    fn at(&self, cell: usize) -> f32 {
+        self.along_z[cell / TILE_CELLS].max(self.along_x[cell % TILE_CELLS])
     }
 }
 
@@ -287,19 +388,28 @@ impl RippleTiles {
         self.tiles.len()
     }
 
+    /// The awake tiles in key order, to be changed on several threads.
+    fn on_threads(
+        &mut self,
+    ) -> impl IndexedParallelIterator<Item = (&SpanChunkCoord, &mut RippleTile)> {
+        let tiles: Vec<_> = self.tiles.iter_mut().collect();
+        tiles.into_par_iter().with_min_len(TILES_A_TASK)
+    }
+
     /// Refresh the mask of every awake tile, as the water moves.
     pub fn refresh_masks(&mut self, masks: &dyn MaskSource) {
-        let keys: Vec<SpanChunkCoord> = self.tiles.keys().copied().collect();
-        for key in keys {
-            match masks.mask(key) {
-                Some(mask) if !mask.is_empty() => {
-                    let tile = self.tiles.get_mut(&key).expect("key from this map");
-                    tile.set_mask(mask, &self.config);
-                }
-                _ => {
-                    self.tiles.remove(&key);
-                }
-            }
+        let config = self.config;
+        let dry: Vec<SpanChunkCoord> = (self.on_threads())
+            .filter_map(|(key, tile)| {
+                let Some(mask) = masks.mask(*key).filter(|m| !m.is_empty()) else {
+                    return Some(*key);
+                };
+                tile.set_mask(mask, &config);
+                None
+            })
+            .collect();
+        for key in dry {
+            self.tiles.remove(&key);
         }
     }
 
@@ -406,117 +516,32 @@ impl RippleTiles {
     /// Advance every awake tile by `dt`, at most [`Self::stable_dt`], wake
     /// neighbours that energy crosses into, put quiet tiles to sleep and
     /// hold the budget.
-    ///
-    /// Dry cells hold still water at zero. Each tile is copied into a padded
-    /// buffer whose border is the facing edge of an awake neighbour, or still
-    /// water where there is none, so the stencil runs without a branch.
     pub fn step(&mut self, dt: f32, masks: &dyn MaskSource) {
         if self.tiles.is_empty() {
             return;
         }
         let dt = dt.min(self.stable_dt());
-        let c2_dx2 = self.config.wave_speed.powi(2) / (RIPPLE_CELL * RIPPLE_CELL);
-        let keys: Vec<SpanChunkCoord> = self.tiles.keys().copied().collect();
-        const P: usize = TILE_CELLS + 2;
+        let wakes = self.pushed_into();
 
         // New velocities first, reading every tile's heights, so neighbouring
         // tiles see each other's edges from the same instant.
-        let mut next_velocities: Vec<Vec<f32>> = keys
-            .iter()
-            .map(|k| {
-                std::mem::take(
-                    &mut self
-                        .tiles
-                        .get_mut(k)
-                        .expect("key from this map")
-                        .next_velocity,
-                )
+        let taken: Vec<(SpanChunkCoord, Vec<f32>)> = (self.tiles.iter_mut())
+            .map(|(&key, tile)| (key, std::mem::take(&mut tile.next_velocity)))
+            .collect();
+        let moved: Vec<(Vec<f32>, Sponge)> = (taken.into_par_iter())
+            .with_min_len(TILES_A_TASK)
+            .map(|(key, mut next)| {
+                let (tile, beside) = (&self.tiles[&key], self.neighbours(&key));
+                let sponge = Sponge::beside(&beside, self.config.sponge);
+                tile.accelerate(&beside, &sponge, &self.config, dt, &mut next);
+                (next, sponge)
             })
             .collect();
-        let mut sponges: Vec<([f32; TILE_CELLS], [f32; TILE_CELLS])> =
-            Vec::with_capacity(keys.len());
-        let mut wakes: Vec<SpanChunkCoord> = Vec::new();
-        let mut padded = vec![0.0f32; P * P];
-        for (key, next) in keys.iter().zip(next_velocities.iter_mut()) {
-            let tile = &self.tiles[key];
-            let neighbours = self.neighbours(key);
-            pad(
-                &tile.height,
-                neighbours.map(|n| n.map(|t| &t.height[..])),
-                &mut padded,
-            );
-            let mut sponge_x = [0.0f32; TILE_CELLS];
-            let mut sponge_z = [0.0f32; TILE_CELLS];
-            self.sponge_profile(&neighbours, &mut sponge_x, &mut sponge_z);
+        let sleep_energy = self.config.sleep_energy;
+        (self.on_threads().zip(moved))
+            .for_each(|((_, tile), (next, sponge))| tile.settle(next, &sponge, sleep_energy, dt));
 
-            for k in 0..TILE_CELLS {
-                let above = &padded[k * P + 1..k * P + 1 + TILE_CELLS];
-                let here = &padded[(k + 1) * P..(k + 2) * P];
-                let below = &padded[(k + 2) * P + 1..(k + 2) * P + 1 + TILE_CELLS];
-                let row = k * TILE_CELLS..(k + 1) * TILE_CELLS;
-                let velocity = &tile.velocity[row.clone()];
-                let wet = &tile.wet[row.clone()];
-                let breaking = &tile.breaking[row.clone()];
-                let base = self.config.damping;
-                let damp_z = sponge_z[k];
-                for ((((((out, w), (a, b)), v), wet), sx), br) in next[row]
-                    .iter_mut()
-                    .zip(here.windows(3))
-                    .zip(above.iter().zip(below))
-                    .zip(velocity)
-                    .zip(wet)
-                    .zip(&sponge_x)
-                    .zip(breaking)
-                {
-                    let laplacian = w[0] + w[2] + a + b - 4.0 * w[1];
-                    let damping = base + damp_z.max(*sx) + br;
-                    *out = (v + c2_dx2 * laplacian * dt) / (1.0 + damping * dt) * wet;
-                }
-            }
-            // Energy entering the sponge on an edge facing a sleeping
-            // neighbour wakes it, before the sponge can absorb it.
-            for (edge, (dx, dz)) in EDGES.iter().enumerate() {
-                if neighbours[edge].is_none()
-                    && edge_energy(tile, edge, self.config.sponge) > self.config.wake_energy
-                {
-                    wakes.push(SpanChunkCoord {
-                        x: key.x + dx,
-                        z: key.z + dz,
-                    });
-                }
-            }
-            sponges.push((sponge_x, sponge_z));
-        }
-
-        for ((key, next), (sponge_x, sponge_z)) in keys.iter().zip(next_velocities).zip(&sponges) {
-            let tile = self.tiles.get_mut(key).expect("key from this map");
-            let mut energy = 0.0;
-            for k in 0..TILE_CELLS {
-                for i in 0..TILE_CELLS {
-                    let cell = k * TILE_CELLS + i;
-                    let v = next[cell];
-                    // The sponge settles heights as well as motion, so the
-                    // edge it guards comes to rest at the still surface.
-                    let settle = 1.0 + (sponge_z[k].max(sponge_x[i]) + tile.breaking[cell]) * dt;
-                    let cap = tile.cap[cell];
-                    let free = (tile.height[cell] + v * dt) / settle;
-                    let h = free.clamp(-cap, cap);
-                    // What meets the cap stops there.
-                    tile.velocity[cell] = if h == free { v } else { 0.0 };
-                    tile.height[cell] = h;
-                    energy += h * h + (v * dt) * (v * dt);
-                }
-            }
-            tile.energy = energy;
-            tile.next_velocity = next;
-            if energy < self.config.sleep_energy {
-                tile.quiet += dt;
-            } else {
-                tile.quiet = 0.0;
-            }
-        }
-
-        self.carry(dt, &keys);
+        self.carry(dt);
 
         let sleep_after = self.config.sleep_after;
         self.tiles.retain(|_, t| t.quiet < sleep_after);
@@ -528,6 +553,27 @@ impl RippleTiles {
         }
     }
 
+    /// The sleeping tiles to wake: energy is entering the sponge on an edge
+    /// that faces them, which would absorb it.
+    fn pushed_into(&self) -> Vec<SpanChunkCoord> {
+        let config = &self.config;
+        let mut wakes = Vec::new();
+        for (key, tile) in &self.tiles {
+            let neighbours = self.neighbours(key);
+            for (edge, (dx, dz)) in EDGES.iter().enumerate() {
+                if neighbours[edge].is_none()
+                    && edge_energy(tile, edge, config.sponge) > config.wake_energy
+                {
+                    wakes.push(SpanChunkCoord {
+                        x: key.x + dx,
+                        z: key.z + dz,
+                    });
+                }
+            }
+        }
+        wakes
+    }
+
     /// Carry each flowing tile's ripples along the current under them, `dt`
     /// seconds: each cell takes the heights and motion found upstream of it,
     /// at most a cell away. Plain semi-Lagrangian steps blur a ripple a
@@ -537,24 +583,24 @@ impl RippleTiles {
     /// some speed on the shortest ripples, which ride at 70–85 % of the
     /// current and die sooner than on still water. Every tile reads its
     /// neighbours' cells as they were before any moved.
-    fn carry(&mut self, dt: f32, keys: &[SpanChunkCoord]) {
-        let mut carried: Vec<(SpanChunkCoord, Vec<f32>, Vec<f32>)> = Vec::new();
-        let mut scratch = Carry::default();
-        for key in keys {
-            let tile = &self.tiles[key];
-            if tile.flow.is_empty() {
-                continue;
-            }
-            let neighbours = self.neighbours(key);
-            let (height, velocity) = scratch.carry(
-                tile,
-                neighbours.map(|n| n.map(|t| (&t.height[..], &t.velocity[..]))),
-                dt / RIPPLE_CELL,
-            );
-            carried.push((*key, height, velocity));
-        }
-        for (key, height, velocity) in carried {
-            let tile = self.tiles.get_mut(&key).expect("key from this map");
+    fn carry(&mut self, dt: f32) {
+        let flowing: Vec<SpanChunkCoord> = (self.tiles.iter())
+            .filter(|(_, tile)| !tile.flow.is_empty())
+            .map(|(&key, _)| key)
+            .collect();
+        let carried: Vec<(Vec<f32>, Vec<f32>)> = (flowing.par_iter())
+            .with_min_len(TILES_A_TASK)
+            .map_init(Carry::default, |scratch, key| {
+                let beside = self.neighbours(key);
+                scratch.carry(
+                    &self.tiles[key],
+                    beside.map(|n| n.map(|t| (&t.height[..], &t.velocity[..]))),
+                    dt / RIPPLE_CELL,
+                )
+            })
+            .collect();
+        for (key, (height, velocity)) in flowing.iter().zip(carried) {
+            let tile = self.tiles.get_mut(key).expect("key from this map");
             tile.height = height;
             tile.velocity = velocity;
         }
@@ -594,50 +640,6 @@ impl RippleTiles {
         }
     }
 
-    /// Extra damping along each axis from the sponges on edges with no
-    /// awake neighbour; a cell takes the larger of its two.
-    fn sponge_profile(
-        &self,
-        neighbours: &[Option<&RippleTile>; 4],
-        along_x: &mut [f32; TILE_CELLS],
-        along_z: &mut [f32; TILE_CELLS],
-    ) {
-        let width = self.config.sponge;
-        let ramp = |d: usize| {
-            if d < width {
-                let t = 1.0 - d as f32 / width as f32;
-                SPONGE_DAMPING * t * t
-            } else {
-                0.0
-            }
-        };
-        for c in 0..TILE_CELLS {
-            let (to_high, to_low) = (TILE_CELLS - 1 - c, c);
-            along_x[c] = 0.0f32
-                .max(if neighbours[0].is_none() {
-                    ramp(to_high)
-                } else {
-                    0.0
-                })
-                .max(if neighbours[1].is_none() {
-                    ramp(to_low)
-                } else {
-                    0.0
-                });
-            along_z[c] = 0.0f32
-                .max(if neighbours[2].is_none() {
-                    ramp(to_high)
-                } else {
-                    0.0
-                })
-                .max(if neighbours[3].is_none() {
-                    ramp(to_low)
-                } else {
-                    0.0
-                });
-        }
-    }
-
     /// Keep a tile just woken only if the budget has room for it, or it
     /// outranks the weakest awake tile by [`ADMISSION_MARGIN`] and displaces
     /// it. So the budget holds whenever the tiles are read, and two tiles of
@@ -662,11 +664,10 @@ impl RippleTiles {
     }
 }
 
-/// A tile's values in a buffer one cell wider all round, `(TILE_CELLS + 2)`
-/// square: the border holds the facing edge of each awake neighbour, given
+/// A tile's values in a buffer one cell wider all round, [`PADDED`] square: the border holds the facing edge of each awake neighbour, given
 /// in [`EDGES`] order, and still water where there is none.
 fn pad(values: &[f32], neighbours: [Option<&[f32]>; 4], out: &mut [f32]) {
-    const P: usize = TILE_CELLS + 2;
+    const P: usize = PADDED;
     out.fill(0.0);
     for k in 0..TILE_CELLS {
         out[(k + 1) * P + 1..(k + 1) * P + 1 + TILE_CELLS]
@@ -994,6 +995,32 @@ mod tests {
 
     /// Carrying ripples must not smear them: a ring carried by a current
     /// keeps nearly the energy it keeps in still water.
+    /// Sixteen tiles of running water, pushed here and there, after a second
+    /// on `threads` threads: every height, to the bit.
+    fn stirred(threads: usize) -> Vec<u32> {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build();
+        pool.unwrap().install(|| {
+            let (mut ripples, water) = (RippleTiles::default(), Running(1.5));
+            for at in 0..60 {
+                let (x, z) = ((7 * at % 32) as f32, (11 * at % 32) as f32);
+                let push = Disturbance::Velocity(if at % 2 == 0 { -4.0 } else { 3.0 });
+                ripples.disturb(x, z, 0.8, push, &water);
+                ripples.refresh_masks(&water);
+                ripples.step(1.0 / 60.0, &water);
+            }
+            (ripples.active())
+                .flat_map(|(_, tile)| tile.height.iter().map(|h| h.to_bits()))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn ripples_run_the_same_to_the_bit_on_one_thread_and_on_many() {
+        let alone = stirred(1);
+        assert!(alone.len() >= 16 * CELLS_PER_TILE, "{} cells", alone.len());
+        assert!(alone == stirred(4));
+    }
+
     #[test]
     fn a_hard_push_leaves_no_hole_standing() {
         let mut ripples = RippleTiles::default();

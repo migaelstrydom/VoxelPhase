@@ -547,6 +547,7 @@ fn inertial(q: f32, depth: f32, slope: f32, dt: f32, p: &FlowParams) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::currents;
     use super::*;
     use crate::water::field::limits::CUT_VOLUME;
     use crate::water::field::testing::{basin, cell, chunks_of, open, roofed};
@@ -584,10 +585,17 @@ mod tests {
         assert!((cells.volume() - before).abs() < 1.0e-9 * before);
     }
 
+    /// Water that has run, to the bit, and the faces its last step noted.
+    struct Ran {
+        depths: Vec<u64>,
+        discharges: Vec<u32>,
+        velocities: Vec<u32>,
+        noted: Vec<FaceRef>,
+    }
+
     /// A heap of water let go over 6 × 5 chunks of rolling ground with caves
-    /// under it here and there, stepped on `threads` threads: every depth and
-    /// discharge it ends with, and the faces its last step noted.
-    fn let_go(threads: usize) -> (Vec<u64>, Vec<u32>, Vec<FaceRef>) {
+    /// under it here and there, stepped on `threads` threads.
+    fn let_go(threads: usize) -> Ran {
         let ground = |i: i32, k: i32| (0.7 * i as f32).sin() + (0.4 * k as f32).cos();
         let (graph, mut cells) = chunks_of(6, 5, None, |i, k| {
             let ground = ground(i, k);
@@ -601,6 +609,7 @@ mod tests {
                 *cells.depth_mut(at) = (3.0 - 0.02 * (i - 20) as f64).min(room);
             }
         }
+        let every: Vec<usize> = (0..cells.len()).collect();
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build();
         let noted = pool.unwrap().install(|| {
             let mut solver = FieldSolver::default();
@@ -608,27 +617,33 @@ mod tests {
             for _ in 0..90 {
                 let stepped = solver.step(&mut cells, 1.0 / 60.0);
                 conduits::find(&mut cells, &stepped.pressed);
+                currents::refresh(&mut cells, &every);
                 noted = [stepped.brinks, stepped.pressed, stepped.fast].concat();
             }
             noted
         });
         let depths = cells.water.iter().flat_map(|water| &water.depth);
         let discharges = (cells.flow.iter()).flat_map(|flow| flow.q.iter().chain(&flow.out));
-        (
-            depths.map(|depth| depth.to_bits()).collect(),
-            discharges.map(|q| q.to_bits()).collect(),
+        let velocities = (cells.water.iter()).flat_map(|water| water.velocity.iter().flatten());
+        Ran {
+            depths: depths.map(|depth| depth.to_bits()).collect(),
+            discharges: discharges.map(|q| q.to_bits()).collect(),
+            velocities: velocities.map(|v| v.to_bits()).collect(),
             noted,
-        )
+        }
     }
 
     #[test]
     fn water_runs_the_same_to_the_bit_on_one_thread_and_on_many() {
-        let (depths, discharges, noted) = let_go(1);
-        let ran = discharges.iter().filter(|&&q| f32::from_bits(q) != 0.0);
-        assert!(ran.count() > 5000 && !noted.is_empty(), "it is running");
-        let (on_many, ran_on_many, noted_on_many) = let_go(4);
-        assert!(depths == on_many, "the depths differ");
-        assert!(discharges == ran_on_many, "the discharges differ");
-        assert!(noted == noted_on_many, "the faces noted differ");
+        let (one, many) = (let_go(1), let_go(4));
+        let runs = one.discharges.iter().filter(|&&q| f32::from_bits(q) != 0.0);
+        assert!(
+            runs.count() > 5000 && !one.noted.is_empty(),
+            "it is running"
+        );
+        assert!(one.depths == many.depths, "the depths differ");
+        assert!(one.discharges == many.discharges, "the discharges differ");
+        assert!(one.velocities == many.velocities, "the velocities differ");
+        assert!(one.noted == many.noted, "the faces noted differ");
     }
 }

@@ -8,7 +8,7 @@ use crate::water::geometry::SpanIndex;
 use super::cell::DrawnCell;
 use super::chunk::{DrawnChunk, Told};
 use super::falls::DrawnFall;
-use super::sides::around;
+use super::sides::{around, beside};
 
 /// Every chunk's water, as it is drawn.
 #[derive(Debug, Clone, Default)]
@@ -41,10 +41,11 @@ impl DrawnWater {
         let cells = field.cells();
         self.chunks.resize_with(cells.len(), DrawnChunk::default);
         let mut look = vec![false; cells.len()];
-        // A chunk draws its neighbours' water along its border, and its faces
-        // may run into a neighbour's.
+        // Whether a cell is drawn, and whether its surface runs on, turn on
+        // the water across its sides, which may be a neighbour's.
         for slot in (stepped.into_iter()).chain(self.restless(field)) {
-            for (_, near) in around(cells.ground(slot).coord) {
+            look[slot] = true;
+            for near in beside(cells.ground(slot).coord) {
                 if let Some(near) = cells.slot_of(near) {
                     look[near] = true;
                 }

@@ -122,6 +122,7 @@ mod in_a_level {
     use crate::rendering::water::sources::VertexSource;
     use crate::rendering::water::RiverVertex;
     use crate::terrain::{BlastConfig, TerrainWorld};
+    use crate::water::drawn::DrawnWater;
     use crate::water::geometry::Column;
     use crate::water::WaterWorld;
 
@@ -193,6 +194,45 @@ mod in_a_level {
                 off_the_map || !level.contains("thin_ice"),
                 "no water falls off the map"
             );
+        });
+    }
+
+    /// The water is looked at again only where it may have changed, and no
+    /// change goes unseen: every chunk's version is what it would be if all
+    /// were looked at every frame.
+    #[test]
+    fn no_change_in_the_water_goes_unseen() {
+        let cases = [
+            (
+                "levels/water_park.level.ron",
+                Point3::new(-52.2, 2.0, 49.8),
+                150,
+            ),
+            (
+                "levels/rooms/w1_flood_the_hollow.level.ron",
+                Point3::new(12.2, 8.0, 20.0),
+                600,
+            ),
+        ];
+        cases.into_par_iter().for_each(|(level, blast, frames)| {
+            let (mut terrain, mut water) = open(level);
+            let mut seen = DrawnWater::new(water.field());
+            for at in 0..frames {
+                if at == 30 {
+                    terrain.detonate(blast, &BlastConfig::default());
+                }
+                terrain.update();
+                water.on_terrain_update(&terrain);
+                seen.update_all(water.field(), water.clock());
+                water.step(1.0 / 60.0);
+                seen.update_all(water.field(), water.clock());
+                for slot in 0..seen.len() {
+                    let (all, some) = (seen.version(slot), water.drawn().version(slot));
+                    assert_eq!(all, some, "{level}: chunk {slot} at frame {at}");
+                }
+            }
+            let changed = (0..seen.len()).filter(|&slot| seen.version(slot) > 1);
+            assert!(changed.count() > 10, "{level}: little water moved");
         });
     }
 

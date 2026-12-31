@@ -1,6 +1,6 @@
 //! Which chunks round a chunk draw a change in it.
 
-use crate::water::geometry::{SpanChunkCoord, CHUNK_COLUMNS};
+use crate::water::geometry::{SpanChunkCoord, CHUNK_COLUMNS, ORTHOGONAL};
 
 /// A chunk's coordinate and the eight round it, each with the side it lies
 /// on, −1 to 1 along each axis.
@@ -13,6 +13,14 @@ pub(super) fn around(coord: SpanChunkCoord) -> impl Iterator<Item = ((i32, i32),
             };
             ((dx, dz), near)
         })
+    })
+}
+
+/// The four chunks a chunk shares an edge with.
+pub(super) fn beside(coord: SpanChunkCoord) -> impl Iterator<Item = SpanChunkCoord> {
+    ORTHOGONAL.iter().map(move |step| SpanChunkCoord {
+        x: coord.x + step.di,
+        z: coord.z + step.dk,
     })
 }
 

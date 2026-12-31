@@ -15,9 +15,10 @@ const RUNS: f32 = 5.0e-3;
 /// surface with it, m: that much the rock hides.
 const OVER_ROOF: f64 = 0.2;
 
-/// Whether the drawn surface runs on between the two cells of a face: unless water falls from one into the other; one
-/// stands well over the other's roof; or next to nothing runs between them,
-/// down a step it would fall over.
+/// Whether the drawn surface runs on between the two cells of a face: it does
+/// unless water falls from one into the other, one stands well over the
+/// other's roof, or next to nothing runs between them, down a step it would
+/// fall over.
 pub(super) fn runs_on(field: &WaterField, face: FaceRef) -> bool {
     let cells = field.cells();
     let (a, b) = (cells.owner(face), cells.face(face).b);
