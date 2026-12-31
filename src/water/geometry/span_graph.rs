@@ -35,6 +35,18 @@ impl Step {
             1.0
         }
     }
+
+    /// Which way an orthogonal step goes, as an index into [`ORTHOGONAL`].
+    ///
+    /// # Panics
+    ///
+    /// If it is not one of them.
+    pub fn direction(self) -> usize {
+        ORTHOGONAL
+            .iter()
+            .position(|&step| step == self)
+            .expect("an orthogonal step")
+    }
 }
 
 /// The four orthogonal steps, in a fixed order.
@@ -258,12 +270,27 @@ impl SpanGraph {
     /// ground it is the span resting on that ground. Under the world's
     /// underside is no ground, only air no span holds.
     pub fn span_at(&self, column: Column, y: f32) -> Option<SpanRef> {
-        if y < self.underside(column) {
-            return None;
+        self.band_at(column, y).0
+    }
+
+    /// [`span_at`](Self::span_at), with the heights, from the first to short
+    /// of the second, that have the same answer.
+    pub fn band_at(&self, column: Column, y: f32) -> (Option<SpanRef>, [f32; 2]) {
+        let underside = self.underside(column);
+        if y < underside {
+            return (None, [f32::NEG_INFINITY, underside]);
         }
-        let spans = self.spans(column);
-        let ordinal = spans.iter().position(|s| s.ceiling > y)?;
-        Some(self.make_ref(column, ordinal as u8))
+        let mut from = underside;
+        for (ordinal, span) in self.spans(column).iter().enumerate() {
+            if span.ceiling > y {
+                return (
+                    Some(self.make_ref(column, ordinal as u8)),
+                    [from, span.ceiling],
+                );
+            }
+            from = span.ceiling;
+        }
+        (None, [from, f32::INFINITY])
     }
 
     /// The spans joined to `span` across one orthogonal step.

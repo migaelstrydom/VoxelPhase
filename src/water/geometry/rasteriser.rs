@@ -34,7 +34,7 @@ const ZERO_HEIGHT: f32 = 1e-4;
 const MIN_BED_AREA: f32 = 0.01 * COLUMN_SIZE * COLUMN_SIZE;
 
 /// Height above an old floor at which the remap looks for its new span. Air
-/// on both sides of any edit (§3.2).
+/// on both sides of any edit.
 pub const REMAP_EPSILON: f32 = 1e-3;
 
 /// How far a floor may rise across an edit, as a fraction of the local voxel
@@ -447,7 +447,7 @@ impl SpanRasteriser {
     /// floor pieces under its ceiling into its own band, which lifts the old
     /// span's `floor_min` to the ledge. Both are held at the old height, so
     /// that everything downstream can rely on floors and saddles that only
-    /// drop (§3.2).
+    /// drop.
     ///
     /// Re-triangulation can lower a ceiling the same way, and that is held
     /// too, so the water already standing under a roof still fits there.

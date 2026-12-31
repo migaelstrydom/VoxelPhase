@@ -68,13 +68,13 @@ steps, in order; none is large.
 
 | | Finding | Seen as | Effort |
 |---|---|---|---|
-| D1 ✔ | A third cell parts two squares that are one water | holes in fast water | medium; prototype |
+| D1 ✔ ☑ | A third cell parts two squares that are one water | holes in fast water | medium; prototype |
 | D2 ✔ ☑ | A thin fall removes the fall behind it | holes and torn tongues in falls | one number, then check the GPU |
-| D3 ✔ | Shore pieces laid by two squares do not meet | bright lines along shores | medium; prototype |
-| D4 ✔ | Falls come away from the water they leave | slits at lips, sheets ending in the air | small; prototypes |
-| D5 ✔ | Chunks lay shared corners from different moments | seams on the 8 m grid | small; prototype |
+| D3 ✔ ☑ | Shore pieces laid by two squares do not meet | bright lines along shores | medium; prototype |
+| D4 ✔ ☑ | Falls come away from the water they leave | slits at lips, sheets ending in the air | small; prototypes |
+| D5 ✔ ☑ | Chunks lay shared corners from different moments | seams on the 8 m grid | small; prototype |
 | D6 ✔ ☑ | No check looks for holes | the above going unseen | small; probes exist |
-| D9 ✔ | Water in a full hole keeps its old shape | wrong surfaces in tunnels; not seen in a picture | two lines |
+| D9 ✔ ☑ | Water in a full hole keeps its old shape | wrong surfaces in tunnels; not seen in a picture | two lines |
 | F1 ✔ ☑ | The solver's smoothing makes momentum from nothing | a stream that heaves and never stops; currents in still, deep water | one line; tried |
 | F2 ✔ ☑ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
 | F3 ✔ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
@@ -101,7 +101,7 @@ skirts and lips of a chunk share, and to read a border's corners from one snapsh
 It would also halve the mesh: island_sea is drawn from 162,000 vertices, of which 85,000
 differ.
 
-### D1 ✔ Holes in fast water: a third cell parts two squares whose water runs straight across
+### D1 ✔ ☑ Holes in fast water: a third cell parts two squares whose water runs straight across
 
 **Where the tall holes in rapidly running water come from.** Where four cells
 meet, `gather` (`field_sources.rs:303`) sorts their surfaces by height and starts
@@ -166,6 +166,31 @@ edge if the field has a fall there, or if nothing runs across it and the drawn
 levels would fall. What it leaves is films a centimetre deep or less trickling
 over ledges, too slow for the field to make a fall of (D7).
 
+**☑ Fixed**, with D3, D4, D5, D8 and D9, by laying the surface out afresh
+(`src/rendering/water/README.md`, "The field"). Everything it shows is read from one
+snapshot of the field (`water::drawn`), which also says across which faces the water runs
+on: unless a fall flies over the face, one side stands well over the other's roof, or
+next to nothing runs down a step. The cells round a corner joined across such faces are
+one water there, and lay the corner once.
+
+The audit of D6, on every frame of water_viewer's 41 scenarios (the old surface judged by it as
+it now stands):
+
+| Scene | Standing open a frame, before | now | Edges a ripple would part, before | now |
+|---|---|---|---|---|
+| island_sea, left alone | 11.1 m² | 0.31 | 3,552 | 1 |
+| water_park, two grenades at the dam | 16.2 m² | 0.12 | 2,759 | 2 |
+| intro, four grenades at the lake's lip | 5.5 m² | 0.89 | 2,368 | 5 |
+| room w1, one grenade | 0.90 m² | 0.28 | 225 | 0 |
+| water_viewer `spring_rock` | 10.0 m² | 0.01 | 626 | 0 |
+| water_viewer `dam_break` | 3.8 m² | 0.40 | 401 | 0 |
+| water_viewer `grenade_spam` | 3.8 m² | 0.22 | 451 | 1 |
+| all 41, added up | 88 m² | 4.1 | 17,406 | 16 |
+
+What is left lies where a hole's broken rim and the water in it part, and at the ends of lips
+beside a bank. Rooms w2 and w4 are in the sum too: a sink cut their water off short of the
+room's edge, in a wall of water up to 1.4 m high, and now it runs off the edge and falls.
+
 ### D2 ✔ A thin fall cuts a hole in the fall behind it
 
 Falls are blended in no particular order, so a depth pass goes first and marks where a
@@ -196,7 +221,7 @@ shore, the wind and the refraction of a surface, none of which it uses, so it no
 fragment shader of its own (`fall.frag`): 8.7 ms, and `water.frag` no longer asks what it
 is drawing.
 
-### D3 ✔ The pieces of a shore do not meet
+### D3 ✔ ☑ The pieces of a shore do not meet
 
 Water is carried out over the dry columns beside it, so that the ground cuts it and not
 the lattice. Each dry column is laid in quarters by the wet squares nearest to them
@@ -242,7 +267,12 @@ touching it lays it. It takes the place of the quarters, their owners and
 there a dry column often stands between two waters at different heights. The prototype
 lays a slanted pane from one to the other; it wants a piece for each.
 
-### D4 ✔ Where a fall leaves its water, the two come apart
+**☑ Fixed.** A dry column is laid by its own chunk, one piece for each water that washes it,
+from the very vertices the water lays at its corners, and thins to nothing on the way
+across. Where the middle of the column is rock at that height it goes just past the middle,
+so it no longer comes out through the far side of a thin wall.
+
+### D4 ✔ ☑ Where a fall leaves its water, the two come apart
 
 Three ways, each seen in the pictures and counted by the probes:
 
@@ -281,7 +311,14 @@ Three ways, each seen in the pictures and counted by the probes:
   breach 19; I did not check how many of the rest can be seen. Asking the field instead
   (12 lines in the prototype) takes the patches away in both views.
 
-### D5 ✔ Hairline seams along every 8 m chunk border, and a few inside chunks
+**☑ Fixed**, all three. Falling water has vertices of its own, each with the point of the
+surface it hangs from, and `fall.vert` lifts its top by the very function that lifts the
+surface there (`river_lift.glsl`), from the surface's own ripple tile. Only water that fills
+its hole goes without a surface. No shore is laid under a fall, nor past the end of its lip.
+And where a lip is carried out past its cell, the open side of that stretch is closed by the
+curtain's end.
+
+### D5 ✔ ☑ Hairline seams along every 8 m chunk border, and a few inside chunks
 
 A chunk whose water has moved draws its new depths at once, but tells its
 neighbours only when a border cell has drifted a millimetre since it last told
@@ -307,6 +344,9 @@ seen on the Mac as a row of single light dots along the edge between them.
 newest one, so both sides read one number. The `passed` depths then become the
 drawn ones and the second copy goes. The prototype is 15 lines in `versions.rs`
 and costs no extra rebuilds.
+
+**☑ Fixed** that way: a cell, or a fall, on a border stays in the snapshot as its neighbours
+were told it is until it has moved by enough to tell them again.
 
 ### D6 ✔ Nothing looks for holes
 
@@ -334,7 +374,9 @@ triangle shares, reading triangles, falls' lips and the ground and nothing of ho
 laid, and `water_viewer <scenario|all> --seams` runs it over every frame of a scenario. As
 the review found things, 34 of 41 scenarios show a hole of over 5 cm at some time, 28 of them
 in more than half their frames, and island_sea, left alone, has 16 m² standing open in every
-frame: most of it shores laid out over their own falls (D4).
+frame: most of it shores laid out over their own falls (D4). `water_fuzz` audits every frame
+of its blasts, and two scenario tests hold the drawing to it: undisturbed water has no hole and
+no loose edge on any frame, and five breaches stay under a limit.
 
 ### D7 ✔ Corners jump when their group changes
 
@@ -351,7 +393,10 @@ What is left after D1 is of the same kind: a film a centimetre deep on a ledge,
 which the drawn depths call a fall and the field, with nothing to speak of running
 over it, does not. The two need one rule (Q1).
 
-### D8 ✔ A flood over dry ground outruns the rebuild budget
+*Since D1's fix the corners go by the field's falls, with its margin and its patience, and
+a corner is weighed by depth, so a cell turning wet moves it by next to nothing.*
+
+### D8 ✔ ☑ A flood over dry ground outruns the rebuild budget
 
 `RiverParts` builds at most 8 surfaces a frame (`river_parts.rs:22`). On the
 shipped levels, blasts included, no surface was ever behind for more than one
@@ -360,7 +405,10 @@ where the flood spreads over open ground, 59 % of frames had surfaces waiting, 1
 at most, up to 3 frames old. On average 7 squares a frame there were already wet
 and still drawn as bank.
 
-### D9 ✔ Water in a full hole keeps the shape it had
+**☑ Fixed.** The budget is gone: every surface that moved is brought up to date in its frame,
+on threads (P1).
+
+### D9 ✔ ☑ Water in a full hole keeps the shape it had
 
 Water that fills a hole to its roof is drawn at its head. When a head moves, `note_heads`
 (`world.rs:236-276`) moves the version of the chunks round it, but `refresh` passes over
@@ -374,22 +422,28 @@ height. Most of it lies under rock, and I have not seen it in a picture.
 water_park has none. **Fix.** Where a head moves, mark the chunk's depths as replaced too
 (about two lines, not tried), and add cavalcade and room w1 to that test.
 
+**☑ Fixed** by not drawing it: such water has no surface, and the open water at either end is
+carried out over it as over rock. What was kept in the field only to draw it is gone. Every
+surface read again is now the one that would be built afresh, to the last bit, tested on
+water_park, thin_ice, cavalcade and room w1 through a blast.
+
 ### D10 Smaller things in the shader and the versions
 
-- Room w1's exit island is drawn with two surfaces 2 mm apart once the pit floods over it.
+- ☑ Room w1's exit island is drawn with two surfaces 2 mm apart once the pit floods over it.
   The water under the slab is drawn at its head, which stands above the slab's top; the
   comment at `field_sources.rs:91-93` counts on rock to hide it. ✔ Faint flecks in a still.
+  *Water under a full roof is no longer drawn (D9).*
 - Rows of light dots run down falling water, along single strands of it. They look like
   seams and are not: they lie well inside the triangles, and are the sun's highlights,
   narrower than a pixel. ✔ Six seconds after the intro's breach a patch of 240 × 270
   pixels has 289 of them, and 4 without the two highlight terms of `shadeSheet`. The
   strands' relief is the difference between neighbouring pixels (`embossed`); widening
   the highlight by how far the normal turns across a pixel would melt them.
-- Flow is read as it is now and nobody is told of it (Q2), so two chunks can carry
+- ☑ Flow is read as it is now and nobody is told of it (Q2), so two chunks can carry
   different flow along one border, and the pattern of the water breaks there. ✔
   Rare: on a 40 s run of water_park 13 % of frames had a border corner more than
   5 cm/s apart, 0.31 m/s at worst; on the other levels almost none.
-- A fall's change is told to the four chunks beside it and only if they hold falls
+- ☑ A fall's change is told to the four chunks beside it and only if they hold falls
   (`world.rs:215-225`), and `perched` and `bursts` read cells one further in than
   the border. A curtain or a corner that depends on the diagonal chunk, or on a
   cell in the second row, can stay as it was until something else moves it.
@@ -875,7 +929,7 @@ constant is what it is. What has suffered is what usually suffers when a design
 moves under the code: one question is now answered in several places, and state
 that belongs to one pass is readable, and writable, by all.
 
-### Q1 ✔ "Does water fall here?" has three answers
+### Q1 ✔ ☑ "Does water fall here?" has three answers
 
 - The field: `Falls::find` (`falls.rs:494`), with a least discharge
   (`MIN_POUR`), a held margin (`HELD_STEP`) and a grace period (`GRACE`).
@@ -887,7 +941,11 @@ that belongs to one pass is readable, and writable, by all.
 `field_mesher.rs:26` says the mesher does not decide where water falls. It does,
 in `gather`, and where the answers differ there is a hole (D1) or an overlap.
 
-### Q2 ✔ What is drawn is read from two moments at once
+**☑ Done.** The field finds the falls; the snapshot says from them where the surface runs on
+(`water/drawn/joins.rs`) and which falls leave by their water's top (`water/drawn/falls.rs`);
+the mesher reads both and compares no heights to tell a fall.
+
+### Q2 ✔ ☑ What is drawn is read from two moments at once
 
 A surface takes depths from a snapshot (`SurfaceVersions::drawn`), but flow,
 foam, falls and the heads in full tunnels from the field as it is now. Each
@@ -906,6 +964,9 @@ changed, and each has another rule for which neighbours:
 One snapshot of everything a surface draws, taken when its chunk's version moves,
 would replace five rules with one. It would also cut the drawing loose from the
 simulation, which section 7 needs.
+
+**☑ Done** (`water::drawn::DrawnWater`), and the five rules are one: a chunk is taken again
+when it or a neighbour was stepped, and tells the neighbours on whose side what changed lies.
 
 ### Q3 ✔ `falls.rs` is five modules in one file
 
@@ -958,7 +1019,7 @@ The crate is a library, so the compiler does not report these:
 - `FILM_DEPTH` names two unrelated things: 5 mm in `field.rs:56`, 0.3 m in
   `field_mesher.rs:546`.
 
-### Q7 ✔ Docs that no longer hold
+### Q7 ✔ ☑ Docs that no longer hold
 
 - `WATER_FIELD_SPIKE.md`: "on branch `water-field`" (line 3); "the mesh is rebuilt
   on every draw" (328); "only the sea's ring is in `WaterDivide`" (468); and "chunks
@@ -970,6 +1031,8 @@ The crate is a library, so the compiler does not report these:
 - `span.rs:261`: a doc comment with nothing under it.
 - Sections of removed documents: `rasteriser.rs:37` and `:450` (§3.2),
   `ocean_ring.rs:1` (§12); and `path.rs:74` refers to `lip::thrown`, which is gone.
+
+**☑ Put right**, all of them.
 
 ### Q8 ✔ The files that go wrong most have the fewest tests
 
@@ -1085,7 +1148,7 @@ So that nobody spends time on them again:
    over); and D2 (one number, after a look at the GPU time of a close view).
 2. ☑ **Make the rest visible (D6, B6).** The two probes as permanent audits, and the viewer's
    stamps. Everything after this can then be judged by a number and a picture.
-3. **The seams (D1, D3, D4, D5).** One question, "does water fall over this edge?", asked of
+3. ☑ **The seams (D1, D3, D4, D5).** One question, "does water fall over this edge?", asked of
    the field and of nobody else (Q1); each corner laid once and shared; border cells read
    from one snapshot (Q2). Prototypes exist for all four.
 4. **The small faults that are sure**: B1 (one line), D9 (two), B4, F6, F7, B5, then F4 with

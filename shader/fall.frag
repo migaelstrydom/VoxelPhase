@@ -60,24 +60,21 @@ const float LEAST_POUR = 0.005;
 layout(location = 0) in vec3 fragNormal;
 layout(location = 1) in vec3 fragWorldPos;
 // Where its water left its lip.
-layout(location = 4) in vec2 fragLip;
-// How deep it pours over its lip, m.
-layout(location = 5) in float fragPour;
+layout(location = 2) in vec2 fragLip;
+// How deep it pours over its lip, m; how far an end of the fall frays out;
+// and how much air it had taken in as it left its lip.
+layout(location = 3) in vec3 fragWater;
 // How far below its lip and its whole fall, m; which side of its curtain's
 // middle, -1 to 1 between the ends of a fall's lip; and how thick the water
 // is, m. On the foam where it lands the first is its fall and 1 more and
 // where across the foam, -1 behind its foot to 1 at its outer edge.
-layout(location = 9) in vec4 fragSheet;
-// How far an end of the fall frays out.
-layout(location = 10) in float fragFray;
+layout(location = 4) in vec4 fragSheet;
 // The way it flies, level.
-layout(location = 11) in vec2 fragFace;
-// How much air it had taken in as it left its lip.
-layout(location = 12) in float fragAir;
+layout(location = 5) in vec2 fragFace;
 // How long ago its fall began and how long ago it stopped pouring, s
 // (negative while it pours): only the stretch of it its water has reached,
 // and has not yet left, is drawn.
-layout(location = 13) in vec2 fragLife;
+layout(location = 6) in vec2 fragLife;
 
 layout(location = 0) out vec4 outColor;
 
@@ -186,13 +183,13 @@ Sheet sheetHere(float time) {
     // does the head of water that has only just begun to fall.
     s.seconds = sqrt(2.0 * s.drop / FALL_GRAVITY);
     float head = 1.0 - smoothstep(0.0, FLYING_HEAD, fragLife.x - s.seconds);
-    float air = max(clamp(fragAir, 0.0, 1.0), head);
+    float air = max(clamp(fragWater.z, 0.0, 1.0), head);
     // Its under face springs clear of the ledge torn and white: only its
     // top slides over the lip as glass.
     bool under = s.face.y < -1.0e-3;
     air = under ? 1.0 : air;
     s.aerated = 1.0 - (1.0 - air) * (1.0 - smoothstep(0.0, SHEET_GLASS_DROP, s.drop));
-    s.pour = smoothstep(0.0, SHEET_FULL_POUR, fragPour);
+    s.pour = smoothstep(0.0, SHEET_FULL_POUR, fragWater.x);
     // Thick glass is deep green and hides what is behind it.
     float thickness = max(fragSheet.w, 0.0);
     s.body = 1.0 - exp(-thickness / SHEET_GLASS_THICKNESS);
@@ -218,7 +215,7 @@ float sheetCover(Sheet s, float fresnel, float behindDepth) {
     alpha *= smoothstep(1.15 * broken - 0.15, 1.15 * broken, s.strands);
     // A frayed end thins out into strands and is gone.
     float frayed = s.across + (s.coarse - 0.5) * FRAY_SHARE;
-    alpha *= 1.0 - fragFray * smoothstep(1.0 - FRAY_SHARE, 1.0, frayed);
+    alpha *= 1.0 - fragWater.y * smoothstep(1.0 - FRAY_SHARE, 1.0, frayed);
     // Where it runs against rock, it fades into it rather than cutting it.
     alpha *= smoothstep(0.0, 0.12, behindDepth);
     alpha *= flying(s.seconds, s.strands - 0.5);
@@ -274,11 +271,11 @@ vec4 shadePlunge(vec3 L, float time) {
     float churn = 1.0 - outward;
     float cover = smoothstep(0.0, 0.6, 0.9 * churn + 1.3 * (billows - 0.5) - 0.05);
     cover *= 1.0 - smoothstep(0.45, 0.95, outward + 0.5 * (billows - 0.5));
-    float pour = smoothstep(0.0, SHEET_FULL_POUR, fragPour);
+    float pour = smoothstep(0.0, SHEET_FULL_POUR, fragWater.x);
     float alpha = cover * pour * mix(0.55, 1.0, froth) * PLUNGE_OPACITY;
     // The ends of a fall's foam thin out too.
     float frayed = abs(fragSheet.z) + (billows - 0.5) * FRAY_SHARE;
-    alpha *= 1.0 - fragFray * smoothstep(1.0 - FRAY_SHARE, 1.0, frayed);
+    alpha *= 1.0 - fragWater.y * smoothstep(1.0 - FRAY_SHARE, 1.0, frayed);
     // There is foam only while water is landing.
     alpha *= flying(sqrt(2.0 * fragSheet.y / FALL_GRAVITY), billows - 0.5);
     vec3 color = vec3(0.92, 0.96, 1.0) * (0.74 + 0.2 * max(L.y, 0.0) + 0.16 * froth);
@@ -286,7 +283,7 @@ vec4 shadePlunge(vec3 L, float time) {
 }
 
 void main() {
-    if (fragPour < LEAST_POUR) {
+    if (fragWater.x < LEAST_POUR) {
         discard;
     }
     float time = fpc.projParams.z;

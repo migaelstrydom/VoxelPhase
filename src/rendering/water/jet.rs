@@ -21,19 +21,21 @@ use nalgebra::{Vector2, Vector3, Vector4};
 
 use crate::water::falling::{FallPath, GRAVITY};
 use crate::water::field::Jet as FieldJet;
+use crate::water::ids::SurfaceId;
 
-use super::curtain::PLUNGE_LIFT;
-use super::vertex::RiverVertex;
+use super::curtain::{fan, strip, PLUNGE_LIFT};
+use super::river_mesh::RiverMesh;
+use super::vertex::FallVertex;
 
 /// Rows of vertices along a jet's arc, after the first. Fixed, so a jet
 /// keeps its shape as the water it lands in rises and falls.
-pub(super) const JET_ROWS: u32 = 20;
+const JET_ROWS: u32 = 20;
 /// Vertices round each row.
-pub(super) const JET_RING: u32 = 10;
+const JET_RING: u32 = 10;
 
 /// Corners round the foam where a jet lands, and how far out past its
 /// edge it reaches, m.
-pub(super) const PLUNGE_CORNERS: u32 = 8;
+const PLUNGE_CORNERS: u32 = 8;
 const PLUNGE_MARGIN: f32 = 0.6;
 
 /// How much air a spring's or pump's jet has taken in as it comes out: it
@@ -55,9 +57,12 @@ pub(super) struct Jet {
 }
 
 impl Jet {
+    /// The vertex halfway along it, on its top, counted from its first.
+    const MIDDLE: u32 = JET_ROWS / 2 * JET_RING;
+
     /// The field's `jet` landing in water at `level`; none if it does not
     /// come out above it.
-    pub fn new(jet: &FieldJet, level: f32) -> Option<Self> {
+    pub fn landing(jet: &FieldJet, level: f32) -> Option<Self> {
         let path = FallPath::jet(jet.origin, jet.velocity, jet.discharge, level)?;
         let flow = Vector2::new(jet.velocity.x, jet.velocity.z);
         Some(Self {
@@ -87,7 +92,7 @@ impl Jet {
 
     /// The vertex `around` of `JET_RING` round row `row`, from the top of
     /// the jet.
-    pub fn vertex(&self, row: u32, around: u32) -> RiverVertex {
+    fn vertex(&self, row: u32, around: u32) -> FallVertex {
         let time = self.path.duration() * row as f32 / JET_ROWS as f32;
         let slab = self.path.at(time);
         let angle = TAU * around as f32 / JET_RING as f32 + 0.25 * TAU;
@@ -100,12 +105,12 @@ impl Jet {
         let point = slab.centre + offset;
         let origin = self.path.origin();
         let edge = Vector2::new(slab.across.x, slab.across.z);
-        RiverVertex {
-            xz: Vector2::new(point.x, point.z),
-            surface: point.y,
-            depth: (2.0 * slab.half_thickness).min(MAX_DEPTH),
+        FallVertex {
+            position: point,
+            hung: FallVertex::LOOSE,
+            pour: (2.0 * slab.half_thickness).min(MAX_DEPTH),
             // Where its streaks hang from: across its mouth.
-            flow: Vector2::new(origin.x, origin.z) + edge * (cos * slab.half_length),
+            lip: Vector2::new(origin.x, origin.z) + edge * (cos * slab.half_length),
             face: self.face,
             sheet: Vector4::new(
                 self.travelled(time),
@@ -116,7 +121,7 @@ impl Jet {
             normal,
             fray: 0.0,
             air: JET_AIR,
-            life: RiverVertex::ALWAYS,
+            life: FallVertex::ALWAYS,
         }
     }
 
@@ -125,7 +130,7 @@ impl Jet {
     /// it, as far out as the jet is wide and `PLUNGE_MARGIN` more. Its drop
     /// is its fall and 1 more, and how far out it is as a share of its
     /// reach: past the foot, as a curtain's foam is.
-    pub fn plunge(&self, corner: u32) -> RiverVertex {
+    fn plunge(&self, corner: u32) -> FallVertex {
         let slab = self.path.at(self.path.duration());
         let landed = slab.centre + slab.over * slab.half_thickness;
         let (share, offset) = if corner == 0 {
@@ -138,18 +143,53 @@ impl Jet {
             (1.0, (edge * cos + self.face * sin) * reach)
         };
         let fall = self.travel();
-        RiverVertex {
-            xz: Vector2::new(landed.x, landed.z) + offset,
-            surface: landed.y + PLUNGE_LIFT,
-            depth: (2.0 * slab.half_thickness).min(MAX_DEPTH),
-            flow: Vector2::new(landed.x, landed.z),
+        FallVertex {
+            position: landed + Vector3::new(offset.x, PLUNGE_LIFT, offset.y),
+            hung: FallVertex::LOOSE,
+            pour: (2.0 * slab.half_thickness).min(MAX_DEPTH),
+            lip: Vector2::new(landed.x, landed.z),
             face: self.face,
             sheet: Vector4::new(fall + 1.0 + share, fall, 0.0, 2.0 * slab.half_thickness),
             normal: Vector3::y(),
             fray: 0.0,
             air: JET_AIR,
-            life: RiverVertex::ALWAYS,
+            life: FallVertex::ALWAYS,
         }
+    }
+
+    /// Its vertices: its tube, row by row, then its foam, the middle first.
+    fn vertices(&self) -> Vec<FallVertex> {
+        let tube = (0..=JET_ROWS).flat_map(|row| (0..JET_RING).map(move |k| (row, k)));
+        let foam = 0..=PLUNGE_CORNERS;
+        tube.map(|(row, around)| self.vertex(row, around))
+            .chain(foam.map(|corner| self.plunge(corner)))
+            .collect()
+    }
+
+    /// Add it to `mesh`, landing on `surface`.
+    pub fn lay(&self, mesh: &mut RiverMesh, surface: SurfaceId) {
+        let first = mesh.falls.len() as u32;
+        let first_index = mesh.fall_indices.len() as u32;
+        mesh.falls.extend(self.vertices());
+        Self::join(mesh, first);
+        mesh.add_sheet(surface, first_index, first + Self::MIDDLE);
+    }
+
+    /// Join the vertices of a jet, already in `mesh` from vertex `first` on,
+    /// into its triangles.
+    fn join(mesh: &mut RiverMesh, first: u32) {
+        let rows: Vec<Vec<u32>> = (0..=JET_ROWS)
+            .map(|row| {
+                let ring = first + row * JET_RING;
+                (0..=JET_RING).map(|k| ring + k % JET_RING).collect()
+            })
+            .collect();
+        strip(mesh, &rows);
+        let foam = first + (JET_ROWS + 1) * JET_RING;
+        let ring: Vec<u32> = (0..=PLUNGE_CORNERS)
+            .map(|k| foam + 1 + k % PLUNGE_CORNERS)
+            .collect();
+        fan(mesh, foam, &ring);
     }
 }
 
@@ -167,7 +207,7 @@ mod tests {
             discharge: 0.1,
             landing: SpanIndex { slot: 0, flat: 0 },
         };
-        Jet::new(&field_jet, 0.0).unwrap()
+        Jet::landing(&field_jet, 0.0).unwrap()
     }
 
     #[test]

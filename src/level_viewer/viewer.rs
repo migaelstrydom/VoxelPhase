@@ -126,8 +126,6 @@ impl LevelViewer {
 
         // The wireframe pass would put black lines through every shot.
         renderer.debug_wireframe_backfaces = false;
-        // Each shot is one frame: every surface that moved is drawn as it is.
-        renderer.water_renderer.set_river_budget(None);
 
         Ok(Self {
             renderer,

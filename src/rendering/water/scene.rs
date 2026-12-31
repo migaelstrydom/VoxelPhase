@@ -87,24 +87,11 @@ impl<'a> RippleTileView<'a> {
     }
 }
 
-/// What reading a built river surface again found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refreshed {
-    /// It kept its shape and is up to date.
-    Held,
-    /// Its shape changed; it was read as far as it could be, and must be
-    /// built again, but can wait.
-    Reshaped,
-    /// It could not be read at all: the cells it reads were laid out again.
-    /// It must be built again before it is drawn as it is now.
-    Unreadable,
-}
-
 /// Anything the water renderer can draw: still surfaces with static meshes
 /// and a level each (a bench's pool, the sea's ring), swell and awake ripple
 /// tiles, and river surfaces built and read again by id (the field's
-/// chunks).
-pub trait WaterScene {
+/// chunks), on threads.
+pub trait WaterScene: Sync {
     /// Changes whenever [`Self::build_mesh`] would build something different.
     fn mesh_key(&self) -> MeshKey;
     fn build_mesh(&self) -> WaterMesh;
@@ -169,9 +156,9 @@ pub trait WaterScene {
         RiverMesh::default()
     }
 
-    /// Read a built river surface's heights, depths and flow again from the
-    /// water, in place, as far as it can be.
-    fn refresh_river(&self, _id: SurfaceId, _mesh: &mut RiverMesh) -> Refreshed {
-        Refreshed::Unreadable
+    /// Read a built river surface's water again, in place. False if it must be
+    /// built again instead, its shape being another.
+    fn refresh_river(&self, _id: SurfaceId, _mesh: &mut RiverMesh) -> bool {
+        false
     }
 }

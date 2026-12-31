@@ -13,7 +13,9 @@
 //!   water comes down above where it left;
 //! - nothing is drawn where there is no water: the surface and the falls'
 //!   curtains, meshed as the game meshes them, are finite and stand no
-//!   higher than the water or the lip they are drawn for.
+//!   higher than the water or the lip they are drawn for;
+//! - the surface runs on: over a seed's blasts, little of it stands open or
+//!   would part at the first ripple.
 //!
 //! Then it leaves the water alone for a while and, on a level nothing
 //! feeds, checks it has come to rest, or is still running out of the world
@@ -23,7 +25,6 @@
 //! cargo run --release --bin water_fuzz -- levels/test_arena.level.ron --seeds 20 --blasts 12
 //! ```
 
-use std::cell::Cell;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -34,7 +35,7 @@ use rand::{Rng, SeedableRng};
 
 use voxel_phase::level::load_level;
 use voxel_phase::level_check::build_terrain;
-use voxel_phase::rendering::water::{indexed_within, worst_stray, RiverParts};
+use voxel_phase::rendering::water::{gaps, indexed_within, worst_stray, GapKind, RiverParts};
 use voxel_phase::terrain::{BlastConfig, TerrainWorld};
 use voxel_phase::water::field::WET_DEPTH;
 use voxel_phase::water::WaterWorld;
@@ -42,6 +43,12 @@ use voxel_phase::water::WaterWorld;
 /// While the water is left to rest, the drawn mesh is audited every this
 /// many frames.
 const RESTING_AUDIT: usize = 30;
+
+/// Most that may stand open in the drawn surface in a frame, m², and the most
+/// stretches of its edges that a ripple may part, on average over the blasts.
+/// A torrent through rubble always leaves a little.
+const MOST_OPEN: f64 = 3.0;
+const MOST_LOOSE: f64 = 20.0;
 
 /// Where the last panic came from, for the seed's report.
 static PANICKED_AT: Mutex<Option<String>> = Mutex::new(None);
@@ -112,7 +119,9 @@ fn main() {
     }));
     let mut failures = 0;
     for seed in 0..options.seeds {
-        let findings = match panic::catch_unwind(AssertUnwindSafe(|| run_seed(&options, seed))) {
+        let mut torn = Torn::default();
+        let run = AssertUnwindSafe(|| run_seed(&options, seed, &mut torn));
+        let findings = match panic::catch_unwind(run) {
             Ok(Ok(findings)) => findings,
             Ok(Err(e)) => {
                 eprintln!("{e}");
@@ -128,7 +137,7 @@ fn main() {
             }
         };
         if findings.is_empty() {
-            println!("seed {seed}: ok");
+            println!("seed {seed}: ok, {torn}");
         } else {
             failures += 1;
             println!("seed {seed}:");
@@ -143,7 +152,40 @@ fn main() {
     }
 }
 
-fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
+/// What of the drawn surface did not run on, summed over some frames.
+#[derive(Debug, Default)]
+struct Torn {
+    frames: usize,
+    /// What stood open, m².
+    open: f64,
+    /// Stretches of edge a ripple would part.
+    loose: usize,
+}
+
+impl Torn {
+    fn audit(&mut self, rivers: &RiverParts, water: &WaterWorld, terrain: &TerrainWorld) {
+        self.frames += 1;
+        for gap in gaps(rivers.mesh(), water, terrain) {
+            self.open += (gap.wide * gap.tall) as f64;
+            self.loose += (gap.kind == GapKind::Loose) as usize;
+        }
+    }
+
+    /// What stood open and what was loose, a frame.
+    fn means(&self) -> (f64, f64) {
+        let frames = self.frames.max(1) as f64;
+        (self.open / frames, self.loose as f64 / frames)
+    }
+}
+
+impl std::fmt::Display for Torn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (open, loose) = self.means();
+        write!(f, "{open:.2} m² open and {loose:.1} edges loose a frame")
+    }
+}
+
+fn run_seed(options: &Options, seed: u64, torn: &mut Torn) -> Result<Vec<String>, String> {
     let level = load_level(&options.level).map_err(|e| e.to_string())?;
     let config = level
         .water
@@ -156,13 +198,13 @@ fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
     let mut time = 0.0;
     let mut rivers = RiverParts::default();
 
-    let resting = Cell::new(false);
     let mut frames = 0usize;
     let mut frame = |terrain: &mut TerrainWorld,
                      water: &mut WaterWorld,
                      rng: &mut StdRng,
                      dt: f32,
-                     findings: &mut Vec<String>| {
+                     findings: &mut Vec<String>,
+                     torn: Option<&mut Torn>| {
         terrain.update();
         water.on_terrain_update(terrain);
         water.step(dt);
@@ -174,12 +216,10 @@ fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
                 "t {time:.2}: the drawn mesh has a triangle of vertices it has not got"
             ));
         }
-        // A surface waiting its turn to be built again is drawn as the
-        // water stood, which is no fault of how it is drawn. Every vertex
-        // is asked about, which is slow: while the water is left to rest,
-        // only every so many frames.
+        // Every vertex is asked about, which is slow: while the water is left
+        // to rest, only every so many frames.
         frames += 1;
-        if rivers.lag().0 == 0 && (!resting.get() || frames % RESTING_AUDIT == 0) {
+        if torn.is_some() || frames % RESTING_AUDIT == 0 {
             if let Some(stray) = worst_stray(rivers.mesh(), water) {
                 findings.push(format!(
                     "t {time:.2}: a {:?} vertex at ({:.1}, {:.1}, {:.1}) is drawn {:.2} m over \
@@ -187,6 +227,9 @@ fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
                     stray.drawn, stray.at.x, stray.at.y, stray.at.z, stray.over
                 ));
             }
+        }
+        if let Some(torn) = torn {
+            torn.audit(&rivers, water, terrain);
         }
     };
 
@@ -196,7 +239,14 @@ fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
         };
         terrain.detonate(at, &BlastConfig::default());
         let before = findings.len();
-        frame(&mut terrain, &mut water, &mut rng, BLAST_DT, &mut findings);
+        frame(
+            &mut terrain,
+            &mut water,
+            &mut rng,
+            BLAST_DT,
+            &mut findings,
+            Some(torn),
+        );
         for _ in 0..FRAMES_BETWEEN {
             frame(
                 &mut terrain,
@@ -204,6 +254,7 @@ fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
                 &mut rng,
                 1.0 / 60.0,
                 &mut findings,
+                Some(torn),
             );
         }
         if findings.len() > before {
@@ -218,7 +269,11 @@ fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
         }
     }
 
-    resting.set(true);
+    let (open, loose) = torn.means();
+    if open > MOST_OPEN || loose > MOST_LOOSE {
+        findings.push(format!("the surface is torn: {torn}"));
+    }
+
     let frames = (REST * 60.0) as usize;
     let mut before = (0.0, 0.0);
     for left in (0..frames).rev() {
@@ -228,6 +283,7 @@ fn run_seed(options: &Options, seed: u64) -> Result<Vec<String>, String> {
             &mut rng,
             1.0 / 60.0,
             &mut findings,
+            None,
         );
         if left == (WATCHED * 60.0) as usize {
             before = (water.field().ledger().sunk, water.field().potential());

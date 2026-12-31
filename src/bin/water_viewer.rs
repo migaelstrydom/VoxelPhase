@@ -28,7 +28,7 @@ use voxel_phase::level::Settle;
 use voxel_phase::level_viewer::{custom_shot, LevelViewer};
 use voxel_phase::rendering::visual_bench::contact_sheet;
 use voxel_phase::rendering::water::FieldScene;
-use voxel_phase::water::field::DrawnDepths;
+use voxel_phase::water::drawn::DrawnWater;
 use voxel_phase::water_viewer::{
     catalogue, report, run, seams, select, summary_line, write_csv, Run, RunConfig, Scenario,
 };
@@ -140,19 +140,9 @@ fn film(scenario: &Scenario, options: &Options) -> Result<Run, String> {
     let (eye, look) = film.camera.unwrap_or(scenario.camera);
     let mut frames = Vec::new();
     let mut failure = None;
-    let mut capture = 0;
+    let mut drawn = DrawnWater::default();
     let recorded = run(scenario, options.config, &captures, |at, terrain, field| {
-        // Each capture is drawn afresh: every chunk's version moves, and all
-        // its depths are new.
-        capture += 1;
-        let versions = vec![capture; field.cells().chunks.len()];
-        let depths: Vec<Vec<f64>> = field
-            .cells()
-            .chunks
-            .iter()
-            .map(|c| c.depth.clone())
-            .collect();
-        let replaced = vec![capture as u64; depths.len()];
+        drawn.update_all(field, at);
         viewer.swap_terrain(terrain);
         let mut shot = custom_shot(&level, eye, look);
         shot.label = format!("t = {at:.1} s");
@@ -160,12 +150,7 @@ fn film(scenario: &Scenario, options: &Options) -> Result<Run, String> {
             &shot,
             &FieldScene {
                 field,
-                versions: &versions,
-                depths: DrawnDepths {
-                    depths: &depths,
-                    replaced: &replaced,
-                    now: capture as u64,
-                },
+                drawn: &drawn,
                 clock: at,
                 waves: None,
             },

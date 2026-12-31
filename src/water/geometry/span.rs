@@ -258,8 +258,6 @@ impl SpanChunk {
         &self.spans[self.range(local)]
     }
 
-    /// Owners of the column at a local index, parallel to its spans.
-
     /// Index into the flat span array of a column's `ordinal`-th span.
     pub fn flat_index(&self, local: usize, ordinal: u8) -> Option<usize> {
         let range = self.range(local);

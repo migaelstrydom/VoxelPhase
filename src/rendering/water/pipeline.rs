@@ -20,7 +20,7 @@ use crate::rendering::target::frame_targets::SCENE_SAMPLES;
 
 use crate::rendering::in_flight::FRAMES_IN_FLIGHT;
 
-use super::vertex::{BasinVertex, FineVertex, RiverVertex};
+use super::vertex::{BasinVertex, FallVertex, FineVertex, RiverVertex};
 
 /// Where each draw's constants start (its body, then its tile), and how many
 /// bytes they are.
@@ -58,8 +58,8 @@ pub struct WaterPipeline {
     fine_pipeline: vk::Pipeline,
     /// A river surface.
     river_pipeline: vk::Pipeline,
-    /// A river surface's falling sheets, blended over every surface.
-    sheet_pipeline: vk::Pipeline,
+    /// The water falling from the river surfaces, blended over every surface.
+    fall_pipeline: vk::Pipeline,
     pipeline_layout: vk::PipelineLayout,
     descriptor_set_layout: vk::DescriptorSetLayout,
     /// Set 1: the ripple storage buffer and the wind map.
@@ -113,13 +113,13 @@ impl WaterPipeline {
             ShaderManager::load_water_fragment(&device)?,
             Composite::Replace,
         )?;
-        let sheet_pipeline = Self::create_pipeline(
+        let fall_pipeline = Self::create_pipeline(
             &device,
             render_pass,
             pipeline_layout,
-            ShaderManager::load_river_vertex(&device)?,
-            RiverVertex::binding_description(),
-            &RiverVertex::attribute_descriptions(),
+            ShaderManager::load_fall_vertex(&device)?,
+            FallVertex::binding_description(),
+            &FallVertex::attribute_descriptions(),
             ShaderManager::load_fall_fragment(&device)?,
             Composite::Blend,
         )?;
@@ -141,7 +141,7 @@ impl WaterPipeline {
             pipeline,
             fine_pipeline,
             river_pipeline,
-            sheet_pipeline,
+            fall_pipeline,
             pipeline_layout,
             descriptor_set_layout,
             ripple_set_layout,
@@ -477,8 +477,8 @@ impl WaterPipeline {
     }
 
     /// The pipeline for a river surface's falling sheets.
-    pub fn sheet_pipeline(&self) -> vk::Pipeline {
-        self.sheet_pipeline
+    pub fn fall_pipeline(&self) -> vk::Pipeline {
+        self.fall_pipeline
     }
 
     /// A descriptor set pointing set 1 at a ripple storage buffer. One per
@@ -554,7 +554,7 @@ impl Drop for WaterPipeline {
                 .destroy_pipeline(self.river_pipeline, None);
             self.device
                 .device
-                .destroy_pipeline(self.sheet_pipeline, None);
+                .destroy_pipeline(self.fall_pipeline, None);
             self.device
                 .device
                 .destroy_pipeline_layout(self.pipeline_layout, None);

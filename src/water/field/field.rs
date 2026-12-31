@@ -418,22 +418,9 @@ impl WaterField {
         self.falls.get(cell, direction)
     }
 
-    /// The fall whose lip runs on from `fall`'s at its end `end`, and which
-    /// of that fall's ends meets it there (`Falls::beside`).
-    pub fn fall_beside(&self, fall: &Fall, end: usize) -> Option<(&Fall, usize)> {
-        self.falls.beside(&self.graph, &self.cells, fall, end)
-    }
-
     /// The foam riding a cell's water (`FieldChunk::foam`).
     pub fn foam(&self, cell: SpanIndex) -> f32 {
         self.cells.chunks[cell.slot as usize].foam[cell.flat as usize]
-    }
-
-    /// The chunks whose foam has changed by more than can be seen since
-    /// this was last asked, by slot, and whether each one's change reaches
-    /// the cells along its border.
-    pub fn take_foam_moved(&mut self) -> Vec<(usize, bool)> {
-        self.foam.take_moved()
     }
 
     /// Depth-averaged velocity in a cell, m/s, x and z.

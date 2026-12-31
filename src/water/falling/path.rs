@@ -71,8 +71,8 @@ pub struct FallPath {
 
 impl FallPath {
     /// The sheet off a lip whose middle is at `lip`, facing `face`, thrown
-    /// out `throw` (`lip::thrown`) as it falls `fall` metres, `half_length`
-    /// either side, carrying `per_metre` m²/s.
+    /// out `throw` as it falls `fall` metres, `half_length` either side,
+    /// carrying `per_metre` m²/s.
     pub fn sheet(
         lip: Point3<f32>,
         face: Vector2<f32>,

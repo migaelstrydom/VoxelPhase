@@ -46,9 +46,7 @@ use smallvec::SmallVec;
 use crate::water::falling::{
     along_edge, edge_ends, fall_time, falls, launch, ledge_reach, off_map, GRAVITY,
 };
-use crate::water::geometry::{
-    Column, SpanGraph, SpanIndex, SpanRef, Step, COLUMN_SIZE, ORTHOGONAL,
-};
+use crate::water::geometry::{Column, SpanGraph, SpanIndex, Step, COLUMN_SIZE, ORTHOGONAL};
 
 use super::cells::{FieldCells, CELL_AREA, FULL_SLACK};
 use super::faces::{face_between, Axis, Face, FaceRef, Flight, Push};
@@ -414,67 +412,18 @@ impl Falls {
         self.chunks.iter().all(Vec::is_empty)
     }
 
-    /// The fall whose lip runs on from `fall`'s at its end `end`
-    /// (`edge_ends`), and which of that fall's ends meets it there: the two
-    /// are one curtain. None where the fall ends, and where more lips meet
-    /// at that corner than two falls can share. A pouring fall and a spent
-    /// one are not one curtain: the spent one is on its way down. Nor are a
-    /// jet that flies and one drowned at its hole's mouth.
-    pub fn beside(
+    /// The fall whose lip runs on from `fall`'s at its end `end`, and which of
+    /// that fall's ends meets it there (`beside`).
+    fn beside(
         &self,
         graph: &SpanGraph,
         cells: &FieldCells,
         fall: &Fall,
         end: usize,
     ) -> Option<(&Fall, usize)> {
-        let (other, meets) = self.next_round(graph, cells, fall, end)?;
-        let (back, _) = self.next_round(graph, cells, other, meets)?;
-        let mutual = back.from == fall.from && back.direction == fall.direction;
-        let alike = other.spent.is_some() == fall.spent.is_some() && other.drowned == fall.drowned;
-        (mutual && alike).then_some((other, meets))
-    }
-
-    /// The fall `fall`'s lip would run on into at its end `end`, and that
-    /// fall's end there, whether or not that fall would run on into this
-    /// one: straight on, where the water beside it goes over the same way;
-    /// else round an outer corner, where its own water goes over the edge
-    /// beside this one; else round an inner corner, where the water across
-    /// the corner falls into the same column.
-    fn next_round(
-        &self,
-        graph: &SpanGraph,
-        cells: &FieldCells,
-        fall: &Fall,
-        end: usize,
-    ) -> Option<(&Fall, usize)> {
-        let step = fall.step();
-        let along = along_edge(step, edge_ends(step)[end]);
-        let back = Step {
-            di: -along.di,
-            dk: -along.dk,
-        };
-        let own = span_of(cells, fall.from);
-        for beside in graph.joined(own, along) {
-            let cell = cells.index(graph, beside.span.column, beside.span.ordinal);
-            if let Some(next) = cell.and_then(|c| self.get(c, fall.direction as usize)) {
-                return Some((next, end_towards(step, back)));
-            }
-        }
-        if let Some(next) = self.get(fall.from, direction_index(along)) {
-            return Some((next, end_towards(along, step)));
-        }
-        let across = own.column.offset(step.di + along.di, step.dk + along.dk);
-        if !graph.contains_column(across) {
-            return None;
-        }
-        let inward = Step {
-            di: -step.di,
-            dk: -step.dk,
-        };
-        (0..graph.spans(across).len())
-            .filter_map(|ordinal| cells.index(graph, across, ordinal as u8))
-            .find_map(|cell| self.get(cell, direction_index(back)))
-            .map(|next| (next, end_towards(back, inward)))
+        beside(graph, cells, fall, end, |from, direction| {
+            self.get(from, direction)
+        })
     }
 
     /// Follow an edit that laid chunks out again: each fall is over the same
@@ -934,11 +883,12 @@ impl Falls {
         below: SpanIndex,
     ) -> Option<&Fall> {
         let step = fall.step();
-        let back = direction_index(Step {
+        let back = Step {
             di: -step.di,
             dk: -step.dk,
-        });
-        let start = span_of(cells, below).column;
+        }
+        .direction();
+        let start = cells.span(below).column;
         for n in 1..=MEET_REACH {
             let column = start.offset(step.di * n, step.dk * n);
             if !graph.contains_column(column) {
@@ -1140,7 +1090,7 @@ fn fill(
         if room >= enough || reached.len() >= BODY_REACH {
             continue;
         }
-        for beside in graph.orthogonal_neighbours(span_of(cells, cell)) {
+        for beside in graph.orthogonal_neighbours(cells.span(cell)) {
             let Some(beside) = graph.index_of(beside.span) else {
                 continue;
             };
@@ -1330,7 +1280,7 @@ fn set_down(graph: &SpanGraph, cells: &mut FieldCells, into: &[SpanIndex], volum
     while left > 0.0 && !ring.is_empty() && reached.len() < SPILL_REACH {
         let outer = reached.len();
         for at in ring {
-            for beside in graph.orthogonal_neighbours(span_of(cells, reached[at])) {
+            for beside in graph.orthogonal_neighbours(cells.span(reached[at])) {
                 let Some(beside) = graph.index_of(beside.span) else {
                     continue;
                 };
@@ -1396,10 +1346,7 @@ fn face_towards(
     cell: SpanIndex,
     step: Step,
 ) -> Option<FaceRef> {
-    let beside = graph
-        .joined(span_of(cells, cell), step)
-        .into_iter()
-        .next()?;
+    let beside = graph.joined(cells.span(cell), step).into_iter().next()?;
     let other = cells.index(graph, beside.span.column, beside.span.ordinal)?;
     face_between(cells, cell, other)
 }
@@ -1418,12 +1365,68 @@ fn direction_of(axis: Axis, sign: f32) -> u8 {
     }
 }
 
-/// The index into `ORTHOGONAL` of an orthogonal step.
-fn direction_index(step: Step) -> usize {
-    ORTHOGONAL
-        .iter()
-        .position(|s| *s == step)
-        .expect("an orthogonal step")
+/// The fall whose lip runs on from `fall`'s at its end `end` (`edge_ends`),
+/// and which of that fall's ends meets it there: the two are one curtain.
+/// None where the fall ends, and where more lips meet at that corner than two
+/// falls can share. A pouring fall and a spent one are not one curtain: the
+/// spent one is on its way down. Nor are a jet that flies and one drowned at
+/// its hole's mouth. `get` finds the fall from a cell over its edge in a
+/// direction.
+pub fn beside<'a>(
+    graph: &SpanGraph,
+    cells: &FieldCells,
+    fall: &Fall,
+    end: usize,
+    get: impl Fn(SpanIndex, usize) -> Option<&'a Fall>,
+) -> Option<(&'a Fall, usize)> {
+    let (other, meets) = next_round(graph, cells, fall, end, &get)?;
+    let (back, _) = next_round(graph, cells, other, meets, &get)?;
+    let mutual = back.from == fall.from && back.direction == fall.direction;
+    let alike = other.spent.is_some() == fall.spent.is_some() && other.drowned == fall.drowned;
+    (mutual && alike).then_some((other, meets))
+}
+
+/// The fall `fall`'s lip would run on into at its end `end`, and that
+/// fall's end there, whether or not that fall would run on into this
+/// one: straight on, where the water beside it goes over the same way;
+/// else round an outer corner, where its own water goes over the edge
+/// beside this one; else round an inner corner, where the water across
+/// the corner falls into the same column.
+fn next_round<'a>(
+    graph: &SpanGraph,
+    cells: &FieldCells,
+    fall: &Fall,
+    end: usize,
+    get: &impl Fn(SpanIndex, usize) -> Option<&'a Fall>,
+) -> Option<(&'a Fall, usize)> {
+    let step = fall.step();
+    let along = along_edge(step, edge_ends(step)[end]);
+    let back = Step {
+        di: -along.di,
+        dk: -along.dk,
+    };
+    let own = cells.span(fall.from);
+    for beside in graph.joined(own, along) {
+        let cell = cells.index(graph, beside.span.column, beside.span.ordinal);
+        if let Some(next) = cell.and_then(|c| get(c, fall.direction as usize)) {
+            return Some((next, end_towards(step, back)));
+        }
+    }
+    if let Some(next) = get(fall.from, along.direction()) {
+        return Some((next, end_towards(along, step)));
+    }
+    let across = own.column.offset(step.di + along.di, step.dk + along.dk);
+    if !graph.contains_column(across) {
+        return None;
+    }
+    let inward = Step {
+        di: -step.di,
+        dk: -step.dk,
+    };
+    (0..graph.spans(across).len())
+        .filter_map(|ordinal| cells.index(graph, across, ordinal as u8))
+        .find_map(|cell| get(cell, back.direction()))
+        .map(|next| (next, end_towards(back, inward)))
 }
 
 /// Which end (`edge_ends`) of the edge across `step` lies towards `along`.
@@ -1432,13 +1435,6 @@ fn end_towards(step: Step, along: Step) -> usize {
         .iter()
         .position(|&sides| along_edge(step, sides) == along)
         .expect("an edge has an end each way along it")
-}
-
-/// The span a cell is.
-fn span_of(cells: &FieldCells, at: SpanIndex) -> SpanRef {
-    let chunk = &cells.chunks[at.slot as usize];
-    let (local, ordinal) = chunk.column_of(at.flat as usize);
-    SpanRef::key(chunk.coord.column(local), ordinal)
 }
 
 /// The middle of the edge of `column` facing `face`, x and z.
@@ -1633,11 +1629,11 @@ fn over_face(
     let leaving = leaving(cells, upper, lower, face, pour, head, lines)?;
     // Where the column below carries the ledge on, the water leaves where
     // the ledge really ends.
-    let lower_span = graph.span(span_of(cells, lower));
+    let lower_span = graph.span(cells.span(lower));
     let ledge = 0.5 * (cells.bed(upper) + lower_span.bed);
     let reach = edge_ends(step).map(|sides| ledge_reach(step, sides, &lower_span.quarters, ledge));
     let out = 0.5 * (reach[0] + reach[1]) * COLUMN_SIZE;
-    let middle = edge_middle(span_of(cells, upper).column, face) + face * out;
+    let middle = edge_middle(cells.span(upper).column, face) + face * out;
     let lip = Point3::new(middle.x, leaving.top, middle.y);
     Some(Fall {
         from: upper,
@@ -1681,7 +1677,7 @@ fn off_edge(
     }
     let step = ORTHOGONAL[direction as usize];
     let face = Vector2::new(step.di as f32, step.dk as f32);
-    let middle = edge_middle(span_of(cells, from).column, face);
+    let middle = edge_middle(cells.span(from).column, face);
     let lip = Point3::new(middle.x, level as f32, middle.y);
     let speed = pour / depth.max(MEASURED_DEPTH) as f32;
     let flow = cells.chunks[from.slot as usize].velocity[from.flat as usize];

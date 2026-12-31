@@ -57,7 +57,7 @@ impl SurfacePatches {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::sync::Mutex;
 
     use super::*;
     use crate::rendering::water::scene::{MeshKey, WaterMesh};
@@ -66,14 +66,14 @@ mod tests {
     /// the surfaces read.
     struct Scene {
         key: MeshKey,
-        reads: RefCell<Vec<SurfaceId>>,
+        reads: Mutex<Vec<SurfaceId>>,
     }
 
     impl Scene {
         fn at(key: &[(u32, u32)]) -> Self {
             Self {
                 key: key.iter().map(|&(id, v)| (SurfaceId(id), v)).collect(),
-                reads: RefCell::new(Vec::new()),
+                reads: Mutex::default(),
             }
         }
     }
@@ -96,7 +96,7 @@ mod tests {
         }
 
         fn surface_patches(&self, id: SurfaceId) -> Vec<WaterPatch> {
-            self.reads.borrow_mut().push(id);
+            self.reads.lock().unwrap().push(id);
             let version = self.key.iter().find(|(i, _)| *i == id).unwrap().1;
             vec![WaterPatch::tile(id.0 as i32, 0, version as f32)]
         }
@@ -111,13 +111,13 @@ mod tests {
         let mut patches = SurfacePatches::default();
         let scene = Scene::at(&[(1, 10), (2, 20), (3, 30)]);
         patches.sync(&scene);
-        assert_eq!(scene.reads.borrow().len(), 3);
+        assert_eq!(scene.reads.lock().unwrap().len(), 3);
         assert_eq!(levels(&patches), [10.0, 20.0, 30.0]);
 
         // 1 unchanged, 2 moved, 3 gone, 4 new.
         let scene = Scene::at(&[(1, 10), (2, 21), (4, 40)]);
         patches.sync(&scene);
-        assert_eq!(*scene.reads.borrow(), [SurfaceId(2), SurfaceId(4)]);
+        assert_eq!(*scene.reads.lock().unwrap(), [SurfaceId(2), SurfaceId(4)]);
         assert_eq!(levels(&patches), [10.0, 21.0, 40.0]);
 
         patches.forget();

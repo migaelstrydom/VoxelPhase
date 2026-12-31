@@ -41,9 +41,8 @@ sides of the water, each half clipped at the level through `gl_ClipDistance`
 (`triangle.vert`'s `clipPlane`). So smoke over a lake covers it, the lake shows
 through the dry part of a floe, and what is under the water is tinted and
 refracted by it. The divide holds the still draws (the sea's ring, a bench's
-pool) and every 8 m tile of the field's water that stands still
-(`WaterScene::still_water`).
-Running water is not in it, so what stands in a river counts as this side.
+pool) and the field's water (`WaterScene::surface_patches`): one level for an
+8 m tile that stands still, and one for each column of running water.
 
 `WaterRenderer::prepare` syncs meshes, uploads ripples and plans the frame's
 draws, leaving out tiles and river surfaces outside the view: a surface by
@@ -56,13 +55,15 @@ tonemaps it with the rest of the scene.
 
 Surfaces replace the pixel and write depth; they composite with the
 refraction target themselves (refraction, absorption, their soft edges). Falls'
-curtains and jets are drawn after every surface by a second pipeline, with a
-fragment shader of its own (`fall.frag`), that blends by alpha and writes no
-depth (`Composite` in `pipeline.rs`), so a curtain of strands shows the pool
+curtains and jets are drawn after every surface by a second pipeline, with
+vertices and shaders of its own (`FallVertex`, `fall.vert`, `fall.frag`), that
+blends by alpha and writes no depth (`Composite` in `pipeline.rs`), so a curtain of strands shows the pool
 it falls into, which the target does not hold. It culls back faces: falling water is a body with a top face and an under face, and only
 the one turned to the eye is drawn. Falls side by side, or one inside
 another's arc, are blended the farthest first, each fall and jet a run of
-indices of its own (`Sheet`, `far_to_near` in `renderer.rs`).
+indices of its own (`Sheet`, `far_to_near` in `renderer.rs`). A fall is lifted
+by the ripples and swell of the surface it hangs from, at the point it hangs
+from (`FallVertex::hung`, `river_lift.glsl`), so its top never leaves the lip.
 
 ## Meshes
 
@@ -82,32 +83,79 @@ It offers two kinds of surface:
   ```
 
 - **River surfaces** (`RiverMesh`, `river.vert`): every vertex at the water's
-  own height, with its depth (negative over a bank, so the shore depth cuts
-  a contour) and its flow, one draw per surface. A surface's falling sheets
-  are indexed apart (`sheet_indices`, `sheets`); `RiverParts` uploads every
-  surface's triangles, then every sheet's.
+  own height, with its depth, its flow and its foam, one draw per surface. The
+  water falling from a surface is a mesh of its own beside it (`falls`,
+  `fall_indices`, `sheets`), in buffers of its own.
 
 ## The field
 
 The game's water is a shallow-water field (`docs/WATER_FIELD_SPIKE.md`), drawn
-through the river pipeline by `field_mesher.rs`: one surface per 8 m chunk,
-keyed by a version the water moves only when that chunk's depths have moved
-by more than can be seen: a millimetre, or two parts in a thousand of the
-water's depth where that is more, up to half a centimetre
-(`water/field/versions.rs`). Deep water simmers by millimetres wherever
-anything runs into it, and reading every such surface again each frame was
-most of what drawing water_park's rivers cost (4.1 ms a frame of 6.9 at
-rest, against 2.2 of 4.1 now). What a chunk tells its neighbours of the
-cells along its border keeps to the millimetre, so their surfaces still
-meet. `RiverParts` keeps each river surface apart. One
-whose version moved is read again in place every frame: each vertex records
-the cells it was built from (`field_sources.rs`), so while the water keeps
-its shape (no cell going wet or dry, no group of surfaces splitting or
-joining, no edit relaying the cells) the heights, depths and flow are read
-again without the graph. Only a surface whose shape changed is built again,
-at most eight a frame in the game (stalest first; the offline viewers lift
-the cap). The surfaces are then joined for upload. Past the map's open edges
-the sea is the ocean ring.
+through the river pipeline, one surface per 8 m chunk.
+
+```
+  WaterField ──▶ DrawnWater ──▶ RiverParts ──▶ RiverMesh ──▶ uploaded
+                 (water/drawn)  a mesh per     all of them
+                 what is seen   chunk          joined
+```
+
+**One snapshot.** Everything a surface shows is read from `DrawnWater`: where
+each cell's surface lies, its depth, flow and foam, across which faces the
+surface runs on, and the falls and jets. Both sides of a chunk's border, and
+a fall and the surface it hangs from, are drawn from the same numbers, however
+far the field has moved on. A cell is taken again once it differs by more than
+can be seen: a millimetre of depth, or two parts in a thousand of it where that
+is more, up to half a centimetre, since deep water simmers wherever anything
+runs into it. Along a chunk's border that is always a millimetre, and a cell
+there stays as its neighbours were told it is until it has moved by that much.
+
+A chunk whose water, or whose neighbours' along the border, is drawn differently
+has its *version* moved, and its *shape* too when a cell came or went, water
+parted or joined, or a fall began or ended. `RiverParts` brings every surface
+whose version moved up to date each frame, on threads: while its shape holds,
+each vertex reads its water again from where it was laid (`sources.rs`); else
+it is laid out anew. The two go through the same code and give the same mesh to
+the last bit, which a test holds them to.
+
+**Corners.** Cells are not drawn each for itself. The surface is laid on the
+corners of the lattice of columns (`corners.rs`): the cells round a corner that
+the surface runs on between are one water there, and that water lays the corner
+once, one vertex for every square and shore that touches it. Two waters at a
+corner lay it twice, at their own heights. The surface runs on across a face
+(`water/drawn/joins.rs`) unless
+
+- water falls over it;
+- the water on one side stands well over the roof of the other: a pocket under
+  a slab beside a lake is a surface of its own, and joined to the lake's it
+  would ramp up to it;
+- next to nothing runs across, down a step it would fall over: a film on a
+  ledge above a pool.
+
+A corner stands at the mean of its cells' surfaces, each weighed by its depth,
+so a film coming down a bank barely lifts deep water's edge.
+
+**Squares, shores and lips.** A column with water is a square between its
+corners (`lips.rs`), ended along its lip where the water goes over an edge. A dry
+column beside water is a shore (`shores.rs`): the water carried out over it from
+the corners it shares, laid by the column's own chunk, one piece for each water
+that washes it. How far it goes depends on the ground there: just past the
+middle of a column whose middle is rock at the water's height, so that it ends
+inside a thin wall and not beyond it; all the way across one whose ground slopes
+up from under the water, or lies just under it, where a front has yet to run
+out; and not at all over a drop. These turn on where the water stands, so each is
+noted with the heights it holds between (`Stand`), and water leaving them has the
+surface laid out again.
+
+Water that fills its hole to the roof has no surface. Open water beside it is
+carried out over its column as over rock: on one side a lake against the wall
+over the hole, on the other the water the hole runs out into, up against its
+roof. Nor is a film drawn on the upper tread of a step while the water at the
+step's foot stands in the same column (`perched`): the column is that water's
+shore.
+
+`water_viewer <scenario> --seams` looks for places where the surface does not
+run on (`audit/gaps.rs`), and `water_fuzz` does on every frame.
+
+Past the map's open edges the sea is the ocean ring.
 
 Where the field's water falls (`water::field::Fall`: one per face it goes
 over, with the velocity it leaves at and the arc it flies down to where it
@@ -120,7 +168,7 @@ the mesher only draws it.
    lip ───●──────────●──────────●───       own arc from the middle of its lip,
           ┃╲         ┃╲         ┃╲         and at each end the mean of its arc
           ┃ ╲        ┃ ╲        ┃ ╲        and the arc of the fall its lip runs
-   foot ~~┃~~●~~~~~~~┃~~●~~~~~~~┃~~●~~     on into (`WaterField::fall_beside`)
+   foot ~~┃~~●~~~~~~~┃~~●~~~~~~~┃~~●~~     on into (`DrawnWater::beside`)
 ```
 
 Two falls side by side share the strand between them, straight on or round a
@@ -131,7 +179,7 @@ facing two ways) is smoothed fall by fall: where it runs on at both ends,
 half the fall's own water and a quarter of each beside it. Its first row
 hangs from the surface, which ends along the same straight lips: at a
 corner where the water goes over both edges, the cut halfway between their
-middles (`lay_cell`); at an inner corner, where the lip turns into the fall
+middles (`square`); at an inner corner, where the lip turns into the fall
 of the cell across the corner, halfway between the two falls' middles, the
 notch filled with surface (`end_offset`). Where the lower column's own
 floor carries the ledge on, the surface is carried out over it to where the
@@ -141,13 +189,13 @@ fifth of a metre at every step, a row of teeth.
 
 Each strand's top face follows its arc in `CURTAIN_ROWS` rows; its under face
 lies below by the water's thickness, the flow over the lip by its speed,
-thinning as it falls. A free end is closed by a cap between the two faces,
-so thick water is seen to be thick from its side, and frays out instead
+thinning as it falls. A free end is closed by a cap between the two faces, begun
+where the water leaves its cell if the lip is carried out past it, so thick water is
+seen to be thick from its side, and frays out instead
 where the water is thin (`fray`). Water driven out of a hole (`Fall::driven`)
 is a jet: its body starts back inside the hole, it is white from the lip
-(`air`), and the cell it bursts from draws no surface, nor lifts the corners
-of the cells beside it towards its roof (`DrawnCells::drawn`). A wall in an
-arc's way is left to hide the rest of it.
+(`air`), and the cell it bursts from draws no surface. A wall in an arc's way is
+left to hide the rest of it.
 
 A jet fills the hole it bursts out of, however thin it flies (`Fall::opening`):
 its body is drawn from the hole's floor to its roof behind the mouth and
@@ -164,31 +212,13 @@ from its own arc, as a jet's out of a hole does, and the surface over it is
 laid as if nothing went over that edge. Hung from the surface it was a sheet
 from the top of the lake down to the slot.
 
-Water under a roof and water standing higher than that roof beside it are
-two sheets of water, one over the roof, and no corner joins them
-(`Meeting::roof`), though the face between them is open: a pocket under a
-slab beside a lake. Joined, the pocket's surface ramped up to the lake's.
-
-Water run full in a hole between two waters (a conduit's full cells) has no
-surface of its own, but is drawn: at the head it is under
-(`DrawnCells::surface`), which falls along the hole from the level behind it
-to the level it runs out into. Its corners weigh nothing in the corners they
-share (`Meeting::weight`), so they take the water's level on either side and
-pull none of it down. The surface lies over the cell's roof, where the rock
-hides it wherever the roof is really there; without it the water behind and
-the water in front each stopped flat at the roofed column and left an open
-step between them. Any other cell filled to its roof (a sealed cavity, the
-water under a slab) draws none.
-
 A fall has a life (`Fall::age`, `Fall::spent`): new, its water has fallen
 only as far as its age lets it; once it stops pouring, what is in the air
 goes on down. Its vertices carry when it began and when it stopped, on the
 water's clock (`life`), and the draw shows only the stretch between its first
 water and its last, torn at both ends. A spent fall's curtain hangs from its
-own arc, since the surface it left is no longer shaped by it, runs on only
-into other spent falls, is left as built, and is folded to a point once its
-fall is gone, so its going builds nothing again. Nothing is read again as a
-fall ages: the clock does it.
+own arc, since the surface it left is no longer shaped by it, and runs on only
+into other spent falls. Nothing is read again as a fall ages: the clock does it.
 
 Seen from below its lip, a thick fall shows its under face near the top and
 its top face lower down. The under face is white from the lip and lit
@@ -196,18 +226,16 @@ through from above (`SHEET_THROUGH`), and neither face mirrors the sky whole
 where it is seen edge on (`SHEET_MAX_MIRROR`), or the line where one hands
 over to the other is drawn across the fall as a bright wire.
 
-A curtain's vertices carry `sheet` = (drop below the lip, whole fall, side,
-thickness), the `normal` of their face, where their water left its lip (in
-`flow`), the way it flies (in `face`) and its fall's `life`. A curtain is read again as a whole
-from its fall (`SurfaceSources::curtains`); the surface's shape holds while
-its chunk's falls and the falls they run on into are the same.
+A curtain's vertices (`FallVertex`) carry `sheet` = (drop below the lip, whole
+fall, side, thickness), the `normal` of their face, where their water left its
+lip, the way it flies and its fall's `life`. All the water falling from a surface
+is laid again whenever the surface is read (`lay_falling`).
 
 A source's jet (`jet.rs`) is a tube of `JET_ROWS` rings of `JET_RING`
 vertices round its path (`water::falling::FallPath`, the jet the physics
 strikes bodies with) down to the water it lands in, its section carrying
 the discharge at the water's speed there, spreading and flattening as it
-falls. It is built into the chunk it lands in; refreshing it recomputes the
-arc to the landing water's level.
+falls. It is drawn with the chunk it lands in.
 
 ## Swell and ripples
 
@@ -221,7 +249,9 @@ The field's ripple tiles wake on still and running water alike (the current
 carries them, `water/surface/ripple_tiles.rs`), and each is drawn on
 its chunk's own river surface (`RippleTileView::surface`): `river.vert`
 lifts each vertex by the tile's ripples and `water.frag` takes their normal
-per pixel, so a rippling chunk is the same surface as its neighbours.
+per pixel, so a rippling chunk is the same surface as its neighbours: along
+their border two tiles have the same ripples, and beside a sleeping one a tile's
+come to nothing.
 
 A still draw's tile (a bench's pool) is not drawn from the coarse mesh. Instead a
 static 65 × 65 grid over the 8 m tile (`ripple.vert`) is displaced by the
@@ -241,8 +271,8 @@ descriptor set per frame slot, both allocated once.
 |--------|------|----------|-------------------------------------------|
 | 0      | 64   | Vertex   | View matrix (mat4)                        |
 | 64     | 64   | Vertex   | Projection matrix (mat4)                  |
-| 128    | 16   | Vertex   | Body: level, swell amplitude, phase, clock — per draw; a river surface: shore depth, —, —, clock |
-| 144    | 16   | Vertex   | Tile: origin x, origin z, ripple layer — fine draws only |
+| 128    | 16   | Vertex   | Body: level, swell amplitude, phase, clock — per draw; a river surface or its falls: ripple layer or −1, the sea's swell amplitude, phase, clock |
+| 144    | 16   | Vertex   | Tile: origin x, origin z, ripple layer — fine draws only; a river surface or its falls: sea level, the band about it that swells, tile origin x, z |
 | 160    | 16   | Fragment | Camera position (vec3 + padding)          |
 | 176    | 16   | Fragment | Sun direction (vec3 + padding)            |
 | 192    | 16   | Fragment | Near, far planes, time                    |
@@ -382,13 +412,11 @@ away from the sun.
 
 ### 5. Soft edges
 
-Shorelines are found per pixel, not meshed. Each wet cell's surface runs on
-as a skirt over the dry columns beside it (`FieldScene::skirt`), each quarter
-of a column laid by one wet cell so skirts never overlap. A film's skirt
-(under `FILM_DEPTH`) runs its depth out to nothing across the dry column, so
-a front's thin edge ends there even where the floor ahead is level with it
-and no bank rises to meet it. The terrain hides
-the skirt wherever the ground stands above the water. `water.frag` reads how
+Shorelines are found per pixel, not meshed. The surface runs on over the dry
+columns beside the water (`shores.rs`), its depth running out to nothing on the
+way, so a front's thin edge ends there even where the floor ahead is level with
+it and no bank rises to meet it. The terrain hides
+it wherever the ground stands above the water. `water.frag` reads how
 far below the surface the ground behind each pixel lies from the scene's
 refraction target's depth (`groundDepth`, which needs the 32-bit depth buffer), and how
 steeply it rises (`groundSlope`, from the neighbouring pixels on the side
@@ -404,11 +432,9 @@ drawn: a film on a bank steeper than one quad per column can follow stands
 its quad out over the slope below it. Surfaces with no field depth of their
 own (sea and ripple tiles) are taken as deep.
 
-A skirt can lie over a dry hollow beside the water only where a ridge
-thinner than a column parts them; it is not dropped there. None is laid
-over a drop (`Beside::Below`), whose floor lies well under the water, nor
-over the void past a floating island's rim, where nothing would hide it: a
-lip pouring into the void stood a shelf of flat water out over the fall.
+None is laid over the void past a floating island's rim, where nothing would
+hide it: a lip pouring into the void stood a shelf of flat water out over the
+fall.
 
 Wherever a surface thins out it fades into the refraction target rather than being cut:
 
@@ -436,15 +462,12 @@ than `WHITE_WATER_SPEED`. It is worked out only where it can show.
 The field also keeps foam of its own (`water::field::foam`): made where falls
 land, where fast water runs into slower and at a surge's front, carried with
 the water and fading over a few seconds. Each corner of the surface carries
-its cells' (in `air`, which on a curtain is the air in the falling water),
-and the shader lays it as billows that close up where it is thick
+its cells', and the shader lays it as billows that close up where it is thick
 (`RIDING_FOAM_FULL`) and break into patches as it thins, laced inside, over
 water turned pale by the air churned into it (`AERATED_COLOR`), which follows
 the billows too, so its edge is not the straight edge of the cells that hold
 it. It moves with the current because the billows' noise is carried by the
-flow, like the lace. A chunk whose foam changed by more than can be seen has
-its version moved, and where the change reaches its border, so have those
-round it (`WaterWorld::note_foam`).
+flow, like the lace.
 
 ### 7. Falling water
 
@@ -492,11 +515,16 @@ opaque).
 src/rendering/water/
     mod.rs          -- re-exports
     scene.rs        -- the WaterScene trait and still-surface meshes
-    river_mesh.rs   -- river-surface meshes
-    field_mesher.rs -- the field's surface, per chunk
-    field_sources.rs -- where each vertex of the field's surface reads its water
-    river_parts.rs  -- river surfaces read again or rebuilt when their version moves
-    audit.rs        -- a drawn mesh checked against its water: nothing drawn where none is
+    river_mesh.rs   -- a surface's mesh, and that of the water falling from it
+    field_mesher.rs -- the field's surface, per chunk: lays out what the next five say
+    hood.rs         -- the columns in and round a chunk, and what is drawn in each
+    corners.rs      -- which waters meet at each corner of the lattice
+    lips.rs         -- a column's square, and the lips its water goes over
+    shores.rs       -- the water carried out over the dry columns beside it
+    sources.rs      -- where each vertex reads its water, to read it again in place
+    river_parts.rs  -- every chunk's surface kept up to date, on threads, and joined
+    audit/          -- a drawn mesh checked against its water: nothing drawn where
+                       none is (`strays.rs`), and no holes in it (`gaps.rs`)
     ocean_ring.rs   -- the sea past the map's open edges
     curtain.rs      -- a fall's curtain: strands, top and under faces, caps, foam
     jet.rs          -- a source's jet, drawn as a tube of falling water
@@ -509,6 +537,9 @@ src/rendering/water/
 Shaders:
 ```
 shader/water.vert, ripple.vert, river.vert -- surfaces
+shader/fall.vert   -- falling water
+shader/river_lift.glsl -- how far ripples and swell lift the field's surface, and the
+                      tops of its falls with it
 shader/water.frag  -- a surface: Fresnel, specular, volumetric depth, refraction
 shader/fall.frag   -- falling water, and the foam where it lands
 shader/water_scene.glsl -- what both read: the scene beyond the water, and noise

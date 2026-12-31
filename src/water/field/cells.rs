@@ -7,12 +7,11 @@
 //! the graph has already replaced the chunk.
 
 use nalgebra::Vector2;
-use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use crate::water::geometry::{
-    Column, SpanChunk, SpanChunkCoord, SpanGraph, SpanIndex, CHUNK_COLUMNS, COLUMNS_PER_CHUNK,
-    COLUMN_SIZE,
+    Column, SpanChunk, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, CHUNK_COLUMNS,
+    COLUMNS_PER_CHUNK, COLUMN_SIZE,
 };
 
 use super::conduits::Conduit;
@@ -36,7 +35,8 @@ pub struct FieldChunk {
     /// `cells[offsets[c]..offsets[c + 1]]` are column `c`'s cells, bottom to
     /// top, as the chunk's spans were when the cells were built.
     pub offsets: Vec<u32>,
-    /// Floor at the column centre, per cell.
+    /// The floor water rests on, per cell (`Span::bed`): that under most of the
+    /// column.
     pub bed: Vec<f32>,
     /// Ceiling at the column centre, per cell; infinite under open sky.
     pub ceiling: Vec<f32>,
@@ -136,9 +136,6 @@ pub struct FieldCells {
     /// The runs of faces whose water moves as one column under a roof
     /// (`Face::conduit` counts into these), as they were last found.
     pub conduits: Vec<Conduit>,
-    /// Each cell run full inside a conduit: which conduit, and how many
-    /// full cells in from its − end.
-    pub run_full: FxHashMap<SpanIndex, (u32, u32)>,
     /// Per slot: how many times its chunk's cells have been laid out again,
     /// after which a `SpanIndex` into it means a different cell.
     generations: Vec<u32>,
@@ -164,7 +161,6 @@ impl FieldCells {
             flights: Vec::new(),
             pushes: Vec::new(),
             conduits: Vec::new(),
-            run_full: FxHashMap::default(),
             origin,
             width,
         }
@@ -204,6 +200,13 @@ impl FieldCells {
         })
     }
 
+    /// The span a cell is.
+    pub fn span(&self, at: SpanIndex) -> SpanRef {
+        let chunk = &self.chunks[at.slot as usize];
+        let (local, ordinal) = chunk.column_of(at.flat as usize);
+        SpanRef::key(chunk.coord.column(local), ordinal)
+    }
+
     pub fn depth(&self, at: SpanIndex) -> f64 {
         self.chunks[at.slot as usize].depth[at.flat as usize]
     }
@@ -235,15 +238,6 @@ impl FieldCells {
     /// surface, and no air for water to fall into.
     pub fn full(&self, at: SpanIndex) -> bool {
         self.room(at) <= FULL_SLACK
-    }
-
-    /// The head of the water in a cell run full inside a conduit, m, for
-    /// ends whose water stands at what `level` says. None for any other
-    /// cell.
-    pub fn head(&self, at: SpanIndex, level: impl Fn(SpanIndex) -> f32) -> Option<f32> {
-        let &(conduit, place) = self.run_full.get(&at)?;
-        let conduit = self.conduits.get(conduit as usize)?;
-        Some(conduit.grade(place as usize, conduit.ends.map(level)))
     }
 
     /// Water held by every cell, m³.

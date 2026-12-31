@@ -8,8 +8,7 @@
 //!
 //! - every triangle is of vertices the mesh has;
 //! - every vertex is finite;
-//! - a surface vertex under water stands no higher than the water near it,
-//!   or the head of water run full in a hole near it;
+//! - a surface vertex under water stands no higher than the water near it;
 //! - a curtain's vertex stands no higher than the lip its water left, or
 //!   a jet's than the top of its arc.
 
@@ -20,7 +19,7 @@ use crate::water::geometry::{Column, COLUMN_SIZE};
 use crate::water::WaterWorld;
 
 use crate::rendering::water::river_mesh::RiverMesh;
-use crate::rendering::water::vertex::RiverVertex;
+use crate::rendering::water::vertex::{FallVertex, RiverVertex};
 
 /// How far over the water near it a surface vertex may stand, m: the
 /// surface between two cells is drawn on a slope.
@@ -37,13 +36,8 @@ const LIP_SLACK: f32 = 2.0;
 /// the surface off at its shore.
 const SHORE: f32 = 0.05;
 
-/// Columns out from a surface vertex that its water is looked for in, and
-/// that the head of water run full in a hole is. Such water is drawn at
-/// its head, over its own roof and inside the ground wherever the roof is
-/// really there, and where several holes meet in a pocket each corner
-/// takes the mean of the heads round it, which reach a cell further.
+/// Columns out from a surface vertex that its water is looked for in.
 const NEAR: i32 = 2;
-const HEAD_NEAR: i32 = 3;
 
 /// How far from where a curtain's vertex says its water left the lip of
 /// the fall it is drawn for may lie, m.
@@ -53,7 +47,7 @@ const SAME_LIP: f32 = 0.8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drawn {
     Surface,
-    Curtain,
+    Fall,
 }
 
 /// A vertex drawn where the field has no water.
@@ -68,18 +62,21 @@ pub struct Stray {
 
 /// Whether every index of `mesh` is of a vertex it has.
 pub fn indexed_within(mesh: &RiverMesh) -> bool {
-    let count = mesh.vertices.len();
-    (mesh.indices.iter().chain(&mesh.sheet_indices)).all(|&index| (index as usize) < count)
+    let within = |indices: &[u32], count: usize| indices.iter().all(|&i| (i as usize) < count);
+    within(&mesh.indices, mesh.vertices.len()) && within(&mesh.fall_indices, mesh.falls.len())
 }
 
 /// The vertex of `mesh` that strays furthest from `water`'s field, if any
-/// does. Indices past the mesh's vertices (`indexed_within`) are passed
-/// over, and so are triangles folded away to nothing.
+/// does.
 pub fn worst_stray(mesh: &RiverMesh, water: &WaterWorld) -> Option<Stray> {
-    let surface = strays(mesh, &mesh.indices, Drawn::Surface, water);
-    let curtain = strays(mesh, &mesh.sheet_indices, Drawn::Curtain, water);
+    let surface = drawn_vertices(&mesh.indices, &mesh.vertices)
+        .into_iter()
+        .filter_map(|vertex| surface_stray(vertex, water));
+    let falls = drawn_vertices(&mesh.fall_indices, &mesh.falls)
+        .into_iter()
+        .filter_map(|vertex| fall_stray(vertex, water));
     surface
-        .chain(curtain)
+        .chain(falls)
         .max_by(|a, b| key(a.over).total_cmp(&key(b.over)))
 }
 
@@ -93,130 +90,99 @@ fn key(over: f32) -> f32 {
     }
 }
 
-fn strays<'a>(
-    mesh: &'a RiverMesh,
-    indices: &'a [u32],
-    drawn: Drawn,
-    water: &'a WaterWorld,
-) -> impl Iterator<Item = Stray> + 'a {
-    let mut asked = vec![false; mesh.vertices.len()];
-    let place = |index: u32| {
-        let vertex = mesh.vertices.get(index as usize)?;
-        Some((vertex.xz, vertex.surface))
-    };
-    // A triangle folded to a line or a point draws nothing: a spent fall's
-    // curtain, put away where its top was.
-    let shown = indices.chunks_exact(3).filter(move |triangle| {
-        let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(place);
-        a != b && b != c && c != a
-    });
-    shown.flatten().filter_map(move |&index| {
-        let vertex = mesh.vertices.get(index as usize)?;
-        if std::mem::replace(&mut asked[index as usize], true) {
-            return None;
+/// The `vertices` that triangles `indices` draw, each once.
+fn drawn_vertices<'a, V>(indices: &[u32], vertices: &'a [V]) -> Vec<&'a V> {
+    let mut drawn = vec![false; vertices.len()];
+    for &index in indices {
+        if let Some(drawn) = drawn.get_mut(index as usize) {
+            *drawn = true;
         }
-        let at = Point3::new(vertex.xz.x, vertex.surface, vertex.xz.y);
-        if !finite(vertex) {
-            return Some(Stray {
-                drawn,
-                at,
-                over: f32::NAN,
-            });
-        }
-        // Falling water is drawn as a body round its arc, half as thick
-        // again over it as the water is there.
-        let (highest, slack) = match drawn {
-            Drawn::Surface if vertex.depth > SHORE => {
-                let near = water_near(water, vertex.xz);
-                (
-                    near.stands.into_iter().chain(near.head).reduce(f32::max)?,
-                    SLACK,
-                )
-            }
-            Drawn::Surface => return None,
-            Drawn::Curtain => {
-                // It hangs from the surface's corners, which stand at the
-                // head of any water run full beside its lip.
-                let lip = lip_of(water, vertex.flow)? + 0.5 * vertex.sheet.w;
-                let head = water_near(water, vertex.flow).head;
-                (head.map_or(lip, |head| head.max(lip)), LIP_SLACK)
-            }
-        };
-        let over = vertex.surface - highest;
-        (over > slack).then_some(Stray { drawn, at, over })
-    })
+    }
+    (vertices.iter().zip(drawn))
+        .filter(|(_, drawn)| *drawn)
+        .map(|(vertex, _)| vertex)
+        .collect()
 }
 
-fn finite(vertex: &RiverVertex) -> bool {
+/// How far a vertex of the surface stands over the water near it.
+fn surface_stray(vertex: &RiverVertex, water: &WaterWorld) -> Option<Stray> {
     let RiverVertex {
         xz,
         surface,
         depth,
         flow,
+        foam,
+    } = vertex;
+    let at = Point3::new(xz.x, *surface, xz.y);
+    let finite = (at.iter().chain([depth, foam]).chain(flow.iter())).all(|v| v.is_finite());
+    let stray = |over| Stray {
+        drawn: Drawn::Surface,
+        at,
+        over,
+    };
+    if !finite {
+        return Some(stray(f32::NAN));
+    }
+    if *depth <= SHORE {
+        return None;
+    }
+    let over = surface - stands_near(water, *xz)?;
+    (over > SLACK).then(|| stray(over))
+}
+
+/// How far a vertex of falling water stands over the lip it left. It is drawn
+/// as a body round its arc, half as thick again over it as the water is there.
+fn fall_stray(vertex: &FallVertex, water: &WaterWorld) -> Option<Stray> {
+    let FallVertex {
+        position,
+        hung,
+        lip,
         face,
         sheet,
         normal,
+        pour,
         fray,
         air,
         life: _,
     } = vertex;
-    xz.iter()
-        .chain([surface, depth, fray, air])
-        .chain(flow.iter())
+    let finite = (position.iter().chain(hung.iter()).chain(lip.iter()))
         .chain(face.iter())
         .chain(sheet.iter())
         .chain(normal.iter())
-        .all(|v| v.is_finite())
+        .chain([pour, fray, air])
+        .all(|v| v.is_finite());
+    let stray = |over| Stray {
+        drawn: Drawn::Fall,
+        at: *position,
+        over,
+    };
+    if !finite {
+        return Some(stray(f32::NAN));
+    }
+    let over = position.y - (lip_of(water, *lip)? + 0.5 * sheet.w);
+    (over > LIP_SLACK).then(|| stray(over))
 }
 
-/// The water near a point.
-#[derive(Default)]
-struct Near {
-    /// The highest it stands within `NEAR` columns, in the field or as it
-    /// was last drawn.
-    stands: Option<f32>,
-    /// The highest head of water run full in a hole within `HEAD_NEAR`.
-    head: Option<f32>,
-}
-
-/// The water near a point: how high it stands, and the head of any of it
-/// run full in a hole.
-fn water_near(water: &WaterWorld, xz: Vector2<f32>) -> Near {
+/// The highest that water stands within `NEAR` columns of a point, in the
+/// field or as it was last drawn.
+fn stands_near(water: &WaterWorld, xz: Vector2<f32>) -> Option<f32> {
     let field = water.field();
     let (graph, cells) = (field.graph(), field.cells());
-    let drawn = water.drawn_depths();
     let middle = Column::containing(xz.x - 0.5 * COLUMN_SIZE, xz.y - 0.5 * COLUMN_SIZE);
-    let mut found = Near::default();
-    let higher = |a: Option<f32>, b: f32| Some(a.map_or(b, |a| a.max(b)));
-    for di in -HEAD_NEAR + 1..=HEAD_NEAR {
-        for dk in -HEAD_NEAR + 1..=HEAD_NEAR {
-            let column = middle.offset(di, dk);
-            if !graph.contains_column(column) {
-                continue;
-            }
-            let near = (-NEAR + 1..=NEAR).contains(&di) && (-NEAR + 1..=NEAR).contains(&dk);
-            for ordinal in 0..graph.spans(column).len() {
-                let Some(cell) = cells.index(graph, column, ordinal as u8) else {
-                    continue;
-                };
-                let was = (drawn.depths.get(cell.slot as usize))
-                    .and_then(|depths| depths.get(cell.flat as usize))
-                    .copied()
-                    .unwrap_or(0.0);
-                let depth = cells.depth(cell).max(was);
-                if depth <= 0.0 {
-                    continue;
-                }
-                if near {
-                    found.stands = higher(found.stands, cells.bed(cell) + depth as f32);
-                }
-                if let Some(head) = cells.head(cell, |end| cells.surface(end) as f32) {
-                    found.head = higher(found.head, head);
-                }
-            }
-        }
-    }
-    found
+    let columns = (-NEAR + 1..=NEAR)
+        .flat_map(|di| (-NEAR + 1..=NEAR).map(move |dk| middle.offset(di, dk)))
+        .filter(|&column| graph.contains_column(column));
+    columns
+        .flat_map(|column| {
+            let spans = 0..graph.spans(column).len();
+            spans.filter_map(move |ordinal| cells.index(graph, column, ordinal as u8))
+        })
+        .filter_map(|cell| {
+            let was = water.drawn().cell(cell).depth;
+            let depth = (cells.depth(cell) as f32).max(was);
+            (depth > 0.0).then(|| cells.bed(cell) + depth)
+        })
+        .reduce(f32::max)
 }
 
 /// The highest that falling water which left within `SAME_LIP` of `left`,

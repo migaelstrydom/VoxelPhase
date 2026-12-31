@@ -87,7 +87,7 @@ pub fn seams(scenario: &Scenario) -> Result<Seams, String> {
         water.step(dt);
         parts.sync(&water);
         found.frames += 1;
-        let gaps = gaps(parts.mesh(), water.field().graph(), &terrain);
+        let gaps = gaps(parts.mesh(), &water, &terrain);
         found.torn += gaps.iter().any(|gap| gap.tall > SEEN) as usize;
         for gap in gaps {
             found.open += (gap.wide * gap.tall) as f64;
@@ -101,4 +101,53 @@ pub fn seams(scenario: &Scenario) -> Result<Seams, String> {
     found.open /= frames;
     found.loose /= frames;
     Ok(found)
+}
+
+#[cfg(all(test, feature = "water_scenarios"))]
+mod tests {
+    use rayon::prelude::*;
+
+    use super::*;
+    use crate::water_viewer::find;
+
+    fn audited(name: &str) -> Seams {
+        let scenario = find(name).unwrap_or_else(|| panic!("no scenario {name}"));
+        seams(&scenario).unwrap()
+    }
+
+    /// Water that nothing disturbs is drawn whole on every frame: a river and
+    /// a stream in their beds, pools, a spring's, and a slot in a wall.
+    #[test]
+    fn undisturbed_water_is_drawn_whole() {
+        let names = [
+            "river",
+            "island_pool",
+            "spring_pools",
+            "slot",
+            "room_w4_stream",
+        ];
+        names.into_par_iter().for_each(|name| {
+            let found = audited(name);
+            assert_eq!(found.torn, 0, "{found}");
+            assert_eq!(found.loose, 0.0, "{found}");
+        });
+    }
+
+    /// A torrent through rubble is drawn all but whole: what little stands open
+    /// is where a hole's broken rim and the columns of water in it part, m².
+    #[test]
+    fn a_breach_is_drawn_all_but_whole() {
+        let most_open = [
+            ("intro_breach", 1.5),
+            ("water_park_dam", 0.4),
+            ("island_sea", 0.6),
+            ("room_w1_breach_chest", 0.6),
+            ("room_w2_breach_low", 0.8),
+        ];
+        most_open.into_par_iter().for_each(|(name, most)| {
+            let found = audited(name);
+            assert!(found.open < most, "{found}");
+            assert!(found.loose < 10.0, "{found}");
+        });
+    }
 }

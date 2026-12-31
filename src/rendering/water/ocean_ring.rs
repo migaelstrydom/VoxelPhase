@@ -1,4 +1,4 @@
-//! The sea past the map's open edges, out to the horizon (§12).
+//! The sea past the map's open edges, out to the horizon.
 //!
 //! ```text
 //!   the map's edge ──▶ nested rectangles around the map: 0.5 m apart, with

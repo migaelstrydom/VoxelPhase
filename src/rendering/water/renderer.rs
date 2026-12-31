@@ -101,7 +101,7 @@ const CHOP_BYTES: vk::DeviceSize = ((CHOP_HEADER
 const TILE_HEIGHT_PAD: f32 = 0.5;
 
 /// How far a river surface may be drawn to the side of its vertices, m: a
-/// fall's frayed end (`FRAY_REACH` in `river.vert`).
+/// fall's frayed end (`FRAY_REACH` in `fall.vert`).
 const RIVER_SIDE_PAD: f32 = 0.25;
 
 /// One awake ripple tile, as uploaded for this frame.
@@ -125,8 +125,8 @@ enum WaterSurface {
     Ocean,
     Rivers,
     Ripples,
-    /// The falling sheets of the river surfaces, drawn last and blended.
-    Sheets,
+    /// The water falling from the river surfaces, drawn last and blended.
+    Falls,
 }
 
 /// One draw of the frame's plan, with every constant it pushes.
@@ -219,6 +219,7 @@ pub struct WaterRenderer {
     patches: SurfacePatches,
     river_version: u64,
     river_slots: PerFrame<SlotMesh>,
+    fall_slots: PerFrame<SlotMesh>,
     ripple_slots: PerFrame<RippleSlot>,
     /// The chop's waves, summed each frame.
     chop: ChopTiles,
@@ -319,16 +320,15 @@ impl WaterRenderer {
                 capacity: (0, 0),
                 version: 0,
             }),
+            fall_slots: PerFrame::new(|_| SlotMesh {
+                buffers: None,
+                capacity: (0, 0),
+                version: 0,
+            }),
             slot: FrameSlot::default(),
             plan: Vec::new(),
             view: None,
         })
-    }
-
-    /// Most river surfaces built again per frame; `None` builds every one
-    /// that moved, as a tool drawing single frames needs.
-    pub fn set_river_budget(&mut self, budget: Option<usize>) {
-        self.rivers.set_budget(budget);
     }
 
     /// Sample a rebuilt refraction target. The device must be done with the
@@ -390,7 +390,14 @@ impl WaterRenderer {
             &mut self.river_slots[self.slot],
             self.river_version,
             &self.rivers.mesh().vertices,
-            self.rivers.index_buffer(),
+            &self.rivers.mesh().indices,
+        )?;
+        upload_slot(
+            &self.device,
+            &mut self.fall_slots[self.slot],
+            self.river_version,
+            &self.rivers.mesh().falls,
+            &self.rivers.mesh().fall_indices,
         )?;
         upload_slot(
             &self.device,
@@ -492,6 +499,21 @@ impl WaterRenderer {
             .collect();
         let sea = water.sea();
         let (swell, sea_level) = sea.map_or((Swell::default(), 0.0), |s| (s.swell, s.level));
+        let river = |id: SurfaceId| {
+            let (layer, tx, tz) = rippling
+                .get(&id)
+                .map_or((-1.0, 0, 0), |&(layer, tx, tz)| (layer as f32, tx, tz));
+            [
+                layer,
+                swell.amplitude,
+                swell.phase,
+                clock,
+                sea_level,
+                SEA_BAND,
+                tx as f32 * extent,
+                tz as f32 * extent,
+            ]
+        };
         // Each surface whose box, raised and lowered as far as swell and
         // ripples move it, the camera sees, its falls with it.
         let pad = Vector3::new(
@@ -520,21 +542,9 @@ impl WaterRenderer {
             .iter()
             .filter(|d| d.index_count > 0 && seen.contains(&d.id))
         {
-            let (layer, tx, tz) = rippling
-                .get(&draw.id)
-                .map_or((-1.0, 0, 0), |&(layer, tx, tz)| (layer as f32, tx, tz));
             self.plan.push(PlannedDraw {
                 surface: WaterSurface::Rivers,
-                constants: [
-                    layer,
-                    swell.amplitude,
-                    swell.phase,
-                    clock,
-                    sea_level,
-                    SEA_BAND,
-                    tx as f32 * extent,
-                    tz as f32 * extent,
-                ],
+                constants: river(draw.id),
                 first_index: draw.first_index,
                 index_count: draw.index_count,
             });
@@ -572,24 +582,15 @@ impl WaterRenderer {
             });
         }
 
-        // Falling sheets are blended over every surface, so over the pool
-        // they fall into, and over one another, the farthest first.
-        let base = rivers.sheet_base();
-        for (first_index, index_count) in far_to_near(rivers.mesh(), &seen, view.camera) {
+        // Falling water is blended over every surface, so over the pool it
+        // falls into, and over other falls, the farthest first. Each hangs
+        // from its own surface, and moves with its ripples.
+        for run in far_to_near(rivers.mesh(), &seen, view.camera) {
             self.plan.push(PlannedDraw {
-                surface: WaterSurface::Sheets,
-                constants: [
-                    -1.0,
-                    swell.amplitude,
-                    swell.phase,
-                    clock,
-                    sea_level,
-                    SEA_BAND,
-                    0.0,
-                    0.0,
-                ],
-                first_index: base + first_index,
-                index_count,
+                surface: WaterSurface::Falls,
+                constants: river(run.surface),
+                first_index: run.first_index,
+                index_count: run.index_count,
             });
         }
 
@@ -674,9 +675,8 @@ impl WaterRenderer {
         match surface {
             WaterSurface::Basins => self.slots[self.slot].buffers.as_ref(),
             WaterSurface::Ocean => self.ocean_slots[self.slot].buffers.as_ref(),
-            WaterSurface::Rivers | WaterSurface::Sheets => {
-                self.river_slots[self.slot].buffers.as_ref()
-            }
+            WaterSurface::Rivers => self.river_slots[self.slot].buffers.as_ref(),
+            WaterSurface::Falls => self.fall_slots[self.slot].buffers.as_ref(),
             WaterSurface::Ripples => Some(&self.fine_grid),
         }
     }
@@ -686,7 +686,7 @@ impl WaterRenderer {
             WaterSurface::Basins | WaterSurface::Ocean => self.pipeline.pipeline(),
             WaterSurface::Rivers => self.pipeline.river_pipeline(),
             WaterSurface::Ripples => self.pipeline.fine_pipeline(),
-            WaterSurface::Sheets => self.pipeline.sheet_pipeline(),
+            WaterSurface::Falls => self.pipeline.fall_pipeline(),
         }
     }
 }
@@ -826,30 +826,27 @@ impl WaterRenderer {
     }
 }
 
-/// The runs of `mesh`'s falling sheets' indices to draw, as (first, count),
-/// to blend each sheet of the surfaces `seen` over those farther from
-/// `camera`. Sheets that follow on in the indices too are one run.
-fn far_to_near(
-    mesh: &RiverMesh,
-    seen: &FxHashSet<SurfaceId>,
-    camera: Vector3<f32>,
-) -> Vec<(u32, u32)> {
-    let distance = |sheet: &Sheet| {
-        let middle = &mesh.vertices[sheet.middle as usize];
-        (Vector3::new(middle.xz.x, middle.surface, middle.xz.y) - camera).norm_squared()
-    };
-    let mut sheets: Vec<(f32, &Sheet)> = (mesh.sheets.iter())
+/// The bodies of falling water of the surfaces `seen` in `mesh`, the farthest
+/// from `camera` first. Those of one surface that follow on in the indices too
+/// are one.
+fn far_to_near(mesh: &RiverMesh, seen: &FxHashSet<SurfaceId>, camera: Vector3<f32>) -> Vec<Sheet> {
+    let distance =
+        |sheet: &Sheet| (mesh.falls[sheet.middle as usize].position.coords - camera).norm_squared();
+    let mut sheets: Vec<(f32, Sheet)> = (mesh.sheets.iter())
         .filter(|sheet| seen.contains(&sheet.surface))
-        .map(|sheet| (distance(sheet), sheet))
+        .map(|sheet| (distance(sheet), *sheet))
         .collect();
     sheets.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-    let mut runs: Vec<(u32, u32)> = Vec::new();
+    let mut runs: Vec<Sheet> = Vec::new();
     for (_, sheet) in sheets {
         match runs.last_mut() {
-            Some((first, count)) if *first + *count == sheet.first_index => {
-                *count += sheet.index_count;
+            Some(run)
+                if run.surface == sheet.surface
+                    && run.first_index + run.index_count == sheet.first_index =>
+            {
+                run.index_count += sheet.index_count;
             }
-            _ => runs.push((sheet.first_index, sheet.index_count)),
+            _ => runs.push(sheet),
         }
     }
     runs
@@ -927,36 +924,39 @@ fn bytemuck_cast_slice(slice: &[f32]) -> &[u8] {
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::Vector4;
-
     use super::*;
-    use crate::rendering::water::RiverVertex;
+    use crate::rendering::water::FallVertex;
 
     #[test]
-    fn falling_sheets_are_drawn_farthest_first() {
-        // Four sheets a metre apart along x, the last of a surface out of view.
-        let (near, hidden) = (SurfaceId(1), SurfaceId(2));
+    fn falling_water_is_drawn_farthest_first() {
+        // Bodies of falling water a metre apart along x: three of one surface,
+        // one of the next, and one of a surface out of view.
+        let (near, next, hidden) = (SurfaceId(1), SurfaceId(2), SurfaceId(3));
         let mut mesh = RiverMesh::default();
-        for (i, surface) in [near, near, near, hidden].into_iter().enumerate() {
-            mesh.vertices.push(RiverVertex {
-                xz: Vector2::new(i as f32, 0.0),
-                surface: 0.0,
-                depth: 1.0,
-                flow: Vector2::zeros(),
-                face: Vector2::zeros(),
-                sheet: Vector4::zeros(),
-                normal: Vector3::y(),
-                fray: 0.0,
-                air: 0.0,
-                life: RiverVertex::ALWAYS,
+        for (i, surface) in [near, near, near, next, hidden].into_iter().enumerate() {
+            mesh.falls.push(FallVertex {
+                position: Point3::new(i as f32, 0.0, 0.0),
+                ..FallVertex::default()
             });
-            let first = mesh.sheet_indices.len() as u32;
-            mesh.sheet_indices.extend([i as u32; 6]);
+            let first = mesh.fall_indices.len() as u32;
+            mesh.fall_indices.extend([i as u32; 6]);
             mesh.add_sheet(surface, first, i as u32);
         }
-        let seen = FxHashSet::from_iter([near]);
-        let from = |x: f32| far_to_near(&mesh, &seen, Vector3::new(x, 0.0, 0.0));
-        assert_eq!(from(-5.0), [(12, 6), (6, 6), (0, 6)]);
-        assert_eq!(from(5.0), [(0, 18)], "one run where they follow on");
+        let seen = FxHashSet::from_iter([near, next]);
+        let from = |x: f32| -> Vec<(SurfaceId, u32, u32)> {
+            far_to_near(&mesh, &seen, Vector3::new(x, 0.0, 0.0))
+                .iter()
+                .map(|run| (run.surface, run.first_index, run.index_count))
+                .collect()
+        };
+        assert_eq!(
+            from(-5.0),
+            [(next, 18, 6), (near, 12, 6), (near, 6, 6), (near, 0, 6)]
+        );
+        assert_eq!(
+            from(5.0),
+            [(near, 0, 18), (next, 18, 6)],
+            "one run a surface"
+        );
     }
 }

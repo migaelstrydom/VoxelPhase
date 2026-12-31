@@ -1,8 +1,8 @@
 # Water as a Shallow-Water Field: Spike
 
-Status: on branch `water-field`, the game runs the field (§7). Play-tested
-and adopted; the hydrology network (`WATER_HYDROLOGY_DESIGN.md`) it replaced
-has been removed, and the water tools run the field.
+Status: the game runs the field (§7). Play-tested and adopted; the hydrology
+network (`WATER_HYDROLOGY_DESIGN.md`) it replaced has been removed, and the
+water tools run the field.
 
 ## 1. Why
 
@@ -88,9 +88,7 @@ below its old height.
   of the mouth there, so a hole that opens on air runs by the head over its
   middle. The solver notes the faces whose water stands against their roofs,
   and conduits are found again from those after each step. A tunnel that bends
-  or ends blind is left to the flow law. Each full cell of a conduit has a
-  head (`FieldCells::head`), on the line between the heads at its two ends:
-  what its water is drawn at, since it has no surface of its own.
+  or ends blind is left to the flow law.
 - **Falls** (`falls.rs`). Water going over an edge flies. After each step the
   field finds its falls: every face pouring from water that `falls` to what lies
   across it (a step over 0.5 m off a floor standing 0.2 m or more above the water
@@ -282,19 +280,15 @@ seiche.
 
 ## 5. Rendering
 
-`FieldScene` (`rendering/water/field_mesher.rs`) draws the field through the river
-pipeline, with no new shader:
+The field is drawn from a snapshot of what of it is seen (`water/drawn/`), one
+surface per 8 m chunk; how is told in `rendering/water/README.md`, "The field".
+In short:
 
-- one quad per wet cell;
-- each corner is the mean surface of its group among the cells meeting there,
-  split where one falls to the next: a step over 0.5 m where the upper
-  water's bed stands above the lower water, which a slope would cut through.
-  Water whose bed lies below the water beside it slopes down to it however
-  high the step: a front running out over a floor has no edge to fall over.
-  Every cell meeting at a corner lays its own copy of it, so each must find
-  the same cells there: in each column round the corner, the span reached
-  from either side (`round_corner`), and the same sum to the last bit, or
-  the quads part by a hairline;
+- one quad per wet cell, between corners that every quad and shore of one water
+  shares: a corner stands at the mean of the cells the surface runs on between
+  there, each weighed by its depth. It does not run on across an edge water falls
+  over, so a front running out over a floor slopes down to it and a step parts
+  it;
 - a curtain for each of the field's falls (section 4), hung from the cell's
   edge along the fall's arc down to where it lands, out at the lip where the
   lower column's own floor carries the ledge on (each span keeps a bed per
@@ -304,23 +298,16 @@ pipeline, with no new shader:
 - a curtain shows only the stretch of its fall that holds water: each vertex
   carries when its fall began and when it stopped pouring, on the water's
   clock, and the draw cuts it ahead of its first water and behind its last;
-- the foam riding each cell (section 2), carried on its corners in the
-  attribute a curtain uses for the air in it, and drawn as billows laced
-  inside over water turned pale by that air;
+- the foam riding each cell (section 2), carried on its corners and drawn as
+  billows laced inside over water turned pale by the air in it;
 - a curtain off the world's edge (the map's, or a floating island's rim)
   where a cell's water leaves through it: down to the sea's level past an
   open edge, or into the void where there is no sea, followed 30 m down
   (`VOID_DROP`) while it breaks up in the air from 14 m (`SHEET_BREAKUP`),
   with no foam under it and a haze where it is gone (the same `falls` rule,
   so water level with the sea draws none);
-- a shore patch half a column into each dry column beside a wet cell, and a
-  quarter into each diagonal one between two dry sides.
-
-A shore patch over rock (the dry column's bed stands above the water) is never
-cut: the terrain rising through it draws the shoreline, at walls, steps and inside
-corners alike. Over a hollow below the water its far
-corners carry a negative depth, and the draw's wet range, which discards below
-5 mm, cuts it midway as a contour.
+- a shore over each dry column beside the water, which the terrain rising through
+  it cuts to the pixel.
 
 Looked at and fixed:
 
@@ -332,9 +319,6 @@ Looked at and fixed:
 
 Open:
 
-- **The mesh is rebuilt on every draw.** Fine offline, not in the game. The
-  ripple tiles already draw a displaced grid from a storage buffer, and the field
-  wants the same: per-chunk heights uploaded when awake.
 - **Shore foam covers wide shallow sheets.** It is the shader's rule for basins,
   where shallow means near a shore.
 - **A sheet spreads as a diamond at first.** That is 4-connectivity showing; it
@@ -420,24 +404,14 @@ level (release, one thread):
 | swim_test | 15 ms | 0.2 / 0.6 ms | 3.2 ms | 1.8 / 2.7 ms |
 | test_arena, subsidence, wrecking_yard | ≤ 0.12 s | ≤ 0.8 / 1.4 ms | ≤ 2.1 ms | ≤ 0.7 / 1.0 ms |
 
-Each figure is stepping, carrying the water over the edit, and rebuilding the
-drawn surface. A chunk's surface is rebuilt only when its depths have moved by
-more than a millimetre (`SurfaceVersions`), along with the neighbours whose
-edges meet the cells that moved. The renderer keeps each chunk's mesh apart
-(`RiverParts`). A moved surface whose shape held (no cell wet or dry, no
-corner's group split or joined, no relaid cells) is read again in place from
-the cells each vertex records; only a reshaped one is built again, at most
-eight a frame in the game, stalest first. Rebuilding alone, with the budget,
-left water_park's lakes (a hundred chunks moving) drawn at three or four
-updates a second, which play showed as jumps; read in place, no surface lags
-while quiet and at most two lag for three frames after a blast. The offline
-viewers rebuild everything.
+Each figure is stepping, carrying the water over the edit, and bringing the
+drawn surface up to date.
 
 Found getting there:
 
 | Found | Fix |
 |---|---|
-| Rebuilding the whole surface took 86 ms a frame | A per-cell velocity table read once a step (it was quadratic per chunk); a one-way neighbour lookup in the mesher; per-chunk versions and rebuilds, capped per frame |
+| Rebuilding the whole surface took 86 ms a frame | A per-cell velocity table read once a step (it was quadratic per chunk); a one-way neighbour lookup in the mesher; per-chunk versions |
 | `water_park` took 23 s to open (250 s of settling) | Fed hollows filled to a weir head and channels wet at normal depth before the run; a 0.1 s settle step |
 | Pools authored above their rim drained at load; water behind a shoal was left empty | Spill levels from the map's edges in place of the crest rule |
 | A spring's 3 × 3 footprint wet the bank above the channel it fell into | A jet's footprint spreads level and down, not up |
@@ -469,8 +443,7 @@ canyon floor, now holds it: 1756 m³.
   sooner than on still water: what keeps them from smearing costs that;
 - grenades do not ripple the water, only bodies moving in it;
 - the GPU heightfield path for drawing;
-- parallel stepping (chunks are independent within a substep's phases);
+- parallel stepping (what stands in its way is told in
+  `WATER_REVIEW_2026-12.md`, section 7);
 - far water stepped at less fidelity (half rate, or coarser cells): the only
-  bound on what an ever-wider sheet costs (§6);
-- blended surfaces divided by the field's water (only the sea's ring is in
-  `WaterDivide`, so what stands in a lake counts as this side of it).
+  bound on what an ever-wider sheet costs (§6).

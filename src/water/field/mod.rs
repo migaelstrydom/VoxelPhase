@@ -18,16 +18,14 @@ mod solver;
 mod sources;
 #[cfg(test)]
 mod testing;
-mod versions;
 
 pub use cells::{FieldCells, FieldChunk, CELL_AREA};
 pub use conduits::Conduit;
 pub use faces::{past_edge, Axis, BoundaryFace, Face, Flight, Push, SeaBoundary};
-pub use falls::{Fall, Falls};
+pub use falls::{beside, Fall, Falls};
 pub use field::{FieldFrame, FieldLedger, WaterField, WET_DEPTH};
 pub use fill::{pool_seed, SpillLevels};
 pub use fronts::Front;
 pub use pumps::{Jet, PumpId, PumpPlacement};
 pub use solver::{FlowParams, StepStats};
 pub use sources::{Sink, Source};
-pub use versions::{DrawnDepths, SurfaceVersions};

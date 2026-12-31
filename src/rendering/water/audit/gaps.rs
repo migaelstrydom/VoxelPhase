@@ -8,7 +8,8 @@
 //!
 //! ```text
 //!   another piece at its height, or the top of a fall ──▶ closed
-//!   ground at its height                              ──▶ closed
+//!   ground at its height, or water standing over it   ──▶ closed
+//!   ground at its height on this side: it ends there  ──▶ closed
 //!   the map's edge                                    ──▶ closed
 //!   nothing ──▶ open, from the edge down to the next water or ground
 //! ```
@@ -22,16 +23,19 @@ use nalgebra::{Point3, Vector2};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use crate::rendering::water::river_mesh::{RiverMesh, Sheet};
+use crate::rendering::water::river_mesh::RiverMesh;
+use crate::rendering::water::vertex::FallVertex;
 use crate::terrain::TerrainWorld;
-use crate::water::geometry::{Column, SpanGraph, COLUMN_SIZE};
+use crate::water::geometry::{Column, COLUMN_SIZE};
+use crate::water::WaterWorld;
 
 /// Furthest apart two pieces may lie and still meet, m.
 const MEET: f32 = 1.0e-3;
 
-/// Water thinner than this along an edge is all but faded out by the draw,
-/// m: nothing is seen of where it ends.
+/// Water thinner than this is all but faded out by the draw, m: where it is
+/// so for this far in from an edge, m, nothing is seen of where it ends.
 const SEEN_DEPTH: f32 = 0.045;
+const FADED_FOR: f32 = 0.05;
 
 /// The lattice an edge along the columns is walked by, m.
 const STRETCH: f32 = 0.5 * COLUMN_SIZE;
@@ -74,7 +78,8 @@ type Stretch = [(i32, i32); 2];
 /// A stretch of a piece's edge.
 #[derive(Debug, Clone, Copy)]
 struct Side {
-    /// How high it stands, and how deep its water is, at each end.
+    /// How high it stands at each end, and how deep its water is `FADED_FOR`
+    /// in from there.
     height: [f32; 2],
     depth: [f32; 2],
     /// Whether a vertex stands at each end.
@@ -83,9 +88,9 @@ struct Side {
     out: Option<Vector2<f32>>,
 }
 
-/// Every stretch where the surface of `mesh`, drawn over `terrain`, does not
-/// run on where it should, in no order.
-pub fn gaps(mesh: &RiverMesh, graph: &SpanGraph, terrain: &TerrainWorld) -> Vec<Gap> {
+/// Every stretch where the surface of `mesh`, `water`'s drawn over `terrain`,
+/// does not run on where it should, in no order.
+pub fn gaps(mesh: &RiverMesh, water: &WaterWorld, terrain: &TerrainWorld) -> Vec<Gap> {
     let mut sides: FxHashMap<Stretch, SmallVec<[Side; 2]>> = FxHashMap::default();
     for (a, b, c) in edges_of_one(&mesh.indices) {
         let at = |v: u32| &mesh.vertices[v as usize];
@@ -96,20 +101,19 @@ pub fn gaps(mesh: &RiverMesh, graph: &SpanGraph, terrain: &TerrainWorld) -> Vec<
         let Some(out) = (square * -inward.signum()).try_normalize(1.0e-6) else {
             continue;
         };
-        let ends = [p, q].map(|v| (v.xz, v.surface, v.depth));
+        // The water deepens evenly from the edge to the third corner.
+        let across = (at(c).xz - p.xz).dot(&-out).max(MEET);
+        let deepens = (at(c).depth - 0.5 * (p.depth + q.depth)) / across;
+        let ends = [p, q].map(|v| (v.xz, v.surface, v.depth + deepens * FADED_FOR));
         walk(ends, Some(out), &mut sides);
     }
-    for sheet in &mesh.sheets {
-        let lip = lip_of(mesh, sheet);
-        for (i, &(from, top)) in lip.iter().enumerate() {
-            for &(to, other) in &lip[i + 1..] {
-                walk([(from, top, 1.0), (to, other, 1.0)], None, &mut sides);
-            }
-        }
+    for (p, q) in lips(mesh) {
+        let ends = [p, q].map(|v| (v.position.xz().coords, v.position.y, 1.0));
+        walk(ends, None, &mut sides);
     }
     (sides.iter())
         .flat_map(|(stretch, sides)| {
-            (sides.iter()).filter_map(move |side| gap(*stretch, side, sides, graph, terrain))
+            (sides.iter()).filter_map(move |side| gap(*stretch, side, sides, water, terrain))
         })
         .collect()
 }
@@ -129,23 +133,14 @@ fn edges_of_one(indices: &[u32]) -> Vec<(u32, u32, u32)> {
         .collect()
 }
 
-/// The points a pouring fall's top hangs from along its lip: where each is in
-/// plan, and how high.
-fn lip_of(mesh: &RiverMesh, sheet: &Sheet) -> SmallVec<[(Vector2<f32>, f32); 4]> {
-    let mut lip: SmallVec<[(Vector2<f32>, f32); 4]> = SmallVec::new();
-    let from = sheet.first_index as usize;
-    for &index in &mesh.sheet_indices[from..from + sheet.index_count as usize] {
-        let vertex = &mesh.vertices[index as usize];
-        let pours = vertex.life.y >= 1.0e8;
-        if !pours || vertex.sheet.x != 0.0 {
-            continue;
-        }
-        match (lip.iter_mut()).find(|(xz, _)| (*xz - vertex.xz).norm() < MEET) {
-            Some((_, top)) => *top = top.max(vertex.surface),
-            None => lip.push((vertex.xz, vertex.surface)),
-        }
-    }
-    lip
+/// The edges of the falling water's triangles that run along the lips of falls
+/// still pouring, by their vertices.
+fn lips(mesh: &RiverMesh) -> impl Iterator<Item = (&FallVertex, &FallVertex)> {
+    let at_lip = |v: &FallVertex| v.sheet.x == 0.0 && v.life.y == FallVertex::ALWAYS.y;
+    (mesh.fall_indices.chunks_exact(3))
+        .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+        .map(|(a, b)| (&mesh.falls[a as usize], &mesh.falls[b as usize]))
+        .filter(move |(p, q)| at_lip(p) && at_lip(q))
 }
 
 /// Note the edge between two points, each its place, height and depth, as
@@ -199,12 +194,28 @@ fn walk(
     }
 }
 
+/// How high the water of a column with its bed under `height` stands, as it
+/// is drawn: over `height`, it is what is seen there; under it, it is what one
+/// looks down on.
+fn stands_beside(water: &WaterWorld, column: Column, height: f32) -> Option<f32> {
+    let (cells, graph) = (water.field().cells(), water.field().graph());
+    (0..graph.spans(column).len())
+        .filter_map(|ordinal| cells.index(graph, column, ordinal as u8))
+        .filter(|&at| cells.bed(at) < height)
+        .filter_map(|at| {
+            let cell = water.drawn().cell(at);
+            let roof = cell.full.then(|| cells.ceiling(at));
+            roof.or(cell.surface)
+        })
+        .reduce(f32::max)
+}
+
 /// What is wrong at `side`, one of the `sides` along `stretch`, if anything.
 fn gap(
     stretch: Stretch,
     side: &Side,
     sides: &[Side],
-    graph: &SpanGraph,
+    water: &WaterWorld,
     terrain: &TerrainWorld,
 ) -> Option<Gap> {
     let out = side.out?;
@@ -238,11 +249,18 @@ fn gap(
     }
     let beyond = xz + out * PAST;
     let column = Column::containing(beyond.x, beyond.y);
+    let graph = water.field().graph();
     if !graph.contains_column(column) || graph.spans(column).is_empty() {
         return None;
     }
-    let ground = |down: f32| terrain.is_mesh_solid_at(beyond.x, height - down, beyond.y);
-    if ground(UNDER.min(0.5 * below)) {
+    match stands_beside(water, column, height) {
+        Some(top) if top >= height => return None,
+        top => below = below.min(top.map_or(DEEPEST, |top| height - top)),
+    }
+    let solid = |at: Vector2<f32>, down: f32| terrain.is_mesh_solid_at(at.x, height - down, at.y);
+    let ground = |down: f32| solid(beyond, down);
+    let lip = UNDER.min(0.5 * below);
+    if ground(lip) || solid(xz - out * PAST, lip) {
         return None;
     }
     let mut tall = DOWN;

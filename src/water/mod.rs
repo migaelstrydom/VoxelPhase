@@ -2,6 +2,7 @@
 //!
 //! ```text
 //!   presentation   rendering/water (FieldScene)        the field's surface, read again as it moves
+//!                  drawn                               a snapshot of what that surface shows
 //!   interaction    world · query · buoyancy · coupling  WaterQuery::sample(point)
 //!                  falling                             streams in the air, what they strike
 //!   waves          waves · surface                     ripples and swell over the field
@@ -13,6 +14,7 @@
 
 pub mod buoyancy;
 pub mod coupling;
+pub mod drawn;
 pub mod falling;
 pub mod field;
 pub mod geometry;

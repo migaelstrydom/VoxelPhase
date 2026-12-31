@@ -1,5 +1,5 @@
 use ash::vk;
-use nalgebra::{Vector2, Vector3, Vector4};
+use nalgebra::{Point3, Vector2, Vector3, Vector4};
 
 /// A water surface vertex. Its height is not stored: every draw pushes its
 /// body's level, so the mesh outlives a change of level.
@@ -86,125 +86,139 @@ impl FineVertex {
     }
 }
 
-/// A vertex of a river surface: the water's own surface there, its depth,
-/// its flow, and on falling water what its curtain is drawn by.
+/// A vertex of a river surface: the water's own surface there, its depth and
+/// its flow.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RiverVertex {
     pub xz: Vector2<f32>,
     /// Water surface height.
     pub surface: f32,
-    /// Depth of water: positive under water, negative over a bank standing
-    /// above it. The draw cuts the surface below its shore depth, so a shore
-    /// is a contour, not the edge of a column.
+    /// Depth of water. The draw cuts the surface below its shore depth, so a
+    /// shore is a contour, not the edge of a column.
     pub depth: f32,
-    /// Depth-averaged velocity, m/s, x and z. On falling water, where the
-    /// water at this vertex left its lip, x and z: its streaks hang from
-    /// there, whichever way it was thrown.
+    /// Depth-averaged velocity, m/s, x and z.
     pub flow: Vector2<f32>,
-    /// On falling water, the way it flies, level and unit. Zero on the
-    /// surface, which faces up.
-    pub face: Vector2<f32>,
-    /// On falling water, (how far this vertex has fallen below its lip, the
-    /// whole fall of its strand, m; which side of its curtain's middle it is
-    /// on, -1 or 1 at the ends of a fall's lip, along the level direction
-    /// square to its flight, and 0 between; how thick the water is here,
-    /// m): (0, fall, side, thickness) at the lip and (fall, fall, side,
-    /// thickness) at the foot. On the foam where it lands, the first is its
-    /// fall and 1 more and where across the foam the vertex lies, from -1
-    /// behind the foot to 1 at its outer edge. Zero on the surface.
-    pub sheet: Vector4<f32>,
-    /// On falling water, the way its face faces: it is drawn as a body with
-    /// a top face and an under face (`curtain.rs`). Up on the surface.
-    pub normal: Vector3<f32>,
-    /// On falling water, how far an end of a fall frays out into strands:
-    /// 1 at the free end of a thin fall, 0 at the closed end of a thick one
-    /// and wherever its curtain runs on into the next. Zero on the surface.
-    pub fray: f32,
-    /// The air in the water. On falling water, how much it has taken in as
-    /// it leaves its lip: 0 for water sliding glassy over a brink, 1 for
-    /// water bursting white out of a hole. On the surface, the foam riding
-    /// it, as the field has it (`FieldChunk::foam`): 0 for none, 1 for
-    /// water covered with it, more where it lies thicker.
-    pub air: f32,
-    /// On falling water, when on the water's clock its fall began and when
-    /// it stopped pouring, s: the draw shows only as much of it as holds
-    /// water (`Fall::flying`). `ALWAYS` on the surface and on a fall that
-    /// has not stopped.
-    pub life: Vector2<f32>,
+    /// The foam riding it, as the field has it (`FieldChunk::foam`): 0 for
+    /// none, 1 for water covered with it, more where it lies thicker.
+    pub foam: f32,
 }
 
 impl RiverVertex {
+    pub fn binding_description() -> vk::VertexInputBindingDescription {
+        per_vertex::<Self>()
+    }
+
+    pub fn attribute_descriptions() -> [vk::VertexInputAttributeDescription; 4] {
+        attributes([
+            vk::Format::R32G32_SFLOAT,
+            // (surface, depth)
+            vk::Format::R32G32_SFLOAT,
+            vk::Format::R32G32_SFLOAT,
+            vk::Format::R32_SFLOAT,
+        ])
+    }
+}
+
+/// A vertex of falling water, or of the foam where it lands.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FallVertex {
+    pub position: Point3<f32>,
+    /// Where its strand hangs from the surface, x, height and z, and how deep
+    /// the water is there, m: the draw moves its top with the surface's swell
+    /// and ripples at that point, so that the two stay together. `LOOSE` for
+    /// water that hangs from no surface.
+    pub hung: Vector4<f32>,
+    /// Where the water at this vertex left its lip, x and z: its streaks
+    /// hang from there, whichever way it was thrown.
+    pub lip: Vector2<f32>,
+    /// The way it flies, level and unit.
+    pub face: Vector2<f32>,
+    /// (How far this vertex has fallen below its lip, the whole fall of its
+    /// strand, m; which side of its curtain's middle it is on, -1 or 1 at the
+    /// ends of a fall's lip, along the level direction square to its flight,
+    /// and 0 between; how thick the water is here, m): (0, fall, side,
+    /// thickness) at the lip and (fall, fall, side, thickness) at the foot. On
+    /// the foam where it lands, the first is its fall and 1 more and where
+    /// across the foam the vertex lies, from -1 behind the foot to 1 at its
+    /// outer edge.
+    pub sheet: Vector4<f32>,
+    /// The way its face faces: it is drawn as a body with a top face and an
+    /// under face (`curtain.rs`).
+    pub normal: Vector3<f32>,
+    /// How deep it pours over its lip, m.
+    pub pour: f32,
+    /// How far an end of a fall frays out into strands: 1 at the free end of
+    /// a thin fall, 0 at the closed end of a thick one and wherever its
+    /// curtain runs on into the next.
+    pub fray: f32,
+    /// How much air it has taken in as it leaves its lip: 0 for water sliding
+    /// glassy over a brink, 1 for water bursting white out of a hole.
+    pub air: f32,
+    /// When on the water's clock its fall began and when it stopped pouring,
+    /// s: the draw shows only as much of it as holds water (`Fall::flying`).
+    /// `ALWAYS` for a jet and a fall that has not stopped.
+    pub life: Vector2<f32>,
+}
+
+impl FallVertex {
     /// The life of water that has always been there and has not stopped.
     pub const ALWAYS: Vector2<f32> = Vector2::new(-1.0e9, 1.0e9);
 
+    /// Hanging from no surface.
+    pub const LOOSE: Vector4<f32> = Vector4::new(0.0, 0.0, 0.0, 0.0);
+
     pub fn binding_description() -> vk::VertexInputBindingDescription {
-        vk::VertexInputBindingDescription {
-            binding: 0,
-            stride: std::mem::size_of::<Self>() as u32,
-            input_rate: vk::VertexInputRate::VERTEX,
-        }
+        per_vertex::<Self>()
     }
 
-    pub fn attribute_descriptions() -> [vk::VertexInputAttributeDescription; 9] {
-        let f = std::mem::size_of::<f32>() as u32;
-        [
-            vk::VertexInputAttributeDescription {
-                location: 0,
-                binding: 0,
-                format: vk::Format::R32G32_SFLOAT,
-                offset: 0,
-            },
-            // (surface, depth)
-            vk::VertexInputAttributeDescription {
-                location: 1,
-                binding: 0,
-                format: vk::Format::R32G32_SFLOAT,
-                offset: 2 * f,
-            },
-            vk::VertexInputAttributeDescription {
-                location: 2,
-                binding: 0,
-                format: vk::Format::R32G32_SFLOAT,
-                offset: 4 * f,
-            },
-            vk::VertexInputAttributeDescription {
-                location: 3,
-                binding: 0,
-                format: vk::Format::R32G32_SFLOAT,
-                offset: 6 * f,
-            },
-            // (drop below the lip, whole fall, side, thickness)
-            vk::VertexInputAttributeDescription {
-                location: 4,
-                binding: 0,
-                format: vk::Format::R32G32B32A32_SFLOAT,
-                offset: 8 * f,
-            },
-            vk::VertexInputAttributeDescription {
-                location: 5,
-                binding: 0,
-                format: vk::Format::R32G32B32_SFLOAT,
-                offset: 12 * f,
-            },
-            vk::VertexInputAttributeDescription {
-                location: 6,
-                binding: 0,
-                format: vk::Format::R32_SFLOAT,
-                offset: 15 * f,
-            },
-            vk::VertexInputAttributeDescription {
-                location: 7,
-                binding: 0,
-                format: vk::Format::R32_SFLOAT,
-                offset: 16 * f,
-            },
-            vk::VertexInputAttributeDescription {
-                location: 8,
-                binding: 0,
-                format: vk::Format::R32G32_SFLOAT,
-                offset: 17 * f,
-            },
-        ]
+    pub fn attribute_descriptions() -> [vk::VertexInputAttributeDescription; 8] {
+        attributes([
+            vk::Format::R32G32B32_SFLOAT,
+            vk::Format::R32G32B32A32_SFLOAT,
+            vk::Format::R32G32_SFLOAT,
+            vk::Format::R32G32_SFLOAT,
+            vk::Format::R32G32B32A32_SFLOAT,
+            vk::Format::R32G32B32_SFLOAT,
+            // (pour, fray, air)
+            vk::Format::R32G32B32_SFLOAT,
+            vk::Format::R32G32_SFLOAT,
+        ])
     }
+}
+
+/// One buffer of vertices of type `V`.
+fn per_vertex<V>() -> vk::VertexInputBindingDescription {
+    vk::VertexInputBindingDescription {
+        binding: 0,
+        stride: std::mem::size_of::<V>() as u32,
+        input_rate: vk::VertexInputRate::VERTEX,
+    }
+}
+
+/// Attributes of 32-bit floats one after another in a vertex, at locations
+/// 0, 1 and on.
+fn attributes<const N: usize>(
+    formats: [vk::Format; N],
+) -> [vk::VertexInputAttributeDescription; N] {
+    let mut offset = 0;
+    let mut location = 0;
+    formats.map(|format| {
+        let floats = match format {
+            vk::Format::R32_SFLOAT => 1,
+            vk::Format::R32G32_SFLOAT => 2,
+            vk::Format::R32G32B32_SFLOAT => 3,
+            _ => 4,
+        };
+        let attribute = vk::VertexInputAttributeDescription {
+            location,
+            binding: 0,
+            format,
+            offset,
+        };
+        location += 1;
+        offset += floats * std::mem::size_of::<f32>() as u32;
+        attribute
+    })
 }

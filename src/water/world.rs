@@ -5,10 +5,8 @@
 //!   WaterWorld
 //!     field     WaterField       depths in cells, discharges on faces
 //!     waves     SurfaceWaves     ripples and the sea's swell, over the field
-//!     versions  SurfaceVersions  per chunk: moves when its surface visibly does
+//!     drawn     DrawnWater       what its surface shows, chunk by chunk, with versions
 //!     falling   FallingWater     the streams in the air this frame
-//!     jets      Vec<Jet>         the jets the versions last took, to move them when a jet does
-//!     falls     Vec<Vec<Fall>>   the falls the versions last took, likewise
 //!     clock     f64              seconds simulated: the shaders' and swell's clock
 //! ```
 //!
@@ -18,16 +16,15 @@
 use std::time::{Duration, Instant};
 
 use nalgebra::Point3;
-use rustc_hash::FxHashMap;
 
 use crate::debug::DebugLog;
 use crate::level::{Settle, WaterConfig};
 use crate::terrain::{TerrainChange, TerrainWorld};
 
 use super::coupling::{Disturbance, Disturbances};
+use super::drawn::DrawnWater;
 use super::falling::FallingWater;
-use super::field::{DrawnDepths, Fall, Jet, PumpId, PumpPlacement, SurfaceVersions, WaterField};
-use super::geometry::{SpanChunkCoord, SpanIndex, ORTHOGONAL};
+use super::field::{PumpId, PumpPlacement, WaterField};
 use super::query::WaterQuery;
 use super::waves::SurfaceWaves;
 
@@ -40,10 +37,6 @@ const SETTLE_STEP: f32 = 0.1;
 /// head, so by then lakes stand within centimetres of steady and settle the
 /// rest of the way in play.
 const SETTLE_LIMIT: f32 = 30.0;
-
-/// The least change in the head of water run full in a hole that is drawn,
-/// m.
-const HEAD_SEEN: f32 = 0.02;
 
 /// Longest frame the field steps in one go, s: a hitch is not a flood.
 const LONGEST_FRAME: f32 = 0.1;
@@ -62,17 +55,10 @@ const STIR_MARGIN: f32 = 0.3;
 pub struct WaterWorld {
     field: WaterField,
     waves: SurfaceWaves,
-    /// Each chunk's surface version, for the renderer.
-    versions: SurfaceVersions,
+    /// What its surface shows, for the renderer.
+    drawn: DrawnWater,
     /// The field's falling water, as it stood after the last step or edit.
     falling: FallingWater,
-    /// The field's jets as the versions last took them.
-    jets: Vec<Jet>,
-    /// Each chunk's falls as the versions last took them, by slot.
-    falls: Vec<Vec<Fall>>,
-    /// Each cell run full in a hole and the head it stood under, m, as the
-    /// versions last took them.
-    heads: FxHashMap<SpanIndex, f32>,
     /// The state of the generator that draws each landing's kick.
     stir: u32,
     /// Seconds simulated: the clock the drawn currents run on.
@@ -92,13 +78,8 @@ impl WaterWorld {
             Settle::AsAuthored => 0.0,
         };
         Self {
-            versions: SurfaceVersions::new(field.cells()),
+            drawn: DrawnWater::new(&field),
             falling: FallingWater::build(&field),
-            jets: field.jets().collect(),
-            falls: (0..field.cells().chunks.len())
-                .map(|slot| field.falls().of_slot(slot).to_vec())
-                .collect(),
-            heads: FxHashMap::default(),
             waves: SurfaceWaves::new(config, &field),
             stir: 0x9E37_79B9,
             field,
@@ -118,9 +99,7 @@ impl WaterWorld {
             return;
         }
         self.field.catch_up(terrain, change);
-        let cells = self.field.cells();
-        self.versions.update(cells, 0..cells.chunks.len());
-        self.note_falls();
+        self.drawn.update_all(&self.field, self.clock());
         self.falling = FallingWater::build(&self.field);
     }
 
@@ -133,18 +112,12 @@ impl WaterWorld {
         };
         let mut moving = awake(&self.field);
         self.field.step(dt);
+        self.clock += dt as f64;
         moving.extend(awake(&self.field));
-        moving.sort_unstable();
-        moving.dedup();
-        self.versions.update(self.field.cells(), moving);
-        self.note_jets();
-        self.note_falls();
-        self.note_heads();
-        self.note_foam();
+        self.drawn.update(&self.field, self.clock(), moving);
         self.falling = FallingWater::build(&self.field);
         self.stir_landings();
         self.waves.step(&self.field, dt);
-        self.clock += dt as f64;
     }
 
     /// Stand pump `id` at `placement`: a new pump if the water holds none
@@ -156,146 +129,6 @@ impl WaterWorld {
     /// Take out every pump `keep` does not want.
     pub fn retain_pumps(&mut self, keep: impl FnMut(PumpId) -> bool) {
         self.field.retain_pumps(keep);
-    }
-
-    /// Move the version of every chunk a jet has started or stopped landing
-    /// in, or lands in differently enough to be seen: a pump moved, run dry
-    /// or working harder. The jets kept are those last drawn, so a change
-    /// too small to see on any one frame is still drawn once it adds up.
-    fn note_jets(&mut self) {
-        let now: Vec<Jet> = self.field.jets().collect();
-        if drawn_alike(&now, &self.jets) {
-            return;
-        }
-        let mut slots: Vec<u32> = (self.jets.iter().chain(&now))
-            .map(|jet| jet.landing.slot)
-            .collect();
-        slots.sort_unstable();
-        slots.dedup();
-        for slot in slots {
-            let landing = |jets: &[Jet]| -> Vec<Jet> {
-                jets.iter()
-                    .filter(|jet| jet.landing.slot == slot)
-                    .copied()
-                    .collect()
-            };
-            if !drawn_alike(&landing(&self.jets), &landing(&now)) {
-                self.versions.touch(slot as usize);
-            }
-        }
-        self.jets = now;
-    }
-
-    /// Move the version of every chunk whose falls have started, stopped or
-    /// changed enough to be seen: a curtain is drawn with the surface it
-    /// hangs from, along an arc that moves with the water's speed while the
-    /// depths its version is taken from stand still. So does the version of
-    /// each chunk beside it that holds falls, whose curtains may run on into
-    /// its own. The falls kept are those last drawn, so a change too small
-    /// to see on any one frame is still drawn once it adds up.
-    fn note_falls(&mut self) {
-        let cells = self.field.cells();
-        let count = cells.chunks.len();
-        self.falls.resize_with(count, Vec::new);
-        let mut moved = Vec::new();
-        for slot in 0..count {
-            let now = self.field.falls().of_slot(slot);
-            let drawn = &mut self.falls[slot];
-            let alike =
-                now.len() == drawn.len() && now.iter().zip(&*drawn).all(|(a, b)| a.drawn_alike(b));
-            if !alike {
-                drawn.clear();
-                drawn.extend_from_slice(now);
-                moved.push(slot);
-            }
-        }
-        for slot in moved {
-            self.versions.touch(slot);
-            let coord = cells.chunks[slot].coord;
-            let beside = ORTHOGONAL.iter().filter_map(|step| {
-                cells.slot_of(SpanChunkCoord {
-                    x: coord.x + step.di,
-                    z: coord.z + step.dk,
-                })
-            });
-            for near in beside {
-                if !self.falls[near].is_empty() {
-                    self.versions.touch(near);
-                }
-            }
-        }
-    }
-
-    /// Move the version of every chunk holding water run full in a hole
-    /// whose head has changed enough to be seen, or that has come under a
-    /// head or out from under one, and of the chunks round it. Such water
-    /// is drawn at its head, which moves with the water at the two ends of
-    /// its hole while its own depth, which its version is taken from,
-    /// cannot. The heads kept are those last drawn, so a change too small
-    /// to see on any one frame is still drawn once it adds up.
-    fn note_heads(&mut self) {
-        let cells = self.field.cells();
-        let now = |cell: SpanIndex| cells.head(cell, |end| cells.surface(end) as f32);
-        let mut moved: Vec<u32> = (cells.run_full.keys())
-            .filter(|&&cell| {
-                let was = self.heads.get(&cell);
-                now(cell).is_some_and(|head| was.is_none_or(|was| (was - head).abs() > HEAD_SEEN))
-            })
-            .chain(
-                self.heads
-                    .keys()
-                    .filter(|&cell| !cells.run_full.contains_key(cell)),
-            )
-            .map(|cell| cell.slot)
-            .collect();
-        if moved.is_empty() {
-            return;
-        }
-        moved.sort_unstable();
-        moved.dedup();
-        self.heads
-            .retain(|cell, _| moved.binary_search(&cell.slot).is_err());
-        let drawn = (cells.run_full.keys())
-            .filter(|cell| moved.binary_search(&cell.slot).is_ok())
-            .filter_map(|&cell| Some((cell, now(cell)?)));
-        self.heads.extend(drawn);
-        for slot in moved {
-            let Some(chunk) = cells.chunks.get(slot as usize) else {
-                continue;
-            };
-            for (dx, dz) in (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))) {
-                let near = SpanChunkCoord {
-                    x: chunk.coord.x + dx,
-                    z: chunk.coord.z + dz,
-                };
-                if let Some(near) = cells.slot_of(near) {
-                    self.versions.touch(near);
-                }
-            }
-        }
-    }
-
-    /// Move the version of every chunk whose foam has changed by more than
-    /// can be seen, and where the change reaches its border, of the chunks
-    /// round it, whose surfaces read its cells along their shared edges.
-    fn note_foam(&mut self) {
-        for (slot, shared) in self.field.take_foam_moved() {
-            self.versions.touch(slot);
-            if !shared {
-                continue;
-            }
-            let cells = self.field.cells();
-            let coord = cells.chunks[slot].coord;
-            for (dx, dz) in (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))) {
-                let near = SpanChunkCoord {
-                    x: coord.x + dx,
-                    z: coord.z + dz,
-                };
-                if let Some(near) = cells.slot_of(near).filter(|&near| near != slot) {
-                    self.versions.touch(near);
-                }
-            }
-        }
     }
 
     /// Stir the ripples where falls land in water that stays: each landing
@@ -352,15 +185,9 @@ impl WaterWorld {
         &self.field
     }
 
-    /// Each chunk's surface version, by slot: moves whenever its drawn
-    /// surface would.
-    pub fn versions(&self) -> &[u32] {
-        self.versions.versions()
-    }
-
-    /// Each chunk's depths as its surface is drawn from them.
-    pub fn drawn_depths(&self) -> DrawnDepths<'_> {
-        self.versions.drawn()
+    /// What its surface shows, chunk by chunk.
+    pub fn drawn(&self) -> &DrawnWater {
+        &self.drawn
     }
 
     /// Seconds simulated.
@@ -427,9 +254,4 @@ impl WaterWorld {
             format!("{:.3} s ({settled:.0} s settled)", took.as_secs_f64()),
         );
     }
-}
-
-/// Whether jets `a` would be drawn as jets `b` are, one for one.
-fn drawn_alike(a: &[Jet], b: &[Jet]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.drawn_alike(b))
 }

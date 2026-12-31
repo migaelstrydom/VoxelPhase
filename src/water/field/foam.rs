@@ -17,9 +17,7 @@
 //! what draws the water reads it.
 
 use crate::water::falling::GRAVITY;
-use crate::water::geometry::{
-    SpanChunkCoord, SpanIndex, CHUNK_COLUMNS, COLUMNS_PER_CHUNK, COLUMN_SIZE,
-};
+use crate::water::geometry::{SpanChunkCoord, SpanIndex, COLUMN_SIZE};
 
 use super::activity::CALM_DISCHARGE;
 use super::cells::FieldCells;
@@ -39,13 +37,6 @@ const MAKING_RATE: f32 = 6.0;
 
 /// Foam under which a cell has none.
 const GONE: f32 = 0.01;
-
-/// Least change in a cell's foam that can be seen, and the fewest steps
-/// between two tellings of a chunk's drawers that its foam has moved: foam
-/// fades smoothly, and a surface read again for it every frame is read
-/// three times more than its foam needs.
-const SEEN: f32 = 0.05;
-const TOLD_EVERY: u8 = 3;
 
 /// Most of a cell's foam one face carries off in a step.
 const MOST_CARRIED: f32 = 0.5;
@@ -94,12 +85,10 @@ pub(super) fn landing_power(pour: f32, speed: f32, height: f32) -> f32 {
     pour * (speed * speed + 2.0 * GRAVITY * height.max(0.0))
 }
 
-/// The field's foam: what steps it, and what tells its drawers it moved.
-/// The foam itself is in the cells (`FieldChunk::foam`).
+/// What steps the field's foam. The foam itself is in the cells
+/// (`FieldChunk::foam`).
 #[derive(Debug, Clone, Default)]
 pub struct Foam {
-    /// Per chunk slot, per cell: the foam its drawers were last told of.
-    shown: Vec<Vec<f32>>,
     /// Per chunk slot, per cell: what the currents bring it this step, less
     /// what they take.
     carried: Vec<Vec<f32>>,
@@ -110,17 +99,6 @@ pub struct Foam {
     foamy: Vec<bool>,
     /// Per chunk slot: whether this step reads or writes its cells' foam.
     stirred: Vec<bool>,
-    /// Per chunk slot: steps since its drawers were last told its foam had
-    /// moved, up to `TOLD_EVERY`.
-    untold: Vec<u8>,
-    /// Per chunk slot: whether its foam has moved by more than can be seen
-    /// and its drawers have yet to be told, so it is looked at again even
-    /// once it holds none.
-    owed: Vec<bool>,
-    /// The chunks whose foam has changed by more than can be seen since
-    /// they were last taken (`take_moved`), and whether each one's border
-    /// cells hold or held any, which the chunks round it draw too.
-    moved: Vec<(usize, bool)>,
 }
 
 impl Foam {
@@ -141,12 +119,10 @@ impl Foam {
         dt: f32,
     ) {
         let count = cells.chunks.len();
-        for buffer in [&mut self.shown, &mut self.carried, &mut self.made] {
+        for buffer in [&mut self.carried, &mut self.made] {
             buffer.resize_with(count, Vec::new);
         }
         self.foamy.resize(count, false);
-        self.untold.resize(count, TOLD_EVERY);
-        self.owed.resize(count, false);
         self.stirred.clear();
         self.stirred.resize(count, false);
         for &(cell, power) in landings {
@@ -163,7 +139,7 @@ impl Foam {
         let fade = (-dt / FOAM_LIFE).exp();
         let making = 1.0 - (-MAKING_RATE * dt).exp();
         for slot in 0..count {
-            if !(self.stirred[slot] || self.foamy[slot] || self.owed[slot]) {
+            if !(self.stirred[slot] || self.foamy[slot]) {
                 continue;
             }
             self.stir(cells, slot);
@@ -188,30 +164,6 @@ impl Foam {
                 made[flat] = 0.0;
             }
             self.foamy[slot] = any;
-            self.untold[slot] = self.untold[slot].saturating_add(1).min(TOLD_EVERY);
-            let shown = &mut self.shown[slot];
-            // The last of a cell's foam going is seen however little it was:
-            // nothing looks at the chunk again to say so.
-            let seen = shown.len() != chunk.foam.len()
-                || (shown.iter().zip(&chunk.foam))
-                    .any(|(&was, &now)| (was - now).abs() > SEEN || (now == 0.0 && was != 0.0));
-            self.owed[slot] = seen;
-            if seen && self.untold[slot] >= TOLD_EVERY {
-                let shared = (0..COLUMNS_PER_CHUNK)
-                    .filter(|&local| on_border(local))
-                    .any(|local| {
-                        let cells =
-                            chunk.offsets[local] as usize..chunk.offsets[local + 1] as usize;
-                        let held = |foam: &[f32]| {
-                            (foam.get(cells.clone())).is_some_and(|f| f.iter().any(|&f| f > 0.0))
-                        };
-                        held(&chunk.foam) || held(shown)
-                    });
-                shown.clone_from(&chunk.foam);
-                self.untold[slot] = 0;
-                self.owed[slot] = false;
-                self.moved.push((slot, shared));
-            }
         }
     }
 
@@ -318,28 +270,6 @@ impl Foam {
             }
         }
     }
-
-    /// The chunks whose foam has changed by more than can be seen since
-    /// this was last asked, by slot, and whether each one's change reaches
-    /// the cells along its border, which the chunks round it draw too.
-    pub fn take_moved(&mut self) -> Vec<(usize, bool)> {
-        let mut moved = std::mem::take(&mut self.moved);
-        // A chunk moved more than once is shared if it ever was.
-        moved.sort_unstable_by_key(|&(slot, shared)| (slot, !shared));
-        moved.dedup_by_key(|&mut (slot, _)| slot);
-        moved
-    }
-}
-
-/// Whether the column at chunk-local index `local` lies along its chunk's
-/// border.
-fn on_border(local: usize) -> bool {
-    let last = CHUNK_COLUMNS as usize - 1;
-    let (i, k) = (
-        local % CHUNK_COLUMNS as usize,
-        local / CHUNK_COLUMNS as usize,
-    );
-    i == 0 || k == 0 || i == last || k == last
 }
 
 /// Whether the water through `face`, running the way `forward` says, goes
@@ -365,6 +295,7 @@ mod tests {
     use super::*;
     use crate::water::field::faces::Axis;
     use crate::water::field::testing::{basin, cell, open};
+    use crate::water::geometry::CHUNK_COLUMNS;
 
     /// A walled basin of still water 1 m deep.
     fn pond() -> FieldCells {
@@ -411,7 +342,6 @@ mod tests {
         }
         assert!(foam(&cells, at) > 1.2, "{}", foam(&cells, at));
         assert_eq!(foam(&cells, cell(9, 9)), 0.0);
-        assert_eq!(field.take_moved(), vec![(0, false)], "far from its border");
         for _ in 0..(4.0 * FOAM_LIFE * 60.0) as usize {
             field.step(&mut cells, &[], &[], 1.0 / 60.0);
         }
@@ -420,13 +350,6 @@ mod tests {
             field.step(&mut cells, &[], &[], 1.0 / 60.0);
         }
         assert_eq!(foam(&cells, at), 0.0);
-        assert!(
-            field.shown[0].iter().all(|&f| f == 0.0),
-            "and its drawers know"
-        );
-        field.take_moved();
-        field.step(&mut cells, &[], &[], 1.0 / 60.0);
-        assert!(field.take_moved().is_empty(), "nothing left to move");
     }
 
     #[test]

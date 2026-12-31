@@ -29,12 +29,14 @@ use nalgebra::{Point3, Vector2, Vector3, Vector4};
 use smallvec::SmallVec;
 
 use crate::utils::math::smoothstep;
+use crate::water::drawn::{DrawnFall, DrawnWater};
 use crate::water::falling::{along_edge, edge_ends, fall_time, GRAVITY};
-use crate::water::field::Fall;
+use crate::water::field::{Fall, WaterField};
 use crate::water::geometry::COLUMN_SIZE;
+use crate::water::ids::SurfaceId;
 
 use super::river_mesh::RiverMesh;
-use super::vertex::RiverVertex;
+use super::vertex::{FallVertex, RiverVertex};
 
 /// Rows of vertices down a curtain, after its lip. Fixed, so a curtain
 /// keeps its vertices as its water rises and falls.
@@ -51,7 +53,7 @@ const PLUNGE_BACK: f32 = 0.45;
 /// own depth.
 pub(super) const PLUNGE_LIFT: f32 = 0.02;
 /// Where across its foam each of its rows lies: behind the foot, at it, and
-/// at its outer edge (`RiverVertex::sheet`). The first is just short of -1,
+/// at its outer edge (`FallVertex::sheet`). The first is just short of -1,
 /// so the whole patch reads as past the fall.
 const PLUNGE_ROWS: [f32; 3] = [-0.98, 0.0, 1.0];
 
@@ -185,6 +187,42 @@ impl Tongue {
     }
 }
 
+/// Where a strand hangs from the surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Hung {
+    pub at: Point3<f32>,
+    /// How deep the water is there, m.
+    pub depth: f32,
+}
+
+/// The lip a curtain hangs from: the surface's vertices along it, or where they
+/// are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Lip<P> {
+    /// Its two ends and, between them, its middle.
+    pub top: [P; 3],
+    /// Where the edge of its cell ends, at each end: there too, unless the
+    /// water is carried out past that edge.
+    pub edge: [P; 2],
+}
+
+impl Lip<u32> {
+    /// Where its vertices, some of `vertices`, are.
+    pub fn among(self, vertices: &[RiverVertex]) -> Lip<Hung> {
+        let hung = |v: u32| {
+            let vertex = &vertices[v as usize];
+            Hung {
+                at: Point3::new(vertex.xz.x, vertex.surface, vertex.xz.y),
+                depth: vertex.depth,
+            }
+        };
+        Lip {
+            top: self.top.map(hung),
+            edge: self.edge.map(hung),
+        }
+    }
+}
+
 /// One line of vertices down a curtain: the water of one fall, or between
 /// two whose lips run on into each other, the mean of theirs; down a
 /// curtain's middle, the mean of its two ends.
@@ -201,9 +239,12 @@ struct Sweep {
     fray: f32,
     /// Whether the fall ends here, with no other running on from it.
     free: bool,
-    /// Where its top hangs from: the surface it pours off, x and z and
-    /// height. None where the water it leaves has no surface drawn.
-    hung: Option<(Vector2<f32>, f32)>,
+    /// Where its top hangs from the surface it pours off. None where the
+    /// water it leaves has no surface drawn.
+    hung: Option<Hung>,
+    /// Where the side of its water begins, at a free end the water is carried
+    /// out to past the edge of its cell.
+    side_from: Option<Hung>,
 }
 
 /// A tongue's share of a strand, and how far the strand moves its water.
@@ -242,6 +283,7 @@ impl Sweep {
             fray: 0.0,
             free: false,
             hung: None,
+            side_from: None,
         }
     }
 
@@ -276,19 +318,21 @@ impl Sweep {
     /// What every vertex of the strand carries: how deep it is drawn, where
     /// its streaks hang from, and which side it is on. `drop` and the
     /// thickness are the vertex's own.
-    fn vertex(&self, at: Point3<f32>, section: &Section, drop: f32) -> RiverVertex {
+    fn vertex(&self, at: Point3<f32>, section: &Section, drop: f32) -> FallVertex {
         let lip = self.section(0.0).top;
-        RiverVertex {
-            xz: Vector2::new(at.x, at.z),
-            surface: at.y,
-            depth: self.mean(Tongue::drawn_depth),
-            flow: Vector2::new(lip.x, lip.z),
+        FallVertex {
+            position: at,
+            hung: self.hung.map_or(FallVertex::LOOSE, |hung| {
+                Vector4::new(hung.at.x, hung.at.y, hung.at.z, hung.depth)
+            }),
+            pour: self.mean(Tongue::drawn_depth),
+            lip: Vector2::new(lip.x, lip.z),
             face: self.out(section),
             sheet: Vector4::new(drop, self.mean(|t| t.fall), self.side, section.thickness),
             normal: Vector3::y(),
             fray: self.fray,
             air: self.mean(|t| t.air),
-            life: RiverVertex::ALWAYS,
+            life: FallVertex::ALWAYS,
         }
     }
 
@@ -303,7 +347,7 @@ impl Sweep {
             .try_normalize(1.0e-6)
             .unwrap_or_else(Vector3::y);
         let at = match (row, self.hung) {
-            (0, Some((xz, height))) => Point3::new(xz.x, height, xz.y),
+            (0, Some(hung)) => hung.at,
             (0, None) => {
                 let back = out * self.mean(|t| t.set_back);
                 section.top - Vector3::new(back.x, 0.0, back.y)
@@ -314,7 +358,7 @@ impl Sweep {
     }
 
     /// The vertex of `face` on row `row`.
-    fn body(&self, row: u32, face: Face) -> RiverVertex {
+    fn body(&self, row: u32, face: Face) -> FallVertex {
         let (top, normal, section) = self.top(row);
         let share = row as f32 / CURTAIN_ROWS as f32;
         let drop = self.mean(|t| t.fall) * share * share;
@@ -334,17 +378,38 @@ impl Sweep {
                 (at, sideways)
             }
         };
-        RiverVertex {
+        FallVertex {
             normal,
             ..self.vertex(at, &section, drop)
         }
+    }
+
+    /// The cap of its curtain's end: vertices on the top face and on the under
+    /// face in turn, from its lip down, after those of the side of its water
+    /// behind that lip (`side_from`).
+    fn cap(&self) -> Vec<FallVertex> {
+        let edges = [Face::CapTop, Face::CapUnder];
+        let side = self.side_from.zip(self.hung).map(|(edge, hung)| {
+            edges.map(|face| {
+                let lip = self.body(0, face);
+                FallVertex {
+                    position: lip.position + (edge.at - hung.at),
+                    hung: Vector4::new(edge.at.x, edge.at.y, edge.at.z, edge.depth),
+                    // Only the fall frays out, not the water behind it.
+                    sheet: Vector4::new(0.0, lip.sheet.y, 0.0, lip.sheet.w),
+                    ..lip
+                }
+            })
+        });
+        let down = (0..=CURTAIN_ROWS).flat_map(|row| edges.map(|face| self.body(row, face)));
+        side.into_iter().flatten().chain(down).collect()
     }
 
     /// A vertex of the foam where it lands, lying on the water at its foot:
     /// `across` its patch, -1 behind the foot under the fall, 0 at the
     /// foot, 1 at its outer edge. Its drop is its fall and 1 more and that,
     /// past its foot: what the draw takes for foam.
-    fn plunge(&self, across: f32) -> RiverVertex {
+    fn plunge(&self, across: f32) -> FallVertex {
         let section = self.section(1.0);
         let fall = self.mean(|t| t.fall);
         let reach = (PLUNGE_REACH + PLUNGE_REACH_PER_FALL * fall).min(MAX_PLUNGE_REACH);
@@ -355,7 +420,7 @@ impl Sweep {
                 across * reach
             };
         let at = section.top + Vector3::new(out.x, PLUNGE_LIFT, out.y);
-        RiverVertex {
+        FallVertex {
             fray: self.free as u32 as f32,
             ..self.vertex(at, &section, fall + 1.0 + across)
         }
@@ -381,7 +446,7 @@ pub(super) struct Curtain {
     /// The strands at its lip's two ends (`edge_ends`) and, between them,
     /// its middle.
     strands: [Sweep; 3],
-    /// When its fall began and stopped pouring (`RiverVertex::life`).
+    /// When its fall began and stopped pouring (`FallVertex::life`).
     life: Vector2<f32>,
     /// Whether it falls off the world into the void: it breaks up in the
     /// air, and lands in nothing to lay foam on.
@@ -391,18 +456,31 @@ pub(super) struct Curtain {
 impl Curtain {
     /// The vertex halfway down its middle strand's top face, counted from
     /// its first.
-    pub const MIDDLE: u32 = CURTAIN_ROWS + 1 + CURTAIN_ROWS / 2;
+    const MIDDLE: u32 = CURTAIN_ROWS + 1 + CURTAIN_ROWS / 2;
 
-    /// The curtain of `fall` as the water's clock stands at `clock`,
+    /// The curtain of `fall`, one of those `drawn` of `field`, hung along its
+    /// lip as [`Self::new`] says.
+    pub fn of(
+        fall: &DrawnFall,
+        lip: Option<Lip<Hung>>,
+        field: &WaterField,
+        drawn: &DrawnWater,
+    ) -> Self {
+        let beside = [0, 1].map(|end| {
+            let beside = drawn.beside(field, &fall.fall, end);
+            beside.map(|(other, _)| other)
+        });
+        Self {
+            life: Vector2::new(fall.began, fall.stopped.unwrap_or(FallVertex::ALWAYS.y)),
+            ..Self::new(&fall.fall, beside, lip)
+        }
+    }
+
+    /// The curtain of `fall`, as if it had always poured,
     /// running on at each end of its lip into the fall `beside` it there,
     /// if any, and hung along its lip from the surface at `hung`: at its
     /// two ends and, between them, its middle.
-    pub fn new(
-        fall: &Fall,
-        beside: [Option<&Fall>; 2],
-        hung: Option<[(Vector2<f32>, f32); 3]>,
-        clock: f32,
-    ) -> Self {
+    fn new(fall: &Fall, beside: [Option<&Fall>; 2], lip: Option<Lip<Hung>>) -> Self {
         let own = Tongue::of(fall);
         let (step, face) = (fall.step(), fall.face());
         let ledge = 0.5 * (fall.reach[0] + fall.reach[1]) * COLUMN_SIZE;
@@ -426,7 +504,10 @@ impl Curtain {
             let out = strand.out(&strand.section(0.0));
             let square = Vector2::new(-out.y, out.x);
             strand.side = if along.dot(&square) < 0.0 { -1.0 } else { 1.0 };
-            strand.hung = hung.map(|h| h[2 * end]);
+            strand.hung = lip.map(|lip| lip.top[2 * end]);
+            strand.side_from = lip
+                .map(|lip| lip.edge[end])
+                .filter(|&edge| strand.free && Some(edge) != strand.hung);
             strand
         };
         let [first, last] = [end(0), end(1)];
@@ -436,37 +517,21 @@ impl Curtain {
         // water alone, the curtains of a lip running across the lattice
         // stood out and back fall by fall, a row of teeth.
         let middle = Sweep {
-            hung: hung.map(|h| h[1]),
+            hung: lip.map(|lip| lip.top[1]),
             ..Sweep::between(&first, &last)
         };
-        let stopped = fall
-            .spent
-            .map_or(RiverVertex::ALWAYS.y, |spent| clock - spent);
         Self {
             strands: [first, middle, last],
-            life: Vector2::new(clock - fall.age, stopped),
+            life: FallVertex::ALWAYS,
             void: fall.into_void,
         }
     }
 
-    /// Whether the fall ends at each end of its lip.
-    fn free(&self) -> [bool; 2] {
-        [self.strands[0].free, self.strands[2].free]
-    }
-
-    /// How many vertices a curtain whose lip ends where `free` says has.
-    pub fn vertex_count(free: [bool; 2]) -> usize {
-        let rows = CURTAIN_ROWS as usize + 1;
-        let caps = free.iter().filter(|&&f| f).count();
-        3 * rows * 2 + 3 * PLUNGE_ROWS.len() + caps * 2 * rows
-    }
-
     /// Its vertices: its top face, strand by strand, each from lip to foot;
     /// its under face likewise; its foam, strand by strand (none for a fall
-    /// into the void); then the cap of
-    /// each free end, row by row, top edge then under edge.
-    pub fn vertices(&self) -> Vec<RiverVertex> {
-        let mut out = Vec::with_capacity(Self::vertex_count(self.free()));
+    /// into the void); then the cap of each free end.
+    fn vertices(&self) -> Vec<FallVertex> {
+        let mut out = Vec::new();
         for face in [Face::Top, Face::Under] {
             for strand in &self.strands {
                 out.extend((0..=CURTAIN_ROWS).map(|row| strand.body(row, face)));
@@ -478,23 +543,25 @@ impl Curtain {
         for strand in &self.strands {
             out.extend(plunge.iter().map(|&across| strand.plunge(across)));
         }
-        for strand in [&self.strands[0], &self.strands[2]] {
-            if strand.free {
-                for row in 0..=CURTAIN_ROWS {
-                    out.push(strand.body(row, Face::CapTop));
-                    out.push(strand.body(row, Face::CapUnder));
-                }
-            }
-        }
+        out.extend(self.free_ends().flat_map(Sweep::cap));
         for vertex in &mut out {
             vertex.life = self.life;
         }
         out
     }
 
-    /// Join the vertices of a curtain whose lip ends where `free` says,
-    /// already in `mesh` from vertex `first` on, into its triangles.
-    pub fn join(mesh: &mut RiverMesh, first: u32, free: [bool; 2]) {
+    /// Add it to `mesh`, falling from `surface`.
+    pub fn lay(&self, mesh: &mut RiverMesh, surface: SurfaceId) {
+        let first = mesh.falls.len() as u32;
+        let first_index = mesh.fall_indices.len() as u32;
+        mesh.falls.extend(self.vertices());
+        self.join(mesh, first);
+        mesh.add_sheet(surface, first_index, first + Self::MIDDLE);
+    }
+
+    /// Join its vertices, already in `mesh` from vertex `first` on, into its
+    /// triangles.
+    fn join(&self, mesh: &mut RiverMesh, first: u32) {
         let rows = CURTAIN_ROWS + 1;
         for face in 0..2 {
             let base = first + face * 3 * rows;
@@ -510,15 +577,20 @@ impl Curtain {
             .collect();
         strip(mesh, &across);
         let mut cap = foam + 3 * depth;
-        for end in free {
-            if end {
-                let down: Vec<[u32; 2]> = (0..rows)
-                    .map(|row| [cap + 2 * row, cap + 2 * row + 1])
-                    .collect();
-                strip(mesh, &down);
-                cap += 2 * rows;
-            }
+        for strand in self.free_ends() {
+            let pairs = rows + strand.side_from.is_some() as u32;
+            let down: Vec<[u32; 2]> = (0..pairs)
+                .map(|pair| [cap + 2 * pair, cap + 2 * pair + 1])
+                .collect();
+            strip(mesh, &down);
+            cap += 2 * pairs;
         }
+    }
+
+    /// Its strands at the ends of its lip where the fall ends.
+    fn free_ends(&self) -> impl Iterator<Item = &Sweep> {
+        let ends = [&self.strands[0], &self.strands[2]];
+        ends.into_iter().filter(|strand| strand.free)
     }
 }
 
@@ -527,7 +599,7 @@ impl Curtain {
 pub(super) fn fan(mesh: &mut RiverMesh, centre: u32, ring: &[u32]) {
     for pair in ring.windows(2) {
         let triangle = wound(mesh, [centre, pair[0], pair[1]]);
-        mesh.sheet_indices.extend(triangle);
+        mesh.fall_indices.extend(triangle);
     }
 }
 
@@ -542,7 +614,7 @@ pub(super) fn strip<R: AsRef<[u32]>>(mesh: &mut RiverMesh, rows: &[R]) {
         for i in 0..near.len().min(far.len()).saturating_sub(1) {
             let (a, b, c, d) = (near[i], near[i + 1], far[i + 1], far[i]);
             for [p, q, r] in [[a, b, c], [a, c, d]] {
-                mesh.sheet_indices.extend(wound(mesh, [p, q, r]));
+                mesh.fall_indices.extend(wound(mesh, [p, q, r]));
             }
         }
     }
@@ -551,8 +623,8 @@ pub(super) fn strip<R: AsRef<[u32]>>(mesh: &mut RiverMesh, rows: &[R]) {
 /// The triangle `corners` ordered to face the mean of their normals.
 fn wound(mesh: &RiverMesh, corners: [u32; 3]) -> [u32; 3] {
     let at = |i: u32| {
-        let v = &mesh.vertices[i as usize];
-        (Vector3::new(v.xz.x, v.surface, v.xz.y), v.normal)
+        let v = &mesh.falls[i as usize];
+        (v.position, v.normal)
     };
     let [(p, np), (q, nq), (r, nr)] = corners.map(at);
     let [a, b, c] = corners;
@@ -567,6 +639,11 @@ fn wound(mesh: &RiverMesh, corners: [u32; 3]) -> [u32; 3] {
 mod tests {
     use super::*;
     use crate::water::geometry::SpanIndex;
+
+    /// How many vertices a curtain with no free end has, and the cap of one.
+    const ROWS: usize = CURTAIN_ROWS as usize + 1;
+    const WITH_NO_CAP: usize = 2 * 3 * ROWS + 3 * PLUNGE_ROWS.len();
+    const CAP: usize = 2 * ROWS;
 
     /// A fall over a +x edge at x = 2, from 10 m to 6 m, 0.4 m deep,
     /// carrying 0.8 m²/s: off the cell whose column's middle is at z.
@@ -596,13 +673,13 @@ mod tests {
         }
     }
 
-    fn at(v: &RiverVertex) -> Vector3<f32> {
-        Vector3::new(v.xz.x, v.surface, v.xz.y)
+    fn at(v: &FallVertex) -> Vector3<f32> {
+        v.position.coords
     }
 
     #[test]
     fn its_top_runs_from_its_lip_to_its_foot() {
-        let curtain = Curtain::new(&fall(0.25), [None, None], None, 0.0);
+        let curtain = Curtain::new(&fall(0.25), [None, None], None);
         let vertices = curtain.vertices();
         let rows = CURTAIN_ROWS as usize + 1;
         let middle = &vertices[rows..2 * rows];
@@ -617,25 +694,25 @@ mod tests {
         assert_eq!(at(halfway), at(&middle[rows / 2]));
         assert!(foot.normal.x > 0.9, "facing out once it falls fast");
         assert_eq!(foot.sheet.x, foot.sheet.y);
-        assert_eq!(vertices.len(), Curtain::vertex_count([true, true]));
+        assert_eq!(vertices.len(), WITH_NO_CAP + 2 * CAP);
     }
 
     #[test]
     fn a_free_end_hangs_from_the_end_of_its_lip_and_a_shared_one_from_between_two_falls() {
         let (near, far) = (fall(0.25), fall(0.75));
         // The +x edge's ends lie towards −z, then +z.
-        let curtain = Curtain::new(&near, [None, Some(&far)], None, 0.0);
+        let curtain = Curtain::new(&near, [None, Some(&far)], None);
         let vertices = curtain.vertices();
         let rows = CURTAIN_ROWS as usize + 1;
-        assert!((vertices[0].xz - Vector2::new(2.0, 0.0)).norm() < 1e-5);
-        assert!((vertices[2 * rows].xz - Vector2::new(2.0, 0.5)).norm() < 1e-5);
-        let other = Curtain::new(&far, [Some(&near), None], None, 0.0).vertices();
+        assert!((at(&vertices[0]).xz() - Vector2::new(2.0, 0.0)).norm() < 1e-5);
+        assert!((at(&vertices[2 * rows]).xz() - Vector2::new(2.0, 0.5)).norm() < 1e-5);
+        let other = Curtain::new(&far, [Some(&near), None], None).vertices();
         for row in 0..rows {
             let (ours, theirs) = (vertices[2 * rows + row], other[row]);
-            assert_eq!((ours.xz, ours.surface), (theirs.xz, theirs.surface));
+            assert_eq!(ours.position, theirs.position);
             assert_eq!(ours.normal, theirs.normal, "row {row}");
         }
-        assert_eq!(vertices.len(), Curtain::vertex_count([true, false]));
+        assert_eq!(vertices.len(), WITH_NO_CAP + CAP);
     }
 
     #[test]
@@ -649,7 +726,7 @@ mod tests {
             velocity: Vector2::new(3.0, 0.0),
             ..fall(0.25)
         };
-        let vertices = Curtain::new(&own, [Some(&before), Some(&after)], None, 0.0).vertices();
+        let vertices = Curtain::new(&own, [Some(&before), Some(&after)], None).vertices();
         let rows = CURTAIN_ROWS as usize + 1;
         for row in 0..rows {
             let [first, middle, last] = [0, 1, 2].map(|strand| at(&vertices[strand * rows + row]));
@@ -668,7 +745,7 @@ mod tests {
 
     #[test]
     fn its_under_face_leaves_the_lip_its_depth_down_and_closes_in_as_it_falls() {
-        let curtain = Curtain::new(&fall(0.25), [None, None], None, 0.0);
+        let curtain = Curtain::new(&fall(0.25), [None, None], None);
         let vertices = curtain.vertices();
         let rows = CURTAIN_ROWS as usize + 1;
         let gap = |row: usize| {
@@ -684,13 +761,12 @@ mod tests {
     #[test]
     fn its_triangles_face_their_normals() {
         let mut mesh = RiverMesh::default();
-        let curtain = Curtain::new(&fall(0.25), [None, None], None, 0.0);
-        mesh.vertices = curtain.vertices();
-        Curtain::join(&mut mesh, 0, [true, true]);
-        assert!(!mesh.sheet_indices.is_empty());
-        for triangle in mesh.sheet_indices.chunks(3) {
+        let curtain = Curtain::new(&fall(0.25), [None, None], None);
+        curtain.lay(&mut mesh, SurfaceId(0));
+        assert!(!mesh.fall_indices.is_empty());
+        for triangle in mesh.fall_indices.chunks(3) {
             let [p, q, r] = [0, 1, 2].map(|i| {
-                let v = &mesh.vertices[triangle[i] as usize];
+                let v = &mesh.falls[triangle[i] as usize];
                 (at(v), v.normal)
             });
             let facing = (q.0 - p.0).cross(&(r.0 - p.0));
@@ -700,17 +776,17 @@ mod tests {
 
     #[test]
     fn its_foam_lies_on_the_water_round_its_foot_and_reads_as_past_the_fall() {
-        let curtain = Curtain::new(&fall(0.25), [None, None], None, 0.0);
+        let curtain = Curtain::new(&fall(0.25), [None, None], None);
         let vertices = curtain.vertices();
         let rows = CURTAIN_ROWS as usize + 1;
         let foam = &vertices[6 * rows..6 * rows + 9];
         let foot = fall(0.25).foot;
         for v in foam {
-            assert!((v.surface - (foot.y + PLUNGE_LIFT)).abs() < 1e-5);
+            assert!((v.position.y - (foot.y + PLUNGE_LIFT)).abs() < 1e-5);
             assert!(v.sheet.x > v.sheet.y, "past its fall");
         }
         // The middle strand's: behind, at and beyond the foot.
-        assert!(foam[3].xz.x < foot.x && foam[5].xz.x > foot.x);
-        assert!((foam[4].xz.x - foot.x).abs() < 1e-5);
+        assert!(foam[3].position.x < foot.x && foam[5].position.x > foot.x);
+        assert!((foam[4].position.x - foot.x).abs() < 1e-5);
     }
 }
