@@ -18,6 +18,8 @@ use crate::water::geometry::{SpanIndex, SpanRef};
 use crate::water::WaterWorld;
 use crate::water_viewer::TICK_RATE;
 
+use super::fingerprint::water_fingerprint;
+
 /// Seconds of frames discarded before any are recorded.
 pub const WARM_UP: f32 = 0.2;
 
@@ -50,6 +52,9 @@ pub struct FieldFrameCost {
     pub edit: Duration,
     /// Stepping the field.
     pub step: Duration,
+    /// The rest of the water's step: taking down what is drawn of it, the
+    /// streams in the air, and the waves.
+    pub rest: Duration,
     /// Rebuilding the drawn surface, on the frames it moved.
     pub mesh: Duration,
     /// Chunks awake after the frame.
@@ -61,7 +66,7 @@ pub struct FieldFrameCost {
 impl FieldFrameCost {
     /// What the frame's water costs the CPU.
     pub fn water(&self) -> Duration {
-        self.edit + self.step + self.mesh
+        self.edit + self.step + self.rest + self.mesh
     }
 }
 
@@ -91,6 +96,8 @@ pub struct FieldSubject {
     /// the whole run, m³.
     pub sunk: f64,
     pub lost: f64,
+    /// Hash of the water as the run ended (`water_fingerprint`).
+    pub fingerprint: u64,
 }
 
 /// A level from disk, blasted at every one of `sites` on one frame, or on its
@@ -152,6 +159,7 @@ pub fn run_field_level(
         ledger_error: field.ledger().error(volume),
         sunk: field.ledger().sunk,
         lost: field.ledger().lost,
+        fingerprint: water_fingerprint(field),
     })
 }
 
@@ -167,8 +175,12 @@ fn frame(
     let started = Instant::now();
     terrain.update();
     let terrain_time = started.elapsed();
+    let started = Instant::now();
     water.on_terrain_update(terrain);
+    let edit = started.elapsed();
+    let started = Instant::now();
     water.step(dt);
+    let whole = started.elapsed();
     let field = water.field().frame();
 
     let started = Instant::now();
@@ -178,8 +190,9 @@ fn frame(
         mesh = started.elapsed();
     }
     FieldFrameCost {
-        edit: field.edit_time.unwrap_or_default(),
+        edit,
         step: field.step_time,
+        rest: whole.saturating_sub(field.step_time),
         mesh,
         awake: field.awake,
         terrain: terrain_time,
@@ -243,8 +256,8 @@ pub fn field_table(subject: &FieldSubject) -> String {
     );
     let _ = writeln!(
         out,
-        "  {:<18} {:>14} {:>14} {:>14} {:>10} {:>24}",
-        "phase (ms)", "edit", "step", "mesh", "awake", "water mean/p99/max"
+        "  {:<18} {:>14} {:>14} {:>14} {:>14} {:>10} {:>24}",
+        "phase (ms)", "edit", "step", "rest", "mesh", "awake", "water mean/p99/max"
     );
     out.push_str(&phase_row("quiet", &subject.quiet));
     out.push_str(&phase_row(
@@ -257,6 +270,7 @@ pub fn field_table(subject: &FieldSubject) -> String {
         "  terrain rebuild on the blast frame: {:.2} ms (not water)",
         as_ms(subject.blast.terrain)
     );
+    let _ = writeln!(out, "  water fingerprint: {:016x}", subject.fingerprint);
     out
 }
 
@@ -268,10 +282,11 @@ fn phase_row(name: &str, frames: &[FieldFrameCost]) -> String {
     let water: Vec<Duration> = frames.iter().map(FieldFrameCost::water).collect();
     let awake = frames.iter().map(|f| f.awake).max().unwrap_or(0);
     format!(
-        "  {:<18} {:>14} {:>14} {:>14} {:>10} {:>24}\n",
+        "  {:<18} {:>14} {:>14} {:>14} {:>14} {:>10} {:>24}\n",
         format!("{name} ({})", frames.len()),
         pair(|f| f.edit),
         pair(|f| f.step),
+        pair(|f| f.rest),
         pair(|f| f.mesh),
         format!("≤{awake}"),
         format!(

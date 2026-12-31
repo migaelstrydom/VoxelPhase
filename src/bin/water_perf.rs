@@ -2,9 +2,11 @@
 //!
 //! Runs each water level's terrain and water headlessly at the game's cadence
 //! (1/60 s ticks), then sets off a grenade on the shore of its water and keeps
-//! running while it responds. Reports the field's CPU time per frame, quiet,
-//! on the blast frame, and through the transient: stepping, carrying the
-//! water over the edit, and rebuilding the drawn surface; and its opening.
+//! running while it responds. Reports the water's CPU time per frame, quiet,
+//! on the blast frame, and through the transient: carrying it over the edit,
+//! stepping the field, the rest of its step, and bringing its drawn surface up
+//! to date; and its opening. Ends with a fingerprint of the water: a change
+//! meant only to make it faster must leave that unchanged.
 //!
 //! ```text
 //! cargo run --release --bin water_perf
@@ -28,16 +30,20 @@ const USAGE: &str =
     "usage: water_perf [--level <level.ron>]... [--quiet S] [--transient S] [--blast x,y,z]...";
 
 /// Every level that has water.
-const DEFAULT_LEVELS: [&str; 9] = [
+const DEFAULT_LEVELS: [&str; 13] = [
     "levels/intro.level.ron",
     "levels/island_sea.level.ron",
+    "levels/water_park.level.ron",
+    "levels/cavalcade.level.ron",
     "levels/test_arena.level.ron",
     "levels/skyway.level.ron",
     "levels/subsidence.level.ron",
     "levels/thin_ice.level.ron",
     "levels/wrecking_yard.level.ron",
-    "levels/water_park.level.ron",
     "levels/swim_test.level.ron",
+    "levels/ferry_fish.level.ron",
+    "levels/floating_island.level.ron",
+    "levels/thistle_strait.level.ron",
 ];
 
 /// What to measure.
