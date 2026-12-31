@@ -19,9 +19,10 @@ use std::f32::consts::TAU;
 
 use nalgebra::{Vector2, Vector3, Vector4};
 
-use crate::water::falling::{FallPath, GRAVITY};
+use crate::water::falling::FallPath;
 use crate::water::field::Jet as FieldJet;
 use crate::water::ids::SurfaceId;
+use crate::water::GRAVITY;
 
 use super::curtain::{fan, strip, PLUNGE_LIFT};
 use super::river_mesh::RiverMesh;

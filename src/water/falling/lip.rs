@@ -4,9 +4,7 @@
 use nalgebra::Vector2;
 
 use crate::water::geometry::Step;
-
-/// Gravity, m/s².
-pub const GRAVITY: f32 = 9.81;
+use crate::water::GRAVITY;
 
 /// Least step, m, at which water standing on a floor above the water below
 /// it falls rather than slopes: steeper than 45° across a column.

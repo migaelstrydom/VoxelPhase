@@ -1037,7 +1037,7 @@ simulation, which section 7 needs.
 **☑ Done** (`water::drawn::DrawnWater`), and the five rules are one: a chunk is taken again
 when it or a neighbour was stepped, and tells the neighbours on whose side what changed lies.
 
-### Q3 ✔ `falls.rs` is five modules in one file
+### Q3 ✔ ☑ `falls.rs` is five modules in one file
 
 2,802 lines, 1,973 of them code; `find` alone is 141. It finds falls and holds on
 to them, evens out a row of them, follows an arc to where it lands, settles falls
@@ -1047,6 +1047,12 @@ something only for a jet (`opening`, `fills`, `drowned`), only for a spent fall
 (`spent`, `settling`), or only to the drawing. Two functions need
 `allow(clippy::too_many_arguments)`. The arc itself is worked out three times
 over: `sources::trace`, `falls::land` and `FallPath`.
+
+**☑ Split**, into `field/falls/`: a fall, what it goes over, how water leaves, its arc, falls side by
+side, falls that meet, the water coming down, the room under a roof, and the keeping of them all. No
+part is over 500 lines, `find` asks one question of each face (`over_face`), a fall is made in one
+place, and neither `allow` is left. The water is the same to the bit. A spring's arc keeps its own
+trace: it is thrown upwards, and it asks where the ground is, not the water.
 
 ### Q4 ✔ ☑ `FieldCells` is a blackboard
 
@@ -1085,7 +1091,7 @@ The crate is a library, so the compiler does not report these:
 ripples and the queries. An awake tile's mask is read from 18 × 18 columns in place of 20 × 20 and
 works out no corners.
 
-### Q6 ✔ Constants with several homes
+### Q6 ✔ ☑ Constants with several homes
 
 - Gravity is defined seven times in Rust and twice in the shaders.
 - `MEASURED_DEPTH`, the least depth a discharge is divided by for a speed, has five
@@ -1096,6 +1102,11 @@ works out no corners.
   (`falls.rs:1781`, `sources.rs:24`) are each defined twice.
 - `FILM_DEPTH` names two unrelated things: 5 mm in `field.rs:56`, 0.3 m in
   `field_mesher.rs:546`.
+
+**☑ One home each**: `water::GRAVITY` for all the Rust code, `FOOTPRINT_RISE` with the arcs, and
+`WAKE_DEPTH` and the second `FILM_DEPTH` are gone. `MEASURED_DEPTH` is down to three, one to a
+purpose: what a current is (1 cm), how fast water leaves a lip (2 cm), and whether water is a
+torrent, for foam, fronts and breaking (5 cm).
 
 ### Q7 ✔ ☑ Docs that no longer hold
 

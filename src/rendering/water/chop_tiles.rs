@@ -21,6 +21,8 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use rayon::prelude::*;
 
+use crate::water::GRAVITY;
+
 /// Octave bands of wavelength, longest first.
 pub const CHOP_BANDS: usize = 4;
 
@@ -46,9 +48,6 @@ const SPREAD_POWER: i32 = 4;
 /// against it, which a real sea all but lacks; none would let opposed waves
 /// stand still.
 const AGAINST_WIND: f32 = 0.02;
-
-/// Gravity, m/s².
-const GRAVITY: f32 = 9.81;
 
 /// Seed of the bands' amplitudes and phases.
 const SEED: u64 = 7;

@@ -6,22 +6,17 @@
 use nalgebra::{Point3, Vector3};
 
 use crate::water::geometry::{Column, SpanGraph, SpanIndex, SpanRef};
+use crate::water::GRAVITY;
 
 use super::cells::{FieldCells, CELL_AREA};
-
-/// Gravity, m/s².
-const G: f32 = 9.81;
+use super::falls::FOOTPRINT_RISE;
 
 /// Time step of the landing trace, s.
 const TRACE_STEP: f32 = 0.01;
 
 /// Farthest a neighbour's floor may stand below the floor the arc meets and
-/// still take a share of its water, m.
+/// still take a share of its water, m; `FOOTPRINT_RISE` is the farthest above.
 const FOOTPRINT_DROP: f32 = 1.0;
-
-/// Farthest it may stand above, m: a jet spreads where it lands and down,
-/// not up a bank beside it.
-const FOOTPRINT_RISE: f32 = 0.1;
 
 /// Longest a trace runs before it gives up: water that has not landed by
 /// then has fallen out of the world, s.
@@ -112,7 +107,7 @@ pub fn landing_cells(
 fn trace(graph: &SpanGraph, origin: Point3<f32>, velocity: Vector3<f32>) -> Option<(Column, u8)> {
     let mut t = 0.0;
     while t < TRACE_LIMIT {
-        let p = origin + velocity * t + Vector3::new(0.0, -0.5 * G * t * t, 0.0);
+        let p = origin + velocity * t + Vector3::new(0.0, -0.5 * GRAVITY * t * t, 0.0);
         let column = Column::containing(p.x, p.z);
         if !graph.contains_column(column) {
             return None;

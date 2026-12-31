@@ -21,6 +21,7 @@ use crate::physics::{
 };
 
 use super::falling::Strike;
+use super::gravity::GRAVITY;
 
 /// Water surface and floor level at a single probe point.
 pub struct WaterSample {
@@ -271,7 +272,6 @@ impl WaterSurface for StillWater {
 /// Upward buoyancy on a body's whole envelope, in newtons, as it stands in
 /// `water`, with Earth's gravity.
 pub fn lift(world: &PhysicsWorld, body: RigidBodyHandle, water: &dyn WaterSurface) -> f32 {
-    const GRAVITY: f32 = 9.81;
     let Some(state) = world.body(body) else {
         return 0.0;
     };

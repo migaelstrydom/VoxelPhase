@@ -14,9 +14,9 @@
 
 use nalgebra::{Point3, Vector2};
 
-use crate::water::falling::GRAVITY;
 use crate::water::geometry::{Column, COLUMN_SIZE};
 use crate::water::WaterWorld;
+use crate::water::GRAVITY;
 
 use crate::rendering::water::river_mesh::RiverMesh;
 use crate::rendering::water::vertex::{FallVertex, RiverVertex};

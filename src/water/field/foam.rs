@@ -16,8 +16,8 @@
 //! what made it has stopped. It weighs nothing and pushes nothing: only
 //! what draws the water reads it.
 
-use crate::water::falling::GRAVITY;
 use crate::water::geometry::{SpanChunkCoord, SpanIndex, COLUMN_SIZE};
+use crate::water::GRAVITY;
 
 use super::activity::CALM_DISCHARGE;
 use super::cells::FieldCells;

@@ -11,7 +11,7 @@
 
 use nalgebra::{Point3, Vector2, Vector3};
 
-use super::lip::GRAVITY;
+use crate::water::GRAVITY;
 
 /// Thinnest and thickest a falling sheet is taken to be, m.
 const MIN_SHEET_THICKNESS: f32 = 0.01;

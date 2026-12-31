@@ -20,10 +20,7 @@ use super::activity::CALM_DISCHARGE;
 use super::cells::FieldCells;
 use super::faces::Axis;
 use super::field::WET_DEPTH;
-
-/// Least depth a front's discharge is divided by for its speed, m, so a
-/// film's front is not taken for a torrent.
-const MEASURED_DEPTH: f64 = 0.05;
+use super::foam::MEASURED_DEPTH;
 
 /// Water running out through one face on to ground it has not covered.
 #[derive(Debug, Clone, Copy)]
@@ -92,7 +89,7 @@ pub fn fronts(
                 let crest = upstream.map_or(cells.surface(from), |c| {
                     cells.surface(from).max(cells.surface(c))
                 });
-                let speed = q / behind.max(MEASURED_DEPTH) as f32;
+                let speed = q / (behind as f32).max(MEASURED_DEPTH);
                 let out = normal * outward * speed;
                 Some(Front {
                     top: Point3::new(at.x, cells.surface(from) as f32, at.y),

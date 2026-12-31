@@ -11,6 +11,6 @@ mod lip;
 mod path;
 mod streams;
 
-pub use lip::{along_edge, edge_ends, fall_time, falls, launch, ledge_reach, off_map, GRAVITY};
+pub use lip::{along_edge, edge_ends, fall_time, falls, launch, ledge_reach, off_map};
 pub use path::{FallPath, Slab};
 pub use streams::{FallingWater, Landing, Strike};

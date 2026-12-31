@@ -34,7 +34,7 @@ use super::activity;
 use super::breaking;
 use super::cells::{FieldCells, CELL_AREA};
 use super::conduits;
-use super::currents;
+use super::currents::{self, MEASURED_DEPTH};
 use super::faces::{lay_faces, link_faces, SeaBoundary};
 use super::falls::{Fall, Falls};
 use super::fill::{fill_fed, fill_pool, fill_sea, pool_seed, SpillLevels};
@@ -474,7 +474,6 @@ impl WaterField {
     /// The fastest water anywhere, m/s: each face's discharge over the mean
     /// depth either side, where both sides hold at least `MEASURED_DEPTH`.
     pub fn max_speed(&self) -> f32 {
-        const MEASURED_DEPTH: f64 = 0.01;
         let mut fastest = 0.0f32;
         for (slot, flow) in self.cells.flow.iter().enumerate() {
             for (face, q) in self.cells.ground[slot].faces.iter().zip(&flow.q) {

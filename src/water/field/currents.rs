@@ -15,8 +15,8 @@ use super::faces::Axis;
 use super::field::WET_DEPTH;
 use super::solver::CHUNKS_A_TASK;
 
-/// Least depth a face's discharge is divided by, m.
-const MEASURED_DEPTH: f64 = 0.01;
+/// Least depth a face's discharge is divided by for its current, m.
+pub(super) const MEASURED_DEPTH: f64 = 0.01;
 
 /// Per cell: the sum of its faces' velocities, and how many faces, by axis.
 #[derive(Debug, Clone, Copy, Default)]

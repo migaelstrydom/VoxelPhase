@@ -21,8 +21,8 @@
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
-use crate::water::falling::GRAVITY;
 use crate::water::geometry::{SpanIndex, COLUMN_SIZE};
+use crate::water::GRAVITY;
 
 use super::cells::{FieldCells, FULL_SLACK};
 use super::faces::FaceRef;

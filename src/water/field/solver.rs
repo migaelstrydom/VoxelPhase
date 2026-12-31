@@ -33,9 +33,7 @@ use super::foam::{BREAKING_SPEED, MEASURED_DEPTH};
 use super::limits::Limits;
 use super::open_sea;
 use crate::water::geometry::COLUMN_SIZE;
-
-/// Gravity, m/s².
-const G: f32 = 9.81;
+use crate::water::GRAVITY;
 
 /// Least step between two cells' surfaces at which their face is noted as
 /// a brink, m: a little under the least water falls across
@@ -183,7 +181,7 @@ impl FieldSolver {
         let deepest = (self.stepped.iter())
             .flat_map(|&slot| &cells.water[slot].depth)
             .fold(0.0f64, |deepest, &h| deepest.max(h));
-        let wave = (G * deepest as f32).sqrt() * (1.0 + self.params.froude_limit);
+        let wave = (GRAVITY * deepest as f32).sqrt() * (1.0 + self.params.froude_limit);
         if wave <= 0.0 {
             f32::INFINITY
         } else {
@@ -492,7 +490,7 @@ fn push_faces(cells: &mut FieldCells, p: &FlowParams, dt: f32) {
             continue;
         }
         let q = cells.q(push.face);
-        let most = G * depth * PUSH_SLOPE;
+        let most = GRAVITY * depth * PUSH_SLOPE;
         let pushed = q + push.rate.clamp(-most, most) * dt;
         let driven = push.speed * depth;
         *cells.q_mut(push.face) = if push.speed >= 0.0 {
@@ -514,7 +512,7 @@ fn boundary_discharge(bed: f32, surface: f32, outside: Option<f32>, p: &FlowPara
             if depth <= p.dry_depth {
                 0.0
             } else {
-                p.froude_limit * depth * (G * depth).sqrt()
+                p.froude_limit * depth * (GRAVITY * depth).sqrt()
             }
         }
         Some(sea) => {
@@ -522,8 +520,8 @@ fn boundary_discharge(bed: f32, surface: f32, outside: Option<f32>, p: &FlowPara
             if depth <= p.dry_depth {
                 return 0.0;
             }
-            let limit = p.froude_limit * depth * (G * depth).sqrt();
-            ((G * depth).sqrt() * (surface - sea)).clamp(-limit, limit)
+            let limit = p.froude_limit * depth * (GRAVITY * depth).sqrt();
+            ((GRAVITY * depth).sqrt() * (surface - sea)).clamp(-limit, limit)
         }
     }
 }
@@ -533,15 +531,15 @@ fn boundary_discharge(bed: f32, surface: f32, outside: Option<f32>, p: &FlowPara
 pub(super) fn friction(q: f32, depth: f32, dt: f32, p: &FlowParams) -> f32 {
     let still = p.still_drag * dt * (-(q.abs() / depth) / p.still_speed).exp() * depth
         / (depth + p.still_depth);
-    still + G * dt * p.manning_n * p.manning_n * q.abs() / depth.powf(7.0 / 3.0)
+    still + GRAVITY * dt * p.manning_n * p.manning_n * q.abs() / depth.powf(7.0 / 3.0)
 }
 
 /// One face's momentum: gravity down the surface's slope against Manning
 /// friction and the still drag, treated implicitly so they never reverse the
 /// flow, then capped.
 fn inertial(q: f32, depth: f32, slope: f32, dt: f32, p: &FlowParams) -> f32 {
-    let q = (q - G * depth * dt * slope) / (1.0 + friction(q, depth, dt, p));
-    let limit = p.froude_limit * depth * (G * depth).sqrt();
+    let q = (q - GRAVITY * depth * dt * slope) / (1.0 + friction(q, depth, dt, p));
+    let limit = p.froude_limit * depth * (GRAVITY * depth).sqrt();
     q.clamp(-limit, limit)
 }
 

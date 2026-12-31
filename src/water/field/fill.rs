@@ -8,6 +8,7 @@ use std::collections::BinaryHeap;
 use rustc_hash::FxHashSet;
 
 use crate::water::geometry::{Column, SpanGraph, SpanRef, COLUMN_SIZE, ORTHOGONAL};
+use crate::water::GRAVITY;
 
 use super::cells::FieldCells;
 use super::faces::SeaBoundary;
@@ -235,9 +236,8 @@ const LIP_BAND: f32 = 0.1;
 /// Head over a lip `width` m wide carrying `discharge` m³/s, m: the water
 /// crosses at critical depth, two thirds of the head.
 fn weir_head(discharge: f32, width: f32) -> f32 {
-    const G: f32 = 9.81;
     let q = discharge / width;
-    1.5 * (q * q / G).cbrt()
+    1.5 * (q * q / GRAVITY).cbrt()
 }
 
 /// Whether a column lies on the map's edge: beside one outside the graph or

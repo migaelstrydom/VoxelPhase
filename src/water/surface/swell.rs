@@ -12,8 +12,7 @@
 
 use nalgebra::Vector2;
 
-/// Gravity for the dispersion relation, m/s².
-const GRAVITY: f32 = 9.81;
+use crate::water::GRAVITY;
 
 /// One component of the spectrum.
 #[derive(Debug, Clone, Copy, PartialEq)]

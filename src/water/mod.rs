@@ -18,6 +18,7 @@ pub mod drawn;
 pub mod falling;
 pub mod field;
 pub mod geometry;
+mod gravity;
 pub mod ids;
 pub mod query;
 pub mod sleep_tracker;
@@ -30,6 +31,7 @@ pub use coupling::{
     WaveBodyCoupler, WaveCouplingConfig,
 };
 pub use field::{PumpId, PumpPlacement};
+pub use gravity::GRAVITY;
 pub use query::{WaterQuery, WaterSample as WaterPointSample};
 pub use sleep_tracker::WaterSleepTracker;
 pub use world::WaterWorld;

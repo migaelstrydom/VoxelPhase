@@ -30,10 +30,11 @@ use smallvec::SmallVec;
 
 use crate::utils::math::smoothstep;
 use crate::water::drawn::{DrawnFall, DrawnWater};
-use crate::water::falling::{along_edge, edge_ends, fall_time, GRAVITY};
+use crate::water::falling::{along_edge, edge_ends, fall_time};
 use crate::water::field::{Fall, WaterField};
 use crate::water::geometry::COLUMN_SIZE;
 use crate::water::ids::SurfaceId;
+use crate::water::GRAVITY;
 
 use super::river_mesh::RiverMesh;
 use super::vertex::{FallVertex, RiverVertex};
