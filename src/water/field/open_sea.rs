@@ -126,22 +126,25 @@ pub(super) fn lay(cells: &mut FieldCells, slot: usize) -> f64 {
 /// Whether the water awake beside chunk `slot`, whose open sea holds its level
 /// asleep, does more than it can be left to swallow.
 pub(super) fn is_roused(cells: &FieldCells, slot: usize) -> bool {
-    cells.faces_round(slot).any(|at| {
-        let (a, b) = (cells.owner(at), cells.face(at).b);
-        let (here, there) = if a.slot as usize == slot {
-            (a, b)
-        } else {
-            (b, a)
-        };
-        if !cells.awake(there.slot as usize) {
-            return false;
-        }
-        let Some(deep) = depth_at_sea(cells, here) else {
-            return false;
-        };
-        let off = depth_at_sea(cells, there).map(|deep| (cells.depth(there) - deep).abs());
-        cells.q(at).abs() as f64 > WAKE_SPEED * deep || off.is_some_and(|off| off > WAKE_RISE)
-    })
+    let mut beside = cells.behind(slot).chain(cells.beyond(slot));
+    let shares_a_face = beside.any(|slot| cells.awake(slot));
+    shares_a_face
+        && cells.faces_round(slot).any(|at| {
+            let (a, b) = (cells.owner(at), cells.face(at).b);
+            let (here, there) = if a.slot as usize == slot {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            if !cells.awake(there.slot as usize) {
+                return false;
+            }
+            let Some(deep) = depth_at_sea(cells, here) else {
+                return false;
+            };
+            let off = depth_at_sea(cells, there).map(|deep| (cells.depth(there) - deep).abs());
+            cells.q(at).abs() as f64 > WAKE_SPEED * deep || off.is_some_and(|off| off > WAKE_RISE)
+        })
 }
 
 /// Put the open sea in chunk `slot`, asleep, back at the depths its cells

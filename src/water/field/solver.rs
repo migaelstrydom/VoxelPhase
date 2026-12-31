@@ -49,8 +49,8 @@ const PUSH_SLOPE: f32 = 0.05;
 /// Face width and the distance between cell centres, m.
 const DX: f32 = COLUMN_SIZE;
 
-/// Fewest chunks worth handing a thread: about 30 µs of work.
-const CHUNKS_A_TASK: usize = 4;
+/// Fewest chunks worth handing a thread: some 10 to 30 µs of work.
+pub(super) const CHUNKS_A_TASK: usize = 4;
 
 /// The constants of the flow law.
 #[derive(Debug, Clone, Copy)]

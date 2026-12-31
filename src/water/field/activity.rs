@@ -78,7 +78,7 @@ pub(super) fn settle(cells: &mut FieldCells, dt: f32) -> f64 {
             continue;
         }
         let holds_sea = open_sea::is_calm(cells, slot);
-        let calm = holds_sea || fastest_round(cells, slot) < CALM_DISCHARGE;
+        let calm = holds_sea || is_calm(cells, slot);
         let calm_for = if calm { activity.calm_for + dt } else { 0.0 };
         cells.activity[slot].calm_for = calm_for;
         if calm_for >= SLEEP_AFTER {
@@ -100,11 +100,12 @@ pub(super) fn settle(cells: &mut FieldCells, dt: f32) -> f64 {
     sunk
 }
 
-/// The most any face round chunk `slot`, or the map's edge there, carries.
-fn fastest_round(cells: &FieldCells, slot: usize) -> f32 {
-    let edge = cells.flow[slot].out.iter().copied();
-    (cells.faces_round(slot).map(|at| cells.q(at)).chain(edge))
-        .fold(0.0, |fastest, q| q.abs().max(fastest))
+/// Whether nothing runs faster than `CALM_DISCHARGE` over the faces round
+/// chunk `slot`, or over the map's edge there.
+fn is_calm(cells: &FieldCells, slot: usize) -> bool {
+    let calm = |q: f32| q.abs() < CALM_DISCHARGE;
+    cells.faces_round(slot).all(|at| calm(cells.q(at)))
+        && cells.flow[slot].out.iter().all(|&out| calm(out))
 }
 
 /// Stop the water of a chunk gone to sleep, on every face but those that run

@@ -34,7 +34,7 @@ use super::activity;
 use super::breaking;
 use super::cells::{FieldCells, CELL_AREA};
 use super::conduits;
-use super::currents::Currents;
+use super::currents;
 use super::faces::{lay_faces, link_faces, SeaBoundary};
 use super::falls::{Fall, Falls};
 use super::fill::{fill_fed, fill_pool, fill_sea, pool_seed, SpillLevels};
@@ -110,7 +110,6 @@ pub struct WaterField {
     graph: SpanGraph,
     cells: FieldCells,
     solver: FieldSolver,
-    currents: Currents,
     sources: Vec<Source>,
     sinks: Vec<Sink>,
     pumps: Pumps,
@@ -218,7 +217,6 @@ impl WaterField {
             graph,
             cells,
             solver: FieldSolver::new(params),
-            currents: Currents::default(),
             sources,
             sinks,
             pumps: Pumps::default(),
@@ -324,7 +322,7 @@ impl WaterField {
         moving.extend(downstream);
         moving.sort_unstable();
         moving.dedup();
-        self.currents.refresh(&mut self.cells, &moving);
+        currents::refresh(&mut self.cells, &moving);
         conduits::find(&mut self.cells, &stepped.pressed);
         let brinks = Some(&stepped.brinks[..]);
         self.ledger.sunk += self.falls.find(&self.graph, &mut self.cells, brinks, dt);
