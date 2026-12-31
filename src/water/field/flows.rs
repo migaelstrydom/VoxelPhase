@@ -43,7 +43,7 @@ pub(super) struct Flows<'a> {
 
 impl<'a> Flows<'a> {
     /// What a discharge moves over a face, m³.
-    fn volume(&self, q: f32) -> f64 {
+    pub fn volume(&self, q: f32) -> f64 {
         (q * COLUMN_SIZE * self.dt) as f64
     }
 

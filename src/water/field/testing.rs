@@ -1,5 +1,5 @@
-//! Hand-laid fields for the field's own tests: one chunk, one span to a
-//! column.
+//! Hand-laid fields for the field's own tests: most of them one chunk, one
+//! span to a column.
 
 use crate::water::geometry::{
     Column, RemapEntry, Span, SpanChunk, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, SpanRemap,
@@ -43,16 +43,36 @@ pub fn chunk_of(span: impl Fn(i32, i32) -> Span) -> (SpanGraph, FieldCells) {
 /// bottom to top: ground over a cave. `cell` does not find its cells;
 /// `FieldCells::index` does.
 pub fn stacked(spans: impl Fn(i32, i32) -> Vec<Span>) -> (SpanGraph, FieldCells) {
-    let coord = SpanChunkCoord { x: 0, z: 0 };
-    let columns: Vec<Vec<Span>> = (0..COLUMNS_PER_CHUNK as i32)
-        .map(|local| spans(local % CHUNK_COLUMNS, local / CHUNK_COLUMNS))
-        .collect();
-    let mut graph = SpanGraph::new(coord, coord);
-    graph.replace_chunk(coord, SpanChunk::from_columns(&columns, 1));
+    chunks_of(1, 1, spans)
+}
+
+/// `stacked` over `width` by `length` chunks, every one of them awake.
+pub fn chunks_of(
+    width: i32,
+    length: i32,
+    spans: impl Fn(i32, i32) -> Vec<Span>,
+) -> (SpanGraph, FieldCells) {
+    let first = SpanChunkCoord { x: 0, z: 0 };
+    let last = SpanChunkCoord {
+        x: width - 1,
+        z: length - 1,
+    };
+    let mut graph = SpanGraph::new(first, last);
+    for (z, x) in (0..length).flat_map(|z| (0..width).map(move |x| (z, x))) {
+        let coord = SpanChunkCoord { x, z };
+        let columns: Vec<Vec<Span>> = (0..COLUMNS_PER_CHUNK)
+            .map(|local| coord.column(local))
+            .map(|column| spans(column.i, column.k))
+            .collect();
+        graph.replace_chunk(coord, SpanChunk::from_columns(&columns, 1));
+    }
     let mut cells = FieldCells::build(&graph);
-    lay_faces(&mut cells, 0, &graph, None);
-    link_faces(&mut cells, &[0]);
-    cells.wake(0);
+    let all: Vec<usize> = (0..cells.len()).collect();
+    for &slot in &all {
+        lay_faces(&mut cells, slot, &graph, None);
+        cells.wake(slot);
+    }
+    link_faces(&mut cells, &all);
     (graph, cells)
 }
 

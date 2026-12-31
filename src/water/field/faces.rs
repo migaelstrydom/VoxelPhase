@@ -11,6 +11,7 @@ use crate::water::geometry::{
 };
 
 use super::cells::FieldCells;
+use super::ground::ChunkGround;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Horizontal axis a face is normal to.
@@ -79,7 +80,7 @@ pub struct Push {
 }
 
 /// A face, by its owning chunk's slot and its place in that chunk's list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FaceRef {
     pub slot: u32,
     pub index: u32,
@@ -256,7 +257,24 @@ pub fn link_faces(cells: &mut FieldCells, slots: &[usize]) {
     }
     for &slot in slots {
         cells.ground[slot].inbound = inbound(cells, slot);
+        cells.ground[slot].crowd = crowd(&cells.ground[slot], slot);
     }
+}
+
+/// The most faces any one cell of `ground`, the chunk in `slot`, has.
+fn crowd(ground: &ChunkGround, slot: usize) -> u32 {
+    let mut faces = vec![0; ground.len()];
+    for face in &ground.faces {
+        faces[face.a as usize] += 1;
+        if face.b.slot as usize == slot {
+            faces[face.b.flat as usize] += 1;
+        }
+    }
+    let inbound = ground.inbound.iter().map(|inbound| inbound.cell);
+    for cell in inbound.chain(ground.boundary.iter().map(|face| face.cell)) {
+        faces[cell as usize] += 1;
+    }
+    faces.into_iter().max().unwrap_or(0)
 }
 
 /// The faces of the chunks to `slot`'s −z and −x that reach into it.

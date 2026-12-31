@@ -18,6 +18,7 @@
 //! Only a straight run between two free surfaces is a conduit. A tunnel
 //! that bends, or ends blind, is left to the solver's own law.
 
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
 use crate::water::falling::GRAVITY;
@@ -104,32 +105,15 @@ pub(super) fn drive(cells: &mut FieldCells, p: &FlowParams, dt: f32) {
 
 /// The conduit through `start`: the faces back and on along its axis
 /// through every full cell, to a cell with a free surface at each end.
-/// None where the run ends blind, or runs on too far to follow.
-fn through(cells: &FieldCells, start: FaceRef) -> Option<Conduit> {
+/// None where the run ends blind, or runs on too far to follow: as it would
+/// from any face of it, so those followed are put in `blind`, and a run that
+/// comes to one of them is not followed again.
+fn through(cells: &FieldCells, start: FaceRef, blind: &mut FxHashSet<FaceRef>) -> Option<Conduit> {
     let mut faces: SmallVec<[FaceRef; 6]> = smallvec::smallvec![start];
-    let mut at = start;
-    let low = loop {
-        let cell = cells.owner(at);
-        if !cells.full(cell) {
-            break cell;
-        }
-        at = cells.face(at).behind?;
-        faces.insert(0, at);
-        if faces.len() > LONGEST {
-            return None;
-        }
-    };
-    let mut at = start;
-    let high = loop {
-        let cell = cells.face(at).b;
-        if !cells.full(cell) {
-            break cell;
-        }
-        at = cells.face(at).ahead?;
-        faces.push(at);
-        if faces.len() > LONGEST {
-            return None;
-        }
+    let ends = follow(cells, start, &mut faces, blind);
+    let Some([low, high]) = ends else {
+        blind.extend(faces);
+        return None;
     };
     let middle = |at: FaceRef| {
         let face = cells.face(at);
@@ -147,6 +131,45 @@ fn through(cells: &FieldCells, start: FaceRef) -> Option<Conduit> {
         ends: [low, high],
         throat,
     })
+}
+
+/// Follow the run through `start` to the cell with a free surface at each end
+/// of it, and put its faces in `faces`, in order. None where it has not got
+/// both, or comes to a face known to be `blind`.
+fn follow(
+    cells: &FieldCells,
+    start: FaceRef,
+    faces: &mut SmallVec<[FaceRef; 6]>,
+    blind: &FxHashSet<FaceRef>,
+) -> Option<[SpanIndex; 2]> {
+    let goes_on = |at: FaceRef, faces: &SmallVec<[FaceRef; 6]>| {
+        faces.len() <= LONGEST && !blind.contains(&at)
+    };
+    let mut at = start;
+    let low = loop {
+        let cell = cells.owner(at);
+        if !cells.full(cell) {
+            break cell;
+        }
+        at = cells.face(at).behind?;
+        faces.insert(0, at);
+        if !goes_on(at, faces) {
+            return None;
+        }
+    };
+    let mut at = start;
+    let high = loop {
+        let cell = cells.face(at).b;
+        if !cells.full(cell) {
+            break cell;
+        }
+        at = cells.face(at).ahead?;
+        faces.push(at);
+        if !goes_on(at, faces) {
+            return None;
+        }
+    };
+    Some([low, high])
 }
 
 /// Take every face out of the conduit it was in. A face laid again since
@@ -176,11 +199,13 @@ pub(super) fn is_pressed(cells: &FieldCells, at: FaceRef) -> bool {
 /// solver last stepped. Every conduit has at least one.
 pub(super) fn find(cells: &mut FieldCells, pressed: &[FaceRef]) {
     dissolve(cells);
+    let mut blind = FxHashSet::default();
     for &start in pressed {
-        if cells.flow[start.slot as usize].conduit[start.index as usize].is_some() {
+        let found = cells.flow[start.slot as usize].conduit[start.index as usize].is_some();
+        if found || blind.contains(&start) {
             continue;
         }
-        let Some(conduit) = through(cells, start) else {
+        let Some(conduit) = through(cells, start, &mut blind) else {
             continue;
         };
         let index = cells.conduits.len() as u32;

@@ -16,6 +16,7 @@
 use crate::water::geometry::SpanIndex;
 
 use super::cells::{FieldCells, CELL_AREA};
+use super::faces::FaceRef;
 use super::flows::{flown, Flow, Flows, Taker};
 
 /// The most times a substep fits the cells' inflows again after cutting
@@ -30,6 +31,9 @@ const REFITS: usize = 16;
 pub(super) const CUT_VOLUME: f64 = 0.01 * CELL_AREA;
 
 /// The shares of every cell's flows that move, by chunk and then by cell.
+///
+/// Most chunks need none worked out: in deep water no cell is asked for what
+/// it holds, and under open sky every cell has room.
 #[derive(Debug, Default)]
 pub(super) struct Limits {
     /// Volume asked of the cell this substep, m³.
@@ -40,6 +44,13 @@ pub(super) struct Limits {
     give: Vec<Vec<f64>>,
     /// The share of its offered inflow it has room for.
     take: Vec<Vec<f64>>,
+    /// Per chunk: whether every cell can give all it is asked for, and
+    /// whether every cell has room for all it is offered. Its shares are then
+    /// not worked out.
+    gives_all: Vec<bool>,
+    takes_all: Vec<bool>,
+    /// Per stepped chunk: the most any of its own faces carries, m²/s.
+    fastest: Vec<f32>,
     /// The chunks with a cell whose share of its inflow was just cut, or
     /// whose water was held back from falling.
     cut: Vec<usize>,
@@ -61,13 +72,21 @@ impl Limits {
                 buffer[slot].resize(cells.ground[slot].len(), 0.0);
             }
         }
+        self.gives_all.resize(cells.len(), false);
+        self.takes_all.clear();
+        (self.takes_all).extend(cells.ground.iter().map(|ground| !ground.roofed));
+        self.fastest.resize(cells.len(), 0.0);
     }
 
     /// Fit the shares to what `flows` ask of the cells of the chunks
     /// `touched` and offer them.
     pub fn fit(&mut self, flows: Flows, touched: &[usize]) {
         let cells = flows.cells;
+        self.find_deep(&flows, touched);
         for &slot in touched {
+            if self.gives_all[slot] {
+                continue;
+            }
             let demand = &mut self.demand[slot];
             demand.fill(0.0);
             flows.round(slot, |flow| {
@@ -85,35 +104,84 @@ impl Limits {
             }
         }
         self.cut.clear();
+        self.hold_back_falls(&flows, touched);
+        let mut leaning = false;
         for &slot in touched {
-            let offered = &mut self.offered[slot];
-            let (give, cut) = (&self.give, &mut self.cut);
+            if self.takes_all[slot] {
+                continue;
+            }
+            let mut offered = std::mem::take(&mut self.offered[slot]);
             offered.fill(0.0);
             flows.round(slot, |flow| {
-                let given = flow.volume * share(give, flow.giver);
-                match flow.taker {
-                    Taker::Across(taker) if taker.slot as usize == slot => {
-                        offered[taker.flat as usize] += given;
+                if let Taker::Across(taker) = flow.taker {
+                    if taker.slot as usize == slot {
+                        offered[taker.flat as usize] += flow.volume * self.give(flow.giver);
                     }
-                    Taker::Air(flight) if flow.giver.slot as usize == slot => {
-                        let flight = flows.flight(&flow, flight);
-                        if given * (1.0 - flown(flight, given)) > CUT_VOLUME {
-                            cut.push(slot);
-                        }
-                    }
-                    Taker::Across(_) | Taker::Air(_) => {}
                 }
             });
             for (cell, volume) in flows.past_edge(slot).filter(|&(_, volume)| volume < 0.0) {
                 offered[cell] -= volume;
             }
-        }
-        let mut leaning = false;
-        for &slot in touched {
+            self.offered[slot] = offered;
             leaning |= self.fit_takes(cells, slot, false);
         }
         if leaning {
             self.refit(flows, touched);
+        }
+    }
+
+    /// Find the chunks whose every cell holds more than its faces could ask
+    /// of it, each carrying as much as the fastest face round the chunk. One
+    /// under a roof is never left out: what its cells pass on is room for
+    /// what they take.
+    fn find_deep(&mut self, flows: &Flows, touched: &[usize]) {
+        let cells = flows.cells;
+        for &slot in touched {
+            let flow = &cells.flow[slot];
+            self.fastest[slot] = if flows.stepped[slot] {
+                (flow.q.iter().chain(&flow.out)).fold(0.0, |most, q| q.abs().max(most))
+            } else {
+                0.0
+            };
+        }
+        let width = cells.width().max(1) as usize;
+        for &slot in touched {
+            let ground = &cells.ground[slot];
+            self.gives_all[slot] = !ground.roofed && {
+                let behind = [
+                    (slot % width > 0).then(|| slot - 1),
+                    slot.checked_sub(width),
+                ];
+                let fastest = (behind.into_iter().flatten())
+                    .filter(|&owner| flows.stepped[owner])
+                    .map(|owner| self.fastest[owner])
+                    .fold(self.fastest[slot], f32::max);
+                // A little over, for what the sum of them rounds to.
+                let asked = 1.001 * flows.volume(fastest) * ground.crowd as f64;
+                let depths = &cells.water[slot].depth;
+                asked == 0.0 || depths.iter().all(|&depth| depth * CELL_AREA > asked)
+            };
+        }
+    }
+
+    /// Note the chunks whose water a fall has no room to bring down.
+    fn hold_back_falls(&mut self, flows: &Flows, touched: &[usize]) {
+        for &slot in touched.iter().filter(|&&slot| flows.stepped[slot]) {
+            for flight in &flows.cells.flow[slot].flights {
+                let at = FaceRef {
+                    slot: slot as u32,
+                    index: flight.face,
+                };
+                let Some(flow) = flows.over(at) else {
+                    continue;
+                };
+                if let Taker::Air(_) = flow.taker {
+                    let given = flow.volume * self.give(flow.giver);
+                    if given * (1.0 - flown(flight, given)) > CUT_VOLUME {
+                        self.cut.push(flow.giver.slot as usize);
+                    }
+                }
+            }
         }
     }
 
@@ -174,31 +242,32 @@ impl Limits {
                     slot.checked_sub(width),
                     Some(slot + width),
                 ];
-                let is_touched = |s: &usize| touched.binary_search(s).is_ok();
-                round.extend(beside.into_iter().flatten().filter(is_touched));
+                // Only a cell under a roof counts on what it passes on.
+                let counts = |s: &usize| touched.binary_search(s).is_ok() && !self.takes_all[*s];
+                round.extend(beside.into_iter().flatten().filter(counts));
             }
             round.sort_unstable();
             round.dedup();
             for &slot in &round {
-                let demand = &mut self.demand[slot];
-                let (give, take) = (&self.give[slot], &self.take);
+                let mut demand = std::mem::take(&mut self.demand[slot]);
                 demand.fill(0.0);
                 flows.round(slot, |flow| {
                     if flow.giver.slot as usize != slot {
                         return;
                     }
-                    let giver = flow.giver.flat as usize;
                     let taken = match flow.taker {
-                        Taker::Across(taker) => share(take, taker),
+                        Taker::Across(taker) => self.take(taker),
                         Taker::Air(flight) => {
-                            flown(flows.flight(&flow, flight), flow.volume * give[giver])
+                            let given = flow.volume * self.give(flow.giver);
+                            flown(flows.flight(&flow, flight), given)
                         }
                     };
-                    demand[giver] += flow.volume * taken;
+                    demand[flow.giver.flat as usize] += flow.volume * taken;
                 });
                 for (cell, volume) in flows.past_edge(slot).filter(|&(_, volume)| volume > 0.0) {
                     demand[cell] += volume;
                 }
+                self.demand[slot] = demand;
             }
             for &slot in &round {
                 self.fit_takes(cells, slot, true);
@@ -210,9 +279,9 @@ impl Limits {
     /// How much of a flow moves, m³.
     #[inline]
     pub fn moved(&self, flows: &Flows, flow: &Flow) -> f64 {
-        let give = share(&self.give, flow.giver);
+        let give = self.give(flow.giver);
         match flow.taker {
-            Taker::Across(taker) => flow.volume * (give * share(&self.take, taker)),
+            Taker::Across(taker) => flow.volume * (give * self.take(taker)),
             Taker::Air(flight) => {
                 let given = flow.volume * give;
                 given * flown(flows.flight(flow, flight), given)
@@ -223,11 +292,36 @@ impl Limits {
     /// The share that moves of what passes the map's edge from a cell of chunk
     /// `slot`, or, `inwards`, into it.
     pub fn past_edge(&self, slot: usize, cell: usize, inwards: bool) -> f64 {
-        let shares = if inwards { &self.take } else { &self.give };
-        shares[slot][cell]
+        let at = SpanIndex {
+            slot: slot as u32,
+            flat: cell as u32,
+        };
+        if inwards {
+            self.take(at)
+        } else {
+            self.give(at)
+        }
     }
-}
 
-fn share(shares: &[Vec<f64>], at: SpanIndex) -> f64 {
-    shares[at.slot as usize][at.flat as usize]
+    /// The share of what it is asked for that a cell can give.
+    #[inline]
+    fn give(&self, at: SpanIndex) -> f64 {
+        let slot = at.slot as usize;
+        if self.gives_all[slot] {
+            1.0
+        } else {
+            self.give[slot][at.flat as usize]
+        }
+    }
+
+    /// The share of what it is offered that a cell has room for.
+    #[inline]
+    fn take(&self, at: SpanIndex) -> f64 {
+        let slot = at.slot as usize;
+        if self.takes_all[slot] {
+            1.0
+        } else {
+            self.take[slot][at.flat as usize]
+        }
+    }
 }

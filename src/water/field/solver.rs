@@ -22,7 +22,9 @@
 //! Each pass of a substep writes only its chunk's own faces or cells, and
 //! reads whatever it needs of the others' as the pass before left it.
 
-use super::cells::{FieldCells, CELL_AREA};
+use rayon::prelude::*;
+
+use super::cells::{ChunkFlow, FieldCells, CELL_AREA};
 use super::conduits;
 use super::conduits::is_pressed;
 use super::faces::{Face, FaceRef};
@@ -45,6 +47,9 @@ const PUSH_SLOPE: f32 = 0.05;
 
 /// Face width and the distance between cell centres, m.
 const DX: f32 = COLUMN_SIZE;
+
+/// Fewest chunks worth handing a thread: about 30 µs of work.
+const CHUNKS_A_TASK: usize = 4;
 
 /// Depth a flux must change a sleeping chunk's cell by to wake the chunk, m.
 const WAKE_DEPTH: f64 = 1.0e-5;
@@ -136,6 +141,15 @@ struct Carried {
     depth: f32,
     /// How far the surface across it stands over its owner's, m.
     step: f32,
+}
+
+/// One chunk's momentum update: what it writes, held apart from the cells
+/// while it reads them.
+struct Update {
+    slot: usize,
+    flow: ChunkFlow,
+    /// The brinks it meets, by face.
+    brinks: Vec<u32>,
 }
 
 /// Steps the field. Holds only scratch space between calls.
@@ -247,41 +261,56 @@ impl FieldSolver {
         self.note_faces(cells, stats)
     }
 
-    /// The momentum update on every stepped face.
+    /// The momentum update on every stepped face, on threads: most of what a
+    /// step costs.
     fn update_faces(&mut self, cells: &mut FieldCells, dt: f32) {
-        for &slot in &self.stepped {
-            carry(cells, slot, &mut self.carried[slot]);
-        }
+        let is_stepped = &self.is_stepped;
+        (self.carried.par_iter_mut().enumerate())
+            .with_min_len(CHUNKS_A_TASK)
+            .filter(|(slot, _)| is_stepped[*slot])
+            .for_each(|(slot, carried)| carry(cells, slot, carried));
+        let mut updates: Vec<Update> = (self.stepped.iter())
+            .map(|&slot| Update {
+                slot,
+                flow: std::mem::take(&mut cells.flow[slot]),
+                brinks: std::mem::take(&mut self.brinks[slot]),
+            })
+            .collect();
         let share = 1.0 - (-self.params.mixing * dt).exp();
-        for &slot in &self.stepped {
-            let mut flow = std::mem::take(&mut cells.flow[slot]);
-            let mut brinks = std::mem::take(&mut self.brinks[slot]);
-            brinks.clear();
-            let p = &self.params;
-            let ground = &cells.ground[slot];
-            for (index, face) in ground.faces.iter().enumerate() {
-                let was = self.carried[slot][index];
-                let in_conduit = flow.conduit[index].is_some();
-                if !in_conduit && was.depth <= p.dry_depth {
-                    flow.q[index] = 0.0;
-                    continue;
-                }
-                if was.step.abs() >= BRINK_STEP {
-                    brinks.push(index as u32);
-                }
-                if !in_conduit {
-                    let mixed = self.mixed(cells, face, was, share);
-                    flow.q[index] = inertial(mixed, was.depth, was.step / DX, dt, p);
-                }
-            }
-            let depth = &cells.water[slot].depth;
-            for (face, out) in ground.boundary.iter().zip(&mut flow.out) {
-                let bed = ground.bed[face.cell as usize];
-                let surface = (bed as f64 + depth[face.cell as usize]) as f32;
-                *out = boundary_discharge(bed, surface, face.outside, p);
-            }
+        (updates.par_iter_mut())
+            .with_min_len(CHUNKS_A_TASK)
+            .for_each(|update| self.update_chunk(cells, update, share, dt));
+        for Update { slot, flow, brinks } in updates {
             cells.flow[slot] = flow;
             self.brinks[slot] = brinks;
+        }
+    }
+
+    /// The momentum update on the faces of one chunk, `share` of each one's
+    /// speed evened out (`mixed`).
+    fn update_chunk(&self, cells: &FieldCells, update: &mut Update, share: f32, dt: f32) {
+        let Update { slot, flow, brinks } = update;
+        let (p, ground) = (&self.params, &cells.ground[*slot]);
+        brinks.clear();
+        for (index, (face, &was)) in ground.faces.iter().zip(&self.carried[*slot]).enumerate() {
+            let in_conduit = flow.conduit[index].is_some();
+            if !in_conduit && was.depth <= p.dry_depth {
+                flow.q[index] = 0.0;
+                continue;
+            }
+            if was.step.abs() >= BRINK_STEP {
+                brinks.push(index as u32);
+            }
+            if !in_conduit {
+                let mixed = self.mixed(cells, face, was, share);
+                flow.q[index] = inertial(mixed, was.depth, was.step / DX, dt, p);
+            }
+        }
+        let depth = &cells.water[*slot].depth;
+        for (face, out) in ground.boundary.iter().zip(&mut flow.out) {
+            let bed = ground.bed[face.cell as usize];
+            let surface = (bed as f64 + depth[face.cell as usize]) as f32;
+            *out = boundary_discharge(bed, surface, face.outside, p);
         }
     }
 
@@ -526,8 +555,8 @@ fn inertial(q: f32, depth: f32, slope: f32, dt: f32, p: &FlowParams) -> f32 {
 mod tests {
     use super::*;
     use crate::water::field::limits::CUT_VOLUME;
-    use crate::water::field::testing::{basin, cell, open, roofed};
-    use crate::water::geometry::CHUNK_COLUMNS;
+    use crate::water::field::testing::{basin, cell, chunks_of, open, roofed};
+    use crate::water::geometry::{Column, CHUNK_COLUMNS};
 
     #[test]
     fn a_cave_whose_way_on_is_shut_fills_no_fuller_than_its_roof() {
@@ -559,5 +588,53 @@ mod tests {
         );
         assert!(cells.full(cell(11, 5)), "it has filled to its end");
         assert!((cells.volume() - before).abs() < 1.0e-9 * before);
+    }
+
+    /// A heap of water let go over 6 × 5 chunks of rolling ground with caves
+    /// under it here and there, stepped on `threads` threads: every depth and
+    /// discharge it ends with, and the faces its last step noted.
+    fn let_go(threads: usize) -> (Vec<u64>, Vec<u32>, Vec<FaceRef>) {
+        let ground = |i: i32, k: i32| (0.7 * i as f32).sin() + (0.4 * k as f32).cos();
+        let (graph, mut cells) = chunks_of(6, 5, |i, k| {
+            let ground = ground(i, k);
+            let cave = (i % 7 < 3).then(|| roofed(ground - 2.0, ground - 1.2));
+            cave.into_iter().chain([open(ground)]).collect()
+        });
+        for (i, k) in (20..60).flat_map(|i| (10..50).map(move |k| (i, k))) {
+            for (ordinal, span) in graph.spans(Column::new(i, k)).iter().enumerate() {
+                let at = (cells.index(&graph, Column::new(i, k), ordinal as u8)).unwrap();
+                let room = (span.ceiling - span.bed) as f64;
+                *cells.depth_mut(at) = (3.0 - 0.02 * (i - 20) as f64).min(room);
+            }
+        }
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build();
+        let noted = pool.unwrap().install(|| {
+            let mut solver = FieldSolver::default();
+            let mut noted = Vec::new();
+            for _ in 0..90 {
+                let stepped = solver.step(&mut cells, 1.0 / 60.0);
+                conduits::find(&mut cells, &stepped.pressed);
+                noted = [stepped.brinks, stepped.pressed, stepped.fast].concat();
+            }
+            noted
+        });
+        let depths = cells.water.iter().flat_map(|water| &water.depth);
+        let discharges = (cells.flow.iter()).flat_map(|flow| flow.q.iter().chain(&flow.out));
+        (
+            depths.map(|depth| depth.to_bits()).collect(),
+            discharges.map(|q| q.to_bits()).collect(),
+            noted,
+        )
+    }
+
+    #[test]
+    fn water_runs_the_same_to_the_bit_on_one_thread_and_on_many() {
+        let (depths, discharges, noted) = let_go(1);
+        let ran = discharges.iter().filter(|&&q| f32::from_bits(q) != 0.0);
+        assert!(ran.count() > 5000 && !noted.is_empty(), "it is running");
+        let (on_many, ran_on_many, noted_on_many) = let_go(4);
+        assert!(depths == on_many, "the depths differ");
+        assert!(discharges == ran_on_many, "the discharges differ");
+        assert!(noted == noted_on_many, "the faces noted differ");
     }
 }

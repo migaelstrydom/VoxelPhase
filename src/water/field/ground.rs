@@ -28,6 +28,10 @@ pub struct ChunkGround {
     /// that order and then their own. With its own faces, all the water that
     /// comes into its cells or leaves them.
     pub inbound: Vec<Inbound>,
+    /// Whether any of its cells lies under a roof.
+    pub roofed: bool,
+    /// The most faces any one of its cells has, the map's edge among them.
+    pub crowd: u32,
 }
 
 impl ChunkGround {
@@ -47,11 +51,13 @@ impl ChunkGround {
         Self {
             coord,
             offsets,
+            roofed: ceiling.iter().any(|ceiling| ceiling.is_finite()),
             bed,
             ceiling,
             faces: Vec::new(),
             boundary: Vec::new(),
             inbound: Vec::new(),
+            crowd: 0,
         }
     }
 
