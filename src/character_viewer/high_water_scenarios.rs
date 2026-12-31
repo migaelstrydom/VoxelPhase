@@ -3,7 +3,7 @@
 
 use nalgebra::Point3;
 
-use crate::anim_viewer::{Beat, Boating, Cue};
+use crate::anim_viewer::{Beat, Cue};
 
 use super::moves::{
     await_platform, carried, in_order, jump, lob, run, running_jump, swim, throw, walk,
@@ -13,9 +13,8 @@ use super::scenario::{CameraRig, Judged, Scenario};
 /// Where it begins, `(x, z)`: the foot of the ramp out of the cistern.
 const START: (f32, f32) = (12.0, 34.0);
 
-/// The shell where it waits in the flume, and the solid over the cistern.
+/// The shell where it waits in the flume.
 const SHELL: Point3<f32> = Point3::new(41.0, 24.0, -54.0);
-const SOLID: Point3<f32> = Point3::new(15.5, 12.75, 15.0);
 
 /// The longest they are at it with the shell under the solid, s.
 const AT_IT: f32 = 150.0;
@@ -161,18 +160,14 @@ fn ride() -> Vec<Beat> {
 /// The shell, wherever the water has taken it, and off it at the solid; then
 /// to the brazier, level with the ramp first, from whichever side.
 fn home() -> Vec<Beat> {
-    let boating = Boating {
-        craft: SHELL,
-        place: SOLID,
-    };
     let x = START.0;
     vec![
-        Beat::boat(AT_IT, boating)
+        Beat::boat(AT_IT, SHELL)
             .until(Cue::SolidsTaken)
             .named("the shell and the solid"),
-        swim((x + 9.0, SOLID.z), (x, SOLID.z)),
-        swim((x - 9.0, SOLID.z), (x, SOLID.z)),
-        swim((x, SOLID.z), (x, 36.5)).named("to the ramp"),
+        swim((x + 9.0, 15.0), (x, 15.0)),
+        swim((x - 9.0, 15.0), (x, 15.0)),
+        swim((x, 15.0), (x, 36.5)).named("to the ramp"),
         walk((x, 36.5), (x, 40.0)).named("up the ramp"),
         walk((x, 40.0), (x, 43.0)).named("up the ramp"),
         walk((x, 43.0), (x, 45.0)).named("to the brazier"),

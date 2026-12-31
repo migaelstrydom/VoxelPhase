@@ -293,9 +293,24 @@ fn high_water_stands_still_until_a_dam_is_holed() {
 
 /// High Water's promise at play: each dam holed where its stage means it to
 /// be puts the water where the way on needs it, and none but the lake's
-/// brings any to the cistern.
+/// brings any to the cistern; and that leaves the solid over the cistern to a
+/// leap off the shell, too high for a swimmer.
+///
+/// It holds the height of the solid over the water, against reaches tried by
+/// hand. It does not see where the shell drifts, nor a jump that has changed:
+/// for that the reaches have to be tried again.
 #[test]
 fn high_water_let_go_opens_every_way_on() {
+    /// How high over still water the middle of a solid is at most that is
+    /// taken with a swimmer's best jump, and with one off the floating shell,
+    /// m: tried at every 0.2 m with the player's own jump.
+    const SWIMMER: f32 = 2.8;
+    const OFF_THE_SHELL: f32 = 4.2;
+    /// How far short the swimmer has to fall, and what there has to be to
+    /// spare off the shell, m.
+    const SHORT: f32 = 0.5;
+    const SPARE: f32 = 0.5;
+
     let run = run("high_water_let_go");
     let cistern = probe(&run, "cistern");
     let before = cistern[0].unwrap();
@@ -334,11 +349,6 @@ fn high_water_let_go_opens_every_way_on() {
             20.3..21.5,
             "a hop out over its lip, 21.5, and no flood over that",
         ),
-        (
-            "cistern",
-            9.1..9.8,
-            "the shell under the solid, and kept in by the rim, 10.0",
-        ),
     ] {
         let level = last(name).unwrap_or_else(|| panic!("{name} is dry: {why}"));
         assert!(
@@ -346,48 +356,34 @@ fn high_water_let_go_opens_every_way_on() {
             "{name} stands at {level}, not in {wanted:?}: {why}"
         );
     }
-}
 
-/// High Water's promise of the shell: with the cistern as full as the lake
-/// makes it the solid is out of a swimmer's reach, and well within a leap off
-/// the shell even if a good part of the water is lost on the way.
-#[test]
-fn high_water_solid_takes_the_shell() {
-    /// How high over still water the middle of a solid is at most that is
-    /// taken with a swimmer's best jump, and with one off the floating shell,
-    /// m: tried at every 0.2 m with the player's own jump.
-    const SWIMMER: f32 = 2.8;
-    const OFF_THE_SHELL: f32 = 4.2;
-    /// How far short the swimmer has to fall, and what there has to be to
-    /// spare off the shell, m.
-    const SHORT: f32 = 0.5;
-    const SPARE: f32 = 0.5;
-
-    let level = find("high_water_let_go").unwrap().level().unwrap();
-    let solid = level
+    let solid = find("high_water_let_go")
+        .unwrap()
+        .level()
+        .unwrap()
         .objects()
         .find_map(|(_, object)| match object {
             LevelObject::Solid { pos, .. } => Some(pos.1),
             _ => None,
         })
         .unwrap();
-    let run = run("high_water_let_go");
-    let cistern = probe(&run, "cistern");
+    let wanted = solid - OFF_THE_SHELL + SPARE..solid - SWIMMER - SHORT;
     let fullest = cistern.iter().flatten().fold(f32::MIN, |a, b| a.max(*b));
-    let over = solid - fullest;
-    assert!(
-        over > SWIMMER + SHORT,
-        "the solid is {over} m over the fullest water, and a swimmer takes it at {SWIMMER}"
-    );
-    assert!(
-        over < OFF_THE_SHELL - SPARE,
-        "the solid is {over} m over the fullest water, and a leap off the shell reaches {OFF_THE_SHELL}"
-    );
+    for (level, when) in [
+        (last("cistern").unwrap(), "in the end"),
+        (fullest, "at most"),
+    ] {
+        assert!(
+            wanted.contains(&level),
+            "the cistern stands at {level} {when}, not in {wanted:?}: the solid at {solid} takes a \
+             leap off the shell, and no swimmer's"
+        );
+    }
 }
 
 /// High Water's promise on the ride: each curtain of sand crosses the whole
-/// flume, and hangs over its bed so that the water passes under it and the
-/// shell does not.
+/// flume, and hangs over its bed where the water has room under it and a
+/// shell carried on it is checked, not held for good.
 #[test]
 fn high_water_curtains_hang_across_the_flume() {
     /// How far from the middle of the flume, which is 7 m wide, they are

@@ -139,8 +139,8 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
     while let Some((mut intent, beat)) = pilot.intent(time, dt, |beat, cue| {
         cues::given(harness.world(), character, beat, cue)
     }) {
-        if let (Some(boatman), Some(boating)) = (&mut boatman, beat.boating) {
-            boatman.work(harness.world(), character, boating, dt, &mut intent);
+        if let (Some(boatman), Some(_)) = (&mut boatman, beat.craft) {
+            boatman.work(harness.world(), character, dt, &mut intent);
         }
         let asked_speed = asked_speed(&harness, character, &intent);
         drive(&mut harness, character, intent);

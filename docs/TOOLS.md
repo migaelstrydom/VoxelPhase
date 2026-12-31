@@ -114,9 +114,9 @@ the plan drive the character, as it does in game unless F8 turns it off.
 **Scripts** can aim a throw up or down and carry (`Beat::grabbing`), and wait for a cue (`Cue`: a
 platform due at a stop or docked there, a place reached, the solids taken, a shock ring,
 `Cue::Shock`). `Beat::boat` gets onto something afloat, wherever it has drifted, and leaps off it at
-a place over the water. A cue that never came is printed as `cue missed` in every report mode, a wait for a
-platform where none stops is refused, and a run judged by its level's objective that is not won
-fails the tool.
+the nearest solid. A cue that never came is printed as `cue missed` in every report mode, a wait for
+a platform where none stops and a script that boards two crafts are refused, and a run judged by its
+level's objective that is not won fails the tool.
 
 ## `fit_probe`
 

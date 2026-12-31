@@ -6,6 +6,10 @@
 //! character through. Scripting anything richer would be scripting something
 //! the player cannot express.
 //!
+//! One beat is richer: `Beat::boat` says what is to be done and not how, for
+//! what floats lies wherever the water has left it, and no steady intent
+//! finds it. What comes of it each frame is an intent like any other.
+//!
 //! Transitions are not a beat type. A transition is what happens *between* two
 //! beats, and the animator sees the same edge it would see from a keyboard.
 
@@ -68,18 +72,11 @@ pub struct Beat {
     /// Ends the beat when it comes, `duration` being the longest it waits. It
     /// takes a level to give one: only the character_viewer's pilot looks.
     pub until: Option<Cue>,
-    /// What to do about something afloat, in place of `direction` and `jump`.
-    /// It takes a level to have any: only the character_viewer does it.
-    pub boating: Option<Boating>,
-}
-
-/// Something afloat to be got onto, and a place over the water to leap at from
-/// it, wherever it has drifted by then.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Boating {
-    /// Where it lies as the level begins, by which it is known.
-    pub craft: Point3<f32>,
-    pub place: Point3<f32>,
+    /// Something afloat to get onto, and off at a solid, in place of
+    /// `direction` and `jump`: where it lies as the level begins, by which it
+    /// is known. It takes a level to have any: only the character_viewer does
+    /// it.
+    pub craft: Option<Point3<f32>>,
 }
 
 impl Beat {
@@ -99,16 +96,17 @@ impl Beat {
             timed: false,
             grab: false,
             until: None,
-            boating: None,
+            craft: None,
         }
     }
 
-    /// Get onto what is afloat and leap off it, as `boating` says, over and
-    /// over for `duration`.
-    pub fn boat(duration: f32, boating: Boating) -> Self {
+    /// Get onto the `craft` that lies there as the level begins, wherever it has
+    /// drifted by now, and leap off it at the nearest solid, over and over for
+    /// `duration`.
+    pub fn boat(duration: f32, craft: Point3<f32>) -> Self {
         Self {
             label: "boat",
-            boating: Some(boating),
+            craft: Some(craft),
             ..Self::stand(duration)
         }
     }

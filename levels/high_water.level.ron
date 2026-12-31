@@ -11,11 +11,11 @@
 //        -52        -28          0           30        60
 //     z  ┆           ┆           ┆            ┆         ┆
 //  -80   │ pool ▐ pit ▓▓ shaft ▭┐
-//  -70   └────────┘              ▭┌────────────┐
-//              ▭┐                   │            ├─────╮   5  Ride: lake 28.6,
-//  -55       ┌──◇──┐                │    lake    ▐ ◡    ╲     dam, shell, flume
-//            │ (▣) │ 3 Raft, 18     │            ├─────  │
-//  -45       └──▭──┘                └────────────┘    ≡  ╱    4  Lift: pool 25,
+//  -70   └────────┘                    ▭
+//              ▭┐                    ┌──────────┐
+//  -55       ┌──◇──┐                 │          ├─────╮   5  Ride: lake 28.6,
+//            │ (▣) │ 3 Raft, 18      │   lake   ▐ ◡◡   ╲     dam, shells, flume
+//  -45       └──▭──┘                 └──────────┴─   ≡  ╱    4  Lift: pool 25,
 //               │                                      ╱         pit 13.5, out at 21.5
 //  -30          ▭                                    ╱
 //  -20       ▓▓▓▓▓▓▓ passage                    ≡≡ ╱
@@ -41,9 +41,10 @@
 // cistern back onto the shell, wherever it lies, and off it at the solid.
 //
 // What the numbers hold:
-// - The solid takes the shell. It is taken from 1.2 m off: by a swimmer's best jump
-//   up to 2.8 m over still water, by one off the floating shell up to 4.2 m. It hangs
-//   3.3 m over the cistern at its fullest, 9.4.
+// - The solid takes the shell. It is taken from 1.2 m off, and hangs 3.3 m over the
+//   cistern at its fullest, 9.4: out of a swimmer's reach, in that of one leaping off
+//   the shell. How far each reaches is in high_water_let_go_opens_every_way_on
+//   (src/water_viewer/tests.rs), which holds the solid to it.
 // - It hangs over open water, 9 m and more from every rim: near a wall one grenade
 //   makes a step to leap from. A leap off a rim passes half a metre too far off.
 // - It hangs where the water leaves the shell: within 3 m of there, most times, if
@@ -55,9 +56,9 @@
 //   the shell off the island. An overflow does not do for a bigger lake: the flood
 //   outruns it and stands a metre over its lip, in a swimmer's reach of the solid.
 // - Two shells lie in the flume, the second behind the first and to one side, clear of
-//   the throw at the dam. Both come down. One can be lost: shoving does not get it over
-//   the rim, but a grenade beside it throws it 20 m, and it can be shoved up the ramp
-//   and off the land. The solid is as well taken from the other.
+//   the throw at the dam. Both come down, and the solid is as well taken from either.
+//   One can be lost: one careless grenade beside it in the flume throws it over the
+//   wall; in the cistern it takes five or more. Neither breaks or sinks.
 // - The cistern starts half full: the water is high enough some 35 s after the
 //   shell lands, and whoever falls out of the flume falls into water.
 // - The lake is shallow so that a hit anywhere on its dam opens most of its depth.
@@ -106,7 +107,9 @@
 //   it their petals cut into its edge, and a wider gap is fallen into.
 // - Nothing is spent for good: with the lake still held and every pool let go, the
 //   whole ring can be walked again, and without a throw but at 4: its tunnel is under
-//   water by then, and the way on is through the wall.
+//   water by then, and the way on is through the wall. Only the lake can be let go
+//   just once. Whoever loses both shells after that has to begin again, by falling
+//   off or by asking for it: that brings back shells and lake.
 Level(
     name: "High Water",
     segments: [

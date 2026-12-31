@@ -1,30 +1,34 @@
 //! What a script cannot say in headings, for one swimming beside something
-//! that floats: up to it, onto it with way on, and off it at a place over the
-//! water, as a player does it, wherever it has drifted.
+//! that floats: up to it, onto it with way on, and off it at the nearest solid,
+//! as a player does it, wherever it has drifted.
 //!
 //! ```text
-//!   Making ── beside it with way on ──▶ Hopping ── on it ──▶ Aboard
-//!     ▲ │                                  │                  │   │
-//!     │ └─ too slow, or under it ─┐        └─ fell short ─┐   │   └─ too far off, for
-//!     │                           ▼                       │   │      long: steps off
-//!     └── far enough for way ── BackingOff ◀──────────────┘   └─ near the place ──▶ Leaping
+//!          beside it, way on            on it             near the solid
+//!   Making ────────────────▶ Hopping ─────────▶ Aboard ────────────────▶ Leaping
+//!    ▲  ▲ │                     │                │  ▲                      │  │
+//!    │  │ │ too slow, or        │ fell short     │  └──── back on it ──────┘  │
+//!    │  │ ▼ under it            ▼                │                            │
+//!    │  └─── BackingOff ◀───────┴────────────────│──── in the water ──────────┘
+//!    │ clear of it                               │
+//!    └───────────────────────────────────────────┘ too far from it for long: steps off
 //! ```
 //!
-//! While it lies too far from the place, whoever is in the water swims round
+//! While it lies too far from the solid, whoever is in the water swims round
 //! behind it and shoves it there. Whoever comes up under it, in the cup of one
 //! turned over, first swims straight out.
 
 use nalgebra::{Point3, Vector2, Vector3};
 use specs::{Entity, Join, World, WorldExt};
 
-use crate::anim_viewer::{Boating, Script};
+use crate::anim_viewer::Script;
 use crate::character::CharacterIntent;
-use crate::components::RigidBodyComponent;
+use crate::components::{Position, RigidBodyComponent};
 use crate::core::error::{EngineError, EngineResult};
+use crate::creature::{Collectable, Reward};
 use crate::physics::RigidBodyHandle;
 use crate::systems::PhysicsResource;
 
-/// How near the place a script gives a craft has to lie as the level begins, m.
+/// How near where a script has it a craft has to lie as the level begins, m.
 const MOORED_WITHIN: f32 = 2.0;
 /// On it: this near its middle, m, and this high over that.
 const ABOARD: f32 = 1.35;
@@ -37,7 +41,7 @@ const RUN_UP: f32 = 3.0;
 /// How long a hop and a leap are steered at most, s.
 const HOP: f32 = 1.1;
 const LEAP: f32 = 1.4;
-/// How near the place it has to lie for the leap, m, and how far off a swimmer
+/// How near the solid it has to lie for the leap, m, and how far off a swimmer
 /// shoves it nearer.
 const LEAP_WITHIN: f32 = 3.0;
 const SHOVE_OVER: f32 = 2.7;
@@ -50,7 +54,7 @@ const CLEAR: f32 = 2.3;
 /// Nearer its middle than this in the water they are under it and not beside
 /// it, m.
 const UNDER: f32 = 1.2;
-/// How far off the line through craft and place they may be to shove, m.
+/// How far off the line through craft and solid they may be to shove, m.
 const IN_LINE: f32 = 0.9;
 /// How near its middle they need not move on it, m, and how briskly they do.
 const MIDDLE: f32 = 0.35;
@@ -72,7 +76,7 @@ enum Doing {
     Hopping(f32),
     /// On it for so long, s.
     Aboard(f32),
-    /// In the air off it towards the place, with this long to go at most, s.
+    /// In the air off it towards the solid, with this long to go at most, s.
     Leaping(f32),
 }
 
@@ -80,7 +84,7 @@ enum Doing {
 #[derive(Debug, Clone, Copy)]
 struct Sight {
     craft: Vector2<f32>,
-    place: Vector2<f32>,
+    solid: Vector2<f32>,
     /// How high they are over the craft's middle, m.
     over: f32,
     /// How fast they go, m/s.
@@ -96,16 +100,17 @@ struct Stroke {
 
 impl Boatman {
     /// The boatman `script` needs, if it needs one, his craft the loose body
-    /// that lies nearest to where the script says.
+    /// that lies nearest to where the script says. A script has one: an error
+    /// if its beats name two.
     pub(super) fn wanted(world: &World, script: &Script) -> EngineResult<Option<Self>> {
-        let Some(boating) = script.beats.iter().find_map(|beat| beat.boating) else {
+        let Some(moored) = moored_at(script)? else {
             return Ok(None);
         };
         let physics = world.read_resource::<PhysicsResource>();
         let bodies = world.read_storage::<RigidBodyComponent>();
         let off = |handle| {
             let body = physics.world.body(handle).filter(|b| b.is_dynamic())?;
-            Some((body.position() - boating.craft).norm())
+            Some((body.position() - moored).norm())
         };
         bodies
             .join()
@@ -118,15 +123,15 @@ impl Boatman {
                     doing: Doing::Making,
                 })
             })
-            .ok_or_else(|| EngineError::InvalidState(format!("no craft lies at {}", boating.craft)))
+            .ok_or_else(|| EngineError::InvalidState(format!("no craft lies at {moored}")))
     }
 
-    /// Do as `boating` asks for a frame of `dt`, by way of `intent`.
+    /// Go about it for a frame of `dt`, by way of `intent`. With no solid left
+    /// there is nothing to do.
     pub(super) fn work(
         &mut self,
         world: &World,
         character: Entity,
-        boating: Boating,
         dt: f32,
         intent: &mut CharacterIntent,
     ) {
@@ -138,11 +143,14 @@ impl Boatman {
         ) else {
             return;
         };
+        let Some(solid) = nearest_solid(world, craft.position()) else {
+            return;
+        };
         let from_me = |place: Point3<f32>| (place - me.position()).xz();
         let stroke = self.doing.stroke(
             Sight {
                 craft: from_me(craft.position()),
-                place: from_me(boating.place),
+                solid: from_me(solid),
                 over: me.position().y - craft.position().y,
                 speed: me.linear_velocity().xz().norm(),
             },
@@ -154,6 +162,31 @@ impl Boatman {
     }
 }
 
+/// Where the craft of `script` lies as the level begins, if it has one.
+fn moored_at(script: &Script) -> EngineResult<Option<Point3<f32>>> {
+    let mut crafts = script.beats.iter().filter_map(|beat| beat.craft);
+    let Some(moored) = crafts.next() else {
+        return Ok(None);
+    };
+    match crafts.find(|craft| *craft != moored) {
+        Some(other) => Err(EngineError::InvalidState(format!(
+            "a script boards one craft, and this one two: at {moored} and at {other}"
+        ))),
+        None => Ok(Some(moored)),
+    }
+}
+
+/// Where the solid lies that is nearest to `place`, of those not yet taken.
+fn nearest_solid(world: &World, place: Point3<f32>) -> Option<Point3<f32>> {
+    let collectables = world.read_storage::<Collectable>();
+    let positions = world.read_storage::<Position>();
+    (&collectables, &positions)
+        .join()
+        .filter(|(collectable, _)| matches!(collectable.reward, Reward::Solid(_)))
+        .map(|(_, position)| Point3::from(position.0))
+        .min_by(|a, b| (a - place).norm().total_cmp(&(b - place).norm()))
+}
+
 impl Doing {
     /// What to do this frame of `dt` about what they see, and so what they are
     /// doing next.
@@ -162,7 +195,7 @@ impl Doing {
         match *self {
             Self::Leaping(left) if left > dt => {
                 *self = Self::Leaping(left - dt);
-                steer(towards(sight.place))
+                steer(towards(sight.solid))
             }
             Self::Hopping(left) if left > dt && !aboard => {
                 *self = Self::Hopping(left - dt);
@@ -174,14 +207,14 @@ impl Doing {
         }
     }
 
-    /// On it: off at the place if that is near, off to shove if it stays far.
+    /// On it: off at the solid if that is near, off to shove if it stays far.
     fn ride(&mut self, sight: Sight, so_far: f32) -> Stroke {
         *self = Self::Aboard(so_far);
-        let gap = sight.place - sight.craft;
+        let gap = sight.solid - sight.craft;
         if gap.norm() < LEAP_WITHIN && so_far > STEADY {
             *self = Self::Leaping(LEAP);
             return Stroke {
-                way: towards(sight.place),
+                way: towards(sight.solid),
                 jump: true,
             };
         }
@@ -193,7 +226,7 @@ impl Doing {
     }
 
     fn swim(&mut self, sight: Sight) -> Stroke {
-        let gap = sight.place - sight.craft;
+        let gap = sight.solid - sight.craft;
         let (off, way) = (sight.craft.norm(), towards(sight.craft));
         if gap.norm() > SHOVE_OVER {
             if off < UNDER || (*self == Self::BackingOff && off < CLEAR) {
@@ -250,17 +283,32 @@ fn towards(way: Vector2<f32>) -> Vector2<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anim_viewer::Beat;
 
     const DT: f32 = 1.0 / 60.0;
 
-    /// In the water, the craft `craft` away along x, and the place over it.
+    /// In the water, the craft `craft` away along x, and the solid over it.
     fn beside(craft: f32, speed: f32) -> Sight {
         Sight {
             craft: Vector2::new(craft, 0.0),
-            place: Vector2::new(craft, 0.0),
+            solid: Vector2::new(craft, 0.0),
             over: -0.4,
             speed,
         }
+    }
+
+    #[test]
+    fn a_script_boards_one_craft() {
+        let boards = |crafts: &[Point3<f32>]| {
+            let beats = crafts.iter().map(|&craft| Beat::boat(1.0, craft));
+            moored_at(&Script {
+                beats: beats.collect(),
+            })
+        };
+        let (one, other) = (Point3::new(1.0, 2.0, 3.0), Point3::new(5.0, 2.0, 3.0));
+        assert_eq!(boards(&[]).unwrap(), None);
+        assert_eq!(boards(&[one, one]).unwrap(), Some(one));
+        assert!(boards(&[one, other]).is_err());
     }
 
     #[test]
@@ -281,10 +329,10 @@ mod tests {
     }
 
     #[test]
-    fn on_it_they_leap_once_steady_if_the_place_is_near() {
-        let on_it = |place| Sight {
+    fn on_it_they_leap_once_steady_if_the_solid_is_near() {
+        let on_it = |solid| Sight {
             craft: Vector2::zeros(),
-            place: Vector2::new(place, 0.0),
+            solid: Vector2::new(solid, 0.0),
             over: 0.5,
             speed: 0.0,
         };
@@ -304,16 +352,16 @@ mod tests {
     /// Shoving from in there would carry it about with them.
     #[test]
     fn who_comes_up_under_it_swims_out_before_shoving() {
-        let far_place = |craft| Sight {
-            place: Vector2::new(10.0, 0.0),
+        let far_solid = |craft| Sight {
+            solid: Vector2::new(10.0, 0.0),
             ..beside(craft, 0.5)
         };
         let mut doing = Doing::Making;
         for off in [0.3, UNDER, CLEAR - 0.1] {
-            let stroke = doing.stroke(far_place(off), DT);
+            let stroke = doing.stroke(far_solid(off), DT);
             assert!(stroke.way.x < 0.0, "straight out at {off} m");
         }
-        let stroke = doing.stroke(far_place(CLEAR), DT);
+        let stroke = doing.stroke(far_solid(CLEAR), DT);
         assert!(stroke.way.x > 0.0, "clear, and behind it: shoves");
     }
 
