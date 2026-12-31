@@ -1277,8 +1277,9 @@ So that nobody spends time on them again:
   the edge comes to rest at the still surface (`ripple_tiles.rs:610`).
 - **The blend as what keeps the raft room's ring current going**, the guess at
   `WATER_FIELD_SPIKE.md:369`. After 40 rounds of random blasts 12 still ran two minutes
-  later, 12 with F1's fix and 22 with no blend at all: the blend damps it. What drives it is
-  still open.
+  later, 12 with F1's fix and 22 with no blend at all: the blend damps it. *Since the fixes it is
+  gone: `water_fuzz` found it in 7 of 40 rounds before this branch and in none at its end. Which
+  fix ended it was not traced.*
 - **Lost or invented water.** The ledger balances to about 1e-11 m³ on every run.
 - **Foam taken twice.** A cell can hand out more foam than it holds only when water
   leaves it by all four sides at more than about 8 m/s (`foam.rs`); on three levels over
