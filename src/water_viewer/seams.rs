@@ -138,11 +138,11 @@ mod tests {
     #[test]
     fn a_breach_is_drawn_all_but_whole() {
         let most_open = [
-            ("intro_breach", 1.5),
-            ("water_park_dam", 0.4),
-            ("island_sea", 0.6),
-            ("room_w1_breach_chest", 0.6),
-            ("room_w2_breach_low", 0.8),
+            ("intro_breach", 1.0),
+            ("water_park_dam", 0.2),
+            ("island_sea", 0.45),
+            ("room_w1_breach_chest", 0.25),
+            ("room_w2_breach_low", 0.2),
         ];
         most_open.into_par_iter().for_each(|(name, most)| {
             let found = audited(name);

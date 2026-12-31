@@ -77,7 +77,7 @@ steps, in order; none is large.
 | D9 ✔ ☑ | Water in a full hole keeps its old shape | wrong surfaces in tunnels; not seen in a picture | two lines |
 | F1 ✔ ☑ | The solver's smoothing makes momentum from nothing | a stream that heaves and never stops; currents in still, deep water | one line; tried |
 | F2 ✔ ☑ | A blast drops falls and wipes foam | a piece of a waterfall gone for a second | small |
-| F3 ✔ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
+| F3 ✔ ☑ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
 | F4, F5 ✔ ☑ | Sleeping chunks go out of step, or flap | steps of up to 16 mm; cost | small |
 | F6 ✔ ☑ | A pump fills a pocket past its roof | none in a shipped level yet | small |
 | B1 ✔ ☑ | A block's splash goes past its cap | spikes that strobe | one line; prototype |
@@ -578,7 +578,7 @@ hardly changed, which dropped falls too; water now runs on over every face its t
 still share. Tests: a renamed fall is the same fall, and a grenade beside `cliff_fall`'s
 waterfall takes nothing from it.
 
-### F3 ✔ The water depends on the frame rate
+### F3 ✔ ☑ The water depends on the frame rate
 
 At 120 fps, which a 120 Hz display may give, three levels stand 2 cm off where they do at
 60, their heaps under falls 3 to 9 cm higher, with 6 to 20 % less foam, and the stream of
@@ -601,7 +601,10 @@ another water altogether, and slow motion is where one goes to look at a glitch:
   second at 120 and 600 fps, nothing changed) and the kick a landing gives the ripples
   (13 to 41 % weaker at 30 fps, no trend above 60).
 
-**☑ The blend is fixed**: it is a rate per second (`FlowParams::mixing`).
+**☑ Fixed.** The blend is a rate per second (`FlowParams::mixing`), and foam is gone when there is
+less of it than a rate times the step's length, so that it spreads as far downstream at any frame
+rate and at 60 as it did (test). It matters more than it did: the heavy levels now take under the
+8.3 ms that a 120 Hz display gives a frame.
 
 ### F4 ✔ ☑ Sleeping chunks go out of step with their neighbours
 
@@ -923,7 +926,9 @@ Both were timed on their own, not in the game, and that they give the same resul
 bit follows from the code and was not compared: make that a test.
 
 **☑ Done**, both: reading the surfaces, with the snapshot (Q2), and the momentum pass. A test holds
-the water to the bit on one thread and on four.
+the water to the bit on one thread and on four. The currents, the ripples and the maps they read
+went the same way at the end, each with such a test, and a chunk is looked at again only for what
+moved in the four chunks at its sides, where it was the eight round it.
 
 ### P2 ✔ ☑ The same things are worked out several times
 
@@ -978,6 +983,9 @@ island_sea, left alone, builds one to two surfaces a frame from nothing, 0.5 ms,
 cell at the water's edge has turned wet or dry or a corner has changed its group (D7).
 A margin between wet and dry would stop most of it. Building only every fourth frame saved
 5 %, but draws shapes up to three frames old.
+
+*Left as it is.* With the chunks read on threads, bringing the whole mesh up to date costs 0.4 ms a
+frame on the two heavy levels, quiet, shores and all.
 
 ### What it comes to
 
@@ -1155,6 +1163,12 @@ Since October, 111 commits touched the water; `field_mesher.rs` was in 39 of the
 `field_sources.rs` (670) and `renderer.rs` (913) have no tests of their own, and
 `solver.rs` has one. `falls.rs` has 28 and shows it: the faults found there are
 small ones. The scenario tests are good, but see D6 for what they step round.
+
+**☑ Better.** The mesher is six smaller files, and what holds them is the seam audit (D6): a test
+that undisturbed water is drawn whole on every frame, one that keeps what stands open in five
+breaches under a bar each, and the fuzz. The field has 72 tests of its own where it had 57, among them that a
+stream lies still, that threads change nothing, and what conduits, breaking, the open sea and
+sleeping chunks promise.
 
 ## 7. Is it ready to be split up?
 

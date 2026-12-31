@@ -34,8 +34,11 @@ const MAX_FOAM: f32 = 1.5;
 /// How fast whatever makes foam raises a cell's towards what it makes, 1/s.
 const MAKING_RATE: f32 = 6.0;
 
-/// Foam under which a cell has none.
-const GONE: f32 = 0.01;
+/// Foam under which a cell has none at the end of a step, for each second the
+/// step lasts: a hundredth at 60 a second. A current brings a cell the less,
+/// the shorter the step, and by a fixed measure foam would spread the less
+/// far.
+const GONE: f32 = 0.6;
 
 /// Most of a cell's foam one face carries off in a step.
 const MOST_CARRIED: f32 = 0.5;
@@ -137,6 +140,7 @@ impl Foam {
         }
         let fade = (-dt / FOAM_LIFE).exp();
         let making = 1.0 - (-MAKING_RATE * dt).exp();
+        let gone = GONE * dt;
         for slot in 0..count {
             if !(self.stirred[slot] || self.foamy[slot]) {
                 continue;
@@ -157,7 +161,7 @@ impl Foam {
                     now += (target - now) * making;
                 }
                 now = (now * fade).min(MAX_FOAM);
-                *foam = if now < GONE { 0.0 } else { now };
+                *foam = if now < gone { 0.0 } else { now };
                 any |= *foam > 0.0;
                 carried[flat] = 0.0;
                 made[flat] = 0.0;
@@ -354,6 +358,29 @@ mod tests {
         assert!(ahead > 0.1, "{ahead}");
         assert_eq!(foam(&cells, cell(4, 5)), 0.0, "none goes upstream");
         assert_eq!(foam(&cells, cell(5, 6)), 0.0, "nor across the current");
+    }
+
+    #[test]
+    fn foam_spreads_as_far_at_any_frame_rate() {
+        // Water landing in column 2 of a current of 1 m/s.
+        let foamy = |rate: f32| {
+            let mut cells = pond();
+            for i in 1..CHUNK_COLUMNS - 2 {
+                run(&mut cells, i, 5, 1.0);
+            }
+            let mut field = Foam::default();
+            for _ in 0..(10.0 * rate) as usize {
+                field.step(&mut cells, &[(cell(2, 5), 100.0)], &[], 1.0 / rate);
+            }
+            let row = 1..CHUNK_COLUMNS - 1;
+            row.filter(|&i| foam(&cells, cell(i, 5)) > 0.0).count()
+        };
+        let far = foamy(60.0);
+        assert!((4..12).contains(&far), "{far} columns");
+        for rate in [30.0, 120.0, 600.0] {
+            let as_far = foamy(rate).abs_diff(far) <= 1;
+            assert!(as_far, "{} columns at {rate} fps, {far} at 60", foamy(rate));
+        }
     }
 
     #[test]

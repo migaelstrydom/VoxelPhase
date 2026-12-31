@@ -741,9 +741,6 @@ mod tests {
         /// this has a new one, and a level with fewer has had one fixed, and
         /// its count here is lowered to match.
         const KNOWN_DRIFTS: &[(&str, usize)] = &[
-            // The cherry floating in the fall's pool: the fall lands out in
-            // the pool, and the current it sets up turns the cherry.
-            ("island_sea.level.ron", 1),
             // The greybox's trampoline and giant peach each settle a few
             // centimetres.
             ("intro.level.ron", 2),
@@ -751,7 +748,7 @@ mod tests {
             ("subsidence.level.ron", 4),
             ("test_arena.level.ron", 3),
             ("test_segments.level.ron", 5),
-            ("water_park.level.ron", 3),
+            ("water_park.level.ron", 2),
             ("wrecking_yard.level.ron", 4),
         ];
 
