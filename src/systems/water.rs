@@ -107,13 +107,18 @@ impl<'a> System<'a> for WaterSystem {
             let snapshots =
                 build_body_snapshots(&physics, &bodies, &positions, &velocities, &actuators);
             let mut disturbances = Disturbances::default();
-            coupler.update(&snapshots, &mut disturbances, &water.query());
+            coupler.update(
+                &snapshots,
+                &mut disturbances,
+                &water.query(),
+                time.delta_seconds(),
+            );
             water.apply(&disturbances);
             for splash in coupler.drain_splash_events() {
                 spawn_splash_particles(&splash, &particle_config, &mut particle_pool);
             }
             for wake in coupler.drain_wake_events() {
-                spawn_wake_particles(&wake, &mut particle_pool);
+                spawn_wake_particles(&wake, time.delta_seconds(), &mut particle_pool);
             }
         }
 
@@ -202,19 +207,21 @@ fn spawn_splash_particles(splash: &SplashEvent, config: &ParticleConfig, pool: &
 const WAKE_MIN_SPEED: f32 = 0.5;
 /// Maximum horizontal speed for wake spray scaling.
 const WAKE_MAX_SPEED: f32 = 8.0;
-/// Particles per frame at minimum / maximum wake intensity.
-const WAKE_PARTICLES_PER_FRAME: (u32, u32) = (1, 4);
+/// Particles a second at minimum / maximum wake intensity.
+const WAKE_PARTICLES: (f32, f32) = (60.0, 240.0);
 
-/// Spawn a few spray particles behind a body moving through water.
+/// Spawn `dt` seconds of spray behind a body moving through water.
 ///
 /// Called every frame while the body is generating a wake. Particles spray
 /// outward in a V shape behind the body, angled away from the movement
 /// direction, with an upward kick and gravity pulling them back down.
-fn spawn_wake_particles(wake: &WakeEvent, pool: &mut ParticlePool) {
+fn spawn_wake_particles(wake: &WakeEvent, dt: f32, pool: &mut ParticlePool) {
     let mut rng = rand::thread_rng();
 
     let t = ((wake.speed - WAKE_MIN_SPEED) / (WAKE_MAX_SPEED - WAKE_MIN_SPEED)).clamp(0.0, 1.0);
-    let count = lerp_u32(WAKE_PARTICLES_PER_FRAME.0, WAKE_PARTICLES_PER_FRAME.1, t);
+    let due = (WAKE_PARTICLES.0 + (WAKE_PARTICLES.1 - WAKE_PARTICLES.0) * t) * dt;
+    // What falls short of a whole one is thrown as often as it is due.
+    let count = (due + rng.gen_range(0.0..1.0)) as u32;
     let speed_scale = 0.4 + t * 0.6;
 
     // Build a local frame: forward = movement direction, right = perpendicular in XZ.

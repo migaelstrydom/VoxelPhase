@@ -80,9 +80,9 @@ steps, in order; none is large.
 | F3 ✔ | The water depends on the frame rate | other levels and less foam at 120 fps and in slow motion | one line; tried |
 | F4, F5 ✔ | Sleeping chunks go out of step, or flap | steps of up to 16 mm; cost | small |
 | F6 ✔ | A pump fills a pocket past its roof | none in a shipped level yet | small |
-| B1 ✔ | A block's splash goes past its cap | spikes that strobe | one line; prototype |
-| B2 ✔ | Bobbing and wakes act per frame | floats hang instead of bobbing | small, then a play test |
-| B4 ✔ | Water wakes bodies it does not touch | nothing over the sea ever rests | small; tried |
+| B1 ✔ ☑ | A block's splash goes past its cap | spikes that strobe | one line; prototype |
+| B2 ✔ ☑ | Bobbing and wakes act per frame | floats hang instead of bobbing | small, then a play test |
+| B4 ✔ ☑ | Water wakes bodies it does not touch | nothing over the sea ever rests | small; tried |
 | P1 ✔ | Work that could go to threads today runs on one | 2 to 3 ms a frame on the heavy levels | small |
 | P2 ✔ | The same things worked out several times | 6 to 12 % of the water's time | small; prototypes |
 | P3 ✔ | The sea never sleeps | 9 to 22 % on the heavy levels | medium; a choice |
@@ -677,7 +677,7 @@ are kept (`src/baked/`), or author the pools at the levels they settle to.
 
 ## 4. Correctness: bodies, blasts and the tools
 
-### B1 ✔ A body going in lifts the drawn water far past its cap, on alternate frames
+### B1 ✔ ☑ A body going in lifts the drawn water far past its cap, on alternate frames
 
 Ripples are capped at 0.4 m or half the depth (`ripple_tiles.rs:189`), but only in
 their own step. The coupler runs after that step (`systems/water.rs:96`, then
@@ -700,7 +700,9 @@ fall_in`); blocks and boulders do.
 **Fix.** Clamp in `disturb`, one line. With it every case above stays within
 0.40 m, and how the bodies float is unchanged.
 
-### B2 ✔ Floats hang in the water instead of bobbing, more so at a higher frame rate
+**☑ Fixed** so. No corner of the table's four drops stands past 0.40 m on any frame now.
+
+### B2 ✔ ☑ Floats hang in the water instead of bobbing, more so at a higher frame rate
 
 Bobbing and wakes push the surface by metres per frame, not per second
 (`coupling.rs:291`, `:324`), so their strength goes with the frame rate, and at
@@ -720,7 +722,14 @@ The comment on `HEAVE_DAMPING_RATIO` promises 2 to 4 bobs (`buoyancy.rs:51`).
 **Fix.** Scale both by `dt` and retune in play. A tenth of the present strength at
 60 fps settles in under a second in a model of the same loop.
 
-### B3 Heave damping brakes sideways motion too
+**☑ Fixed.** Both are rates now, and so is the spray a wake throws. Bobbing moves the surface at
+0.6 m/s for each m/s of the body's, a sixtieth of what it did at 60 fps, and the damping of
+its heave is 0.2 of critical in place of 0.3, as the ripples it makes take the rest. The cube
+above swings 1.1 cm past its line at 0.7 s, and is within 0.5 cm of it from then on, at 30,
+60 and 120 fps and in slow motion alike; a 0.4 m crate bobs three times. A test in the game's
+own water holds it to that. *Wants a look in play.*
+
+### B3 ☑ Heave damping brakes sideways motion too
 
 The damping meant for bobbing goes into the one drag that resists motion in every
 direction (`buoyancy.rs:183-195`, `:220-228`). By the code's own constants, a 1 m
@@ -730,7 +739,12 @@ If rafts do not glide in play, this is why. From the code and by arithmetic, not
 measured. **Fix.** Apply it along gravity only; it changes how pushing a float
 feels, so it needs a play test.
 
-### B4 ✔ Bodies that do not touch the water are woken by it
+**☑ Fixed.** The damping is a force along gravity, towards the surface's own rise, so a float
+also rides the swell instead of dragging behind it. Let go at 1 m/s, the cube glides 1.4 m in
+2 s and 3.1 m in 8, the raft 1.7 and 4.9. Swimming is as it was, and the raft room plays
+through as before. *Wants a look in play.*
+
+### B4 ✔ ☑ Bodies that do not touch the water are woken by it
 
 `WaterSleepTracker` compares the water's level under every sleeping body with the
 level when it fell asleep (`sleep_tracker.rs:54-72`), and the query answers at any
@@ -749,12 +763,19 @@ woken by a stream that misses it (from reading). The audit has the half of this 
 sunken bodies (item 9). **Fix.** Wake a body only while the water, then or now, reaches
 up to it.
 
-### B5 A body first seen under water splashes at the surface
+**☑ Fixed** so, and from above too: water counts between a body's underside and its top, so a
+boulder on a lake's bed no longer minds the lake's level. The crate on the pier now sleeps
+through the whole minute, on both levels. Falling water is tried against each of a body's
+parts, by the spheres buoyancy tries it against.
+
+### B5 ☑ A body first seen under water splashes at the surface
 
 A body the coupler has not seen before counts as having been dry
 (`coupling.rs:238`), so a boulder a blast cuts loose on a lake's bed throws a crown
 at the surface far above it if it sinks faster than 0.5 m/s. **Fix.** No impact on
 first sight.
+
+**☑ Fixed** so.
 
 ### B6 ✔ `water_viewer` shows old water from its second tile on
 

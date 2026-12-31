@@ -48,10 +48,11 @@ pub struct BuoyancyForces {
     pub submerged_fraction: f32,
 }
 
-/// Target damping ratio for small vertical heave oscillations.
-/// 0.3 gives ~2-4 bobs before settling — enough to look natural without
-/// sustaining perpetual oscillation via wave coupling feedback.
-const HEAVE_DAMPING_RATIO: f32 = 0.3;
+/// Damping ratio of small vertical heave oscillations: the waves a bobbing
+/// body makes take its energy. With what the ripples it stirs take besides
+/// (`coupling`), a crate settles after two or three bobs and a raft after
+/// one.
+const HEAVE_DAMPING_RATIO: f32 = 0.2;
 /// Angular damping floor (N·m·s/rad) per unit submerged fraction.
 /// Provides linear angular drag that settles low-amplitude rocking where
 /// the quadratic term (∝ |ω|·ω) is too weak to converge.
@@ -99,10 +100,10 @@ impl SubstepForceProvider for BuoyancyForceProvider<'_> {
 
         // Drag acts relative to the water, so a current carries a floating
         // body with it.
-        let water_velocity = self
+        let (water_velocity, surface_rise) = self
             .water
             .sample(body_pos)
-            .map_or(Vector3::zeros(), |s| s.velocity);
+            .map_or((Vector3::zeros(), 0.0), |s| (s.velocity, s.surface_rise));
         let relative_velocity = body.linear_velocity() - water_velocity;
         let linear_speed = relative_velocity.magnitude();
 
@@ -178,10 +179,16 @@ impl SubstepForceProvider for BuoyancyForceProvider<'_> {
                 body.angular_velocity().magnitude(),
             );
 
-            // Linearized heave damping target: c = 2 ζ sqrt(m k).
-            let mass = body.mass().max(1e-4);
-            let linear_drag_floor =
-                2.0 * HEAVE_DAMPING_RATIO * (mass * total_heave_stiffness.max(0.0)).sqrt();
+            // Heave is damped for itself, c = 2 ζ sqrt(m k), towards the
+            // surface's own rise: a float rides the swell, and glides along
+            // the surface held back by the drag law alone.
+            if let Some(down) = ctx.gravity.try_normalize(1.0e-6) {
+                let mass = body.mass().max(1e-4);
+                let damping =
+                    2.0 * HEAVE_DAMPING_RATIO * (mass * total_heave_stiffness.max(0.0)).sqrt();
+                let sinking = body.linear_velocity().dot(&down) + surface_rise;
+                total_force -= down * damping * sinking;
+            }
 
             // Angular drag floor: linear term that guarantees rocking settles
             // even at low angular speeds where the quadratic term vanishes,
@@ -192,7 +199,7 @@ impl SubstepForceProvider for BuoyancyForceProvider<'_> {
                 0.0
             };
             (
-                linear_drag_floor + quadratic.linear,
+                quadratic.linear,
                 ANGULAR_DRAG_FLOOR * in_water + quadratic.angular,
             )
         } else {

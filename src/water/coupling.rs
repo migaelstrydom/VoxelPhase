@@ -142,19 +142,21 @@ struct BodyWaterState {
 /// Configuration for wave-body coupling strengths.
 ///
 /// Bobbing and wake use displacement injection (directly moves the surface)
-/// which is robust against high wave damping. Impact uses velocity injection
-/// for a natural splash animation.
+/// which is robust against high wave damping: a rate, so that both are the
+/// same at any frame rate. Impact uses velocity injection for a natural
+/// splash animation.
 pub struct WaveCouplingConfig {
     /// Multiplier for impact wave velocity injection.
     /// Scaled by body downward speed. Higher values create deeper splash
     /// depressions. Must overcome wave damping to produce visible splashes.
     pub impact_strength: f32,
-    /// Multiplier for bobbing displacement injection (m per m/s of body vy).
-    /// Applied every frame as displacement, so the surface visibly tracks
-    /// the body's vertical oscillation.
+    /// How fast a bobbing body moves the surface under it the other way,
+    /// m/s per m/s. The surface it moves carries it in turn, so this damps
+    /// its bobbing too: at ten times as much a float hangs where it is let
+    /// go and sinks to its line without a bob.
     pub bobbing_strength: f32,
-    /// Multiplier for player wake displacement injection (m per m/s of speed).
-    /// Applied every frame behind the moving body.
+    /// How fast a body moving along the surface draws it down behind itself,
+    /// m/s per m/s.
     pub wake_strength: f32,
     /// Minimum downward speed (m/s) to trigger an impact splash.
     pub impact_speed_threshold: f32,
@@ -172,7 +174,7 @@ impl Default for WaveCouplingConfig {
         Self {
             impact_strength: 8.0,
             bobbing_strength: 0.6,
-            wake_strength: 0.04,
+            wake_strength: 2.4,
             impact_speed_threshold: 0.5,
             wake_speed_threshold: 0.3,
             reference_mass: 100.0,
@@ -210,7 +212,7 @@ impl WaveBodyCoupler {
         std::mem::take(&mut self.wake_events)
     }
 
-    /// Process all bodies and inject wave disturbances.
+    /// Process all bodies and inject the wave disturbances of `dt` seconds.
     ///
     /// Call this each frame before stepping the wave grid.
     pub fn update(
@@ -218,6 +220,7 @@ impl WaveBodyCoupler {
         bodies: &[BodySnapshot],
         ripples: &mut dyn RippleField,
         water: &dyn WaterSurface,
+        dt: f32,
     ) {
         self.splash_events.clear();
         self.wake_events.clear();
@@ -234,8 +237,10 @@ impl WaveBodyCoupler {
                 .as_ref()
                 .is_some_and(|s| body.stirring_from() < s.surface_level);
 
-            let prev_state = self.body_states.get(&body.id).copied();
-            let was_submerged = prev_state.map_or(false, |s| s.was_submerged);
+            // A body first seen in the water did not fall into it: a boulder
+            // cut loose from a lake's bed makes no splash at its surface.
+            let was_submerged =
+                (self.body_states.get(&body.id)).map_or(is_submerged, |s| s.was_submerged);
 
             // Update tracking state.
             self.body_states.insert(
@@ -288,7 +293,7 @@ impl WaveBodyCoupler {
             if was_submerged && breaks_surface {
                 let vy = body.velocity.y - sample.as_ref().map_or(0.0, |s| s.surface_rise);
                 if vy.abs() > 0.01 {
-                    let strength = -vy * self.config.bobbing_strength * mass_factor;
+                    let strength = -vy * self.config.bobbing_strength * mass_factor * dt;
                     let surface = sample.as_ref().map_or(body.position.y, |s| s.surface_level);
                     ripples.disturb(
                         Point3::new(body.position.x, surface, body.position.z),
@@ -321,7 +326,7 @@ impl WaveBodyCoupler {
                     } else {
                         mass_factor
                     };
-                    let strength = -h_speed * self.config.wake_strength * push;
+                    let strength = -h_speed * self.config.wake_strength * push * dt;
                     let surface_y = sample.as_ref().map_or(body.position.y, |s| s.surface_level);
                     ripples.disturb(
                         Point3::new(wake_pos.x, surface_y, wake_pos.z),
@@ -350,6 +355,8 @@ mod tests {
 
     use super::*;
     use crate::water::buoyancy::WaterSample;
+
+    const DT: f32 = 1.0 / 60.0;
 
     /// Water standing at 5 m over a flat floor, everywhere.
     struct Flat;
@@ -398,6 +405,7 @@ mod tests {
             &[body(8.0, Vector3::new(0.0, -5.0, 0.0), false)],
             &mut ripples,
             &Flat,
+            DT,
         );
         assert!(
             ripples.disturbances.is_empty(),
@@ -408,9 +416,46 @@ mod tests {
             &[body(4.8, Vector3::new(0.0, -5.0, 0.0), false)],
             &mut ripples,
             &Flat,
+            DT,
         );
         assert!(matches!(ripples.disturbances[..], [Disturbance::Velocity(v)] if v < 0.0));
         assert_eq!(coupler.drain_splash_events().len(), 1);
+    }
+
+    #[test]
+    fn a_body_cut_loose_under_water_makes_no_splash() {
+        let mut ripples = Recorder::default();
+        let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
+        for y in [1.0, 0.9] {
+            let sinking = body(y, Vector3::new(0.0, -2.0, 0.0), false);
+            coupler.update(&[sinking], &mut ripples, &Flat, DT);
+        }
+        assert!(ripples.disturbances.is_empty());
+        assert!(coupler.drain_splash_events().is_empty());
+    }
+
+    #[test]
+    fn bobbing_and_wakes_move_the_surface_as_far_at_any_frame_rate() {
+        let moved = |fps: usize| -> f32 {
+            let mut ripples = Recorder::default();
+            let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
+            let bobbing = body(4.8, Vector3::new(1.0, 0.5, 0.0), false);
+            for _ in 0..=fps {
+                let seen = std::slice::from_ref(&bobbing);
+                coupler.update(seen, &mut ripples, &Flat, 1.0 / fps as f32);
+            }
+            (ripples.disturbances.iter())
+                .map(|d| match d {
+                    Disturbance::Displacement(m) => *m,
+                    Disturbance::Velocity(_) => panic!("no impact"),
+                })
+                .sum()
+        };
+        let (slow, fast) = (moved(30), moved(120));
+        assert!(
+            (slow - fast).abs() < 0.05 * slow.abs(),
+            "{slow} against {fast} m"
+        );
     }
 
     #[test]
@@ -421,11 +466,13 @@ mod tests {
             &[body(4.5, Vector3::new(0.0, 0.5, 0.0), false)],
             &mut ripples,
             &Flat,
+            DT,
         );
         coupler.update(
             &[body(4.7, Vector3::new(0.0, -0.3, 0.0), false)],
             &mut ripples,
             &Flat,
+            DT,
         );
         assert!(ripples
             .disturbances
@@ -456,6 +503,7 @@ mod tests {
                 &[body(4.7, Vector3::new(0.0, 0.4, 0.0), false)],
                 &mut ripples,
                 &Heaving,
+                DT,
             );
         }
         assert!(
@@ -485,7 +533,7 @@ mod tests {
             let mut ripples = Recorder::default();
             let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
             for _ in 0..2 {
-                coupler.update(&[body(4.8, velocity, false)], &mut ripples, &River);
+                coupler.update(&[body(4.8, velocity, false)], &mut ripples, &River, DT);
             }
             coupler.wake_events.len()
         };
@@ -497,11 +545,17 @@ mod tests {
     fn player_wake_from_horizontal_movement() {
         let mut ripples = Recorder::default();
         let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
-        coupler.update(&[body(4.5, Vector3::zeros(), true)], &mut ripples, &Flat);
+        coupler.update(
+            &[body(4.5, Vector3::zeros(), true)],
+            &mut ripples,
+            &Flat,
+            DT,
+        );
         coupler.update(
             &[body(4.5, Vector3::new(3.0, 0.0, 0.0), true)],
             &mut ripples,
             &Flat,
+            DT,
         );
         assert_eq!(coupler.drain_wake_events().len(), 1);
         assert!(!ripples.disturbances.is_empty());
@@ -511,10 +565,15 @@ mod tests {
     fn stale_bodies_cleaned_up() {
         let mut ripples = Recorder::default();
         let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
-        coupler.update(&[body(4.5, Vector3::zeros(), false)], &mut ripples, &Flat);
+        coupler.update(
+            &[body(4.5, Vector3::zeros(), false)],
+            &mut ripples,
+            &Flat,
+            DT,
+        );
         assert!(coupler.body_states.contains_key(&1));
         for _ in 0..60 {
-            coupler.update(&[], &mut ripples, &Flat);
+            coupler.update(&[], &mut ripples, &Flat, DT);
         }
         assert!(!coupler.body_states.contains_key(&1));
     }
@@ -532,7 +591,7 @@ mod tests {
             let mut ripples = Recorder::default();
             let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
             for _ in 0..2 {
-                coupler.update(&[deck(y)], &mut ripples, &Flat);
+                coupler.update(&[deck(y)], &mut ripples, &Flat, DT);
             }
             (
                 ripples.disturbances.len(),
@@ -540,7 +599,7 @@ mod tests {
             )
         };
         assert_eq!(stirred(6.0), (0, 0), "flying over it");
-        assert_eq!(stirred(4.0), (1, 0), "gliding under it, once splashed in");
+        assert_eq!(stirred(4.0), (0, 0), "gliding under it");
         let (disturbances, wakes) = stirred(5.0);
         assert!(disturbances > 1 && wakes == 1, "ploughing through it");
     }
@@ -556,9 +615,9 @@ mod tests {
         };
         let mut ripples = Recorder::default();
         let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
-        coupler.update(&[wader(5.6)], &mut ripples, &Flat);
+        coupler.update(&[wader(5.6)], &mut ripples, &Flat, DT);
         assert!(ripples.disturbances.is_empty(), "to the shins");
-        coupler.update(&[wader(5.1)], &mut ripples, &Flat);
+        coupler.update(&[wader(5.1)], &mut ripples, &Flat, DT);
         assert_eq!(coupler.drain_splash_events().len(), 1, "to the waist");
     }
 
@@ -568,9 +627,89 @@ mod tests {
         let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
         let gliding = Vector3::new(3.0, 0.0, 0.0);
         let sinking = Vector3::new(3.0, -1.0, 0.0);
-        coupler.update(&[body(2.0, gliding, true)], &mut ripples, &Flat);
-        coupler.update(&[body(1.9, sinking, true)], &mut ripples, &Flat);
+        coupler.update(&[body(2.0, gliding, true)], &mut ripples, &Flat, DT);
+        coupler.update(&[body(1.9, sinking, true)], &mut ripples, &Flat, DT);
         assert!(ripples.disturbances.is_empty());
         assert!(coupler.wake_events.is_empty());
+    }
+}
+
+/// Floats in the game's own water, stepped in its order.
+#[cfg(all(test, feature = "water_scenarios"))]
+mod floats_in_a_lake {
+    use super::*;
+    use crate::debug::DebugLines;
+    use crate::physics::{
+        ColliderDesc, PhysicsConfig, PhysicsWorld, RigidBodyDesc, SequentialStepper, Stepper,
+    };
+    use crate::water::buoyancy::BuoyancyForceProvider;
+    use crate::water::WaterWorld;
+    use crate::water_viewer::find;
+
+    /// Where a 1 m pine cube goes over `seconds` in the middle of a still
+    /// lake, let go `above` the line it floats at with a `push`: its place
+    /// from there after each frame.
+    fn float(fps: f32, above: f32, push: Vector3<f32>, seconds: f32) -> Vec<Vector3<f32>> {
+        let (level, terrain) = find("lake_seiche").unwrap().terrain().unwrap();
+        let mut water = WaterWorld::from_config(level.water.as_ref().unwrap(), &terrain);
+        let line = Point3::new(0.0, water.query().level_at(Point3::origin()).unwrap(), 0.0);
+        let mut config = PhysicsConfig::default();
+        config.sleep.enabled = false;
+        let mut world = PhysicsWorld::new(config);
+        let body = world.create_body(
+            RigidBodyDesc::dynamic()
+                .position(line + Vector3::y() * above)
+                .linear_velocity(push),
+        );
+        let half = Vector3::repeat(0.5);
+        world.attach_collider(body, ColliderDesc::box_shape(half).density(500.0));
+        world.wake_body(body);
+        let mut coupler = WaveBodyCoupler::new(WaveCouplingConfig::default());
+        let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
+        let mut lines = DebugLines::default();
+        let dt = 1.0 / fps;
+        (0..(seconds * fps) as usize)
+            .map(|_| {
+                let query = water.query();
+                let buoyancy = BuoyancyForceProvider::new(&query, vec![body]);
+                stepper.step(&mut world, dt, &terrain, &[], &[&buoyancy], &mut lines);
+                water.step(dt);
+                let state = world.body(body).unwrap();
+                let position = state.position();
+                let snapshot = BodySnapshot {
+                    id: 1,
+                    position,
+                    velocity: state.linear_velocity(),
+                    footprint_radius: 0.7,
+                    underside: position.y - 0.5,
+                    top: position.y + 0.5,
+                    mass: state.mass(),
+                    is_self_propelled: false,
+                };
+                let mut stirred = Disturbances::default();
+                coupler.update(&[snapshot], &mut stirred, &water.query(), dt);
+                water.apply(&stirred);
+                position - line
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_float_let_go_over_its_line_bobs_past_it_and_settles_at_any_frame_rate() {
+        for fps in [30.0, 60.0, 120.0] {
+            let path = float(fps, 0.05, Vector3::zeros(), 4.0);
+            let lowest = path.iter().map(|p| p.y).fold(0.0, f32::min);
+            assert!((-0.02..-0.007).contains(&lowest), "{lowest} m at {fps} fps");
+            let settled = &path[(2.0 * fps) as usize..];
+            let off = settled.iter().map(|p| p.y.abs()).fold(0.0, f32::max);
+            assert!(off < 0.005, "{off} m off its line at {fps} fps");
+        }
+    }
+
+    #[test]
+    fn a_float_pushed_along_glides() {
+        let path = float(60.0, 0.0, Vector3::x(), 2.0);
+        let gone = path.last().unwrap().x;
+        assert!((1.0..1.8).contains(&gone), "{gone} m in 2 s");
     }
 }

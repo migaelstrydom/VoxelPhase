@@ -372,7 +372,10 @@ impl RippleTiles {
                         }
                         match disturbance {
                             Disturbance::Velocity(a) => tile.velocity[cell] += a * t,
-                            Disturbance::Displacement(a) => tile.height[cell] += a * t,
+                            Disturbance::Displacement(a) => {
+                                let cap = tile.cap[cell];
+                                tile.height[cell] = (tile.height[cell] + a * t).clamp(-cap, cap);
+                            }
                         }
                     }
                 }
@@ -1001,6 +1004,19 @@ mod tests {
             let mut mask = Everywhere.mask(tile, body)?;
             mask.flows = [Vector2::new(self.0, 0.0); COLUMNS_PER_CHUNK];
             Some(mask)
+        }
+    }
+
+    #[test]
+    fn a_push_lifts_the_surface_no_further_than_ripples_stand() {
+        let config = RippleConfig::default();
+        let mut ripples = RippleTiles::new(config);
+        for push in [3.0, -3.0] {
+            let push = Disturbance::Displacement(push);
+            ripples.disturb(BODY, 4.0, 4.0, 1.0, push, &Everywhere);
+            let (_, tile) = ripples.active().next().expect("a tile awake");
+            let furthest = tile.height.iter().map(|h| h.abs()).fold(0.0, f32::max);
+            assert_eq!(furthest, config.max_height);
         }
     }
 
