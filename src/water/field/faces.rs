@@ -6,7 +6,7 @@
 //! volume in cells.
 
 use crate::water::geometry::{
-    saddle, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, Step, ORTHOGONAL,
+    saddle, Span, SpanChunkCoord, SpanGraph, SpanIndex, SpanRef, Step, ORTHOGONAL,
 };
 
 use super::cells::{FieldCells, FieldChunk};
@@ -27,7 +27,10 @@ pub struct Face {
     /// The neighbour, anywhere in the graph.
     pub b: SpanIndex,
     pub axis: Axis,
-    /// Top of the opening between the two spans: the lower ceiling.
+    /// Bottom of the opening between the two spans, for the water running
+    /// through it (`opening_floor`).
+    pub floor: f32,
+    /// Top of the opening: the lower ceiling.
     pub roof: f32,
     /// Discharge per metre of face, m²/s; positive from `a` to `b`.
     pub q: f32,
@@ -125,6 +128,21 @@ fn axis_of(step: Step) -> (Axis, f32) {
     }
 }
 
+/// The bottom of the opening between two spans joined at `saddle`, for the
+/// water running through it: the higher of their beds, the floor under most
+/// of each column. Where the lower ceiling comes down so near that floor, or
+/// below it, that most of the opening is under it, the ground dips beneath
+/// the roof and the water runs through the dip, so it is the saddle.
+fn opening_floor(here: &Span, there: &Span, saddle: f32) -> f32 {
+    let usual = here.bed.max(there.bed);
+    let roof = here.ceiling.min(there.ceiling);
+    if roof - usual < 0.5 * (roof - saddle) {
+        saddle
+    } else {
+        usual
+    }
+}
+
 /// Lay a chunk's faces from the graph as it stands. The chunk's cells must
 /// already mirror the graph's spans, and so must every neighbour's.
 pub fn lay_faces(chunk: &mut FieldChunk, graph: &SpanGraph, sea: Option<SeaBoundary>) {
@@ -154,9 +172,9 @@ pub fn lay_faces(chunk: &mut FieldChunk, graph: &SpanGraph, sea: Option<SeaBound
                 continue;
             }
             for (other, there) in graph.spans(next).iter().enumerate() {
-                if saddle(&here, there).is_none() {
+                let Some(saddle) = saddle(&here, there) else {
                     continue;
-                }
+                };
                 let b = graph
                     .index_of(SpanRef::key(next, other as u8))
                     .expect("a span the graph just listed");
@@ -164,6 +182,7 @@ pub fn lay_faces(chunk: &mut FieldChunk, graph: &SpanGraph, sea: Option<SeaBound
                     a: flat as u32,
                     b,
                     axis,
+                    floor: opening_floor(&here, there, saddle),
                     roof: here.ceiling.min(there.ceiling),
                     q: 0.0,
                     behind: None,

@@ -782,11 +782,10 @@ fn wake_on_flow(cells: &mut FieldCells, slot: usize, volume: f64) {
 }
 
 /// How deep the water flows through a face whose owning cell is `a`: from
-/// the higher bed to the higher surface, under its roof.
+/// its floor to the higher surface, under its roof.
 pub(super) fn flow_depth(cells: &FieldCells, a: SpanIndex, face: &Face) -> f32 {
-    let floor = cells.bed(a).max(cells.bed(face.b));
     let surface = (cells.surface(a) as f32).max(cells.surface(face.b) as f32);
-    surface.min(face.roof) - floor
+    surface.min(face.roof) - face.floor
 }
 
 /// A face's discharge and the depth it carries it at, as its neighbours on

@@ -554,9 +554,13 @@ impl Falls {
                 None => face.q.abs(),
             };
             let lines = JetLines::after(was);
-            let Some(mut fall) =
-                over_face(graph, cells, upper, lower, direction, pour, head, lines)
-            else {
+            let brink = Brink {
+                upper,
+                lower,
+                direction,
+                floor: face.floor,
+            };
+            let Some(mut fall) = over(graph, cells, &brink, pour, head, lines) else {
                 continue;
             };
             if fall.driven && !fall.drowned {
@@ -1519,6 +1523,17 @@ impl JetLines {
     }
 }
 
+/// An edge water may go over.
+struct Brink {
+    /// The cell it goes from, and the one across the edge.
+    upper: SpanIndex,
+    lower: SpanIndex,
+    /// The way the edge faces: an index into `ORTHOGONAL`.
+    direction: u8,
+    /// Bottom of the opening there (`Face::floor`).
+    floor: f32,
+}
+
 /// How water leaves a lip.
 struct Leaving {
     /// The top of the water as it leaves.
@@ -1537,8 +1552,8 @@ struct Leaving {
     drowned: bool,
 }
 
-/// How the water of cell `upper` leaves over an edge facing `face` to the
-/// cell `lower` across it, carrying `pour` m²/s, if it falls there.
+/// How water leaves over `brink`, facing `face`, carrying `pour` m²/s, if it
+/// falls there.
 ///
 /// Driven by open water standing at `head` over its roof, it is a jet out
 /// of the opening between the two cells: from the opening's middle, at the
@@ -1550,26 +1565,33 @@ struct Leaving {
 /// (`Fall::drowned`).
 fn leaving(
     cells: &FieldCells,
-    upper: SpanIndex,
-    lower: SpanIndex,
+    brink: &Brink,
     face: Vector2<f32>,
     pour: f32,
     head: Option<f32>,
     lines: JetLines,
 ) -> Option<Leaving> {
+    let &Brink {
+        upper,
+        lower,
+        floor,
+        ..
+    } = brink;
     if cells.depth(upper) <= WET_DEPTH {
         return None;
     }
     let roof = cells.ceiling(upper).min(cells.ceiling(lower)) as f64;
     let level = cells.surface(upper).min(roof);
-    let depth = cells.depth(upper).min(level - cells.bed(upper) as f64);
+    // It leaves over its cell's bed, or through a dip in it.
+    let dip = (cells.bed(upper) - floor).max(0.0) as f64;
+    let ledge = cells.bed(upper) as f64 - dip;
+    let depth = (cells.depth(upper) + dip).min(level - ledge);
     if depth <= WET_DEPTH {
         return None;
     }
     let below = cells.surface(lower);
     let running = pour / depth.max(MEASURED_DEPTH) as f32;
     let jet = head.and_then(|head| {
-        let floor = cells.bed(upper).max(cells.bed(lower));
         let opening = level as f32 - floor;
         let middle = floor + 0.5 * opening;
         let driven = JET_SPEED_SHARE * (2.0 * GRAVITY * (head - middle).max(0.0)).sqrt();
@@ -1597,7 +1619,7 @@ fn leaving(
         return jet;
     }
     let flow = cells.chunks[upper.slot as usize].velocity[upper.flat as usize];
-    let over = falls(level, cells.bed(upper) as f64, below).then(|| Leaving {
+    let over = falls(level, ledge, below).then(|| Leaving {
         top: level as f32,
         depth: depth as f32,
         opening: depth as f32,
@@ -1609,24 +1631,26 @@ fn leaving(
     over.or(jet)
 }
 
-/// The fall from cell `upper` over its edge in `direction` to the cell
-/// `lower` across it, carrying `pour` m²/s, if its water falls there: as it
-/// leaves its lip, not yet followed down. `head` is the open water driving
+/// The fall over `brink`, carrying `pour` m²/s, if its water falls there: as
+/// it leaves its lip, not yet followed down. `head` is the open water driving
 /// it, if any (`driving_head`); `lines` what a jet is judged by.
-#[allow(clippy::too_many_arguments)]
-fn over_face(
+fn over(
     graph: &SpanGraph,
     cells: &FieldCells,
-    upper: SpanIndex,
-    lower: SpanIndex,
-    direction: u8,
+    brink: &Brink,
     pour: f32,
     head: Option<f32>,
     lines: JetLines,
 ) -> Option<Fall> {
+    let &Brink {
+        upper,
+        lower,
+        direction,
+        ..
+    } = brink;
     let step = ORTHOGONAL[direction as usize];
     let face = Vector2::new(step.di as f32, step.dk as f32);
-    let leaving = leaving(cells, upper, lower, face, pour, head, lines)?;
+    let leaving = leaving(cells, brink, face, pour, head, lines)?;
     // Where the column below carries the ledge on, the water leaves where
     // the ledge really ends.
     let lower_span = graph.span(cells.span(lower));

@@ -91,11 +91,7 @@ fn face_at(cells: &FieldCells, at: FaceRef) -> &Face {
 /// The opening a face leaves, floor to roof.
 fn opening(cells: &FieldCells, at: FaceRef) -> (f32, f32) {
     let face = face_at(cells, at);
-    let owner = SpanIndex {
-        slot: at.slot,
-        flat: face.a,
-    };
-    (cells.bed(owner).max(cells.bed(face.b)), face.roof)
+    (face.floor, face.roof)
 }
 
 /// The conduit through `start`: the faces back and on along its axis
@@ -217,7 +213,7 @@ mod tests {
     use super::*;
     use crate::water::field::solver::FieldSolver;
     use crate::water::field::testing::{basin, cell, open, roofed, undermine};
-    use crate::water::geometry::CHUNK_COLUMNS;
+    use crate::water::geometry::{Span, CHUNK_COLUMNS};
 
     /// Stand water at `level` in the columns `columns` of every row inside
     /// the rim, as far as their ceilings let it.
@@ -255,6 +251,26 @@ mod tests {
         let (left, right) = (cells.surface(cell(3, 5)), cells.surface(cell(12, 5)));
         assert!((left - right).abs() < 0.05, "{left} against {right}");
         assert!((cells.volume() - before).abs() < 1.0e-6 * before);
+    }
+
+    #[test]
+    fn a_hole_under_most_of_a_columns_floor_lets_its_water_out() {
+        // As above, the tunnel 0 m to 1 m up and the column before its mouth
+        // 2 m high but for a dip down to it.
+        let (_, mut cells) = basin(false, |i, _| match i {
+            5 => Span {
+                floor_min: 0.0,
+                ..open(2.0)
+            },
+            6..=8 => roofed(0.0, 1.0),
+            _ => open(0.0),
+        });
+        fill(&mut cells, 1..9, 4.0);
+        fill(&mut cells, 9..15, 2.0);
+        let mut solver = FieldSolver::default();
+        run(&mut cells, &mut solver, 30.0);
+        let (left, right) = (cells.surface(cell(3, 5)), cells.surface(cell(12, 5)));
+        assert!((left - right).abs() < 0.05, "{left} against {right}");
     }
 
     #[test]

@@ -636,7 +636,7 @@ does.
 
 **☑ Fixed** so: what there is no room for where a pump pours, it does not draw.
 
-### F7 ✔ An opening below a column's usual floor passes no water
+### F7 ✔ ☑ An opening below a column's usual floor passes no water
 
 Two spans are joined if there is room between the higher of their *lowest* floors
 and the lower ceiling (`span_graph.rs:77`), but the flow through the face is
@@ -647,6 +647,11 @@ at the water park's dam: 4.9 m of water beside a hole at (−52.25, 50.25) with 
 flow for 36 frames, until the ground changed again.
 
 **Fix.** Measure such a face from the saddle that joined it.
+
+**☑ Fixed.** A face keeps the floor of its opening, made with the face: the higher usual floor,
+or the saddle where most of the opening lies under that. The jets, falls and full tunnels that
+leave by such an opening measure from it too. It changes the water a little on seven of the
+nine levels tried, wherever a blast or a rock leaves such a gap.
 
 ### F8 ✔ Relaying a chunk stalls the full tunnels through it
 
