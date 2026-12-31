@@ -86,7 +86,7 @@ steps, in order; none is large.
 | P1 ✔ ☑ | Work that could go to threads today runs on one | 2 to 3 ms a frame on the heavy levels | small |
 | P2 ✔ ☑ | The same things worked out several times | 6 to 12 % of the water's time | small; prototypes |
 | P3 ✔ ☑ | The sea never sleeps | 9 to 22 % on the heavy levels | medium; a choice |
-| Q1–Q4 ✔ | One rule in three places; a shared blackboard | what the bugs come from | medium |
+| Q1–Q4 ✔ ☑ | One rule in three places; a shared blackboard | what the bugs come from | medium |
 
 
 ## 2. Correctness: what is drawn
@@ -198,7 +198,7 @@ What is left on a ledge when the rest has run off is now taken for what it is, a
 drawn as the shore of the water below (`drawn::cell::perched`, with a test). A shore over a step
 also ends in the rock where most of its column is rock, not only the middle.
 
-### D2 ✔ A thin fall cuts a hole in the fall behind it
+### D2 ✔ ☑ A thin fall cuts a hole in the fall behind it
 
 Falls are blended in no particular order, so a depth pass goes first and marks where a
 fall hides at least 60 % of what is behind it (`SHEET_SOLID`, `water.frag:71`,
@@ -355,7 +355,7 @@ and costs no extra rebuilds.
 **☑ Fixed** that way: a cell, or a fall, on a border stays in the snapshot as its neighbours
 were told it is until it has moved by enough to tell them again.
 
-### D6 ✔ Nothing looks for holes
+### D6 ✔ ☑ Nothing looks for holes
 
 Every check of the drawn water passes over the moments that go wrong:
 
@@ -476,7 +476,7 @@ The books balance: over 300 s runs of three levels, blasts included, the ledger
 is out by about 1e-11 m³ of tens of thousands. No run gave a NaN or a negative
 depth. What follows is water in the wrong place, not water lost.
 
-### F1 ✔ The solver's smoothing makes momentum out of nothing: a stream heaves by itself
+### F1 ✔ ☑ The solver's smoothing makes momentum out of nothing: a stream heaves by itself
 
 Left alone at 60 fps, the stream of room w4 ("Turn the Stream") is calm for half a minute.
 From about 40 s it grows waves of its own, and from 90 s on its cells range over 25 cm
@@ -540,7 +540,7 @@ raft room plays through, W4's breach fills the pit as before and no longer rocks
 the while, W3's west pit stands 9 cm lower after four minutes, and C11's flood runs 9 cm
 deeper where the stalker stands.
 
-### F2 ✔ A blast takes a piece out of a waterfall, and the foam off every chunk it touches
+### F2 ✔ ☑ A blast takes a piece out of a waterfall, and the foam off every chunk it touches
 
 An edit lays the touched chunks out afresh and carries over depths and discharges
 only (`remap.rs:62-90`). Two things are lost that need not be:
@@ -693,7 +693,7 @@ floor lies over the opening puts no more head on it than its water fills the dip
 ledge stood full, a tunnel would pump the water beside it round in circles. `water_fuzz` found
 that, and nothing now.
 
-### F8 ✔ Relaying a chunk stalls the full tunnels through it
+### F8 ✔ ☑ Relaying a chunk stalls the full tunnels through it
 
 Laying a chunk out again with nothing changed in it halved the speed of the water
 in room w1's tunnel (9.4 to 5.3 m/s) and took 20 frames to come back; 1.2 m³
@@ -837,7 +837,7 @@ first sight.
 
 **☑ Fixed** so.
 
-### B6 ✔ `water_viewer` shows old water from its second tile on
+### B6 ✔ ☑ `water_viewer` shows old water from its second tile on
 
 Every capture hands the mesher new versions but the same time stamps, all zero
 (`src/bin/water_viewer.rs:128`, `:135`, `:147`), and a surface reads its heights
@@ -1288,7 +1288,7 @@ So that nobody spends time on them again:
 
 ## 9. What was not checked
 
-- The water's cost on the GPU, before or after any of the fixes.
+- The water's cost on the GPU, before or after any of the fixes. *Measured since (section 5).*
 - The pictures with the prototypes were drawn on Armadillo. Each fault with a command
   above was seen on the Mac as well.
 - F1's fix in play. It was judged by numbers on five levels and by pictures of one stream.
@@ -1319,3 +1319,25 @@ So that nobody spends time on them again:
    *Decided: not needed for a millisecond.*
 8. ☑ **For you to decide**: B2 and B3 change how floating things feel, and P3 how the sea
    behaves. Each wants a play test. *Decided: all three are to be made.*
+
+### What is left, and why
+
+Looked through at the end. I would do none of it now:
+
+- **The split (7).** The whole step takes 1.2 ms on island_sea and 2.1 on water_park. The passes
+  still on one thread, the limits and the moving of the water, are about half of that.
+- **Levels that open off steady (F9).** Pools go on sinking or rising in the first minute.
+  Settling for longer costs loading time, and three ways of finding the steady level directly have
+  failed before. Keeping the settled water on disk, as looks are, would do it: for when a level's
+  play hangs on it.
+- **What the seam audit still counts**, 3.2 m² a frame over all 41 scenes. Most of it is the thin
+  end of a shore beside a lip. It lies along the flank of the falling curtain a few centimetres
+  off, and the audit does not look for cover there; no picture shows a gap.
+- **Uploading all the water when one surface changes** (`docs/TODO.md`), and the shores built again
+  in quiet water (P4): all the renderer does for the water takes about 1.1 ms a frame.
+- **Small things**: debris that soon stops turning in water, and no tool that runs the two frames
+  by which the water follows a blast in play (B7); two thresholds in the shader that no picture
+  shows (D10).
+
+What wants a look in play: floats, which bob now (B2, B3); the sea, which sleeps (P3); streams,
+which stand 7 to 13 cm lower where I measured one (F1); and foam at 120 Hz (F3).
