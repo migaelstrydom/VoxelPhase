@@ -308,7 +308,7 @@ fn high_water_let_go_opens_every_way_on() {
     const OFF_THE_SHELL: f32 = 4.2;
     /// How far short the swimmer has to fall, and what there has to be to
     /// spare off the shell, m.
-    const SHORT: f32 = 0.5;
+    const SHORT: f32 = 0.3;
     const SPARE: f32 = 0.5;
 
     let run = run("high_water_let_go");

@@ -13,6 +13,9 @@ use super::scenario::{CameraRig, Judged, Scenario};
 /// Where it begins, `(x, z)`: the foot of the ramp out of the cistern.
 const START: (f32, f32) = (12.0, 34.0);
 
+/// Half way across the cistern, `z`: they come level with the ramp there.
+const MID_CISTERN: f32 = 15.0;
+
 /// The shell where it waits in the flume.
 const SHELL: Point3<f32> = Point3::new(41.0, 24.0, -54.0);
 
@@ -165,9 +168,9 @@ fn home() -> Vec<Beat> {
         Beat::boat(AT_IT, SHELL)
             .until(Cue::SolidsTaken)
             .named("the shell and the solid"),
-        swim((x + 9.0, 15.0), (x, 15.0)),
-        swim((x - 9.0, 15.0), (x, 15.0)),
-        swim((x, 15.0), (x, 36.5)).named("to the ramp"),
+        swim((x + 9.0, MID_CISTERN), (x, MID_CISTERN)),
+        swim((x - 9.0, MID_CISTERN), (x, MID_CISTERN)),
+        swim((x, MID_CISTERN), (x, 36.5)).named("to the ramp"),
         walk((x, 36.5), (x, 40.0)).named("up the ramp"),
         walk((x, 40.0), (x, 43.0)).named("up the ramp"),
         walk((x, 43.0), (x, 45.0)).named("to the brazier"),
