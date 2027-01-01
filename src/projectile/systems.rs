@@ -298,6 +298,7 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
             // meets it, so the grenade is drawn for one frame more: taken away
             // now, neither would be. `LifetimeSystem` takes it then.
             lazy.remove::<Grenade>(entity);
+            lazy.remove::<RigidBodyComponent>(entity);
             lazy.insert(entity, Lifetime::new(0.0));
         }
     }

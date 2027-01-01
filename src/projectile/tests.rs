@@ -24,7 +24,7 @@ use crate::projectile::Grenade;
 use crate::systems::{PhysicsResource, PhysicsSyncSystem};
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
-use crate::water::WaterWorld;
+use crate::water::{WaterWorld, GRAVITY};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -241,6 +241,44 @@ fn a_spent_grenade_is_seen_until_its_fizzle_is() {
     assert_eq!(world.read_storage::<Fizzle>().join().count(), 1);
     assert_eq!(frame(&mut world), (0, true));
     assert_eq!(world.read_storage::<Fizzle>().join().count(), 1);
+}
+
+/// In the first frame that shows a fizzle, and for some after, nothing is seen
+/// through its steam of a grenade where it lay, from any side.
+#[test]
+fn steam_hides_where_the_grenade_lay_from_the_first_frame() {
+    let radius = GrenadeConfig::default().radius;
+    for dt in [1.0 / 144.0, DT, 1.0 / 20.0] {
+        let mut fizzle = Fizzle::new(Point3::origin());
+        let mut pool = ParticlePool::new(1000);
+        let mut rng = rand::thread_rng();
+        let mut shown = 0.0;
+        while shown < 0.17 {
+            fizzle.step(dt, Some(3.0), &mut pool, &mut rng);
+            pool.update(dt, GRAVITY);
+            shown += dt;
+            for view in [Vector3::x(), Vector3::y(), Vector3::z()] {
+                for side in [Vector3::x(), Vector3::y(), Vector3::z()] {
+                    let edge = side.cross(&view) * radius;
+                    let seen = seen_through(&pool, view, edge);
+                    assert!(seen < 0.1, "{seen} of it seen at {edge:?}, {shown} s on");
+                }
+            }
+        }
+    }
+}
+
+/// How much of what is at `point` is seen through `pool` along `view`, by
+/// the shader's soft disc (`particle.frag`), its noise left out.
+fn seen_through(pool: &ParticlePool, view: Vector3<f32>, point: Vector3<f32>) -> f32 {
+    pool.iter()
+        .map(|particle| {
+            let away = particle.position - point;
+            let across = (away - view * away.dot(&view)).norm() / particle.drawn_size();
+            let t = ((across - 0.25) / 0.75).clamp(0.0, 1.0);
+            1.0 - particle.colour.w * (1.0 - t * t * (3.0 - 2.0 * t))
+        })
+        .product()
 }
 
 /// A lit fuse bubbles under water whatever the grenade will come to, and on
