@@ -64,7 +64,7 @@ impl Fizzle {
         };
         let due = look::bubbles_by(self.age);
         for _ in self.bubbles..due {
-            pool.spawn(look::bubble(self.at, surface, rng));
+            pool.spawn(look::rising(self.at, surface, rng));
         }
         self.bubbles = due;
         if self.age < look::puff_after(surface - self.at.y) {

@@ -17,13 +17,18 @@ impl Medium {
     /// What surrounds `point`, which is in no solid, in a level whose water is
     /// `water`, if it has any.
     pub fn at(point: Point3<f32>, water: Option<WaterQuery<'_>>) -> Self {
-        let under = water
-            .and_then(|water| water.sample_in_open(point))
-            .is_some_and(|water| point.y < water.surface);
-        if under {
-            Self::Water
-        } else {
-            Self::Air
+        match surface_over(point, water) {
+            Some(_) => Self::Water,
+            None => Self::Air,
         }
     }
+}
+
+/// The height of the surface over `point`, which is in no solid, if it is
+/// under the water of a level whose water is `water`.
+pub(super) fn surface_over(point: Point3<f32>, water: Option<WaterQuery<'_>>) -> Option<f32> {
+    water?
+        .sample_in_open(point)
+        .map(|water| water.surface)
+        .filter(|&surface| point.y < surface)
 }

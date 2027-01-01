@@ -11,6 +11,7 @@
 //! needs to draw it — colour ramp, growth, spin, and whether it glows or
 //! occludes. Adding an effect never means touching a system or a shader.
 
+mod bubble;
 pub mod config;
 mod emitter;
 mod palette;
@@ -22,6 +23,7 @@ pub mod spec;
 pub mod systems;
 pub mod vertex;
 
+pub use bubble::bubble;
 pub use config::ParticleConfig;
 pub use emitter::{ParticleEffectType, ParticleEmitter};
 pub use palette::Palette;

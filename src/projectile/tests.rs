@@ -6,7 +6,10 @@ use std::sync::Arc;
 use nalgebra::{Point3, Vector3};
 use specs::{Join, RunNow, World, WorldExt};
 
-use super::{spawn_grenade, GrenadeConfig, Medium, Outcome, Payload, ProjectileDetonationSystem};
+use super::{
+    spawn_grenade, GrenadeConfig, GrenadeVisualSystem, Medium, Outcome, Payload,
+    ProjectileDetonationSystem,
+};
 use crate::app::world_builder::WorldBuilder;
 use crate::explosion::{AftermathSystem, ExplosionSystem};
 use crate::fizzle::{Fizzle, FizzleSystem};
@@ -155,6 +158,26 @@ fn gone_off(at: Point3<f32>, payload: Payload) -> Left {
 fn a_grenade_blasts_on_dry_ground_and_fizzles_under_water() {
     assert_eq!(gone_off(ON_THE_GROUND, Payload::default()), A_BLAST);
     assert_eq!(gone_off(ON_THE_BED, Payload::default()), A_FIZZLE);
+}
+
+/// A lit fuse bubbles under water whatever the grenade will come to, and on
+/// dry ground sheds nothing as it lies.
+#[test]
+fn a_fuse_burning_under_water_is_seen_by_its_bubbles() {
+    let works_under_water = Payload {
+        in_water: Outcome::Blast,
+        ..Payload::default()
+    };
+    let bubbles = |at, payload| {
+        let mut world = about_to_go_off(at, payload);
+        world.insert(Time::fixed(0.5));
+        GrenadeVisualSystem::default().run_now(&world);
+        let count = world.read_resource::<ParticlePool>().count();
+        count
+    };
+    assert!(bubbles(ON_THE_BED, Payload::default()) > 0);
+    assert!(bubbles(ON_THE_BED, works_under_water) > 0);
+    assert_eq!(bubbles(ON_THE_GROUND, Payload::default()), 0);
 }
 
 /// What comes of it is the payload's to say, and nothing else's.

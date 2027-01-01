@@ -10,6 +10,9 @@
 //!                    │   └──▶ ParticleEmitter ────▶ ember trail rate
 //!                    │
 //!   time ──▶ pulse ──┘   (a beat laid over the first two, so it breathes)
+//!
+//!   fuse ──▶ under water ──▶ ParticlePool: a string of bubbles, in place of
+//!                            the embers
 //! ```
 //!
 //! Speed rather than a fuse timer, because a grenade explodes on contact: the
@@ -17,20 +20,26 @@
 //! visible — a thrown grenade tears through the air white-hot and a spent one
 //! sits in the grass smouldering.
 //!
+//! Under water its fuse is seen to burn: it lets go a bubble at a time for as
+//! long as it is lit, whatever the grenade will come to.
+//!
 //! This system also *attaches* those three components the first time it sees a
 //! grenade, so the entire look lives in one place and throwing a grenade
 //! (`super::systems`) stays about physics.
 
-use nalgebra::Vector3;
-use specs::{Entities, Join, ReadExpect, ReadStorage, System, WriteStorage};
+use nalgebra::{Point3, Vector3};
+use rand::Rng;
+use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, Write, WriteStorage};
 
 use super::components::Grenade;
-use crate::components::{MaterialModulation, Velocity};
+use super::medium::surface_over;
+use crate::components::{MaterialModulation, Position, Velocity};
 use crate::lighting::PointLight;
-use crate::particles::ParticleEmitter;
+use crate::particles::{bubble, Particle, ParticleEmitter, ParticlePool};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::SurfaceModulation;
 use crate::time::Time;
+use crate::water::WaterWorld;
 
 /// Tuning for the grenade's flight look.
 ///
@@ -70,6 +79,10 @@ pub struct GrenadeVisuals {
     /// rolling to a stop stops trailing.
     pub trail_rate: f32,
 
+    /// Bubbles a second let go by a fuse burning under water: few enough to
+    /// be told apart.
+    pub bubble_rate: f32,
+
     /// Height above the grenade centre where the light sits. Zero: the glow
     /// comes from inside the shell, not from above it.
     pub light_offset: Vector3<f32>,
@@ -91,6 +104,7 @@ impl Default for GrenadeVisuals {
             rest_light_range: 4.0,
             flight_light_range: 8.0,
             trail_rate: 110.0,
+            bubble_rate: 12.0,
             light_offset: Vector3::new(0.0, 0.0, 0.0),
             pulse_depth: 0.10,
         }
@@ -136,6 +150,12 @@ impl GrenadeVisuals {
         self.trail_rate * heat
     }
 
+    /// Bubbles for a lit fuse to let go in `dt` seconds. What falls short of a
+    /// whole one is let go as often as it is due.
+    fn bubbles_due(&self, dt: f32, rng: &mut impl Rng) -> u32 {
+        (self.bubble_rate * dt + rng.gen_range(0.0..1.0)) as u32
+    }
+
     /// The light a grenade at this heat casts.
     fn light(&self, heat: f32, pulse: f32) -> PointLight {
         PointLight {
@@ -147,11 +167,19 @@ impl GrenadeVisuals {
     }
 }
 
+/// A bubble let go by a burning fuse at `at`, under a surface at `surface`.
+fn fuse_bubble(at: Point3<f32>, surface: f32, rng: &mut impl Rng) -> Particle {
+    let drift = Vector3::new(rng.gen_range(-0.12..0.12), 0.0, rng.gen_range(-0.12..0.12));
+    let rise = rng.gen_range(1.5..1.9);
+    bubble(at, surface, rise, drift, rng.gen_range(0.035..0.065))
+}
+
 fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
 
-/// Drives every grenade's glow, light and ember trail from its speed.
+/// Drives every grenade's glow, light and ember trail from its speed, and
+/// under water the bubbles of its lit fuse.
 #[derive(Default)]
 pub struct GrenadeVisualSystem {
     visuals: GrenadeVisuals,
@@ -169,7 +197,10 @@ impl<'a> System<'a> for GrenadeVisualSystem {
     type SystemData = (
         Entities<'a>,
         ReadExpect<'a, Time>,
+        Option<Read<'a, WaterWorld>>,
+        Write<'a, ParticlePool>,
         ReadStorage<'a, Grenade>,
+        ReadStorage<'a, Position>,
         ReadStorage<'a, Velocity>,
         WriteStorage<'a, PointLight>,
         WriteStorage<'a, MaterialModulation>,
@@ -177,8 +208,19 @@ impl<'a> System<'a> for GrenadeVisualSystem {
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (entities, time, grenades, velocities, mut lights, mut modulations, mut emitters) =
-            data;
+        let (
+            entities,
+            time,
+            water,
+            mut pool,
+            grenades,
+            positions,
+            velocities,
+            mut lights,
+            mut modulations,
+            mut emitters,
+        ) = data;
+        let mut rng = rand::thread_rng();
 
         for (entity, _grenade) in (&entities, &grenades).join() {
             let speed = velocities
@@ -202,10 +244,24 @@ impl<'a> System<'a> for GrenadeVisualSystem {
                 *entry.or_insert(modulation) = modulation;
             }
 
+            let under_water = positions.get(entity).and_then(|position| {
+                let at = Point3::from(position.0);
+                let surface = surface_over(at, water.as_ref().map(|water| water.query()))?;
+                Some((at, surface))
+            });
+            if let Some((at, surface)) = under_water {
+                for _ in 0..self.visuals.bubbles_due(time.delta_seconds(), &mut rng) {
+                    pool.spawn(fuse_bubble(at, surface, &mut rng));
+                }
+            }
+
             if let Ok(entry) = emitters.entry(entity) {
                 entry
                     .or_insert_with(ParticleEmitter::ember_trail)
-                    .spawn_rate = self.visuals.trail_rate(heat);
+                    .spawn_rate = match under_water {
+                    Some(_) => 0.0,
+                    None => self.visuals.trail_rate(heat),
+                };
             }
         }
     }
@@ -277,7 +333,9 @@ mod tests {
     fn the_system_dresses_a_bare_grenade_and_then_keeps_it_updated() {
         let mut world = World::new();
         world.register::<Grenade>();
+        world.register::<Position>();
         world.register::<Velocity>();
+        world.insert(ParticlePool::default());
         world.register::<PointLight>();
         world.register::<MaterialModulation>();
         world.register::<ParticleEmitter>();
