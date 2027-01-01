@@ -209,6 +209,7 @@ The patterns found so far:
 
 A room is tiny. What makes many of them into a level part (the area that
 holds one solid) is that they are about the same thing.
+How a part is made, step by step, is in `LEVEL_RUNBOOK.md`.
 
 - **A theme** is the one idea a part is built on, taken through variations
   until the solid asks for all of it. Its variations each make the player
