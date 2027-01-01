@@ -18,6 +18,8 @@ use crate::app::spawnables::spawn_plant;
 use crate::components::RigidBodyComponent;
 use crate::debug::DebugLines;
 use crate::explosion::Explosion;
+use crate::fire::testing::point;
+use crate::fire::{BurnPoint, Burning, Tinder};
 use crate::foliage::Foliage;
 use crate::footing::TerrainAnchored;
 use crate::fracture::{contact_blows, Bond, BondLoads, CompoundFracture, TornSides};
@@ -173,6 +175,22 @@ impl Grove {
         let limb = self.plant().plant.masses[m].limb;
         let pose = self.plant_pose(body, limb) * self.plant().plant.masses[m].pose;
         Point3::from(pose.translation.vector)
+    }
+
+    /// Where the end of limb `l` is in the world, on `body`.
+    fn limb_end(&self, body: RigidBodyHandle, l: usize) -> Point3<f32> {
+        self.plant_pose(body, l) * self.plant().plant.limbs.limbs[l].tip
+    }
+
+    /// Sets `entity` alight and lets every leaf on it burn away.
+    fn burn_leaves(&mut self, entity: Entity) {
+        let leaf = BurnPoint {
+            tinder: Tinder::Leaves,
+            ..point(Point3::origin())
+        };
+        let mut fire = Burning::caught(vec![leaf], Point3::origin(), Vector3::y());
+        fire.advance(60.0, Isometry3::identity());
+        let _ = self.world.write_storage::<Burning>().insert(entity, fire);
     }
 
     /// The tree's bond holding the branch that holds crown `m`.
@@ -358,6 +376,31 @@ fn a_felled_tree_keeps_its_branches() {
         .apply_impulse(body, Vector3::new(60.0, 0.0, 0.0));
     grove.run(8.0);
     assert_eq!(grove.pieces().len(), 1, "a branch broke off in the fall");
+}
+
+/// A felled tree lies propped on its crown, and comes down onto its trunk once
+/// the leaves that held it up have burnt away.
+#[test]
+fn a_felled_tree_drops_as_its_crown_burns_away() {
+    let plant = LollipopSpec::default().grow(2);
+    let mut grove = Grove::standing_at(plant, Isometry3::translation(0.0, 0.4, 0.0));
+    let body = grove.body(grove.tree);
+    grove.let_go();
+    grove
+        .physics_mut()
+        .world
+        .apply_impulse(body, Vector3::new(60.0, 0.0, 0.0));
+    grove.run(12.0);
+    assert!(grove.physics_mut().world.is_sleeping(body));
+    let propped = grove.crown_on(body, 0).y;
+
+    grove.burn_leaves(grove.tree);
+    grove.run(3.0);
+    let tip = grove.limb_end(body, 0).y;
+    assert!(
+        tip < 0.5 * propped,
+        "its trunk ends {tip:.2} m up, where its crown held it {propped:.2} m up"
+    );
 }
 
 /// A tree dropped on its side from 6 m or more lands hard enough on its

@@ -5,6 +5,7 @@ mod bedded;
 mod body_type;
 mod buried;
 mod ccd;
+mod collider_loss;
 mod constraint;
 mod dynamic_pairs;
 mod held_surfaces;

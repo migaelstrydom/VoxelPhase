@@ -170,7 +170,6 @@ impl<'a> System<'a> for BubbleBurstSystem {
                 fracture.retain(&kept);
                 fracture.graph.follow_origin(moved);
             }
-            world.wake_body(body.0);
             looks.mark_changed();
         }
     }

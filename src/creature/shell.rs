@@ -567,7 +567,6 @@ fn thin(physics: &mut PhysicsWorld, body: RigidBodyHandle, radius: f32) {
         bluntness: None,
     };
     physics.attach_collider(body, thinned);
-    physics.wake_body(body);
 }
 
 /// Brings the box `body` collides as down to `half_height` onto the ground
@@ -611,7 +610,6 @@ fn lower(physics: &mut PhysicsWorld, body: RigidBodyHandle, half_height: f32) {
         let down = rigid.rotation() * Vector3::y() * (was.y - half_height);
         rigid.set_position(rigid.position() - down);
     }
-    physics.wake_body(body);
 }
 
 #[cfg(test)]

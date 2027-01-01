@@ -1236,6 +1236,9 @@ impl PhysicsWorld {
     /// density, and material to create a new body; its bulk goes with it.
     /// Recomputes the body's mass properties after removal. Also purges the
     /// manifold cache for the collider.
+    ///
+    /// The body wakes, as it may have stood on what has gone, and so does what
+    /// stood on that.
     pub fn detach_collider(
         &mut self,
         body_handle: RigidBodyHandle,
@@ -1253,6 +1256,7 @@ impl PhysicsWorld {
         self.manifold_cache.remove_collider(collider_handle);
         let collider = self.colliders.remove(collider_handle.0)?;
         self.recompute_mass_properties(body_handle);
+        self.sleep_manager.wake_body(body_handle);
         Some(collider)
     }
 

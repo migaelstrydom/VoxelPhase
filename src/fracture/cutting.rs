@@ -232,7 +232,6 @@ pub fn replace_part(
             inherits: piece.inherits,
         });
     }
-    world.wake_body(body);
 
     let tie_anchor = |constraint| {
         world
