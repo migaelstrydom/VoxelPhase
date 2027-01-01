@@ -8,7 +8,8 @@
 //
 // A hole only lets out the water above its floor. Holed from the rim, high
 // up, the dam lets the pit fall a metre or two and no more; a second grenade
-// in the hole takes it lower.
+// in the hole, once it has run dry, or in the dam's face under it takes it
+// lower.
 //
 //               S (+z), and x grows to the right
 //   ┌───────────────────────────────────────┐

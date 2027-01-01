@@ -11,6 +11,10 @@ is in that module's own docs; every top-level module's `mod.rs` opens with a lin
 
 Physics sees terrain only through the `StaticGeometry` trait (triangle patches by region). Terrain is sparse chunked SVOs grouped into `Segment`s with their own frames; segments are invisible outside `src/terrain/`.
 
+### Grenade → outcome
+
+Three questions, each answered in one place that knows nothing of the others. `ProjectileDetonationSystem` finds when a grenade is spent (its fuse, or a hard blow). What comes of it is the grenade's own data, its `Payload` (`GrenadeConfig::payload`), asked with the `Medium` at the grenade's middle: today's blasts in air and fizzles under water. The `Outcome` then begins as an entity of its own that knows no grenades: an `Explosion`, or a `Fizzle` (`src/fizzle/`), which is only particles. A new kind of grenade is another payload, and a new `Outcome` if it does something new; nothing else asks whether a grenade is in water.
+
 ### A blast over frames
 
 In play a blast is spread a stage a frame, because all of it at once misses 60 fps: `ExplosionSystem` carves, `TerrainWorld::update_in_stages` builds the new meshes unseen, then swaps them in together (a seam holds only between chunks of one moment); on that frame `AftermathSystem` (`src/explosion/aftermath.rs`) lets go the shove, the rubble and the stains, and the water follows two frames later (`WaterWorld::follow`, which the water tools step by too). The rubble is worked out meanwhile, on threads of its own (`RubbleWorks`). Between carve and swap the voxels are ahead of the surface: what must not meet the old ground waits for `TerrainWorld::has_surfaced`. Tools and tests call `update()`, which does it all at once.

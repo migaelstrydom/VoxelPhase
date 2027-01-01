@@ -23,6 +23,7 @@ use crate::damage::{
 use crate::explosion::{AftermathSystem, BlastLightSystem, ExplosionSystem};
 use crate::fire::light::FireLightSystem;
 use crate::fire::systems::{FireCleanupSystem, FireIgnitionSystem};
+use crate::fizzle::FizzleSystem;
 use crate::flinders::FlinderSystem;
 use crate::foliage::{
     FoliageLandingSystem, FoliageRustleSystem, FoliageTrailSystem, FoliageUprootSystem,
@@ -364,6 +365,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             "explosion",
             &["projectile_detonation"],
         )
+        .with(FizzleSystem, "fizzle", &["projectile_detonation"])
         // The blast flash is the brightest light in the game and the shortest
         // lived, so it must be updated after explosions create it and before
         // the frame's lights are chosen.

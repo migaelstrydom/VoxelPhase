@@ -7,6 +7,7 @@ use smallvec::SmallVec;
 use super::buoyancy::{WaterSample as SurfaceSample, WaterSurface};
 use super::falling::{FallingWater, Strike};
 use super::field::{WaterField, WET_DEPTH};
+use super::geometry::SpanIndex;
 use super::waves::SurfaceWaves;
 
 /// The water at a point.
@@ -72,7 +73,23 @@ impl<'a> WaterQuery<'a> {
     /// island reads the island's pool. A point under the world's underside
     /// is in no span, and reads no water however much stands above it.
     pub fn sample(&self, point: Point3<f32>) -> Option<WaterSample> {
-        let cell = self.field.cell_at(point)?;
+        self.sample_cell(self.field.cell_at(point)?, point)
+    }
+
+    /// Water at a point known to be in the open, or `None` if the span it is
+    /// in holds none.
+    ///
+    /// [`sample`](Self::sample) reads a point within half a metre of a steep
+    /// bank or a sloping roof as in the ground, and answers with what stands on
+    /// top of it: the dry shore for a point under water against it, the pond
+    /// over a cavern for one under its roof. This looks past the ground to the
+    /// span the point is in.
+    pub fn sample_in_open(&self, point: Point3<f32>) -> Option<WaterSample> {
+        self.sample_cell(self.field.cell_in_open(point)?, point)
+    }
+
+    /// The water of `cell` at `point`, if it holds any.
+    fn sample_cell(&self, cell: SpanIndex, point: Point3<f32>) -> Option<WaterSample> {
         let cells = self.field.cells();
         if cells.depth(cell) <= WET_DEPTH {
             return None;

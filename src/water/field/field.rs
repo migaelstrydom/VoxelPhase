@@ -458,6 +458,43 @@ impl WaterField {
         self.cells.index(&self.graph, column, span.ordinal)
     }
 
+    /// The cell of the span that a point in the open is in. Its own column may
+    /// be ground at its height, where it is within half a metre of a steep
+    /// bank or a sloping roof: a column has one bed and one ceiling for all its
+    /// square. The point is then in the nearest column round it that is open
+    /// there, and with none open, in the nearest span over or under it.
+    pub fn cell_in_open(&self, at: Point3<f32>) -> Option<SpanIndex> {
+        let column = Column::containing(at.x, at.z);
+        if at.y < self.graph.underside(column) {
+            return None;
+        }
+        let open_in = |column: Column| {
+            let span = self.graph.span_at(column, at.y)?;
+            (self.graph.span(span).bed <= at.y).then_some(span)
+        };
+        let away = |column: Column| {
+            let (x, z) = column.centre();
+            (x - at.x).hypot(z - at.z)
+        };
+        let gap = |span: SpanRef| {
+            let span = self.graph.span(span);
+            (span.bed - at.y).max(at.y - span.ceiling)
+        };
+        let round = || {
+            (-1..=1)
+                .flat_map(|di| (-1..=1).map(move |dk| column.offset(di, dk)))
+                .filter_map(open_in)
+                .min_by(|a, b| away(a.column).total_cmp(&away(b.column)))
+        };
+        let nearest = || {
+            self.graph
+                .refs(column)
+                .min_by(|&a, &b| gap(a).total_cmp(&gap(b)))
+        };
+        let span = open_in(column).or_else(round).or_else(nearest)?;
+        self.cells.index(&self.graph, span.column, span.ordinal)
+    }
+
     /// Where the water runs out over ground it has not covered yet: all of
     /// it, or what may lie within `near`'s range of its point.
     pub fn fronts(&self, near: Option<(Point3<f32>, f32)>) -> impl Iterator<Item = Front> + '_ {

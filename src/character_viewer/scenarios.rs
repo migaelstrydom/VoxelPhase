@@ -269,6 +269,44 @@ pub fn catalogue() -> Vec<Scenario> {
             judged: Judged::Motion,
         },
         Scenario {
+            name: "fizzle_ashore",
+            summary: "throw a grenade off the pier into deep water, and see it fizzle",
+            level: LEVEL,
+            start: (7.0, -16.0),
+            yaw: SEAWARD,
+            script: Script::new()
+                .then(Beat::stand(0.3))
+                .then(
+                    Beat::stand(5.0)
+                        .throwing_at(Vector3::new(1.0, -0.5, 0.0))
+                        .named("throw"),
+                ),
+            camera: CameraRig::side()
+                .with_azimuth(-90.0)
+                .with_elevation(25.0)
+                .with_distance(4.0),
+            judged: Judged::Motion,
+        },
+        Scenario {
+            name: "fizzle_afloat",
+            summary: "floating in deep water, throw a grenade into it, and see it fizzle",
+            level: LEVEL,
+            start: (12.0, 0.0),
+            yaw: SEAWARD,
+            script: Script::new()
+                .then(Beat::stand(1.0).named("tread"))
+                .then(
+                    Beat::stand(5.0)
+                        .throwing_at(Vector3::new(1.0, -0.6, 0.0))
+                        .named("throw"),
+                ),
+            camera: CameraRig::side()
+                .with_azimuth(-65.0)
+                .with_elevation(15.0)
+                .with_distance(4.0),
+            judged: Judged::Motion,
+        },
+        Scenario {
             name: "belt",
             summary: "the grenades on the belt: run and crouch with it full, throw them all, ask \
                       for one more, run with it empty, and wait for one to come back",

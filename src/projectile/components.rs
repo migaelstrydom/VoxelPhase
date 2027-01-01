@@ -2,6 +2,8 @@
 
 use specs::{Component, DenseVecStorage, VecStorage};
 
+use super::payload::Payload;
+
 /// Marker component for projectile entities.
 ///
 /// Entities with this component are subject to projectile physics
@@ -12,10 +14,10 @@ pub struct Projectile;
 
 /// Component for grenade-specific state.
 ///
-/// A grenade detonates when either of two clocks runs out. The fuse is the
-/// primary mechanism and always fires; impact detonation is an override for
-/// hits hard enough to matter, and only arms once the grenade has left the
-/// thrower's vicinity.
+/// A grenade is spent when either of two clocks runs out, and what then comes
+/// of it is its payload's answer. The fuse is the primary mechanism and always
+/// fires; impact detonation is an override for hits hard enough to matter, and
+/// only arms once the grenade has left the thrower's vicinity.
 ///
 /// Deciding "hard enough" from the impulse the solver actually applied — rather
 /// than from what was hit — keeps the rule material-agnostic: breakable and
@@ -24,19 +26,26 @@ pub struct Projectile;
 #[derive(Component, Debug)]
 #[storage(VecStorage)]
 pub struct Grenade {
-    /// Seconds left before the fuse burns down and the grenade detonates.
+    /// Seconds left before the fuse burns down and the grenade is spent.
     pub fuse: f32,
     /// Seconds left before impact detonation arms.
     ///
     /// Stops a grenade fumbled against a nearby wall from going off in the
     /// thrower's face.
     pub arm_delay: f32,
+    /// What it comes to when it is spent.
+    pub payload: Payload,
 }
 
 impl Grenade {
-    /// Create a grenade with the given fuse and arming delay, both in seconds.
-    pub fn new(fuse: f32, arm_delay: f32) -> Self {
-        Self { fuse, arm_delay }
+    /// Create a grenade with the given fuse and arming delay, both in seconds,
+    /// carrying `payload`.
+    pub fn new(fuse: f32, arm_delay: f32, payload: Payload) -> Self {
+        Self {
+            fuse,
+            arm_delay,
+            payload,
+        }
     }
 
     /// Advance both clocks by `dt` seconds.
@@ -58,7 +67,7 @@ impl Grenade {
 
 impl Default for Grenade {
     fn default() -> Self {
-        Self::new(2.5, 0.15)
+        Self::new(2.5, 0.15, Payload::default())
     }
 }
 
@@ -85,14 +94,14 @@ mod tests {
 
     #[test]
     fn a_fresh_grenade_is_not_yet_armed_for_impact_detonation() {
-        let grenade = Grenade::new(2.5, 0.15);
+        let grenade = Grenade::new(2.5, 0.15, Payload::default());
         assert!(!grenade.is_armed());
         assert!(!grenade.fuse_expired());
     }
 
     #[test]
     fn the_arming_delay_elapses_long_before_the_fuse() {
-        let mut grenade = Grenade::new(2.5, 0.15);
+        let mut grenade = Grenade::new(2.5, 0.15, Payload::default());
         grenade.tick(0.2);
         assert!(grenade.is_armed());
         assert!(!grenade.fuse_expired());
@@ -100,7 +109,7 @@ mod tests {
 
     #[test]
     fn the_fuse_expires_once_burned_down() {
-        let mut grenade = Grenade::new(2.5, 0.15);
+        let mut grenade = Grenade::new(2.5, 0.15, Payload::default());
         // One tick past 2.5s; accumulated float error leaves the fuse a hair
         // above zero at exactly 150.
         for _ in 0..151 {

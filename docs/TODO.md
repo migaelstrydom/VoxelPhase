@@ -79,14 +79,6 @@ column `cpu_water`.
 
 ---
 
-## Grenades that explode under water
-
-Decide what a grenade that goes off under water should do: whether it carves
-the bed, what it does to the water above it (a dome, a plume, a surge), and
-what it shoves.
-
----
-
 ## A library of what can be placed
 
 A catalogue of the spawnables, creatures and enemies, to consult while

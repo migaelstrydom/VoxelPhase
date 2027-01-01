@@ -21,6 +21,7 @@ pub mod explosion;
 pub mod fire;
 pub mod fit;
 pub mod fit_probe;
+pub mod fizzle;
 pub mod flinders;
 pub mod foliage;
 pub mod footing;

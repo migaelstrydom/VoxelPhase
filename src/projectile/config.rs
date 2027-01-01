@@ -1,10 +1,15 @@
 //! Configuration for grenade throwing mechanics.
 
+use super::payload::Payload;
+
 /// Configuration for grenade throwing and physics.
 ///
 /// This is an ECS resource that can be tuned without code changes.
 #[derive(Debug, Clone)]
 pub struct GrenadeConfig {
+    /// What a grenade comes to when it is spent: the kind of grenade thrown is
+    /// swapped here.
+    pub payload: Payload,
     /// Initial throw speed (units/second).
     pub throw_speed: f32,
     /// Upward arc factor added to throw velocity.
@@ -48,6 +53,7 @@ pub struct GrenadeConfig {
 impl Default for GrenadeConfig {
     fn default() -> Self {
         Self {
+            payload: Payload::default(),
             throw_speed: 20.0,
             arc_factor: 0.0,
             radius: 0.2,

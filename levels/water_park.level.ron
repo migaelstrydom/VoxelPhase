@@ -21,8 +21,7 @@
 //   down the spillway, falls into the pit, fills it, and spills on into the
 //   lower lake.
 // - RIVER: crates, planks and beach balls float from the spring-fed head
-//   lake down a winding river into the catch lake. Throw more in. Blow a
-//   crater in the river bed: it fills and the river runs on.
+//   lake down a winding river into the catch lake. Throw more in.
 // - STAIRCASE: a spring runs down seven treads, falling from each to the
 //   next, and off the last into the sea. Blow a tread's lip or the rock
 //   round the spring.
@@ -30,8 +29,9 @@
 //   lowland over the breach, floating the crates stored there, until the
 //   lowland stands at sea level and joins the sea.
 // - UNDERCROFT: a pond's floor is 1 m of earth over a cavern. Blow the floor
-//   (-64, 6, -6) and watch it pour through, from the pond's edge or from
-//   the courtyard at the cavern's mouth (down the ramp at x = -33).
+//   (-64, 6, -6) from below and watch it pour through: the way in is the
+//   courtyard at the cavern's mouth (down the ramp at x = -33). A grenade
+//   dropped in the pond fizzles.
 // - BUOYANCY: a pond of things of every density: lithium and ice float,
 //   aluminium and gold sink, a 900 kg/m³ box floats nearly awash, a
 //   1100 kg/m³ one sinks slowly. A bridge crosses it.

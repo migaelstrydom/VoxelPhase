@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use nalgebra::{Point3, Vector3};
 use specs::{
-    Builder, Entities, Entity, Join, LazyUpdate, Read, ReadExpect, ReadStorage, System, Write,
-    WriteStorage,
+    Entities, Entity, Join, LazyUpdate, Read, ReadExpect, ReadStorage, System, Write, WriteStorage,
 };
 
 use super::belt::GrenadeBelt;
@@ -13,6 +12,8 @@ use super::components::{Grenade, Lifetime, Projectile};
 use super::config::GrenadeConfig;
 use super::detonation::detonating_hit;
 use super::held::HeldGrenade;
+use super::medium::Medium;
+use super::payload::Outcome;
 use super::spawn::spawn_grenade;
 use super::throw::{grenade_launch, look_along};
 use crate::camera::FollowTarget;
@@ -20,10 +21,10 @@ use crate::character::{CharacterIntent, Throws};
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Rotation,
 };
-use crate::explosion::Explosion;
 use crate::model::Model;
 use crate::systems::PhysicsResource;
 use crate::time::Time;
+use crate::water::WaterWorld;
 
 /// System that updates entity lifetimes and removes expired entities, with
 /// the physics body any of them had.
@@ -213,14 +214,27 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
     }
 }
 
-/// System that burns grenade fuses and detonates grenades on hard impacts.
+/// System that burns grenade fuses, finds the grenades that are spent, and
+/// begins what comes of each: what its payload answers to what it is in.
 ///
-/// Detonation has two triggers. The fuse always fires, so a grenade that comes
-/// to rest still goes off. Impact detonation fires early, once armed, on a hit
-/// that changes the grenade's speed by `detonation_impact_speed`
-/// ([`detonating_hit`]), which is what makes a direct throw explode on contact
-/// while a glancing bounce off a menhir merely bounces.
+/// A grenade is spent in one of two ways. The fuse always fires, so a grenade
+/// that comes to rest still goes off. Impact detonation fires early, once
+/// armed, on a hit that changes the grenade's speed by
+/// `detonation_impact_speed` ([`detonating_hit`]), which is what makes a direct
+/// throw explode on contact while a glancing bounce off a menhir merely
+/// bounces.
 pub struct ProjectileDetonationSystem;
+
+/// A grenade that has gone off.
+struct Spent {
+    /// The grenade.
+    entity: Entity,
+    /// Where it goes off: where it was struck, or its middle when its fuse
+    /// burned down.
+    at: Point3<f32>,
+    /// What comes of it.
+    outcome: Outcome,
+}
 
 impl<'a> System<'a> for ProjectileDetonationSystem {
     type SystemData = (
@@ -228,6 +242,7 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
         Write<'a, PhysicsResource>,
         ReadExpect<'a, Time>,
         Read<'a, GrenadeConfig>,
+        Option<Read<'a, WaterWorld>>,
         ReadStorage<'a, Projectile>,
         WriteStorage<'a, Grenade>,
         ReadStorage<'a, RigidBodyComponent>,
@@ -235,10 +250,11 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (entities, mut physics, time, config, projectiles, mut grenades, bodies, lazy) = data;
+        let (entities, mut physics, time, config, water, projectiles, mut grenades, bodies, lazy) =
+            data;
         let delta = time.delta_seconds();
 
-        let mut detonations: Vec<(Entity, Point3<f32>)> = Vec::new();
+        let mut spent = Vec::new();
 
         for (entity, _, grenade, body) in (&entities, &projectiles, &mut grenades, &bodies).join() {
             grenade.tick(delta);
@@ -248,26 +264,31 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
             };
             let centre = rigid_body.position();
 
-            if grenade.fuse_expired() {
-                detonations.push((entity, centre));
-                continue;
-            }
-
-            if !grenade.is_armed() {
-                continue;
-            }
-
-            if let Some(hit) =
+            let at = if grenade.fuse_expired() {
+                Some(centre)
+            } else if grenade.is_armed() {
                 detonating_hit(&physics.world, body.0, config.detonation_impact_speed)
-            {
-                detonations.push((entity, hit.point));
+                    .map(|hit| hit.point)
+            } else {
+                None
+            };
+            if let Some(at) = at {
+                let medium = Medium::at(centre, water.as_ref().map(|water| water.query()));
+                spent.push(Spent {
+                    entity,
+                    at,
+                    outcome: grenade.payload.outcome(medium),
+                });
             }
         }
 
-        for (entity, position) in detonations {
-            lazy.create_entity(&entities)
-                .with(Explosion::new(position))
-                .build();
+        for Spent {
+            entity,
+            at,
+            outcome,
+        } in spent
+        {
+            outcome.begin(lazy.create_entity(&entities), at);
 
             if let Some(body) = bodies.get(entity) {
                 let _ = physics.world.remove_body(body.0);
