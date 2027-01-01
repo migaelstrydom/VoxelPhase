@@ -11,8 +11,9 @@
 //!                    │
 //!   time ──▶ pulse ──┘   (a beat laid over the first two, so it breathes)
 //!
-//!   fuse ──▶ under water ──▶ ParticlePool: a string of bubbles, in place of
-//!                            the embers
+//!   fuse ──▶ under water ──▶ ParticlePool: a string of bubbles, and flecks on
+//!                            the surface over it, in place of the
+//!                            embers
 //! ```
 //!
 //! Speed rather than a fuse timer, because a grenade explodes on contact: the
@@ -21,7 +22,8 @@
 //! sits in the grass smouldering.
 //!
 //! Under water its fuse is seen to burn: it lets go a bubble at a time for as
-//! long as it is lit, whatever the grenade will come to.
+//! long as it is lit, whatever the grenade will come to. With each goes a fleck
+//! on the surface over it, which is what is seen of it from a shore.
 //!
 //! This system also *attaches* those three components the first time it sees a
 //! grenade, so the entire look lives in one place and throwing a grenade
@@ -35,7 +37,7 @@ use super::components::Grenade;
 use super::medium::surface_over;
 use crate::components::{MaterialModulation, Position, Velocity};
 use crate::lighting::PointLight;
-use crate::particles::{bubble, Particle, ParticleEmitter, ParticlePool};
+use crate::particles::{bubble, fleck, ParticleEmitter, ParticlePool};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::SurfaceModulation;
 use crate::time::Time;
@@ -104,7 +106,7 @@ impl Default for GrenadeVisuals {
             rest_light_range: 4.0,
             flight_light_range: 8.0,
             trail_rate: 110.0,
-            bubble_rate: 12.0,
+            bubble_rate: 8.0,
             light_offset: Vector3::new(0.0, 0.0, 0.0),
             pulse_depth: 0.10,
         }
@@ -167,11 +169,19 @@ impl GrenadeVisuals {
     }
 }
 
-/// A bubble let go by a burning fuse at `at`, under a surface at `surface`.
-fn fuse_bubble(at: Point3<f32>, surface: f32, rng: &mut impl Rng) -> Particle {
-    let drift = Vector3::new(rng.gen_range(-0.12..0.12), 0.0, rng.gen_range(-0.12..0.12));
-    let rise = rng.gen_range(1.5..1.9);
-    bubble(at, surface, rise, drift, rng.gen_range(0.035..0.065))
+/// How far from over a burning fuse its flecks lie at most, m.
+const FLECK_SPREAD: f32 = 0.35;
+
+/// Lets go a bubble of a burning fuse at `at`, and a fleck where others before
+/// it break, on the surface over it at `surface`.
+fn let_go_bubble(at: Point3<f32>, surface: f32, pool: &mut ParticlePool, rng: &mut impl Rng) {
+    let mut aside =
+        |most: f32| Vector3::new(rng.gen_range(-most..most), 0.0, rng.gen_range(-most..most));
+    let drift = aside(0.12);
+    let over = Point3::new(at.x, surface, at.z) + aside(FLECK_SPREAD);
+    let (rise, size) = (rng.gen_range(1.5..1.9), rng.gen_range(0.055..0.1));
+    pool.spawn(bubble(at, surface, rise, drift, size));
+    pool.spawn(fleck(over, rng));
 }
 
 fn lerp(from: f32, to: f32, t: f32) -> f32 {
@@ -251,7 +261,7 @@ impl<'a> System<'a> for GrenadeVisualSystem {
             });
             if let Some((at, surface)) = under_water {
                 for _ in 0..self.visuals.bubbles_due(time.delta_seconds(), &mut rng) {
-                    pool.spawn(fuse_bubble(at, surface, &mut rng));
+                    let_go_bubble(at, surface, &mut pool, &mut rng);
                 }
             }
 

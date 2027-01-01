@@ -1,5 +1,5 @@
-//! A charge going out under water: bubbles where it lay, a puff where they
-//! come up, and nothing else.
+//! A charge going out under water: bubbles where it lay, flecks and a puff
+//! where they come up, and nothing else.
 //!
 //! ```text
 //!   Fizzle (an entity, made by anything) ──▶ FizzleSystem ──▶ ParticlePool

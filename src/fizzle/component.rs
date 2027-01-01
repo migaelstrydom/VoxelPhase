@@ -22,6 +22,8 @@ pub struct Fizzle {
     age: f32,
     /// Bubbles let go so far.
     bubbles: u32,
+    /// Flecks they have left on the surface so far.
+    flecks: u32,
 }
 
 /// Whether a fizzle has more to show.
@@ -40,6 +42,7 @@ impl Fizzle {
             at,
             age: 0.0,
             bubbles: 0,
+            flecks: 0,
         }
     }
 
@@ -67,10 +70,20 @@ impl Fizzle {
             pool.spawn(look::rising(self.at, surface, rng));
         }
         self.bubbles = due;
-        if self.age < look::puff_after(surface - self.at.y) {
+
+        let depth = surface - self.at.y;
+        let over = Point3::new(self.at.x, surface, self.at.z);
+        // The surface moves, and with it how many are due: none is taken back.
+        let broken = look::flecks_by(self.age, depth).max(self.flecks);
+        for _ in self.flecks..broken {
+            pool.spawn(look::breaking(over, rng));
+        }
+        self.flecks = broken;
+
+        if self.age < look::puff_after(depth) {
             return FizzleState::Running;
         }
-        look::puff(Point3::new(self.at.x, surface, self.at.z), pool, rng);
+        look::puff(over, pool, rng);
         FizzleState::Finished
     }
 }

@@ -23,7 +23,7 @@ pub mod spec;
 pub mod systems;
 pub mod vertex;
 
-pub use bubble::bubble;
+pub use bubble::{bubble, fleck};
 pub use config::ParticleConfig;
 pub use emitter::{ParticleEffectType, ParticleEmitter};
 pub use palette::Palette;

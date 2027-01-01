@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 use nalgebra::{Point3, Vector3, Vector4};
 use rand::Rng;
 
-use crate::particles::{bubble, ColourRamp, ColourStop, Particle, ParticlePool};
+use crate::particles::{bubble, fleck, ColourRamp, ColourStop, Particle, ParticlePool};
 
 /// Bubbles let go at once, and over the `FIZZ_SECONDS` after.
 const BURST_BUBBLES: u32 = 12;
@@ -25,7 +25,12 @@ const LONGEST_RISE: f32 = 0.6;
 const SPREAD: f32 = 0.5;
 
 /// How far from over it the puff comes up, m.
-const PUFF_SPREAD: f32 = 0.45;
+const PUFF_SPREAD: f32 = 0.56;
+
+/// Flecks the bubbles leave where they break, all in the last `BREAKING`
+/// seconds before the puff.
+const FLECKS: u32 = 20;
+const BREAKING: f32 = 0.15;
 
 /// Steam and drops in the puff.
 const PUFF_STEAM: u32 = 16;
@@ -34,6 +39,17 @@ const PUFF_DROPS: u32 = 30;
 /// Bubbles let go by `age` seconds.
 pub(super) fn bubbles_by(age: f32) -> u32 {
     BURST_BUBBLES + (FIZZ_BUBBLES as f32 * (age / FIZZ_SECONDS).min(1.0)) as u32
+}
+
+/// Flecks left by `age` seconds, from `depth` m down.
+pub(super) fn flecks_by(age: f32, depth: f32) -> u32 {
+    let broken = 1.0 - (puff_after(depth) - age) / BREAKING;
+    (FLECKS as f32 * broken.clamp(0.0, 1.0)) as u32
+}
+
+/// A fleck on the surface at `over`, or near it.
+pub(super) fn breaking(over: Point3<f32>, rng: &mut impl Rng) -> Particle {
+    fleck(over + outward(rng) * rng.gen_range(0.0..PUFF_SPREAD), rng)
 }
 
 /// Seconds until the puff, from `depth` m down: when the first bubbles are up,
@@ -79,8 +95,8 @@ fn steam(at: Point3<f32>, rng: &mut impl Rng) -> Particle {
     ]);
     let mut steam = Particle::new(
         at.coords + out * rng.gen_range(0.0..PUFF_SPREAD) + Vector3::y() * 0.1,
-        out * rng.gen_range(0.1..0.55) + Vector3::y() * rng.gen_range(0.35..2.0),
-        rng.gen_range(0.13..0.3),
+        out * rng.gen_range(0.08..0.64) + Vector3::y() * rng.gen_range(0.4..2.4),
+        rng.gen_range(0.16..0.36),
         rng.gen_range(0.8..1.5),
         ramp,
     )
@@ -96,8 +112,8 @@ fn drop(at: Point3<f32>, rng: &mut impl Rng) -> Particle {
     let out = outward(rng);
     Particle::new(
         at.coords + out * rng.gen_range(0.0..PUFF_SPREAD),
-        out * rng.gen_range(0.2..1.0) + Vector3::y() * rng.gen_range(1.6..4.0),
-        rng.gen_range(0.03..0.07),
+        out * rng.gen_range(0.24..1.2) + Vector3::y() * rng.gen_range(1.8..4.5),
+        rng.gen_range(0.03..0.08),
         rng.gen_range(0.5..0.9),
         ColourRamp::fade(
             Vector4::new(0.7, 0.75, 0.79, 0.9),
