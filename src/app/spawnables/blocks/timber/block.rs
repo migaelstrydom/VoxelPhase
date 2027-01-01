@@ -18,9 +18,10 @@ use specs::{Entity, World};
 
 use super::grain::{Grain, TimberFace};
 use crate::app::spawnables::blocks::faced::FacedCube;
-use crate::app::spawnables::shared::firewood::Firewood;
+use crate::app::spawnables::shared::firewood::{BurnsApart, Firewood};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
+use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
 use crate::physics::ColliderDesc;
 use crate::rendering::colour::Colour;
@@ -126,11 +127,15 @@ impl Spawnable for TimberDef {
         let baulk = Firewood {
             centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
             rotation: Yaw::degrees(self.yaw).rotation(),
-            half_extents: Vector3::repeat(half),
+            shape: ConvexShape::Box {
+                half_extents: Vector3::repeat(half),
+            },
             look,
-            inside: materials[END.0],
             bulk: None,
-            made_of: |shape: ColliderDesc| shape.of(&TIMBER),
+            burns: BurnsApart {
+                inside: materials[END.0],
+                made_of: |shape: ColliderDesc| shape.of(&TIMBER),
+            },
         };
         vec![baulk.spawn(world)]
     }

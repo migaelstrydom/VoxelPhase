@@ -318,8 +318,6 @@ Still to do:
 - **Spread by heat.** The gap fire jumps is the same half metre for every fire.
   It might grow with how big and hot the fire is.
 - **Water** puts nothing out yet.
-- **More that burns.** The wooden things that are not plain boxes are not
-  `Flammable`: the plank bridge, the table, jenga, the dominoes, fence posts and
-  barrels.
+- **More that burns.** Jenga and the dominoes are wooden and do not.
 - **Harm.** Fire hurts neither the player nor creatures. `src/harm/` judges
   blows, and being burnt is not one, so it needs a kind of its own.

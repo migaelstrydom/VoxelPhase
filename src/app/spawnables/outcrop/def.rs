@@ -44,7 +44,7 @@ use crate::core::error::EngineResult;
 use crate::fit::Tolerance;
 use crate::footing::{Bed, Footing, TerrainAnchored, BEDDED};
 use crate::fracture::{
-    Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph, PieceTraits,
+    Bond, BreakFace, CarvedBlock, CompoundFracture, Cuttable, PartGraph, PieceTraits,
 };
 use crate::glass::GlassBubbles;
 use crate::model::{Look, PartLooks};
@@ -389,33 +389,24 @@ impl OutcropDef {
         handles: &[ColliderHandle],
         breaks: &BreakFace,
     ) -> Option<BrittleSolid> {
-        let stones: Vec<_> = laid
+        let mut stones = laid
             .parts
             .iter()
             .zip(looks)
             .zip(handles)
             .filter_map(|((part, look), &handle)| {
-                Some((part.block.stone.clone()?, part.block.frame, handle, look))
+                let block = CarvedBlock {
+                    hull: part.block.stone.clone()?,
+                    frame: part.block.frame,
+                    look: look.clone(),
+                };
+                Some((handle, block))
             })
-            .collect();
-        if stones.is_empty() {
-            return None;
-        }
-        let blocks = stones
-            .iter()
-            .map(|(hull, frame, _, look)| CarvedBlock {
-                hull: hull.clone(),
-                frame: *frame,
-                look: (*look).clone(),
-            })
-            .collect();
-        let mesher = CarvedPieces::new(blocks, *breaks, |hull| {
+            .peekable();
+        stones.peek()?;
+        let cuttable = Cuttable::carved(stones, *breaks, |hull| {
             ColliderDesc::convex_hull(hull).with_physical_surface(STONE)
         });
-        let cuttable = stones.iter().fold(
-            Cuttable::new(Arc::new(mesher)),
-            |cuttable, (_, frame, handle, _)| cuttable.with(*handle, frame.translation.vector),
-        );
         Some(BrittleSolid::new(self.cleaving(), cuttable))
     }
 }

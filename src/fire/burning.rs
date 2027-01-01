@@ -323,14 +323,19 @@ impl Burning {
         }
     }
 
-    /// How far through its burning its wood is as a whole: 0 before any of it
-    /// has caught, 1 when all has burnt out, and 0 for a body with none.
+    /// Where its wood burns, in the body's frame, and how far through its
+    /// burning it is there: 0 before it has caught, 1 burnt out.
+    pub fn wood(&self) -> impl Iterator<Item = (Point3<f32>, f32)> + '_ {
+        self.of(Tinder::Wood)
+            .map(|i| (self.points[i].position, self.age(i).clamp(0.0, 1.0)))
+    }
+
+    /// How far through its burning its wood is as a whole: 0 for a body with
+    /// none.
     pub fn burnt(&self) -> f32 {
-        let (mut had, mut burnt) = (0, 0.0);
-        for i in self.of(Tinder::Wood) {
-            had += 1;
-            burnt += self.burnt_share(i);
-        }
+        let (had, burnt) = self
+            .wood()
+            .fold((0, 0.0), |(had, sum), (_, burnt)| (had + 1, sum + burnt));
         burnt / had.max(1) as f32
     }
 
@@ -338,24 +343,14 @@ impl Burning {
     /// frame: 0 if it has none.
     pub fn burnt_at(&self, at: Point3<f32>) -> f32 {
         let mut near: Vec<(f32, f32)> = self
-            .of(Tinder::Wood)
-            .map(|i| {
-                let off = (self.points[i].position - at).norm_squared();
-                (off, self.burnt_share(i))
-            })
+            .wood()
+            .map(|(place, burnt)| ((place - at).norm_squared(), burnt))
             .collect();
         if near.len() > NEAREST {
             near.select_nth_unstable_by(NEAREST - 1, |a, b| a.0.total_cmp(&b.0));
             near.truncate(NEAREST);
         }
         near.iter().map(|(_, burnt)| burnt).sum::<f32>() / near.len().max(1) as f32
-    }
-
-    /// Where its wood is most burnt, in the body's frame.
-    pub fn most_burnt(&self) -> Option<Point3<f32>> {
-        self.of(Tinder::Wood)
-            .max_by(|&a, &b| self.age(a).total_cmp(&self.age(b)))
-            .map(|i| self.points[i].position)
     }
 
     /// Whether nothing of its body is left: its leaves burnt away, or its wood
@@ -388,10 +383,6 @@ impl Burning {
 
     fn age(&self, i: usize) -> f32 {
         self.burns[i].age(self.clock)
-    }
-
-    fn burnt_share(&self, i: usize) -> f32 {
-        self.age(i).clamp(0.0, 1.0)
     }
 
     fn heat(&self, i: usize) -> f32 {
@@ -457,7 +448,6 @@ mod tests {
         let (foot, top) = (Point3::origin(), Point3::new(0.0, 2.0, 0.0));
         assert!(fire.burnt_at(foot) > fire.burnt_at(top) + 0.05);
         assert!(fire.burnt() > fire.burnt_at(top) && fire.burnt() < fire.burnt_at(foot));
-        assert!(fire.most_burnt().unwrap().y < 1.0);
     }
 
     /// The top half of a post broken off, its middle now its origin, burns

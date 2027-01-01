@@ -25,7 +25,7 @@
 
 use nalgebra::{Unit, UnitQuaternion, Vector3};
 
-use crate::collision::convex_hull::{cube_hull, ConvexHull};
+use crate::collision::convex_hull::ConvexHull;
 use crate::collision::hull_split::{split_hull, Plane};
 use crate::collision::ConvexShape;
 
@@ -102,14 +102,14 @@ impl CleaveRule {
         hit: Vector3<f32>,
         salt: u32,
     ) -> Option<Vec<CleavePiece>> {
-        let hull = hull_of(shape)?;
+        let hull = shape.to_hull()?;
         if hull.compute_volume() < self.min_volume * 2.0 {
             return None;
         }
 
         (0..PLACEMENT_ATTEMPTS).find_map(|attempt| {
             let mut jitter = Jitter::new(salt.wrapping_add(attempt));
-            let mut pieces = vec![hull.clone()];
+            let mut pieces = vec![(*hull).clone()];
             for _ in 1..self.pieces.max(2) {
                 // Always cut the largest piece: cutting a wedge that is
                 // already small makes two pieces too small to keep, and the
@@ -186,17 +186,6 @@ impl CleaveRule {
     }
 }
 
-/// The hull of a child's shape: boxes are the common case and become their
-/// own eight corners, hulls are already what is wanted, and a ball or a
-/// capsule cannot be cleaved.
-fn hull_of(shape: &ConvexShape) -> Option<ConvexHull> {
-    match shape {
-        ConvexShape::Box { half_extents } => Some(cube_hull(*half_extents)),
-        ConvexShape::Hull { hull } => Some((**hull).clone()),
-        ConvexShape::Sphere { .. } | ConvexShape::Capsule { .. } => None,
-    }
-}
-
 /// How far the hull reaches each way along `direction`.
 fn span_along(hull: &ConvexHull, direction: Vector3<f32>) -> (f32, f32) {
     hull.vertices
@@ -266,7 +255,7 @@ mod tests {
     }
 
     fn volume(shape: &ConvexShape) -> f32 {
-        hull_of(shape).expect("a box is a hull").compute_volume()
+        shape.volume()
     }
 
     #[test]

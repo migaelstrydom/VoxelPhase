@@ -10,6 +10,9 @@
 //           jumps, and the third 1.2 m on, which it does not
 //   z 15    a hedge of shrubs, and a wicker hamper at its end
 //   z 24    trees: a round one, a forked one and a cypress
+//   z 40    a wood yard: to the west a plank bridge over two blocks, in the
+//           middle a table and two barrels, and to the east a fence, its posts
+//           near enough together to pass fire along
 Level(
     name: "Fire Garden",
 
@@ -19,7 +22,7 @@ Level(
 
             terrain: Terrain(
                 voxel_size: 0.25,
-                bounds: (min: (-18.0, -6.0, -8.0), max: (18.0, 12.0, 34.0)),
+                bounds: (min: (-18.0, -6.0, -8.0), max: (18.0, 12.0, 50.0)),
                 base_height: 0.0,
                 material_layers: [
                     (depth: 0.5,   material: Grass),
@@ -51,6 +54,18 @@ Level(
                 Tree(pos: (-6.0, 24.0)),
                 Tree(pos: (0.0, 24.0), crowns: 3),
                 Cypress(pos: (6.0, 24.0)),
+
+                Box(pos: (-8.0, 0.5, 36.6), half_extents: (1.3, 0.5, 0.4), style: Stone, density: 2000.0),
+                Box(pos: (-8.0, 0.5, 43.4), half_extents: (1.3, 0.5, 0.4), style: Stone, density: 2000.0),
+                PlankBridge(pos: (-8.0, 1.0, 40.0)),
+                Dropped(Table(pos: (0.0, 0.6, 40.0), yaw: 70.0)),
+                Dropped(Barrel(pos: (-0.9, 0.5, 41.2))),
+                Dropped(Barrel(pos: (-0.2, 0.5, 41.5))),
+                FencePost(pos: (7.0, 40.0), half_height: 0.9, radius: 0.1),
+                FencePost(pos: (7.55, 40.1), half_height: 0.9, radius: 0.1),
+                FencePost(pos: (8.1, 40.0), half_height: 0.9, radius: 0.1),
+                FencePost(pos: (8.65, 40.1), half_height: 0.9, radius: 0.1),
+                FencePost(pos: (9.2, 40.0), half_height: 0.9, radius: 0.1),
             ],
         ),
     ],

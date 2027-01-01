@@ -11,11 +11,12 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
-use super::shared::firewood::Firewood;
+use super::shared::firewood::{BurnsApart, Firewood};
 use super::shared::loose_block::LooseBlock;
 use super::shared::orientation::Yaw;
 use super::shared::textures::*;
 use super::{MaterialCtx, Spawnable};
+use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
 use crate::level::BoxStyle;
 use crate::model::Model;
@@ -196,11 +197,15 @@ impl LooseBox {
         Firewood {
             centre: self.centre,
             rotation: self.yaw.rotation(),
-            half_extents: self.half_extents,
+            shape: ConvexShape::Box {
+                half_extents: self.half_extents,
+            },
             look,
-            inside: self.material,
             bulk: None,
-            made_of: move |shape: ColliderDesc| shape.with_physical_surface(surface),
+            burns: BurnsApart {
+                inside: self.material,
+                made_of: move |shape: ColliderDesc| shape.with_physical_surface(surface),
+            },
         }
         .spawn(world)
     }

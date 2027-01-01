@@ -773,8 +773,9 @@ Optional components:
 - `Flammable` — makes the entity catch fire from a blast or from what burns
   beside it, and burn until nothing is left. Materials made `as_foliage` burn as
   leaves, the rest as wood (`fire::Tinder`). A compound comes apart where its
-  bonds burn through. A wooden box is spawned as `shared::firewood::Firewood`,
-  which also cracks it as it burns.
+  bonds burn through. A wooden thing of one piece is spawned as
+  `shared::firewood::Firewood`, which also cracks it as it burns; a compound
+  names the blocks that crack with `BurnsApart` (`plank_bridge.rs`).
 - `TerrainAnchored::at(...)` — terrain-pinned with release on destruction.
 
 ## Reference implementations

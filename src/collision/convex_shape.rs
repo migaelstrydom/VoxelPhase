@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use nalgebra::{Matrix3, Point3, Vector3};
 
+use super::convex_hull::cube_hull;
 use super::solid_inertia::{box_inertia_tensor, capsule_inertia_tensor, sphere_inertia_tensor};
 use super::ConvexHull;
 
@@ -41,6 +42,16 @@ impl ConvexShape {
                 pi * r * r * (cyl_h + (4.0 / 3.0) * r)
             }
             ConvexShape::Hull { hull } => hull.compute_volume(),
+        }
+    }
+
+    /// It as a hull, if it has flat faces and corners: a sphere and a capsule
+    /// have none.
+    pub fn to_hull(&self) -> Option<Arc<ConvexHull>> {
+        match self {
+            ConvexShape::Box { half_extents } => Some(Arc::new(cube_hull(*half_extents))),
+            ConvexShape::Hull { hull } => Some(hull.clone()),
+            ConvexShape::Sphere { .. } | ConvexShape::Capsule { .. } => None,
         }
     }
 

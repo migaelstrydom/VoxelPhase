@@ -18,7 +18,7 @@ use serde::Deserialize;
 use specs::{Entity, World};
 
 use super::weave::Weave;
-use crate::app::spawnables::shared::firewood::Firewood;
+use crate::app::spawnables::shared::firewood::{BurnsApart, Firewood};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::collision::ConvexShape;
@@ -148,11 +148,15 @@ impl Spawnable for WickerDef {
         let hamper = Firewood {
             centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
             rotation: Yaw::degrees(self.yaw).rotation(),
-            half_extents: Vector3::repeat(half),
+            shape: ConvexShape::Box {
+                half_extents: Vector3::repeat(half),
+            },
             look,
-            inside: materials[0],
             bulk: Some(walls(half)),
-            made_of: |shape: ColliderDesc| shape.of(&WICKER),
+            burns: BurnsApart {
+                inside: materials[0],
+                made_of: |shape: ColliderDesc| shape.of(&WICKER),
+            },
         };
         vec![hamper.spawn(world)]
     }

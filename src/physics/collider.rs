@@ -110,6 +110,10 @@ impl ColliderDesc {
         }
     }
 
+    pub fn convex(shape: ConvexShape) -> Self {
+        Self::new(shape)
+    }
+
     pub fn sphere(radius: f32) -> Self {
         Self::new(ConvexShape::Sphere { radius })
     }

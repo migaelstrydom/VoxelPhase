@@ -32,7 +32,7 @@ use crate::components::{
 use crate::fit::{Division, Tolerance, Wrapped};
 use crate::footing::{Bed, Footing, TerrainAnchored, BEDDED};
 use crate::fracture::{
-    let_go, Bond, BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph,
+    let_go, Bond, BreakFace, CarvedBlock, CompoundFracture, Cuttable, PartGraph,
 };
 use crate::held::{HeldTiles, Skin};
 use crate::model::{Look, PartLooks};
@@ -413,28 +413,20 @@ impl Block<'_> {
             let frame = course.hull.frame;
             Isometry3::from_parts((frame.translation.vector - middle).into(), frame.rotation)
         });
-        let blocks: Vec<CarvedBlock> = self
-            .courses
-            .iter()
-            .zip(frames)
-            .zip(&self.looks)
-            .map(|((course, frame), look)| CarvedBlock {
-                hull: course.hull.hull.clone(),
-                frame,
-                look: look.clone(),
-            })
-            .collect();
-        let centres: Vec<_> = blocks.iter().map(|b| b.frame.translation.vector).collect();
-        let pieces = CarvedPieces::new(blocks, breaks, |hull| {
+        let blocks =
+            self.courses
+                .iter()
+                .zip(frames)
+                .zip(&self.looks)
+                .map(|((course, frame), look)| CarvedBlock {
+                    hull: course.hull.hull.clone(),
+                    frame,
+                    look: look.clone(),
+                });
+        let blocks = self.colliders.iter().copied().zip(blocks);
+        let cuttable = Cuttable::carved(blocks, breaks, |hull| {
             ColliderDesc::convex_hull(hull).of(&PAVING_STONE)
         });
-        let cuttable = self
-            .colliders
-            .iter()
-            .zip(centres)
-            .fold(Cuttable::new(Arc::new(pieces)), |cuttable, (&c, centre)| {
-                cuttable.with(c, centre)
-            });
         BrittleSolid::new(CRACKING, cuttable)
     }
 

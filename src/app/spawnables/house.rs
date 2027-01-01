@@ -9,10 +9,11 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
 use super::box_object::box_sculpted;
-use super::shared::firewood::Firewood;
+use super::shared::firewood::{BurnsApart, Firewood};
 use super::shared::loose_block::LooseBlock;
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::{MaterialCtx, Spawnable};
+use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
 use crate::physics::ColliderDesc;
 use crate::rendering::material::MaterialId;
@@ -316,11 +317,15 @@ impl Piece {
             } => Firewood {
                 centre: *centre,
                 rotation: *rotation,
-                half_extents: *half,
+                shape: ConvexShape::Box {
+                    half_extents: *half,
+                },
                 look: look(*material),
-                inside: materials[*material],
                 bulk: None,
-                made_of: |shape: ColliderDesc| shape.of(&WALL),
+                burns: BurnsApart {
+                    inside: materials[*material],
+                    made_of: |shape: ColliderDesc| shape.of(&WALL),
+                },
             }
             .spawn(world),
             Self::Block {

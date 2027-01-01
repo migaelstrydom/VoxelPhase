@@ -15,8 +15,8 @@ use crate::systems::PhysicsResource;
 /// way.
 const JOINT_GIVES_WAY: f32 = 0.42;
 /// How far through its burning a block's wood is, all of it together, when the
-/// block cracks: well before its joints go, so that the side that burnt first
-/// falls away first.
+/// block cracks: well before the joints between its wedges go, so that the side
+/// that burnt first falls away first.
 const BLOCK_CRACKS: f32 = 0.2;
 /// How fast what a joint held leaves it as it gives way, m/s: wedges cut from
 /// one block would otherwise stand leaning on each other as if it were whole.
@@ -24,7 +24,8 @@ const PARTS_AT: f32 = 1.8;
 
 /// Breaks burning compounds where they have burnt through: a bond whose wood is
 /// gone lets go, and a whole block cracks into wedges, held by bonds that then
-/// burn through in their turn.
+/// burn through in their turn. Each block goes by its own wood, so a bridge lit
+/// at one side loses that side's beam first.
 ///
 /// Only says what has given way. `SolidCleaveSystem` cuts the blocks and
 /// `FractureSystem` splits the pieces off, both later in the same frame, as
@@ -50,11 +51,8 @@ impl<'a> System<'a> for BurnThroughSystem {
             let Some(solid) = solid else {
                 continue;
             };
-            if fire.burnt() < BLOCK_CRACKS {
-                continue;
-            }
-            if let (Some(at), Some(body)) = (fire.most_burnt(), physics.world.body(body.0)) {
-                crack(solid, body.colliders(), at);
+            for (block, at) in burnt_blocks(&physics.world, body.0, fire, solid) {
+                solid.give_way(block, at);
             }
         }
     }
@@ -74,12 +72,52 @@ fn settling(world: &PhysicsWorld, body: RigidBodyHandle, bond: &Bond, part: &Par
     apart.map_or_else(Vector3::zeros, |way| way * mass * PARTS_AT)
 }
 
-/// Has every whole block of `solid` among `colliders` crack by `at`, in the
-/// body's frame.
-fn crack(solid: &mut BrittleSolid, colliders: &[ColliderHandle], at: Point3<f32>) {
-    for &block in colliders {
-        if solid.is_brittle(block) && solid.may_cleave(block) {
-            solid.give_way(block, at);
-        }
+/// The blocks on `body` that have burnt enough to crack, each with where it is
+/// most burnt, in the body's frame.
+fn burnt_blocks(
+    world: &PhysicsWorld,
+    body: RigidBodyHandle,
+    fire: &Burning,
+    solid: &BrittleSolid,
+) -> Vec<(ColliderHandle, Point3<f32>)> {
+    let colliders = world.body(body).map_or(&[][..], |body| body.colliders());
+    let whole: Vec<ColliderHandle> = colliders
+        .iter()
+        .copied()
+        .filter(|block| solid.is_brittle(*block) && solid.may_cleave(*block))
+        .collect();
+    if whole.is_empty() {
+        return Vec::new();
     }
+    let wood: Vec<(ColliderHandle, Point3<f32>, f32)> = fire
+        .wood()
+        .filter_map(|(at, burnt)| Some((nearest(world, colliders, at)?, at, burnt)))
+        .collect();
+    whole
+        .into_iter()
+        .filter_map(|block| {
+            let of_block = || wood.iter().filter(|(on, ..)| *on == block);
+            let burnt: f32 = of_block().map(|(.., burnt)| burnt).sum();
+            let (_, worst, _) = of_block().max_by(|a, b| a.2.total_cmp(&b.2))?;
+            (burnt >= BLOCK_CRACKS * of_block().count() as f32).then_some((block, *worst))
+        })
+        .collect()
+}
+
+/// The one of `colliders` that `at`, in their body's frame, is on or nearest to.
+fn nearest(
+    world: &PhysicsWorld,
+    colliders: &[ColliderHandle],
+    at: Point3<f32>,
+) -> Option<ColliderHandle> {
+    let off = |handle: &ColliderHandle| {
+        let collider = world.collider(*handle)?;
+        let in_collider = collider.offset().inverse_transform_point(&at);
+        Some(collider.shape().solid().distance_to(in_collider))
+    };
+    colliders
+        .iter()
+        .filter_map(|handle| Some((off(handle)?, *handle)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, handle)| handle)
 }

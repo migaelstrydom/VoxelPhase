@@ -1,4 +1,6 @@
 //! Table spawnable — compound body with top slab + 4 legs.
+//!
+//! On fire its legs burn off the top, which cracks.
 
 use std::sync::{Arc, LazyLock};
 
@@ -7,6 +9,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
+use super::shared::firewood::BurnsApart;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
@@ -16,6 +19,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fire::components::Flammable;
 use crate::fracture::{Bond, CompoundFracture, PartGraph};
 use crate::model::{PartLooks, Transform};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
@@ -210,6 +214,12 @@ impl Spawnable for TableDef {
         // The body's origin is its centre of mass, which the heavy top
         // holds well above the frame the parts were laid out in.
         let centre_of_mass = physics.world.recenter_on_colliders(body_handle);
+        let surface = self.surface();
+        let top_cracks = BurnsApart {
+            inside: materials[WOOD.0],
+            made_of: move |shape: ColliderDesc| shape.with_physical_surface(surface),
+        }
+        .crack(&physics.world, &looks, top);
         let model = looks
             .drawn(&physics.world, body_handle)
             .expect("a table has something to draw");
@@ -244,6 +254,8 @@ impl Spawnable for TableDef {
             .with(Renderable)
             .with(looks)
             .with(CompoundFracture::new(graph))
+            .with(top_cracks)
+            .with(Flammable)
             .build()]
     }
 }

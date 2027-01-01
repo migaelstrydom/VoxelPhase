@@ -19,10 +19,10 @@ use std::sync::Arc;
 
 use nalgebra::{Isometry3, Point3, Vector2, Vector3, Vector4};
 
-use super::cutting::FaceMesher;
+use super::cutting::{Cuttable, FaceMesher};
 use crate::collision::convex_hull::ConvexHull;
 use crate::model::{cap, sever, slice, Look, Mesh, MeshPrimitive};
-use crate::physics::ColliderDesc;
+use crate::physics::{ColliderDesc, ColliderHandle};
 use crate::rendering::material::MaterialId;
 use crate::rendering::vertex::Vertex;
 
@@ -116,6 +116,26 @@ impl CarvedPieces {
         self.blocks
             .iter()
             .min_by(|a, b| outside(a).total_cmp(&outside(b)))
+    }
+}
+
+impl Cuttable {
+    /// What cuts `blocks`, each the whole of its collider, into
+    /// [`CarvedPieces`]. Their frames are their colliders' places in the body.
+    pub fn carved(
+        blocks: impl IntoIterator<Item = (ColliderHandle, CarvedBlock)>,
+        breaks: BreakFace,
+        collider: impl Fn(Arc<ConvexHull>) -> ColliderDesc + Send + Sync + 'static,
+    ) -> Self {
+        let (handles, blocks): (Vec<_>, Vec<_>) = blocks.into_iter().unzip();
+        let places: Vec<_> = blocks.iter().map(|b| b.frame.translation.vector).collect();
+        let pieces = Arc::new(CarvedPieces::new(blocks, breaks, collider));
+        handles
+            .into_iter()
+            .zip(places)
+            .fold(Self::new(pieces), |cuttable, (handle, place)| {
+                cuttable.with(handle, place)
+            })
     }
 }
 

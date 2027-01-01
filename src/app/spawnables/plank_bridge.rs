@@ -4,7 +4,8 @@
 //! them haphazardly: slightly rotated, varying widths, with small gaps.
 //! The whole structure is a single compound body, a part per beam and per
 //! plank, every plank bonded to both beams where it crosses them, so it
-//! shatters on explosion.
+//! shatters on explosion. On fire its planks burn off the beams, and the beams
+//! crack.
 
 use std::sync::{Arc, LazyLock};
 
@@ -13,6 +14,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World, WorldExt};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
+use super::shared::firewood::BurnsApart;
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::shared::textures::TextureRng;
@@ -22,6 +24,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fire::components::Flammable;
 use crate::fracture::{Bond, CompoundFracture, PartGraph};
 use crate::model::{PartLooks, Transform};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
@@ -407,6 +410,12 @@ impl Spawnable for PlankBridgeDef {
                 .collect()
         };
         let graph = self.graph(&placed(&beams), &placed(&plank_colliders));
+        let surface = self.surface();
+        let beams_crack = BurnsApart {
+            inside: materials[BEAM.0],
+            made_of: move |shape: ColliderDesc| shape.with_physical_surface(surface),
+        }
+        .crack(&physics.world, &looks, beams);
         let model = looks
             .drawn(&physics.world, body_handle)
             .expect("a bridge has something to draw");
@@ -423,6 +432,8 @@ impl Spawnable for PlankBridgeDef {
             .with(Renderable)
             .with(looks)
             .with(CompoundFracture::new(graph).breaking_on_impact_at(self.contact_threshold))
+            .with(beams_crack)
+            .with(Flammable)
             .build()]
     }
 }

@@ -3,7 +3,7 @@
 //! The post is pinned to the terrain surface via a Fixed constraint, with
 //! its bottom third buried in terrain. While anchored it passes through the
 //! ground, which only the weld stands in for; on release it meets the ground
-//! again, whole.
+//! again, whole. Fire burns it where it stands.
 //!
 //! Uses two materials: bark (round its side) and cross-section (the end
 //! grain of its caps, with wood rings).
@@ -30,6 +30,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fire::components::Flammable;
 use crate::footing::TerrainAnchored;
 use crate::physics::{ColliderDesc, ConstraintKind, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
@@ -188,6 +189,7 @@ impl Spawnable for FencePostDef {
                 vec![anchor_handle, upright_handle],
                 vec![anchor_check],
             ))
+            .with(Flammable)
             .build()]
     }
 }

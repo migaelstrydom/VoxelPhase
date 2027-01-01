@@ -1,11 +1,11 @@
-//! Whole fires, without a renderer or a step of physics: a crate burning up,
-//! and fire passing to the next.
+//! Whole fires, without a renderer or a step of physics: wooden things burning
+//! up, coming apart as they do, and fire passing to the next.
 
 use nalgebra::Point3;
 use specs::{Entity, Join, RunNow, World, WorldExt};
 
 use crate::app::breakage;
-use crate::app::spawnables::{CrateDef, Spawnable};
+use crate::app::spawnables::{BarrelDef, CrateDef, PlankBridgeDef, Spawnable, TableDef};
 use crate::components::RigidBodyComponent;
 use crate::explosion::Explosion;
 use crate::physics::stepping::SequentialStepper;
@@ -23,8 +23,8 @@ const FRAME_DT: f32 = 0.1;
 /// Half the edge of every crate here, m.
 const HALF: f32 = 0.5;
 
-/// A world of crates and nothing else, stepped by the fire's systems and the
-/// break pipeline.
+/// A world of wooden things and nothing else, stepped by the fire's systems and
+/// the break pipeline.
 struct Yard {
     world: World,
     spread: FireSpreadSystem,
@@ -33,6 +33,17 @@ struct Yard {
 impl Yard {
     /// With a crate at each of `places` along x.
     fn with_crates<const N: usize>(places: [f32; N]) -> (Self, [Entity; N]) {
+        let mut yard = Self::empty();
+        let crates = places.map(|x| {
+            yard.stand(&CrateDef {
+                pos: (x, HALF, 0.0),
+                size: HALF,
+            })
+        });
+        (yard, crates)
+    }
+
+    fn empty() -> Self {
         let mut world = World::new();
         breakage::register(&mut world);
         world.register::<FireSeat>();
@@ -41,16 +52,15 @@ impl Yard {
             PhysicsWorld::new(PhysicsConfig::default()),
             Box::new(SequentialStepper::new(1.0 / 60.0, 4)),
         ));
-        let crates = places.map(|x| {
-            let def = CrateDef {
-                pos: (x, HALF, 0.0),
-                size: HALF,
-            };
-            def.spawn(&mut world, &[MaterialId(0)])[0]
-        });
         assert!(world.try_fetch::<TerrainWorld>().is_none());
         let spread = FireSpreadSystem::default();
-        (Self { world, spread }, crates)
+        Self { world, spread }
+    }
+
+    fn stand(&mut self, thing: &dyn Spawnable) -> Entity {
+        let materials: Vec<MaterialId> =
+            (0..thing.material_count() as u32).map(MaterialId).collect();
+        thing.spawn(&mut self.world, &materials)[0]
     }
 
     /// Sets `entity` alight from a place 2 m along x.
@@ -78,6 +88,20 @@ impl Yard {
             .read_storage::<RigidBodyComponent>()
             .join()
             .count()
+    }
+
+    /// How many colliders there are on each side of x = 0.
+    fn colliders_by_side(&self) -> [usize; 2] {
+        let physics = self.world.read_resource::<PhysicsResource>();
+        let mut sides = [0; 2];
+        for (_, body) in physics.world.bodies().iter() {
+            for collider in body.colliders() {
+                let offset = physics.world.collider(*collider).unwrap().offset();
+                let at = body.position() + body.rotation() * offset.translation.vector;
+                sides[usize::from(at.x > 0.0)] += 1;
+            }
+        }
+        sides
     }
 
     /// The most bodies there were over `seconds`.
@@ -166,4 +190,48 @@ fn fire_is_handed_on_from_crate_to_crate() {
         yard.is_alight(last)
     });
     assert!(caught);
+}
+
+/// Each comes apart at its joints as well as through its wood, and the joints
+/// and the wood both go.
+#[test]
+fn every_wooden_thing_burns_up_in_pieces() {
+    let bridge: PlankBridgeDef = ron::from_str("(pos: (0.0, 0.0, 0.0))").unwrap();
+    let table: TableDef = ron::from_str("(pos: (0.0, 0.5, 0.0))").unwrap();
+    let barrel = BarrelDef {
+        pos: (0.0, 0.5, 0.0),
+    };
+    let things: [(&str, &dyn Spawnable, usize); 3] = [
+        ("the barrel", &barrel, 3),
+        ("the table", &table, 5),
+        ("the bridge", &bridge, 10),
+    ];
+    for (name, thing, pieces) in things {
+        let mut yard = Yard::empty();
+        let it = yard.stand(thing);
+        yard.light(it);
+        let most = yard.run(120.0);
+        assert!(most >= pieces, "{name} burnt in {most} pieces");
+        assert_eq!(yard.bodies(), 0, "something is left of {name}");
+    }
+}
+
+/// A bridge's planks lie across both its beams, and the fire starts beside one.
+#[test]
+fn the_side_of_a_bridge_that_is_lit_cracks_first() {
+    let bridge: PlankBridgeDef = ron::from_str("(pos: (0.0, 0.0, 0.0))").unwrap();
+    let mut yard = Yard::empty();
+    let it = yard.stand(&bridge);
+    yard.light(it);
+    let [lit, other] = yard.colliders_by_side();
+    let cracked = (0..(60.0 / FRAME_DT) as usize).find_map(|_| {
+        yard.frame();
+        let [now_lit, now_other] = yard.colliders_by_side();
+        (now_lit + now_other > lit + other).then_some([now_lit, now_other])
+    });
+    let [now_lit, now_other] = cracked.expect("a beam cracks");
+    assert!(
+        now_lit > lit && now_other == other,
+        "{lit} and {other} colliders became {now_lit} and {now_other}"
+    );
 }

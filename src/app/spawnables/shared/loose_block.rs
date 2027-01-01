@@ -2,8 +2,8 @@
 //!
 //! ```text
 //!   LooseBlock ──▶ body + collider + PartLooks + model ──▶ EntityBuilder
-//!   Cracking  ──▶ CompoundFracture + BrittleSolid over CarvedPieces, each
-//!                 piece keeping its share of the carved faces
+//!   Cracking  ──▶ CompoundFracture + BrittleSolid, each piece keeping its
+//!                 share of the carved faces
 //! ```
 
 use std::sync::Arc;
@@ -16,9 +16,7 @@ use crate::collision::convex_hull::ConvexHull;
 use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
-use crate::fracture::{
-    BreakFace, CarvedBlock, CarvedPieces, CompoundFracture, Cuttable, PartGraph,
-};
+use crate::fracture::{BreakFace, CarvedBlock, CompoundFracture, Cuttable, PartGraph};
 use crate::model::{Look, PartLooks};
 use crate::physics::{ColliderDesc, ColliderHandle, RigidBodyDesc};
 use crate::systems::PhysicsResource;
@@ -81,36 +79,29 @@ impl<F> Cracking<F>
 where
     F: Fn(Arc<ConvexHull>) -> ColliderDesc + Send + Sync + 'static,
 {
-    /// The block's entity, able to crack.
+    /// The entity of the block of `collider`, able to crack.
     pub fn onto<'a>(
         self,
         entity: EntityBuilder<'a>,
         collider: ColliderHandle,
     ) -> EntityBuilder<'a> {
-        let (compound, solid) = self.of(collider);
-        entity.with(compound).with(solid)
+        let block = CarvedBlock {
+            hull: self.hull,
+            frame: Isometry3::identity(),
+            look: self.look,
+        };
+        let blocks = Cuttable::carved([(collider, block)], self.breaks, self.collider);
+        entity
+            .with(one_part(collider))
+            .with(BrittleSolid::new(self.rule, blocks))
     }
+}
 
-    /// What makes the block of `collider` able to crack: a compound of one
-    /// part, which is all a block needs, and how that part cleaves.
-    pub fn of(self, collider: ColliderHandle) -> (CompoundFracture, BrittleSolid) {
-        let pieces = CarvedPieces::new(
-            vec![CarvedBlock {
-                hull: self.hull,
-                frame: Isometry3::identity(),
-                look: self.look,
-            }],
-            self.breaks,
-            self.collider,
-        );
-        let mut graph = PartGraph::default();
-        graph.add_part([collider]);
-        let blocks = Cuttable::new(Arc::new(pieces)).with(collider, Vector3::zeros());
-        (
-            CompoundFracture::new(graph),
-            BrittleSolid::new(self.rule, blocks),
-        )
-    }
+/// A compound of one part, which is all that a block needs to crack.
+pub fn one_part(collider: ColliderHandle) -> CompoundFracture {
+    let mut graph = PartGraph::default();
+    graph.add_part([collider]);
+    CompoundFracture::new(graph)
 }
 
 #[cfg(test)]

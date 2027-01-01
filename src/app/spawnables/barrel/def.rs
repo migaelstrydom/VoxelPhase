@@ -4,6 +4,7 @@
 //! apart from its shape, as a shell of oak two centimetres thick. So it weighs what an empty
 //! barrel weighs and floats as high as one does, where a hull of solid oak the
 //! same size would weigh six times as much and float more than half under.
+//! Nothing breaks it but fire ([`Firewood`]).
 //!
 //! ```text
 //!   BarrelProfile ─┬─ hull(STAVES) ────────▶ contact collider (oak coefficients)
@@ -17,23 +18,20 @@ use std::sync::{Arc, OnceLock};
 
 use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector2, Vector3};
 use serde::Deserialize;
-use specs::{Builder, Entity, World, WorldExt};
+use specs::{Entity, World};
 
 use super::profile::BarrelProfile;
 use super::texture::{head_texture, side_texture, HEAD_SIZE, SIDE_HEIGHT, SIDE_WIDTH, STAVES};
+use crate::app::spawnables::shared::firewood::{BurnsApart, Firewood};
 use crate::app::spawnables::shared::textures::seed_from_position;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::collision::ConvexShape;
-use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
-};
 use crate::core::error::EngineResult;
-use crate::physics::{BulkShape, ColliderDesc, RigidBodyDesc, Volume};
+use crate::physics::{BulkShape, ColliderDesc, Volume};
 use crate::rendering::material::MaterialId;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::{Part, Sculpted, Sculpture, Slot};
 use crate::shape::{Disc, Lathe};
-use crate::systems::PhysicsResource;
 
 /// Radius at the belly, the barrel's widest point.
 pub const BARREL_RADIUS: f32 = 0.30;
@@ -69,12 +67,17 @@ pub struct BarrelDef {
     pub pos: (f32, f32, f32),
 }
 
-impl BarrelDef {
-    /// Oak's grip, bounce, finish and grain. The density here is what the
-    /// collider carries, which the declared bulk overrides.
-    fn substance(&self) -> Substance {
-        substance::OAK.with_density(OAK_DENSITY)
-    }
+/// Oak's grip, bounce, finish and grain.
+fn oak() -> Substance {
+    substance::OAK.with_density(OAK_DENSITY)
+}
+
+/// The same, as light as the barrel is with its air: what its pieces are made
+/// of, so that together they weigh what it did. Whole, its bulk says more.
+fn hollow_oak() -> Substance {
+    let bulk = barrel_bulk();
+    let mass = bulk.mass().expect("the barrel declares its mass");
+    substance::OAK.with_density(mass / outer_volume().shape.volume())
 }
 
 /// The barrel's bulk: an oak shell `STAVE_THICKNESS` thick, sealed round air.
@@ -118,8 +121,8 @@ impl Spawnable for BarrelDef {
                 .create_from_rgba(HEAD_SIZE, HEAD_SIZE, &head_texture(seed), true)?;
 
         Ok(vec![
-            ctx.materials.register(self.substance().material(side)),
-            ctx.materials.register(self.substance().material(head)),
+            ctx.materials.register(oak().material(side)),
+            ctx.materials.register(oak().material(head)),
         ])
     }
 
@@ -128,37 +131,19 @@ impl Spawnable for BarrelDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        let position = Point3::new(self.pos.0, self.pos.1, self.pos.2);
-
-        let model = Arc::new(sculpted().model(materials, Vector3::zeros()));
-
-        let body_handle = {
-            let mut physics = world.write_resource::<PhysicsResource>();
-            let body = physics.world.create_body(
-                RigidBodyDesc::dynamic()
-                    .position(position)
-                    .gravity_scale(1.0)
-                    .linear_damping(0.01)
-                    .angular_damping(0.01),
-            );
-            physics.world.attach_collider(
-                body,
-                ColliderDesc::convex_hull(Arc::new(PROFILE.hull(STAVES, HULL_RINGS)))
-                    .of(&self.substance())
-                    .bulk(barrel_bulk()),
-            );
-            body
+        let oak = hollow_oak();
+        let barrel = Firewood {
+            centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
+            rotation: UnitQuaternion::identity(),
+            shape: hull_shape(&PROFILE),
+            look: Arc::new(sculpted().looks(materials).swap_remove(0)),
+            bulk: Some(barrel_bulk()),
+            burns: BurnsApart {
+                inside: materials[HEADS_SLOT.0],
+                made_of: move |shape: ColliderDesc| shape.of(&oak),
+            },
         };
-
-        vec![world
-            .create_entity()
-            .with(Position(position.coords))
-            .with(Velocity(Vector3::zeros()))
-            .with(Orientation::default())
-            .with(RigidBodyComponent(body_handle))
-            .with(ModelInstance::new(model))
-            .with(Renderable)
-            .build()]
+        vec![barrel.spawn(world)]
     }
 }
 
@@ -219,7 +204,7 @@ mod tests {
     use crate::debug::DebugLines;
     use crate::model::Mesh;
     use crate::physics::bench_harness::geometry::FlatQuadGeometry;
-    use crate::physics::{PhysicsConfig, PhysicsWorld, SubstepForceProvider};
+    use crate::physics::{PhysicsConfig, PhysicsWorld, RigidBodyDesc, SubstepForceProvider};
     use crate::water::buoyancy::{lift, BuoyancyForceProvider, StillWater, FLUID_DENSITY};
 
     fn solid_bulk() -> BulkShape {
