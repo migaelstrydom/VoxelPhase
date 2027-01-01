@@ -1239,14 +1239,15 @@ impl Renderer {
     }
 
     /// Hand over how a body is charred, by the `cells` of a grid placed by
-    /// `world_to_grid`, for its draws this frame to name in their
+    /// `world_to_grid` and a `seed` of its own, for its draws this frame to name in their
     /// `SurfaceModulation`. `None` once the frame has all it can hold.
     pub fn push_burn_map(
         &mut self,
         world_to_grid: &Matrix4<f32>,
+        seed: f32,
         cells: &[BurnCell],
     ) -> Option<BurnSlot> {
-        self.frame_mut().burns.push(world_to_grid, cells)
+        self.frame_mut().burns.push(world_to_grid, seed, cells)
     }
 
     /// Draw the frame's shafts of light, built this frame in world space by

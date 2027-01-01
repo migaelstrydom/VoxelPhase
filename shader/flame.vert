@@ -7,7 +7,6 @@
 // camera about its own line. What the channels hold is in `fire::tongues`.
 
 #include "scene.glsl"
-#include "fire_noise.glsl"
 
 layout(location = 0) in vec3 inOnLine;
 layout(location = 1) in vec4 inState;
@@ -49,6 +48,23 @@ const vec2 SWAY_ACROSS = vec2(0.45, 0.31);
 // whole fire: a small one flickers faster than a big one, as the root of its
 // size. A quarter of what real gas does, as the true pace looks frantic.
 const float BUOYANCY = 1.125;
+
+float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+// Value noise in the plane, 0..1.
+float valueNoise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    vec2 w = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash(cell), hash(cell + vec2(1.0, 0.0)), w.x),
+        mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), w.x),
+        w.y);
+}
 
 void main() {
     vec3 about_body = mat3(push.model) * inOnLine;

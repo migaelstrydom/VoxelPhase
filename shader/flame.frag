@@ -127,7 +127,7 @@ void main() {
     // clump of it at a time.
     float together = clamp(clump - 1.0, 0.0, 1.0);
     vec2 leaping = inInAir.xz * mix(LEAPS_APART.x, LEAPS_APART.y, together);
-    float leap = mix(FALLS_BACK_TO, 1.0, valueNoise3(vec3(leaping, now * LEAPS)));
+    float leap = mix(FALLS_BACK_TO, 1.0, fireNoise(vec3(leaping, now * LEAPS)).x);
     float reach = clamp(leap * (0.60 + 0.40 * heat), 0.06, 1.0);
     float up = y / reach;
 
@@ -145,23 +145,29 @@ void main() {
     }
 
     // The swirl, and the gas folded by it.
-    vec3 swirl = valueNoise33(
-        SWIRL_FINE * vec3(level.x, risen - now * SWIRL_PACE, level.y)) - 0.5;
+    vec3 swirl = fireNoise(
+        SWIRL_FINE * vec3(level.x, risen - now * SWIRL_PACE, level.y)).xyz - 0.5;
     vec2 folded = level + swirl.xz * FOLDS;
     float rising = risen + swirl.y * FOLDS_UP;
-    vec3 gas_noise = valueNoise33(
-        vec3(folded.x * GAS_FINE, PUFFS * (rising - now), folded.y * GAS_FINE));
+    vec2 gas_noise = fireNoise(
+        vec3(folded.x * GAS_FINE, PUFFS * (rising - now), folded.y * GAS_FINE)).xy;
+    float sheets = 1.0 - abs(2.0 * gas_noise.y - 1.0);
+    vec3 shares = mix(FINE_SHARES, COARSE_SHARES, together);
+    float most_torn = smoothstep(
+        TORN.x, TORN.y, dot(shares, vec3(gas_noise.x, 1.0, sheets * sheets)));
+    if (thickness(at, most_torn, swirl.y) <= THINNEST) {
+        outColor = vec4(0.0);
+        return;
+    }
     // Shreds stay as fine in a coarse fire: they are the streaks in its clumps.
     float shred = SHRED_FINE * mix(1.0, clump, 0.6);
-    vec3 shreds = valueNoise33(
+    float shreds = fireNoise(
         vec3(
             folded.x * shred,
             SHRED_RISE_FINE * PUFFS * (rising - now * SHRED_PACE) + 7.0,
-            folded.y * shred));
-    float sheets = 1.0 - abs(2.0 * gas_noise.y - 1.0);
-    vec3 shares = mix(FINE_SHARES, COARSE_SHARES, together);
+            folded.y * shred)).z;
     float torn = smoothstep(
-        TORN.x, TORN.y, dot(shares, vec3(gas_noise.x, shreds.x, sheets * sheets)));
+        TORN.x, TORN.y, dot(shares, vec3(gas_noise.x, shreds, sheets * sheets)));
 
     float thick = thickness(at, torn, swirl.y);
     if (thick <= THINNEST) {

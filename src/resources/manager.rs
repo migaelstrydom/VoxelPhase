@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::core::error::EngineResult;
 use crate::core::{device::ManagedDevice, vulkan_context::VulkanContext};
 use crate::rendering::descriptors::DescriptorManager;
-use crate::rendering::grain;
+use crate::rendering::{fire_noise, grain};
 
 use super::{textures::TextureManager, transfer_service::TransferService};
 
@@ -27,8 +27,8 @@ impl ResourceManager {
 
     /// Create a texture manager with the given descriptor manager.
     ///
-    /// Also generates the shared grain texture and binds it to the scene
-    /// descriptor set. That happens here, rather than at each of the four
+    /// Also generates the shared grain texture and fire's noise, and binds them
+    /// to the scene descriptor set. That happens here, rather than at each of the four
     /// places that build a texture manager, because the binding is not
     /// optional: the fragment shader statically samples it, so a renderer whose
     /// binding was never written is invalid whether or not any material asks
@@ -48,6 +48,11 @@ impl ResourceManager {
         descriptor_manager
             .update_grain_texture(grain.texture().image_view.handle(), grain.texture().sampler);
         textures.keep_resident(grain);
+
+        let noise = fire_noise::create_fire_noise(&textures)?;
+        descriptor_manager
+            .update_fire_noise(noise.texture().image_view.handle(), noise.texture().sampler);
+        textures.keep_resident(noise);
 
         Ok(textures)
     }

@@ -81,7 +81,8 @@ impl DescriptorManager {
         // and the light set (binding 1) — plus the sun shadow map (binding 2)
         // and the frame's surface table (binding 3), the shared grain
         // texture (binding 4), the reflection probes (binding 5) and the
-        // frame's stain table (binding 6) and burn table (binding 7).
+        // frame's stain table (binding 6) and burn table (binding 7), and the
+        // shared fire noise (binding 8).
         let frames = FRAMES_IN_FLIGHT as u32;
         let ubo_pool_sizes = [
             vk::DescriptorPoolSize::default()
@@ -89,7 +90,7 @@ impl DescriptorManager {
                 .descriptor_count(2 * frames),
             vk::DescriptorPoolSize::default()
                 .ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-                .descriptor_count(3 * frames),
+                .descriptor_count(4 * frames),
             vk::DescriptorPoolSize::default()
                 .ty(vk::DescriptorType::STORAGE_BUFFER)
                 .descriptor_count(3 * frames),
@@ -258,6 +259,16 @@ impl DescriptorManager {
     /// binding, so it must be valid before any draw, whether or not a material
     /// asks for grain — see `ResourceManager::create_texture_manager`.
     pub fn update_grain_texture(&self, image_view: vk::ImageView, sampler: vk::Sampler) {
+        self.update_shared_texture(4, image_view, sampler);
+    }
+
+    /// Point every frame's fire noise descriptor (set 0, binding 8) at the
+    /// shared noise, once at startup as the grain's is.
+    pub fn update_fire_noise(&self, image_view: vk::ImageView, sampler: vk::Sampler) {
+        self.update_shared_texture(8, image_view, sampler);
+    }
+
+    fn update_shared_texture(&self, binding: u32, image_view: vk::ImageView, sampler: vk::Sampler) {
         let image_info = [vk::DescriptorImageInfo::default()
             .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
             .image_view(image_view)
@@ -269,7 +280,7 @@ impl DescriptorManager {
             .map(|&set| {
                 vk::WriteDescriptorSet::default()
                     .dst_set(set)
-                    .dst_binding(4)
+                    .dst_binding(binding)
                     .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
                     .image_info(&image_info)
             })

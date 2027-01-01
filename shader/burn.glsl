@@ -19,6 +19,8 @@ const int BURN_CELLS = BURN_SIDE * BURN_SIDE * BURN_SIDE;
 struct BurnMapGpu {
     // The rows of the world-to-grid matrix.
     vec4 to_grid[3];
+    // x: a number in 0..1 of the body's own.
+    vec4 seed;
     uint cells[BURN_CELLS];
 };
 
@@ -78,6 +80,12 @@ vec2 burnState(uint map, vec3 world_pos) {
 // How big charcoal's checks are, per metre.
 const float CHECKS = 5.5;
 
+vec3 checkHash(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+}
+
 // Charcoal splits into blocks: how near a crack between two a place is, 0 in
 // it and growing into the block.
 float checkDepth(vec3 p) {
@@ -87,8 +95,7 @@ float checkDepth(vec3 p) {
     float second = 8.0;
     for (int i = 0; i < 27; ++i) {
         vec3 at = cell + vec3(i % 3, (i / 3) % 3, i / 9) - 1.0;
-        vec3 middle = at + 0.5 + 0.8 * (vec3(
-            fireHash3(at), fireHash3(at + 17.3), fireHash3(at + 41.7)) - 0.5);
+        vec3 middle = at + 0.5 + 0.8 * (checkHash(at) - 0.5);
         float off = distance(p, middle);
         if (off < nearest) {
             second = nearest;
@@ -100,8 +107,14 @@ float checkDepth(vec3 p) {
     return second - nearest;
 }
 
-Burnt burntLeaves(float age, float heat, vec3 model_pos) {
-    float torn = valueNoise3(model_pos * 2.9) * 0.75 + valueNoise3(model_pos * 9.5) * 0.25;
+// Where a place on a body is in the noise its charring is read by: of blocks
+// alike and burning side by side, no two char alike.
+vec3 burnPlace(uint map, vec3 model_pos) {
+    return model_pos + burn_maps[map].seed.x * vec3(61.0, 23.0, 47.0);
+}
+
+Burnt burntLeaves(float age, float heat, vec3 place) {
+    float torn = fireNoise(place * 2.9).x * 0.75 + fireNoise(place * 9.5).x * 0.25;
     float a = age + (torn - 0.5) * 0.34 * smoothstep(0.0, 0.15, age);
     Burnt burnt;
     burnt.charred = smoothstep(-0.10, 0.10, a);
@@ -112,8 +125,8 @@ Burnt burntLeaves(float age, float heat, vec3 model_pos) {
     return burnt;
 }
 
-Burnt burntWood(float age, float heat, vec3 model_pos) {
-    float torn = valueNoise3(model_pos * 2.6) * 0.75 + valueNoise3(model_pos * 9.0) * 0.25;
+Burnt burntWood(float age, float heat, vec3 place) {
+    float torn = fireNoise(place * 2.6).x * 0.75 + fireNoise(place * 9.0).x * 0.25;
     float a = age + (torn - 0.5) * 0.10;
     Burnt burnt;
     burnt.charred = smoothstep(-0.035, 0.012, a);
@@ -125,9 +138,9 @@ Burnt burntWood(float age, float heat, vec3 model_pos) {
     burnt.glow = EMBER_HOT * line * (0.3 + 1.2 * torn * torn) + EMBER * behind * torn * torn * 0.8;
     // Then coals: patches of it glow dull and deep, with the cracks in the
     // hottest of them bright, and less and less does.
-    float depth = checkDepth(model_pos + 0.05 * (torn - 0.5));
+    float depth = checkDepth(place + 0.05 * (torn - 0.5));
     float live = smoothstep(0.015, 0.08, a) * (1.0 - smoothstep(0.45, 1.0, a));
-    float patchy = 0.75 * valueNoise3(model_pos * 1.7 + 7.7) + 0.25 * valueNoise3(model_pos * 5.0 + 2.1);
+    float patchy = 0.75 * fireNoise(place * 1.7 + 7.7).x + 0.25 * fireNoise(place * 5.0 + 2.1).x;
     live *= smoothstep(0.38 + 0.25 * smoothstep(0.1, 0.8, a), 0.85, patchy + 0.12);
     float crack = 1.0 - smoothstep(0.0, 0.035 + 0.13 * live * torn, depth);
     burnt.glow += EMBER_DULL * live * (0.25 + 0.75 * torn) + EMBER * crack * live * live * 1.3;

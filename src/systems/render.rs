@@ -374,7 +374,11 @@ impl<'a> System<'a> for RenderSystem {
                         let modulation = match burnings.get(entity) {
                             Some(fire) => modulation.charred(Charring {
                                 map: fire.charring().and_then(|(map, cells)| {
-                                    renderer.push_burn_map(&map.world_to_grid(&world_matrix), cells)
+                                    renderer.push_burn_map(
+                                        &map.world_to_grid(&world_matrix),
+                                        fire.seed(),
+                                        cells,
+                                    )
                                 }),
                                 leaves: fire.leaves_left(),
                                 wood: 1.0 - fire.crumbled(),

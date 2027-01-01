@@ -79,7 +79,8 @@ impl TongueMesh {
             .collect();
         tongues.sort_unstable_by(|a, b| b.off(&eye).total_cmp(&a.off(&eye)));
 
-        let clock = fire.clock() % CLOCK_WRAP;
+        // Bodies alike that caught together would burn in step.
+        let clock = (fire.clock() + fire.seed() * CLOCK_WRAP) % CLOCK_WRAP;
         let clump = if fire.is_tended() {
             TENDED_CLUMP
         } else {

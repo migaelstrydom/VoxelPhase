@@ -66,6 +66,8 @@ pub struct Burning {
     stood: Isometry3<f32>,
     /// How long the fire has burned, s.
     clock: f32,
+    /// A number in 0..1 of its own, which its pieces keep.
+    seed: f32,
     upkeep: Upkeep,
 }
 
@@ -123,7 +125,8 @@ impl Burning {
                 }
             })
             .collect();
-        Self::consuming(points, burns, Isometry3::identity(), up, 0.0)
+        let seed = burn_points::seed_of([from.x, from.y, from.z].map(|c| (c * 1000.0) as i32));
+        Self::consuming(points, burns, Isometry3::identity(), up, 0.0, seed)
     }
 
     /// A fire kept fed in `seat`, all of it alight at once and for good.
@@ -140,6 +143,7 @@ impl Burning {
             points,
             stood: Isometry3::identity(),
             clock: 0.0,
+            seed: 0.0,
             upkeep: Upkeep::Tended,
         }
     }
@@ -153,7 +157,7 @@ impl Burning {
             .iter()
             .filter_map(|point| self.burn_nearest(was * point.position, point.tinder))
             .collect();
-        Self::consuming(points, burns, *pose, up_in(pose), self.clock)
+        Self::consuming(points, burns, *pose, up_in(pose), self.clock, self.seed)
     }
 
     fn consuming(
@@ -162,6 +166,7 @@ impl Burning {
         stood: Isometry3<f32>,
         up: Vector3<f32>,
         clock: f32,
+        seed: f32,
     ) -> Self {
         let map = BurnMap::over(&points);
         let mut fire = Self {
@@ -170,6 +175,7 @@ impl Burning {
             drawn_up: up,
             stood,
             clock,
+            seed,
             upkeep: Upkeep::Consuming {
                 charring: Charring {
                     map,
@@ -248,6 +254,11 @@ impl Burning {
     /// How long it has burned, s.
     pub fn clock(&self) -> f32 {
         self.clock
+    }
+
+    /// A number in 0..1 of its own, by which it looks like no fire beside it.
+    pub fn seed(&self) -> f32 {
+        self.seed
     }
 
     /// Whether it is tended: kept fed, and charring nothing.
@@ -484,5 +495,16 @@ mod tests {
         fire.advance(1.0e6, Isometry3::identity());
         assert!(!fire.is_spent());
         assert_eq!(fire.flames().count(), fire.points.len());
+    }
+
+    /// Blocks alike that one blast lights would burn in step otherwise, and a
+    /// piece that took another seed would change as it broke off.
+    #[test]
+    fn fires_lit_from_elsewhere_look_apart_and_pieces_look_like_their_whole() {
+        let lit_from = |x: f32| Burning::caught(post(1.0), Point3::new(x, 0.0, 0.0), Vector3::y());
+        let (one, other) = (lit_from(1.0), lit_from(1.85));
+        assert!((one.seed() - other.seed()).abs() > 1e-3);
+        let piece = one.carried_to(post(0.5), &Isometry3::identity());
+        assert_eq!(piece.seed(), one.seed());
     }
 }

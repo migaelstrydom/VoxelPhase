@@ -12,6 +12,7 @@ pub mod detail;
 pub mod device_image;
 pub mod draw_request;
 pub mod engraving;
+pub mod fire_noise;
 pub mod frame;
 pub mod geometry_draw;
 pub mod grain;

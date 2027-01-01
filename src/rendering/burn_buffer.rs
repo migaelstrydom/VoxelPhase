@@ -27,6 +27,8 @@ const CAPACITY: usize = 256;
 struct GpuBurnMap {
     /// The first three rows of the world-to-grid matrix.
     to_grid: [[f32; 4]; 3],
+    /// The body's own number, in x.
+    seed: [f32; 4],
     cells: [u32; BURN_MAP_CELLS],
 }
 
@@ -87,8 +89,14 @@ impl BurnBuffer {
         self.used = 0;
     }
 
-    /// Add a body's map, or `None` if the table is full.
-    pub fn push(&mut self, world_to_grid: &Matrix4<f32>, cells: &[BurnCell]) -> Option<BurnSlot> {
+    /// Add a body's map, charred in a way of its own by `seed`, in 0..1, or
+    /// `None` if the table is full.
+    pub fn push(
+        &mut self,
+        world_to_grid: &Matrix4<f32>,
+        seed: f32,
+        cells: &[BurnCell],
+    ) -> Option<BurnSlot> {
         debug_assert_eq!(cells.len(), BURN_MAP_CELLS);
         if self.used == CAPACITY {
             return None;
@@ -100,6 +108,7 @@ impl BurnBuffer {
         }
         let map = GpuBurnMap {
             to_grid: [row(0), row(1), row(2)],
+            seed: [seed, 0.0, 0.0, 0.0],
             cells: packed,
         };
         unsafe { self.mapped.add(self.used).write(map) };

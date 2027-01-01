@@ -1,20 +1,26 @@
 //! Fire as a light source.
 //!
-//! Burning entities cast light. The `PointLight` is attached when `Burning`
-//! appears and removed when it goes out, so nothing else has to know that fire
-//! and lighting are related.
+//! ```text
+//!   Burning bodies ─▶ Glow each ─▶ hearths: bodies burning side by side
+//!                                     │ one light to each
+//!                                     ▼
+//!                      PointLight + FireLight on one of its bodies
+//! ```
+//!
+//! A light is worked out at every pixel of the scene, so bodies that burn as
+//! one fire light it as one. Nothing else has to know that fire and lighting
+//! are related.
 
 use nalgebra::Vector3;
 use specs::{
-    Component, DenseVecStorage, Entities, Join, LendJoin, Read, ReadStorage, System, WriteStorage,
+    Component, DenseVecStorage, Entities, Entity, Join, LendJoin, ReadStorage, System, WriteStorage,
 };
 
-use crate::components::RigidBodyComponent;
+use crate::components::Position;
 use crate::fire::components::FireSeat;
 use crate::fire::Burning;
 use crate::lighting::PointLight;
 use crate::rendering::colour::Colour;
-use crate::systems::PhysicsResource;
 
 /// Colour of firelight: warm, well short of the orange of the flame itself, so
 /// lit surfaces read as firelit rather than tinted orange.
@@ -30,12 +36,14 @@ const BASE_INTENSITY: f32 = 1.398;
 /// Fraction of `BASE_INTENSITY` the flicker swings either side of the middle.
 const FLICKER_DEPTH: f32 = 0.25;
 
-/// Reach of firelight for a body of unit bounding radius. Scaled by the actual
-/// radius, so a burning crate lights more of the room than a burning pebble.
-const RANGE_PER_RADIUS: f32 = 12.0;
+/// Reach of firelight for the root of the surface alight, in m²: a burning
+/// crate lights more of the room than a burning pebble. And the least and the
+/// most it reaches, m.
+const RANGE_PER_ROOT_SURFACE: f32 = 4.25;
+const RANGE: (f32, f32) = (3.0, 10.0);
 
-/// Range used when the entity has no collider to measure.
-const DEFAULT_RANGE: f32 = 6.0;
+/// How near a hearth a body must burn to be part of it, m.
+const SIDE_BY_SIDE: f32 = 3.5;
 
 /// Height above the entity origin where the flame is brightest: a fire stands
 /// on what it burns, so its light does not come from the middle of it.
@@ -49,9 +57,10 @@ const FLICKER_HZ_B: f32 = 11.9;
 /// The strength (`Burning::strength`) from which a fire gives all its light.
 const WELL_ALIGHT: f32 = 0.35;
 
-/// How much surface a body has to burn from which its fire gives all its light,
-/// m²: of the pieces of a broken block each gives its share of the block's.
-const GIVES_ALL_FROM: f32 = 12.0;
+/// How much surface alight gives `BASE_INTENSITY`, m², and how many times that
+/// the brightest hearth gives.
+const BASE_SURFACE: f32 = 12.0;
+const BRIGHTEST: f32 = 2.0;
 
 /// Phase offset per entity id, in seconds. Fires lit by the same explosion
 /// share a burn time, so without this they would flicker in lockstep. An
@@ -69,11 +78,96 @@ const PHASE_STAGGER: f32 = 0.618;
 #[storage(DenseVecStorage)]
 pub struct FireLight;
 
-/// Attaches a `PointLight` to burning entities, animates its flicker, and
-/// removes it when the fire goes out.
+/// What one burning body gives the light of its fire.
+struct Glow {
+    entity: Entity,
+    /// Where its light comes from, in the world.
+    at: Vector3<f32>,
+    /// How much of its surface is alight, as that of a fire that has hold of
+    /// half its body lights the ground as well as one that has all of it, m².
+    alight: f32,
+    /// How long it has burned, s.
+    clock: f32,
+    /// Whether it carries its fire's light already.
+    lights: bool,
+}
+
+/// Bodies burning side by side, and the light they give together.
+struct Hearth {
+    /// The body that carries the light.
+    bearer: Entity,
+    /// Where the bearer's own light comes from, which is what others are
+    /// beside.
+    at: Vector3<f32>,
+    clock: f32,
+    /// The surface alight of all of them, m², and its middle, times that.
+    alight: f32,
+    middle: Vector3<f32>,
+}
+
+impl Hearth {
+    fn around(glow: &Glow) -> Self {
+        let mut hearth = Self {
+            bearer: glow.entity,
+            at: glow.at,
+            clock: glow.clock,
+            alight: 0.0,
+            middle: Vector3::zeros(),
+        };
+        hearth.take_in(glow);
+        hearth
+    }
+
+    fn take_in(&mut self, glow: &Glow) {
+        self.alight += glow.alight;
+        self.middle += glow.at * glow.alight;
+    }
+
+    /// Its light, the bearer's entity standing at `bearer`.
+    fn light(&self, bearer: &Vector3<f32>) -> PointLight {
+        let middle = if self.alight > 0.0 {
+            self.middle / self.alight
+        } else {
+            self.at
+        };
+        let bright = (self.alight / BASE_SURFACE).min(BRIGHTEST);
+        let range = RANGE_PER_ROOT_SURFACE * self.alight.sqrt();
+        PointLight::new(
+            FIRE_COLOUR,
+            bright * flicker_intensity(phase(self.bearer, self.clock), self.clock),
+            range.clamp(RANGE.0, RANGE.1),
+        )
+        .with_offset(middle - bearer)
+    }
+}
+
+/// The hearths `glows` burn in. One that has a light keeps it for as long as
+/// its bearer burns, or the light would jump from body to body.
+fn hearths(mut glows: Vec<Glow>) -> Vec<Hearth> {
+    glows.sort_by(|a, b| {
+        let by_light = b.lights.cmp(&a.lights);
+        by_light.then(b.alight.total_cmp(&a.alight))
+    });
+    let mut hearths: Vec<Hearth> = Vec::new();
+    for glow in &glows {
+        let off = |hearth: &Hearth| (hearth.at - glow.at).norm();
+        let nearest = hearths
+            .iter_mut()
+            .min_by(|a, b| off(a).total_cmp(&off(b)))
+            .filter(|hearth| off(hearth) < SIDE_BY_SIDE);
+        match nearest {
+            Some(hearth) => hearth.take_in(glow),
+            None => hearths.push(Hearth::around(glow)),
+        }
+    }
+    hearths
+}
+
+/// Gives each fire a `PointLight`, animates its flicker, and removes it when
+/// the fire goes out.
 ///
-/// Each burning entity occupies one of the collector's active-light slots while
-/// it burns.
+/// Each hearth, and each tended fire, occupies one of the collector's
+/// active-light slots while it burns.
 pub struct FireLightSystem;
 
 impl<'a> System<'a> for FireLightSystem {
@@ -81,74 +175,63 @@ impl<'a> System<'a> for FireLightSystem {
         Entities<'a>,
         ReadStorage<'a, Burning>,
         ReadStorage<'a, FireSeat>,
-        ReadStorage<'a, RigidBodyComponent>,
+        ReadStorage<'a, Position>,
         WriteStorage<'a, PointLight>,
         WriteStorage<'a, FireLight>,
-        Option<Read<'a, PhysicsResource>>,
     );
 
     fn run(
         &mut self,
-        (entities, burnings, seats, bodies, mut lights, mut fire_lights, physics): Self::SystemData,
+        (entities, burnings, seats, positions, mut lights, mut fire_lights): Self::SystemData,
     ) {
-        for (entity, fire, seat) in (&entities, &burnings, (&seats).maybe()).join() {
-            let range = match seat {
-                Some(seat) => seat.light_range(),
-                None => bodies
-                    .get(entity)
-                    .and_then(|rb| body_light_range(physics.as_deref(), rb))
-                    .unwrap_or(DEFAULT_RANGE),
-            };
-            let offset = seat.map_or(Vector3::new(0.0, FLAME_CENTRE_HEIGHT, 0.0), |seat| {
-                seat.light_offset()
-            });
-
-            let light = lights.entry(entity).ok().map(|entry| {
-                entry.or_insert_with(|| {
-                    PointLight::new(FIRE_COLOUR, BASE_INTENSITY, range).with_offset(offset)
-                })
-            });
-
-            if light.is_some() {
-                fire_lights.insert(entity, FireLight).ok();
+        let mut lit: Vec<(Entity, PointLight)> = Vec::new();
+        let mut glows = Vec::new();
+        for (entity, fire, position, seat) in
+            (&entities, &burnings, &positions, (&seats).maybe()).join()
+        {
+            let clock = fire.clock();
+            match seat {
+                Some(seat) => {
+                    let intensity = flicker_intensity(phase(entity, clock), clock);
+                    let light = PointLight::new(FIRE_COLOUR, intensity, seat.light_range());
+                    lit.push((entity, light.with_offset(seat.light_offset())));
+                }
+                None => glows.push(Glow {
+                    entity,
+                    at: position.0 + Vector3::new(0.0, FLAME_CENTRE_HEIGHT, 0.0),
+                    alight: fire.surface() * (fire.strength() / WELL_ALIGHT).min(1.0),
+                    clock,
+                    lights: fire_lights.contains(entity),
+                }),
             }
-
-            if let Some(light) = light {
-                let phase = fire.clock() + entity.id() as f32 * PHASE_STAGGER;
-                light.range = range;
-                // A fire that has hold of half its body lights the ground as
-                // well as one that has all of it.
-                let strength = (fire.strength() / WELL_ALIGHT).min(1.0);
-                let size = if fire.is_tended() {
-                    1.0
-                } else {
-                    (fire.surface() / GIVES_ALL_FROM).min(1.0)
-                };
-                light.intensity = strength * size * flicker_intensity(phase, fire.clock());
+        }
+        for hearth in hearths(glows) {
+            if let Some(bearer) = positions.get(hearth.bearer) {
+                lit.push((hearth.bearer, hearth.light(&bearer.0)));
             }
         }
 
-        // A light whose fire has gone out is no longer a light — but only if
-        // this system is the one that put it there.
-        let extinguished: Vec<_> = (&entities, &fire_lights, !&burnings)
+        // A light whose fire has gone out, or is another's now, is no longer a
+        // light, but only if this system is the one that put it there.
+        let gone: Vec<Entity> = (&entities, &fire_lights)
             .join()
-            .map(|(entity, _, _)| entity)
+            .map(|(entity, _)| entity)
+            .filter(|entity| !lit.iter().any(|(bearer, _)| bearer == entity))
             .collect();
-
-        for entity in extinguished {
+        for entity in gone {
             lights.remove(entity);
             fire_lights.remove(entity);
+        }
+        for (entity, light) in lit {
+            lights.insert(entity, light).ok();
+            fire_lights.insert(entity, FireLight).ok();
         }
     }
 }
 
-/// Firelight reach for a body, from the bounding radius of its first collider.
-fn body_light_range(physics: Option<&PhysicsResource>, rb: &RigidBodyComponent) -> Option<f32> {
-    let physics = physics?;
-    let body = physics.world.body(rb.0)?;
-    let handle = *body.colliders().first()?;
-    let collider = physics.world.collider(handle)?;
-    Some(collider.shape().bounding_radius() * RANGE_PER_RADIUS)
+/// Where in its flicker the light of a fire borne by `entity` is.
+fn phase(entity: Entity, clock: f32) -> f32 {
+    clock + entity.id() as f32 * PHASE_STAGGER
 }
 
 /// Flicker as the beat of two detuned sines, faded in over the first second so
@@ -179,7 +262,7 @@ mod tests {
         world.register::<FireSeat>();
         world.register::<PointLight>();
         world.register::<FireLight>();
-        world.register::<RigidBodyComponent>();
+        world.register::<Position>();
 
         let entity = world
             .create_entity()
@@ -194,6 +277,40 @@ mod tests {
             world.read_storage::<PointLight>().get(entity).is_some(),
             "FireLightSystem removed a PointLight it did not own"
         );
+    }
+
+    fn glow(world: &mut World, x: f32, alight: f32, lights: bool) -> Glow {
+        Glow {
+            entity: world.create_entity().build(),
+            at: Vector3::new(x, 0.0, 0.0),
+            alight,
+            clock: 5.0,
+            lights,
+        }
+    }
+
+    #[test]
+    fn bodies_burning_side_by_side_share_a_light_and_far_ones_do_not() {
+        let mut world = World::new();
+        let glows = [0.0, 1.0, 2.0, 40.0].map(|x| glow(&mut world, x, 4.0, false));
+        let hearths = hearths(glows.into());
+        assert_eq!(hearths.len(), 2);
+        let near = &hearths[0];
+        assert_eq!(near.alight, 12.0);
+        // From the middle of the three.
+        let light = near.light(&near.at);
+        assert!((near.at + light.offset).x - 1.0 < 1e-5);
+    }
+
+    #[test]
+    fn a_hearth_s_light_stays_on_the_body_that_bears_it() {
+        let mut world = World::new();
+        let old = glow(&mut world, 0.0, 1.0, true);
+        let bearer = old.entity;
+        let fiercer = glow(&mut world, 1.0, 9.0, false);
+        let hearths = hearths(vec![fiercer, old]);
+        assert_eq!(hearths.len(), 1);
+        assert_eq!(hearths[0].bearer, bearer);
     }
 
     #[test]

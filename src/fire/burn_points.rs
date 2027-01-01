@@ -247,7 +247,7 @@ fn triangles<'a>(
 }
 
 /// A number in 0..1 for a cell, the same every run.
-fn seed_of([x, y, z]: [i32; 3]) -> f32 {
+pub(super) fn seed_of([x, y, z]: [i32; 3]) -> f32 {
     let mut h = (x as u32)
         .wrapping_mul(0x8da6_b343)
         .wrapping_add((y as u32).wrapping_mul(0xd816_3841))
