@@ -122,10 +122,18 @@ impl AABB {
     /// Uses the slab method. Returns `true` if the ray segment `[0, max_t]`
     /// overlaps the box (including rays originating inside).
     ///
+    pub fn intersects_ray(&self, origin: Point3<f32>, inv_dir: Vector3<f32>, max_t: f32) -> bool {
+        self.ray_interval(origin, inv_dir)
+            .is_some_and(|(enters, _)| enters <= max_t)
+    }
+
+    /// Where a ray enters this AABB and where it leaves, as distances along it;
+    /// it enters at 0 if it starts inside. `None` if it misses.
+    ///
     /// Handles axis-aligned rays correctly: when a direction component is zero
     /// (`inv_dir` is ±inf), the origin must lie within the slab on that axis.
     /// The explicit checks avoid `0.0 * inf = NaN` corrupting the interval.
-    pub fn intersects_ray(&self, origin: Point3<f32>, inv_dir: Vector3<f32>, max_t: f32) -> bool {
+    pub fn ray_interval(&self, origin: Point3<f32>, inv_dir: Vector3<f32>) -> Option<(f32, f32)> {
         let mut tmin = f32::NEG_INFINITY;
         let mut tmax = f32::INFINITY;
 
@@ -138,7 +146,7 @@ impl AABB {
             if inv_d.is_infinite() {
                 // Ray is parallel to this axis — just check containment.
                 if o < lo || o > hi {
-                    return false;
+                    return None;
                 }
                 // Otherwise this axis doesn't constrain the interval.
             } else {
@@ -149,7 +157,8 @@ impl AABB {
             }
         }
 
-        tmax >= tmin.max(0.0) && tmin <= max_t
+        let enters = tmin.max(0.0);
+        (tmax >= enters).then_some((enters, tmax))
     }
 }
 

@@ -13,9 +13,10 @@
 //! prepared and recorded apart:
 //!
 //! ```text
-//!   prepare ──▶ meshes synced, ripples, wind map and chop tiles uploaded,
-//!               draws planned ──▶ patches
-//!   record  ──▶ the plan, after what is beyond the water
+//!   prepare         ──▶ meshes synced, ripples, wind map and chop tiles
+//!                       uploaded, draws planned ──▶ patches
+//!   record_surfaces ──▶ the plan's surfaces, after what is beyond the water
+//!   record_falls    ──▶ its falling water, after what is behind that
 //! ```
 
 use std::sync::Arc;
@@ -25,7 +26,8 @@ use nalgebra::{Matrix4, Point3, Vector2, Vector3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::chop_tiles::{ChopTiles, CHOP_BANDS, CHOP_TILE_TEXELS};
-use super::divide::WaterPatch;
+use super::divide::{WaterLayer, WaterPatch};
+use super::falls_in_view::FallsInView;
 use super::ocean_ring::RING_TILE;
 use super::patches::SurfacePatches;
 use super::pipeline::{WaterPipeline, BODY_PUSH_OFFSET, FRAGMENT_PUSH_OFFSET};
@@ -216,6 +218,8 @@ pub struct WaterRenderer {
     slot: FrameSlot,
     /// This frame's draws, as [`Self::prepare`] planned them.
     plan: Vec<PlannedDraw>,
+    /// The falling water among them.
+    falls_in_view: FallsInView,
     /// What this frame's water is seen through.
     view: Option<WaterView>,
 }
@@ -304,6 +308,7 @@ impl WaterRenderer {
             }),
             slot: FrameSlot::default(),
             plan: Vec::new(),
+            falls_in_view: FallsInView::default(),
             view: None,
         })
     }
@@ -337,6 +342,7 @@ impl WaterRenderer {
     pub fn begin_frame(&mut self, slot: FrameSlot) {
         self.slot = slot;
         self.plan.clear();
+        self.falls_in_view = FallsInView::default();
         self.view = None;
     }
 
@@ -539,6 +545,7 @@ impl WaterRenderer {
                 index_count: run.index_count,
             });
         }
+        self.falls_in_view = FallsInView::of(rivers.mesh(), &seen);
 
         self.view = Some(*view);
         Ok(patches)
@@ -549,10 +556,41 @@ impl WaterRenderer {
         self.plan.is_empty()
     }
 
-    /// Record the planned draws. They sample the refraction target through
-    /// set 0, which must hold this frame's scene by now.
-    pub fn record(&self, cb: vk::CommandBuffer) {
-        let Some(view) = self.view.filter(|_| !self.plan.is_empty()) else {
+    /// The layer a blended surface at `point`, reaching `width` across the
+    /// view either way, is drawn in this side of the water's surface: behind
+    /// this frame's falling water or not.
+    pub fn layer_this_side(&self, point: Vector3<f32>, width: f32) -> WaterLayer {
+        let hidden = self.view.is_some_and(|view| {
+            let (eye, point) = (Point3::from(view.camera), Point3::from(point));
+            let right = view.view.fixed_view::<1, 3>(0, 0).transpose();
+            (self.falls_in_view).hide(self.rivers.mesh(), eye, point, right * width)
+        });
+        if hidden {
+            WaterLayer::BehindFalls
+        } else {
+            WaterLayer::Near
+        }
+    }
+
+    /// Record the planned surfaces.
+    pub fn record_surfaces(&self, cb: vk::CommandBuffer) {
+        self.record(cb, |surface| surface != WaterSurface::Falls);
+    }
+
+    /// Record the planned falling water, which blends over the surfaces and
+    /// whatever else is down by now.
+    pub fn record_falls(&self, cb: vk::CommandBuffer) {
+        self.record(cb, |surface| surface == WaterSurface::Falls);
+    }
+
+    /// Record the planned draws of the `wanted` meshes. They sample the
+    /// refraction target through set 0, which must hold this frame's scene by
+    /// now.
+    fn record(&self, cb: vk::CommandBuffer, wanted: impl Fn(WaterSurface) -> bool) {
+        let mut draws = (self.plan.iter())
+            .filter(|draw| wanted(draw.surface))
+            .peekable();
+        let Some(view) = self.view.filter(|_| draws.peek().is_some()) else {
             return;
         };
         let device = &self.device.device;
@@ -591,7 +629,7 @@ impl WaterRenderer {
             );
 
             let mut bound = None;
-            for draw in &self.plan {
+            for draw in draws {
                 if bound != Some(draw.surface) {
                     let Some(buffers) = self.buffers(draw.surface) else {
                         continue;

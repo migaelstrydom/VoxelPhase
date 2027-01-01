@@ -14,12 +14,12 @@
 //! [`ParticleRenderer::count_beyond`] where a blended mesh falls in that order
 //! and emits the particles behind it before recording the mesh.
 //!
-//! The scene's water divides the order in two. Particles beyond the surface
-//! are drawn before the water, which refracts them, and the rest after it:
+//! The scene's water divides the order in layers ([`WaterLayer`]), each drawn
+//! at its own time: what is beyond the surface before the water, which
+//! refracts it, what is behind falling water before that, and the rest last:
 //!
 //! ```text
-//!   draw order: [ beyond the water, far → near | near side, far → near ]
-//!                0                   beyond_water_end()                 len
+//!   draw order: [ beyond, far → near | behind falls, far → near | near, far → near ]
 //! ```
 //!
 //! Drawing into the scene target means the composite's exposure and tonemap now
@@ -27,23 +27,40 @@
 //! (see `particle.frag`) so that what an effect resolves to is what it resolved
 //! to when it was tuned.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use ash::vk;
 use nalgebra::{Matrix4, Vector2, Vector3, Vector4};
+use rayon::prelude::*;
 
 use crate::core::device::ManagedDevice;
 use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
 use crate::rendering::in_flight::{FrameSlot, PerFrame, StreamedMesh};
 use crate::rendering::pipeline::{BlendedOver, GraphicsPipeline};
+use crate::rendering::water::WaterLayer;
 
 use super::particle::{Particle, ParticlePool};
 use super::pipeline::ParticlePipeline;
 use super::vertex::ParticleVertex;
 
+/// Fewest particles worth handing to a thread of their own to be put in layers:
+/// one seen through a wide fall takes about a microsecond.
+const PARTICLES_PER_TASK: usize = 32;
+
 /// Maximum particles that can be rendered in a single draw call.
 const MAX_PARTICLES: usize = 10000;
+
+/// A particle's place in the frame's draw order.
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    layer: WaterLayer,
+    /// Squared distance from the camera.
+    distance_sq: f32,
+    /// Its index in the pool.
+    index: usize,
+}
 
 /// Particle renderer for visual effects.
 ///
@@ -51,7 +68,7 @@ const MAX_PARTICLES: usize = 10000;
 /// with additive blending.
 pub struct ParticleRenderer {
     device: Arc<ManagedDevice>,
-    /// Draws what is beyond the water, over the scene's samples.
+    /// Draws what is beyond water, over the scene's samples.
     over_samples: ParticlePipeline,
     /// Draws the rest, over the finished scene.
     over_pixels: ParticlePipeline,
@@ -59,15 +76,9 @@ pub struct ParticleRenderer {
     meshes: PerFrame<StreamedMesh>,
     /// The frame being recorded, as [`Self::begin_frame`] was told.
     slot: FrameSlot,
-    /// Particle indices ordered far-to-near for this frame, paired with the
-    /// squared distance from the camera that ordered them. Kept between frames
-    /// so the sort does not allocate every time.
-    draw_order: Vec<(f32, usize)>,
-    /// Where the particles beyond the water end in `draw_order`.
-    beyond_end: usize,
-    /// The near-side half of `draw_order` while it is partitioned, kept so
-    /// the partition does not allocate.
-    partition_scratch: Vec<(f32, usize)>,
+    /// This frame's particles layer by layer, each far to near. Kept between
+    /// frames so the sort does not allocate every time.
+    draw_order: Vec<Placed>,
     /// This frame's billboard vertices, kept so they do not allocate.
     vertices: Vec<ParticleVertex>,
 
@@ -111,8 +122,6 @@ impl ParticleRenderer {
             meshes,
             slot: FrameSlot::default(),
             draw_order: Vec::with_capacity(MAX_PARTICLES),
-            beyond_end: 0,
-            partition_scratch: Vec::with_capacity(MAX_PARTICLES),
             vertices: Vec::with_capacity(MAX_PARTICLES * 4),
             matrices: None,
         })
@@ -126,12 +135,11 @@ impl ParticleRenderer {
     pub fn begin_frame(&mut self, slot: FrameSlot) {
         self.slot = slot;
         self.draw_order.clear();
-        self.beyond_end = 0;
         self.matrices = None;
     }
 
-    /// Sort the frame's particles far to near, those `beyond` the water first,
-    /// and upload their billboards.
+    /// Sort the frame's particles by the layer `layer_of` puts each in,
+    /// far to near within it, and upload their billboards.
     ///
     /// Records nothing. Call once per frame before the scene pass begins
     /// recording blended geometry; [`Self::bind`] and [`Self::draw_range`] then
@@ -145,10 +153,9 @@ impl ParticleRenderer {
         view_matrix: &Matrix4<f32>,
         proj_matrix: &Matrix4<f32>,
         camera_pos: &Vector3<f32>,
-        beyond: impl Fn(&Vector3<f32>) -> bool,
+        layer_of: impl Fn(&Particle) -> WaterLayer + Sync,
     ) -> EngineResult<usize> {
         self.draw_order.clear();
-        self.beyond_end = 0;
         self.matrices = None;
 
         if pool.is_empty() {
@@ -157,11 +164,7 @@ impl ParticleRenderer {
 
         let particles = pool.particles();
         sort_far_to_near(particles, camera_pos, &mut self.draw_order);
-        self.beyond_end = partition_stable(
-            &mut self.draw_order,
-            &mut self.partition_scratch,
-            |&(_, index)| beyond(&particles[index].position),
-        );
+        sort_by_layer(particles, layer_of, &mut self.draw_order);
         let particle_count = self.draw_order.len();
 
         // Generate billboard vertices for each particle
@@ -176,8 +179,8 @@ impl ParticleRenderer {
             Vector2::new(-1.0, 1.0),  // Top-left
         ];
 
-        for &(_, particle_index) in &self.draw_order {
-            let particle = &particles[particle_index];
+        for placed in &self.draw_order {
+            let particle = &particles[placed.index];
             let life_normalized = particle.normalized_age();
             let motion = particle.velocity * particle.stretch;
             let shape = Vector4::new(
@@ -216,15 +219,11 @@ impl ParticleRenderer {
         self.draw_order.is_empty()
     }
 
-    /// Where the particles beyond the water end in the draw order, and the
-    /// rest begin.
-    pub fn beyond_water_end(&self) -> usize {
-        self.beyond_end
-    }
-
-    /// The end of the draw order.
-    pub fn len(&self) -> usize {
-        self.draw_order.len()
+    /// The particles of one layer, in the draw order.
+    pub fn in_layer(&self, layer: WaterLayer) -> Range<usize> {
+        let start = self.draw_order.partition_point(|p| p.layer < layer);
+        let end = self.draw_order.partition_point(|p| p.layer <= layer);
+        start..end
     }
 
     /// Of the prepared particles in `range` of the draw order, the index just
@@ -232,11 +231,11 @@ impl ParticleRenderer {
     /// the stretch that must be recorded before something at that distance
     /// ends.
     ///
-    /// Each side of the water is ordered far to near, so this is a binary
-    /// search on a descending key rather than a scan.
-    pub fn count_beyond(&self, range: std::ops::Range<usize>, distance_sq: f32) -> usize {
+    /// Each layer is ordered far to near, so this is a binary search on a
+    /// descending key rather than a scan; `range` must lie in one.
+    pub fn count_beyond(&self, range: Range<usize>, distance_sq: f32) -> usize {
         let start = range.start;
-        start + self.draw_order[range].partition_point(|&(key, _)| key >= distance_sq)
+        start + self.draw_order[range].partition_point(|p| p.distance_sq >= distance_sq)
     }
 
     /// Bind the particle pipeline and this frame's buffers and matrices.
@@ -327,18 +326,19 @@ impl ParticleRenderer {
 fn sort_far_to_near(
     particles: &[Particle],
     camera_pos: &Vector3<f32>,
-    draw_order: &mut Vec<(f32, usize)>,
+    draw_order: &mut Vec<Placed>,
 ) {
     draw_order.clear();
     draw_order.extend(
-        particles
-            .iter()
-            .enumerate()
-            .map(|(index, particle)| ((particle.position - camera_pos).norm_squared(), index)),
+        (particles.iter().enumerate()).map(|(index, particle)| Placed {
+            layer: WaterLayer::Near,
+            distance_sq: (particle.position - camera_pos).norm_squared(),
+            index,
+        }),
     );
 
     // Furthest first: the largest distance is drawn before the smallest.
-    draw_order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    draw_order.sort_unstable_by(|a, b| b.distance_sq.total_cmp(&a.distance_sq));
 
     // Trimmed from the front, which is the far end: an overfull pool loses
     // the particles covering the fewest pixels.
@@ -348,25 +348,18 @@ fn sort_far_to_near(
     }
 }
 
-/// Move the items `first` picks to the front, keeping the order within each
-/// side, with `scratch` holding the others meanwhile. Returns where the others
-/// begin.
-fn partition_stable<T: Copy>(
-    items: &mut Vec<T>,
-    scratch: &mut Vec<T>,
-    first: impl Fn(&T) -> bool,
-) -> usize {
-    scratch.clear();
-    items.retain(|item| {
-        let keep = first(item);
-        if !keep {
-            scratch.push(*item);
-        }
-        keep
-    });
-    let split = items.len();
-    items.extend_from_slice(scratch);
-    split
+/// Put each particle in the layer `layer_of` gives it, and the layers one
+/// after another, keeping the order within each.
+fn sort_by_layer(
+    particles: &[Particle],
+    layer_of: impl Fn(&Particle) -> WaterLayer + Sync,
+    draw_order: &mut [Placed],
+) {
+    draw_order
+        .par_iter_mut()
+        .with_min_len(PARTICLES_PER_TASK)
+        .for_each(|placed| placed.layer = layer_of(&particles[placed.index]));
+    draw_order.sort_by_key(|placed| placed.layer);
 }
 
 /// Helper to cast a slice of f32 to bytes.
@@ -387,8 +380,27 @@ mod tests {
         });
         let mut order = Vec::new();
         sort_far_to_near(&particles, &Vector3::zeros(), &mut order);
-        let indices: Vec<usize> = order.iter().map(|&(_, index)| index).collect();
+        let indices: Vec<usize> = order.iter().map(|placed| placed.index).collect();
         assert_eq!(indices, [1, 3, 0, 2]);
+    }
+
+    #[test]
+    fn each_layer_is_ordered_furthest_first() {
+        let along = [3.0, -7.0, 0.5, 5.0, -2.0, 1.0];
+        let particles = along.map(|x| Particle {
+            position: Vector3::new(x, 0.0, 0.0),
+            ..Particle::default()
+        });
+        let layer_of = |particle: &Particle| match particle.position.x {
+            x if x < 0.0 => WaterLayer::Beyond,
+            x if x > 2.0 => WaterLayer::BehindFalls,
+            _ => WaterLayer::Near,
+        };
+        let mut order = Vec::new();
+        sort_far_to_near(&particles, &Vector3::zeros(), &mut order);
+        sort_by_layer(&particles, layer_of, &mut order);
+        let indices: Vec<usize> = order.iter().map(|placed| placed.index).collect();
+        assert_eq!(indices, [1, 4, 3, 0, 5, 2]);
     }
 
     /// A sort may panic when its order contradicts itself, as it does if a

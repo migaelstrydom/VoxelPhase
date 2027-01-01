@@ -312,7 +312,8 @@ enum ScenePart {
 /// What a blended draw goes over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlendedOver {
-    /// The scene's samples, before the water is drawn over them.
+    /// The scene's samples, before water is drawn over them: the water's
+    /// surface, or what falls from it.
     Samples,
     /// The finished scene, resolved: a pixel's one colour, which is a good
     /// deal cheaper to lay smoke over than its samples are.

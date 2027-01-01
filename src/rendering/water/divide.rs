@@ -25,6 +25,10 @@
 //! running water at that column's surface. A surface through running water
 //! is clipped level at the surface over its centre, which the water's own
 //! slope across it moves by no more than a column's step.
+//!
+//! Falling water has no level. What is this side of the surface may still be
+//! seen through a fall, and is then drawn between the two ([`WaterLayer`]);
+//! `falls_in_view.rs` tells which.
 
 use nalgebra::{Vector2, Vector3};
 use rustc_hash::FxHashMap;
@@ -82,7 +86,20 @@ impl WaterPatch {
     }
 }
 
-/// Where a blended surface lies against the water.
+/// When a blended surface is drawn, against the water: the layers of a frame,
+/// in the order they go down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WaterLayer {
+    /// Before the water, which refracts it.
+    Beyond,
+    /// After the water's surfaces and before what falls from them: this side
+    /// of the surface, behind a fall.
+    BehindFalls,
+    /// After all the water.
+    Near,
+}
+
+/// Where a blended surface lies against the water's surface.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Side {
     /// Wholly beyond the surface: drawn before the water, under it.

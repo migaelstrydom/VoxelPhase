@@ -26,7 +26,7 @@ use crate::core::vulkan_context::VulkanContext;
 use crate::fire::renderer::{ActiveFire, FireRenderer};
 use crate::lighting::ActiveLights;
 use crate::model::{MeshPrimitive, Model};
-use crate::particles::{ParticlePool, ParticleRenderer};
+use crate::particles::{Particle, ParticlePool, ParticleRenderer};
 use crate::rendering::descriptors::DescriptorManager;
 use crate::rendering::detail::{largest_scale, DetailSelector};
 use crate::rendering::draw_request::{ModelDraw, Shading};
@@ -60,7 +60,9 @@ use crate::rendering::transparency::{BlendedDraw, BlendedShading, MeshBounds, Tr
 use crate::rendering::vertex::Vertex;
 use crate::rendering::view_volume::ViewVolume;
 use crate::rendering::viewport::set_full_viewport;
-use crate::rendering::water::{Side, WaterDivide, WaterRenderer, WaterScene, WaterView, NO_CLIP};
+use crate::rendering::water::{
+    Side, WaterDivide, WaterLayer, WaterRenderer, WaterScene, WaterView, NO_CLIP,
+};
 use crate::resources::textures::{TextureHandle, TextureManager};
 use crate::stains::Stains;
 
@@ -1524,6 +1526,10 @@ impl Renderer {
     ///                                         kept       pass                      pass
     /// ```
     ///
+    /// The water pass lays the surfaces, then what is this side of them but
+    /// behind a fall, then the falling water ([`WaterLayer`]), so that a fall
+    /// covers the smoke behind it and that smoke the pool behind it.
+    ///
     /// A mesh through the surface is drawn on both sides of it, each time
     /// clipped to its own side of the level. Returns the GPU span left open,
     /// which closes with the pass.
@@ -1548,13 +1554,15 @@ impl Renderer {
 
         // Taken out of the queue so the recording loop is not holding a borrow
         // of `self` through calls that need `&self` for the device.
-        let blended: Vec<(BlendedDraw, Side)> = self
+        let (divide, water) = (&self.water_divide, &self.water_renderer);
+        let blended: Vec<(BlendedDraw, Side, WaterLayer)> = self
             .transparent_queue
             .sorted()
             .iter()
             .map(|draw| {
                 let (centre, radius) = draw.sphere();
-                (*draw, self.water_divide.of_sphere(centre, radius))
+                let side = divide.of_sphere(centre, radius);
+                (*draw, side, water.layer_this_side(centre, 0.0))
             })
             .collect();
         let pipeline = &self.pipeline;
@@ -1577,21 +1585,22 @@ impl Renderer {
             unsafe { device.cmd_end_render_pass(cb) };
             self.begin_blended_pass(cb);
             recorder.interrupted();
-            let all = blended.iter().map(|(draw, _)| (draw, NO_CLIP));
+            let all = blended.iter().map(|(draw, ..)| (draw, NO_CLIP));
             let over = BlendedOver::Pixels;
-            self.record_blended(&mut recorder, cb, over, all, 0..particles.len());
+            let particles = particles.in_layer(WaterLayer::Near);
+            self.record_blended(&mut recorder, cb, over, all, particles);
             return GpuSpan::Scene;
         }
         let beyond = blended
             .iter()
-            .filter(|(_, side)| side.reaches_beyond())
-            .map(|(draw, side)| (draw, side.clip_planes().0));
+            .filter(|(_, side, _)| side.reaches_beyond())
+            .map(|(draw, side, _)| (draw, side.clip_planes().0));
         self.record_blended(
             &mut recorder,
             cb,
             BlendedOver::Samples,
             beyond,
-            0..particles.beyond_water_end(),
+            particles.in_layer(WaterLayer::Beyond),
         );
 
         unsafe { device.cmd_end_render_pass(cb) };
@@ -1603,21 +1612,32 @@ impl Renderer {
             self.targets.scene_framebuffer,
         );
         self.set_full_viewport(cb);
-        self.water_renderer.record(cb);
+        self.water_renderer.record_surfaces(cb);
+        recorder.interrupted();
+        let this_side = |wanted: WaterLayer| {
+            blended
+                .iter()
+                .filter(move |(_, side, layer)| side.reaches_near() && *layer == wanted)
+                .map(|(draw, side, _)| (draw, side.clip_planes().1))
+        };
+        self.record_blended(
+            &mut recorder,
+            cb,
+            BlendedOver::Samples,
+            this_side(WaterLayer::BehindFalls),
+            particles.in_layer(WaterLayer::BehindFalls),
+        );
+        self.water_renderer.record_falls(cb);
         unsafe { device.cmd_end_render_pass(cb) };
 
         self.begin_blended_pass(cb);
         recorder.interrupted();
-        let near = blended
-            .iter()
-            .filter(|(_, side)| side.reaches_near())
-            .map(|(draw, side)| (draw, side.clip_planes().1));
         self.record_blended(
             &mut recorder,
             cb,
             BlendedOver::Pixels,
-            near,
-            particles.beyond_water_end()..particles.len(),
+            this_side(WaterLayer::Near),
+            particles.in_layer(WaterLayer::Near),
         );
         GpuSpan::Water
     }
@@ -1886,13 +1906,22 @@ impl Renderer {
         proj_matrix: &Matrix4<f32>,
     ) -> EngineResult<()> {
         let camera_pos = self.camera_pos;
-        let divide = &self.water_divide;
+        let (divide, water) = (&self.water_divide, &self.water_renderer);
+        let layer_of = |particle: &Particle| {
+            if water.is_empty() {
+                WaterLayer::Near
+            } else if divide.of_point(particle.position) == Side::Beyond {
+                WaterLayer::Beyond
+            } else {
+                water.layer_this_side(particle.position, particle.drawn_size())
+            }
+        };
         let prepared = self.particle_renderer.prepare(
             pool,
             view_matrix,
             proj_matrix,
             &camera_pos,
-            |position| divide.of_point(*position) == Side::Beyond,
+            layer_of,
         )?;
         self.recording.counters.particles = prepared as u32;
         Ok(())

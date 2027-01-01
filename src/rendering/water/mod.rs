@@ -3,6 +3,7 @@ mod chop_tiles;
 mod corners;
 mod curtain;
 mod divide;
+mod falls_in_view;
 mod field_mesher;
 mod hood;
 mod jet;
@@ -19,7 +20,7 @@ mod sources;
 mod vertex;
 
 pub use audit::{gaps, indexed_within, worst_stray, Drawn, Gap, GapKind, Stray};
-pub use divide::{Side, WaterDivide, WaterPatch, NO_CLIP};
+pub use divide::{Side, WaterDivide, WaterLayer, WaterPatch, NO_CLIP};
 pub use field_mesher::FieldScene;
 pub use renderer::{WaterRenderer, WaterView, RIPPLE_TILE_STRIDE};
 pub use river_mesh::{RiverDraw, RiverMesh, Sheet};

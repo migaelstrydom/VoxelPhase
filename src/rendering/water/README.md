@@ -24,7 +24,7 @@ beyond-water pass               water pass                   blended pass
      └─resolved─▶ RefractionTarget ────────┘
 ```
 
-What is this side of the water goes over the resolved scene, at one sample a
+What is this side of the water, falls included, goes over the resolved scene, at one sample a
 pixel, as it does in a frame with no water: smoke covers much of the screen
 several layers deep, and costs a good deal more laid over samples.
 
@@ -43,6 +43,15 @@ through the dry part of a floe, and what is under the water is tinted and
 refracted by it. The divide holds the still draws (the sea's ring, a bench's
 pool) and the field's water (`WaterScene::surface_patches`): one level for an
 8 m tile that stands still, and one for each column of running water.
+
+A fall has no level. What is this side of the surface but seen through a fall
+(`FallsInView`, `falls_in_view.rs`: the line from the eye to its middle meets a
+triangle the fall is drawn from) is drawn inside the water pass, after the
+surfaces and before the falling water (`WaterLayer`), so a fall covers the smoke
+behind it, and that smoke covers the pool behind it. A puff goes wholly before
+or wholly after the falls: by its middle, or by its sides where no fall lies
+along the line to that, so that none jumps to the front as it drifts out past a
+fall's edge. Between two falls it goes before both.
 
 `WaterRenderer::prepare` syncs meshes, uploads ripples and plans the frame's
 draws, leaving out tiles and river surfaces outside the view: a surface by
@@ -525,6 +534,7 @@ src/rendering/water/
     curtain.rs      -- a fall's curtain: strands, top and under faces, caps, foam
     jet.rs          -- a source's jet, drawn as a tube of falling water
     divide.rs       -- which side of the water a blended surface lies on
+    falls_in_view.rs -- what is seen through falling water
     pipeline.rs     -- Vulkan pipelines, descriptor set for the refraction target
     renderer.rs     -- mesh sync, frame plan, draw recording
     vertex.rs       -- vertex layouts

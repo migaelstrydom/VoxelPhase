@@ -32,6 +32,8 @@ pub struct Sheet {
     /// The vertex halfway along it, in `RiverMesh::falls`, which says how far
     /// away it is.
     pub middle: u32,
+    /// The box around its vertices.
+    pub bounds: AABB,
 }
 
 /// River surfaces and their falling water.
@@ -64,11 +66,17 @@ impl RiverMesh {
     /// Note the falling water's triangles from `first_index` on as one body of
     /// it, drawn with `surface`, `middle` the vertex halfway along it.
     pub fn add_sheet(&mut self, surface: SurfaceId, first_index: u32, middle: u32) {
+        let indices = &self.fall_indices[first_index as usize..];
+        let start = self.falls[middle as usize].position;
+        let (min, max) = (indices.iter())
+            .map(|&i| self.falls[i as usize].position)
+            .fold((start, start), |(min, max), p| (min.inf(&p), max.sup(&p)));
         self.sheets.push(Sheet {
             surface,
             first_index,
-            index_count: self.fall_indices.len() as u32 - first_index,
+            index_count: indices.len() as u32,
             middle,
+            bounds: AABB::new(min, max),
         });
     }
 
