@@ -15,8 +15,9 @@
 //!                                                          ──▶ FireShareSystem
 //! ```
 //!
-//! The dispatcher runs them in this order but for `PartDrawSystem`, which it
-//! runs before `TerrainAnchorSystem` and `HeldTilesSystem`.
+//! The dispatcher runs them in this order but for `PartDrawSystem` and, after
+//! it, `FireShareSystem`, which it runs before `TerrainAnchorSystem` and
+//! `HeldTilesSystem`.
 
 use specs::{RunNow, World, WorldExt};
 
@@ -27,8 +28,8 @@ use crate::components::{
 };
 use crate::debug::DebugLog;
 use crate::fire::components::{Flammable, OnFire};
-use crate::fire::systems::{BurnThroughSystem, FireShareSystem, Kindling};
-use crate::fire::Burning;
+use crate::fire::systems::{BurnThroughSystem, FireShareSystem};
+use crate::fire::{Burning, Kindling};
 use crate::flinders::Flinder;
 use crate::foliage::Foliage;
 use crate::footing::{AnchorShareSystem, TerrainAnchorSystem, TerrainAnchored};

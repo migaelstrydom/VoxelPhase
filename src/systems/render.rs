@@ -7,7 +7,7 @@ use crate::components::{
 };
 use crate::core::error::{EngineError, EngineResult};
 use crate::debug::{DebugConfig, DebugLines, DebugLog, DebugOverlays};
-use crate::fire::{Burning, TongueMesh};
+use crate::fire::{Burning, FireLook, TongueMesh};
 use crate::force_field::{ring_draws, ring_model, ColumnMesh, ForceFieldVisual};
 use crate::hud::{Hud, HudContext};
 use crate::light_shaft::{LightShaft, ShaftMesh};
@@ -15,7 +15,7 @@ use crate::lighting::ActiveLights;
 use crate::particles::ParticlePool;
 use crate::rendering::debug_render::render_debug_overlays;
 use crate::rendering::draw_request::ModelDraw;
-use crate::rendering::material::{Charring, MaterialManager, SurfaceModulation};
+use crate::rendering::material::{FireDamage, MaterialManager, SurfaceModulation};
 use crate::rendering::profile::{RenderProfile, RenderStage};
 use crate::rendering::reflection::ProbeOwner;
 use crate::rendering::renderer::Renderer;
@@ -238,6 +238,7 @@ impl<'a> System<'a> for RenderSystem {
         WriteStorage<'a, CameraComponent>,
         RebuiltMeshes<'a>,
         ReadStorage<'a, Burning>,
+        ReadStorage<'a, FireLook>,
         Read<'a, FrameStart>,
         (Read<'a, ActiveLights>, Read<'a, Stains>),
         Read<'a, AimState>,
@@ -268,6 +269,7 @@ impl<'a> System<'a> for RenderSystem {
             mut camera_components,
             mut rebuilt,
             burnings,
+            fire_looks,
             frame_start,
             (active_lights, stains),
             aim_state,
@@ -372,14 +374,17 @@ impl<'a> System<'a> for RenderSystem {
                             .map(|m| m.0)
                             .unwrap_or(SurfaceModulation::IDENTITY);
                         let modulation = match burnings.get(entity) {
-                            Some(fire) => modulation.charred(Charring {
-                                map: fire.charring().and_then(|(map, cells)| {
-                                    renderer.push_burn_map(
-                                        &map.world_to_grid(&world_matrix),
-                                        fire.seed(),
-                                        cells,
-                                    )
-                                }),
+                            Some(fire) => modulation.burnt(FireDamage {
+                                map: fire_looks
+                                    .get(entity)
+                                    .and_then(FireLook::charring)
+                                    .and_then(|(map, cells)| {
+                                        renderer.push_burn_map(
+                                            &map.world_to_grid(&world_matrix),
+                                            fire.seed(),
+                                            cells,
+                                        )
+                                    }),
                                 leaves: fire.leaves_left(),
                                 wood: 1.0 - fire.crumbled(),
                             }),
@@ -501,10 +506,13 @@ impl<'a> System<'a> for RenderSystem {
 
                     // Flames: light, sorted with the glass.
                     let lap = Instant::now();
-                    for (entity, fire, pos) in (&entities, &burnings, &positions).join() {
+                    for (entity, fire, look, pos) in
+                        (&entities, &burnings, &fire_looks, &positions).join()
+                    {
                         let body_to_world = Matrix4::new_translation(&pos.0)
                             * entity_rotation(entity, &orientations, &rotations);
-                        let flames = TongueMesh::of(fire, &body_to_world, &camera_data.position);
+                        let flames =
+                            TongueMesh::of(fire, look, &body_to_world, &camera_data.position);
                         if flames.is_empty() {
                             continue;
                         }

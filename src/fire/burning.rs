@@ -2,25 +2,26 @@
 //! how much of it is left.
 //!
 //! ```text
-//!   burn_points ─────┐                     ┌─▶ TongueMesh   the flames
-//!                    ├─▶ Burning ──────────┼─▶ BurnMap      the charring
-//!   creep::arrivals ─┘   (one Burn for     └─▶ burnt_at     what it holds by,
-//!   where it caught       each point)                       burnt through
+//!   burn_points ─────┐                     ┌─▶ heat    what its flames light,
+//!                    ├─▶ Burning ──────────┤           and how they look
+//!   creep::arrivals ─┘   (one Burn for     └─▶ burnt   what has burnt through,
+//!   where it caught       each point)                  and how it is charred
 //! ```
 //!
 //! A fire takes its body by creeping over it from where it caught. When the
-//! last of it has burnt out the body crumbles, and is spent.
+//! last of it has burnt out the body crumbles, and is spent. How all that is
+//! drawn is [`FireLook`](super::FireLook)'s, which only reads this.
+
+use std::sync::Arc;
 
 use nalgebra::{Isometry3, Point3, Translation3, Vector3};
 use specs::{Component, DenseVecStorage};
 
 use crate::utils::math::smoothstep;
 
-use super::burn_map::{BurnCell, BurnMap};
 use super::burn_points::{self, BurnPoint};
 use super::components::FireSeat;
 use super::creep;
-use super::draught::Draught;
 use super::tinder::Tinder;
 
 /// How uneven the time each point burns is: a factor this far either side of
@@ -36,17 +37,9 @@ const TENDED_FLARES_IN: f32 = 0.7;
 
 /// How long what has burnt out takes to crumble away, s.
 const CRUMBLES_IN: f32 = 1.2;
-/// The age the surface shader is shown of what has crumbled away
-/// (`WOOD_CRUMBLED` in `shader/burn.glsl`): past 1, the age of what has only
-/// burnt out.
-const CRUMBLED_AGE: f32 = 1.5;
-/// How often its charring is worked out again, s: a surface chars slowly.
-const CHARS_EVERY: f32 = 0.05;
 
 /// How many of the nearest points say how burnt a place is.
 const NEAREST: usize = 4;
-/// The cosine of how far a body turns before its draught is worked out again.
-const TURNED: f32 = 0.985;
 /// How much farther than one of its own kind a point of the other tinder
 /// counts as, squared, when a piece asks what burnt where it is.
 const UNLIKE: f32 = 9.0;
@@ -55,13 +48,11 @@ const UNLIKE: f32 = 9.0;
 #[derive(Component, Debug)]
 #[storage(DenseVecStorage)]
 pub struct Burning {
-    points: Vec<BurnPoint>,
+    /// Where it burns, in the body's frame. Never changed in place: another
+    /// list means that the body has.
+    points: Arc<[BurnPoint]>,
     /// How each of `points` burns.
     burns: Vec<Burn>,
-    /// Where the air it draws in carries each point's flame.
-    draughts: Vec<Draught>,
-    /// Which way was up, in the body's frame, when `draughts` was worked out.
-    drawn_up: Vector3<f32>,
     /// Where its body last stood.
     stood: Isometry3<f32>,
     /// How long the fire has burned, s.
@@ -91,23 +82,13 @@ impl Burn {
 /// What a fire lives on.
 #[derive(Debug)]
 enum Upkeep {
-    /// Fed from outside: it chars nothing, and never burns out.
-    Tended,
+    /// Fed from outside, in its seat: it chars nothing, and never burns out.
+    Tended(FireSeat),
     /// The body it is on.
     Consuming {
-        charring: Charring,
         /// When the last of the body had burnt out, on the fire's clock, s.
         out_at: Option<f32>,
     },
-}
-
-/// How a burning body's surface is charred.
-#[derive(Debug)]
-struct Charring {
-    map: BurnMap,
-    /// The state of each of the map's cells at `as_of`, on the fire's clock.
-    cells: Vec<BurnCell>,
-    as_of: f32,
 }
 
 impl Burning {
@@ -126,7 +107,7 @@ impl Burning {
             })
             .collect();
         let seed = burn_points::seed_of([from.x, from.y, from.z].map(|c| (c * 1000.0) as i32));
-        Self::consuming(points, burns, Isometry3::identity(), up, 0.0, seed)
+        Self::consuming(points, burns, Isometry3::identity(), 0.0, seed)
     }
 
     /// A fire kept fed in `seat`, all of it alight at once and for good.
@@ -138,13 +119,11 @@ impl Burning {
         };
         Self {
             burns: vec![burn; points.len()],
-            draughts: Draught::over(&points, &Vector3::y()),
-            drawn_up: Vector3::y(),
-            points,
+            points: points.into(),
             stood: Isometry3::identity(),
             clock: 0.0,
             seed: 0.0,
-            upkeep: Upkeep::Tended,
+            upkeep: Upkeep::Tended(*seat),
         }
     }
 
@@ -157,37 +136,24 @@ impl Burning {
             .iter()
             .filter_map(|point| self.burn_nearest(was * point.position, point.tinder))
             .collect();
-        Self::consuming(points, burns, *pose, up_in(pose), self.clock, self.seed)
+        Self::consuming(points, burns, *pose, self.clock, self.seed)
     }
 
     fn consuming(
         points: Vec<BurnPoint>,
         burns: Vec<Burn>,
         stood: Isometry3<f32>,
-        up: Vector3<f32>,
         clock: f32,
         seed: f32,
     ) -> Self {
-        let map = BurnMap::over(&points);
-        let mut fire = Self {
+        Self {
+            points: points.into(),
             burns,
-            draughts: Draught::over(&points, &up),
-            drawn_up: up,
             stood,
             clock,
             seed,
-            upkeep: Upkeep::Consuming {
-                charring: Charring {
-                    map,
-                    cells: Vec::new(),
-                    as_of: f32::NEG_INFINITY,
-                },
-                out_at: None,
-            },
-            points,
-        };
-        fire.update_charring();
-        fire
+            upkeep: Upkeep::Consuming { out_at: None },
+        }
     }
 
     fn burn_nearest(&self, at: Point3<f32>, tinder: Tinder) -> Option<Burn> {
@@ -206,48 +172,22 @@ impl Burning {
     pub fn advance(&mut self, dt: f32, pose: Isometry3<f32>) {
         self.clock += dt;
         self.stood = pose;
-        let up = up_in(&pose);
-        if up.dot(&self.drawn_up) < TURNED {
-            self.draughts = Draught::over(&self.points, &up);
-            self.drawn_up = up;
-        }
         let (clock, burnt_out) = (self.clock, self.is_burnt_out());
-        if let Upkeep::Consuming { out_at, .. } = &mut self.upkeep {
+        if let Upkeep::Consuming { out_at } = &mut self.upkeep {
             if burnt_out {
                 out_at.get_or_insert(clock);
             }
-        }
-        self.update_charring();
-    }
-
-    /// Works the charring out again, if it is due.
-    fn update_charring(&mut self) {
-        let (clock, crumbled) = (self.clock, self.crumbled());
-        let due = |charring: &Charring| crumbled > 0.0 || clock - charring.as_of >= CHARS_EVERY;
-        if !matches!(&self.upkeep, Upkeep::Consuming { charring, .. } if due(charring)) {
-            return;
-        }
-        let states: Vec<BurnCell> = (0..self.points.len())
-            .map(|i| BurnCell {
-                age: self.age(i).min(1.0) + (CRUMBLED_AGE - 1.0) * crumbled,
-                heat: self.heat(i),
-            })
-            .collect();
-        if let Upkeep::Consuming { charring, .. } = &mut self.upkeep {
-            charring.cells = charring.map.cells(&states);
-            charring.as_of = clock;
         }
     }
 
     /// Keeps the fire where it is when its body's origin has gone by `moved`,
     /// in the body's own frame.
     pub fn follow_origin(&mut self, moved: Vector3<f32>) {
-        for point in &mut self.points {
-            point.position -= moved;
-        }
-        if let Upkeep::Consuming { charring, .. } = &mut self.upkeep {
-            charring.map.follow_origin(moved);
-        }
+        let follow = |point: &BurnPoint| BurnPoint {
+            position: point.position - moved,
+            ..*point
+        };
+        self.points = self.points.iter().map(follow).collect();
         self.stood *= Translation3::from(moved);
     }
 
@@ -263,27 +203,30 @@ impl Burning {
 
     /// Whether it is tended: kept fed, and charring nothing.
     pub fn is_tended(&self) -> bool {
-        matches!(self.upkeep, Upkeep::Tended)
+        self.seat().is_some()
     }
 
-    /// Every point it burns at, alight or not.
-    pub fn points(&self) -> &[BurnPoint] {
+    /// What it is tended in, if it is.
+    pub fn seat(&self) -> Option<&FireSeat> {
+        match &self.upkeep {
+            Upkeep::Tended(seat) => Some(seat),
+            Upkeep::Consuming { .. } => None,
+        }
+    }
+
+    /// Every point it burns at, alight or not. The same list for as long as
+    /// its body is the same: what is worked out over them holds until then.
+    pub fn points(&self) -> &Arc<[BurnPoint]> {
         &self.points
     }
 
     /// Each point alight, with how hot it burns, in 0..1.
     pub fn flames(&self) -> impl Iterator<Item = (&BurnPoint, f32)> {
-        self.drawn_flames().map(|(point, _, heat)| (point, heat))
-    }
-
-    /// The same, with where the draught carries each one's flame.
-    pub fn drawn_flames(&self) -> impl Iterator<Item = (&BurnPoint, &Draught, f32)> {
         self.points
             .iter()
-            .zip(&self.draughts)
             .enumerate()
-            .map(|(i, (point, draught))| (point, draught, self.heat(i)))
-            .filter(|(_, _, heat)| *heat > 0.0)
+            .map(|(i, point)| (point, self.heat(i)))
+            .filter(|(_, heat)| *heat > 0.0)
     }
 
     /// How strongly it burns as a whole, from 0 for none of it alight to 1
@@ -297,15 +240,6 @@ impl Burning {
     /// yet, and what has burnt out.
     pub fn surface(&self) -> f32 {
         self.points.iter().map(|point| point.spacing.powi(2)).sum()
-    }
-
-    /// The charring of its surface, over the box it is mapped on: none for a
-    /// tended fire.
-    pub fn charring(&self) -> Option<(&BurnMap, &[BurnCell])> {
-        match &self.upkeep {
-            Upkeep::Tended => None,
-            Upkeep::Consuming { charring, .. } => Some((&charring.map, &charring.cells)),
-        }
     }
 
     /// The share of its leaves not yet burnt away: 1 for a body with none.
@@ -365,7 +299,6 @@ impl Burning {
         match self.upkeep {
             Upkeep::Consuming {
                 out_at: Some(out_at),
-                ..
             } => ((self.clock - out_at) / CRUMBLES_IN).min(1.0),
             _ => 0.0,
         }
@@ -381,11 +314,14 @@ impl Burning {
         (0..self.points.len()).filter(move |&i| self.points[i].tinder == tinder)
     }
 
-    fn age(&self, i: usize) -> f32 {
+    /// How far through its burning its `i`th point is: 0 as it catches, 1 burnt
+    /// out, below 0 before.
+    pub(super) fn age(&self, i: usize) -> f32 {
         self.burns[i].age(self.clock)
     }
 
-    fn heat(&self, i: usize) -> f32 {
+    /// How hot its `i`th point burns, in 0..1: 0 if it is not alight.
+    pub(super) fn heat(&self, i: usize) -> f32 {
         if self.is_tended() {
             return (self.clock / TENDED_FLARES_IN).min(1.0);
         }
@@ -401,11 +337,6 @@ impl Burning {
         let kept = 1.0 + (point.tinder.keeps(point.patch) - 1.0) * settled;
         flaring * sinking * kept
     }
-}
-
-/// The world's up, in the frame of a body standing at `pose`.
-fn up_in(pose: &Isometry3<f32>) -> Vector3<f32> {
-    pose.inverse() * Vector3::y()
 }
 
 #[cfg(test)]

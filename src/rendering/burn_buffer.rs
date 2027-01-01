@@ -2,7 +2,7 @@
 //! storage buffer per frame in flight, bound at set 0, binding 7.
 //!
 //! ```text
-//!   Burning ──charring──▶ BurnBuffer::push ──▶ BurnSlot ──surface table──▶ shader/burn.glsl
+//!   FireLook ──charring──▶ BurnBuffer::push ──▶ BurnSlot ──surface table──▶ shader/burn.glsl
 //! ```
 //!
 //! Like the surface table its size is fixed and it is bound once. A body
@@ -16,7 +16,7 @@ use nalgebra::Matrix4;
 
 use crate::core::device::ManagedDevice;
 use crate::core::error::EngineResult;
-use crate::fire::{BurnCell, BURN_MAP_CELLS};
+use crate::fire::{PackedCell, BURN_MAP_CELLS};
 use crate::rendering::frame::ManagedBuffer;
 
 /// The most bodies charred at once, those burnt out included.
@@ -29,7 +29,7 @@ struct GpuBurnMap {
     to_grid: [[f32; 4]; 3],
     /// The body's own number, in x.
     seed: [f32; 4],
-    cells: [u32; BURN_MAP_CELLS],
+    cells: [PackedCell; BURN_MAP_CELLS],
 }
 
 // std430 strides an array of these by 16 bytes' alignment.
@@ -89,27 +89,23 @@ impl BurnBuffer {
         self.used = 0;
     }
 
-    /// Add a body's map, charred in a way of its own by `seed`, in 0..1, or
-    /// `None` if the table is full.
+    /// Add a body's map, charred in a way of its own by `seed`, in 0..1.
+    /// `None` if the table is full, or `cells` are not a whole map.
     pub fn push(
         &mut self,
         world_to_grid: &Matrix4<f32>,
         seed: f32,
-        cells: &[BurnCell],
+        cells: &[PackedCell],
     ) -> Option<BurnSlot> {
-        debug_assert_eq!(cells.len(), BURN_MAP_CELLS);
         if self.used == CAPACITY {
             return None;
         }
+        let cells = cells.try_into().ok()?;
         let row = |r: usize| std::array::from_fn(|c| world_to_grid[(r, c)]);
-        let mut packed = [0; BURN_MAP_CELLS];
-        for (to, cell) in packed.iter_mut().zip(cells) {
-            *to = cell.packed();
-        }
         let map = GpuBurnMap {
             to_grid: [row(0), row(1), row(2)],
             seed: [seed, 0.0, 0.0, 0.0],
-            cells: packed,
+            cells,
         };
         unsafe { self.mapped.add(self.used).write(map) };
         self.used += 1;

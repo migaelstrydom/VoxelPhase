@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use specs::{Component, DenseVecStorage, VecStorage};
 
 use crate::model::{MeshPrimitive, Model, Transform};
@@ -12,6 +12,14 @@ use crate::rendering::material::SurfaceModulation;
 #[derive(Component, Debug, Clone, Copy)]
 #[storage(VecStorage)]
 pub struct Position(pub Vector3<f32>);
+
+impl Position {
+    /// The pose of what stands here, turned by `orientation` if it has one.
+    pub fn pose(&self, orientation: Option<&Orientation>) -> Isometry3<f32> {
+        let turned = orientation.map(|o| o.0).unwrap_or_default();
+        Isometry3::from_parts(self.0.into(), turned)
+    }
+}
 
 #[derive(Component, Debug)]
 #[storage(VecStorage)]

@@ -8,13 +8,11 @@ use rand::Rng;
 use specs::{Join, LendJoin, Read, ReadStorage, System, Write};
 
 use crate::components::{Orientation, Position};
+use crate::fire::Burning;
 use crate::particles::{
     ColourRamp, ColourStop, LaunchPattern, ParticlePool, ParticleSpec, Silhouette, Spread,
 };
 use crate::time::Time;
-
-use super::systems::pose_of;
-use super::Burning;
 
 /// Puffs of smoke a second from each flame at its full height.
 const PUFFS: f32 = 0.065;
@@ -122,7 +120,7 @@ impl<'a> System<'a> for PlumeSystem {
         let mut rng = rand::thread_rng();
         let rates = Rates::over((&burnings, &positions).join().map(|(fire, _)| fire));
         for (fire, position, turned) in (&burnings, &positions, (&orientations).maybe()).join() {
-            let pose = pose_of(position, turned);
+            let pose = position.pose(turned);
             shed(
                 fire,
                 &pose,
@@ -204,7 +202,7 @@ fn crumble(
     pool: &mut ParticlePool,
     rng: &mut impl Rng,
 ) {
-    for point in fire.points() {
+    for point in fire.points().iter() {
         let at = (pose * point.position).coords;
         if rng.gen::<f32>() < puffs {
             pool.spawn(ASHES.sample(at, PUFF_SCALE * point.spacing.sqrt(), rng));

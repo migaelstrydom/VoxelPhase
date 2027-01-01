@@ -14,9 +14,13 @@ pub const BURN_MAP_CELLS: usize = BURN_MAP_SIDE * BURN_MAP_SIDE * BURN_MAP_SIDE;
 
 /// How many of the nearest points a cell takes its state from.
 const NEAREST: usize = 4;
-/// The span of ages a cell can hold: see [`BurnCell::packed`].
+/// The span of ages a cell can hold (`AGE_FROM` and `AGE_SPAN` in
+/// `shader/burn.glsl`).
 const AGE_FROM: f32 = -0.5;
 const AGE_SPAN: f32 = 2.0;
+/// The age of what has crumbled away, the oldest there is: past 1, that of what
+/// has only burnt out.
+pub const CRUMBLED_AGE: f32 = AGE_FROM + AGE_SPAN;
 
 /// The burning in one cell.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -43,13 +47,18 @@ impl BurnCell {
         }
     }
 
-    /// As the shader unpacks it: two 16-bit fractions, the age from
-    /// `AGE_FROM` over `AGE_SPAN` in the low half, the heat in the high.
-    pub fn packed(self) -> u32 {
+    fn packed(self) -> PackedCell {
         let fraction = |v: f32| (v.clamp(0.0, 1.0) * 65535.0).round() as u32;
-        fraction((self.age - AGE_FROM) / AGE_SPAN) | (fraction(self.heat) << 16)
+        let age = fraction((self.age - AGE_FROM) / AGE_SPAN);
+        PackedCell(age | (fraction(self.heat) << 16))
     }
 }
+
+/// A cell as the shader unpacks it: two 16-bit fractions, the age from
+/// `AGE_FROM` over `AGE_SPAN` in the low half, the heat in the high.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct PackedCell(u32);
 
 /// A grid over a body's burn points, and which of them each cell lies near.
 #[derive(Debug)]
@@ -93,30 +102,26 @@ impl BurnMap {
     }
 
     /// The cells, x fastest and z slowest, given how each point burns.
-    pub fn cells(&self, points: &[BurnCell]) -> Vec<BurnCell> {
+    pub fn cells(&self, points: &[BurnCell]) -> Vec<PackedCell> {
         if points.is_empty() {
-            return vec![BurnCell::UNBURNT; self.near.len()];
+            return vec![BurnCell::UNBURNT.packed(); self.near.len()];
         }
         let points: Vec<BurnCell> = points.iter().map(|point| point.held()).collect();
         self.near
             .iter()
             .map(|near| {
-                near.iter()
+                let between = near
+                    .iter()
                     .fold(BurnCell::default(), |sum, &(point, share)| {
                         let point = points[point as usize];
                         BurnCell {
                             age: sum.age + share * point.age,
                             heat: sum.heat + share * point.heat,
                         }
-                    })
+                    });
+                between.packed()
             })
             .collect()
-    }
-
-    /// Keeps the grid where it is when its body's origin has gone by `moved`, in
-    /// the body's own frame.
-    pub fn follow_origin(&mut self, moved: Vector3<f32>) {
-        self.origin -= moved;
     }
 
     /// From the world to the grid, where the middle of the first cell is at
@@ -149,6 +154,12 @@ fn nearest(points: &[BurnPoint], at: Point3<f32>) -> [(u32, f32); NEAREST] {
 mod tests {
     use super::*;
     use crate::fire::testing::point;
+    use crate::rendering::glsl;
+
+    /// The age the shader reads from a cell.
+    fn age(cell: PackedCell) -> f32 {
+        (cell.0 & 0xffff) as f32 / 65535.0 * AGE_SPAN + AGE_FROM
+    }
 
     #[test]
     fn a_cell_burns_as_the_points_by_it_do() {
@@ -164,8 +175,8 @@ mod tests {
             })
             .collect();
         let cells = map.cells(&burning);
-        assert!(cells[0].age > 0.8, "{}", cells[0].age);
-        assert!(cells[BURN_MAP_SIDE - 1].age < 0.0);
+        assert!(age(cells[0]) > 0.8, "{}", age(cells[0]));
+        assert!(age(cells[BURN_MAP_SIDE - 1]) < 0.0);
     }
 
     #[test]
@@ -180,5 +191,13 @@ mod tests {
         assert!((at(5.0 + low, low, low) - Point3::origin()).norm() < 1e-4);
         let last = (BURN_MAP_SIDE - 1) as f32;
         assert!((at(5.0 - low, -low, -low) - Point3::new(last, last, last)).norm() < 1e-3);
+    }
+
+    #[test]
+    fn the_shader_unpacks_cells_as_they_are_packed() {
+        let source = include_str!("../../shader/burn.glsl");
+        assert_eq!(glsl::constant(source, "BURN_SIDE"), BURN_MAP_SIDE as f32);
+        assert_eq!(glsl::constant(source, "AGE_FROM"), AGE_FROM);
+        assert_eq!(glsl::constant(source, "AGE_SPAN"), AGE_SPAN);
     }
 }

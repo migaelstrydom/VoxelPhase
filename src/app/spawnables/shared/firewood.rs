@@ -53,8 +53,8 @@ where
     F: Fn(ColliderDesc) -> ColliderDesc + Send + Sync + 'static,
 {
     /// What has fire crack those of `colliders`, drawn as `looks` has them,
-    /// that have flat faces to cut between. They are on a body already, where
-    /// they will stay in it.
+    /// that can be cut: one too thin for its length burns whole. They are on a
+    /// body already, where they will stay in it.
     pub fn crack(
         self,
         world: &PhysicsWorld,
@@ -94,7 +94,8 @@ where
 pub struct Firewood<F> {
     pub centre: Point3<f32>,
     pub rotation: UnitQuaternion<f32>,
-    /// Its shape: a box or a hull, as fire cuts it between flat faces.
+    /// Its shape. Fire cracks a box or a hull that is not too thin to cut, and
+    /// burns anything else whole.
     pub shape: ConvexShape,
     pub look: Arc<Look>,
     /// What fluids and blasts see of it whole, if that is not a solid one.
@@ -107,11 +108,11 @@ where
     F: Fn(ColliderDesc) -> ColliderDesc + Send + Sync + 'static,
 {
     pub fn spawn(self, world: &mut World) -> Entity {
-        let block = CarvedBlock {
-            hull: self.shape.to_hull().expect("firewood has flat faces"),
+        let block = self.shape.to_hull().map(|hull| CarvedBlock {
+            hull,
             frame: Isometry3::identity(),
             look: self.look.clone(),
-        };
+        });
         let mut collider = (self.burns.made_of)(ColliderDesc::convex(self.shape));
         if let Some(bulk) = self.bulk {
             collider = collider.bulk(bulk);
@@ -125,7 +126,7 @@ where
         .spawn(world);
         entity
             .with(one_part(collider))
-            .with(self.burns.solid([(collider, block)]))
+            .with(self.burns.solid(block.map(|block| (collider, block))))
             .with(Flammable)
             .build()
     }

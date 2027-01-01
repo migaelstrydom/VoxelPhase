@@ -15,6 +15,8 @@ pub mod engraving;
 pub mod fire_noise;
 pub mod frame;
 pub mod geometry_draw;
+#[cfg(test)]
+pub mod glsl;
 pub mod grain;
 pub mod in_flight;
 pub mod material;

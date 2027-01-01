@@ -9,11 +9,9 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
 use super::box_object::box_sculpted;
-use super::shared::firewood::{BurnsApart, Firewood};
 use super::shared::loose_block::LooseBlock;
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::{MaterialCtx, Spawnable};
-use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
 use crate::physics::ColliderDesc;
 use crate::rendering::material::MaterialId;
@@ -224,7 +222,6 @@ impl HouseDef {
                 half: roof_he,
                 rotation,
                 material: MAT_SLATE,
-                flammable: true,
             });
         }
 
@@ -257,8 +254,6 @@ enum Piece {
         rotation: UnitQuaternion<f32>,
         /// Index of its material among the house's.
         material: usize,
-        /// Whether it burns.
-        flammable: bool,
     },
     /// A gable's triangular prism.
     Gable {
@@ -272,14 +267,13 @@ enum Piece {
 }
 
 impl Piece {
-    /// An unturned box that does not burn.
+    /// An unturned box.
     fn block(centre: Point3<f32>, half: Vector3<f32>, material: usize) -> Self {
         Self::Block {
             centre,
             half,
             rotation: UnitQuaternion::identity(),
             material,
-            flammable: false,
         }
     }
 
@@ -303,63 +297,32 @@ impl Piece {
 
     /// Spawns it as a body of its own, drawn in its one of `materials`.
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Entity {
-        let look = |material: usize| {
-            let looks = self.sculpted().looks(&[materials[material]]);
-            Arc::new(looks.into_iter().next().expect("a piece is one part"))
-        };
-        match self {
+        let (centre, rotation, collider, material) = match self {
             Self::Block {
                 centre,
                 half,
                 rotation,
                 material,
-                flammable: true,
-            } => Firewood {
-                centre: *centre,
-                rotation: *rotation,
-                shape: ConvexShape::Box {
-                    half_extents: *half,
-                },
-                look: look(*material),
-                bulk: None,
-                burns: BurnsApart {
-                    inside: materials[*material],
-                    made_of: |shape: ColliderDesc| shape.of(&WALL),
-                },
-            }
-            .spawn(world),
-            Self::Block {
-                centre,
-                half,
-                rotation,
-                material,
-                flammable: false,
-            } => {
-                let (entity, _) = LooseBlock {
-                    centre: *centre,
-                    rotation: *rotation,
-                    collider: ColliderDesc::box_shape(*half).of(&WALL),
-                    look: look(*material),
-                }
-                .spawn(world);
-                entity.build()
-            }
+            } => (centre, *rotation, ColliderDesc::box_shape(*half), material),
             Self::Gable {
                 centre,
                 corners,
                 material,
             } => {
                 let hull = Arc::new(build_convex_hull(corners, &gable_faces()));
-                let (entity, _) = LooseBlock {
-                    centre: *centre,
-                    rotation: UnitQuaternion::identity(),
-                    collider: ColliderDesc::convex_hull(hull).of(&WALL),
-                    look: look(*material),
-                }
-                .spawn(world);
-                entity.build()
+                let collider = ColliderDesc::convex_hull(hull);
+                (centre, UnitQuaternion::identity(), collider, material)
             }
+        };
+        let looks = self.sculpted().looks(&[materials[*material]]);
+        let (entity, _) = LooseBlock {
+            centre: *centre,
+            rotation,
+            collider: collider.of(&WALL),
+            look: Arc::new(looks.into_iter().next().expect("a piece is one part")),
         }
+        .spawn(world);
+        entity.build()
     }
 }
 

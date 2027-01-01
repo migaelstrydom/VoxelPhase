@@ -11,9 +11,12 @@
 
 #include "fire_noise.glsl"
 
-// Must match `BURN_MAP_SIDE` and `BurnBuffer` in src/fire/burn_map.rs and
-// src/rendering/burn_buffer.rs.
+// These match src/fire/burn_map.rs, whose tests read them here; the struct
+// below is `GpuBurnMap` in src/rendering/burn_buffer.rs.
 const int BURN_SIDE = 12;
+// The span of ages a cell holds.
+const float AGE_FROM = -0.5;
+const float AGE_SPAN = 2.0;
 const int BURN_CELLS = BURN_SIDE * BURN_SIDE * BURN_SIDE;
 
 struct BurnMapGpu {
@@ -47,9 +50,9 @@ const vec3 EMBER_HOT = vec3(4.4, 1.7, 0.30);
 
 // The age at which leaves are gone.
 const float LEAVES_GONE = 0.52;
-// The age at which wood has all crumbled away, from 1 when it has burnt out
-// (`CRUMBLED_AGE` in src/fire/burning.rs).
-const float WOOD_CRUMBLED = 1.5;
+// The age at which wood has all crumbled away, from 1 when it has burnt out:
+// the oldest there is.
+const float WOOD_CRUMBLED = AGE_FROM + AGE_SPAN;
 
 vec2 burnCell(uint map, ivec3 cell) {
     cell = clamp(cell, ivec3(0), ivec3(BURN_SIDE - 1));
@@ -74,7 +77,7 @@ vec2 burnState(uint map, vec3 world_pos) {
         mix(burnCell(map, cell + o.xxy), burnCell(map, cell + o.yxy), f.x),
         mix(burnCell(map, cell + o.xyy), burnCell(map, cell + o.yyy), f.x), f.y);
     vec2 state = mix(near, far, f.z);
-    return vec2(state.x * 2.0 - 0.5, state.y);
+    return vec2(AGE_FROM + state.x * AGE_SPAN, state.y);
 }
 
 // How big charcoal's checks are, per metre.

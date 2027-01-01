@@ -41,7 +41,8 @@ struct GpuSurface {
     /// y = blend sharpness, z = grain scale, w = grain strength.
     vec4 projection;
     /// x = SurfaceSource flags (see surface_source.glsl), y = grain index,
-    /// z = the reflection probe this draw samples, or NO_PROBE. w spare.
+    /// z = the reflection probe this draw samples, or NO_PROBE, w = one more
+    /// than the burn map it is charred by, or 0.
     uvec4 control;
     /// x = opacity viewed head-on (1 = opaque), y = reflectance at normal
     /// incidence, derived from the material's refractive index. zw spare.

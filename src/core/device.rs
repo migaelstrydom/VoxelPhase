@@ -137,8 +137,8 @@ impl Drop for ManagedDevice {
 
 /// The queue families the engine runs on.
 ///
-/// All three are the same family. The frame records its compute (the fire
-/// simulation) into its graphics command buffer, and uploads blit their mip
+/// All three are the same family. The frame records its compute (the
+/// reflection probes' mip filter) into its graphics command buffer, and uploads blit their mip
 /// chains, a graphics command, with no ownership transfers between families;
 /// so a separate compute or transfer family would be wrong, not faster.
 pub struct QueueFamilyIndices {

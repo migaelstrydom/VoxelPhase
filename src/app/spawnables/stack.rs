@@ -5,8 +5,8 @@ use specs::Entity;
 
 use super::beach_ball::BeachBallDef;
 use super::box_object::{
-    create_box_material_for_style, CrateDef, HeavyCrateDef, PlankDef, CRATE_SURFACE,
-    HEAVY_CRATE_SURFACE, PLANK_HALF_THICKNESS, PLANK_SURFACE,
+    BoxLook, CrateDef, HeavyCrateDef, PlankDef, CRATE_SURFACE, HEAVY_CRATE_SURFACE,
+    PLANK_HALF_THICKNESS, PLANK_SURFACE,
 };
 use super::capsule::CapsuleDef;
 use super::shared::textures::seed_from_position;
@@ -74,31 +74,16 @@ impl Spawnable for StackDef {
             let seed = seed_from_position(self.base, index as u32);
             match item {
                 StackItemDef::Crate { .. } => {
-                    mats.push(create_box_material_for_style(
-                        BoxStyle::WoodenCrate,
-                        CRATE_SURFACE,
-                        seed,
-                        ctx.textures,
-                        ctx.materials,
-                    )?);
+                    let look = BoxLook::new(BoxStyle::WoodenCrate, seed);
+                    mats.push(look.material(CRATE_SURFACE, ctx.textures, ctx.materials)?);
                 }
                 StackItemDef::HeavyCrate { .. } => {
-                    mats.push(create_box_material_for_style(
-                        BoxStyle::Metal,
-                        HEAVY_CRATE_SURFACE,
-                        seed,
-                        ctx.textures,
-                        ctx.materials,
-                    )?);
+                    let look = BoxLook::new(BoxStyle::Metal, seed);
+                    mats.push(look.material(HEAVY_CRATE_SURFACE, ctx.textures, ctx.materials)?);
                 }
                 StackItemDef::Plank { .. } => {
-                    mats.push(create_box_material_for_style(
-                        BoxStyle::WoodenCrate,
-                        PLANK_SURFACE,
-                        seed,
-                        ctx.textures,
-                        ctx.materials,
-                    )?);
+                    let look = BoxLook::new(BoxStyle::WoodenCrate, seed);
+                    mats.push(look.material(PLANK_SURFACE, ctx.textures, ctx.materials)?);
                 }
                 StackItemDef::BeachBall => {
                     let bb = BeachBallDef {

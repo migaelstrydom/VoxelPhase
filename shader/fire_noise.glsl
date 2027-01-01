@@ -5,7 +5,7 @@
 #ifndef FIRE_NOISE_GLSL
 #define FIRE_NOISE_GLSL
 
-// Must match `SIDE` in src/rendering/fire_noise.rs.
+// Matches `SIDE` in src/rendering/fire_noise.rs, whose test reads it here.
 const float FIRE_NOISE_SIDE = 256.0;
 // How far aside the next layer is read.
 const vec2 FIRE_NOISE_LAYER = vec2(37.0, 17.0);

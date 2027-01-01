@@ -15,7 +15,7 @@ use serde::Deserialize;
 use specs::{Builder, EntityBuilder};
 
 use super::thistle::ThistleDeck;
-use crate::app::spawnables::box_object::{box_model, box_sculpted, create_box_material_for_style};
+use crate::app::spawnables::box_object::{box_model, box_sculpted, BoxLook};
 use crate::app::spawnables::shared::finish::ColliderSurface;
 use crate::app::spawnables::MaterialCtx;
 use crate::components::ModelInstance;
@@ -106,10 +106,8 @@ impl Deck for StripedDeck {
         surface: PhysicalSurface,
         ctx: &mut MaterialCtx,
     ) -> EngineResult<Vec<MaterialId>> {
-        let stripes = create_box_material_for_style(
-            BoxStyle::Warning,
+        let stripes = BoxLook::new(BoxStyle::Warning, STRIPES_SEED).material(
             surface,
-            STRIPES_SEED,
             ctx.textures,
             ctx.materials,
         )?;

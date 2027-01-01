@@ -747,6 +747,7 @@ impl FrameData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rendering::glsl;
 
     use nalgebra::Vector3;
 
@@ -917,35 +918,13 @@ mod tests {
         assert!((radiance.luminance() - 4.0).abs() < 1e-4);
     }
 
+    /// A mismatch silently corrupts the tail of the light array.
     #[test]
     fn glsl_light_count_matches_the_rust_constant() {
-        // glslc checks the GLSL only against itself, never against Rust, so
-        // nothing else would catch a drift here. A mismatch silently corrupts
-        // the tail of the light array at runtime.
         let source = include_str!("../../shader/lights.glsl");
-        let declared = source
-            .lines()
-            .find_map(|line| {
-                let line = line.trim();
-                let rest = line.strip_prefix("const int MAX_ACTIVE_LIGHTS")?;
-                let value = rest.split('=').nth(1)?;
-                value
-                    .trim()
-                    .trim_end_matches(';')
-                    .trim()
-                    .parse::<usize>()
-                    .ok()
-            })
-            .expect(
-                "shader/lights.glsl must declare `const int MAX_ACTIVE_LIGHTS = <n>;` \
-                 on a single line so this check can parse it",
-            );
-
         assert_eq!(
-            declared, MAX_ACTIVE_LIGHTS,
-            "shader/lights.glsl declares MAX_ACTIVE_LIGHTS = {} but Rust has {}. \
-             Update shader/lights.glsl to match.",
-            declared, MAX_ACTIVE_LIGHTS
+            glsl::constant(source, "MAX_ACTIVE_LIGHTS"),
+            MAX_ACTIVE_LIGHTS as f32
         );
     }
 }

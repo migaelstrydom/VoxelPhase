@@ -22,3 +22,15 @@ pub fn create_fire_noise(textures: &TextureManager) -> EngineResult<TextureHandl
     StdRng::seed_from_u64(SEED).fill_bytes(&mut lattice);
     textures.create_data_from_rgba(SIDE, SIDE, &lattice, false)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rendering::glsl;
+
+    #[test]
+    fn the_shader_reads_a_lattice_of_this_size() {
+        let source = include_str!("../../shader/fire_noise.glsl");
+        assert_eq!(glsl::constant(source, "FIRE_NOISE_SIDE"), SIDE as f32);
+    }
+}

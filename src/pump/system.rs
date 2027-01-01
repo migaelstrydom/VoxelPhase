@@ -1,6 +1,5 @@
 //! System that keeps the water's pumps where their bodies are.
 
-use nalgebra::{Isometry3, Translation3};
 use specs::{Entities, Entity, Join, ReadStorage, System, Write};
 
 use super::component::WaterPump;
@@ -38,7 +37,7 @@ impl<'a> System<'a> for PumpSystem {
         for (entity, pump, position, orientation) in
             (&entities, &pumps, &positions, &orientations).join()
         {
-            let pose = Isometry3::from_parts(Translation3::from(position.0), orientation.0);
+            let pose = position.pose(Some(orientation));
             for (spout, placement) in pump.placements(&pose).enumerate() {
                 let id = pump_id(entity, spout);
                 water.set_pump(id, placement);

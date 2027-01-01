@@ -23,7 +23,7 @@ use winit::window::Window;
 use crate::core::command_buffer::ManagedCommandBuffer;
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
-use crate::fire::{BurnCell, TongueMesh};
+use crate::fire::{PackedCell, TongueMesh};
 use crate::lighting::ActiveLights;
 use crate::model::{MeshPrimitive, Model};
 use crate::particles::{Particle, ParticlePool, ParticleRenderer};
@@ -929,9 +929,9 @@ impl Renderer {
                     .modulated(modulation);
                 let mut options = options;
                 let left = if surface.source.contains(SurfaceSource::FOLIAGE) {
-                    modulation.charring.leaves
+                    modulation.fire.leaves
                 } else {
-                    modulation.charring.wood
+                    modulation.fire.wood
                 };
                 if left <= 0.0 {
                     continue;
@@ -1239,13 +1239,14 @@ impl Renderer {
     }
 
     /// Hand over how a body is charred, by the `cells` of a grid placed by
-    /// `world_to_grid` and a `seed` of its own, for its draws this frame to name in their
-    /// `SurfaceModulation`. `None` once the frame has all it can hold.
+    /// `world_to_grid` and a `seed` of its own, for its draws this frame to
+    /// name in their `SurfaceModulation`. `None` once the frame has all it can
+    /// hold.
     pub fn push_burn_map(
         &mut self,
         world_to_grid: &Matrix4<f32>,
         seed: f32,
-        cells: &[BurnCell],
+        cells: &[PackedCell],
     ) -> Option<BurnSlot> {
         self.frame_mut().burns.push(world_to_grid, seed, cells)
     }

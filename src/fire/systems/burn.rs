@@ -10,14 +10,11 @@ use specs::{
 use crate::components::{ModelInstance, Orientation, Position, RigidBodyComponent};
 use crate::fire::burn_points::{self, BurnPoint};
 use crate::fire::components::{FireSeat, OnFire};
-use crate::fire::{Burning, Tinder};
+use crate::fire::{Burning, Kindling, Tinder};
 use crate::rendering::material::MaterialManager;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
-
-use super::pose::pose_of;
-use super::spread::Kindling;
 
 /// The most fires begun in one frame. What a blast lights catches over a
 /// second or more, so the last of them being a few frames late goes unseen.
@@ -26,8 +23,9 @@ const BEGUN_A_FRAME: usize = 2;
 /// Gives every `OnFire` its [`Burning`] (over its entity's look, or in its
 /// seat), ages each, and removes from the world what has burnt up.
 ///
-/// A fire whose `OnFire` is taken away is put out, as a brazier's is when it
-/// is knocked over.
+/// A tended fire whose `OnFire` is taken away is put out, as a brazier's is
+/// when it is knocked over. Nothing puts out one that consumes its body: when
+/// each point of it burns is settled as it catches.
 pub struct BurnSystem;
 
 /// Everything [`BurnSystem`] touches.
@@ -70,7 +68,7 @@ impl BurnData<'_> {
         )
             .join()
             .take(BEGUN_A_FRAME)
-            .map(|(entity, fire, at, turned, _)| (entity, *fire, pose_of(at, turned)))
+            .map(|(entity, fire, at, turned, _)| (entity, *fire, at.pose(turned)))
             .collect();
         for (entity, fire, pose) in lit {
             let burning = match fire {
@@ -98,9 +96,10 @@ impl BurnData<'_> {
     ) -> Option<Burning> {
         let mut points = match self.kindlings.remove(entity) {
             Some(kindling) => kindling.into_points(),
-            None => burn_points::over(&self.models.get(entity)?.model, |id| {
-                Tinder::of(self.materials.as_deref(), id)
-            }),
+            None => burn_points::over(
+                &self.models.get(entity)?.model,
+                Tinder::of(self.materials.as_deref()),
+            ),
         };
         // Roots and whatever else is in the ground do not burn.
         if let Some(terrain) = &self.terrain {
@@ -128,7 +127,7 @@ impl BurnData<'_> {
             (&self.orientations).maybe(),
         );
         for (fire, at, turned) in burning.join() {
-            fire.advance(dt, pose_of(at, turned));
+            fire.advance(dt, at.pose(turned));
         }
     }
 

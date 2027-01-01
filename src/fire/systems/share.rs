@@ -4,12 +4,9 @@ use specs::{Read, ReadStorage, System, WriteStorage};
 
 use crate::components::{ModelInstance, Orientation, Position};
 use crate::fire::components::{Flammable, OnFire};
-use crate::fire::{burn_points, Burning, Tinder};
+use crate::fire::{burn_points, Burning, Kindling, Tinder};
 use crate::fracture::PieceSplits;
 use crate::rendering::material::MaterialManager;
-
-use super::pose::pose_of;
-use super::spread::Kindling;
 
 /// Gives each piece of a burning body the fire that was on it, and leaves
 /// pieces of what is flammable flammable.
@@ -46,10 +43,9 @@ impl<'a> System<'a> for FireShareSystem {
     ) {
         let share_of = |whole: &Burning, entity| {
             let look = &models.get(entity)?.model;
-            let pose = pose_of(positions.get(entity)?, orientations.get(entity));
-            let points = burn_points::over_part_of(whole.points(), look, |id| {
-                Tinder::of(materials.as_deref(), id)
-            });
+            let pose = positions.get(entity)?.pose(orientations.get(entity));
+            let tinder = Tinder::of(materials.as_deref());
+            let points = burn_points::over_part_of(whole.points(), look, tinder);
             Some(whole.carried_to(points, &pose))
         };
 

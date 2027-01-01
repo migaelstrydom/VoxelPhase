@@ -21,10 +21,9 @@ use crate::damage::{
     BlastDamageSystem, BurnDamageSystem, DamageApplySystem, DeathSystem, ImpactDamageSystem,
 };
 use crate::explosion::{AftermathSystem, BlastLightSystem, ExplosionSystem};
-use crate::fire::light::FireLightSystem;
-use crate::fire::plume::PlumeSystem;
 use crate::fire::systems::{
-    BurnSystem, BurnThroughSystem, FireIgnitionSystem, FireShareSystem, FireSpreadSystem,
+    BurnSystem, BurnThroughSystem, FireIgnitionSystem, FireLightSystem, FireLookSystem,
+    FireShareSystem, FireSpreadSystem, PlumeSystem,
 };
 use crate::fizzle::FizzleSystem;
 use crate::flinders::FlinderSystem;
@@ -392,7 +391,14 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             "fire_spread",
             &["fire_ignition"],
         )
-        .with(BurnSystem, "burn", &["fire_ignition", "fire_spread"])
+        // After the pieces of what broke have had their shares of its fire,
+        // which are read from where it stood when it last burnt.
+        .with(
+            BurnSystem,
+            "burn",
+            &["fire_share", "fire_ignition", "fire_spread"],
+        )
+        .with(FireLookSystem, "fire_look", &["burn"])
         .with(PlumeSystem, "fire_plume", &["burn"])
         // Firelight tracks the burning, so it must settle before lights are
         // collected.

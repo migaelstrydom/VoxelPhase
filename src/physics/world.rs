@@ -766,6 +766,26 @@ impl PhysicsWorld {
             .flat_map(|body| body.envelope(&self.colliders))
     }
 
+    /// The collider of a body that `at`, in the world, is in or nearest to, and
+    /// how far off it is, m. `None` for a body with none, or that does not
+    /// exist.
+    pub fn nearest_collider(
+        &self,
+        handle: RigidBodyHandle,
+        at: &Point3<f32>,
+    ) -> Option<(ColliderHandle, f32)> {
+        let body = self.body(handle)?;
+        let in_body = body.rotation().inverse() * (at - body.position());
+        body.colliders()
+            .iter()
+            .filter_map(|&handle| {
+                let collider = self.collider(handle)?;
+                let in_collider = collider.offset().inverse_transform_point(&in_body.into());
+                Some((handle, collider.shape().solid().distance_to(in_collider)))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     /// The fastest any point of a body's envelope moves, m/s, at most: its
     /// origin's speed and its spin at its reach.
     pub fn surface_speed(&self, handle: RigidBodyHandle) -> f32 {

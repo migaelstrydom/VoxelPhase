@@ -24,9 +24,11 @@ mod bytecode {
     pub const MAIN_VERTEX: &[u8] = embedded_spirv!("triangle.vert");
     pub const MAIN_FRAGMENT: &[u8] = embedded_spirv!("triangle.frag");
 
-    /// Force-field columns: the field a suspension stands on
+    /// The flames of what burns
     pub const FLAME_VERTEX: &[u8] = embedded_spirv!("flame.vert");
     pub const FLAME_FRAGMENT: &[u8] = embedded_spirv!("flame.frag");
+
+    /// Force-field columns: the field a suspension stands on
     pub const FORCE_FIELD_VERTEX: &[u8] = embedded_spirv!("force_field.vert");
     pub const FORCE_FIELD_FRAGMENT: &[u8] = embedded_spirv!("force_field.frag");
     pub const LIGHT_SHAFT_FRAGMENT: &[u8] = embedded_spirv!("light_shaft.frag");

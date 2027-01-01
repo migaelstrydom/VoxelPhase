@@ -45,11 +45,13 @@ impl ConvexShape {
         }
     }
 
-    /// It as a hull, if it has flat faces and corners: a sphere and a capsule
-    /// have none.
+    /// It as a hull, if it can be one: a sphere and a capsule have no flat
+    /// faces, and a box may be too thin for its length.
     pub fn to_hull(&self) -> Option<Arc<ConvexHull>> {
         match self {
-            ConvexShape::Box { half_extents } => Some(Arc::new(cube_hull(*half_extents))),
+            ConvexShape::Box { half_extents } => {
+                ConvexHull::is_stout(half_extents).then(|| Arc::new(cube_hull(*half_extents)))
+            }
             ConvexShape::Hull { hull } => Some(hull.clone()),
             ConvexShape::Sphere { .. } | ConvexShape::Capsule { .. } => None,
         }

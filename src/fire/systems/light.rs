@@ -13,11 +13,10 @@
 
 use nalgebra::Vector3;
 use specs::{
-    Component, DenseVecStorage, Entities, Entity, Join, LendJoin, ReadStorage, System, WriteStorage,
+    Component, DenseVecStorage, Entities, Entity, Join, ReadStorage, System, WriteStorage,
 };
 
 use crate::components::Position;
-use crate::fire::components::FireSeat;
 use crate::fire::Burning;
 use crate::lighting::PointLight;
 use crate::rendering::colour::Colour;
@@ -26,11 +25,8 @@ use crate::rendering::colour::Colour;
 /// lit surfaces read as firelit rather than tinted orange.
 const FIRE_COLOUR: Colour = Colour::rgb(1.0, 0.65, 0.3);
 
-/// Light intensity at the middle of the flicker, as luminance.
-///
-/// Re-derived for the luminance convention: the old value (2.0) was a
-/// multiplier on `FIRE_COLOUR` (luminance 0.699), so `2.0 * 0.699 = 1.398`
-/// keeps the same cast light.
+/// Light intensity at the middle of the flicker, as luminance: twice that of
+/// `FIRE_COLOUR`.
 const BASE_INTENSITY: f32 = 1.398;
 
 /// Fraction of `BASE_INTENSITY` the flicker swings either side of the middle.
@@ -174,7 +170,6 @@ impl<'a> System<'a> for FireLightSystem {
     type SystemData = (
         Entities<'a>,
         ReadStorage<'a, Burning>,
-        ReadStorage<'a, FireSeat>,
         ReadStorage<'a, Position>,
         WriteStorage<'a, PointLight>,
         WriteStorage<'a, FireLight>,
@@ -182,15 +177,13 @@ impl<'a> System<'a> for FireLightSystem {
 
     fn run(
         &mut self,
-        (entities, burnings, seats, positions, mut lights, mut fire_lights): Self::SystemData,
+        (entities, burnings, positions, mut lights, mut fire_lights): Self::SystemData,
     ) {
         let mut lit: Vec<(Entity, PointLight)> = Vec::new();
         let mut glows = Vec::new();
-        for (entity, fire, position, seat) in
-            (&entities, &burnings, &positions, (&seats).maybe()).join()
-        {
+        for (entity, fire, position) in (&entities, &burnings, &positions).join() {
             let clock = fire.clock();
-            match seat {
+            match fire.seat() {
                 Some(seat) => {
                     let intensity = flicker_intensity(phase(entity, clock), clock);
                     let light = PointLight::new(FIRE_COLOUR, intensity, seat.light_range());
@@ -253,13 +246,10 @@ mod tests {
 
     #[test]
     fn a_point_light_without_fire_light_is_left_alone() {
-        // Regression: the removal join used to key on having no fire alone, which
-        // matched *any* entity with a `PointLight` and no fire — deleting
-        // lights this system never created (e.g. a glowing orb's permanent
-        // glow). The `FireLight` marker must be required for removal.
+        // Having a `PointLight` and no fire is not enough to lose it: a glowing
+        // orb has its light from elsewhere.
         let mut world = World::new();
         world.register::<Burning>();
-        world.register::<FireSeat>();
         world.register::<PointLight>();
         world.register::<FireLight>();
         world.register::<Position>();

@@ -58,6 +58,7 @@ objc2-game-controller = { version = "0.3.2", default-features = false, features 
 default = []
 physics_scenarios = []
 water_scenarios = []
+fire_scenarios = []
 rubble_scenarios = []
 level_scenarios = []
 traversal_scenarios = []

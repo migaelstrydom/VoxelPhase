@@ -9,6 +9,7 @@ use crate::rendering::vertex::Vertex;
 use super::burn_points::BurnPoint;
 use super::burning::Burning;
 use super::draught::Draught;
+use super::look::FireLook;
 
 /// Half a flame's width, for each metre between flames: wide enough that each
 /// runs into the next, and no one of them is seen for itself.
@@ -28,7 +29,8 @@ const VARIETY: f32 = 0.3;
 /// suits: 1 is about as wide as a flame.
 const CLUMP: f32 = 2.0;
 const TENDED_CLUMP: f32 = 1.0;
-/// A clock the shader's noise can take, s: past it, it starts again.
+/// How long a fire burns before the clock its noise is read by starts again, s:
+/// longer than any but a tended one, whose flames jump as it does.
 const CLOCK_WRAP: f32 = 512.0;
 /// The heat a flame is drawn from: the shader fades a cooler one to nothing
 /// that can be seen, and a fire dying down is mostly such.
@@ -61,9 +63,14 @@ pub struct TongueMesh {
 }
 
 impl TongueMesh {
-    /// The flames of `fire`, whose body stands at `body_to_world`, farthest
-    /// from `eye` first.
-    pub fn of(fire: &Burning, body_to_world: &Matrix4<f32>, eye: &Point3<f32>) -> Self {
+    /// The flames of `fire`, which looks as `look` has it and whose body stands
+    /// at `body_to_world`, farthest from `eye` first.
+    pub fn of(
+        fire: &Burning,
+        look: &FireLook,
+        body_to_world: &Matrix4<f32>,
+        eye: &Point3<f32>,
+    ) -> Self {
         let mut origin = body_to_world.fixed_view::<3, 1>(0, 3).into_owned();
         origin.y = fire
             .points()
@@ -72,15 +79,15 @@ impl TongueMesh {
             .fold(f32::INFINITY, f32::min);
         let turned = Matrix4::new_translation(&-origin) * body_to_world;
         let eye = eye - origin;
-        let mut tongues: Vec<Tongue> = fire
-            .drawn_flames()
+        let points = fire.points().iter().zip(look.draughts());
+        let mut tongues: Vec<Tongue> = points
+            .enumerate()
+            .map(|(i, (point, draught))| (point, draught, fire.heat(i)))
             .filter(|(_, _, heat)| *heat > FAINTEST)
             .map(|(point, draught, heat)| Tongue::on(point, draught, heat, &turned))
             .collect();
         tongues.sort_unstable_by(|a, b| b.off(&eye).total_cmp(&a.off(&eye)));
 
-        // Bodies alike that caught together would burn in step.
-        let clock = (fire.clock() + fire.seed() * CLOCK_WRAP) % CLOCK_WRAP;
         let clump = if fire.is_tended() {
             TENDED_CLUMP
         } else {
@@ -91,6 +98,7 @@ impl TongueMesh {
             vertices: Vec::with_capacity(tongues.len() * 2 * (STRETCHES + 1)),
             indices: Vec::with_capacity(tongues.len() * 6 * STRETCHES),
         };
+        let clock = noise_clock(fire.clock(), fire.seed());
         for tongue in &tongues {
             tongue.append(clock, clump, &mut mesh);
         }
@@ -100,6 +108,12 @@ impl TongueMesh {
     pub fn is_empty(&self) -> bool {
         self.vertices.is_empty()
     }
+}
+
+/// The clock the noise of a fire is read by, s, once it has burnt for `clock`.
+/// Bodies alike that caught together would burn in step, but for their `seed`.
+fn noise_clock(clock: f32, seed: f32) -> f32 {
+    clock % CLOCK_WRAP + seed * CLOCK_WRAP
 }
 
 /// One flame, turned as the world is and placed from its body.
@@ -177,9 +191,11 @@ mod tests {
         fire.advance(2.0, Isometry3::identity());
         let eye = Point3::new(0.0, 2.0, 6.0);
         let away = Vector3::new(40.0, 8.0, -25.0);
-        let here = TongueMesh::of(&fire, &Matrix4::identity(), &eye);
+        let look = FireLook::of(&fire, &Isometry3::identity());
+        let here = TongueMesh::of(&fire, &look, &Matrix4::identity(), &eye);
         let there = TongueMesh::of(
             &fire,
+            &look,
             &Isometry3::translation(away.x, away.y, away.z).to_homogeneous(),
             &(eye + away),
         );
@@ -195,5 +211,19 @@ mod tests {
             .map(|v| v.pos.y)
             .fold(f32::INFINITY, f32::min);
         assert!(lowest.abs() < 1e-4);
+    }
+
+    /// The noise is not the same again after any time: wherever its clock
+    /// jumped, every flame of the fire would.
+    #[test]
+    fn no_flame_jumps_while_its_body_burns() {
+        for seed in [0.0, 0.5, 0.999] {
+            let mut was = noise_clock(0.0, seed);
+            for step in 1..=3000 {
+                let now = noise_clock(step as f32 * 0.1, seed);
+                assert!((now - was - 0.1).abs() < 1e-2, "{was} to {now}");
+                was = now;
+            }
+        }
     }
 }

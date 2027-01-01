@@ -4,9 +4,7 @@ use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::Entity;
 
-use super::box_object::{
-    box_burns, box_sculpted, crate_surface_at, create_box_material_for_style, LooseBox,
-};
+use super::box_object::{box_sculpted, crate_surface_at, BoxLook, LooseBox};
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -31,6 +29,14 @@ impl TowerDef {
     pub fn default_density() -> f32 {
         50.0
     }
+
+    /// How its `block`th box looks, from the bottom.
+    fn look(&self, block: usize) -> BoxLook {
+        BoxLook::new(
+            BoxStyle::Random,
+            seed_from_position(self.base, block as u32),
+        )
+    }
 }
 
 impl Spawnable for TowerDef {
@@ -40,14 +46,10 @@ impl Spawnable for TowerDef {
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
         let mut mats = Vec::with_capacity(self.count as usize);
-        for block in 0..self.count {
-            mats.push(create_box_material_for_style(
-                BoxStyle::Random,
-                crate_surface_at(self.density),
-                seed_from_position(self.base, block),
-                ctx.textures,
-                ctx.materials,
-            )?);
+        for block in 0..self.count as usize {
+            let surface = crate_surface_at(self.density);
+            let look = self.look(block);
+            mats.push(look.material(surface, ctx.textures, ctx.materials)?);
         }
         Ok(mats)
     }
@@ -76,7 +78,7 @@ impl Spawnable for TowerDef {
                 yaw,
                 material: materials[i],
                 surface: crate_surface_at(self.density),
-                burns: box_burns(BoxStyle::Random, seed_from_position(self.base, i as u32)),
+                burns: self.look(i).burns(),
             };
             entities.push(loose.spawn(world));
 

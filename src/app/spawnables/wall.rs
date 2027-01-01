@@ -4,9 +4,7 @@ use nalgebra::Vector3;
 use serde::Deserialize;
 use specs::Entity;
 
-use super::box_object::{
-    box_burns, box_sculpted, crate_surface_at, create_box_material_for_style, LooseBox,
-};
+use super::box_object::{box_sculpted, crate_surface_at, BoxLook, LooseBox};
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
@@ -37,6 +35,14 @@ impl BoxWallDef {
     pub fn default_density() -> f32 {
         50.0
     }
+
+    /// How its `block`th box looks.
+    fn look(&self, block: usize) -> BoxLook {
+        BoxLook::new(
+            BoxStyle::Random,
+            seed_from_position(self.base, block as u32),
+        )
+    }
 }
 
 impl Spawnable for BoxWallDef {
@@ -48,13 +54,9 @@ impl Spawnable for BoxWallDef {
         let count = self.material_count();
         let mut mats = Vec::with_capacity(count);
         for block in 0..count {
-            mats.push(create_box_material_for_style(
-                BoxStyle::Random,
-                crate_surface_at(self.density),
-                seed_from_position(self.base, block as u32),
-                ctx.textures,
-                ctx.materials,
-            )?);
+            let surface = crate_surface_at(self.density);
+            let look = self.look(block);
+            mats.push(look.material(surface, ctx.textures, ctx.materials)?);
         }
         Ok(mats)
     }
@@ -101,10 +103,7 @@ impl Spawnable for BoxWallDef {
                     yaw,
                     material: materials[mat_idx],
                     surface: crate_surface_at(self.density),
-                    burns: box_burns(
-                        BoxStyle::Random,
-                        seed_from_position(self.base, mat_idx as u32),
-                    ),
+                    burns: self.look(mat_idx).burns(),
                 };
                 entities.push(loose.spawn(world));
 

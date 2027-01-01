@@ -335,12 +335,12 @@ pub struct SurfaceModulation {
     /// threshold, and 0.0 puts the glow out entirely.
     pub emissive_scale: f32,
     /// What fire has done to the object.
-    pub charring: Charring,
+    pub fire: FireDamage,
 }
 
 /// What fire has done to an object as it stands.
 #[derive(Clone, Copy, Debug)]
-pub struct Charring {
+pub struct FireDamage {
     /// How its surface is charred, if it has burnt at all.
     pub map: Option<BurnSlot>,
     /// The share of its leaves that is left, and of everything else: what has
@@ -349,7 +349,7 @@ pub struct Charring {
     pub wood: f32,
 }
 
-impl Charring {
+impl FireDamage {
     /// Nothing at all.
     pub const NONE: Self = Self {
         map: None,
@@ -362,20 +362,20 @@ impl SurfaceModulation {
     /// Draw the material exactly as authored.
     pub const IDENTITY: Self = Self {
         emissive_scale: 1.0,
-        charring: Charring::NONE,
+        fire: FireDamage::NONE,
     };
 
     /// Scale the material's emissive luminance.
     pub const fn emissive(scale: f32) -> Self {
         Self {
             emissive_scale: scale,
-            charring: Charring::NONE,
+            fire: FireDamage::NONE,
         }
     }
 
-    /// The same, of an object fire has done `charring` to.
-    pub const fn charred(mut self, charring: Charring) -> Self {
-        self.charring = charring;
+    /// The same, of an object that has burnt as `fire` says.
+    pub const fn burnt(mut self, fire: FireDamage) -> Self {
+        self.fire = fire;
         self
     }
 }
@@ -586,7 +586,7 @@ impl SurfaceParams {
     /// the silhouette glow brightens in step with the surface.
     pub fn modulated(mut self, modulation: SurfaceModulation) -> Self {
         self.emissive[3] *= modulation.emissive_scale;
-        self.burn = modulation.charring.map;
+        self.burn = modulation.fire.map;
         self
     }
 

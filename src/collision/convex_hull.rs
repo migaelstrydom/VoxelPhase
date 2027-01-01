@@ -107,6 +107,12 @@ impl From<HullOutline> for ConvexHull {
 }
 
 impl ConvexHull {
+    /// Whether a solid of this `extent` along its axes is thick enough, for how
+    /// long it is, to be a hull.
+    pub fn is_stout(extent: &Vector3<f32>) -> bool {
+        extent.max() > 0.0 && extent.min() / extent.max() >= MIN_THICKNESS_RATIO
+    }
+
     /// Create a new convex hull from vertices and faces.
     ///
     /// # Panics
@@ -131,11 +137,11 @@ impl ConvexHull {
         // Validate minimum thickness.
         let (min_v, max_v) = aabb_of(&vertices);
         let extent = max_v - min_v;
-        let max_dim = extent.x.max(extent.y).max(extent.z);
-        let min_dim = extent.x.min(extent.y).min(extent.z);
+        let max_dim = extent.max();
         assert!(
-            max_dim > 0.0 && min_dim / max_dim >= MIN_THICKNESS_RATIO,
-            "ConvexHull: degenerate hull — thinnest dimension {min_dim} is < 1% of thickest {max_dim}",
+            Self::is_stout(&extent),
+            "ConvexHull: degenerate hull — thinnest dimension {} is < 1% of thickest {max_dim}",
+            extent.min(),
         );
 
         let canonical_faces = canonicalize_faces(&vertices, faces, max_dim);

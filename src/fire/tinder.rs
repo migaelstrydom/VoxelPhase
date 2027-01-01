@@ -14,17 +14,19 @@ pub enum Tinder {
 impl Tinder {
     pub const ALL: [Tinder; 2] = [Tinder::Leaves, Tinder::Wood];
 
-    /// What the material `id` of `materials` burns as. Everything is wood in
-    /// a world with none.
-    pub fn of(materials: Option<&MaterialManager>, id: MaterialId) -> Self {
-        let leafy = materials.is_some_and(|materials| {
-            let source = materials.get_surface_params(id).source;
-            source.contains(SurfaceSource::FOLIAGE)
-        });
-        if leafy {
-            Self::Leaves
-        } else {
-            Self::Wood
+    /// What each of `materials` burns as. Everything is wood in a world with
+    /// none.
+    pub fn of(materials: Option<&MaterialManager>) -> impl Fn(MaterialId) -> Self + '_ {
+        move |id| {
+            let leafy = materials.is_some_and(|materials| {
+                let source = materials.get_surface_params(id).source;
+                source.contains(SurfaceSource::FOLIAGE)
+            });
+            if leafy {
+                Self::Leaves
+            } else {
+                Self::Wood
+            }
         }
     }
 

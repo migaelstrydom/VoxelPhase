@@ -75,70 +75,93 @@ pub const fn crate_surface_at(density: f32) -> PhysicalSurface {
 // Box styles — procedural texture generation
 // ---------------------------------------------------------------------------
 
-/// Generate texture pixels for a specific box style, varied by `seed`.
+/// What a box is made of, as far as its look tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BoxKind {
+    WoodenCrate,
+    Cardboard,
+    Metal,
+    Gift,
+    Stone,
+    Brick,
+    Warning,
+}
+
+/// How one box looks, a random one's style settled: its texture, and whether
+/// fire takes what it is drawn as.
 ///
-/// A pure function of its two arguments. The same style and seed give the same
-/// pixels in any level, in any order, however many other objects were built
-/// first — which is what lets a level author rely on what a box looks like.
-fn generate_pixels_for_style(style: BoxStyle, seed: u32) -> Vec<u8> {
-    let rng = &mut TextureRng::new(seed);
-    match picked(style, rng) {
-        BoxStyle::WoodenCrate | BoxStyle::Random => generate_wooden_crate(rng),
-        BoxStyle::Cardboard => generate_cardboard_box(rng),
-        BoxStyle::Metal => generate_metal_container(rng),
-        BoxStyle::Gift => generate_gift_box(rng),
-        BoxStyle::Stone => generate_stone_block(rng),
-        BoxStyle::Brick => generate_brick_block(rng),
-        BoxStyle::Warning => generate_warning_box(rng),
-    }
+/// A pure function of its style and seed. They give the same box in any level,
+/// in any order, however many other objects were built first — which is what
+/// lets a level author rely on what a box looks like.
+pub struct BoxLook {
+    kind: BoxKind,
+    /// What the rest of its texture is drawn from.
+    rng: TextureRng,
 }
 
-/// The style a box of `style` is drawn in: for a random one, the first thing
-/// drawn from its texture's `rng`.
-fn picked(style: BoxStyle, rng: &mut TextureRng) -> BoxStyle {
-    if style != BoxStyle::Random {
-        return style;
+impl BoxLook {
+    /// A box of `style`, varied by `seed`.
+    ///
+    /// `seed` picks which of the style's variations this box gets. Derive it
+    /// from something stable about the object — where it spawns, its index in
+    /// a stack — so the same level file always produces the same level. A
+    /// constant is the right answer for equipment that should all match.
+    pub fn new(style: BoxStyle, seed: u32) -> Self {
+        let mut rng = TextureRng::new(seed);
+        let kind = match style {
+            BoxStyle::WoodenCrate => BoxKind::WoodenCrate,
+            BoxStyle::Cardboard => BoxKind::Cardboard,
+            BoxStyle::Metal => BoxKind::Metal,
+            BoxStyle::Gift => BoxKind::Gift,
+            BoxStyle::Stone => BoxKind::Stone,
+            BoxStyle::Brick => BoxKind::Brick,
+            BoxStyle::Warning => BoxKind::Warning,
+            BoxStyle::Random => match rng.pick(7) {
+                0 => BoxKind::WoodenCrate,
+                1 => BoxKind::Cardboard,
+                2 => BoxKind::Metal,
+                3 => BoxKind::Gift,
+                4 => BoxKind::Stone,
+                5 => BoxKind::Brick,
+                _ => BoxKind::Warning,
+            },
+        };
+        Self { kind, rng }
     }
-    match rng.pick(7) {
-        0 => BoxStyle::WoodenCrate,
-        1 => BoxStyle::Cardboard,
-        2 => BoxStyle::Metal,
-        3 => BoxStyle::Gift,
-        4 => BoxStyle::Stone,
-        5 => BoxStyle::Brick,
-        _ => BoxStyle::Warning,
-    }
-}
 
-/// Whether a box drawn in `style` from `seed` is made of something that burns.
-pub fn box_burns(style: BoxStyle, seed: u32) -> bool {
-    match picked(style, &mut TextureRng::new(seed)) {
-        BoxStyle::WoodenCrate | BoxStyle::Cardboard | BoxStyle::Gift => true,
-        BoxStyle::Metal
-        | BoxStyle::Stone
-        | BoxStyle::Brick
-        | BoxStyle::Warning
-        | BoxStyle::Random => false,
+    /// Whether it is drawn as something that burns.
+    pub fn burns(&self) -> bool {
+        match self.kind {
+            BoxKind::WoodenCrate | BoxKind::Cardboard | BoxKind::Gift => true,
+            BoxKind::Metal | BoxKind::Stone | BoxKind::Brick | BoxKind::Warning => false,
+        }
     }
-}
 
-/// Creates a single box material for the given style.
-///
-/// `seed` picks which of the style's variations this box gets. Derive it from
-/// something stable about the object — where it spawns, its index in a stack —
-/// so the same level file always produces the same level. A constant is the
-/// right answer for equipment that should all match.
-pub fn create_box_material_for_style(
-    style: BoxStyle,
-    surface: PhysicalSurface,
-    seed: u32,
-    texture_manager: &TextureManager,
-    material_builder: &mut MaterialManagerBuilder,
-) -> EngineResult<MaterialId> {
-    let pixels = generate_pixels_for_style(style, seed);
-    let texture = texture_manager.create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &pixels, true)?;
-    let material = Material::textured(texture).with_derived_finish(surface);
-    Ok(material_builder.register(material))
+    /// Its material, finished as `surface` has it feel.
+    pub fn material(
+        self,
+        surface: PhysicalSurface,
+        textures: &TextureManager,
+        materials: &mut MaterialManagerBuilder,
+    ) -> EngineResult<MaterialId> {
+        let pixels = self.pixels();
+        let texture = textures.create_from_rgba(TEXTURE_SIZE, TEXTURE_SIZE, &pixels, true)?;
+        let material = Material::textured(texture).with_derived_finish(surface);
+        Ok(materials.register(material))
+    }
+
+    fn pixels(mut self) -> Vec<u8> {
+        let rng = &mut self.rng;
+        match self.kind {
+            BoxKind::WoodenCrate => generate_wooden_crate(rng),
+            BoxKind::Cardboard => generate_cardboard_box(rng),
+            BoxKind::Metal => generate_metal_container(rng),
+            BoxKind::Gift => generate_gift_box(rng),
+            BoxKind::Stone => generate_stone_block(rng),
+            BoxKind::Brick => generate_brick_block(rng),
+            BoxKind::Warning => generate_warning_box(rng),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -175,7 +198,7 @@ pub struct LooseBox {
     pub yaw: Yaw,
     pub material: MaterialId,
     pub surface: PhysicalSurface,
-    /// Whether fire takes it ([`box_burns`]).
+    /// Whether fire takes it ([`BoxLook::burns`]).
     pub burns: bool,
 }
 
@@ -258,6 +281,10 @@ impl BoxDef {
             density: self.density,
         }
     }
+
+    fn look(&self) -> BoxLook {
+        BoxLook::new(self.style, seed_from_position(self.pos, 0))
+    }
 }
 
 impl Spawnable for BoxDef {
@@ -266,13 +293,10 @@ impl Spawnable for BoxDef {
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(vec![create_box_material_for_style(
-            self.style,
-            self.surface(),
-            seed_from_position(self.pos, 0),
-            ctx.textures,
-            ctx.materials,
-        )?])
+        let material = self
+            .look()
+            .material(self.surface(), ctx.textures, ctx.materials)?;
+        Ok(vec![material])
     }
 
     fn sculpt_looks(&self) {
@@ -286,7 +310,7 @@ impl Spawnable for BoxDef {
             yaw: Yaw::degrees(self.yaw),
             material: materials[0],
             surface: self.surface(),
-            burns: box_burns(self.style, seed_from_position(self.pos, 0)),
+            burns: self.look().burns(),
         };
         vec![loose.spawn(world)]
     }
@@ -303,19 +327,22 @@ pub struct CrateDef {
     pub size: f32,
 }
 
+impl CrateDef {
+    fn look(&self) -> BoxLook {
+        BoxLook::new(BoxStyle::WoodenCrate, seed_from_position(self.pos, 0))
+    }
+}
+
 impl Spawnable for CrateDef {
     fn material_count(&self) -> usize {
         1
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(vec![create_box_material_for_style(
-            BoxStyle::WoodenCrate,
-            CRATE_SURFACE,
-            seed_from_position(self.pos, 0),
-            ctx.textures,
-            ctx.materials,
-        )?])
+        let material = self
+            .look()
+            .material(CRATE_SURFACE, ctx.textures, ctx.materials)?;
+        Ok(vec![material])
     }
 
     fn sculpt_looks(&self) {
@@ -329,7 +356,7 @@ impl Spawnable for CrateDef {
             yaw: Yaw::default(),
             material: materials[0],
             surface: CRATE_SURFACE,
-            burns: true,
+            burns: self.look().burns(),
         };
         vec![loose.spawn(world)]
     }
@@ -345,19 +372,22 @@ pub struct HeavyCrateDef {
     pub size: f32,
 }
 
+impl HeavyCrateDef {
+    fn look(&self) -> BoxLook {
+        BoxLook::new(BoxStyle::Metal, seed_from_position(self.pos, 0))
+    }
+}
+
 impl Spawnable for HeavyCrateDef {
     fn material_count(&self) -> usize {
         1
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(vec![create_box_material_for_style(
-            BoxStyle::Metal,
-            HEAVY_CRATE_SURFACE,
-            seed_from_position(self.pos, 0),
-            ctx.textures,
-            ctx.materials,
-        )?])
+        let material = self
+            .look()
+            .material(HEAVY_CRATE_SURFACE, ctx.textures, ctx.materials)?;
+        Ok(vec![material])
     }
 
     fn sculpt_looks(&self) {
@@ -371,7 +401,7 @@ impl Spawnable for HeavyCrateDef {
             yaw: Yaw::default(),
             material: materials[0],
             surface: HEAVY_CRATE_SURFACE,
-            burns: false,
+            burns: self.look().burns(),
         };
         vec![loose.spawn(world)]
     }
@@ -401,6 +431,10 @@ impl PlankDef {
     fn half_extents(&self) -> Vector3<f32> {
         Vector3::new(self.length * 0.5, PLANK_HALF_THICKNESS, self.width * 0.5)
     }
+
+    fn look(&self) -> BoxLook {
+        BoxLook::new(BoxStyle::WoodenCrate, seed_from_position(self.pos, 0))
+    }
 }
 
 impl Spawnable for PlankDef {
@@ -409,13 +443,10 @@ impl Spawnable for PlankDef {
     }
 
     fn create_materials(&self, ctx: &mut MaterialCtx) -> EngineResult<Vec<MaterialId>> {
-        Ok(vec![create_box_material_for_style(
-            BoxStyle::WoodenCrate,
-            PLANK_SURFACE,
-            seed_from_position(self.pos, 0),
-            ctx.textures,
-            ctx.materials,
-        )?])
+        let material = self
+            .look()
+            .material(PLANK_SURFACE, ctx.textures, ctx.materials)?;
+        Ok(vec![material])
     }
 
     fn sculpt_looks(&self) {
@@ -429,7 +460,7 @@ impl Spawnable for PlankDef {
             yaw: Yaw::degrees(self.yaw),
             material: materials[0],
             surface: PLANK_SURFACE,
-            burns: true,
+            burns: self.look().burns(),
         };
         vec![loose.spawn(world)]
     }
@@ -747,16 +778,6 @@ mod tests {
         assert!(!burns(BoxStyle::Metal) && !burns(BoxStyle::Stone));
     }
 
-    /// A random box burns exactly when the style its seed draws does.
-    #[test]
-    fn a_random_box_burns_as_the_style_it_is_drawn_in() {
-        for seed in 0..40 {
-            let drawn = picked(BoxStyle::Random, &mut TextureRng::new(seed));
-            assert_ne!(drawn, BoxStyle::Random);
-            assert_eq!(box_burns(BoxStyle::Random, seed), box_burns(drawn, seed));
-        }
-    }
-
     /// The property the whole seed exists for. Before it, every generator drew
     /// from the global `rand`, so a level's textures depended on how many
     /// objects had been baked before them — three platforms asking for the same
@@ -774,11 +795,11 @@ mod tests {
             BoxStyle::Warning,
             BoxStyle::Random,
         ] {
-            let first = generate_pixels_for_style(style, 12345);
+            let first = BoxLook::new(style, 12345).pixels();
             // Bake something else in between: under the old scheme this is
             // exactly what moved the stream on and changed the answer.
-            let _ = generate_pixels_for_style(BoxStyle::Gift, 999);
-            let again = generate_pixels_for_style(style, 12345);
+            let _ = BoxLook::new(BoxStyle::Gift, 999).pixels();
+            let again = BoxLook::new(style, 12345).pixels();
             assert_eq!(first, again, "{style:?} is not a function of its seed");
         }
     }
@@ -787,8 +808,8 @@ mod tests {
     /// be the same crate.
     #[test]
     fn a_different_seed_is_a_different_box() {
-        let a = generate_pixels_for_style(BoxStyle::WoodenCrate, 1);
-        let b = generate_pixels_for_style(BoxStyle::WoodenCrate, 2);
+        let a = BoxLook::new(BoxStyle::WoodenCrate, 1).pixels();
+        let b = BoxLook::new(BoxStyle::WoodenCrate, 2).pixels();
         assert_ne!(a, b);
     }
 
@@ -798,7 +819,7 @@ mod tests {
     #[test]
     fn a_warning_box_is_hazard_yellow_whatever_its_seed() {
         for seed in [0, 1, 7, 4242, u32::MAX] {
-            let pixels = generate_pixels_for_style(BoxStyle::Warning, seed);
+            let pixels = BoxLook::new(BoxStyle::Warning, seed).pixels();
             let brightest_blue = pixels
                 .chunks_exact(4)
                 .map(|px| px[2])

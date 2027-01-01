@@ -1,7 +1,6 @@
 //! Shapes every swim rig near the camera on a frame, and draws the rest
 //! still.
 
-use nalgebra::{Isometry3, Translation3};
 use specs::{Entities, Join, Read, ReadStorage, System, WriteStorage};
 
 use super::rig::SwimRig;
@@ -95,7 +94,7 @@ impl<'a> System<'a> for SwimRigSystem {
             };
             let flat = velocity.0.x.hypot(velocity.0.z);
             let effort = (flat / swimmer.sprint_speed.max(1e-3)).min(1.0);
-            let body = Isometry3::from_parts(Translation3::from(position.0), orientation.0);
+            let body = position.pose(Some(orientation));
             rig.follow(&body, dt);
             rig.shape(swimmer.beat_phase, effort, &body, &mut mesh.primitives);
         }

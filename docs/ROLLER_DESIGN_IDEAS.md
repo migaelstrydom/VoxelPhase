@@ -106,8 +106,8 @@ in it.
 
 ### 5. Lava roller
 
-A variant that ignites what it touches, driving the GPU fire sim from a moving
-source. It stops being a thing that chases and becomes a thing that ruins the
+A variant that ignites what it touches, setting `OnFire` whatever is
+`Flammable` as it goes. It stops being a thing that chases and becomes a thing that ruins the
 room — the player dodges where it has been, not where it is.
 
 - **Leans on:** `src/fire/`, `Flammable` on *other* objects.

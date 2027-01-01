@@ -5,7 +5,7 @@ use nalgebra::Point3;
 use specs::{Entity, Join, RunNow, World, WorldExt};
 
 use crate::app::breakage;
-use crate::app::spawnables::{BarrelDef, CrateDef, PlankBridgeDef, Spawnable, TableDef};
+use crate::app::spawnables::{BarrelDef, BoxDef, CrateDef, PlankBridgeDef, Spawnable, TableDef};
 use crate::components::RigidBodyComponent;
 use crate::explosion::Explosion;
 use crate::physics::stepping::SequentialStepper;
@@ -234,4 +234,35 @@ fn the_side_of_a_bridge_that_is_lit_cracks_first() {
         now_lit > lit && now_other == other,
         "{lit} and {other} colliders became {now_lit} and {now_other}"
     );
+}
+
+/// The crate stands by the end of a bridge whose middle is far from it.
+#[test]
+fn fire_passes_to_the_end_of_a_long_bridge() {
+    let long: PlankBridgeDef =
+        ron::from_str("(pos: (0.0, 0.0, 0.0), length: 40.0, plank_count: 30)").unwrap();
+    let (mut yard, [lit]) = Yard::with_crates([0.0]);
+    let bridge = yard.stand(&PlankBridgeDef {
+        pos: (0.0, 0.0, 20.0 + HALF + 0.2),
+        ..long
+    });
+    yard.light(lit);
+    let caught = (0..(60.0 / FRAME_DT) as usize).any(|_| {
+        yard.frame();
+        yard.is_alight(bridge)
+    });
+    assert!(caught);
+}
+
+/// Nothing cuts a board this thin for its length, and it burns all the same.
+#[test]
+fn a_board_too_thin_to_crack_burns_whole() {
+    let board: BoxDef =
+        ron::from_str("(pos: (0.0, 0.5, 0.0), half_extents: (4.0, 0.03, 0.5), style: WoodenCrate)")
+            .unwrap();
+    let mut yard = Yard::empty();
+    let it = yard.stand(&board);
+    yard.light(it);
+    assert_eq!(yard.run(120.0), 1);
+    assert_eq!(yard.bodies(), 0);
 }

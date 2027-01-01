@@ -80,8 +80,11 @@ fn burnt_blocks(
     fire: &Burning,
     solid: &BrittleSolid,
 ) -> Vec<(ColliderHandle, Point3<f32>)> {
-    let colliders = world.body(body).map_or(&[][..], |body| body.colliders());
-    let whole: Vec<ColliderHandle> = colliders
+    let Some(rigid) = world.body(body) else {
+        return Vec::new();
+    };
+    let whole: Vec<ColliderHandle> = rigid
+        .colliders()
         .iter()
         .copied()
         .filter(|block| solid.is_brittle(*block) && solid.may_cleave(*block))
@@ -91,7 +94,11 @@ fn burnt_blocks(
     }
     let wood: Vec<(ColliderHandle, Point3<f32>, f32)> = fire
         .wood()
-        .filter_map(|(at, burnt)| Some((nearest(world, colliders, at)?, at, burnt)))
+        .filter_map(|(at, burnt)| {
+            let in_world = rigid.position() + rigid.rotation() * at.coords;
+            let (on, _) = world.nearest_collider(body, &in_world)?;
+            Some((on, at, burnt))
+        })
         .collect();
     whole
         .into_iter()
@@ -102,22 +109,4 @@ fn burnt_blocks(
             (burnt >= BLOCK_CRACKS * of_block().count() as f32).then_some((block, *worst))
         })
         .collect()
-}
-
-/// The one of `colliders` that `at`, in their body's frame, is on or nearest to.
-fn nearest(
-    world: &PhysicsWorld,
-    colliders: &[ColliderHandle],
-    at: Point3<f32>,
-) -> Option<ColliderHandle> {
-    let off = |handle: &ColliderHandle| {
-        let collider = world.collider(*handle)?;
-        let in_collider = collider.offset().inverse_transform_point(&at);
-        Some(collider.shape().solid().distance_to(in_collider))
-    };
-    colliders
-        .iter()
-        .filter_map(|handle| Some((off(handle)?, *handle)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, handle)| handle)
 }

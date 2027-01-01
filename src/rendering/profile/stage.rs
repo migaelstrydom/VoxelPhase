@@ -4,12 +4,12 @@
 ///   begin_frame ─┬─ FenceWait   (the GPU finishing the previous frame)
 ///                └─ Acquire     (the next output image)
 ///   record ──────┬─ Setup       (scene, lights, sky)
-///                ├─ Terrain · Models · Rigs · DebugShapes
+///                ├─ Terrain · Models · Fire · Rigs · DebugShapes
 ///                │              (upload, and hold each draw back)
 ///                ├─ Particles   (sort, build billboards, upload)
 ///                ├─ SceneDraws  (record the held draws: opaque, then
 ///                │               sorted blended draws + particles)
-///                └─ Water · Fire · Overlay
+///                └─ Water · Overlay
 ///   end_frame ───┬─ Probes      (record the reflection probe faces)
 ///                ├─ Submit      (record shadows, close the frame, present)
 ///                └─ QueueSubmit (hand the frame to the GPU queue)
@@ -30,12 +30,12 @@ pub enum RenderStage {
     Setup,
     Terrain,
     Models,
+    Fire,
     Rigs,
     DebugShapes,
     Particles,
     SceneDraws,
     Water,
-    Fire,
     Overlay,
     Probes,
     Submit,
@@ -52,12 +52,12 @@ impl RenderStage {
         RenderStage::Setup,
         RenderStage::Terrain,
         RenderStage::Models,
+        RenderStage::Fire,
         RenderStage::Rigs,
         RenderStage::DebugShapes,
         RenderStage::Particles,
         RenderStage::SceneDraws,
         RenderStage::Water,
-        RenderStage::Fire,
         RenderStage::Overlay,
         RenderStage::Probes,
         RenderStage::Submit,
@@ -71,12 +71,12 @@ impl RenderStage {
             RenderStage::Setup => "setup",
             RenderStage::Terrain => "terrain",
             RenderStage::Models => "models",
+            RenderStage::Fire => "fire",
             RenderStage::Rigs => "rigs",
             RenderStage::DebugShapes => "debug_shapes",
             RenderStage::Particles => "particles",
             RenderStage::SceneDraws => "scene_draws",
             RenderStage::Water => "water",
-            RenderStage::Fire => "fire",
             RenderStage::Overlay => "overlay",
             RenderStage::Probes => "probes",
             RenderStage::Submit => "submit",
