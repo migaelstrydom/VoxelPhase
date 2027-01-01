@@ -300,6 +300,16 @@ big heaps already cost too much.
 
 ---
 
+## The Cavalcade leaves no room for a fire
+
+From its lake shore (`levels/cavalcade.level.ron`, eye at -39, 8.5, 12.5, looking to
+-31, 5, 12) the level takes 14.3 of the 16.7 ms of GPU a frame has, at 2400x1600
+on the M1 Pro, before anything burns. Five shrubs alight there come to 17.8 ms
+and stay over for about 5 s. The room has to come from the level: fire drawn at
+half resolution would give back 1 ms at most. Measure with `render_perf`.
+
+---
+
 ## Fire
 
 Fire burns, spreads and destroys (`src/fire/`, `levels/fire_garden.level.ron`).
