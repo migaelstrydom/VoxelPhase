@@ -33,11 +33,7 @@ pub fn spawn_grenade<B: Builder>(
         .with(Orientation::default())
         .with(RigidBodyComponent(body_handle))
         .with(Projectile)
-        .with(Grenade::new(
-            config.fuse_time,
-            config.arm_delay,
-            config.payload,
-        ))
+        .with(Grenade::new(config))
         .with(Lifetime::new(config.max_lifetime))
         .with(ModelInstance::new(model))
         .with(Renderable)

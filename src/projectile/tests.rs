@@ -1,5 +1,6 @@
 //! What comes of a grenade, in a level with a pond: a pit sunk in dry ground,
-//! filled to short of its brim round a sheer pillar, and a dry cavern under it.
+//! filled to short of its brim, and a puddle beside it, shallower than a grenade
+//! is round.
 
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use super::{
     ProjectileDetonationSystem,
 };
 use crate::app::world_builder::WorldBuilder;
-use crate::explosion::{AftermathSystem, ExplosionSystem};
+use crate::explosion::{AftermathSystem, Explosion, ExplosionSystem};
 use crate::fizzle::{Fizzle, FizzleSystem};
 use crate::level::{resolve_placements, Level};
 use crate::level_check::build_terrain;
@@ -19,7 +20,7 @@ use crate::model::Model;
 use crate::particles::ParticlePool;
 use crate::physics::PhysicsImpulseQueue;
 use crate::projectile::Grenade;
-use crate::systems::PhysicsResource;
+use crate::systems::{PhysicsResource, PhysicsSyncSystem};
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
 use crate::water::WaterWorld;
@@ -36,16 +37,15 @@ const LEVEL: &str = r#"
                 bounds: (min: (0.0, -8.0, 0.0), max: (32.0, 16.0, 32.0)),
                 base_height: 6.0,
                 material_layers: [(depth: 999.0, material: Sand)],
-                features: [Plateau(min: (8.0, 8.0), max: (24.0, 24.0), height: 0.0)],
-                volumes: [
-                    Platform(center: (16.0, 6.0, 20.0), half_extents: (1.35, 1.35), thickness: 7.0, material: Sand),
-                    Tunnel(center: (16.0, 12.0), direction: (1.0, 0.0), length: 10.0, radius: 2.0, depth: -3.0),
+                features: [
+                    Plateau(min: (8.0, 8.0), max: (24.0, 24.0), height: 0.0),
+                    Plateau(min: (26.0, 12.0), max: (30.0, 20.0), height: 5.5),
                 ],
             ),
         )],
         placements: [Root(segment: "main")],
         player_spawn: (4.0, 7.0, 4.0),
-        water: Some((bodies: [Pool(seed: (16.0, 16.0), surface_level: 4.0)])),
+        water: Some((bodies: [Pool(seed: (16.0, 16.0), surface_level: 4.0), Pool(seed: (28.0, 16.0), surface_level: 5.65)])),
     )
 "#;
 /// The pond's still level.
@@ -53,6 +53,8 @@ const SURFACE: f32 = 4.0;
 /// On the pond's bed, and on the dry ground by it, a grenade's radius up.
 const ON_THE_BED: Point3<f32> = Point3::new(16.0, 0.2, 16.0);
 const ON_THE_GROUND: Point3<f32> = Point3::new(4.0, 6.2, 16.0);
+/// In the air over the puddle.
+const OVER_THE_PUDDLE: Point3<f32> = Point3::new(28.1, 6.2, 16.2);
 
 fn pond() -> (TerrainWorld, WaterWorld) {
     let mut level: Level = ron::from_str(LEVEL).expect("the pond level parses");
@@ -62,9 +64,9 @@ fn pond() -> (TerrainWorld, WaterWorld) {
     (terrain, water)
 }
 
-/// The game's world for the pond, with a grenade carrying `payload` at `at`
-/// whose fuse is about to burn down.
-fn about_to_go_off(at: Point3<f32>, payload: Payload) -> World {
+/// The game's world for the pond, with a grenade of `config` in it, at `at` and
+/// moving at `velocity`.
+fn world_with(config: &GrenadeConfig, at: Point3<f32>, velocity: Vector3<f32>) -> World {
     let (terrain, water) = pond();
     let mut world = WorldBuilder::new()
         .with_default_resources()
@@ -73,22 +75,57 @@ fn about_to_go_off(at: Point3<f32>, payload: Payload) -> World {
     world.insert(terrain);
     world.insert(water);
     world.insert(Time::fixed(DT));
+    let mut physics = std::mem::take(&mut *world.write_resource::<PhysicsResource>());
+    spawn_grenade(
+        world.create_entity(),
+        &mut physics.world,
+        config,
+        Arc::new(Model::single_level(Vec::new())),
+        at,
+        velocity,
+    );
+    world.insert(physics);
+    world
+}
+
+/// The world with a grenade carrying `payload` lying at `at`, whose fuse is
+/// about to burn down.
+fn about_to_go_off(at: Point3<f32>, payload: Payload) -> World {
     let config = GrenadeConfig {
         payload,
         fuse_time: 0.5 * DT,
         ..GrenadeConfig::default()
     };
-    let mut physics = std::mem::take(&mut *world.write_resource::<PhysicsResource>());
-    spawn_grenade(
-        world.create_entity(),
-        &mut physics.world,
+    world_with(&config, at, Vector3::zeros())
+}
+
+/// Throws a grenade straight down from `from`, hard enough to go off as it
+/// strikes, and gives where it fizzled and where it blasted, if it did.
+fn struck(from: Point3<f32>) -> (Option<Point3<f32>>, Option<Point3<f32>>) {
+    let config = GrenadeConfig {
+        arm_delay: 0.0,
+        ..GrenadeConfig::default()
+    };
+    let mut world = world_with(
         &config,
-        Arc::new(Model::single_level(Vec::new())),
-        at,
-        Vector3::zeros(),
+        from,
+        -Vector3::y() * 2.0 * config.detonation_impact_speed,
     );
-    world.insert(physics);
-    world
+    let mut physics = PhysicsSyncSystem::default();
+    let frames = (0.5 * config.fuse_time / DT) as usize;
+    for _ in 0..frames {
+        physics.run_now(&world);
+        ProjectileDetonationSystem.run_now(&world);
+        world.maintain();
+        if world.read_storage::<Grenade>().join().count() == 0 {
+            let fizzles = world.read_storage::<Fizzle>();
+            let blasts = world.read_storage::<Explosion>();
+            let fizzled = fizzles.join().next().map(Fizzle::at);
+            let blasted = blasts.join().next().map(|blast| blast.center);
+            return (fizzled, blasted);
+        }
+    }
+    panic!("the blow did not set it off");
 }
 
 /// What was left of a grenade once it had gone off.
@@ -160,6 +197,28 @@ fn a_grenade_blasts_on_dry_ground_and_fizzles_under_water() {
     assert_eq!(gone_off(ON_THE_BED, Payload::default()), A_FIZZLE);
 }
 
+/// A blow sets it off where it struck, but what it is in is asked at its
+/// middle: in a puddle that only wets its underside it still blasts.
+#[test]
+fn a_blow_is_answered_by_what_the_grenades_middle_is_in() {
+    let (fizzled, blasted) = struck(ON_THE_BED + Vector3::y() * 0.3);
+    assert_eq!(blasted, None);
+    let at = fizzled.expect("a blow under water fizzles");
+    assert!(
+        at.y < ON_THE_BED.y - 0.1,
+        "it struck the bed, and fizzled at {at:?}"
+    );
+
+    let (_, water) = pond();
+    let (fizzled, blasted) = struck(OVER_THE_PUDDLE);
+    assert_eq!(fizzled, None);
+    let at = blasted.expect("a blow in the puddle blasts");
+    assert!(
+        water.query().surface_over(at).is_some(),
+        "it struck under the puddle's water, and blasted at {at:?}"
+    );
+}
+
 /// A lit fuse bubbles under water whatever the grenade will come to, and on
 /// dry ground sheds nothing as it lies.
 #[test]
@@ -200,46 +259,4 @@ fn it_is_under_water_below_the_surface_and_not_above_it() {
     assert_eq!(medium(SURFACE + 0.05), Medium::Air);
     assert_eq!(Medium::at(ON_THE_GROUND, Some(water.query())), Medium::Air);
     assert_eq!(Medium::at(ON_THE_BED, None), Medium::Air);
-}
-
-/// Every point in the open of a slice across the level at `z`, between two
-/// heights and two sides, 0.1 m apart.
-fn in_the_open(
-    terrain: &TerrainWorld,
-    z: f32,
-    x: [f32; 2],
-    y: [f32; 2],
-) -> impl Iterator<Item = Point3<f32>> + '_ {
-    let steps = |[from, to]: [f32; 2]| {
-        (0..((to - from) / 0.1) as usize).map(move |step| from + 0.1 * step as f32)
-    };
-    steps(x)
-        .flat_map(move |x| steps(y).map(move |y| Point3::new(x, y, z)))
-        .filter(|at| !terrain.is_mesh_solid_at(at.x, at.y, at.z))
-}
-
-/// The water's lattice has one bed and one ceiling for each half metre of
-/// ground, and so has points against the pond's pillar in the pillar, and
-/// some under the cavern's round roof in the pond.
-#[test]
-fn against_a_bank_or_a_roof_it_is_in_what_is_round_it() {
-    let (terrain, water) = pond();
-    let medium = |at| Medium::at(at, Some(water.query()));
-    let plainly = |at: Point3<f32>| water.query().sample(at).is_some_and(|w| at.y < w.surface);
-
-    let mut misread = [0, 0];
-    for at in in_the_open(&terrain, 20.1, [7.0, 26.0], [0.1, SURFACE - 0.1]) {
-        assert_eq!(medium(at), Medium::Water, "in the pond at {at:?}");
-        misread[0] += usize::from(!plainly(at));
-    }
-    for z in [10.3, 10.8, 11.3, 12.1, 13.2] {
-        for at in in_the_open(&terrain, z, [12.0, 20.0], [-5.0, -0.5]) {
-            assert_eq!(medium(at), Medium::Air, "in the cavern at {at:?}");
-            misread[1] += usize::from(plainly(at));
-        }
-    }
-    assert!(
-        misread.iter().all(|&points| points > 0),
-        "no point here is hard to place: {misread:?}"
-    );
 }

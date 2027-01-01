@@ -2,6 +2,7 @@
 
 use specs::{Component, DenseVecStorage, VecStorage};
 
+use super::config::GrenadeConfig;
 use super::payload::Payload;
 
 /// Marker component for projectile entities.
@@ -33,18 +34,21 @@ pub struct Grenade {
     /// Stops a grenade fumbled against a nearby wall from going off in the
     /// thrower's face.
     pub arm_delay: f32,
+    /// How hard a blow sets it off once armed: the change of speed, m/s, it
+    /// gives the grenade.
+    pub detonation_impact_speed: f32,
     /// What it comes to when it is spent.
     pub payload: Payload,
 }
 
 impl Grenade {
-    /// Create a grenade with the given fuse and arming delay, both in seconds,
-    /// carrying `payload`.
-    pub fn new(fuse: f32, arm_delay: f32, payload: Payload) -> Self {
+    /// A grenade as `config` has it, its fuse just lit.
+    pub fn new(config: &GrenadeConfig) -> Self {
         Self {
-            fuse,
-            arm_delay,
-            payload,
+            fuse: config.fuse_time,
+            arm_delay: config.arm_delay,
+            detonation_impact_speed: config.detonation_impact_speed,
+            payload: config.payload,
         }
     }
 
@@ -67,7 +71,7 @@ impl Grenade {
 
 impl Default for Grenade {
     fn default() -> Self {
-        Self::new(2.5, 0.15, Payload::default())
+        Self::new(&GrenadeConfig::default())
     }
 }
 
@@ -94,23 +98,27 @@ mod tests {
 
     #[test]
     fn a_fresh_grenade_is_not_yet_armed_for_impact_detonation() {
-        let grenade = Grenade::new(2.5, 0.15, Payload::default());
+        let grenade = Grenade::default();
         assert!(!grenade.is_armed());
         assert!(!grenade.fuse_expired());
     }
 
     #[test]
     fn the_arming_delay_elapses_long_before_the_fuse() {
-        let mut grenade = Grenade::new(2.5, 0.15, Payload::default());
-        grenade.tick(0.2);
+        let mut grenade = Grenade::default();
+        grenade.tick(GrenadeConfig::default().arm_delay + 0.05);
         assert!(grenade.is_armed());
         assert!(!grenade.fuse_expired());
     }
 
     #[test]
     fn the_fuse_expires_once_burned_down() {
-        let mut grenade = Grenade::new(2.5, 0.15, Payload::default());
-        // One tick past 2.5s; accumulated float error leaves the fuse a hair
+        let fuse = 2.5;
+        let mut grenade = Grenade::new(&GrenadeConfig {
+            fuse_time: fuse,
+            ..GrenadeConfig::default()
+        });
+        // One tick past the fuse; accumulated float error leaves it a hair
         // above zero at exactly 150.
         for _ in 0..151 {
             grenade.tick(1.0 / 60.0);

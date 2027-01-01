@@ -34,7 +34,6 @@ use rand::Rng;
 use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, Write, WriteStorage};
 
 use super::components::Grenade;
-use super::medium::surface_over;
 use crate::components::{MaterialModulation, Position, Velocity};
 use crate::lighting::PointLight;
 use crate::particles::{bubble, fleck, ParticleEmitter, ParticlePool};
@@ -256,7 +255,7 @@ impl<'a> System<'a> for GrenadeVisualSystem {
 
             let under_water = positions.get(entity).and_then(|position| {
                 let at = Point3::from(position.0);
-                let surface = surface_over(at, water.as_ref().map(|water| water.query()))?;
+                let surface = water.as_ref()?.query().surface_over(at)?;
                 Some((at, surface))
             });
             if let Some((at, surface)) = under_water {

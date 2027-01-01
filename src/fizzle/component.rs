@@ -52,7 +52,7 @@ impl Fizzle {
     }
 
     /// Show `dt` more seconds of it, under water whose surface over it is at
-    /// `surface`; with no water over it, it goes out in a puff at once.
+    /// `surface`, above it; with no water over it, it goes out in a puff at once.
     pub fn step(
         &mut self,
         dt: f32,
@@ -61,7 +61,7 @@ impl Fizzle {
         rng: &mut impl Rng,
     ) -> FizzleState {
         self.age += dt;
-        let Some(surface) = surface.filter(|&surface| surface > self.at.y) else {
+        let Some(surface) = surface else {
             look::puff(self.at, pool, rng);
             return FizzleState::Finished;
         };

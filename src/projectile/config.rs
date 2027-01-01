@@ -8,7 +8,8 @@ use super::payload::Payload;
 #[derive(Debug, Clone)]
 pub struct GrenadeConfig {
     /// What a grenade comes to when it is spent: the kind of grenade thrown is
-    /// swapped here.
+    /// swapped here, the piper's bombs with the player's, as both are thrown
+    /// from this one config.
     pub payload: Payload,
     /// Initial throw speed (units/second).
     pub throw_speed: f32,

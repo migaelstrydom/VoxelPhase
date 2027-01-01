@@ -241,7 +241,6 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
         Entities<'a>,
         Write<'a, PhysicsResource>,
         ReadExpect<'a, Time>,
-        Read<'a, GrenadeConfig>,
         Option<Read<'a, WaterWorld>>,
         ReadStorage<'a, Projectile>,
         WriteStorage<'a, Grenade>,
@@ -250,8 +249,7 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (entities, mut physics, time, config, water, projectiles, mut grenades, bodies, lazy) =
-            data;
+        let (entities, mut physics, time, water, projectiles, mut grenades, bodies, lazy) = data;
         let delta = time.delta_seconds();
 
         let mut spent = Vec::new();
@@ -267,7 +265,7 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
             let at = if grenade.fuse_expired() {
                 Some(centre)
             } else if grenade.is_armed() {
-                detonating_hit(&physics.world, body.0, config.detonation_impact_speed)
+                detonating_hit(&physics.world, body.0, grenade.detonation_impact_speed)
                     .map(|hit| hit.point)
             } else {
                 None

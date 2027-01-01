@@ -24,8 +24,7 @@ impl<'a> System<'a> for FizzleSystem {
         for (entity, fizzle) in (&entities, &mut fizzles).join() {
             let surface = water
                 .as_ref()
-                .and_then(|water| water.query().sample_in_open(fizzle.at()))
-                .map(|water| water.surface);
+                .and_then(|water| water.query().surface_over(fizzle.at()));
             let state = fizzle.step(time.delta_seconds(), surface, &mut pool, &mut rng);
             if state == FizzleState::Finished {
                 let _ = entities.delete(entity);
