@@ -13,7 +13,7 @@ Physics sees terrain only through the `StaticGeometry` trait (triangle patches b
 
 ### Grenade → outcome
 
-Three questions, each answered in one place that knows nothing of the others. `ProjectileDetonationSystem` finds when a grenade is spent (its fuse, or a hard blow). What comes of it is the grenade's own data, its `Payload` (`GrenadeConfig::payload`), asked with the `Medium` at the grenade's middle: today's blasts in air and fizzles under water. The `Outcome` then begins as an entity of its own that knows no grenades: an `Explosion`, or a `Fizzle` (`src/fizzle/`), which is only particles. A new kind of grenade is another payload, and a new `Outcome` if it does something new. What the grenade comes to is asked nowhere else; `GrenadeVisualSystem` asks for the water too, but only to draw a lit fuse's bubbles, whatever the payload.
+Three questions, each answered in one place that knows nothing of the others. `ProjectileDetonationSystem` finds when a grenade is spent (its fuse, or a hard blow). What comes of it is the grenade's own data, its `Payload` (`GrenadeConfig::payload`), asked with the `Medium` at the grenade's middle: today's blasts in air and fizzles under water. The `Outcome` then begins as an entity of its own that knows no grenades: an `Explosion`, or a `Fizzle` (`src/fizzle/`), which is only particles. It is first drawn the frame after, so the spent grenade is left to be drawn until then, or a frame would show neither. A new kind of grenade is another payload, and a new `Outcome` if it does something new. What the grenade comes to is asked nowhere else; `GrenadeVisualSystem` asks for the water too, but only to draw a lit fuse's bubbles, whatever the payload.
 
 ### A blast over frames
 

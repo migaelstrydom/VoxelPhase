@@ -52,12 +52,23 @@ pub enum Outcome {
     Fizzle,
 }
 
+/// Where a grenade went off.
+#[derive(Debug, Clone, Copy)]
+pub struct Spot {
+    /// Where its middle was.
+    pub middle: Point3<f32>,
+    /// Where it was struck, or its middle if its fuse burned down.
+    pub struck: Point3<f32>,
+}
+
 impl Outcome {
-    /// Begin this outcome at `at`, as the entity `builder` makes.
-    pub fn begin<B: Builder>(self, builder: B, at: Point3<f32>) -> Entity {
+    /// Begin this outcome at `spot`, as the entity `builder` makes. A blast is
+    /// where the grenade was struck, against what it struck; a fizzle is where
+    /// the grenade was, which it has to be seen in place of.
+    pub fn begin<B: Builder>(self, builder: B, spot: Spot) -> Entity {
         match self {
-            Self::Blast => builder.with(Explosion::new(at)),
-            Self::Fizzle => builder.with(Fizzle::new(at)),
+            Self::Blast => builder.with(Explosion::new(spot.struck)),
+            Self::Fizzle => builder.with(Fizzle::new(spot.middle)),
         }
         .build()
     }

@@ -1,12 +1,21 @@
-//! What a fizzle looks like: bubbles on their way up, and the steam and drops
-//! they let go at the surface.
+//! What a fizzle looks like: a ball of steam in place of the charge, bubbles
+//! round it on their way up, and the steam and drops let go where they break.
+//!
+//! Steam under water is seen through it, which takes all but the blue and green
+//! from anything pale and leaves a flat cyan shape. So each puff of it has a
+//! shade of its own, darker low in the ball and lighter at its top, as light
+//! from over the water would have it: that difference the water leaves. The
+//! deeper it is, the further apart the shades; near the surface there is little
+//! water to see it through, and steam that dark would be smoke.
 
 use std::f32::consts::TAU;
 
 use nalgebra::{Point3, Vector3, Vector4};
 use rand::Rng;
 
+use crate::particles::spec::random_direction;
 use crate::particles::{bubble, fleck, ColourRamp, ColourStop, Particle, ParticlePool};
+use crate::water::GRAVITY;
 
 /// Bubbles let go at once, and over the `FIZZ_SECONDS` after.
 const BURST_BUBBLES: u32 = 12;
@@ -22,10 +31,10 @@ const SLOWEST: f32 = 0.4;
 const LONGEST_RISE: f32 = 0.6;
 
 /// How far from the charge a bubble starts at most, m.
-const SPREAD: f32 = 0.5;
+const SPREAD: f32 = 0.7;
 
 /// How far from over it the puff comes up, m.
-const PUFF_SPREAD: f32 = 0.56;
+const PUFF_SPREAD: f32 = 0.85;
 
 /// Flecks the bubbles leave where they break, all in the last `BREAKING`
 /// seconds before the puff.
@@ -33,8 +42,31 @@ const FLECKS: u32 = 20;
 const BREAKING: f32 = 0.15;
 
 /// Steam and drops in the puff.
-const PUFF_STEAM: u32 = 16;
-const PUFF_DROPS: u32 = 30;
+const PUFF_STEAM: u32 = 24;
+const PUFF_DROPS: u32 = 36;
+
+/// Puffs in the ball of steam, and those at its heart, which hang back when it
+/// rises and hide where the charge lay.
+const BALL_STEAM: u32 = 26;
+const BALL_HEART: u32 = 8;
+
+/// How far from its middle the ball's puffs are born at most, m.
+const BALL_RADIUS: f32 = 0.14;
+
+/// How fast the ball is thrown outward, m/s, and the water's drag that stops
+/// it, 1/m: it has most of its size in a quarter of a second.
+const BALL_BURST: f32 = 7.0;
+const BALL_DRAG: f32 = 4.0;
+
+/// Seconds the ball takes to come up, and the least and most it rises at, m/s.
+const BALL_RISE_SECONDS: f32 = 0.9;
+const BALL_RISE: (f32, f32) = (0.6, 3.2);
+
+/// The lightest shade of steam, not so bright as to bloom, and the darkest: at
+/// the surface, and `DEEP` m down and below.
+const LIGHTEST: f32 = 0.78;
+const DARKEST: (f32, f32) = (0.58, 0.14);
+const DEEP: f32 = 2.5;
 
 /// Bubbles let go by `age` seconds.
 pub(super) fn bubbles_by(age: f32) -> u32 {
@@ -85,27 +117,88 @@ pub(super) fn puff(at: Point3<f32>, pool: &mut ParticlePool, rng: &mut impl Rng)
     }
 }
 
-/// Not so bright as to bloom.
+/// Lets go a ball of steam at `at`, `depth` m down: opaque and wider than the
+/// charge from the first, swelling fast, then rising and thinning out.
+pub(super) fn ball(at: Point3<f32>, depth: f32, pool: &mut ParticlePool, rng: &mut impl Rng) {
+    let rise = (depth / BALL_RISE_SECONDS).clamp(BALL_RISE.0, BALL_RISE.1);
+    for _ in 0..BALL_HEART {
+        let puff = ball_steam(at, depth, Vector3::zeros(), BALL_RISE.0, rng);
+        pool.spawn(Particle {
+            size: 0.34,
+            growth: 3.5,
+            ..puff
+        });
+    }
+    for _ in 0..BALL_STEAM {
+        pool.spawn(ball_steam(at, depth, random_direction(rng), rise, rng));
+    }
+}
+
+/// A puff of a ball `depth` m down, thrown `out` from its middle.
+fn ball_steam(
+    at: Point3<f32>,
+    depth: f32,
+    out: Vector3<f32>,
+    rise: f32,
+    rng: &mut impl Rng,
+) -> Particle {
+    let light = 0.5 + 0.35 * out.y + rng.gen_range(-0.4..0.4);
+    let steam = Particle::new(
+        at.coords + out * BALL_RADIUS * rng.gen_range(0.5..1.0),
+        out * BALL_BURST * rng.gen_range(0.4..1.0) + Vector3::y() * rise,
+        rng.gen_range(0.2..0.28),
+        rng.gen_range(0.8..1.4),
+        steam_ramp(
+            shade(light, depth),
+            [(0.0, 0.95), (0.2, 0.85), (0.5, 0.45), (1.0, 0.0)],
+        ),
+    )
+    // Buoyant enough for the drag to hold it at `rise`.
+    .with_dynamics(-rise * rise * BALL_DRAG / GRAVITY, BALL_DRAG);
+    billowing(steam, 2.4, rng)
+}
+
+/// A puff of the steam let go at the surface.
 fn steam(at: Point3<f32>, rng: &mut impl Rng) -> Particle {
     let out = outward(rng);
-    let ramp = ColourRamp::new(&[
-        ColourStop::new(0.0, Vector4::new(0.7, 0.74, 0.78, 0.0)),
-        ColourStop::new(0.1, Vector4::new(0.7, 0.74, 0.78, 0.4)),
-        ColourStop::new(1.0, Vector4::new(0.73, 0.76, 0.79, 0.0)),
-    ]);
-    let mut steam = Particle::new(
+    let steam = Particle::new(
         at.coords + out * rng.gen_range(0.0..PUFF_SPREAD) + Vector3::y() * 0.1,
-        out * rng.gen_range(0.08..0.64) + Vector3::y() * rng.gen_range(0.4..2.4),
-        rng.gen_range(0.16..0.36),
-        rng.gen_range(0.8..1.5),
-        ramp,
+        out * rng.gen_range(0.1..0.9) + Vector3::y() * rng.gen_range(0.4..2.8),
+        rng.gen_range(0.28..0.55),
+        rng.gen_range(0.9..1.7),
+        steam_ramp(
+            shade(rng.gen_range(0.0..1.0), 0.0),
+            [(0.0, 0.1), (0.08, 0.5), (0.5, 0.3), (1.0, 0.0)],
+        ),
     )
     .with_dynamics(-0.03, 0.8);
-    steam.growth = 2.4;
-    steam.billow = 1.0;
-    steam.angle = rng.gen_range(0.0..TAU);
-    steam.seed = rng.gen_range(0.0..1.0);
-    steam
+    billowing(steam, 2.4, rng)
+}
+
+/// The shade of steam `depth` m down, `light` of the way from its darkest to
+/// the lightest.
+fn shade(light: f32, depth: f32) -> f32 {
+    let darkest = DARKEST.0 + (DARKEST.1 - DARKEST.0) * (depth / DEEP).min(1.0);
+    darkest + (LIGHTEST - darkest) * light.clamp(0.0, 1.0)
+}
+
+/// Steam of a `shade`, its opacity given at four ages.
+fn steam_ramp(shade: f32, opacity: [(f32, f32); 4]) -> ColourRamp {
+    let colour = Vector3::new(0.95, 0.98, 1.0) * shade;
+    ColourRamp::new(&opacity.map(|(age, alpha)| ColourStop::new(age, colour.push(alpha))))
+}
+
+/// `steam` with the torn, turning shape of a cloud, swelling to `growth` times
+/// its size.
+fn billowing(steam: Particle, growth: f32, rng: &mut impl Rng) -> Particle {
+    Particle {
+        growth,
+        billow: 1.0,
+        angle: rng.gen_range(0.0..TAU),
+        spin: rng.gen_range(-0.8..0.8),
+        seed: rng.gen_range(0.0..1.0),
+        ..steam
+    }
 }
 
 fn drop(at: Point3<f32>, rng: &mut impl Rng) -> Particle {

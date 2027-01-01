@@ -8,10 +8,11 @@ use nalgebra::{Point3, Vector3};
 use specs::{Join, RunNow, World, WorldExt};
 
 use super::{
-    spawn_grenade, GrenadeConfig, GrenadeVisualSystem, Medium, Outcome, Payload,
+    spawn_grenade, GrenadeConfig, GrenadeVisualSystem, LifetimeSystem, Medium, Outcome, Payload,
     ProjectileDetonationSystem,
 };
 use crate::app::world_builder::WorldBuilder;
+use crate::components::ModelInstance;
 use crate::explosion::{AftermathSystem, Explosion, ExplosionSystem};
 use crate::fizzle::{Fizzle, FizzleSystem};
 use crate::level::{resolve_placements, Level};
@@ -197,16 +198,16 @@ fn a_grenade_blasts_on_dry_ground_and_fizzles_under_water() {
     assert_eq!(gone_off(ON_THE_BED, Payload::default()), A_FIZZLE);
 }
 
-/// A blow sets it off where it struck, but what it is in is asked at its
-/// middle: in a puddle that only wets its underside it still blasts.
+/// A blow is answered by what the grenade's middle is in, and blasts where it
+/// struck but fizzles where the grenade was: in a puddle that only wets its underside it still blasts.
 #[test]
 fn a_blow_is_answered_by_what_the_grenades_middle_is_in() {
     let (fizzled, blasted) = struck(ON_THE_BED + Vector3::y() * 0.3);
     assert_eq!(blasted, None);
     let at = fizzled.expect("a blow under water fizzles");
     assert!(
-        at.y < ON_THE_BED.y - 0.1,
-        "it struck the bed, and fizzled at {at:?}"
+        (at - ON_THE_BED).norm() < 0.05,
+        "it lay on the bed, and fizzled at {at:?}"
     );
 
     let (_, water) = pond();
@@ -217,6 +218,29 @@ fn a_blow_is_answered_by_what_the_grenades_middle_is_in() {
         water.query().surface_over(at).is_some(),
         "it struck under the puddle's water, and blasted at {at:?}"
     );
+}
+
+/// No frame is drawn with neither the grenade in it nor what came of it: it is
+/// still there at the end of the frame it is spent in, and gone at the end of
+/// the next, which shows the steam.
+#[test]
+fn a_spent_grenade_is_seen_until_its_fizzle_is() {
+    let mut world = about_to_go_off(ON_THE_BED, Payload::default());
+    let drawn = |world: &World| {
+        let grenades = world.read_storage::<ModelInstance>().join().count();
+        (grenades, world.read_resource::<ParticlePool>().count() > 0)
+    };
+    let frame = |world: &mut World| {
+        LifetimeSystem.run_now(world);
+        ProjectileDetonationSystem.run_now(world);
+        FizzleSystem.run_now(world);
+        world.maintain();
+        drawn(world)
+    };
+    assert_eq!(frame(&mut world), (1, false));
+    assert_eq!(world.read_storage::<Fizzle>().join().count(), 1);
+    assert_eq!(frame(&mut world), (0, true));
+    assert_eq!(world.read_storage::<Fizzle>().join().count(), 1);
 }
 
 /// A lit fuse bubbles under water whatever the grenade will come to, and on

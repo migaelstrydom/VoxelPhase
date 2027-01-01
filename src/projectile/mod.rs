@@ -26,7 +26,7 @@ pub use config::GrenadeConfig;
 pub use held::{HeldGrenade, HeldGrenadeSystem};
 pub use medium::Medium;
 pub use model::{build_grenade_model, GrenadeMaterials};
-pub use payload::{Outcome, Payload};
+pub use payload::{Outcome, Payload, Spot};
 pub use spawn::{create_grenade_body, spawn_grenade};
 pub use systems::{
     GrenadeModelResource, GrenadeSpawnSystem, LifetimeSystem, ProjectileDetonationSystem,

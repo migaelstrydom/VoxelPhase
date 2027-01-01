@@ -34,6 +34,7 @@ use nalgebra::Vector3;
 use crate::anim_viewer::{Beat, Script};
 use crate::projectile::GrenadeConfig;
 
+use super::moves::lob;
 use super::pace::player_pace;
 use super::scenario::{CameraRig, Judged, Scenario};
 use super::{
@@ -303,6 +304,22 @@ pub fn catalogue() -> Vec<Scenario> {
             camera: CameraRig::side()
                 .with_azimuth(-65.0)
                 .with_elevation(15.0)
+                .with_distance(4.0),
+            judged: Judged::Motion,
+        },
+        Scenario {
+            name: "fizzle_shallows",
+            summary: "throw a grenade off the beach into knee-deep water, and see it fizzle",
+            level: LEVEL,
+            start: (-6.0, 0.0),
+            yaw: SEAWARD,
+            script: Script::new()
+                .then(Beat::stand(0.3))
+                // Onto the bed half a metre down.
+                .then(lob(5.0, [-6.0, 0.6, 0.0], [-0.5, -0.5, 0.0]).named("throw")),
+            camera: CameraRig::side()
+                .with_azimuth(-90.0)
+                .with_elevation(25.0)
                 .with_distance(4.0),
             judged: Judged::Motion,
         },

@@ -52,7 +52,8 @@ impl Fizzle {
     }
 
     /// Show `dt` more seconds of it, under water whose surface over it is at
-    /// `surface`, above it; with no water over it, it goes out in a puff at once.
+    /// `surface`, above it; with no water over it, it goes out in one puff. The first
+    /// step hides where the charge lay.
     pub fn step(
         &mut self,
         dt: f32,
@@ -60,6 +61,10 @@ impl Fizzle {
         pool: &mut ParticlePool,
         rng: &mut impl Rng,
     ) -> FizzleState {
+        if self.age == 0.0 {
+            let depth = surface.map_or(0.0, |surface| surface - self.at.y);
+            look::ball(self.at, depth, pool, rng);
+        }
         self.age += dt;
         let Some(surface) = surface else {
             look::puff(self.at, pool, rng);
@@ -90,6 +95,8 @@ impl Fizzle {
 
 #[cfg(test)]
 mod tests {
+    use nalgebra::Vector3;
+
     use super::*;
 
     const DT: f32 = 1.0 / 60.0;
@@ -117,22 +124,56 @@ mod tests {
         }
     }
 
-    /// The bubbles stay under the surface, and the puff waits for them, but
-    /// never long: out of deep water they come up faster.
+    /// The puff waits for what comes up, but never long: out of deep water it
+    /// comes up faster.
     #[test]
     fn bubbles_come_up_to_the_surface_and_then_it_puffs() {
         for depth in [0.3, 2.0, 15.0] {
             let (seconds, highest, _) = run(Some(depth), DT);
-            assert!(
-                highest < depth + 0.15,
-                "a bubble at {highest} m in {depth} m"
-            );
             assert!(
                 highest > 0.5 * depth,
                 "none came up: {highest} m of {depth}"
             );
             assert!(seconds < 1.5, "{depth} m down it took {seconds} s");
         }
+    }
+
+    /// In the first frame that shows it, and for some after, nothing is seen
+    /// through the steam of a charge 0.2 m in radius, from any side.
+    #[test]
+    fn steam_hides_where_the_charge_lay_from_the_first_frame() {
+        const CHARGE: f32 = 0.2;
+        for dt in [1.0 / 144.0, DT, 1.0 / 20.0] {
+            let mut fizzle = Fizzle::new(Point3::origin());
+            let mut pool = ParticlePool::new(1000);
+            let mut rng = rand::thread_rng();
+            let mut shown = 0.0;
+            while shown < 0.17 {
+                fizzle.step(dt, Some(3.0), &mut pool, &mut rng);
+                pool.update(dt, 9.81);
+                shown += dt;
+                for view in [Vector3::x(), Vector3::y(), Vector3::z()] {
+                    for side in [Vector3::x(), Vector3::y(), Vector3::z()] {
+                        let edge = side.cross(&view) * CHARGE;
+                        let seen = seen_through(&pool, view, edge);
+                        assert!(seen < 0.1, "{seen} of it seen at {edge:?}, {shown} s on");
+                    }
+                }
+            }
+        }
+    }
+
+    /// How much of what is at `point` is seen through `pool` along `view`, by
+    /// the shader's soft disc (`particle.frag`), its noise left out.
+    fn seen_through(pool: &ParticlePool, view: Vector3<f32>, point: Vector3<f32>) -> f32 {
+        pool.iter()
+            .map(|particle| {
+                let away = particle.position - point;
+                let across = (away - view * away.dot(&view)).norm() / particle.drawn_size();
+                let t = ((across - 0.25) / 0.75).clamp(0.0, 1.0);
+                1.0 - particle.colour.w * (1.0 - t * t * (3.0 - 2.0 * t))
+            })
+            .product()
     }
 
     /// However long the frames are, it shows as much.

@@ -13,7 +13,7 @@ use super::config::GrenadeConfig;
 use super::detonation::detonating_hit;
 use super::held::HeldGrenade;
 use super::medium::Medium;
-use super::payload::Outcome;
+use super::payload::{Outcome, Spot};
 use super::spawn::spawn_grenade;
 use super::throw::{grenade_launch, look_along};
 use crate::camera::FollowTarget;
@@ -223,15 +223,17 @@ impl<'a> System<'a> for GrenadeSpawnSystem {
 /// `detonation_impact_speed` ([`detonating_hit`]), which is what makes a direct
 /// throw explode on contact while a glancing bounce off a menhir merely
 /// bounces.
+///
+/// A spent grenade is no longer one, and has no body, but is there to be seen
+/// until the next frame shows what came of it.
 pub struct ProjectileDetonationSystem;
 
 /// A grenade that has gone off.
 struct Spent {
     /// The grenade.
     entity: Entity,
-    /// Where it goes off: where it was struck, or its middle when its fuse
-    /// burned down.
-    at: Point3<f32>,
+    /// Where it goes off.
+    spot: Spot,
     /// What comes of it.
     outcome: Outcome,
 }
@@ -260,21 +262,21 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
             let Some(rigid_body) = physics.world.body(body.0) else {
                 continue;
             };
-            let centre = rigid_body.position();
+            let middle = rigid_body.position();
 
-            let at = if grenade.fuse_expired() {
-                Some(centre)
+            let struck = if grenade.fuse_expired() {
+                Some(middle)
             } else if grenade.is_armed() {
                 detonating_hit(&physics.world, body.0, grenade.detonation_impact_speed)
                     .map(|hit| hit.point)
             } else {
                 None
             };
-            if let Some(at) = at {
-                let medium = Medium::at(centre, water.as_ref().map(|water| water.query()));
+            if let Some(struck) = struck {
+                let medium = Medium::at(middle, water.as_ref().map(|water| water.query()));
                 spent.push(Spent {
                     entity,
-                    at,
+                    spot: Spot { middle, struck },
                     outcome: grenade.payload.outcome(medium),
                 });
             }
@@ -282,17 +284,21 @@ impl<'a> System<'a> for ProjectileDetonationSystem {
 
         for Spent {
             entity,
-            at,
+            spot,
             outcome,
         } in spent
         {
-            outcome.begin(lazy.create_entity(&entities), at);
+            outcome.begin(lazy.create_entity(&entities), spot);
 
             if let Some(body) = bodies.get(entity) {
                 let _ = physics.world.remove_body(body.0);
             }
 
-            let _ = entities.delete(entity);
+            // What comes of it is first seen next frame, when its own system
+            // meets it, so the grenade is drawn for one frame more: taken away
+            // now, neither would be. `LifetimeSystem` takes it then.
+            lazy.remove::<Grenade>(entity);
+            lazy.insert(entity, Lifetime::new(0.0));
         }
     }
 }

@@ -104,7 +104,7 @@ the plan drive the character, as it does in game unless F8 turns it off.
 | `shrub_*` | Wade through the Shrub Garden's hedge, blast a shrub loose, kick a loose clump and shove one off the terrace (`FOLIAGE.md`). |
 | `harm_*` | Walk off a 9.6 m plateau; set off a grenade at a wall close by, walked clear of (knocked onto the front, the back, or over sideways) and stood by (knocked down hardest, down longest) (`src/harm/`). The `harm` transitions name each blow's band and how sudden it was; a knockdown shows as `down`, `gathering` and `rising`; the pose column names the posture the knocked-down figure is drawn in (`animation::humanoid::down`). |
 | `room_*`, `crossing`, `high_water` | Play the puzzle rooms (`levels/rooms/`), `levels/peak_to_peak.level.ron` or `levels/high_water.level.ron` through from the first throw to the exit. |
-| `fizzle_*` | Throw a grenade into deep water, off a pier and afloat, where it goes out (`src/fizzle/`). |
+| `fizzle_*` | Throw a grenade into deep water, off a pier and afloat, and into the shallows off a beach, where it goes out (`src/fizzle/`). |
 | `garden_weigh` | Carry the sphere and the cone of Archimedes' Garden to the balance's empty pan and wait for the beam to come level against the cylinder. |
 | `ferry_ride` | Hop onto the ferry fish as it passes the south cliff of `levels/ferry_fish.level.ron`, ride it round the strait and hop off onto the north cliff. |
 | `thistle_ride`, `ferry_tail` | Board the flying thistle of `levels/thistle_strait.level.ron`, ride it over the strait and hop off; or board it the same way, walk back onto its tail stalk and ride there round the strait's east end. |
