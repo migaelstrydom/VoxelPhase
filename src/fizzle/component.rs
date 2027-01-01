@@ -76,16 +76,14 @@ impl Fizzle {
         }
         self.bubbles = due;
 
-        let depth = surface - self.at.y;
         let over = Point3::new(self.at.x, surface, self.at.z);
-        // The surface moves, and with it how many are due: none is taken back.
-        let broken = look::flecks_by(self.age, depth).max(self.flecks);
+        let broken = look::flecks_by(self.age);
         for _ in self.flecks..broken {
             pool.spawn(look::breaking(over, rng));
         }
         self.flecks = broken;
 
-        if self.age < look::puff_after(depth) {
+        if !look::has_puffed(self.age) {
             return FizzleState::Running;
         }
         look::puff(over, pool, rng);
@@ -124,17 +122,20 @@ mod tests {
         }
     }
 
-    /// The puff waits for what comes up, but never long: out of deep water it
-    /// comes up faster.
+    /// The puff comes up at once, however deep the charge lay, and out of no
+    /// more water than a pool's the steam has stretched most of the way to it.
     #[test]
-    fn bubbles_come_up_to_the_surface_and_then_it_puffs() {
-        for depth in [0.3, 2.0, 15.0] {
+    fn the_puff_comes_at_once_and_the_steam_reaches_for_it() {
+        for depth in [0.3, 2.0, 4.0, 15.0] {
             let (seconds, highest, _) = run(Some(depth), DT);
             assert!(
-                highest > 0.5 * depth,
-                "none came up: {highest} m of {depth}"
+                seconds < 0.3 + 1.5 * DT,
+                "{depth} m down it took {seconds} s"
             );
-            assert!(seconds < 1.5, "{depth} m down it took {seconds} s");
+            assert!(
+                depth > 4.0 || highest > 0.7 * depth,
+                "it reached {highest} m of {depth}"
+            );
         }
     }
 

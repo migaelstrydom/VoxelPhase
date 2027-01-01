@@ -1,12 +1,13 @@
 //! What a fizzle looks like: a ball of steam in place of the charge, bubbles
 //! round it on their way up, and the steam and drops let go where they break.
 //!
-//! Steam under water is seen through it, which takes all but the blue and green
-//! from anything pale and leaves a flat cyan shape. So each puff of it has a
-//! shade of its own, darker low in the ball and lighter at its top, as light
-//! from over the water would have it: that difference the water leaves. The
-//! deeper it is, the further apart the shades; near the surface there is little
-//! water to see it through, and steam that dark would be smoke.
+//! All of it is one event: the ball stretches up towards the surface, and the
+//! puff is there before the eye has left the ball, however deep that is.
+//!
+//! Steam under water is seen through it, which takes the red from it and some of
+//! all its light. So it is the paler the deeper it is, as pale as comes through
+//! without blooming, and the shades of its puffs lie close together: a dark one
+//! would be lost against the water.
 
 use std::f32::consts::TAU;
 
@@ -20,14 +21,17 @@ use crate::water::GRAVITY;
 /// Bubbles let go at once, and over the `FIZZ_SECONDS` after.
 const BURST_BUBBLES: u32 = 12;
 const FIZZ_BUBBLES: u32 = 20;
-const FIZZ_SECONDS: f32 = 0.4;
+const FIZZ_SECONDS: f32 = 0.25;
+
+/// Seconds from the ball to the puff at the surface.
+const PUFF_AFTER: f32 = 0.3;
 
 /// How fast the quickest bubbles rise, m/s, and the slowest as a share of it.
 const RISE_SPEED: f32 = 4.0;
 const SLOWEST: f32 = 0.4;
 
 /// The longest the quickest bubbles take to come up, s: out of deep water they
-/// rise faster, or the puff would come too late to belong to what made it.
+/// rise faster, or they would come long after the puff they belong to.
 const LONGEST_RISE: f32 = 0.6;
 
 /// How far from the charge a bubble starts at most, m.
@@ -45,27 +49,31 @@ const BREAKING: f32 = 0.15;
 const PUFF_STEAM: u32 = 24;
 const PUFF_DROPS: u32 = 36;
 
-/// Puffs in the ball of steam, and those at its heart, which hang back when it
-/// rises and hide where the charge lay.
-const BALL_STEAM: u32 = 26;
+/// Puffs in the ball of steam, those at its heart, which hang back when it
+/// rises and hide where the charge lay, and those it stretches up in.
+const BALL_STEAM: u32 = 34;
 const BALL_HEART: u32 = 8;
+const BALL_PLUME: u32 = 18;
 
 /// How far from its middle the ball's puffs are born at most, m.
 const BALL_RADIUS: f32 = 0.14;
 
 /// How fast the ball is thrown outward, m/s, and the water's drag that stops
 /// it, 1/m: it has most of its size in a quarter of a second.
-const BALL_BURST: f32 = 7.0;
-const BALL_DRAG: f32 = 4.0;
+const BALL_BURST: f32 = 10.0;
+const BALL_DRAG: f32 = 3.0;
 
 /// Seconds the ball takes to come up, and the least and most it rises at, m/s.
 const BALL_RISE_SECONDS: f32 = 0.9;
 const BALL_RISE: (f32, f32) = (0.6, 3.2);
 
-/// The lightest shade of steam, not so bright as to bloom, and the darkest: at
-/// the surface, and `DEEP` m down and below.
-const LIGHTEST: f32 = 0.78;
-const DARKEST: (f32, f32) = (0.58, 0.14);
+/// The fastest the plume over the ball rises, m/s.
+const PLUME_RISE: f32 = 14.0;
+
+/// The darkest and lightest shades of steam in the open, the lightest not so
+/// bright as to bloom, and those `DEEP` m down and below.
+const SHADES: (f32, f32) = (0.7, 0.78);
+const DEEP_SHADES: (f32, f32) = (0.66, 0.9);
 const DEEP: f32 = 2.5;
 
 /// Bubbles let go by `age` seconds.
@@ -73,9 +81,9 @@ pub(super) fn bubbles_by(age: f32) -> u32 {
     BURST_BUBBLES + (FIZZ_BUBBLES as f32 * (age / FIZZ_SECONDS).min(1.0)) as u32
 }
 
-/// Flecks left by `age` seconds, from `depth` m down.
-pub(super) fn flecks_by(age: f32, depth: f32) -> u32 {
-    let broken = 1.0 - (puff_after(depth) - age) / BREAKING;
+/// Flecks left by `age` seconds.
+pub(super) fn flecks_by(age: f32) -> u32 {
+    let broken = 1.0 - (PUFF_AFTER - age) / BREAKING;
     (FLECKS as f32 * broken.clamp(0.0, 1.0)) as u32
 }
 
@@ -84,10 +92,9 @@ pub(super) fn breaking(over: Point3<f32>, rng: &mut impl Rng) -> Particle {
     fleck(over + outward(rng) * rng.gen_range(0.0..PUFF_SPREAD), rng)
 }
 
-/// Seconds until the puff, from `depth` m down: when the first bubbles are up,
-/// but not before the last have been let go.
-pub(super) fn puff_after(depth: f32) -> f32 {
-    (depth / rise_speed(depth)).max(FIZZ_SECONDS)
+/// Whether the puff is up by `age` seconds.
+pub(super) fn has_puffed(age: f32) -> bool {
+    age >= PUFF_AFTER
 }
 
 fn rise_speed(depth: f32) -> f32 {
@@ -118,19 +125,35 @@ pub(super) fn puff(at: Point3<f32>, pool: &mut ParticlePool, rng: &mut impl Rng)
 }
 
 /// Lets go a ball of steam at `at`, `depth` m down: opaque and wider than the
-/// charge from the first, swelling fast, then rising and thinning out.
+/// charge from the first, swelling fast and stretching up towards the surface,
+/// then rising and thinning out.
 pub(super) fn ball(at: Point3<f32>, depth: f32, pool: &mut ParticlePool, rng: &mut impl Rng) {
-    let rise = (depth / BALL_RISE_SECONDS).clamp(BALL_RISE.0, BALL_RISE.1);
     for _ in 0..BALL_HEART {
         let puff = ball_steam(at, depth, Vector3::zeros(), BALL_RISE.0, rng);
         pool.spawn(Particle {
-            size: 0.34,
-            growth: 3.5,
+            size: 0.36,
+            growth: 4.0,
             ..puff
         });
     }
+    let rise = (depth / BALL_RISE_SECONDS).clamp(BALL_RISE.0, BALL_RISE.1);
     for _ in 0..BALL_STEAM {
-        pool.spawn(ball_steam(at, depth, random_direction(rng), rise, rng));
+        let out = random_direction(rng) * rng.gen_range(0.4..1.0);
+        pool.spawn(ball_steam(at, depth, out, rise, rng));
+    }
+    // Spread over every speed up to the one that is at the surface with the
+    // puff, so that they join the two.
+    let fastest = (depth / PUFF_AFTER).clamp(BALL_RISE.0, PLUME_RISE);
+    for step in 1..=BALL_PLUME {
+        let rise = BALL_RISE.0.max(fastest * step as f32 / BALL_PLUME as f32);
+        let puff = ball_steam(at, depth, outward(rng) * 0.1, rise, rng);
+        // Gone by the surface, like the bubbles.
+        let life = puff.life.min(depth / rise);
+        pool.spawn(Particle {
+            life,
+            max_life: life,
+            ..puff
+        });
     }
 }
 
@@ -144,13 +167,13 @@ fn ball_steam(
 ) -> Particle {
     let light = 0.5 + 0.35 * out.y + rng.gen_range(-0.4..0.4);
     let steam = Particle::new(
-        at.coords + out * BALL_RADIUS * rng.gen_range(0.5..1.0),
-        out * BALL_BURST * rng.gen_range(0.4..1.0) + Vector3::y() * rise,
-        rng.gen_range(0.2..0.28),
+        at.coords + out * BALL_RADIUS,
+        out * BALL_BURST + Vector3::y() * rise,
+        rng.gen_range(0.28..0.4),
         rng.gen_range(0.8..1.4),
         steam_ramp(
             shade(light, depth),
-            [(0.0, 0.95), (0.2, 0.85), (0.5, 0.45), (1.0, 0.0)],
+            [(0.0, 0.95), (0.25, 0.9), (0.55, 0.5), (1.0, 0.0)],
         ),
     )
     // Buoyant enough for the drag to hold it at `rise`.
@@ -168,7 +191,7 @@ fn steam(at: Point3<f32>, rng: &mut impl Rng) -> Particle {
         rng.gen_range(0.9..1.7),
         steam_ramp(
             shade(rng.gen_range(0.0..1.0), 0.0),
-            [(0.0, 0.1), (0.08, 0.5), (0.5, 0.3), (1.0, 0.0)],
+            [(0.0, 0.3), (0.06, 0.65), (0.5, 0.4), (1.0, 0.0)],
         ),
     )
     .with_dynamics(-0.03, 0.8);
@@ -176,10 +199,12 @@ fn steam(at: Point3<f32>, rng: &mut impl Rng) -> Particle {
 }
 
 /// The shade of steam `depth` m down, `light` of the way from its darkest to
-/// the lightest.
+/// its lightest.
 fn shade(light: f32, depth: f32) -> f32 {
-    let darkest = DARKEST.0 + (DARKEST.1 - DARKEST.0) * (depth / DEEP).min(1.0);
-    darkest + (LIGHTEST - darkest) * light.clamp(0.0, 1.0)
+    let down = (depth / DEEP).min(1.0);
+    let darkest = SHADES.0 + (DEEP_SHADES.0 - SHADES.0) * down;
+    let lightest = SHADES.1 + (DEEP_SHADES.1 - SHADES.1) * down;
+    darkest + (lightest - darkest) * light.clamp(0.0, 1.0)
 }
 
 /// Steam of a `shade`, its opacity given at four ages.
