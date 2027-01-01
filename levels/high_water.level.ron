@@ -1,6 +1,9 @@
 // High Water: a level part on one theme, moving water to lift, drain and carry
-// (docs/GAME_DESIGN.md, Water; its variations are rooms W1, W2 and O2). A
-// greybox: the ways, not the looks.
+// (docs/GAME_DESIGN.md, Water; its variations are rooms W1, W2 and O2).
+//
+// A river that has lost its land, on a clear morning: what is left of it hangs in
+// the air, a tarn, the gorge it ran through and the pool it ends in, and round them
+// the basins that fed it.
 //
 // A horseshoe of islands round a cistern. The solid hangs over the cistern's
 // water, 6 m up, and the flume's mouth is over its rim. The way there is all the
@@ -40,6 +43,35 @@
 // then the dam, then each curtain of sand before the shell gets to it; and in the
 // cistern back onto the shell, wherever it lies, and off it at the solid.
 //
+// What the looks hold:
+// - Orange earth is where to hit, as a seam across the sand of each dam: sand
+//   against pale stone is hard to see, and in the shade it is as grey. The lake's dam
+//   has none, for earth is twice as tough, and through a smaller hole too little
+//   water comes to carry the shell past the curtains. It stands in the sun.
+// - The sun is in the east-south-east: on the lake's dam and that of 3, on the last
+//   two curtains as the shell comes to them, and on the flume as it is seen from the
+//   start.
+// - Where a platform docks and where a jump starts or lands, the brink is straight, on
+//   the lattice, with no shoulder and no swell, and lies where it was played. Between
+//   those stretches it bends.
+// - Ground outside the ways is not free either: the east terrace of 4 comes no further
+//   south than z -80, or it is leapt to from the platform that arrives at 4, past the
+//   whole stage.
+// - A belly that curves up under a basin thins its floor until it leaks, and level_check
+//   does not see it: beside the shaft of 4, whose wall is 1.5 m, the ground goes
+//   straight down to below the shaft's floor.
+// - The shores of the cistern, the lake and the pool of 4 may bend, as long as each
+//   keeps its area.
+// - The flume's bed and its walls are grey, for the curtains to stand out. What is
+//   round them, its banks and its belly, stays clear of the water. Its walls end level
+//   with the top of the flood's first surge, which carries a shell 3 m over the bed.
+// - On the flume grow only shrubs: a felled trunk would jam a shell.
+// - Nothing tall stands behind the solid as it is seen from the start, and no root
+//   hangs there.
+// - A massif is paid for by its box times the sides of its outlines, a control point
+//   being sixteen, and every death pays again. So they are kept apart, and roots are
+//   plain polygons.
+//
 // What the numbers hold:
 // - The solid takes the shell. It is taken from 1.2 m off, and hangs 3.3 m over the
 //   cistern at its fullest, 9.4: out of a swimmer's reach, in that of one leaping off
@@ -64,7 +96,7 @@
 // - The lake is shallow so that a hit anywhere on its dam opens most of its depth.
 //   The rock round the flume's head is 4 m thick and more: through 1 m of it a throw
 //   at the dam's foot lets the lake out into the void.
-// - The lake's west wall is 7 m thick. It is the one that can be hit from an earlier
+// - The lake's west wall is 7 m thick and more. It is the one that can be hit from an earlier
 //   island (3), and three grenades go through 3 m.
 // - No other water reaches the cistern: between the islands is open air. It takes
 //   1600 m³. The tank of 1 holds about 1500, the pit of 2 1200 and the pool of 4
@@ -139,7 +171,7 @@ Level(
                     // the ground is worn back, above the water.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
                         Mass(outline: (points: [(-5.8, -4.4), (4.0, -5.2), (12.0, -3.5), (19.0, -5.4), (31.0, -5.2), (30.0, 3.6), (28.5, 9.0), (31.2, 16.4), (28.0, 26.2), (19.6, 29.6), (4.6, 30.4), (-4.6, 27.8), (-6.4, 20.4), (-3.9, 12.6)]), top: 10.0, shoulder: 0.5, swell: 0.7, rim: 1.5, bottom: -3.5, taper: 6.0),
-                        Mass(outline: (points: [(5.5, 38.6), (5.5, 43.5), (5.5, 48.8), (8.4, 52.6), (13.4, 51.0), (18.4, 53.4), (20.6, 48.0), (18.4, 42.4), (20.4, 36.4), (18.8, 31.0), (20.0, 25.2), (4.4, 25.2), (5.6, 31.0), (4.2, 35.6)]), top: 10.5, shoulder: 0.4, swell: 0.5, rim: 3.0, bottom: -1.5, taper: 4.5),
+                        Mass(outline: (points: [(5.5, 38.6), (5.5, 43.5), (5.5, 48.8), (8.4, 52.6), (13.4, 51.0), (18.4, 53.4), (20.6, 48.0), (18.4, 42.4), (20.4, 36.4), (18.8, 31.0), (20.0, 25.2), (4.4, 25.2), (5.6, 31.0), (4.2, 35.6)]), top: 10.5, rim: 3.0, bottom: -1.5, taper: 4.5),
                         Hollow(outline: (points: [(2.08, 2.6), (6.74, -0.9), (12.14, 0.7), (17.92, -1.1), (23.7, -0.6), (26.49, -1.4), (25.93, 4.6), (24.91, 10.0), (25.84, 15.6), (24.63, 20.4), (20.9, 22.6), (19.04, 26.4), (12.89, 26.35), (7.48, 26.3), (4.69, 23.8), (1.15, 22.6), (0.21, 17.4), (1.89, 12.0), (-0.16, 7.4)]), floor: 3.5),
                         Hollow(outline: (points: [(9.0, 25.0), (15.0, 25.0), (15.0, 42.0), (9.0, 42.0)], sharp: true), floor: 6.0, slope: Some((from: (12.0, 29.0), to: (12.0, 42.0), rise: 4.5))),
                         Hollow(outline: (points: [(16.94, 1.2), (21.81, 2.6), (24.25, 6.4), (22.66, 10.6), (18.64, 13.0), (13.76, 11.8), (11.54, 7.6), (13.34, 3.2)]), floor: 0.0),
@@ -153,8 +185,9 @@ Level(
                         Mass(outline: (points: [(10.81, 30.0), (13.09, 30.0), (14.86, 30.75), (16.14, 32.25), (16.91, 34.5), (17.19, 37.5), (17.23, 40.19), (17.04, 42.56), (16.63, 44.62), (15.98, 46.38), (15.08, 47.69), (13.92, 48.56), (12.52, 49.0), (10.88, 49.0), (9.58, 47.81), (8.62, 45.44), (8.03, 41.88), (7.78, 37.12), (8.16, 33.56), (9.17, 31.19)], sharp: true), top: 1.0, rim: -1.5, bottom: -10.0, taper: 5.0),
                         Mass(outline: (points: [(11.1, 37.62), (12.5, 37.38), (13.6, 37.62), (14.4, 38.38), (14.9, 39.62), (15.1, 41.38), (14.91, 42.77), (14.34, 43.83), (13.38, 44.53), (12.02, 44.87), (10.95, 44.67), (10.15, 43.92), (9.62, 42.62), (9.38, 40.78), (9.54, 39.33), (10.11, 38.27)], sharp: true), top: -4.0, rim: -8.0, bottom: -17.0, taper: 3.4),
                     ]),
-                    // 1, Rise: the pit, walled to the north and the south-east, its brinks where they were
-                    // played, and the tank, a swollen tub.
+                    // 1, Rise: the tank, a swollen tub, and the pit, walled to the north and the south-east.
+                    // The tub comes first: ground keeps the material of whatever was laid there first, and
+                    // after the pit its wall would show the pit's turf as a line. So with each pair below.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
                         Mass(outline: (points: [(-21.0, 47.5), (-12.0, 47.5), (-5.2, 48.3), (-0.6, 48.0), (0.2, 50.0), (-1.6, 52.6), (-1.0, 58.4), (-3.0, 64.4), (-5.6, 69.4), (-12.4, 70.4), (-19.4, 68.8), (-23.6, 63.0), (-22.6, 57.0), (-23.0, 51.4)]), top: 16.0, shoulder: 0.8, swell: 1.1, rim: 8.5, bottom: 0.5, taper: 6.0),
                         Mass(outline: (points: [(-20.98, 67.19), (-21.62, 65.71), (-21.95, 64.45), (-21.95, 63.4), (-21.62, 62.56), (-20.98, 61.94), (-20.4, 61.69), (-19.9, 61.83), (-19.48, 62.35), (-19.12, 63.25), (-18.51, 63.99), (-17.64, 64.56), (-16.5, 64.97), (-15.1, 65.22), (-13.93, 65.66), (-12.97, 66.29), (-12.25, 67.1), (-11.75, 68.1), (-11.94, 68.84), (-12.81, 69.31), (-14.38, 69.52), (-16.62, 69.48), (-18.48, 69.07), (-19.92, 68.31)], sharp: true), top: 18.2, shoulder: 1.6, swell: 0.3, rim: 14.0, bottom: 13.0, taper: 1.0),
@@ -165,7 +198,7 @@ Level(
                         Hollow(outline: (points: [(-15.0, 47.0), (-11.0, 47.0), (-11.0, 52.0), (-15.0, 52.0)], sharp: true), floor: 5.5),
                     ]),
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
-                        Mass(outline: (points: [(-26.0, 46.6), (-26.0, 43.0), (-26.0, 39.4), (-24.4, 35.8), (-19.0, 34.6), (-12.0, 35.8), (-5.0, 34.4), (0.2, 35.6), (1.5, 38.6), (1.5, 43.5), (1.5, 48.0), (0.2, 51.4), (-6.0, 52.4), (-20.0, 52.4), (-25.0, 50.9)]), top: 10.5, shoulder: 0.3, rim: 3.8, bottom: 1.5, taper: 3.5),
+                        Mass(outline: (points: [(-26.0, 46.6), (-26.0, 43.0), (-26.0, 39.4), (-24.4, 35.8), (-19.0, 34.6), (-12.0, 35.8), (-5.0, 34.4), (0.2, 35.6), (1.5, 38.6), (1.5, 43.5), (1.5, 48.0), (0.2, 51.4), (-6.0, 52.4), (-20.0, 52.4), (-25.0, 50.9)]), top: 10.5, rim: 3.8, bottom: 1.5, taper: 3.5),
                         Mass(outline: (points: [(-21.0, 39.0), (-12.0, 39.0), (-5.6, 38.8), (-4.6, 38.0), (-2.0, 38.0), (0.3, 37.6), (0.1, 35.4), (-4.6, 33.8), (-10.4, 35.2), (-15.4, 33.6), (-21.0, 35.2)]), top: 14.6, shoulder: 0.5, swell: 0.3, rim: 5.0, bottom: 3.0, taper: 2.0),
                         Mass(outline: (points: [(-16.15, 39.0), (-14.65, 39.0), (-13.43, 38.81), (-12.47, 38.44), (-11.8, 37.88), (-11.4, 37.12), (-11.34, 36.43), (-11.61, 35.79), (-12.23, 35.21), (-13.17, 34.69), (-14.16, 34.39), (-15.19, 34.31), (-16.25, 34.46), (-17.35, 34.84), (-18.14, 35.34), (-18.61, 35.98), (-18.77, 36.75), (-18.62, 37.65), (-18.14, 38.33), (-17.31, 38.77)], sharp: true), top: 16.3, shoulder: 1.3, swell: 0.2, rim: 11.0, bottom: 9.0, taper: 1.0),
                         Hollow(outline: (points: [(-29.0, 32.0), (-20.0, 32.0), (-20.0, 51.0), (-29.0, 51.0)], sharp: true), floor: 10.0),
@@ -187,18 +220,18 @@ Level(
                         Mass(outline: (points: [(-19.5, 36.62), (-16.5, 36.38), (-13.5, 36.25), (-10.5, 36.25), (-7.5, 36.38), (-4.5, 36.62), (-2.25, 37.5), (-0.75, 39.0), (0.0, 41.12), (0.0, 43.88), (-0.75, 46.12), (-2.25, 47.88), (-4.5, 49.12), (-7.5, 49.88), (-10.5, 50.31), (-13.5, 50.44), (-16.5, 50.25), (-19.5, 49.75), (-21.75, 48.62), (-23.25, 46.88), (-24.0, 44.5), (-24.0, 41.5), (-23.25, 39.19), (-21.75, 37.56)], sharp: true), top: 3.4, rim: 1.0, bottom: -4.5, taper: 6.0),
                         Mass(outline: (points: [(-18.38, 38.85), (-16.62, 38.75), (-15.25, 39.08), (-14.25, 39.83), (-13.62, 41.0), (-13.38, 42.6), (-13.56, 43.9), (-14.19, 44.9), (-15.25, 45.6), (-16.75, 46.0), (-18.0, 45.83), (-19.0, 45.08), (-19.75, 43.75), (-20.25, 41.85), (-20.19, 40.4), (-19.56, 39.4)], sharp: true), top: -1.0, rim: -4.0, bottom: -12.0, taper: 3.0),
                     ]),
-                    // Its dam: sand, and a seam of earth at the height to hit.
+                    // Its dam: a seam of earth at the height to hit, and round it, laid second, the sand.
                     Platform(center: (-13.0, 8.5, 48.5), half_extents: (3.0, 0.5), thickness: 1.5, material: Dirt),
                     Platform(center: (-13.0, 16.0, 48.5), half_extents: (3.0, 0.5), thickness: 11.0, material: Sand),
-                    // 2, Drain: the pit, the point its dam is seen from, and the headland over the drowned
-                    // passage.
+                    // 2, Drain: the headland over the drowned passage, the pit, and the point its dam is seen
+                    // from.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
                         Mass(outline: (points: [(-38.9, 4.0), (-29.0, 4.0), (-19.1, 4.0), (-17.8, -2.0), (-19.6, -8.0), (-17.4, -14.0), (-18.8, -20.4), (-24.0, -23.0), (-29.0, -22.4), (-34.0, -23.4), (-39.4, -20.6), (-41.0, -14.0), (-39.0, -8.0), (-40.8, -2.0)]), top: 24.5, shoulder: 2.6, swell: 0.9, rim: 9.5, bottom: 3.2, taper: 6.0),
                         Hollow(outline: (points: [(-30.5, -28.0), (-27.5, -28.0), (-27.5, 5.0), (-30.5, 5.0)], sharp: true), floor: 6.5, slope: Some((from: (-29.0, -4.0), to: (-29.0, -22.0), rise: 7.5))),
                     ]),
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
                         Mass(outline: (points: [(-39.0, 3.0), (-39.0, 11.0), (-39.0, 18.6), (-36.4, 22.0), (-30.6, 21.0), (-24.6, 22.8), (-18.6, 21.2), (-18.4, 15.0), (-19.4, 9.0), (-18.2, 3.0), (-24.0, 1.0), (-36.0, 1.0)]), top: 14.5, shoulder: 0.3, rim: 4.4, bottom: 3.2, taper: 4.0),
-                        Mass(outline: (points: [(-35.0, 18.4), (-39.4, 18.9), (-43.0, 19.1), (-47.0, 18.8), (-50.8, 19.4), (-51.9, 22.4), (-49.6, 25.0), (-46.4, 25.0), (-43.0, 25.0), (-39.4, 25.0), (-36.6, 23.8), (-34.6, 21.4)]), top: 14.5, shoulder: 0.3, swell: 0.2, rim: 12.6, bottom: 10.0, taper: 2.4),
+                        Mass(outline: (points: [(-35.0, 18.4), (-39.4, 18.9), (-43.0, 19.1), (-47.0, 18.8), (-50.8, 19.4), (-51.9, 22.4), (-49.6, 25.0), (-46.4, 25.0), (-43.0, 25.0), (-39.4, 25.0), (-36.6, 23.8), (-34.6, 21.4)]), top: 14.5, rim: 12.0, bottom: 9.6, taper: 2.4),
                         Hollow(outline: (points: [(-36.0, 4.0), (-22.0, 4.0), (-22.0, 18.0), (-36.0, 18.0)], sharp: true), floor: 6.5),
                         Hollow(outline: (points: [(-40.0, 8.0), (-35.0, 8.0), (-35.0, 14.0), (-40.0, 14.0)], sharp: true), floor: 6.5),
                         Hollow(outline: (points: [(-30.5, -28.0), (-27.5, -28.0), (-27.5, 5.0), (-30.5, 5.0)], sharp: true), floor: 6.5),
@@ -225,7 +258,7 @@ Level(
                     ]),
                     // Where the passage comes out.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
-                        Mass(outline: (points: [(-24.4, -21.5), (-29.0, -21.5), (-33.6, -21.5), (-35.4, -24.0), (-33.8, -27.4), (-31.6, -28.0), (-29.0, -28.0), (-26.4, -28.0), (-24.0, -27.2), (-23.0, -24.0)]), top: 14.0, shoulder: 0.3, swell: 0.2, rim: 12.6, bottom: 9.5, taper: 2.6),
+                        Mass(outline: (points: [(-24.4, -21.5), (-29.0, -21.5), (-33.6, -21.5), (-35.4, -24.0), (-33.8, -27.4), (-31.6, -28.0), (-29.0, -28.0), (-26.4, -28.0), (-24.0, -27.2), (-23.0, -24.0)]), top: 14.0, rim: 11.6, bottom: 9.0, taper: 2.6),
                     ]),
                     // The way down into the pit, and the sand that frames the passage.
                     Path(points: [(-23.2, 14.2, 17.6), (-23.2, 6.5, 5.4)], width: 2.4, thickness: 3.0, material: Limestone),
@@ -242,7 +275,7 @@ Level(
                     ]),
                     // 3, Raft: two hanging cups, the reservoir in one and the well in the other.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
-                        Mass(outline: (points: [(-31.4, -46.0), (-29.0, -46.0), (-26.4, -46.0), (-22.4, -46.4), (-18.6, -48.6), (-19.6, -53.4), (-17.8, -57.4), (-20.6, -60.5), (-25.0, -60.0), (-30.6, -60.6), (-34.0, -60.0), (-34.0, -47.0)]), top: 18.0, shoulder: 0.3, swell: 0.3, rim: 15.0, bottom: 10.4, taper: 4.4),
+                        Mass(outline: (points: [(-31.4, -46.0), (-29.0, -46.0), (-26.4, -46.0), (-22.4, -46.4), (-18.6, -48.6), (-19.6, -53.4), (-17.8, -57.4), (-20.6, -60.5), (-25.0, -60.0), (-30.6, -60.6), (-34.0, -60.0), (-34.0, -47.0)]), top: 18.0, rim: 15.0, bottom: 10.4, taper: 4.4),
                         Mass(outline: (points: [(-32.0, -46.6), (-32.0, -55.0), (-32.0, -63.4), (-34.4, -64.0), (-38.4, -64.0), (-41.4, -60.6), (-40.2, -55.0), (-41.8, -49.4), (-38.6, -45.2), (-34.4, -44.8)]), top: 24.0, shoulder: 0.4, rim: 18.0, bottom: 13.5, taper: 4.4),
                         Mass(outline: (points: [(-39.45, -47.35), (-40.15, -48.25), (-40.61, -49.14), (-40.84, -50.01), (-40.83, -50.88), (-40.58, -51.72), (-40.29, -52.17), (-39.96, -52.23), (-39.6, -51.88), (-39.2, -51.12), (-38.71, -50.46), (-38.14, -49.89), (-37.48, -49.4), (-36.73, -49.0), (-36.12, -48.52), (-35.68, -47.97), (-35.38, -47.35), (-35.22, -46.65), (-35.32, -46.15), (-35.68, -45.85), (-36.28, -45.75), (-37.12, -45.85), (-37.94, -46.15), (-38.71, -46.65)], sharp: true), top: 25.8, shoulder: 1.1, rim: 22.0, bottom: 21.0, taper: 1.0),
                         Hollow(outline: (points: [(-38.0, -61.0), (-34.0, -61.0), (-34.0, -49.0), (-38.0, -49.0)], sharp: true), floor: 19.0),
@@ -270,7 +303,7 @@ Level(
                     // tunnel, the shaft.
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
                         Mass(outline: (points: [(-29.4, -75.2), (-36.0, -75.0), (-43.0, -74.2), (-50.0, -75.2), (-57.0, -74.2), (-61.8, -77.4), (-61.2, -83.6), (-62.6, -90.0), (-58.6, -95.4), (-51.6, -94.8), (-44.6, -96.2), (-37.0, -94.8), (-29.4, -96.0)]), top: 25.5, shoulder: 0.5, swell: 0.9, rim: 16.0, bottom: 9.5, taper: 7.0),
-                        Mass(outline: (points: [(-36.0, -66.2), (-36.0, -68.6), (-36.0, -71.2), (-35.2, -75.0), (-36.0, -79.0), (-50.0, -79.0), (-52.6, -73.4), (-50.4, -67.8), (-46.0, -64.4), (-41.4, -65.8), (-37.6, -64.8)]), top: 25.5, shoulder: 0.3, swell: 0.3, rim: 23.2, bottom: 18.0, taper: 5.0),
+                        Mass(outline: (points: [(-36.0, -66.2), (-36.0, -68.6), (-36.0, -71.2), (-35.2, -75.0), (-36.0, -79.0), (-50.0, -79.0), (-52.6, -73.4), (-50.4, -67.8), (-46.0, -64.4), (-41.4, -65.8), (-37.6, -64.8)]), top: 25.5, rim: 22.8, bottom: 18.0, taper: 5.0),
                         Hollow(outline: (points: [(-41.0, -81.0), (-41.0, -84.5), (-41.0, -88.0), (-42.67, -91.6), (-46.62, -90.8), (-50.79, -92.0), (-55.16, -91.2), (-58.71, -89.0), (-57.04, -84.8), (-58.71, -80.6), (-54.96, -78.4), (-50.79, -79.8), (-46.21, -78.2), (-42.46, -79.0)]), floor: 17.0),
                         Hollow(outline: (points: [(-42.0, -86.25), (-36.5, -86.25), (-36.5, -81.75), (-42.0, -81.75)], sharp: true), floor: 17.5),
                         Hollow(outline: (points: [(-37.0, -88.0), (-31.0, -88.0), (-31.0, -80.0), (-37.0, -80.0)], sharp: true), floor: 13.5),
@@ -283,7 +316,7 @@ Level(
                     ]),
                     Massif(skin: (top: [(depth: 0.5, material: Grass)], side: [(depth: 1.0, material: Limestone)], under: [(depth: 1.0, material: Limestone)], core: Rock), parts: [
                         Mass(outline: (points: [(-31.0, -76.0), (-31.0, -84.0), (-31.0, -91.6), (-30.0, -96.6), (-26.0, -95.6), (-25.0, -91.4), (-25.0, -84.0), (-25.0, -78.4), (-26.2, -73.0), (-29.8, -73.6)]), top: 30.0, rim: 15.0, bottom: 9.5, taper: 4.0),
-                        Mass(outline: (points: [(-10.0, -88.0), (-10.0, -84.0), (-10.0, -80.8), (-12.4, -78.6), (-16.6, -79.0), (-20.6, -80.3), (-24.0, -80.0), (-27.0, -80.0), (-27.0, -95.0), (-21.6, -95.4), (-16.0, -93.4), (-11.6, -93.6)]), top: 21.5, shoulder: 0.3, swell: 0.2, rim: 16.0, bottom: 9.5, taper: 5.0),
+                        Mass(outline: (points: [(-10.0, -88.0), (-10.0, -84.0), (-10.0, -80.8), (-12.4, -78.6), (-16.6, -79.0), (-20.6, -80.3), (-24.0, -80.0), (-27.0, -80.0), (-27.0, -95.0), (-21.6, -95.4), (-16.0, -93.4), (-11.6, -93.6)]), top: 21.5, rim: 11.0, bottom: 8.4, taper: 5.0),
                         Mass(outline: (points: [(-24.97, -88.0), (-23.62, -88.0), (-22.38, -88.03), (-21.23, -88.07), (-20.18, -88.15), (-19.23, -88.25), (-18.46, -88.53), (-17.89, -88.98), (-17.5, -89.6), (-17.3, -90.4), (-17.3, -91.25), (-17.5, -92.15), (-17.9, -93.1), (-18.5, -94.1), (-19.42, -94.87), (-20.67, -95.42), (-22.25, -95.75), (-24.15, -95.85), (-25.58, -95.43), (-26.52, -94.47), (-27.0, -93.0), (-27.0, -91.0), (-26.66, -89.5), (-25.99, -88.5)], sharp: true), top: 29.4, shoulder: 2.0, swell: 0.2, rim: 22.0, bottom: 20.0, taper: 1.0),
                         Hollow(outline: (points: [(-32.0, -85.5), (-24.5, -85.5), (-24.5, -82.5), (-32.0, -82.5)], sharp: true), floor: 13.5),
                         Hollow(outline: (points: [(-25.0, -86.5), (-20.0, -86.5), (-20.0, -81.5), (-25.0, -81.5)], sharp: true), floor: 13.5),
@@ -874,7 +907,7 @@ Level(
                 Shrub(pos: (-3.2, -2.4), radius: 0.8), Shrub(pos: (-4.6, 6.4), radius: 0.5), Shrub(pos: (28.4, 16.4), radius: 0.8), Shrub(pos: (28.6, 19.0), radius: 0.55),
                 Tree(pos: (26.4, 24.0), height: 4.8, crown_radius: 1.2, crowns: 2), Shrub(pos: (23.6, 26.2), radius: 0.7), Shrub(pos: (20.6, 28.4), radius: 0.5), Cypress(pos: (9.0, 50.4), height: 6.4, radius: 0.75),
                 Cypress(pos: (16.6, 51.0), height: 7.0, radius: 0.8), Shrub(pos: (12.6, 50.0), radius: 0.9), Shrub(pos: (18.4, 49.6), radius: 0.7), Shrub(pos: (19.0, 37.4), radius: 0.6),
-                Shrub(pos: (18.9, 32.6), radius: 0.5), Shrub(pos: (4.9, 32.0), radius: 0.5), Dropped(Fruit(pos: (18.2, 12.2, 45.6), kind: Cherry, radius: 0.8)), Dropped(Fruit(pos: (17.4, 11.6, 43.4), kind: Blackberry, radius: 0.6)),
+                Shrub(pos: (18.9, 32.6), radius: 0.5), Shrub(pos: (6.2, 34.4), radius: 0.5), Dropped(Fruit(pos: (18.2, 12.2, 45.6), kind: Cherry, radius: 0.8)), Dropped(Fruit(pos: (17.4, 11.6, 43.4), kind: Blackberry, radius: 0.6)),
                 // 1: the walls' tops and the tub's rim.
                 Cypress(pos: (-15.0, 36.3), height: 4.6, radius: 0.55), Shrub(pos: (-12.8, 35.6), radius: 0.6), Shrub(pos: (-8.2, 35.6), radius: 0.7), Shrub(pos: (-3.2, 35.8), radius: 0.5),
                 Tree(pos: (-20.6, 64.6), height: 4.8, crown_radius: 1.25, crowns: 3), Shrub(pos: (-20.6, 60.4), radius: 0.8), Shrub(pos: (-15.4, 67.6), radius: 0.9), Shrub(pos: (-9.0, 68.0), radius: 0.6),

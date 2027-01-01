@@ -234,7 +234,7 @@ The first part built this way is `levels/peak_to_peak.level.ron`: M2 and M6 to
 M9 in a row, held together by a solid that travels beside the player, its way
 to be cleared as well as theirs.
 
-The second is `levels/high_water.level.ron`, a greybox: moving water to lift
+The second is `levels/high_water.level.ron`: moving water to lift
 (W1), to drain (W2) and to carry (O2), then to take along: from the bottom of a
 shaft the player lets a pool into the pit they came through, and its water
 follows and lifts them out. Last a ride down a flume in a shell, on the lake
@@ -405,6 +405,19 @@ throws off their marks, against the same runs of the greybox; plant it; then
 cut what it costs to build, which every death pays again. `relief` costs most
 and shows least where outlines already wander, so keep it for slender things
 and far mountains, and give things apart a massif each.
+
+Learnt on `levels/high_water.level.ron`, where the ways are full of water:
+
+- A pool's shore may bend if its area stays: match the area and the volume at each
+  level it comes to, and the water tests hold.
+- What is to be blasted has to stand out from the new stone. Sand on pale stone does
+  not: a seam of earth across it does, in sun and in shade.
+- A bulge in an unplayed brink can bring it within a leap of somewhere earlier:
+  measure from every platform's ends as well as from the ground.
+- A brink with the least shoulder or swell is chamfered half a metre in and a hand
+  deep. Give a dock neither.
+- Turf laid along a wall, each piece of its own height and hang, makes a built edge a
+  bank; narrow strands of it, most of them short, hang down a bare face.
 
 A decoration goes where no line of sight to a goal, no landing and no camera
 behind a jump passes: work out the angles from each place the goal is seen from.
