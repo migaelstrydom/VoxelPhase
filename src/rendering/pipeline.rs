@@ -37,6 +37,13 @@ pub enum BlendMode {
 pub enum ShaderProgram {
     /// `triangle.vert/frag`: every lit surface in the scene.
     Surface,
+    /// The same, compiled to char and eat away what burns (`burn.glsl`).
+    /// Apart because what it eats away is discarded, and a shader that may
+    /// discard gives up the hidden-surface removal the rest of the scene
+    /// draws by.
+    BurningSurface,
+    /// `flame.vert/frag`: the tongues of a fire (see `fire::tongues`).
+    Flame,
     /// `force_field.vert/frag`: the field a suspension stands on, shaded as
     /// light (see `force_field::column`).
     ForceField,
@@ -79,6 +86,7 @@ struct ShaderPair {
 pub struct PipelineFactory {
     device: Arc<ManagedDevice>,
     surface: ShaderPair,
+    flame: ShaderPair,
     force_field: ShaderPair,
     /// Its own fragment stage; the vertex stage is the force field's.
     light_shaft_fragment: vk::ShaderModule,
@@ -91,6 +99,10 @@ impl PipelineFactory {
             vertex: ShaderManager::load_main_vertex(&device)?,
             fragment: ShaderManager::load_main_fragment(&device)?,
         };
+        let flame = ShaderPair {
+            vertex: ShaderManager::load_flame_vertex(&device)?,
+            fragment: ShaderManager::load_flame_fragment(&device)?,
+        };
         let force_field = ShaderPair {
             vertex: ShaderManager::load_force_field_vertex(&device)?,
             fragment: ShaderManager::load_force_field_fragment(&device)?,
@@ -99,6 +111,7 @@ impl PipelineFactory {
         Ok(Self {
             device,
             surface,
+            flame,
             force_field,
             light_shaft_fragment,
             extent,
@@ -107,7 +120,8 @@ impl PipelineFactory {
 
     fn shaders(&self, program: ShaderProgram) -> ShaderPair {
         match program {
-            ShaderProgram::Surface => self.surface,
+            ShaderProgram::Surface | ShaderProgram::BurningSurface => self.surface,
+            ShaderProgram::Flame => self.flame,
             ShaderProgram::ForceField => self.force_field,
             ShaderProgram::LightShaft => ShaderPair {
                 vertex: self.force_field.vertex,
@@ -137,6 +151,19 @@ impl PipelineFactory {
 
         let entry_name = c"main";
         let shaders = self.shaders(config.program);
+        // `BURNS` in triangle.frag, the surface shader's one constant.
+        let burns = [vk::SpecializationMapEntry::default()
+            .constant_id(0)
+            .size(mem::size_of::<vk::Bool32>())];
+        let burns_on = vk::TRUE.to_ne_bytes();
+        let burning = vk::SpecializationInfo::default()
+            .map_entries(&burns)
+            .data(&burns_on);
+        let as_written = vk::SpecializationInfo::default();
+        let specialization = match config.program {
+            ShaderProgram::BurningSurface => &burning,
+            _ => &as_written,
+        };
         let shader_stages = [
             vk::PipelineShaderStageCreateInfo::default()
                 .stage(vk::ShaderStageFlags::VERTEX)
@@ -145,7 +172,8 @@ impl PipelineFactory {
             vk::PipelineShaderStageCreateInfo::default()
                 .stage(vk::ShaderStageFlags::FRAGMENT)
                 .module(shaders.fragment)
-                .name(entry_name),
+                .name(entry_name)
+                .specialization_info(specialization),
         ];
 
         let input_assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
@@ -265,7 +293,7 @@ impl PipelineFactory {
 impl Drop for PipelineFactory {
     fn drop(&mut self) {
         unsafe {
-            for pair in [self.surface, self.force_field] {
+            for pair in [self.surface, self.flame, self.force_field] {
                 self.device.device.destroy_shader_module(pair.vertex, None);
                 self.device
                     .device
@@ -348,6 +376,8 @@ pub struct BlendedPipelines {
     pub force_field: vk::Pipeline,
     /// Light shafts: as the force field, premultiplied, both faces, no depth.
     pub light_shaft: vk::Pipeline,
+    /// Flames: as the force field too.
+    pub flame: vk::Pipeline,
 }
 
 impl BlendedPipelines {
@@ -393,31 +423,18 @@ impl BlendedPipelines {
 
         let front = factory.create(render_pass, layout, &surface(vk::CullModeFlags::BACK))?;
 
-        let force_field = factory.create(
-            render_pass,
-            layout,
-            &PipelineVariantConfig {
-                program: ShaderProgram::ForceField,
-                polygon_mode: vk::PolygonMode::FILL,
-                cull_mode: vk::CullModeFlags::NONE,
-                depth_write: false,
-                blend_mode: BlendMode::Premultiplied,
-                samples,
-            },
-        )?;
-
-        let light_shaft = factory.create(
-            render_pass,
-            layout,
-            &PipelineVariantConfig {
-                program: ShaderProgram::LightShaft,
-                polygon_mode: vk::PolygonMode::FILL,
-                cull_mode: vk::CullModeFlags::NONE,
-                depth_write: false,
-                blend_mode: BlendMode::Premultiplied,
-                samples,
-            },
-        )?;
+        // Light, which hides little or nothing drawn after it.
+        let light = |program| PipelineVariantConfig {
+            program,
+            polygon_mode: vk::PolygonMode::FILL,
+            cull_mode: vk::CullModeFlags::NONE,
+            depth_write: false,
+            blend_mode: BlendMode::Premultiplied,
+            samples,
+        };
+        let force_field = factory.create(render_pass, layout, &light(ShaderProgram::ForceField))?;
+        let light_shaft = factory.create(render_pass, layout, &light(ShaderProgram::LightShaft))?;
+        let flame = factory.create(render_pass, layout, &light(ShaderProgram::Flame))?;
 
         Ok(Self {
             target,
@@ -425,11 +442,18 @@ impl BlendedPipelines {
             front,
             force_field,
             light_shaft,
+            flame,
         })
     }
 
-    fn all(&self) -> [vk::Pipeline; 4] {
-        [self.back, self.front, self.force_field, self.light_shaft]
+    fn all(&self) -> [vk::Pipeline; 5] {
+        [
+            self.back,
+            self.front,
+            self.force_field,
+            self.light_shaft,
+            self.flame,
+        ]
     }
 }
 
@@ -440,6 +464,9 @@ impl BlendedPipelines {
 pub struct GraphicsPipeline {
     /// Standard opaque fill pipeline (back-face culled, depth write, no blend).
     pub opaque: vk::Pipeline,
+    /// The same for a surface that burns or has burnt
+    /// ([`ShaderProgram::BurningSurface`]).
+    pub opaque_burning: vk::Pipeline,
     /// Wireframe pipeline rendering only backfaces (front-face culled).
     pub wireframe_backface: vk::Pipeline,
     /// Alpha-blended pipeline for transparent geometry (no cull, no depth write).
@@ -529,17 +556,19 @@ impl GraphicsPipeline {
         // Create pipeline factory and stamp out standard variants
         let factory = PipelineFactory::new(Arc::clone(&device), config.extent)?;
 
-        let opaque = factory.create(
+        let solid = |program| PipelineVariantConfig {
+            program,
+            polygon_mode: vk::PolygonMode::FILL,
+            cull_mode: vk::CullModeFlags::BACK,
+            depth_write: true,
+            blend_mode: BlendMode::Opaque,
+            samples: SCENE_SAMPLES,
+        };
+        let opaque = factory.create(scene_renderpass, layout, &solid(ShaderProgram::Surface))?;
+        let opaque_burning = factory.create(
             scene_renderpass,
             layout,
-            &PipelineVariantConfig {
-                program: ShaderProgram::Surface,
-                polygon_mode: vk::PolygonMode::FILL,
-                cull_mode: vk::CullModeFlags::BACK,
-                depth_write: true,
-                blend_mode: BlendMode::Opaque,
-                samples: SCENE_SAMPLES,
-            },
+            &solid(ShaderProgram::BurningSurface),
         )?;
 
         let wireframe_backface = factory.create(
@@ -581,6 +610,7 @@ impl GraphicsPipeline {
 
         Ok(Self {
             opaque,
+            opaque_burning,
             wireframe_backface,
             transparent,
             blended_over_samples,
@@ -669,6 +699,11 @@ impl GraphicsPipeline {
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
             vk::DescriptorSetLayoutBinding::default()
                 .binding(6)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(7)
                 .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
@@ -1027,6 +1062,9 @@ impl Drop for GraphicsPipeline {
             log::debug!("GraphicsPipeline::drop - cleaning up pipeline resources");
 
             self.device.device.destroy_pipeline(self.opaque, None);
+            self.device
+                .device
+                .destroy_pipeline(self.opaque_burning, None);
             self.device
                 .device
                 .destroy_pipeline(self.wireframe_backface, None);

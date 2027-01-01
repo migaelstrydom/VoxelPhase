@@ -22,7 +22,8 @@ use crate::damage::{
 };
 use crate::explosion::{AftermathSystem, BlastLightSystem, ExplosionSystem};
 use crate::fire::light::FireLightSystem;
-use crate::fire::systems::{FireCleanupSystem, FireIgnitionSystem};
+use crate::fire::plume::PlumeSystem;
+use crate::fire::systems::{BurnSystem, FireIgnitionSystem, FireShareSystem};
 use crate::fizzle::FizzleSystem;
 use crate::flinders::FlinderSystem;
 use crate::foliage::{
@@ -202,6 +203,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
                 "bubble_share",
             ],
         )
+        // Fire stays on the pieces of what it broke, as they are now drawn.
+        .with(FireShareSystem, "fire_share", &["part_draw"])
         // Animation and sensing. Probes are configured from last-frame
         // animator state, fired against this-frame physics, and consumed
         // by the animator in the same frame — no one-frame lag on ground
@@ -374,9 +377,10 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // A blast tears shrubs loose before its shove is let loose, so the
         // shove throws the cores it makes.
         .with(FoliageUprootSystem, "foliage_uproot", &["explosion"])
-        .with(FireCleanupSystem, "fire_cleanup", &["fire_ignition"])
+        .with(BurnSystem, "burn", &["fire_ignition"])
+        .with(PlumeSystem, "fire_plume", &["burn"])
         // Firelight tracks OnFire, so it must settle before lights are collected.
-        .with(FireLightSystem, "fire_light", &["fire_cleanup"])
+        .with(FireLightSystem, "fire_light", &["burn"])
         // Damage. Each source runs after whatever produces the thing that
         // hurts: the blast reader must see explosions before
         // `world.maintain()` deletes them, and the burn reader must see this
@@ -384,7 +388,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // once, so a frame's blast, burn and impact land together and only one
         // can be the killing blow.
         .with(BlastDamageSystem, "blast_damage", &["explosion"])
-        .with(BurnDamageSystem, "burn_damage", &["fire_cleanup"])
+        .with(BurnDamageSystem, "burn_damage", &["burn"])
         .with(ImpactDamageSystem, "impact_damage", &["physics_sync"])
         .with(
             DamageApplySystem,

@@ -25,6 +25,8 @@ mod bytecode {
     pub const MAIN_FRAGMENT: &[u8] = embedded_spirv!("triangle.frag");
 
     /// Force-field columns: the field a suspension stands on
+    pub const FLAME_VERTEX: &[u8] = embedded_spirv!("flame.vert");
+    pub const FLAME_FRAGMENT: &[u8] = embedded_spirv!("flame.frag");
     pub const FORCE_FIELD_VERTEX: &[u8] = embedded_spirv!("force_field.vert");
     pub const FORCE_FIELD_FRAGMENT: &[u8] = embedded_spirv!("force_field.frag");
     pub const LIGHT_SHAFT_FRAGMENT: &[u8] = embedded_spirv!("light_shaft.frag");
@@ -79,6 +81,16 @@ impl ShaderManager {
     /// Load the main 3D fragment shader.
     pub fn load_main_fragment(device: &ManagedDevice) -> EngineResult<vk::ShaderModule> {
         Self::load_shader(device, bytecode::MAIN_FRAGMENT, ShaderStage::Fragment)
+    }
+
+    /// Load the flame vertex shader.
+    pub fn load_flame_vertex(device: &ManagedDevice) -> EngineResult<vk::ShaderModule> {
+        Self::load_shader(device, bytecode::FLAME_VERTEX, ShaderStage::Vertex)
+    }
+
+    /// Load the flame fragment shader.
+    pub fn load_flame_fragment(device: &ManagedDevice) -> EngineResult<vk::ShaderModule> {
+        Self::load_shader(device, bytecode::FLAME_FRAGMENT, ShaderStage::Fragment)
     }
 
     /// Load the force-field column vertex shader.

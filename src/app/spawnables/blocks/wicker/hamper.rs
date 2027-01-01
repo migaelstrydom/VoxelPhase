@@ -155,7 +155,7 @@ impl Spawnable for WickerDef {
             look,
         }
         .spawn(world);
-        vec![entity.with(Flammable::wood()).build()]
+        vec![entity.with(Flammable).build()]
     }
 }
 

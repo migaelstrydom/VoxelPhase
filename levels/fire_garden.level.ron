@@ -1,0 +1,59 @@
+// Fire Garden: a play test of fire (`src/fire/`).
+//
+// The player starts at the south end of a lawn, facing north (+z). Throw a
+// grenade beside something, not at it: a blast lights what it reaches, and
+// 2 to 4 m off it does so without breaking it.
+//
+//   z  0    a brazier to the east, burning from the start
+//   z  7    timber: a single block to the west, a stack of three, a pair
+//   z 15    a hedge of shrubs, and a wicker hamper at its end
+//   z 24    trees: a round one, a forked one and a cypress
+Level(
+    name: "Fire Garden",
+
+    segments: [
+        (
+            name: "garden",
+
+            terrain: Terrain(
+                voxel_size: 0.25,
+                bounds: (min: (-18.0, -6.0, -8.0), max: (18.0, 12.0, 34.0)),
+                base_height: 0.0,
+                material_layers: [
+                    (depth: 0.5,   material: Grass),
+                    (depth: 2.0,   material: Dirt),
+                    (depth: 999.0, material: Rock),
+                ],
+                features: [],
+                volumes: [],
+            ),
+
+            objects: [
+                Dropped(Timber(pos: (-7.0, 0.8, 7.0), yaw: 20.0)),
+                Dropped(Timber(pos: (-0.6, 0.8, 7.0), yaw: 5.0)),
+                Dropped(Timber(pos: (0.6, 0.8, 7.1), yaw: -4.0)),
+                Dropped(Timber(pos: (0.05, 2.1, 7.05), yaw: 32.0)),
+                Dropped(Timber(pos: (7.0, 0.8, 7.0), yaw: -15.0)),
+
+                Shrub(pos: (-4.0, 15.0), radius: 0.8),
+                Shrub(pos: (-2.4, 15.2), radius: 0.7),
+                Shrub(pos: (-0.9, 14.9), radius: 0.9),
+                Dropped(Wicker(pos: (4.0, 0.6, 15.0))),
+
+                // With no solid to gather a brazier lights as the player comes
+                // within its radius, and this one reaches the spawn.
+                Dropped(Brazier(pos: (5.0, 0.3, 0.0), radius: 7.0)),
+
+                Tree(pos: (-6.0, 24.0)),
+                Tree(pos: (0.0, 24.0), crowns: 3),
+                Cypress(pos: (6.0, 24.0)),
+            ],
+        ),
+    ],
+
+    placements: [
+        Root(segment: "garden"),
+    ],
+
+    player_spawn: (0.0, 1.0, 0.0),
+)

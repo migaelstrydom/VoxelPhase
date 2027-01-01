@@ -1,56 +1,40 @@
 //! Fire-related ECS components.
 
-use nalgebra::{UnitQuaternion, Vector3};
-use specs::{Component, VecStorage};
+use nalgebra::{Point3, UnitQuaternion, Vector3};
+use specs::{Component, NullStorage, VecStorage};
 
-/// Marks an entity as flammable. Required for fire ignition.
-#[derive(Component, Debug)]
-#[storage(VecStorage)]
-pub struct Flammable {
-    /// Total fuel available. Divided by FUEL_BURN_RATE to get burn duration.
-    /// e.g. fuel=20 at rate=0.2 → ~100s burn. Also scaled by explosion
-    /// distance falloff at ignition, so distant objects burn shorter.
-    pub fuel: f32,
-    /// Temperature threshold to catch fire (0.0–1.0).
-    pub ignition_threshold: f32,
-}
+/// Catches fire when a blast reaches it. What of it burns as leaves and what
+/// as wood is read from its look (`BurnSystem`).
+#[derive(Component, Debug, Default)]
+#[storage(NullStorage)]
+pub struct Flammable;
 
-impl Flammable {
-    pub fn wood() -> Self {
-        Self {
-            fuel: 20.0,
-            ignition_threshold: 0.2,
-        }
-    }
-}
-
-/// Active fire on an entity. Created by FireIgnitionSystem.
-///
-/// The GPU resources (volume textures, descriptor sets) are managed by
-/// `FireRenderer` and indexed by the entity. This component stores only
-/// the lightweight simulation metadata.
-#[derive(Component, Debug)]
+/// On fire. `BurnSystem` gives it a [`Burning`](super::Burning), which says
+/// where on it the fire is, and takes this away when that is out.
+#[derive(Component, Clone, Debug)]
 #[storage(VecStorage)]
 pub struct OnFire {
-    /// Remaining fuel (decremented as fire burns).
-    pub fuel_remaining: f32,
-    /// Time the fire has been burning.
+    /// Time the fire has been burning, s.
     pub burn_time: f32,
-    /// Seconds since the fuel ran out, while the last of the fire burns off
-    /// and its smoke clears.
-    pub burnt_out_for: f32,
+    /// Where in the world the fire reached it from: the blast that lit it.
+    /// `None` for a fire tended in its [`FireSeat`], which never burns out.
+    pub from: Option<Point3<f32>>,
 }
 
-/// Fuel that outlasts any level: a fire tended rather than one burning down.
-const EVERLASTING_FUEL: f32 = 1.0e9;
-
 impl OnFire {
+    /// A fire that caught from a blast at `from`.
+    pub fn caught(from: Point3<f32>) -> Self {
+        Self {
+            burn_time: 0.0,
+            from: Some(from),
+        }
+    }
+
     /// A fire that is kept fed and never burns out: a brazier's.
     pub fn everlasting() -> Self {
         Self {
-            fuel_remaining: EVERLASTING_FUEL,
             burn_time: 0.0,
-            burnt_out_for: 0.0,
+            from: None,
         }
     }
 }

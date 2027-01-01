@@ -1,0 +1,183 @@
+//! How a burning body's surface is charred between its burn points: a
+//! coarse grid of cells over the body, which the surface shader reads at
+//! each fragment (`shader/burn.glsl`), so a look of any mesh chars without a
+//! vertex of it changing.
+
+use nalgebra::{Matrix4, Point3, Vector3};
+
+use super::burn_points::BurnPoint;
+
+/// Cells along each side of the grid.
+pub const BURN_MAP_SIDE: usize = 12;
+/// Cells in the grid.
+pub const BURN_MAP_CELLS: usize = BURN_MAP_SIDE * BURN_MAP_SIDE * BURN_MAP_SIDE;
+
+/// How many of the nearest points a cell takes its state from.
+const NEAREST: usize = 4;
+/// The span of ages a cell can hold: see [`BurnCell::packed`].
+const AGE_FROM: f32 = -0.5;
+const AGE_SPAN: f32 = 2.0;
+
+/// The burning in one cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BurnCell {
+    /// How far through its burning it is: 0 as it catches, 1 burnt out.
+    pub age: f32,
+    /// How hot it burns, in 0..1.
+    pub heat: f32,
+}
+
+impl BurnCell {
+    /// What no fire has come near.
+    pub const UNBURNT: Self = Self {
+        age: AGE_FROM,
+        heat: 0.0,
+    };
+
+    /// With its age kept to what a cell can hold, so that one point far from
+    /// catching does not outweigh those by it that burn.
+    fn held(self) -> Self {
+        Self {
+            age: self.age.clamp(AGE_FROM, AGE_FROM + AGE_SPAN),
+            ..self
+        }
+    }
+
+    /// As the shader unpacks it: two 16-bit fractions, the age from
+    /// `AGE_FROM` over `AGE_SPAN` in the low half, the heat in the high.
+    pub fn packed(self) -> u32 {
+        let fraction = |v: f32| (v.clamp(0.0, 1.0) * 65535.0).round() as u32;
+        fraction((self.age - AGE_FROM) / AGE_SPAN) | (fraction(self.heat) << 16)
+    }
+}
+
+/// A grid over a body's burn points, and which of them each cell lies near.
+#[derive(Debug)]
+pub struct BurnMap {
+    /// The middle of the grid's first cell, in the body's frame.
+    origin: Point3<f32>,
+    /// From each cell's middle to the next, m.
+    step: Vector3<f32>,
+    /// For each cell, the points it takes its state from and their shares.
+    near: Vec<[(u32, f32); NEAREST]>,
+}
+
+impl BurnMap {
+    /// A grid over the box round `points`, with `margin` to spare.
+    pub fn over(points: &[BurnPoint], margin: f32) -> Self {
+        let (low, high) = points.iter().fold(
+            (Vector3::repeat(f32::MAX), Vector3::repeat(f32::MIN)),
+            |(low, high), p| (low.inf(&p.position.coords), high.sup(&p.position.coords)),
+        );
+        let (low, high) = if points.is_empty() {
+            (Vector3::zeros(), Vector3::zeros())
+        } else {
+            (low, high)
+        };
+        let margin = Vector3::repeat(margin);
+        let origin = Point3::from(low - margin);
+        let step = (high - low + 2.0 * margin) / (BURN_MAP_SIDE - 1) as f32;
+        let near = (0..BURN_MAP_CELLS)
+            .map(|cell| {
+                let along = Vector3::new(
+                    (cell % BURN_MAP_SIDE) as f32,
+                    (cell / BURN_MAP_SIDE % BURN_MAP_SIDE) as f32,
+                    (cell / (BURN_MAP_SIDE * BURN_MAP_SIDE)) as f32,
+                );
+                nearest(points, origin + step.component_mul(&along))
+            })
+            .collect();
+        Self { origin, step, near }
+    }
+
+    /// The cells, x fastest and z slowest, given how each point burns.
+    pub fn cells(&self, points: &[BurnCell]) -> Vec<BurnCell> {
+        if points.is_empty() {
+            return vec![BurnCell::UNBURNT; self.near.len()];
+        }
+        let points: Vec<BurnCell> = points.iter().map(|point| point.held()).collect();
+        self.near
+            .iter()
+            .map(|near| {
+                near.iter()
+                    .fold(BurnCell::default(), |sum, &(point, share)| {
+                        let point = points[point as usize];
+                        BurnCell {
+                            age: sum.age + share * point.age,
+                            heat: sum.heat + share * point.heat,
+                        }
+                    })
+            })
+            .collect()
+    }
+
+    /// From the world to the grid, where the middle of the first cell is at
+    /// 0 and the next at 1, for a body standing at `body_to_world`.
+    pub fn world_to_grid(&self, body_to_world: &Matrix4<f32>) -> Matrix4<f32> {
+        let grid_to_body = Matrix4::new_translation(&self.origin.coords)
+            * Matrix4::new_nonuniform_scaling(&self.step);
+        (body_to_world * grid_to_body)
+            .try_inverse()
+            .unwrap_or_else(Matrix4::identity)
+    }
+}
+
+/// The points nearest `at`, each with its share by how near it is.
+fn nearest(points: &[BurnPoint], at: Point3<f32>) -> [(u32, f32); NEAREST] {
+    let mut best = [(0u32, f32::INFINITY); NEAREST];
+    for (i, point) in points.iter().enumerate() {
+        let off = (point.position - at).norm_squared();
+        if off < best[NEAREST - 1].1 {
+            best[NEAREST - 1] = (i as u32, off);
+            best.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+        }
+    }
+    let shares = best.map(|(i, off)| (i, 1.0 / (off + 1e-5)));
+    let whole: f32 = shares.iter().map(|(_, share)| share).sum();
+    shares.map(|(i, share)| (i, if whole > 0.0 { share / whole } else { 0.0 }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fire::tinder::Tinder;
+
+    fn point(x: f32, y: f32, z: f32) -> BurnPoint {
+        BurnPoint {
+            position: Point3::new(x, y, z),
+            normal: Vector3::y(),
+            tinder: Tinder::Wood,
+            spacing: 0.1,
+            seed: 0.0,
+            patch: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_cell_burns_as_the_points_by_it_do() {
+        let points: Vec<_> = (0..11).map(|i| point(i as f32, 0.0, 0.0)).collect();
+        let map = BurnMap::over(&points, 0.5);
+        // The low end burnt out, the high end yet to catch.
+        let burning: Vec<_> = (0..points.len())
+            .map(|i| BurnCell {
+                age: if i < 5 { 1.0 } else { -0.2 },
+                heat: 0.0,
+            })
+            .collect();
+        let cells = map.cells(&burning);
+        assert!(cells[0].age > 0.8, "{}", cells[0].age);
+        assert!(cells[BURN_MAP_SIDE - 1].age < 0.0);
+    }
+
+    #[test]
+    fn the_grid_moves_with_its_body() {
+        let points = [point(-1.0, -1.0, -1.0), point(1.0, 1.0, 1.0)];
+        let map = BurnMap::over(&points, 0.0);
+        let moved = Matrix4::new_translation(&Vector3::new(5.0, 0.0, 0.0));
+        let grid = map.world_to_grid(&moved);
+        let at = |x: f32, y: f32, z: f32| grid.transform_point(&Point3::new(x, y, z));
+        assert!((at(4.0, -1.0, -1.0) - Point3::origin()).norm() < 1e-4);
+        let last = (BURN_MAP_SIDE - 1) as f32;
+        assert!((at(6.0, 1.0, 1.0) - Point3::new(last, last, last)).norm() < 1e-4);
+    }
+}

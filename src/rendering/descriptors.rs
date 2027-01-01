@@ -81,7 +81,7 @@ impl DescriptorManager {
         // and the light set (binding 1) — plus the sun shadow map (binding 2)
         // and the frame's surface table (binding 3), the shared grain
         // texture (binding 4), the reflection probes (binding 5) and the
-        // frame's stain table (binding 6).
+        // frame's stain table (binding 6) and burn table (binding 7).
         let frames = FRAMES_IN_FLIGHT as u32;
         let ubo_pool_sizes = [
             vk::DescriptorPoolSize::default()
@@ -92,7 +92,7 @@ impl DescriptorManager {
                 .descriptor_count(3 * frames),
             vk::DescriptorPoolSize::default()
                 .ty(vk::DescriptorType::STORAGE_BUFFER)
-                .descriptor_count(2 * frames),
+                .descriptor_count(3 * frames),
         ];
 
         let ubo_pool_info = vk::DescriptorPoolCreateInfo::default()
@@ -224,6 +224,25 @@ impl DescriptorManager {
         let write = [vk::WriteDescriptorSet::default()
             .dst_set(self.scene_sets[slot])
             .dst_binding(6)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&buffer_info)];
+
+        unsafe {
+            self.device.device.update_descriptor_sets(&write, &[]);
+        }
+    }
+
+    /// Point one frame's burn table descriptor (set 0, binding 7) at a
+    /// buffer. Written once at startup, as the stain table's is.
+    pub fn update_burn_table(&self, slot: FrameSlot, buffer: &ManagedBuffer, size: vk::DeviceSize) {
+        let buffer_info = [vk::DescriptorBufferInfo::default()
+            .buffer(buffer.buffer)
+            .offset(0)
+            .range(size)];
+
+        let write = [vk::WriteDescriptorSet::default()
+            .dst_set(self.scene_sets[slot])
+            .dst_binding(7)
             .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
             .buffer_info(&buffer_info)];
 

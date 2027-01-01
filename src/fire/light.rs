@@ -11,6 +11,7 @@ use specs::{
 
 use crate::components::RigidBodyComponent;
 use crate::fire::components::{FireSeat, OnFire};
+use crate::fire::Burning;
 use crate::lighting::PointLight;
 use crate::rendering::colour::Colour;
 use crate::systems::PhysicsResource;
@@ -45,6 +46,9 @@ const FLAME_CENTRE_HEIGHT: f32 = 0.6;
 const FLICKER_HZ_A: f32 = 7.3;
 const FLICKER_HZ_B: f32 = 11.9;
 
+/// The strength (`Burning::strength`) from which a fire gives all its light.
+const WELL_ALIGHT: f32 = 0.35;
+
 /// Phase offset per entity id, in seconds. Fires lit by the same explosion
 /// share a burn time, so without this they would flicker in lockstep. An
 /// irrational-ish stride keeps neighbouring ids far apart in phase.
@@ -73,6 +77,7 @@ impl<'a> System<'a> for FireLightSystem {
         Entities<'a>,
         ReadStorage<'a, OnFire>,
         ReadStorage<'a, FireSeat>,
+        ReadStorage<'a, Burning>,
         ReadStorage<'a, RigidBodyComponent>,
         WriteStorage<'a, PointLight>,
         WriteStorage<'a, FireLight>,
@@ -81,7 +86,16 @@ impl<'a> System<'a> for FireLightSystem {
 
     fn run(
         &mut self,
-        (entities, on_fires, seats, bodies, mut lights, mut fire_lights, physics): Self::SystemData,
+        (
+            entities,
+            on_fires,
+            seats,
+            burnings,
+            bodies,
+            mut lights,
+            mut fire_lights,
+            physics,
+        ): Self::SystemData,
     ) {
         for (entity, on_fire, seat) in (&entities, &on_fires, (&seats).maybe()).join() {
             let range = match seat {
@@ -108,7 +122,12 @@ impl<'a> System<'a> for FireLightSystem {
             if let Some(light) = light {
                 let phase = on_fire.burn_time + entity.id() as f32 * PHASE_STAGGER;
                 light.range = range;
-                light.intensity = flicker_intensity(phase, on_fire.burn_time);
+                // A fire that has hold of half its body lights the ground as
+                // well as one that has all of it.
+                let strength = burnings
+                    .get(entity)
+                    .map_or(1.0, |fire| (fire.strength() / WELL_ALIGHT).min(1.0));
+                light.intensity = strength * flicker_intensity(phase, on_fire.burn_time);
             }
         }
 
@@ -160,6 +179,7 @@ mod tests {
         // glow). The `FireLight` marker must be required for removal.
         let mut world = World::new();
         world.register::<OnFire>();
+        world.register::<Burning>();
         world.register::<FireSeat>();
         world.register::<PointLight>();
         world.register::<FireLight>();

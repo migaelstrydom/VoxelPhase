@@ -17,6 +17,7 @@
 //! runs before `TerrainAnchorSystem` and `HeldTilesSystem`.
 
 use crate::burst::Burstable;
+use crate::fire::components::Flammable;
 use specs::{RunNow, World, WorldExt};
 
 use crate::cleave::{BrittleSolid, SolidCleaveSystem, SolidShareSystem};
@@ -62,6 +63,7 @@ pub fn register(world: &mut World) {
     world.register::<Burstable>();
     world.register::<TerrainAnchored>();
     world.register::<HeldTiles>();
+    world.register::<Flammable>();
     world.register::<PlantPiece>();
     world.register::<Foliage>();
     world.register::<Plumbing>();

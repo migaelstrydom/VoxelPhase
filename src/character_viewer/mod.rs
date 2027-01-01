@@ -7,6 +7,7 @@ mod crossing_scenarios;
 mod cues;
 mod driver;
 mod ferry_scenarios;
+mod fire_scenarios;
 mod garden_scenarios;
 mod harm_scenarios;
 mod haul_scenarios;

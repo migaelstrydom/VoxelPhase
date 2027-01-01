@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::core::command_buffer::ManagedCommandBuffer;
 use crate::core::error::EngineResult;
 use crate::core::vulkan_context::VulkanContext;
+use crate::rendering::burn_buffer::BurnBuffer;
 use crate::rendering::frame::FrameData;
 use crate::rendering::profile::{GpuTimer, RenderProfile};
 use crate::rendering::stain_buffer::StainBuffer;
@@ -32,6 +33,8 @@ pub struct InFlightFrame {
     pub surfaces: SurfaceBuffer,
     /// The stains on the ground, as the terrain's shader reads them.
     pub stains: StainBuffer,
+    /// How burning bodies are charred, as the surface shader reads it.
+    pub burns: BurnBuffer,
     /// Timestamps the frame's GPU spans.
     pub timer: GpuTimer,
     /// The CPU side of the frame last submitted from this slot, waiting for
@@ -47,6 +50,7 @@ impl InFlightFrame {
             data: FrameData::new(Arc::clone(&context.device))?,
             surfaces: SurfaceBuffer::new(Arc::clone(&context.device))?,
             stains: StainBuffer::new(Arc::clone(&context.device))?,
+            burns: BurnBuffer::new(Arc::clone(&context.device))?,
             timer: GpuTimer::new(context)?,
             parked: None,
         })
@@ -68,6 +72,7 @@ impl InFlightFrame {
         self.data.begin_frame();
         self.surfaces.begin_frame();
         self.stains.begin_frame();
+        self.burns.begin_frame();
     }
 
     /// Hold the recorded frame's profile until its GPU times can be read.

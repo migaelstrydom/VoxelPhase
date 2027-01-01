@@ -38,8 +38,8 @@ use super::moves::lob;
 use super::pace::player_pace;
 use super::scenario::{CameraRig, Judged, Scenario};
 use super::{
-    cavalcade_scenarios, crossing_scenarios, ferry_scenarios, garden_scenarios, harm_scenarios,
-    haul_scenarios, high_water_scenarios, ledge_scenarios, outcrop_scenarios,
+    cavalcade_scenarios, crossing_scenarios, ferry_scenarios, fire_scenarios, garden_scenarios,
+    harm_scenarios, haul_scenarios, high_water_scenarios, ledge_scenarios, outcrop_scenarios,
     platform_room_scenarios, room_scenarios, shock_scenarios, shrub_scenarios, thistle_scenarios,
     traversal_scenarios, turning,
 };
@@ -634,6 +634,7 @@ pub fn catalogue() -> Vec<Scenario> {
     scenarios.extend(ledge_scenarios::catalogue());
     scenarios.extend(outcrop_scenarios::catalogue());
     scenarios.extend(shrub_scenarios::catalogue());
+    scenarios.extend(fire_scenarios::catalogue());
     scenarios.extend(room_scenarios::catalogue());
     scenarios.extend(platform_room_scenarios::catalogue());
     scenarios.extend(crossing_scenarios::catalogue());

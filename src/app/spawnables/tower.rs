@@ -105,7 +105,7 @@ impl Spawnable for TowerDef {
                     .with(RigidBodyComponent(body_handle))
                     .with(ModelInstance::new(model))
                     .with(Renderable)
-                    .with(Flammable::wood())
+                    .with(Flammable)
                     .build(),
             );
 

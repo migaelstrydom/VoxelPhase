@@ -144,7 +144,7 @@ pub fn run(scenario: &Scenario, config: &RunConfig) -> EngineResult<Take> {
         }
         let asked_speed = asked_speed(&harness, character, &intent);
         drive(&mut harness, character, intent);
-        let (eye, look) = scenario.camera.frame(body, surface);
+        let (eye, look) = scenario.camera.frame(time, body, surface);
         harness.place_camera(eye, look);
         harness.step();
         if let Some(audit) = &mut water {

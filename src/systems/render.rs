@@ -3,11 +3,11 @@ use crate::animation::critter::CritterAnimator;
 use crate::animation::CharacterAnimator;
 use crate::components::{
     CameraComponent, MaterialModulation, ModelInstance, Orientation, PoseFrame, PosedModel,
-    Position, ProceduralMesh, Renderable, RigidBodyComponent, Rotation, TerrainMeshInstance,
+    Position, ProceduralMesh, Renderable, Rotation, TerrainMeshInstance,
 };
 use crate::core::error::{EngineError, EngineResult};
 use crate::debug::{DebugConfig, DebugLines, DebugLog, DebugOverlays};
-use crate::fire::components::{FireSeat, OnFire};
+use crate::fire::{Burning, TongueMesh};
 use crate::force_field::{ring_draws, ring_model, ColumnMesh, ForceFieldVisual};
 use crate::hud::{Hud, HudContext};
 use crate::light_shaft::{LightShaft, ShaftMesh};
@@ -127,36 +127,6 @@ pub struct RenderSystem {
 #[derive(Default)]
 pub struct FrameStart(pub Option<std::time::Instant>);
 
-/// Compute the fire volume scale from an entity's collider bounding radius.
-fn fire_volume_scale(
-    physics_world: &crate::physics::PhysicsWorld,
-    rb: &RigidBodyComponent,
-) -> Vector3<f32> {
-    let default = Vector3::new(1.0, 1.5, 1.0);
-    let body = match physics_world.body(rb.0) {
-        Some(b) => b,
-        None => return default,
-    };
-    let ch = match body.colliders().first() {
-        Some(&c) => c,
-        None => return default,
-    };
-    match physics_world.collider(ch) {
-        Some(collider) => {
-            let r = collider.shape().bounding_radius();
-            Vector3::new(r * 2.0, r * 3.0, r * 2.0)
-        }
-        None => default,
-    }
-}
-
-/// Build the volume-to-world matrix: translates so the volume base is centered
-/// on the entity position, then scales to the fire volume dimensions.
-fn fire_volume_to_world(pos: &Vector3<f32>, scale: &Vector3<f32>) -> Matrix4<f32> {
-    let offset = Vector3::new(-scale.x * 0.5, 0.0, -scale.z * 0.5);
-    Matrix4::new_translation(&(pos + offset)) * Matrix4::new_nonuniform_scaling(scale)
-}
-
 /// The name an entity's reflection probe is held under: its index and its
 /// generation, so an entity that reuses a freed index is a new owner.
 pub fn probe_owner(entity: Entity) -> ProbeOwner {
@@ -267,9 +237,7 @@ impl<'a> System<'a> for RenderSystem {
         ReadStorage<'a, Renderable>,
         WriteStorage<'a, CameraComponent>,
         RebuiltMeshes<'a>,
-        (ReadStorage<'a, OnFire>, ReadStorage<'a, FireSeat>),
-        ReadStorage<'a, RigidBodyComponent>,
-        ReadExpect<'a, super::PhysicsResource>,
+        ReadStorage<'a, Burning>,
         Read<'a, FrameStart>,
         (Read<'a, ActiveLights>, Read<'a, Stains>),
         Read<'a, AimState>,
@@ -299,9 +267,7 @@ impl<'a> System<'a> for RenderSystem {
             renderables,
             mut camera_components,
             mut rebuilt,
-            (on_fires, fire_seats),
-            rigid_bodies,
-            physics_resource,
+            burnings,
             frame_start,
             (active_lights, stains),
             aim_state,
@@ -325,48 +291,6 @@ impl<'a> System<'a> for RenderSystem {
         let camera_data = &camera.0;
         let view_matrix = camera_data.get_view_matrix();
         let proj_matrix = camera_data.get_projection_matrix();
-
-        // Sync fire GPU resources with OnFire ECS components
-        {
-            let physics_world = &physics_resource.world;
-
-            // Remove fires for entities that are no longer on fire
-            let to_remove: Vec<specs::Entity> = renderer
-                .active_fires
-                .iter()
-                .filter(|(e, _)| !on_fires.contains(*e))
-                .map(|(e, _)| *e)
-                .collect();
-            for entity in to_remove {
-                renderer.remove_active_fire(entity);
-            }
-
-            // Follow each burning entity's fuel and position, creating a fire
-            // for one newly ignited.
-            for (entity, on_fire, pos, rb) in
-                (&entities, &on_fires, &positions, &rigid_bodies).join()
-            {
-                let volume_to_world = match fire_seats.get(entity) {
-                    Some(seat) => {
-                        let turned = orientations.get(entity).map(|o| o.0).unwrap_or_default();
-                        fire_volume_to_world(&seat.world_base(pos.0, turned), &seat.size)
-                    }
-                    None => {
-                        let scale = fire_volume_scale(physics_world, rb);
-                        fire_volume_to_world(&pos.0, &scale)
-                    }
-                };
-                match renderer.active_fires.iter_mut().find(|(e, _)| *e == entity) {
-                    Some((_, fire)) => {
-                        fire.fuel_remaining = on_fire.fuel_remaining;
-                        fire.volume_to_world = volume_to_world;
-                    }
-                    None => {
-                        renderer.create_active_fire(entity, volume_to_world, on_fire.fuel_remaining)
-                    }
-                }
-            }
-        }
 
         match renderer.begin_frame() {
             Ok((draw_cb, present_index)) => {
@@ -452,6 +376,13 @@ impl<'a> System<'a> for RenderSystem {
                             .get(entity)
                             .map(|m| m.0)
                             .unwrap_or(SurfaceModulation::IDENTITY);
+                        let modulation = match burnings.get(entity) {
+                            Some(fire) => modulation.charred(
+                                renderer.push_burn_map(fire, &world_matrix),
+                                fire.leaves_left(),
+                            ),
+                            None => modulation,
+                        };
 
                         if let Err(e) = renderer.draw_model(
                             draw_cb,
@@ -514,6 +445,24 @@ impl<'a> System<'a> for RenderSystem {
                                     e
                                 ),
                             }
+                        }
+                    }
+
+                    // Flames: light, sorted with the glass.
+                    for (entity, fire, pos) in (&entities, &burnings, &positions).join() {
+                        let body_to_world = Matrix4::new_translation(&pos.0)
+                            * entity_rotation(entity, &orientations, &rotations);
+                        let flames = TongueMesh::of(fire, &body_to_world, &camera_data.position);
+                        if flames.is_empty() {
+                            continue;
+                        }
+                        if let Err(e) = renderer.draw_flames(
+                            draw_cb,
+                            &flames,
+                            &material_manager,
+                            &texture_manager,
+                        ) {
+                            log::error!("RenderSystem: Failed to draw flames: {}", e);
                         }
                     }
 

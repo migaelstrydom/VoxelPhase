@@ -1,5 +1,6 @@
 //! Rendering module: Vulkan-based graphics pipeline and resources.
 
+pub mod burn_buffer;
 pub mod camera;
 pub mod carving;
 pub mod colour;

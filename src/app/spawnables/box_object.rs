@@ -193,7 +193,7 @@ fn spawn_box_entity(
         .with(Renderable);
 
     if flammable {
-        builder = builder.with(Flammable::wood());
+        builder = builder.with(Flammable);
     }
 
     builder.build()

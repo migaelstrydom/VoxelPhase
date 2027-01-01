@@ -101,12 +101,13 @@ const USAGE: &str =
                         [--from F] [--to F]
                         [--fps HZ] [--width W] [--height H] [--columns C]
                         [--every N] [--out <sheet.png>]
-                        [--azimuth DEG] [--elevation DEG] [--distance M]";
+                        [--azimuth DEG] [--orbit DEG/S] [--elevation DEG] [--distance M]";
 
 /// Camera settings given on the command line, overriding the scenario's.
 #[derive(Default)]
 struct CameraOverride {
     azimuth: Option<f32>,
+    orbit: Option<f32>,
     elevation: Option<f32>,
     distance: Option<f32>,
 }
@@ -357,6 +358,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
             "--every" => every = parse(&value("--every")?)?,
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--azimuth" => camera.azimuth = Some(parse(&value("--azimuth")?)?),
+            "--orbit" => camera.orbit = Some(parse(&value("--orbit")?)?),
             "--elevation" => camera.elevation = Some(parse(&value("--elevation")?)?),
             "--distance" => camera.distance = Some(parse(&value("--distance")?)?),
             name if !name.starts_with("--") && which.is_none() => which = Some(name.to_string()),
@@ -395,6 +397,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
         }
         let rig = &mut scenario.camera;
         rig.azimuth = camera.azimuth.unwrap_or(rig.azimuth);
+        rig.orbit = camera.orbit.unwrap_or(rig.orbit);
         rig.elevation = camera.elevation.unwrap_or(rig.elevation);
         rig.distance = camera.distance.unwrap_or(rig.distance);
     }

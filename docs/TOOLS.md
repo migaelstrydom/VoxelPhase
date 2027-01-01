@@ -102,6 +102,7 @@ the plan drive the character, as it does in game unless F8 turns it off.
 | `ledge_*` | Catch, hang from, shimmy along, drop off, back-jump from and climb the Ledge Garden's walls and box, and its natural lips (`ledge_lip_*`: rounded, swollen, slanting, leaning out, winding) (`LEDGE_GRABS.md`). |
 | `outcrop_doorway`, `outcrop_over` | Run through the two glazed arches of the test arena's big dome, bursting both; hop onto a smaller dome and walk over it. |
 | `shrub_*` | Wade through the Shrub Garden's hedge, blast a shrub loose, kick a loose clump and shove one off the terrace (`FOLIAGE.md`). |
+| `fire_*` | In the Fire Garden: a grenade beside the timber, the hedge and the trees, each left to burn out, and the brazier lit by walking up to it. |
 | `harm_*` | Walk off a 9.6 m plateau; set off a grenade at a wall close by, walked clear of (knocked onto the front, the back, or over sideways) and stood by (knocked down hardest, down longest) (`src/harm/`). The `harm` transitions name each blow's band and how sudden it was; a knockdown shows as `down`, `gathering` and `rising`; the pose column names the posture the knocked-down figure is drawn in (`animation::humanoid::down`). |
 | `room_*`, `crossing`, `high_water` | Play the puzzle rooms (`levels/rooms/`), `levels/peak_to_peak.level.ron` or `levels/high_water.level.ron` through from the first throw to the exit. |
 | `fizzle_*` | Throw a grenade into deep water, off a pier and afloat, and into the shallows off a beach, where it goes out (`src/fizzle/`). |
@@ -118,6 +119,8 @@ platform due at a stop or docked there, a place reached, the solids taken, a sho
 the nearest solid. A cue that never came is printed as `cue missed` in every report mode, a wait for
 a platform where none stops and a script that boards two crafts are refused, and a run judged by its
 level's objective that is not won fails the tool.
+
+`--orbit DEG/S` takes the camera round what it watches. Use it on anything drawn turned to the camera (flames, sheets of water): a still camera cannot show that it slides.
 
 ## `fit_probe`
 

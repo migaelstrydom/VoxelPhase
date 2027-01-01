@@ -1,22 +1,30 @@
 //! Fire-related ECS systems.
 //!
-//! `FireIgnitionSystem` detects explosions near flammable entities and sets
-//! them on fire. `FireCleanupSystem` removes the `OnFire` component when fuel
-//! is exhausted. GPU simulation and rendering are driven by `RenderSystem`.
+//! `FireIgnitionSystem` sets alight what is flammable and near an explosion.
+//! `BurnSystem` gives each fire its [`Burning`], ages it, and puts it out when
+//! the last of it has burnt. `FireShareSystem` leaves every piece of a body
+//! that breaks the fire that was on it.
 
-use specs::{Entities, Join, Read, ReadStorage, System, WriteStorage};
+use nalgebra::{Isometry3, Point3, Vector3};
+use specs::{Entities, Join, LendJoin, Read, ReadStorage, System, Write, WriteStorage};
 
-use crate::components::Position;
+use crate::components::{ModelInstance, Orientation, Position, RigidBodyComponent};
 use crate::explosion::Explosion;
+use crate::fracture::PieceSplits;
+use crate::rendering::material::{MaterialId, MaterialManager};
+use crate::rendering::surface_source::SurfaceSource;
+use crate::systems::PhysicsResource;
+use crate::terrain::TerrainWorld;
 use crate::time::Time;
 
-use super::components::{Flammable, OnFire};
+use super::components::{FireSeat, Flammable, OnFire};
+use super::{BurnPoints, Burning, Tinder};
 
-/// Ignites flammable entities caught in an explosion's blast radius.
+/// Ignites flammable entities caught in an explosion's blast radius, once
+/// each: what has burnt does not burn again.
 ///
-/// Runs after `ExplosionSystem` (which marks explosions as processed).
-/// Only unprocessed explosions trigger ignition — but we read the explosion
-/// before it's deleted, in the same frame.
+/// Runs after `ExplosionSystem`, which marks explosions as processed; they
+/// are deleted at the frame's end, and are still here to read.
 pub struct FireIgnitionSystem;
 
 impl<'a> System<'a> for FireIgnitionSystem {
@@ -25,91 +33,195 @@ impl<'a> System<'a> for FireIgnitionSystem {
         ReadStorage<'a, Explosion>,
         ReadStorage<'a, Flammable>,
         ReadStorage<'a, Position>,
+        ReadStorage<'a, Burning>,
         WriteStorage<'a, OnFire>,
     );
 
     fn run(&mut self, data: Self::SystemData) {
-        let (entities, explosions, flammables, positions, mut on_fires) = data;
-
-        // Collect explosions that fired this frame (processed by ExplosionSystem
-        // but not yet deleted — entity deletion is deferred until world.maintain()).
-        let active_explosions: Vec<_> = (&explosions)
-            .join()
-            .map(|e| (e.center, e.blast_radius))
-            .collect();
-
-        if active_explosions.is_empty() {
-            return;
-        }
-
-        // Check each flammable entity against each explosion
-        let ignitions: Vec<_> = (&entities, &flammables, &positions, !&on_fires)
-            .join()
-            .filter_map(|(entity, flammable, pos, _)| {
-                for &(center, blast_radius) in &active_explosions {
-                    let distance = (pos.0 - center.coords).magnitude();
-                    if distance < blast_radius {
-                        let falloff = 1.0 - (distance / blast_radius);
-                        let fuel = flammable.fuel * falloff;
-                        return Some((entity, fuel));
-                    }
-                }
-                None
-            })
-            .collect();
-
-        for (entity, fuel) in ignitions {
-            let _ = on_fires.insert(
-                entity,
-                OnFire {
-                    fuel_remaining: fuel,
-                    burn_time: 0.0,
-                    burnt_out_for: 0.0,
-                },
-            );
+        let (entities, explosions, flammables, positions, burnings, mut on_fires) = data;
+        for blast in (&explosions).join() {
+            let caught: Vec<_> = (&entities, &flammables, &positions, !&burnings, !&on_fires)
+                .join()
+                .filter(|(_, _, at, _, _)| (at.0 - blast.center.coords).norm() < blast.blast_radius)
+                .map(|(entity, ..)| entity)
+                .collect();
+            for entity in caught {
+                let _ = on_fires.insert(entity, OnFire::caught(blast.center));
+            }
         }
     }
 }
 
-/// Ticks down fuel and burn time on burning entities, then removes `OnFire`
-/// when fuel is exhausted and a grace period has elapsed.
-pub struct FireCleanupSystem;
+/// What a material burns as.
+fn tinder_of(materials: Option<&MaterialManager>, id: MaterialId) -> Tinder {
+    let leafy = materials.is_some_and(|materials| {
+        let source = materials.get_surface_params(id).source;
+        source.contains(SurfaceSource::FOLIAGE)
+    });
+    if leafy {
+        Tinder::Leaves
+    } else {
+        Tinder::Wood
+    }
+}
 
-/// Rate at which ECS fuel_remaining is consumed per second.
-/// This controls how long the fire *exists* (source injection fades with fuel).
-/// Separate from FireSimParams::burn_rate which controls per-voxel GPU fuel.
-/// With fuel=20, fire lasts about 67 seconds.
-const FUEL_BURN_RATE: f32 = 0.3;
+/// Where an entity stands.
+fn pose_of(position: &Position, orientation: Option<&Orientation>) -> Isometry3<f32> {
+    let turned = orientation.map(|o| o.0).unwrap_or_default();
+    Isometry3::from_parts(position.0.into(), turned)
+}
 
-/// Seconds a fire is kept after its fuel runs out, while the volume, no
-/// longer fed, burns off and its smoke rises and thins.
-const SMOKE_GRACE: f32 = 2.0;
+/// Shares a burning body's fire out among its pieces when it breaks, and
+/// leaves pieces of what is flammable flammable.
+///
+/// Runs once the pieces have their models.
+pub struct FireShareSystem;
 
-impl<'a> System<'a> for FireCleanupSystem {
-    type SystemData = (Entities<'a>, WriteStorage<'a, OnFire>, Read<'a, Time>);
+impl<'a> System<'a> for FireShareSystem {
+    type SystemData = (
+        Read<'a, PieceSplits>,
+        Option<Read<'a, MaterialManager>>,
+        ReadStorage<'a, ModelInstance>,
+        ReadStorage<'a, Position>,
+        ReadStorage<'a, Orientation>,
+        WriteStorage<'a, Flammable>,
+        WriteStorage<'a, OnFire>,
+        WriteStorage<'a, Burning>,
+    );
 
-    fn run(&mut self, data: Self::SystemData) {
-        let (entities, mut on_fires, time) = data;
+    fn run(
+        &mut self,
+        (
+            splits,
+            materials,
+            models,
+            positions,
+            orientations,
+            mut flammables,
+            mut on_fires,
+            mut burnings,
+        ): Self::SystemData,
+    ) {
+        for split in splits.iter() {
+            if flammables.contains(split.from) {
+                let _ = flammables.insert(split.piece, Flammable);
+            }
+            let Some(whole) = burnings.get(split.from) else {
+                continue;
+            };
+            let shares = [split.piece, split.from].map(|entity| {
+                let look = &models.get(entity)?.model;
+                let pose = pose_of(positions.get(entity)?, orientations.get(entity));
+                let points = BurnPoints::over(look, |id| tinder_of(materials.as_deref(), id));
+                Some((entity, whole.carried_to(points, &pose)))
+            });
+            let alight = on_fires.get(split.from).cloned();
+            for (entity, share) in shares.into_iter().flatten() {
+                let _ = burnings.insert(entity, share);
+            }
+            if let Some(fire) = alight {
+                let _ = on_fires.insert(split.piece, fire);
+            }
+        }
+    }
+}
+
+/// Gives every fire its [`Burning`]: over its entity's look, or in its seat;
+/// ages each, and takes `OnFire` from those that are out. The [`Burning`]
+/// stays: what burnt stays burnt. What was all leaves is then gone.
+pub struct BurnSystem;
+
+impl<'a> System<'a> for BurnSystem {
+    type SystemData = (
+        Entities<'a>,
+        Read<'a, Time>,
+        Option<Read<'a, MaterialManager>>,
+        Option<Read<'a, TerrainWorld>>,
+        Option<Write<'a, PhysicsResource>>,
+        ReadStorage<'a, RigidBodyComponent>,
+        ReadStorage<'a, ModelInstance>,
+        ReadStorage<'a, Position>,
+        ReadStorage<'a, Orientation>,
+        ReadStorage<'a, FireSeat>,
+        WriteStorage<'a, OnFire>,
+        WriteStorage<'a, Burning>,
+    );
+
+    fn run(
+        &mut self,
+        (
+            entities,
+            time,
+            materials,
+            terrain,
+            mut physics,
+            bodies,
+            models,
+            positions,
+            orientations,
+            seats,
+            mut on_fires,
+            mut burnings,
+        ): Self::SystemData,
+    ) {
         let dt = time.delta_seconds();
 
-        // Tick fuel and burn time, and once the fuel is gone the grace period.
-        for fire in (&mut on_fires).join() {
-            fire.burn_time += dt;
-            if fire.fuel_remaining <= 0.0 {
-                fire.burnt_out_for += dt;
-            }
-            fire.fuel_remaining = (fire.fuel_remaining - FUEL_BURN_RATE * dt).max(0.0);
+        let begun: Vec<_> = (&entities, &on_fires, &positions, !&burnings)
+            .join()
+            .filter_map(|(entity, fire, position, _)| {
+                let Some(from) = fire.from else {
+                    return Some((entity, Burning::tended(seats.get(entity)?)));
+                };
+                let pose = pose_of(position, orientations.get(entity));
+                let mut look = BurnPoints::over(&models.get(entity)?.model, |id| {
+                    tinder_of(materials.as_deref(), id)
+                });
+                // Roots and whatever else is in the ground do not burn.
+                if let Some(terrain) = &terrain {
+                    look.points.retain(|point| {
+                        let at: Point3<f32> = pose * point.position;
+                        !terrain.is_mesh_solid_at(at.x, at.y, at.z)
+                    });
+                }
+                let to_body = pose.inverse();
+                let up = to_body * Vector3::y();
+                Some((entity, Burning::caught(look, to_body * from, up)))
+            })
+            .collect();
+        for (entity, burning) in begun {
+            let _ = burnings.insert(entity, burning);
         }
 
-        // Remove fires whose smoke has had its grace period to clear.
-        let extinguished: Vec<_> = (&entities, &on_fires)
-            .join()
-            .filter(|(_, fire)| fire.burnt_out_for > SMOKE_GRACE)
-            .map(|(entity, _)| entity)
-            .collect();
-
-        for entity in extinguished {
-            on_fires.remove(entity);
+        let mut over = Vec::new();
+        let burning_bodies = (
+            &entities,
+            &mut burnings,
+            &positions,
+            (&mut on_fires).maybe(),
+        );
+        for (entity, burning, position, fire) in burning_bodies.join() {
+            match fire {
+                Some(fire) => {
+                    fire.burn_time += dt;
+                    burning.advance(dt, pose_of(position, orientations.get(entity)));
+                    if burning.is_out() {
+                        over.push(entity);
+                    }
+                }
+                // Put out by what lit it, as a brazier knocked over is.
+                None if !burning.is_out() => over.push(entity),
+                None => {}
+            }
+        }
+        for entity in over {
+            if on_fires.remove(entity).is_none() {
+                burnings.remove(entity);
+            } else if burnings.get(entity).is_some_and(Burning::is_all_leaves) {
+                if let (Some(physics), Some(body)) = (&mut physics, bodies.get(entity)) {
+                    physics.world.remove_body(body.0);
+                }
+                let _ = entities.delete(entity);
+            }
         }
     }
 }
@@ -120,32 +232,68 @@ mod tests {
 
     use super::*;
 
-    /// A fire is kept for the grace period after its fuel runs out, however
-    /// long it had been burning, so its smoke clears rather than vanishing.
-    #[test]
-    fn a_burnt_out_fire_is_kept_while_its_smoke_clears() {
-        let dt = 0.1;
+    fn world() -> World {
         let mut world = World::new();
+        world.register::<ModelInstance>();
+        world.register::<RigidBodyComponent>();
+        world.register::<Position>();
+        world.register::<Orientation>();
+        world.register::<FireSeat>();
         world.register::<OnFire>();
-        world.insert(Time::fixed(dt));
+        world.register::<Burning>();
+        world.register::<Flammable>();
+        world.register::<Explosion>();
+        world.insert(Time::fixed(0.1));
+        world
+    }
+
+    #[test]
+    fn a_tended_fire_burns_until_it_is_put_out_and_can_be_lit_again() {
+        let mut world = world();
+        let seat = FireSeat {
+            base: Vector3::zeros(),
+            size: Vector3::new(0.5, 0.8, 0.5),
+        };
         let entity = world
             .create_entity()
-            .with(OnFire {
-                fuel_remaining: FUEL_BURN_RATE * dt,
-                burn_time: 30.0,
-                burnt_out_for: 0.0,
-            })
+            .with(Position(Vector3::zeros()))
+            .with(seat)
+            .with(OnFire::everlasting())
             .build();
+        let burning = |world: &World| world.read_storage::<Burning>().contains(entity);
 
-        let mut cleanup = FireCleanupSystem;
-        cleanup.run_now(&world);
-        let burning = |world: &World| world.read_storage::<OnFire>().contains(entity);
-        assert!(burning(&world), "removed the frame its fuel ran out");
-
-        let frames = (SMOKE_GRACE / dt).ceil() as usize + 1;
-        for _ in 0..frames {
-            cleanup.run_now(&world);
+        for _ in 0..1000 {
+            BurnSystem.run_now(&world);
         }
-        assert!(!burning(&world), "kept after the grace period");
+        assert!(burning(&world));
+        assert!(world.read_storage::<OnFire>().contains(entity));
+
+        world.write_storage::<OnFire>().remove(entity);
+        BurnSystem.run_now(&world);
+        assert!(!burning(&world));
+    }
+
+    #[test]
+    fn a_blast_lights_only_what_is_flammable_and_near() {
+        let mut world = world();
+        world
+            .create_entity()
+            .with(Explosion::new(Point3::origin()))
+            .build();
+        let mut stand = |x: f32, flammable: bool| {
+            let mut entity = world
+                .create_entity()
+                .with(Position(Vector3::new(x, 0.0, 0.0)));
+            if flammable {
+                entity = entity.with(Flammable);
+            }
+            entity.build()
+        };
+        let (near, stone, far) = (stand(2.0, true), stand(2.0, false), stand(50.0, true));
+        FireIgnitionSystem.run_now(&world);
+        let alight = world.read_storage::<OnFire>();
+        assert!(alight.contains(near));
+        assert!(!alight.contains(stone));
+        assert!(!alight.contains(far));
     }
 }

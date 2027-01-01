@@ -23,6 +23,11 @@
 #include "moss.glsl"
 #include "foliage.glsl"
 #include "stain.glsl"
+#include "burn.glsl"
+
+// Whether this is the pipeline for what burns or has burnt. Compiled out of
+// the other, which must hold no discard.
+layout(constant_id = 0) const bool BURNS = false;
 
 // `centroid`: read at a point of the triangle. The pixel's middle may lie well
 // outside a small one that covers only some of its samples, where a value runs
@@ -246,6 +251,20 @@ void main() {
         normal = normalize(mix(normal, geometric_normal, stained.flatten) + stained.bump);
     }
 
+    vec3 burn_glow = vec3(0.0);
+    if (BURNS && materialBurnMap() != 0u) {
+        vec2 state = burnState(materialBurnMap() - 1u, inWorldPos);
+        Burnt burnt = foliage
+            ? burntLeaves(state.x, state.y, inModelPos)
+            : burntWood(state.x, state.y, inModelPos);
+        if (burnt.gone) {
+            discard;
+        }
+        albedo = mix(albedo, burnt.char_colour, burnt.charred);
+        gloss *= 1.0 - burnt.charred;
+        burn_glow = burnt.glow;
+    }
+
     SurfaceSample surface;
     surface.albedo = albedo;
     surface.normal = normal;
@@ -293,6 +312,7 @@ void main() {
                      + shadeAmbient(surface, scene.ambient_colour.rgb, scene.bounce_colour.rgb))
                       * pileDepthShade(surface, pile)
                   + materialEmissive()
+                  + burn_glow
                   + pileSunResponse(surface, sun, pile) * sun_visibility
                   + pileSkyResponse(surface, sun.direction, pile);
 

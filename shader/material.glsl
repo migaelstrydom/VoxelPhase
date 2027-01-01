@@ -92,6 +92,9 @@ const uint NO_PROBE = 0xFFFFFFFFu;
 /// reflection.glsl.
 uint materialProbe() { return materialSurface().control.z; }
 
+// The body's burn map, counted from 1; 0 for a body that has never burnt.
+uint materialBurnMap() { return materialSurface().control.w; }
+
 /// Fraction of the pixel this surface claims when viewed head-on, before the
 /// Fresnel gain at grazing angles. 1 for everything but glass and ice.
 float materialOpacity() { return materialSurface().optics.x; }

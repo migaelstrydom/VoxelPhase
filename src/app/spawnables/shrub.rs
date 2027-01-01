@@ -20,6 +20,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fire::components::Flammable;
 use crate::foliage::{Foliage, LeafCore, Rooting, ShrubSpec, SkinSpec};
 use crate::rendering::colour::Colour;
 use crate::rendering::material::{Material, MaterialId, SurfaceFinish};
@@ -118,6 +119,7 @@ impl Spawnable for ShrubDef {
             .with(Orientation(pose.rotation))
             .with(ModelInstance::new(skin.model(materials[0])))
             .with(clump)
+            .with(Flammable)
             .with(Renderable);
         if let Some(body) = body {
             entity = entity

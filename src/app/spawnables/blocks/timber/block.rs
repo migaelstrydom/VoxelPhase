@@ -131,7 +131,7 @@ impl Spawnable for TimberDef {
             look,
         }
         .spawn(world);
-        vec![entity.with(Flammable::wood()).build()]
+        vec![entity.with(Flammable).build()]
     }
 }
 

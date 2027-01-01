@@ -18,6 +18,7 @@ use crate::components::{
     ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
 };
 use crate::core::error::EngineResult;
+use crate::fire::components::Flammable;
 use crate::footing::TerrainAnchored;
 use crate::plants::{
     BarkSpec, GrownPlant, Joinery, LimbKind, Plant, PlantDrawing, PlantLook, PlantPiece,
@@ -157,6 +158,7 @@ pub fn spawn_plant(
         .with(RigidBodyComponent(built.body))
         .with(ModelInstance::new(model))
         .with(Renderable)
+        .with(Flammable)
         .with(looks)
         .with(joinery.fracture(built.graph))
         // Let go when the ground under its foot is blown away.

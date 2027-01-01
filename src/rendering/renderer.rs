@@ -24,9 +24,11 @@ use crate::core::command_buffer::ManagedCommandBuffer;
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
 use crate::fire::renderer::{ActiveFire, FireRenderer};
+use crate::fire::{Burning, TongueMesh};
 use crate::lighting::ActiveLights;
 use crate::model::{MeshPrimitive, Model};
 use crate::particles::{Particle, ParticlePool, ParticleRenderer};
+use crate::rendering::burn_buffer::{BurnBuffer, BurnSlot};
 use crate::rendering::descriptors::DescriptorManager;
 use crate::rendering::detail::{largest_scale, DetailSelector};
 use crate::rendering::draw_request::{ModelDraw, Shading};
@@ -51,6 +53,7 @@ use crate::rendering::shadow::{
 use crate::rendering::sky::SkyRenderer;
 use crate::rendering::stain_buffer::StainBuffer;
 use crate::rendering::surface_buffer::SurfaceBuffer;
+use crate::rendering::surface_source::SurfaceSource;
 use crate::rendering::target::frame_targets::DEPTH_FORMAT;
 use crate::rendering::target::{
     AcquiredFrame, FrameOutput, FrameTargets, OffscreenOutput, Screenshot, SurfaceInfo,
@@ -123,6 +126,9 @@ enum InProbes {
     Bounded,
 }
 
+/// The share of its leaves a body must have left for them to cast a shadow.
+const LEAVES_CAST: f32 = 0.45;
+
 /// How a mesh draw participates in the frame beyond issuing its own triangles.
 ///
 /// Grouped rather than passed as loose flags so that adding a pass does not
@@ -184,6 +190,12 @@ impl DrawOptions {
         shading: BlendedShading::ForceField,
     };
 
+    /// A body's flames: drawn as a force-field column is.
+    const FLAME: Self = Self {
+        shading: BlendedShading::Flame,
+        ..Self::FORCE_FIELD
+    };
+
     /// A shaft of light: drawn as a force-field column is.
     const LIGHT_SHAFT: Self = Self {
         shading: BlendedShading::LightShaft,
@@ -217,6 +229,8 @@ struct HeldDraw {
     geometry: GeometryDraw,
     /// Whether the debug backface wireframe goes over it.
     wireframe: bool,
+    /// Whether it is a surface that burns or has burnt.
+    burning: bool,
 }
 
 /// The camera a frame's sky is drawn for.
@@ -436,6 +450,7 @@ impl Renderer {
             );
             descriptors.update_surface_table(slot, frame.surfaces.buffer(), SurfaceBuffer::SIZE);
             descriptors.update_stain_table(slot, frame.stains.buffer(), StainBuffer::SIZE);
+            descriptors.update_burn_table(slot, frame.burns.buffer(), BurnBuffer::SIZE);
         }
         descriptors.update_shadow_map(shadow.map().view.handle(), SHADOW_SAMPLED_LAYOUT);
         descriptors.update_reflection_probes(probes.atlas().view.handle(), probes.atlas().sampler);
@@ -927,6 +942,15 @@ impl Renderer {
                 let mut surface = material_manager
                     .get_surface_params(primitive.material)
                     .modulated(modulation);
+                let mut options = options;
+                if surface.source.contains(SurfaceSource::FOLIAGE) {
+                    if modulation.leaves <= 0.0 {
+                        continue;
+                    }
+                    // The shadow map draws leaves whole: once most are burnt
+                    // away, no shadow is nearer the truth.
+                    options.casts_shadow &= modulation.leaves > LEAVES_CAST;
+                }
                 if surface.reflects == Reflects::Surroundings {
                     surface = surface.with_probe(probe);
                 }
@@ -1070,7 +1094,7 @@ impl Renderer {
             self.offer_to_probes(geometry, None, || Some((chunk.sphere, Reach::Ground)));
             if self.camera_view.contains_box(&chunk.bounds) {
                 self.recording.counters.triangles += (geometry.draw.index_count / 3) as u64;
-                self.hold_opaque(geometry, self.debug_wireframe_backfaces);
+                self.hold_opaque(geometry, self.debug_wireframe_backfaces, false);
             }
         }
         self.terrain_scratch = held;
@@ -1201,6 +1225,42 @@ impl Renderer {
             )?,
             DrawOptions::FORCE_FIELD,
         )
+    }
+
+    /// Draw the flames of one burning body, built this frame by
+    /// `fire::tongues`, as light in the sorted blended pass.
+    pub fn draw_flames(
+        &mut self,
+        cb: vk::CommandBuffer,
+        flames: &TongueMesh,
+        material_manager: &MaterialManager,
+        texture_manager: &TextureManager,
+    ) -> EngineResult<()> {
+        self.draw_mesh_internal(
+            cb,
+            &flames.vertices,
+            &flames.indices,
+            &Matrix4::new_translation(&flames.origin),
+            Shading::of(
+                material_manager.fallback_texture(),
+                SurfaceParams::MATTE,
+                texture_manager,
+            )?,
+            DrawOptions::FLAME,
+        )
+    }
+
+    /// Hand over how a body standing at `body_to_world` is charred, for its
+    /// draws this frame to name in their `SurfaceModulation`. `None` for a
+    /// fire that chars nothing, and once the frame has all it can hold.
+    pub fn push_burn_map(
+        &mut self,
+        fire: &Burning,
+        body_to_world: &Matrix4<f32>,
+    ) -> Option<BurnSlot> {
+        let (map, cells) = fire.charring()?;
+        let world_to_grid = map.world_to_grid(body_to_world);
+        self.frame_mut().burns.push(&world_to_grid, &cells)
     }
 
     /// Draw the frame's shafts of light, built this frame in world space by
@@ -1393,7 +1453,7 @@ impl Renderer {
         }
         if in_view {
             self.recording.counters.triangles += (draw_info.index_count / 3) as u64;
-            self.hold_opaque(geometry, wireframe);
+            self.hold_opaque(geometry, wireframe, surface.burn.is_some());
         }
         Ok(())
     }
@@ -1439,11 +1499,12 @@ impl Renderer {
     }
 
     /// Hold an opaque draw back for the scene pass.
-    fn hold_opaque(&mut self, geometry: GeometryDraw, wireframe: bool) {
+    fn hold_opaque(&mut self, geometry: GeometryDraw, wireframe: bool, burning: bool) {
         self.recording.counters.opaque_draws += 1;
         self.opaque_draws.push(HeldDraw {
             geometry,
             wireframe,
+            burning,
         });
     }
 
@@ -1569,7 +1630,12 @@ impl Renderer {
         let mut recorder = self.geometry_recorder(cb);
 
         for held in &self.opaque_draws {
-            recorder.draw(pipeline.opaque, &held.geometry);
+            let solid = if held.burning {
+                pipeline.opaque_burning
+            } else {
+                pipeline.opaque
+            };
+            recorder.draw(solid, &held.geometry);
             if held.wireframe {
                 recorder.overdraw(
                     pipeline.wireframe_backface,
@@ -1730,6 +1796,9 @@ impl Renderer {
                 }
                 BlendedShading::ForceField => {
                     recorder.draw_clipped(pipelines.force_field, &draw.geometry, clip);
+                }
+                BlendedShading::Flame => {
+                    recorder.draw_clipped(pipelines.flame, &draw.geometry, clip);
                 }
                 BlendedShading::LightShaft => {
                     recorder.draw_clipped(pipelines.light_shaft, &draw.geometry, clip);

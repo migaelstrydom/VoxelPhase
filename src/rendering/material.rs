@@ -1,5 +1,6 @@
 use nalgebra::Vector3;
 
+use crate::rendering::burn_buffer::BurnSlot;
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
 use crate::rendering::reflection::{ProbeSlot, Reflects};
@@ -312,6 +313,7 @@ impl Material {
             relief: self.relief,
             reflects: self.reflects,
             probe: None,
+            burn: None,
             projection_anchor: [0.0; 3],
         }
     }
@@ -332,19 +334,34 @@ pub struct SurfaceModulation {
     /// exactly as authored; above 1.0 pushes it further past the bloom
     /// threshold, and 0.0 puts the glow out entirely.
     pub emissive_scale: f32,
+    /// How the object is charred, if it has burnt at all.
+    pub burn: Option<BurnSlot>,
+    /// The share of its leaves that is left: what has burnt away is not drawn.
+    pub leaves: f32,
 }
 
 impl SurfaceModulation {
     /// Draw the material exactly as authored.
     pub const IDENTITY: Self = Self {
         emissive_scale: 1.0,
+        burn: None,
+        leaves: 1.0,
     };
 
     /// Scale the material's emissive luminance.
     pub const fn emissive(scale: f32) -> Self {
         Self {
             emissive_scale: scale,
+            burn: None,
+            leaves: 1.0,
         }
+    }
+
+    /// Char the object by `burn`, with this share of its `leaves` left.
+    pub const fn charred(mut self, burn: Option<BurnSlot>, leaves: f32) -> Self {
+        self.burn = burn;
+        self.leaves = leaves;
+        self
     }
 }
 
@@ -377,7 +394,8 @@ pub struct GpuSurface {
     /// y = blend sharpness, z = grain scale, w = grain strength.
     pub projection: [f32; 4],
 
-    /// x = [`SurfaceSource`] flags, y = grain index, zw spare.
+    /// x = [`SurfaceSource`] flags, y = grain index, z = probe, w = burn map
+    /// ([`BurnSlot::packed`]).
     pub control: [u32; 4],
 
     /// x = head-on opacity, y = reflectance at normal incidence, zw spare.
@@ -439,6 +457,10 @@ pub struct SurfaceParams {
     /// holds one. Set per draw by the renderer, never by a material.
     pub probe: Option<ProbeSlot>,
 
+    /// The burn map of the body this draw is part of, if it has burnt at
+    /// all. Set per draw, never by a material.
+    pub burn: Option<BurnSlot>,
+
     /// Added to model position to address a model-space triplanar albedo.
     /// Read only with [`SurfaceSource::ALBEDO_MODEL_SPACE`]; set per draw.
     pub projection_anchor: [f32; 3],
@@ -457,6 +479,7 @@ impl SurfaceParams {
         relief: 0.0,
         reflects: Reflects::Sky,
         probe: None,
+        burn: None,
         projection_anchor: [0.0; 3],
     };
 
@@ -548,6 +571,7 @@ impl SurfaceParams {
     /// the silhouette glow brightens in step with the surface.
     pub fn modulated(mut self, modulation: SurfaceModulation) -> Self {
         self.emissive[3] *= modulation.emissive_scale;
+        self.burn = modulation.burn;
         self
     }
 
@@ -566,7 +590,7 @@ impl SurfaceParams {
                 self.source.0,
                 self.grain.layer.index(),
                 self.probe.map_or(GpuSurface::NO_PROBE, |slot| slot.0),
-                0,
+                BurnSlot::packed(self.burn),
             ],
             optics: [
                 self.transparency.opacity,

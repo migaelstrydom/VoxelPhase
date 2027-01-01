@@ -17,6 +17,9 @@ pub struct CameraRig {
     /// Compass bearing from the character to the camera, in degrees: 0 looks
     /// from +z, 90 from +x.
     pub azimuth: f32,
+    /// How fast the bearing goes round, in degrees a second. What is drawn
+    /// turned to the camera can only be judged by moving round it.
+    pub orbit: f32,
     /// Height of the camera's line of sight above the horizontal, in degrees.
     pub elevation: f32,
     /// Distance from the point watched, in metres.
@@ -31,6 +34,7 @@ impl CameraRig {
     pub fn side() -> Self {
         Self {
             azimuth: 0.0,
+            orbit: 0.0,
             elevation: 12.0,
             distance: 4.0,
             target: None,
@@ -41,6 +45,7 @@ impl CameraRig {
     pub fn three_quarter() -> Self {
         Self {
             azimuth: 50.0,
+            orbit: 0.0,
             elevation: 20.0,
             distance: 4.0,
             target: None,
@@ -68,15 +73,21 @@ impl CameraRig {
         self
     }
 
-    /// Camera eye and look-at point for a character whose body is at `body`,
+    /// Camera eye and look-at point, `time` seconds into the run, for a character whose body is at `body`,
     /// in water whose still level is `surface` if it is in any: round the
     /// character, or round the point it is set to watch.
     ///
     /// The eye is kept clear of the water: a camera that follows a plunging
     /// body under the surface films the underside of the water, not the
     /// character.
-    pub fn frame(&self, body: Point3<f32>, surface: Option<f32>) -> (Point3<f32>, Point3<f32>) {
-        let (azimuth, elevation) = (self.azimuth.to_radians(), self.elevation.to_radians());
+    pub fn frame(
+        &self,
+        time: f32,
+        body: Point3<f32>,
+        surface: Option<f32>,
+    ) -> (Point3<f32>, Point3<f32>) {
+        let azimuth = (self.azimuth + self.orbit * time).to_radians();
+        let elevation = self.elevation.to_radians();
         let offset = Vector3::new(
             azimuth.sin() * elevation.cos(),
             elevation.sin(),

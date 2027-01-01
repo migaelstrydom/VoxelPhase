@@ -361,7 +361,7 @@ impl Piece {
             .with(ModelInstance::new(model))
             .with(Renderable);
         if flammable {
-            builder = builder.with(Flammable::wood());
+            builder = builder.with(Flammable);
         }
         builder.build()
     }

@@ -130,7 +130,7 @@ impl Spawnable for BoxWallDef {
                         .with(RigidBodyComponent(body_handle))
                         .with(ModelInstance::new(model))
                         .with(Renderable)
-                        .with(Flammable::wood())
+                        .with(Flammable)
                         .build(),
                 );
 

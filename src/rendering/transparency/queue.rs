@@ -55,6 +55,9 @@ pub enum BlendedShading {
     /// A shaft of light, recorded as a force-field column is
     /// (`light_shaft::mesh`).
     LightShaft,
+    /// The flames of one burning body, recorded the same way
+    /// (`fire::tongues`).
+    Flame,
 }
 
 /// One blended draw, held back for the sorted flush.
