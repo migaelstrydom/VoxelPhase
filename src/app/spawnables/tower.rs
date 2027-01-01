@@ -4,23 +4,16 @@ use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
 use specs::Entity;
 
-use super::box_object::{box_model, box_sculpted, crate_surface_at, create_box_material_for_style};
-use super::shared::finish::ColliderSurface;
+use super::box_object::{
+    box_burns, box_sculpted, crate_surface_at, create_box_material_for_style, LooseBox,
+};
 use super::shared::orientation::Yaw;
 use super::shared::textures::seed_from_position;
 use super::{MaterialCtx, Spawnable};
-use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
-};
 use crate::core::error::EngineResult;
-use crate::fire::components::Flammable;
 use crate::level::BoxStyle;
-use crate::physics::{ColliderDesc, RigidBodyDesc};
 use crate::rendering::material::MaterialId;
 use crate::sculpture::Sculpture;
-use crate::systems::PhysicsResource;
-
-use specs::{Builder, WorldExt};
 
 #[derive(Deserialize)]
 pub struct TowerDef {
@@ -77,37 +70,15 @@ impl Spawnable for TowerDef {
         for i in 0..self.count as usize {
             y += he.y;
             let pos = Point3::new(self.base.0, y, self.base.2);
-            let model = box_model(he, materials[i]);
-
-            let body_handle = {
-                let mut physics = world.write_resource::<PhysicsResource>();
-                let body_desc = RigidBodyDesc::dynamic()
-                    .position(pos)
-                    .rotation(yaw.rotation())
-                    .gravity_scale(1.0)
-                    .linear_damping(0.01)
-                    .angular_damping(0.005);
-                let body_handle = physics.world.create_body(body_desc);
-                physics.world.attach_collider(
-                    body_handle,
-                    ColliderDesc::box_shape(he)
-                        .with_physical_surface(crate_surface_at(self.density)),
-                );
-                body_handle
+            let loose = LooseBox {
+                centre: pos,
+                half_extents: he,
+                yaw,
+                material: materials[i],
+                surface: crate_surface_at(self.density),
+                burns: box_burns(BoxStyle::Random, seed_from_position(self.base, i as u32)),
             };
-
-            entities.push(
-                world
-                    .create_entity()
-                    .with(Position(Vector3::new(pos.x, pos.y, pos.z)))
-                    .with(Velocity(Vector3::zeros()))
-                    .with(Orientation(yaw.rotation()))
-                    .with(RigidBodyComponent(body_handle))
-                    .with(ModelInstance::new(model))
-                    .with(Renderable)
-                    .with(Flammable)
-                    .build(),
-            );
+            entities.push(loose.spawn(world));
 
             y += he.y;
         }

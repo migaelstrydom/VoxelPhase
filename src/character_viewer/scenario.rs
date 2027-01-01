@@ -73,9 +73,10 @@ impl CameraRig {
         self
     }
 
-    /// Camera eye and look-at point, `time` seconds into the run, for a character whose body is at `body`,
-    /// in water whose still level is `surface` if it is in any: round the
-    /// character, or round the point it is set to watch.
+    /// Camera eye and look-at point, `time` seconds into the run, for a
+    /// character whose body is at `body`, in water whose still level is
+    /// `surface` if it is in any: round the character, or round the point it is
+    /// set to watch.
     ///
     /// The eye is kept clear of the water: a camera that follows a plunging
     /// body under the surface films the underside of the water, not the

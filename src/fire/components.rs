@@ -1,68 +1,42 @@
-//! Fire-related ECS components.
+//! What the rest of the game says to fire, and is told by it, as ECS
+//! components.
 
-use nalgebra::{Point3, UnitQuaternion, Vector3};
+use nalgebra::{Point3, Vector3};
 use specs::{Component, NullStorage, VecStorage};
 
-/// Catches fire when a blast reaches it. What of it burns as leaves and what
-/// as wood is read from its look (`BurnSystem`).
+/// Catches fire when a blast reaches it or something burns beside it, and is
+/// destroyed by it. What of it burns as leaves and what as wood is read from
+/// its look.
 #[derive(Component, Debug, Default)]
 #[storage(NullStorage)]
 pub struct Flammable;
 
 /// On fire. `BurnSystem` gives it a [`Burning`](super::Burning), which says
-/// where on it the fire is, and takes this away when that is out.
-#[derive(Component, Clone, Debug)]
+/// where on it the fire is.
+#[derive(Component, Clone, Copy, Debug)]
 #[storage(VecStorage)]
-pub struct OnFire {
-    /// Time the fire has been burning, s.
-    pub burn_time: f32,
-    /// Where in the world the fire reached it from: the blast that lit it.
-    /// `None` for a fire tended in its [`FireSeat`], which never burns out.
-    pub from: Option<Point3<f32>>,
+pub enum OnFire {
+    /// Caught, and burning until nothing is left.
+    Caught {
+        /// Where in the world the fire reached it from.
+        from: Point3<f32>,
+    },
+    /// Kept fed in its [`FireSeat`] for as long as it has this: a brazier's.
+    Tended,
 }
 
-impl OnFire {
-    /// A fire that caught from a blast at `from`.
-    pub fn caught(from: Point3<f32>) -> Self {
-        Self {
-            burn_time: 0.0,
-            from: Some(from),
-        }
-    }
-
-    /// A fire that is kept fed and never burns out: a brazier's.
-    pub fn everlasting() -> Self {
-        Self {
-            burn_time: 0.0,
-            from: None,
-        }
-    }
-}
-
-/// Where on its entity a fire burns, when that is not the whole body: the
-/// bowl of a brazier, not the brazier.
-///
-/// Without one, a burning body's fire fills its bounds from its origin up.
+/// Where on its entity a tended fire burns: the bowl of a brazier, not the
+/// brazier.
 #[derive(Component, Clone, Copy, Debug)]
 #[storage(VecStorage)]
 pub struct FireSeat {
     /// The middle of the fire's base, in the entity's frame, m.
     pub base: Vector3<f32>,
-    /// The fire's volume: width, height and depth, m.
+    /// The fire's extent: width, height and depth, m.
     pub size: Vector3<f32>,
 }
 
 impl FireSeat {
-    /// Where its base is in the world, for an entity at `position` turned by
-    /// `orientation`.
-    pub fn world_base(
-        &self,
-        position: Vector3<f32>,
-        orientation: UnitQuaternion<f32>,
-    ) -> Vector3<f32> {
-        position + orientation * self.base
-    }
-
     /// The point its light seems to come from, in the entity's frame: low
     /// in the flame, where it is brightest.
     pub fn light_offset(&self) -> Vector3<f32> {

@@ -6,23 +6,20 @@ use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use serde::Deserialize;
-use specs::{Builder, Entity, World, WorldExt};
+use specs::{Builder, Entity, World};
 
 use super::box_object::box_sculpted;
+use super::shared::firewood::Firewood;
+use super::shared::loose_block::LooseBlock;
 use super::shared::models::{build_convex_hull, SolidFace};
 use super::{MaterialCtx, Spawnable};
-use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
-};
 use crate::core::error::EngineResult;
-use crate::fire::components::Flammable;
-use crate::physics::{ColliderDesc, RigidBodyDesc};
+use crate::physics::ColliderDesc;
 use crate::rendering::material::MaterialId;
 use crate::rendering::pattern;
 use crate::rendering::substance::{self, ColliderSubstance, Substance};
 use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::{Faceted, SurfaceUvs};
-use crate::systems::PhysicsResource;
 
 const TEXTURE_SIZE: u32 = 128;
 
@@ -305,65 +302,59 @@ impl Piece {
 
     /// Spawns it as a body of its own, drawn in its one of `materials`.
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Entity {
-        let (centre, rotation, collider, material, flammable) = match self {
+        let look = |material: usize| {
+            let looks = self.sculpted().looks(&[materials[material]]);
+            Arc::new(looks.into_iter().next().expect("a piece is one part"))
+        };
+        match self {
             Self::Block {
                 centre,
                 half,
                 rotation,
                 material,
-                flammable,
-            } => (
-                *centre,
-                *rotation,
-                ColliderDesc::box_shape(*half),
-                *material,
-                *flammable,
-            ),
+                flammable: true,
+            } => Firewood {
+                centre: *centre,
+                rotation: *rotation,
+                half_extents: *half,
+                look: look(*material),
+                inside: materials[*material],
+                bulk: None,
+                made_of: |shape: ColliderDesc| shape.of(&WALL),
+            }
+            .spawn(world),
+            Self::Block {
+                centre,
+                half,
+                rotation,
+                material,
+                flammable: false,
+            } => {
+                let (entity, _) = LooseBlock {
+                    centre: *centre,
+                    rotation: *rotation,
+                    collider: ColliderDesc::box_shape(*half).of(&WALL),
+                    look: look(*material),
+                }
+                .spawn(world);
+                entity.build()
+            }
             Self::Gable {
                 centre,
                 corners,
                 material,
             } => {
                 let hull = Arc::new(build_convex_hull(corners, &gable_faces()));
-                (
-                    *centre,
-                    UnitQuaternion::identity(),
-                    ColliderDesc::convex_hull(hull),
-                    *material,
-                    false,
-                )
+                let (entity, _) = LooseBlock {
+                    centre: *centre,
+                    rotation: UnitQuaternion::identity(),
+                    collider: ColliderDesc::convex_hull(hull).of(&WALL),
+                    look: look(*material),
+                }
+                .spawn(world);
+                entity.build()
             }
-        };
-        let model = Arc::new(
-            self.sculpted()
-                .model(&[materials[material]], Vector3::zeros()),
-        );
-        let body_handle = {
-            let mut physics = world.write_resource::<PhysicsResource>();
-            let body_desc = RigidBodyDesc::dynamic()
-                .position(centre)
-                .rotation(rotation)
-                .gravity_scale(1.0)
-                .linear_damping(0.01)
-                .angular_damping(0.005);
-            let body_handle = physics.world.create_body(body_desc);
-            physics
-                .world
-                .attach_collider(body_handle, collider.of(&WALL));
-            body_handle
-        };
-        let mut builder = world
-            .create_entity()
-            .with(Position(centre.coords))
-            .with(Velocity(Vector3::zeros()))
-            .with(Orientation(rotation))
-            .with(RigidBodyComponent(body_handle))
-            .with(ModelInstance::new(model))
-            .with(Renderable);
-        if flammable {
-            builder = builder.with(Flammable);
         }
-        builder.build()
     }
 }
 

@@ -19,8 +19,9 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
 use super::dressing::{Face, FaceDressing, MasonMark};
-use crate::app::spawnables::blocks::faced::{Cracking, FacedCube, LooseBlock};
+use crate::app::spawnables::blocks::faced::FacedCube;
 use crate::app::spawnables::blocks::marble::{self, MARBLE};
+use crate::app::spawnables::shared::loose_block::{Cracking, LooseBlock};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::shared::textures::seed_from_position;
 use crate::app::spawnables::stone::stone_cleaving;
@@ -184,7 +185,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::blocks::faced::testing::{dropped, Landed};
+    use crate::app::spawnables::shared::loose_block::testing::{dropped, Landed};
 
     fn ashlar(drop: f32) -> AshlarDef {
         AshlarDef {

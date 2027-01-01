@@ -43,6 +43,34 @@ const float PUFFS = 1.15;
 // their own speeds no flame is made twice.
 const float SWIRL_PACE = 0.55;
 const float SHRED_PACE = 1.35;
+// How fine the swirl, the gas and its shreds are, across and up, for a clump.
+const float SWIRL_FINE = 0.9;
+const float GAS_FINE = 1.85;
+const float SHRED_FINE = 4.6;
+const float SHRED_RISE_FINE = 2.1;
+// How far the swirl folds the gas, sideways and up.
+const float FOLDS = 1.25;
+const float FOLDS_UP = 0.5;
+// How much of the tearing is the gas, its shreds and the sheets between them,
+// in a fine fire and in a coarse one; and the range of their sum that matters.
+const vec3 FINE_SHARES = vec3(0.38, 0.26, 0.36);
+const vec3 COARSE_SHARES = vec3(0.44, 0.18, 0.38);
+const vec2 TORN = vec2(0.19, 0.87);
+
+// How far a flame falls back between leaps, as a share of its height, how
+// often it leaps, and how near each other flames leap apart, in a fine fire
+// and in a coarse one.
+const float FALLS_BACK_TO = 0.52;
+const float LEAPS = 0.85;
+const vec2 LEAPS_APART = vec2(3.0, 0.4);
+
+// How wide a flame is, of its ribbon, when it is low and when it is high.
+const vec2 WIDTH = vec2(0.40, 0.88);
+// How much of the gas the turbulence eats, low down and above.
+const vec2 EATEN = vec2(0.06, 0.30);
+// How much one flame covers, low down, where many lie over each other, and at
+// its tip, which stands alone.
+const vec2 COVERS = vec2(0.25, 0.86);
 
 // How long gas at `height` has been rising.
 float risingFor(float height) {
@@ -66,31 +94,34 @@ void main() {
     // The fire leaps and falls back: a fine one flame by flame, a coarse one a
     // clump of it at a time.
     float together = clamp(clump - 1.0, 0.0, 1.0);
-    vec2 leaping = inInAir.xz * mix(3.0, 0.4, together);
-    float leap = 0.52 + 0.48 * valueNoise3(vec3(leaping, now * 0.85));
+    vec2 leaping = inInAir.xz * mix(LEAPS_APART.x, LEAPS_APART.y, together);
+    float leap = mix(FALLS_BACK_TO, 1.0, valueNoise3(vec3(leaping, now * LEAPS)));
     float reach = clamp(leap * (0.60 + 0.40 * heat), 0.06, 1.0);
     float up = y / reach;
 
     // The swirl, and the gas folded by it.
     vec3 swirl = valueNoise33(
-        vec3(level.x * 0.9, 0.9 * (risen - now * SWIRL_PACE), level.y * 0.9)) - 0.5;
-    vec2 folded = level + swirl.xz * 1.25;
-    float rising = risen + swirl.y * 0.5;
+        SWIRL_FINE * vec3(level.x, risen - now * SWIRL_PACE, level.y)) - 0.5;
+    vec2 folded = level + swirl.xz * FOLDS;
+    float rising = risen + swirl.y * FOLDS_UP;
     vec3 gas_noise = valueNoise33(
-        vec3(folded.x * 1.85, PUFFS * (rising - now), folded.y * 1.85));
+        vec3(folded.x * GAS_FINE, PUFFS * (rising - now), folded.y * GAS_FINE));
     // Shreds stay as fine in a coarse fire: they are the streaks in its clumps.
-    float shred = 4.6 * mix(1.0, clump, 0.6);
+    float shred = SHRED_FINE * mix(1.0, clump, 0.6);
     vec3 shreds = valueNoise33(
-        vec3(folded.x * shred, 2.1 * PUFFS * (rising - now * SHRED_PACE) + 7.0, folded.y * shred));
+        vec3(
+            folded.x * shred,
+            SHRED_RISE_FINE * PUFFS * (rising - now * SHRED_PACE) + 7.0,
+            folded.y * shred));
     float sheets = 1.0 - abs(2.0 * gas_noise.y - 1.0);
-    vec3 shares = mix(vec3(0.38, 0.26, 0.36), vec3(0.44, 0.18, 0.38), together);
+    vec3 shares = mix(FINE_SHARES, COARSE_SHARES, together);
     float torn = smoothstep(
-        0.19, 0.87, dot(shares, vec3(gas_noise.x, shreds.x, sheets * sheets)));
+        TORN.x, TORN.y, dot(shares, vec3(gas_noise.x, shreds.x, sheets * sheets)));
 
     // How thick the gas is: nothing at the root, where it is only starting to
     // burn, thinning out to the sides and to the tip.
     // A small flame is narrow too, or it would be a pancake.
-    float off = abs(inCorner.x) / mix(0.40, 0.88, smoothstep(0.05, 0.7, reach));
+    float off = abs(inCorner.x) / mix(WIDTH.x, WIDTH.y, smoothstep(0.05, 0.7, reach));
     off = min(off, 1.0);
     float across = (1.0 - off * off) * (1.0 - off * off);
     // It starts unevenly, and comes to a point: flames standing in a row
@@ -103,7 +134,7 @@ void main() {
     float gas = mix(across * stand, round_blot, smoothstep(0.35, 0.9, inFromAbove));
 
     // The turbulence opens gaps in it low down, and tears it to shreds above.
-    float eaten = mix(0.06, 0.30, smoothstep(0.1, 0.9, up));
+    float eaten = mix(EATEN.x, EATEN.y, smoothstep(0.1, 0.9, up));
     float thick = clamp((gas * (0.14 + 1.45 * torn) - eaten) * 2.2, 0.0, 1.0);
     if (thick <= 0.002) {
         outColor = vec4(0.0);
@@ -125,6 +156,7 @@ void main() {
     // Low down many flames lie over each other, each of them thin; a tip
     // stands alone, and has to hold its own. A cool flame keeps its shape and
     // is faint: were it short instead, it would be a bright coin.
-    float cover = thick * mix(0.25, 0.86, smoothstep(0.30, 0.80, up)) * smoothstep(0.0, 0.60, heat);
+    float cover = thick * mix(COVERS.x, COVERS.y, smoothstep(0.30, 0.80, up))
+        * smoothstep(0.0, 0.60, heat);
     outColor = vec4(radiance * cover, mix(COOL_HIDES, HOT_HIDES, hot) * cover);
 }

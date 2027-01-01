@@ -233,8 +233,7 @@ impl IceBlock {
             .expect("a block has something to draw");
         drop(physics);
 
-        // Deliberately not `Flammable`. Everything else box-shaped in the
-        // library is, and this one is made of water.
+        // Deliberately not `Flammable`: it is made of water.
         //
         // A compound of one block, which is all a block needs to be able to
         // break: `SolidCleaveSystem` replaces the one part with the wedges

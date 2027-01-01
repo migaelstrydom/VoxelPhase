@@ -37,7 +37,7 @@ pub struct Part {
 
 /// Two parts on one body, stuck together until the load on what the bond
 /// would tear off passes what it can hold (`fracture::load`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bond {
     pub a: PartId,
     pub b: PartId,
@@ -101,6 +101,14 @@ impl PartGraph {
             colliders: colliders.into_iter().collect(),
         });
         id
+    }
+
+    /// Forget `collider`, which has been taken off the body: its part is what
+    /// else it was made of.
+    pub fn forget_collider(&mut self, collider: ColliderHandle) {
+        for part in &mut self.parts {
+            part.colliders.retain(|c| *c != collider);
+        }
     }
 
     /// Stick two parts together.

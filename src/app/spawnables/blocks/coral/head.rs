@@ -18,7 +18,7 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
 use super::polyps::{CoralCore, Corallites};
-use crate::app::spawnables::blocks::faced::{Cracking, LooseBlock};
+use crate::app::spawnables::shared::loose_block::{Cracking, LooseBlock};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::cleave::CleaveRule;
@@ -200,7 +200,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::blocks::faced::testing::{dropped, Landed};
+    use crate::app::spawnables::shared::loose_block::testing::{dropped, Landed};
 
     fn coral(drop: f32) -> CoralDef {
         CoralDef {

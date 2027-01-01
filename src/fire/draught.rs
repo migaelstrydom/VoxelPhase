@@ -78,9 +78,9 @@ impl Draught {
     /// How far in from its root a flame is carried by the height `height`
     /// over it, m, in the body's frame: never past the middle.
     pub fn carried(&self, height: f32) -> Vector3<f32> {
-        let clear = (height - self.climb).max(0.0);
+        let clear = height - self.climb;
         let way = self.inward.norm();
-        if way < 1e-4 {
+        if clear <= 0.0 || way < 1e-4 {
             return Vector3::zeros();
         }
         self.inward * (1.0 - (-PULL * clear / way).exp())
@@ -90,7 +90,7 @@ impl Draught {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fire::tinder::Tinder;
+    use crate::fire::testing::point;
     use nalgebra::Point3;
 
     /// The walls and top of a cube a metre on a side, standing on y = 0.
@@ -104,12 +104,8 @@ mod tests {
                     if side || j == 5 {
                         let [x, y, z] = [i, j, k].map(|n| n as f32 * spacing);
                         points.push(BurnPoint {
-                            position: Point3::new(x - 0.5, y, z - 0.5),
-                            normal: Vector3::y(),
-                            tinder: Tinder::Wood,
                             spacing,
-                            seed: 0.5,
-                            patch: 0.5,
+                            ..point(Point3::new(x - 0.5, y, z - 0.5))
                         });
                     }
                 }

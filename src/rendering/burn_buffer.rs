@@ -20,7 +20,7 @@ use crate::fire::{BurnCell, BURN_MAP_CELLS};
 use crate::rendering::frame::ManagedBuffer;
 
 /// The most bodies charred at once, those burnt out included.
-const CAPACITY: usize = 96;
+const CAPACITY: usize = 256;
 
 /// One body's map, as `BurnMapGpu` in `shader/burn.glsl`.
 #[repr(C)]

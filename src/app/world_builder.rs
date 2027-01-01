@@ -31,6 +31,7 @@ use crate::drive::{Actuator, BodyMotion, DriveIntent};
 use crate::explosion::{AftermathQueue, Explosion};
 use crate::fire::components::{FireSeat, Flammable, OnFire};
 use crate::fire::light::FireLight;
+use crate::fire::systems::Kindling;
 use crate::fire::Burning;
 use crate::fizzle::Fizzle;
 use crate::foliage::Foliage;
@@ -165,6 +166,7 @@ impl WorldBuilder {
         world.register::<ParticleEmitter>();
         world.register::<Flammable>();
         world.register::<Burning>();
+        world.register::<Kindling>();
         world.register::<OnFire>();
         world.register::<FireSeat>();
         world.register::<CompoundFracture>();

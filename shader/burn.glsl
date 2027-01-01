@@ -4,6 +4,7 @@
 //
 //   leaves   green ─▶ scorched ─▶ black ─▶ eaten away behind a glowing edge
 //   wood     pale ─▶ a glowing front ─▶ black, its cracks glowing ─▶ ash-grey
+//            ─▶ crumbled away, as leaves are
 
 #ifndef BURN_GLSL
 #define BURN_GLSL
@@ -36,7 +37,7 @@ struct Burnt {
 };
 
 const vec3 CHAR = vec3(0.030, 0.026, 0.024);
-const vec3 ASH = vec3(0.19, 0.18, 0.17);
+const vec3 ASH = vec3(0.12, 0.113, 0.106);
 const vec3 SCORCH = vec3(0.16, 0.085, 0.025);
 const vec3 EMBER_DULL = vec3(0.75, 0.055, 0.004);
 const vec3 EMBER = vec3(1.9, 0.27, 0.014);
@@ -44,6 +45,9 @@ const vec3 EMBER_HOT = vec3(4.4, 1.7, 0.30);
 
 // The age at which leaves are gone.
 const float LEAVES_GONE = 0.52;
+// The age at which wood has all crumbled away, from 1 when it has burnt out
+// (`CRUMBLED_AGE` in src/fire/burning.rs).
+const float WOOD_CRUMBLED = 1.5;
 
 vec2 burnCell(uint map, ivec3 cell) {
     cell = clamp(cell, ivec3(0), ivec3(BURN_SIDE - 1));
@@ -131,8 +135,13 @@ Burnt burntWood(float age, float heat, vec3 model_pos) {
     // whiten with ash.
     float face = smoothstep(0.05, 0.35, depth);
     burnt.char_colour *= mix(0.35, 1.0, smoothstep(0.0, 0.12, depth));
-    burnt.char_colour = mix(burnt.char_colour, ASH, 0.75 * face * torn * smoothstep(0.45, 1.05, a));
-    burnt.gone = false;
+    burnt.char_colour = mix(burnt.char_colour, ASH, 0.7 * face * torn * smoothstep(0.70, 1.05, a));
+    // At the last it falls away from its thinnest places out, glowing where it
+    // goes.
+    float crumbled = (age - 1.0) / (WOOD_CRUMBLED - 1.0);
+    float holds = mix(0.06, 0.94, torn) - crumbled;
+    burnt.gone = crumbled > 0.0 && holds < 0.0;
+    burnt.glow += EMBER_HOT * smoothstep(0.0, 0.08, crumbled) * (1.0 - smoothstep(0.0, 0.10, holds));
     return burnt;
 }
 

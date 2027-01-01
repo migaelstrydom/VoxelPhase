@@ -17,6 +17,7 @@
 //!   fracture: a branch's bond broken at its fork ──▶ PieceSplit
 //!   PlantShareSystem ──▶ the piece's PlantPiece and Foliage, its bark
 //!                        snapped; the tree's Foliage rebuilt
+//!   fire: a crown's leaves burnt away ──▶ PlantBareSystem takes it off
 //! ```
 //!
 //! A plant is a frame and the leaves it holds. Each crown is foliage like
@@ -49,4 +50,4 @@ pub use limbs::{Limb, LimbKind, Limbs};
 pub use lollipop::LollipopSpec;
 pub use plant::{LeafMass, Plant};
 pub use roots::RootSpec;
-pub use systems::PlantShareSystem;
+pub use systems::{PlantBareSystem, PlantShareSystem};

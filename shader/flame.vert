@@ -42,6 +42,9 @@ const float STAND_OFF = 0.4;
 // travels up it, m/s.
 const float SWAY = 0.34;
 const float SWAY_RISE = 0.75;
+// How quickly the sway changes up the fire, and across it, a metre.
+const float SWAY_UP = 1.1;
+const vec2 SWAY_ACROSS = vec2(0.45, 0.31);
 // How fast hot gas gathers speed as it rises, m/s^2. It sets the pace of the
 // whole fire: a small one flickers faster than a big one, as the root of its
 // size. A quarter of what real gas does, as the true pace looks frantic.
@@ -55,7 +58,7 @@ void main() {
     float height = inState.w;
 
     // The whole fire sways together, more the higher up.
-    vec2 gust = vec2(about_body.y * 1.1 - time * SWAY_RISE, dot(about_body.xz, vec2(0.45, 0.31)));
+    vec2 gust = vec2(about_body.y * SWAY_UP - time * SWAY_RISE, dot(about_body.xz, SWAY_ACROSS));
     vec2 sway = vec2(valueNoise(gust), valueNoise(gust + 37.7)) - 0.5;
     about_body.xz += sway * SWAY * inCorner.y * height;
     vec3 on_line = origin + about_body;

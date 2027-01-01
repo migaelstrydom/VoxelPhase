@@ -955,7 +955,7 @@ pub struct ShaftLedge {
 }
 
 /// Visual style for box textures.
-#[derive(Debug, Deserialize, Clone, Copy, Default)]
+#[derive(Debug, Deserialize, Clone, Copy, Default, PartialEq, Eq)]
 pub enum BoxStyle {
     WoodenCrate,
     Cardboard,

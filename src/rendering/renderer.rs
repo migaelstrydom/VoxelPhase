@@ -23,7 +23,7 @@ use winit::window::Window;
 use crate::core::command_buffer::ManagedCommandBuffer;
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
-use crate::fire::{Burning, TongueMesh};
+use crate::fire::{BurnCell, TongueMesh};
 use crate::lighting::ActiveLights;
 use crate::model::{MeshPrimitive, Model};
 use crate::particles::{Particle, ParticlePool, ParticleRenderer};
@@ -125,8 +125,9 @@ enum InProbes {
     Bounded,
 }
 
-/// The share of its leaves a body must have left for them to cast a shadow.
-const LEAVES_CAST: f32 = 0.45;
+/// The share of its leaves, or of its wood, a burning body must have left for
+/// them to cast a shadow.
+const STILL_CASTS: f32 = 0.45;
 
 /// How a mesh draw participates in the frame beyond issuing its own triangles.
 ///
@@ -927,14 +928,17 @@ impl Renderer {
                     .get_surface_params(primitive.material)
                     .modulated(modulation);
                 let mut options = options;
-                if surface.source.contains(SurfaceSource::FOLIAGE) {
-                    if modulation.leaves <= 0.0 {
-                        continue;
-                    }
-                    // The shadow map draws leaves whole: once most are burnt
-                    // away, no shadow is nearer the truth.
-                    options.casts_shadow &= modulation.leaves > LEAVES_CAST;
+                let left = if surface.source.contains(SurfaceSource::FOLIAGE) {
+                    modulation.charring.leaves
+                } else {
+                    modulation.charring.wood
+                };
+                if left <= 0.0 {
+                    continue;
                 }
+                // The shadow map draws it whole: once most has burnt away, no
+                // shadow is nearer the truth.
+                options.casts_shadow &= left > STILL_CASTS;
                 if surface.reflects == Reflects::Surroundings {
                     surface = surface.with_probe(probe);
                 }
@@ -1234,17 +1238,15 @@ impl Renderer {
         )
     }
 
-    /// Hand over how a body standing at `body_to_world` is charred, for its
-    /// draws this frame to name in their `SurfaceModulation`. `None` for a
-    /// fire that chars nothing, and once the frame has all it can hold.
+    /// Hand over how a body is charred, by the `cells` of a grid placed by
+    /// `world_to_grid`, for its draws this frame to name in their
+    /// `SurfaceModulation`. `None` once the frame has all it can hold.
     pub fn push_burn_map(
         &mut self,
-        fire: &Burning,
-        body_to_world: &Matrix4<f32>,
+        world_to_grid: &Matrix4<f32>,
+        cells: &[BurnCell],
     ) -> Option<BurnSlot> {
-        let (map, cells) = fire.charring()?;
-        let world_to_grid = map.world_to_grid(body_to_world);
-        self.frame_mut().burns.push(&world_to_grid, &cells)
+        self.frame_mut().burns.push(world_to_grid, cells)
     }
 
     /// Draw the frame's shafts of light, built this frame in world space by

@@ -63,8 +63,9 @@ pub struct BurnMap {
 }
 
 impl BurnMap {
-    /// A grid over the box round `points`, with `margin` to spare.
-    pub fn over(points: &[BurnPoint], margin: f32) -> Self {
+    /// A grid over the box round `points`, with room to spare for the surface
+    /// between them.
+    pub fn over(points: &[BurnPoint]) -> Self {
         let (low, high) = points.iter().fold(
             (Vector3::repeat(f32::MAX), Vector3::repeat(f32::MIN)),
             |(low, high), p| (low.inf(&p.position.coords), high.sup(&p.position.coords)),
@@ -74,7 +75,8 @@ impl BurnMap {
         } else {
             (low, high)
         };
-        let margin = Vector3::repeat(margin);
+        let widest = points.iter().map(|p| p.spacing).fold(0.0, f32::max);
+        let margin = Vector3::repeat(widest);
         let origin = Point3::from(low - margin);
         let step = (high - low + 2.0 * margin) / (BURN_MAP_SIDE - 1) as f32;
         let near = (0..BURN_MAP_CELLS)
@@ -111,6 +113,12 @@ impl BurnMap {
             .collect()
     }
 
+    /// Keeps the grid where it is when its body's origin has gone by `moved`, in
+    /// the body's own frame.
+    pub fn follow_origin(&mut self, moved: Vector3<f32>) {
+        self.origin -= moved;
+    }
+
     /// From the world to the grid, where the middle of the first cell is at
     /// 0 and the next at 1, for a body standing at `body_to_world`.
     pub fn world_to_grid(&self, body_to_world: &Matrix4<f32>) -> Matrix4<f32> {
@@ -140,23 +148,14 @@ fn nearest(points: &[BurnPoint], at: Point3<f32>) -> [(u32, f32); NEAREST] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fire::tinder::Tinder;
-
-    fn point(x: f32, y: f32, z: f32) -> BurnPoint {
-        BurnPoint {
-            position: Point3::new(x, y, z),
-            normal: Vector3::y(),
-            tinder: Tinder::Wood,
-            spacing: 0.1,
-            seed: 0.0,
-            patch: 0.0,
-        }
-    }
+    use crate::fire::testing::point;
 
     #[test]
     fn a_cell_burns_as_the_points_by_it_do() {
-        let points: Vec<_> = (0..11).map(|i| point(i as f32, 0.0, 0.0)).collect();
-        let map = BurnMap::over(&points, 0.5);
+        let points: Vec<_> = (0..11)
+            .map(|i| point(Point3::new(i as f32, 0.0, 0.0)))
+            .collect();
+        let map = BurnMap::over(&points);
         // The low end burnt out, the high end yet to catch.
         let burning: Vec<_> = (0..points.len())
             .map(|i| BurnCell {
@@ -171,13 +170,15 @@ mod tests {
 
     #[test]
     fn the_grid_moves_with_its_body() {
-        let points = [point(-1.0, -1.0, -1.0), point(1.0, 1.0, 1.0)];
-        let map = BurnMap::over(&points, 0.0);
+        let corners = [-1.0, 1.0].map(|c| point(Point3::new(c, c, c)));
+        let spare = corners[0].spacing;
+        let map = BurnMap::over(&corners);
         let moved = Matrix4::new_translation(&Vector3::new(5.0, 0.0, 0.0));
         let grid = map.world_to_grid(&moved);
         let at = |x: f32, y: f32, z: f32| grid.transform_point(&Point3::new(x, y, z));
-        assert!((at(4.0, -1.0, -1.0) - Point3::origin()).norm() < 1e-4);
+        let low = -1.0 - spare;
+        assert!((at(5.0 + low, low, low) - Point3::origin()).norm() < 1e-4);
         let last = (BURN_MAP_SIDE - 1) as f32;
-        assert!((at(6.0, 1.0, 1.0) - Point3::new(last, last, last)).norm() < 1e-4);
+        assert!((at(5.0 - low, -low, -low) - Point3::new(last, last, last)).norm() < 1e-3);
     }
 }

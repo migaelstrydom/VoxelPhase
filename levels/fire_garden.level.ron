@@ -5,7 +5,9 @@
 // 2 to 4 m off it does so without breaking it.
 //
 //   z  0    a brazier to the east, burning from the start
-//   z  7    timber: a single block to the west, a stack of three, a pair
+//   z  7    timber: a single block to the west, a stack of three, and to the
+//           east a row of three, the second 0.4 m from the first, which fire
+//           jumps, and the third 1.2 m on, which it does not
 //   z 15    a hedge of shrubs, and a wicker hamper at its end
 //   z 24    trees: a round one, a forked one and a cypress
 Level(
@@ -33,7 +35,9 @@ Level(
                 Dropped(Timber(pos: (-0.6, 0.8, 7.0), yaw: 5.0)),
                 Dropped(Timber(pos: (0.6, 0.8, 7.1), yaw: -4.0)),
                 Dropped(Timber(pos: (0.05, 2.1, 7.05), yaw: 32.0)),
-                Dropped(Timber(pos: (7.0, 0.8, 7.0), yaw: -15.0)),
+                Dropped(Timber(pos: (7.0, 0.8, 7.0))),
+                Dropped(Timber(pos: (8.4, 0.8, 7.0))),
+                Dropped(Timber(pos: (10.6, 0.8, 7.0))),
 
                 Shrub(pos: (-4.0, 15.0), radius: 0.8),
                 Shrub(pos: (-2.4, 15.2), radius: 0.7),

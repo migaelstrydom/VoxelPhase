@@ -87,6 +87,7 @@ impl<'a> System<'a> for SolidCleaveSystem {
                 blasts,
                 &mut loudest,
             );
+            solid.given_way.clear();
             for hit in hits {
                 let part = fracture.graph.part_of(hit.child);
                 let ties = part.map_or_else(Vec::new, |part| fracture.graph.ties_of(&[part]));
@@ -167,10 +168,14 @@ struct Hit {
     /// The contact blow, which says what the freed wedge is owed; none for
     /// a blast, which the fracture system pushes the wedges by.
     blow: ContactBlow,
+    /// Whether it knocks the wedge it lands on out: what gives way of itself
+    /// only cracks.
+    knocks_out: bool,
 }
 
 /// Read this frame's blows and blasts and pick out the ones that break a
-/// block: a blow `toughened` times as hard as it is built to take.
+/// block: a blow `toughened` times as hard as it is built to take, and what
+/// has given way without one.
 fn gather_hits(
     physics: &PhysicsResource,
     solid: &BrittleSolid,
@@ -189,7 +194,16 @@ fn gather_hits(
     let blows = contact_blows(world, body_handle, &handles);
     let threshold = solid.cleaving.threshold;
 
-    let mut hits = Vec::new();
+    let mut hits: Vec<Hit> = solid
+        .given_way
+        .iter()
+        .map(|&(child, at)| Hit {
+            child,
+            point: body_pos + body_rot * at.coords,
+            blow: ContactBlow::default(),
+            knocks_out: false,
+        })
+        .collect();
     for (handle, blow) in handles.iter().zip(&blows) {
         if !solid.is_brittle(*handle) {
             continue;
@@ -201,6 +215,7 @@ fn gather_hits(
                 child: *handle,
                 point: blow.point,
                 blow: *blow,
+                knocks_out: true,
             });
             continue;
         }
@@ -232,6 +247,7 @@ fn gather_hits(
                     child: *handle,
                     point: *center,
                     blow: ContactBlow::default(),
+                    knocks_out: true,
                 });
             }
         }
@@ -284,6 +300,11 @@ fn cleave(
         .then(|| solid.cleaving.cleave(block, in_block, salt))
         .flatten();
     let Some(pieces) = pieces else {
+        if !hit.knocks_out {
+            // Too small to crack: it is not asked again.
+            solid.depths.set(hit.child, solid.max_cleave_depth);
+            return None;
+        }
         // A wedge, not a block. It comes out whole.
         fracture.sever(part, capped_kick(&hit.blow, collider.mass()));
         return Some(Vec::new());
@@ -291,7 +312,7 @@ fn cleave(
 
     // The wedge the blow lands on comes away at once, so it inherits none of
     // what the block held: the wedges that stay hold it.
-    let struck_index = nearest_piece(&pieces, in_block);
+    let struck_index = nearest_piece(&pieces, in_block).filter(|_| hit.knocks_out);
     let mut wedges = solid.blocks.pieces(
         hit.child,
         &offset,
@@ -793,6 +814,7 @@ mod tests {
                 child: surface,
                 point: Point3::new(0.0, BLOCK_HEIGHT, 0.0),
                 blow: ContactBlow::default(),
+                knocks_out: true,
             },
         );
 

@@ -334,33 +334,48 @@ pub struct SurfaceModulation {
     /// exactly as authored; above 1.0 pushes it further past the bloom
     /// threshold, and 0.0 puts the glow out entirely.
     pub emissive_scale: f32,
-    /// How the object is charred, if it has burnt at all.
-    pub burn: Option<BurnSlot>,
-    /// The share of its leaves that is left: what has burnt away is not drawn.
+    /// What fire has done to the object.
+    pub charring: Charring,
+}
+
+/// What fire has done to an object as it stands.
+#[derive(Clone, Copy, Debug)]
+pub struct Charring {
+    /// How its surface is charred, if it has burnt at all.
+    pub map: Option<BurnSlot>,
+    /// The share of its leaves that is left, and of everything else: what has
+    /// burnt away is not drawn.
     pub leaves: f32,
+    pub wood: f32,
+}
+
+impl Charring {
+    /// Nothing at all.
+    pub const NONE: Self = Self {
+        map: None,
+        leaves: 1.0,
+        wood: 1.0,
+    };
 }
 
 impl SurfaceModulation {
     /// Draw the material exactly as authored.
     pub const IDENTITY: Self = Self {
         emissive_scale: 1.0,
-        burn: None,
-        leaves: 1.0,
+        charring: Charring::NONE,
     };
 
     /// Scale the material's emissive luminance.
     pub const fn emissive(scale: f32) -> Self {
         Self {
             emissive_scale: scale,
-            burn: None,
-            leaves: 1.0,
+            charring: Charring::NONE,
         }
     }
 
-    /// Char the object by `burn`, with this share of its `leaves` left.
-    pub const fn charred(mut self, burn: Option<BurnSlot>, leaves: f32) -> Self {
-        self.burn = burn;
-        self.leaves = leaves;
+    /// The same, of an object fire has done `charring` to.
+    pub const fn charred(mut self, charring: Charring) -> Self {
+        self.charring = charring;
         self
     }
 }
@@ -571,7 +586,7 @@ impl SurfaceParams {
     /// the silhouette glow brightens in step with the surface.
     pub fn modulated(mut self, modulation: SurfaceModulation) -> Self {
         self.emissive[3] *= modulation.emissive_scale;
-        self.burn = modulation.burn;
+        self.burn = modulation.charring.map;
         self
     }
 

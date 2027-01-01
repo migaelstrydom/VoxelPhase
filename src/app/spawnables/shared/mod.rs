@@ -1,7 +1,9 @@
 pub mod finish;
+pub mod firewood;
 pub mod gilt;
 pub mod ground;
 pub mod juicy;
+pub mod loose_block;
 pub mod models;
 pub mod orientation;
 pub mod radial;

@@ -128,12 +128,12 @@ pub const EXEMPTIONS: &[Exemption] = &[
     let_off("Pump", (0.0, 3.0), (0.0, 0.0), "hulls of 64 corners leave the lobes of its bulb a little outside them"),
     let_off("Rock", (2.5, 0.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Roller", (20.5, 6.5), (0.0, 0.0), CREATURE),
-    let_off("Timber", (5.0, 0.0), (0.0, 0.0), WORN_BLOCK),
+    let_off("Timber", (5.0, 0.0), (5.0, 0.0), WORN_BLOCK),
     let_off("Trampoline", (0.0, 4.0), (0.0, 0.0), MADE_BY_HAND),
     let_off("Tree", (7.0, 11.5), (7.0, 11.5), LEAVES),
     let_off("Trilithon", (9.0, 0.0), (9.0, 0.0), DRESSED_STONE),
     let_off("VoussoirArch", (12.0, 0.0), (12.0, 0.0), DRESSED_STONE),
-    let_off("Wicker", (8.0, 3.5), (0.0, 0.0), SWOLLEN_BLOCK),
+    let_off("Wicker", (8.0, 3.5), (8.0, 3.5), SWOLLEN_BLOCK),
 ];
 
 /// A body that is moved and not simulated: the survey reads the bodies a
@@ -246,6 +246,10 @@ const BY_HAND: &[(&str, &str)] = &[
     (
         "src/creature/shell.rs",
         "re-shapes the colliders a creature already has as its shell breaks: shards of its hull, the thinner capsule and the lower box left",
+    ),
+    (
+        "src/app/spawnables/shared/firewood.rs",
+        "a box, and the wedges fire cracks it into, each the hull it was cut as",
     ),
 ];
 

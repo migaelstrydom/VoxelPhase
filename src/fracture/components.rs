@@ -4,7 +4,7 @@ use nalgebra::Vector3;
 use rustc_hash::FxHashMap;
 use specs::{Component, VecStorage};
 
-use super::parts::{PartGraph, PartId};
+use super::parts::{Bond, Part, PartGraph, PartId};
 use crate::physics::{
     BodyTraits, BodyType, ColliderHandle, CollisionFilter, ConstraintHandle, RigidBody,
 };
@@ -185,6 +185,28 @@ impl CompoundFracture {
         self.untied.extend(self.graph.untie_part(part));
         *self.kicks.entry(part).or_insert_with(Vector3::zeros) += kick;
         self.split_pending = true;
+    }
+
+    /// Break every bond `gone` says no longer holds, for a reason the load
+    /// judgement cannot see: what it held by has burnt through. `push` is the
+    /// impulse each part such a bond held leaves with, N·s.
+    pub fn give_way(
+        &mut self,
+        gone: impl Fn(&Bond) -> bool,
+        push: impl Fn(&Bond, &Part) -> Vector3<f32>,
+    ) {
+        let bonds = self.graph.bonds().iter();
+        let given: Vec<Bond> = bonds.filter(|bond| gone(bond)).copied().collect();
+        for bond in &given {
+            for part in [bond.a, bond.b] {
+                if let Some(held) = self.graph.part(part) {
+                    *self.kicks.entry(part).or_insert_with(Vector3::zeros) += push(bond, held);
+                }
+            }
+        }
+        if self.graph.break_bonds(|bond| given.contains(bond)) > 0 {
+            self.split_pending = true;
+        }
     }
 
     /// Forget the tie of `constraint`, which something other than fracture

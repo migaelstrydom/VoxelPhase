@@ -26,6 +26,10 @@ const STRAY: f32 = 0.15;
 const BED_STEP: f32 = 0.12;
 const BED_FLAME: f32 = 0.25;
 
+/// The share of its full height a flame holds most of the time: it leaps past
+/// it, and falls back.
+const FLAME_HOLDS: f32 = 0.65;
+
 /// One place on a surface where a flame can stand.
 #[derive(Clone, Copy, Debug)]
 pub struct BurnPoint {
@@ -45,58 +49,94 @@ pub struct BurnPoint {
     pub patch: f32,
 }
 
-/// The points of one look.
-#[derive(Clone, Debug, Default)]
-pub struct BurnPoints {
-    pub points: Vec<BurnPoint>,
+impl BurnPoint {
+    /// How high its flame stands most of the time, burning as hot as `heat`, m.
+    pub fn flame_height(&self, heat: f32) -> f32 {
+        FLAME_HOLDS * self.spacing * self.tinder.flame_height() * heat
+    }
 }
 
-impl BurnPoints {
-    /// Points over every surface of `model`. `tinder` says what a material
-    /// burns as; its wood and its leaves are each given points to their own
-    /// scale, so a trunk's flames are not as wide as its crown's.
-    pub fn over(model: &Model, tinder: impl Fn(MaterialId) -> Tinder) -> Self {
-        let points = Tinder::ALL
-            .into_iter()
-            .flat_map(|burning| scatter(model, burning, |material| tinder(material) == burning))
-            .collect();
-        Self { points }
-    }
+/// Points over every surface of `model`. `tinder` says what a material burns
+/// as; its wood and its leaves are each given points to their own scale, so a
+/// trunk's flames are not as wide as its crown's.
+pub fn over(model: &Model, tinder: impl Fn(MaterialId) -> Tinder) -> Vec<BurnPoint> {
+    spaced(model, tinder, |_| None)
+}
 
-    /// Points over the bed of a tended fire: a disc as wide as its seat.
-    pub fn bed(seat: &FireSeat) -> Self {
-        let width = seat.size.x.min(seat.size.z);
-        let (step, spacing) = (BED_STEP * width, BED_FLAME * width);
-        let (rx, rz) = (0.5 * seat.size.x, 0.5 * seat.size.z);
-        let steps = (rx.max(rz) / step).ceil() as i32;
-        let mut points = Vec::new();
-        for i in -steps..=steps {
-            for k in -steps..=steps {
-                let seed = seed_of([i, 7, k]);
-                let jitter = Vector3::new(seed - 0.5, 0.0, seed_of([k, 3, i]) - 0.5) * step;
-                let at = Vector3::new(i as f32, 0.0, k as f32) * step + jitter;
-                if (at.x / rx).powi(2) + (at.z / rz).powi(2) > 0.8 {
-                    continue;
-                }
-                points.push(BurnPoint {
-                    position: Point3::from(seat.base + at),
-                    normal: Vector3::y(),
-                    tinder: Tinder::Wood,
-                    spacing,
-                    seed,
-                    patch: seed,
-                });
+/// Points over every surface of `model`, a part of what has the points
+/// `whole`, as far apart as those are: a piece broken off a burning body burns
+/// with flames of the same size.
+pub fn over_part_of(
+    whole: &[BurnPoint],
+    model: &Model,
+    tinder: impl Fn(MaterialId) -> Tinder,
+) -> Vec<BurnPoint> {
+    spaced(model, tinder, |kind| {
+        let like = whole.iter().find(|point| point.tinder == kind)?;
+        Some(like.spacing)
+    })
+}
+
+/// Points over `model`, as far apart as `spacing` says for each kind of
+/// tinder, or by its own area.
+fn spaced(
+    model: &Model,
+    tinder: impl Fn(MaterialId) -> Tinder,
+    spacing: impl Fn(Tinder) -> Option<f32>,
+) -> Vec<BurnPoint> {
+    Tinder::ALL
+        .into_iter()
+        .flat_map(|kind| {
+            let of = |material| tinder(material) == kind;
+            let spacing = spacing(kind).unwrap_or_else(|| spacing_over(model, kind, of));
+            scatter(model, kind, spacing, of)
+        })
+        .collect()
+}
+
+/// Points over the bed of a tended fire: a disc as wide as its seat.
+pub fn over_bed(seat: &FireSeat) -> Vec<BurnPoint> {
+    let width = seat.size.x.min(seat.size.z);
+    let (step, spacing) = (BED_STEP * width, BED_FLAME * width);
+    let (rx, rz) = (0.5 * seat.size.x, 0.5 * seat.size.z);
+    let steps = (rx.max(rz) / step).ceil() as i32;
+    let mut points = Vec::new();
+    for i in -steps..=steps {
+        for k in -steps..=steps {
+            let seed = seed_of([i, 7, k]);
+            let jitter = Vector3::new(seed - 0.5, 0.0, seed_of([k, 3, i]) - 0.5) * step;
+            let at = Vector3::new(i as f32, 0.0, k as f32) * step + jitter;
+            if (at.x / rx).powi(2) + (at.z / rz).powi(2) > 0.8 {
+                continue;
             }
+            points.push(BurnPoint {
+                position: Point3::from(seat.base + at),
+                normal: Vector3::y(),
+                tinder: Tinder::Wood,
+                spacing,
+                seed,
+                patch: seed,
+            });
         }
-        Self { points }
     }
+    points
+}
+
+/// How far apart to set the points of `tinder` over the surfaces of `model` in
+/// the materials `of`, m.
+fn spacing_over(model: &Model, tinder: Tinder, of: impl Fn(MaterialId) -> bool) -> f32 {
+    let area: f32 = triangles(model, &of).map(|t| t.area()).sum();
+    (area / tinder.points()).sqrt().clamp(SPACING.0, SPACING.1)
 }
 
 /// Points over the surfaces of `model` in the materials `of`, which burn as
-/// `tinder`: one to each cell of a grid they pass through.
-fn scatter(model: &Model, tinder: Tinder, of: impl Fn(MaterialId) -> bool) -> Vec<BurnPoint> {
-    let area: f32 = triangles(model, &of).map(|t| t.area()).sum();
-    let spacing = (area / tinder.points()).sqrt().clamp(SPACING.0, SPACING.1);
+/// `tinder`: one to each cell, `spacing` wide, of a grid they pass through.
+fn scatter(
+    model: &Model,
+    tinder: Tinder,
+    spacing: f32,
+    of: impl Fn(MaterialId) -> bool,
+) -> Vec<BurnPoint> {
     let level = model
         .coarser()
         .iter()
@@ -220,6 +260,7 @@ fn seed_of([x, y, z]: [i32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fire::testing::point;
     use crate::model::{Mesh, MeshPrimitive, ModelPart};
     use crate::rendering::vertex::Vertex;
     use nalgebra::{Vector2, Vector4};
@@ -249,9 +290,9 @@ mod tests {
     #[test]
     fn points_cover_a_surface_evenly_and_lie_on_it() {
         let side = 2.0;
-        let scattered = BurnPoints::over(&square(side), |_| Tinder::Wood);
-        assert!(scattered.points.len() > 100);
-        for point in &scattered.points {
+        let scattered = over(&square(side), |_| Tinder::Wood);
+        assert!(scattered.len() > 100);
+        for point in &scattered {
             assert!(point.position.y.abs() < 1e-5);
         }
         // Nowhere on it is farther than a cell's diagonal from a point.
@@ -259,38 +300,29 @@ mod tests {
             for k in 0..20 {
                 let at = Point3::new(i as f32 + 0.5, 0.0, k as f32 + 0.5) * (side / 20.0);
                 let nearest = scattered
-                    .points
                     .iter()
                     .map(|p| (p.position - at).norm())
                     .fold(f32::MAX, f32::min);
-                assert!(
-                    nearest < 1.5 * scattered.points[0].spacing,
-                    "{nearest} at {at}"
-                );
+                assert!(nearest < 1.5 * scattered[0].spacing, "{nearest} at {at}");
             }
         }
     }
 
     #[test]
     fn a_big_look_has_wider_spaced_points_rather_than_more() {
-        let small = BurnPoints::over(&square(2.0), |_| Tinder::Wood);
-        let big = BurnPoints::over(&square(6.0), |_| Tinder::Wood);
-        assert!(big.points[0].spacing > 2.0 * small.points[0].spacing);
-        assert!(big.points.len() < 2 * small.points.len());
+        let small = over(&square(2.0), |_| Tinder::Wood);
+        let big = over(&square(6.0), |_| Tinder::Wood);
+        assert!(big[0].spacing > 2.0 * small[0].spacing);
+        assert!(big.len() < 2 * small.len());
     }
 
     #[test]
     fn a_patch_is_an_even_share_of_the_points_and_lies_together() {
         let side = 20;
-        let spacing = 0.1;
         let mut points: Vec<_> = (0..side * side)
-            .map(|i| BurnPoint {
-                position: Point3::new((i % side) as f32, 0.0, (i / side) as f32) * spacing,
-                normal: Vector3::y(),
-                tinder: Tinder::Wood,
-                spacing,
-                seed: 0.5,
-                patch: 0.0,
+            .map(|i| {
+                let at = Point3::new((i % side) as f32, 0.0, (i / side) as f32);
+                point(at * 0.1)
             })
             .collect();
         lay_patches(&mut points);

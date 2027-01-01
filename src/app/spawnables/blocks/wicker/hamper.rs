@@ -8,22 +8,21 @@
 //!       ├──▶ material: the Weave over willow's mottle
 //!       ├──▶ body + box collider (WICKER), whose bulk displaces only its
 //!       │    six walls and catches a blast as a porous thing does
-//!       └──▶ Flammable
+//!       └──▶ Firewood: how fire takes it
 //! ```
 
 use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
-use specs::{Builder, Entity, World};
+use specs::{Entity, World};
 
 use super::weave::Weave;
-use crate::app::spawnables::blocks::faced::LooseBlock;
+use crate::app::spawnables::shared::firewood::Firewood;
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::collision::ConvexShape;
 use crate::core::error::EngineResult;
-use crate::fire::components::Flammable;
 use crate::physics::{BulkShape, ColliderDesc, Volume};
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
@@ -146,16 +145,16 @@ impl Spawnable for WickerDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let half = self.half();
         let look = Arc::new(wicker_sculpted(half).looks(materials).swap_remove(0));
-        let (entity, _) = LooseBlock {
+        let hamper = Firewood {
             centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
             rotation: Yaw::degrees(self.yaw).rotation(),
-            collider: ColliderDesc::box_shape(Vector3::repeat(half))
-                .of(&WICKER)
-                .bulk(walls(half)),
+            half_extents: Vector3::repeat(half),
             look,
-        }
-        .spawn(world);
-        vec![entity.with(Flammable).build()]
+            inside: materials[0],
+            bulk: Some(walls(half)),
+            made_of: |shape: ColliderDesc| shape.of(&WICKER),
+        };
+        vec![hamper.spawn(world)]
     }
 }
 

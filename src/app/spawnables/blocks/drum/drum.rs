@@ -19,8 +19,8 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
 use super::dressing::DrumBed;
-use crate::app::spawnables::blocks::faced::{Cracking, LooseBlock};
 use crate::app::spawnables::blocks::marble::{self, MARBLE};
+use crate::app::spawnables::shared::loose_block::{Cracking, LooseBlock};
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::stone::stone_cleaving;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
@@ -193,7 +193,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::blocks::faced::testing::{dropped, Landed};
+    use crate::app::spawnables::shared::loose_block::testing::{dropped, Landed};
 
     fn drum(drop: f32) -> DrumDef {
         DrumDef {

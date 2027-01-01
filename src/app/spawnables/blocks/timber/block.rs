@@ -7,22 +7,21 @@
 //!   TimberDef ──▶ FacedCube: ends (±X) and the sides whose texture runs
 //!                 across the grain (±Z) split off ──▶ sculpture (one per size)
 //!       ├──▶ materials: three cuts of TimberFace over the oak's mottle
-//!       ├──▶ body + box collider (TIMBER)
-//!       └──▶ Flammable
+//!       └──▶ Firewood: body + box collider (TIMBER), and how fire takes it
 //! ```
 
 use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
-use specs::{Builder, Entity, World};
+use specs::{Entity, World};
 
 use super::grain::{Grain, TimberFace};
-use crate::app::spawnables::blocks::faced::{FacedCube, LooseBlock};
+use crate::app::spawnables::blocks::faced::FacedCube;
+use crate::app::spawnables::shared::firewood::Firewood;
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::core::error::EngineResult;
-use crate::fire::components::Flammable;
 use crate::physics::ColliderDesc;
 use crate::rendering::colour::Colour;
 use crate::rendering::grain::GrainSpec;
@@ -124,14 +123,16 @@ impl Spawnable for TimberDef {
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
         let half = self.half();
         let look = Arc::new(timber_sculpted(half).looks(materials).swap_remove(0));
-        let (entity, _) = LooseBlock {
+        let baulk = Firewood {
             centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
             rotation: Yaw::degrees(self.yaw).rotation(),
-            collider: ColliderDesc::box_shape(Vector3::repeat(half)).of(&TIMBER),
+            half_extents: Vector3::repeat(half),
             look,
-        }
-        .spawn(world);
-        vec![entity.with(Flammable).build()]
+            inside: materials[END.0],
+            bulk: None,
+            made_of: |shape: ColliderDesc| shape.of(&TIMBER),
+        };
+        vec![baulk.spawn(world)]
     }
 }
 

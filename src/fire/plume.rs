@@ -1,11 +1,11 @@
-//! What a fire gives off into the air: smoke from the tips of its flames, and
-//! sparks.
+//! What a fire gives off into the air: smoke from the tips of its flames,
+//! sparks, and ash as what has burnt out crumbles.
 
 use std::sync::LazyLock;
 
-use nalgebra::{Matrix4, Vector3, Vector4};
+use nalgebra::{Isometry3, Vector3, Vector4};
 use rand::Rng;
-use specs::{Entities, Join, Read, ReadStorage, System, Write};
+use specs::{Join, LendJoin, Read, ReadStorage, System, Write};
 
 use crate::components::{Orientation, Position};
 use crate::particles::{
@@ -13,16 +13,19 @@ use crate::particles::{
 };
 use crate::time::Time;
 
+use super::systems::pose_of;
 use super::Burning;
 
 /// Puffs of smoke a second from each flame at its full height.
 const PUFFS: f32 = 0.065;
 /// Sparks a second from one.
 const SPARKS: f32 = 0.11;
-/// How far above its point smoke leaves a flame, for each metre between
-/// flames, and how big a puff it is.
-const SMOKE_RISE: f32 = 2.6;
+/// How big a puff of smoke is, for a metre between flames.
 const PUFF_SCALE: f32 = 3.0;
+/// Puffs of ash, and sparks, a second from each point of a body as it
+/// crumbles.
+const ASH: f32 = 0.22;
+const CRUMBLING_SPARKS: f32 = 1.2;
 
 static SMOKE: LazyLock<ParticleSpec> = LazyLock::new(|| ParticleSpec {
     lifetime: Spread::new(2.0, 3.8),
@@ -73,13 +76,35 @@ static SPARK: LazyLock<ParticleSpec> = LazyLock::new(|| ParticleSpec {
     most_live: None,
 });
 
-/// Spawns the smoke and sparks of every fire.
-#[derive(Default)]
+static ASHES: LazyLock<ParticleSpec> = LazyLock::new(|| ParticleSpec {
+    lifetime: Spread::new(1.2, 2.6),
+    size: Spread::new(0.2, 0.42),
+    speed: Spread::new(0.2, 0.9),
+    launch: LaunchPattern::Upward { up_bias: 0.8 },
+    spawn_radius: 0.15,
+    ramp: ColourRamp::new(&[
+        ColourStop::new(0.0, Vector4::new(0.15, 0.135, 0.115, 0.0)),
+        ColourStop::new(0.15, Vector4::new(0.15, 0.135, 0.115, 0.38)),
+        ColourStop::new(1.0, Vector4::new(0.20, 0.185, 0.16, 0.0)),
+    ]),
+    growth: 2.4,
+    spin: Spread::new(0.1, 0.5),
+    additive: 0.0,
+    billow: 1.0,
+    silhouette: Silhouette::Disc,
+    flutter: 0.0,
+    gravity_scale: 0.02,
+    drag: 0.8,
+    turbulence: 0.6,
+    stretch: 0.0,
+    most_live: None,
+});
+
+/// Spawns the smoke, sparks and ash of every fire.
 pub struct PlumeSystem;
 
 impl<'a> System<'a> for PlumeSystem {
     type SystemData = (
-        Entities<'a>,
         Read<'a, Time>,
         ReadStorage<'a, Burning>,
         ReadStorage<'a, Position>,
@@ -87,23 +112,23 @@ impl<'a> System<'a> for PlumeSystem {
         Write<'a, ParticlePool>,
     );
 
-    fn run(
-        &mut self,
-        (entities, time, burnings, positions, orientations, mut pool): Self::SystemData,
-    ) {
+    fn run(&mut self, (time, burnings, positions, orientations, mut pool): Self::SystemData) {
         let dt = time.delta_seconds();
         let mut rng = rand::thread_rng();
-        for (entity, fire, position) in (&entities, &burnings, &positions).join() {
-            let turned = orientations.get(entity).map(|o| o.0).unwrap_or_default();
-            let body_to_world = Matrix4::new_translation(&position.0) * turned.to_homogeneous();
-            shed(fire, &body_to_world, dt, &mut pool, &mut rng);
+        for (fire, position, turned) in (&burnings, &positions, (&orientations).maybe()).join() {
+            let pose = pose_of(position, turned);
+            shed(fire, &pose, dt, &mut pool, &mut rng);
+            if fire.crumbled() > 0.0 {
+                crumble(fire, &pose, dt, &mut pool, &mut rng);
+            }
         }
     }
 }
 
+/// What the flames of `fire`, whose body stands at `pose`, give off in `dt`.
 fn shed(
     fire: &Burning,
-    body_to_world: &Matrix4<f32>,
+    pose: &Isometry3<f32>,
     dt: f32,
     pool: &mut ParticlePool,
     rng: &mut impl Rng,
@@ -111,13 +136,32 @@ fn shed(
     let puffs = if fire.is_tended() { 0.0 } else { PUFFS * dt };
     let sparks = SPARKS * dt;
     for (point, heat) in fire.flames() {
-        let root = body_to_world.transform_point(&point.position).coords;
+        let root = (pose * point.position).coords;
         if rng.gen::<f32>() < puffs * heat {
-            let tip = root + Vector3::y() * SMOKE_RISE * point.spacing * heat;
+            let tip = root + Vector3::y() * point.flame_height(heat);
             pool.spawn(SMOKE.sample(tip, PUFF_SCALE * point.spacing.sqrt(), rng));
         }
         if rng.gen::<f32>() < sparks * heat {
             pool.spawn(SPARK.sample(root, 1.0, rng));
+        }
+    }
+}
+
+/// What the body of `fire` gives off in `dt` as it falls to ash.
+fn crumble(
+    fire: &Burning,
+    pose: &Isometry3<f32>,
+    dt: f32,
+    pool: &mut ParticlePool,
+    rng: &mut impl Rng,
+) {
+    for point in fire.points() {
+        let at = (pose * point.position).coords;
+        if rng.gen::<f32>() < ASH * dt {
+            pool.spawn(ASHES.sample(at, PUFF_SCALE * point.spacing.sqrt(), rng));
+        }
+        if rng.gen::<f32>() < CRUMBLING_SPARKS * dt {
+            pool.spawn(SPARK.sample(at, 1.0, rng));
         }
     }
 }

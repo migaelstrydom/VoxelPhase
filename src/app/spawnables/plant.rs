@@ -148,6 +148,7 @@ pub fn spawn_plant(
     let model = looks
         .drawn(&physics.world, built.body)
         .expect("a plant has bark to draw");
+    let clump = grown.foliage(&physics.world, &all, built.body, built.frame);
     drop(physics);
     let pose = root * built.frame.inverse();
     let mut entity = world
@@ -163,7 +164,7 @@ pub fn spawn_plant(
         .with(joinery.fracture(built.graph))
         // Let go when the ground under its foot is blown away.
         .with(TerrainAnchored::at(vec![rooting], vec![anchor]));
-    if let Some(clump) = grown.foliage(&all, built.body, built.frame) {
+    if let Some(clump) = clump {
         entity = entity.with(clump);
     }
     entity.with(PlantPiece { plant: grown }).build()
@@ -177,6 +178,7 @@ mod tests {
     use crate::app::breakage;
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
+    use crate::fire::{BurnPoint, Burning, Tinder};
     use crate::foliage::Foliage;
     use crate::level::loader::{cave_level, CAVE_FLOOR};
     use crate::level_check::build_terrain;
@@ -342,5 +344,99 @@ mod tests {
             roots += 1;
         }
         assert!(roots > 0, "the tree has no roots");
+    }
+
+    /// Fire takes a tree's leaves first: nothing then stands in the world for
+    /// the crowns they were. Its branches burn through at their forks later.
+    #[test]
+    fn a_tree_on_fire_loses_its_leaves_and_then_its_branches() {
+        let mut world = world();
+        let plant = LollipopSpec {
+            crowns: 3,
+            ..LollipopSpec::default()
+        }
+        .grow(4);
+        let point = |tinder, at| BurnPoint {
+            position: at,
+            normal: Vector3::y(),
+            tinder,
+            spacing: 0.3,
+            seed: 0.5,
+            patch: 0.5,
+        };
+        let leaves = plant.masses.iter().map(|mass| {
+            let middle = Point3::from(mass.pose.translation.vector);
+            point(Tinder::Leaves, middle)
+        });
+        let wood = plant
+            .limbs
+            .limbs
+            .iter()
+            .flat_map(|limb| [limb.base, limb.tip])
+            .map(|at| point(Tinder::Wood, at));
+        let in_plant: Vec<BurnPoint> = leaves.chain(wood).collect();
+        let look = PlantLook {
+            leaves: MaterialId(0),
+            bark: MaterialId(1),
+        };
+        let foot = Point3::new(0.0, -0.3, 0.0);
+        let tree = spawn_plant(&mut world, plant, Isometry3::identity(), 4, look, foot);
+        let (body, grown) = {
+            let pieces = world.read_storage::<PlantPiece>();
+            let bodies = world.read_storage::<RigidBodyComponent>();
+            let grown = pieces.get(tree).unwrap().plant.clone();
+            (bodies.get(tree).unwrap().0, grown)
+        };
+        let frame = {
+            let physics = world.read_resource::<PhysicsResource>();
+            grown.frame_on(&physics.world, 0).unwrap()
+        };
+        let points = in_plant
+            .into_iter()
+            .map(|point| BurnPoint {
+                position: frame * point.position,
+                ..point
+            })
+            .collect();
+        let fire = Burning::caught(points, Point3::origin(), Vector3::y());
+        world.write_storage::<Burning>().insert(tree, fire).unwrap();
+        let burn = |world: &World, seconds: f32| {
+            let physics = world.read_resource::<PhysicsResource>();
+            let body = physics.world.body(body).unwrap();
+            let pose = Isometry3::from_parts(body.position().coords.into(), body.rotation());
+            let mut fires = world.write_storage::<Burning>();
+            fires.get_mut(tree).unwrap().advance(seconds, pose);
+        };
+        let limbs = |world: &World| {
+            let physics = world.read_resource::<PhysicsResource>();
+            grown.limbs_on(&physics.world, body).len()
+        };
+        let whole = limbs(&world);
+
+        // Until the last leaf has burnt, and no longer.
+        while world
+            .read_storage::<Burning>()
+            .get(tree)
+            .unwrap()
+            .leaves_left()
+            > 0.0
+        {
+            assert!(world.read_storage::<Foliage>().contains(tree));
+            burn(&world, 0.5);
+            assert_eq!(limbs(&world), whole);
+        }
+        step(&mut world, 1);
+        assert!(!world.read_storage::<Foliage>().contains(tree));
+        {
+            let physics = world.read_resource::<PhysicsResource>();
+            let mut cores = grown.colliders.cores.iter().flatten();
+            assert!(cores.all(|core| physics.world.collider(*core).is_none()));
+        }
+
+        burn(&world, 60.0);
+        step(&mut world, 2);
+        assert!(limbs(&world) < whole);
+        let pieces = world.read_storage::<PlantPiece>().count();
+        assert_eq!(pieces, 3, "the trunk and its two branches");
     }
 }

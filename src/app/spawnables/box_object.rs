@@ -8,29 +8,24 @@ use std::sync::{Arc, LazyLock};
 
 use nalgebra::{Point3, Vector3};
 use serde::Deserialize;
-use specs::{Entity, World};
+use specs::{Builder, Entity, World};
 
 use super::shared::finish::{ColliderSurface, MaterialSurface};
+use super::shared::firewood::Firewood;
+use super::shared::loose_block::LooseBlock;
 use super::shared::orientation::Yaw;
 use super::shared::textures::*;
 use super::{MaterialCtx, Spawnable};
-use crate::components::{
-    ModelInstance, Orientation, Position, Renderable, RigidBodyComponent, Velocity,
-};
 use crate::core::error::EngineResult;
-use crate::fire::components::Flammable;
 use crate::level::BoxStyle;
 use crate::model::Model;
-use crate::physics::{ColliderDesc, RigidBodyDesc};
+use crate::physics::ColliderDesc;
 use crate::rendering::material::{Material, MaterialId, MaterialManagerBuilder};
 use crate::rendering::physical_finish::PhysicalSurface;
 use crate::resources::textures::TextureManager;
 use crate::sculpture::{millimetres, Part, SculptCache, Sculpted, Sculpture, Slot};
 use crate::shape::Block;
-use crate::systems::PhysicsResource;
 use crate::utils::noise::fbm_2d_periodic;
-
-use specs::{Builder, WorldExt};
 
 const TEXTURE_SIZE: u32 = 128;
 
@@ -86,23 +81,43 @@ pub const fn crate_surface_at(density: f32) -> PhysicalSurface {
 /// first — which is what lets a level author rely on what a box looks like.
 fn generate_pixels_for_style(style: BoxStyle, seed: u32) -> Vec<u8> {
     let rng = &mut TextureRng::new(seed);
-    match style {
-        BoxStyle::WoodenCrate => generate_wooden_crate(rng),
+    match picked(style, rng) {
+        BoxStyle::WoodenCrate | BoxStyle::Random => generate_wooden_crate(rng),
         BoxStyle::Cardboard => generate_cardboard_box(rng),
         BoxStyle::Metal => generate_metal_container(rng),
         BoxStyle::Gift => generate_gift_box(rng),
         BoxStyle::Stone => generate_stone_block(rng),
         BoxStyle::Brick => generate_brick_block(rng),
         BoxStyle::Warning => generate_warning_box(rng),
-        BoxStyle::Random => match rng.pick(7) {
-            0 => generate_wooden_crate(rng),
-            1 => generate_cardboard_box(rng),
-            2 => generate_metal_container(rng),
-            3 => generate_gift_box(rng),
-            4 => generate_stone_block(rng),
-            5 => generate_brick_block(rng),
-            _ => generate_warning_box(rng),
-        },
+    }
+}
+
+/// The style a box of `style` is drawn in: for a random one, the first thing
+/// drawn from its texture's `rng`.
+fn picked(style: BoxStyle, rng: &mut TextureRng) -> BoxStyle {
+    if style != BoxStyle::Random {
+        return style;
+    }
+    match rng.pick(7) {
+        0 => BoxStyle::WoodenCrate,
+        1 => BoxStyle::Cardboard,
+        2 => BoxStyle::Metal,
+        3 => BoxStyle::Gift,
+        4 => BoxStyle::Stone,
+        5 => BoxStyle::Brick,
+        _ => BoxStyle::Warning,
+    }
+}
+
+/// Whether a box drawn in `style` from `seed` is made of something that burns.
+pub fn box_burns(style: BoxStyle, seed: u32) -> bool {
+    match picked(style, &mut TextureRng::new(seed)) {
+        BoxStyle::WoodenCrate | BoxStyle::Cardboard | BoxStyle::Gift => true,
+        BoxStyle::Metal
+        | BoxStyle::Stone
+        | BoxStyle::Brick
+        | BoxStyle::Warning
+        | BoxStyle::Random => false,
     }
 }
 
@@ -152,51 +167,43 @@ pub(crate) fn box_sculpture(half: Vector3<f32>) -> Sculpture {
 // Shared spawn helper
 // ---------------------------------------------------------------------------
 
-/// Spawn a box entity with physics and optional flammability.
-fn spawn_box_entity(
-    world: &mut World,
-    pos: Point3<f32>,
-    half_extents: Vector3<f32>,
-    yaw: Yaw,
-    material: MaterialId,
-    surface: PhysicalSurface,
-    flammable: bool,
-) -> Entity {
-    let model = box_model(half_extents, material);
+/// A plain box standing loose in the world.
+pub struct LooseBox {
+    pub centre: Point3<f32>,
+    pub half_extents: Vector3<f32>,
+    pub yaw: Yaw,
+    pub material: MaterialId,
+    pub surface: PhysicalSurface,
+    /// Whether fire takes it ([`box_burns`]).
+    pub burns: bool,
+}
 
-    let body_handle = {
-        let mut physics = world.write_resource::<PhysicsResource>();
-
-        let body_desc = RigidBodyDesc::dynamic()
-            .position(pos)
-            .rotation(yaw.rotation())
-            .gravity_scale(1.0)
-            .linear_damping(0.01)
-            .angular_damping(0.005);
-
-        let body_handle = physics.world.create_body(body_desc);
-
-        let collider_desc = ColliderDesc::box_shape(half_extents).with_physical_surface(surface);
-
-        physics.world.attach_collider(body_handle, collider_desc);
-
-        body_handle
-    };
-
-    let mut builder = world
-        .create_entity()
-        .with(Position(Vector3::new(pos.x, pos.y, pos.z)))
-        .with(Velocity(Vector3::zeros()))
-        .with(Orientation(yaw.rotation()))
-        .with(RigidBodyComponent(body_handle))
-        .with(ModelInstance::new(model))
-        .with(Renderable);
-
-    if flammable {
-        builder = builder.with(Flammable);
+impl LooseBox {
+    pub fn spawn(self, world: &mut World) -> Entity {
+        let surface = self.surface;
+        let look = box_sculpted(self.half_extents).looks(&[self.material]);
+        let look = Arc::new(look.into_iter().next().expect("a box is one part"));
+        if !self.burns {
+            let (entity, _) = LooseBlock {
+                centre: self.centre,
+                rotation: self.yaw.rotation(),
+                collider: ColliderDesc::box_shape(self.half_extents).with_physical_surface(surface),
+                look,
+            }
+            .spawn(world);
+            return entity.build();
+        }
+        Firewood {
+            centre: self.centre,
+            rotation: self.yaw.rotation(),
+            half_extents: self.half_extents,
+            look,
+            inside: self.material,
+            bulk: None,
+            made_of: move |shape: ColliderDesc| shape.with_physical_surface(surface),
+        }
+        .spawn(world)
     }
-
-    builder.build()
 }
 
 // ---------------------------------------------------------------------------
@@ -268,15 +275,15 @@ impl Spawnable for BoxDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        vec![spawn_box_entity(
-            world,
-            Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            self.half_extents(),
-            Yaw::degrees(self.yaw),
-            materials[0],
-            self.surface(),
-            true,
-        )]
+        let loose = LooseBox {
+            centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
+            half_extents: self.half_extents(),
+            yaw: Yaw::degrees(self.yaw),
+            material: materials[0],
+            surface: self.surface(),
+            burns: box_burns(self.style, seed_from_position(self.pos, 0)),
+        };
+        vec![loose.spawn(world)]
     }
 }
 
@@ -311,15 +318,15 @@ impl Spawnable for CrateDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        vec![spawn_box_entity(
-            world,
-            Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            Vector3::repeat(self.size),
-            Yaw::default(),
-            materials[0],
-            CRATE_SURFACE,
-            true,
-        )]
+        let loose = LooseBox {
+            centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
+            half_extents: Vector3::repeat(self.size),
+            yaw: Yaw::default(),
+            material: materials[0],
+            surface: CRATE_SURFACE,
+            burns: true,
+        };
+        vec![loose.spawn(world)]
     }
 }
 
@@ -353,15 +360,15 @@ impl Spawnable for HeavyCrateDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        vec![spawn_box_entity(
-            world,
-            Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            Vector3::repeat(self.size),
-            Yaw::default(),
-            materials[0],
-            HEAVY_CRATE_SURFACE,
-            true,
-        )]
+        let loose = LooseBox {
+            centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
+            half_extents: Vector3::repeat(self.size),
+            yaw: Yaw::default(),
+            material: materials[0],
+            surface: HEAVY_CRATE_SURFACE,
+            burns: false,
+        };
+        vec![loose.spawn(world)]
     }
 }
 
@@ -411,15 +418,15 @@ impl Spawnable for PlankDef {
     }
 
     fn spawn(&self, world: &mut World, materials: &[MaterialId]) -> Vec<Entity> {
-        vec![spawn_box_entity(
-            world,
-            Point3::new(self.pos.0, self.pos.1, self.pos.2),
-            self.half_extents(),
-            Yaw::degrees(self.yaw),
-            materials[0],
-            PLANK_SURFACE,
-            true,
-        )]
+        let loose = LooseBox {
+            centre: Point3::new(self.pos.0, self.pos.1, self.pos.2),
+            half_extents: self.half_extents(),
+            yaw: Yaw::degrees(self.yaw),
+            material: materials[0],
+            surface: PLANK_SURFACE,
+            burns: true,
+        };
+        vec![loose.spawn(world)]
     }
 }
 
@@ -704,7 +711,46 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 
 #[cfg(test)]
 mod tests {
+    use specs::WorldExt;
+
     use super::*;
+    use crate::app::breakage;
+    use crate::fire::components::Flammable;
+    use crate::systems::PhysicsResource;
+
+    /// What a box is drawn as is what it is: fire takes the crate, and leaves
+    /// the metal one beside it.
+    #[test]
+    fn only_a_box_that_looks_as_if_it_burns_is_flammable() {
+        let mut world = World::new();
+        breakage::register(&mut world);
+        world.insert(PhysicsResource::default());
+        let mut burns = |style: BoxStyle| {
+            let def = BoxDef {
+                pos: (0.0, 1.0, 0.0),
+                half_extents: (0.5, 0.5, 0.5),
+                style,
+                yaw: 0.0,
+                density: BoxDef::default_density(),
+                restitution: BoxDef::default_restitution(),
+                friction: BoxDef::default_friction(),
+            };
+            let spawned = def.spawn(&mut world, &[MaterialId(0)])[0];
+            world.read_storage::<Flammable>().contains(spawned)
+        };
+        assert!(burns(BoxStyle::WoodenCrate) && burns(BoxStyle::Cardboard));
+        assert!(!burns(BoxStyle::Metal) && !burns(BoxStyle::Stone));
+    }
+
+    /// A random box burns exactly when the style its seed draws does.
+    #[test]
+    fn a_random_box_burns_as_the_style_it_is_drawn_in() {
+        for seed in 0..40 {
+            let drawn = picked(BoxStyle::Random, &mut TextureRng::new(seed));
+            assert_ne!(drawn, BoxStyle::Random);
+            assert_eq!(box_burns(BoxStyle::Random, seed), box_burns(drawn, seed));
+        }
+    }
 
     /// The property the whole seed exists for. Before it, every generator drew
     /// from the global `rand`, so a level's textures depended on how many

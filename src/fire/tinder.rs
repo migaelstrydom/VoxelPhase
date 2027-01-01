@@ -1,5 +1,7 @@
 //! What burns, and how: leaves flare and are gone, wood takes its time.
 
+use crate::rendering::material::{MaterialId, MaterialManager};
+use crate::rendering::surface_source::SurfaceSource;
 use crate::utils::math::smoothstep;
 
 /// What a surface burns as.
@@ -12,12 +14,34 @@ pub enum Tinder {
 impl Tinder {
     pub const ALL: [Tinder; 2] = [Tinder::Leaves, Tinder::Wood];
 
+    /// What the material `id` of `materials` burns as. Everything is wood in
+    /// a world with none.
+    pub fn of(materials: Option<&MaterialManager>, id: MaterialId) -> Self {
+        let leafy = materials.is_some_and(|materials| {
+            let source = materials.get_surface_params(id).source;
+            source.contains(SurfaceSource::FOLIAGE)
+        });
+        if leafy {
+            Self::Leaves
+        } else {
+            Self::Wood
+        }
+    }
+
     /// How many points what a look has of it is given, about, whatever its
     /// size: a big thing burns with big flames rather than with more of them.
     pub fn points(self) -> f32 {
         match self {
             Tinder::Leaves => 170.0,
             Tinder::Wood => 130.0,
+        }
+    }
+
+    /// How long it takes to catch, held in a flame, s.
+    pub fn catches_in(self) -> f32 {
+        match self {
+            Tinder::Leaves => 0.8,
+            Tinder::Wood => 2.5,
         }
     }
 
@@ -47,7 +71,7 @@ impl Tinder {
 
     /// The shares of its burning between which the flame on a point of it
     /// sinks and is gone. A leaf's ends with the leaf, which the surface
-    /// shader has eaten by then (`shader/burn.glsl`).
+    /// shader has eaten by then (`LEAVES_GONE` in `shader/burn.glsl`).
     pub fn sinks(self) -> (f32, f32) {
         match self {
             Tinder::Leaves => (0.32, 0.56),

@@ -17,11 +17,10 @@ use crate::core::device::ManagedDevice;
 use crate::core::error::{EngineError, EngineResult, ImageOperation, VkResultExt};
 use crate::core::vulkan_context::find_memorytype_index;
 
-/// What image to make: optimal tiling, exclusive to one queue, one sample
+/// What 2D image to make: optimal tiling, exclusive to one queue, one sample
 /// unless it says otherwise.
 #[derive(Debug, Clone, Copy)]
 pub struct ImageSpec {
-    pub image_type: vk::ImageType,
     pub format: vk::Format,
     pub extent: vk::Extent3D,
     pub mip_levels: u32,
@@ -35,7 +34,6 @@ impl ImageSpec {
     /// A 2D image with one mip level and one layer.
     pub fn new_2d(format: vk::Format, extent: vk::Extent2D, usage: vk::ImageUsageFlags) -> Self {
         Self {
-            image_type: vk::ImageType::TYPE_2D,
             format,
             extent: extent.into(),
             mip_levels: 1,
@@ -79,7 +77,7 @@ impl DeviceImage {
         let (width, height) = (spec.extent.width, spec.extent.height);
         let info = vk::ImageCreateInfo::default()
             .flags(spec.flags)
-            .image_type(spec.image_type)
+            .image_type(vk::ImageType::TYPE_2D)
             .format(spec.format)
             .extent(spec.extent)
             .mip_levels(spec.mip_levels)

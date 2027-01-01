@@ -15,8 +15,6 @@ pub struct ManagedTexture {
     pub image: DeviceImage,
     pub width: u32,
     pub height: u32,
-    /// Depth extent. 1 for 2D textures, >1 for 3D volumes.
-    pub depth: u32,
     pub mip_levels: u32,
     pub format: vk::Format,
     device: Arc<ManagedDevice>,
@@ -30,7 +28,6 @@ impl std::fmt::Debug for ManagedTexture {
             .field("sampler", &self.sampler)
             .field("width", &self.width)
             .field("height", &self.height)
-            .field("depth", &self.depth)
             .field("mip_levels", &self.mip_levels)
             .field("format", &self.format)
             .finish()
@@ -78,7 +75,6 @@ impl ManagedTexture {
             image,
             width,
             height,
-            depth: 1,
             mip_levels,
             format,
             device,

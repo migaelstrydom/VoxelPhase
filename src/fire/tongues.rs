@@ -30,6 +30,9 @@ const CLUMP: f32 = 2.0;
 const TENDED_CLUMP: f32 = 1.0;
 /// A clock the shader's noise can take, s: past it, it starts again.
 const CLOCK_WRAP: f32 = 512.0;
+/// The heat a flame is drawn from: the shader fades a cooler one to nothing
+/// that can be seen, and a fire dying down is mostly such.
+const FAINTEST: f32 = 0.06;
 /// The stretches a flame is drawn in, so that it can bend.
 const STRETCHES: usize = 4;
 
@@ -71,6 +74,7 @@ impl TongueMesh {
         let eye = eye - origin;
         let mut tongues: Vec<Tongue> = fire
             .drawn_flames()
+            .filter(|(_, _, heat)| *heat > FAINTEST)
             .map(|(point, draught, heat)| Tongue::on(point, draught, heat, &turned))
             .collect();
         tongues.sort_unstable_by(|a, b| b.off(&eye).total_cmp(&a.off(&eye)));
@@ -83,7 +87,8 @@ impl TongueMesh {
         };
         let mut mesh = Self {
             origin,
-            ..Self::default()
+            vertices: Vec::with_capacity(tongues.len() * 2 * (STRETCHES + 1)),
+            indices: Vec::with_capacity(tongues.len() * 6 * STRETCHES),
         };
         for tongue in &tongues {
             tongue.append(clock, clump, &mut mesh);

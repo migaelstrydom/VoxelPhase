@@ -4,8 +4,8 @@
 
 A 3D game engine in Rust and Vulkan, built around destructible voxel terrain. It
 has its own rigid-body physics engine, procedural character animation, water
-simulated as a hydrological network, fracturing glass and ice, and a GPU fluid
-simulation for fire.
+simulated as a hydrological network, fracturing glass and ice, and fire that
+spreads and burns what it touches to ash.
 
 ![The test arena: the player in front of a stone arch, a temple, a wall of ice blocks knocked down, and an igloo](VoxelPhase.png)
 

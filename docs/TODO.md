@@ -302,12 +302,14 @@ big heaps already cost too much.
 
 ## Fire
 
-The look is built (`src/fire/`, `levels/fire_garden.level.ron`). Still to do:
+Fire burns, spreads and destroys (`src/fire/`, `levels/fire_garden.level.ron`).
+Still to do:
 
-- **Spread.** Each burning point heats the points near it, on any body, more
-  upwards than down, across gaps of about 0.5 m. Later the gap might grow with
-  how big and hot the fire is. Water puts it out.
-- **Destruction.** A part burnt through loses its bonds: limbs drop, still
-  alight, and what is burnt out falls apart.
+- **Spread by heat.** The gap fire jumps is the same half metre for every fire.
+  It might grow with how big and hot the fire is.
+- **Water** puts nothing out yet.
+- **More that burns.** The wooden things that are not plain boxes are not
+  `Flammable`: the plank bridge, the table, jenga, the dominoes, fence posts and
+  barrels.
 - **Harm.** Fire hurts neither the player nor creatures. `src/harm/` judges
   blows, and being burnt is not one, so it needs a kind of its own.

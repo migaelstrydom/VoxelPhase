@@ -1,7 +1,7 @@
 //! The fire scenarios, in the Fire Garden (`levels/fire_garden.level.ron`):
 //! a grenade thrown down beside timber, a hedge and trees, near enough to
-//! light them and far enough off not to break them, and then left to burn;
-//! and its brazier, lit by walking up to it.
+//! light them and far enough off not to break them, and then left to burn
+//! until nothing is left; and its brazier, burning from the start.
 
 use nalgebra::{Point3, Vector3};
 
@@ -46,7 +46,7 @@ pub fn catalogue() -> Vec<Scenario> {
             "fire_timber",
             "Fire Garden: light the stack of timber at (0, 7) from beside it",
             (4.3, -6.0),
-            40.0,
+            70.0,
             Point3::new(0.0, 1.1, 7.0),
             5.5,
         ),
@@ -54,15 +54,23 @@ pub fn catalogue() -> Vec<Scenario> {
             "fire_block",
             "Fire Garden: light the lone timber at (-7, 7) from beside it",
             (-11.3, -6.0),
-            14.0,
+            60.0,
             Point3::new(-7.0, 0.9, 7.0),
+            7.0,
+        ),
+        burn(
+            "fire_row",
+            "Fire Garden: light the first of the row at (7, 7), for what the fire jumps to",
+            (3.0, -6.0),
+            70.0,
+            Point3::new(8.8, 0.9, 7.0),
             7.0,
         ),
         burn(
             "fire_hedge",
             "Fire Garden: light the hedge at (-2.4, 15) from in front of it",
             (-2.4, -2.0),
-            20.0,
+            25.0,
             Point3::new(-2.4, 0.8, 15.0),
             6.0,
         ),
@@ -70,7 +78,7 @@ pub fn catalogue() -> Vec<Scenario> {
             "fire_trees",
             "Fire Garden: light the trees at z = 24 from in front of them",
             (-3.0, 9.0),
-            40.0,
+            60.0,
             Point3::new(-2.5, 2.2, 24.0),
             11.0,
         ),

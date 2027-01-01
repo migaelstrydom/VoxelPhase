@@ -1,6 +1,6 @@
 //! Fire as a light source.
 //!
-//! Burning entities cast light. The `PointLight` is attached when `OnFire`
+//! Burning entities cast light. The `PointLight` is attached when `Burning`
 //! appears and removed when it goes out, so nothing else has to know that fire
 //! and lighting are related.
 
@@ -10,7 +10,7 @@ use specs::{
 };
 
 use crate::components::RigidBodyComponent;
-use crate::fire::components::{FireSeat, OnFire};
+use crate::fire::components::FireSeat;
 use crate::fire::Burning;
 use crate::lighting::PointLight;
 use crate::rendering::colour::Colour;
@@ -37,8 +37,8 @@ const RANGE_PER_RADIUS: f32 = 12.0;
 /// Range used when the entity has no collider to measure.
 const DEFAULT_RANGE: f32 = 6.0;
 
-/// Height above the entity origin where the flame is brightest. The fire volume
-/// rises from the entity's base, so its light does not come from the centre.
+/// Height above the entity origin where the flame is brightest: a fire stands
+/// on what it burns, so its light does not come from the middle of it.
 const FLAME_CENTRE_HEIGHT: f32 = 0.6;
 
 /// Two detuned sine waves; their beat gives an irregular flicker without
@@ -48,6 +48,10 @@ const FLICKER_HZ_B: f32 = 11.9;
 
 /// The strength (`Burning::strength`) from which a fire gives all its light.
 const WELL_ALIGHT: f32 = 0.35;
+
+/// How much surface a body has to burn from which its fire gives all its light,
+/// m²: of the pieces of a broken block each gives its share of the block's.
+const GIVES_ALL_FROM: f32 = 12.0;
 
 /// Phase offset per entity id, in seconds. Fires lit by the same explosion
 /// share a burn time, so without this they would flicker in lockstep. An
@@ -75,9 +79,8 @@ pub struct FireLightSystem;
 impl<'a> System<'a> for FireLightSystem {
     type SystemData = (
         Entities<'a>,
-        ReadStorage<'a, OnFire>,
-        ReadStorage<'a, FireSeat>,
         ReadStorage<'a, Burning>,
+        ReadStorage<'a, FireSeat>,
         ReadStorage<'a, RigidBodyComponent>,
         WriteStorage<'a, PointLight>,
         WriteStorage<'a, FireLight>,
@@ -86,18 +89,9 @@ impl<'a> System<'a> for FireLightSystem {
 
     fn run(
         &mut self,
-        (
-            entities,
-            on_fires,
-            seats,
-            burnings,
-            bodies,
-            mut lights,
-            mut fire_lights,
-            physics,
-        ): Self::SystemData,
+        (entities, burnings, seats, bodies, mut lights, mut fire_lights, physics): Self::SystemData,
     ) {
-        for (entity, on_fire, seat) in (&entities, &on_fires, (&seats).maybe()).join() {
+        for (entity, fire, seat) in (&entities, &burnings, (&seats).maybe()).join() {
             let range = match seat {
                 Some(seat) => seat.light_range(),
                 None => bodies
@@ -120,20 +114,23 @@ impl<'a> System<'a> for FireLightSystem {
             }
 
             if let Some(light) = light {
-                let phase = on_fire.burn_time + entity.id() as f32 * PHASE_STAGGER;
+                let phase = fire.clock() + entity.id() as f32 * PHASE_STAGGER;
                 light.range = range;
                 // A fire that has hold of half its body lights the ground as
                 // well as one that has all of it.
-                let strength = burnings
-                    .get(entity)
-                    .map_or(1.0, |fire| (fire.strength() / WELL_ALIGHT).min(1.0));
-                light.intensity = strength * flicker_intensity(phase, on_fire.burn_time);
+                let strength = (fire.strength() / WELL_ALIGHT).min(1.0);
+                let size = if fire.is_tended() {
+                    1.0
+                } else {
+                    (fire.surface() / GIVES_ALL_FROM).min(1.0)
+                };
+                light.intensity = strength * size * flicker_intensity(phase, fire.clock());
             }
         }
 
         // A light whose fire has gone out is no longer a light — but only if
         // this system is the one that put it there.
-        let extinguished: Vec<_> = (&entities, &fire_lights, !&on_fires)
+        let extinguished: Vec<_> = (&entities, &fire_lights, !&burnings)
             .join()
             .map(|(entity, _, _)| entity)
             .collect();
@@ -173,12 +170,11 @@ mod tests {
 
     #[test]
     fn a_point_light_without_fire_light_is_left_alone() {
-        // Regression: the removal join used to key on `!OnFire` alone, which
-        // matched *any* entity with a `PointLight` and no `OnFire` — deleting
+        // Regression: the removal join used to key on having no fire alone, which
+        // matched *any* entity with a `PointLight` and no fire — deleting
         // lights this system never created (e.g. a glowing orb's permanent
         // glow). The `FireLight` marker must be required for removal.
         let mut world = World::new();
-        world.register::<OnFire>();
         world.register::<Burning>();
         world.register::<FireSeat>();
         world.register::<PointLight>();

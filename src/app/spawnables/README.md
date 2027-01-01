@@ -770,8 +770,11 @@ world.create_entity()
 ```
 
 Optional components:
-- `Flammable` — makes the entity catch fire from a blast. Materials made
-  `as_foliage` burn as leaves, the rest as wood (`fire::Tinder`).
+- `Flammable` — makes the entity catch fire from a blast or from what burns
+  beside it, and burn until nothing is left. Materials made `as_foliage` burn as
+  leaves, the rest as wood (`fire::Tinder`). A compound comes apart where its
+  bonds burn through. A wooden box is spawned as `shared::firewood::Firewood`,
+  which also cracks it as it burns.
 - `TerrainAnchored::at(...)` — terrain-pinned with release on destruction.
 
 ## Reference implementations

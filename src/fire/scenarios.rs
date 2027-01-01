@@ -1,0 +1,169 @@
+//! Whole fires, without a renderer or a step of physics: a crate burning up,
+//! and fire passing to the next.
+
+use nalgebra::Point3;
+use specs::{Entity, Join, RunNow, World, WorldExt};
+
+use crate::app::breakage;
+use crate::app::spawnables::{CrateDef, Spawnable};
+use crate::components::RigidBodyComponent;
+use crate::explosion::Explosion;
+use crate::physics::stepping::SequentialStepper;
+use crate::physics::{PhysicsConfig, PhysicsImpulseQueue, PhysicsWorld};
+use crate::rendering::material::MaterialId;
+use crate::systems::PhysicsResource;
+use crate::terrain::TerrainWorld;
+use crate::time::Time;
+
+use super::components::{FireSeat, OnFire};
+use super::systems::{BurnSystem, FireSpreadSystem};
+use super::Burning;
+
+const FRAME_DT: f32 = 0.1;
+/// Half the edge of every crate here, m.
+const HALF: f32 = 0.5;
+
+/// A world of crates and nothing else, stepped by the fire's systems and the
+/// break pipeline.
+struct Yard {
+    world: World,
+    spread: FireSpreadSystem,
+}
+
+impl Yard {
+    /// With a crate at each of `places` along x.
+    fn with_crates<const N: usize>(places: [f32; N]) -> (Self, [Entity; N]) {
+        let mut world = World::new();
+        breakage::register(&mut world);
+        world.register::<FireSeat>();
+        world.insert(Time::fixed(FRAME_DT));
+        world.insert(PhysicsResource::new(
+            PhysicsWorld::new(PhysicsConfig::default()),
+            Box::new(SequentialStepper::new(1.0 / 60.0, 4)),
+        ));
+        let crates = places.map(|x| {
+            let def = CrateDef {
+                pos: (x, HALF, 0.0),
+                size: HALF,
+            };
+            def.spawn(&mut world, &[MaterialId(0)])[0]
+        });
+        assert!(world.try_fetch::<TerrainWorld>().is_none());
+        let spread = FireSpreadSystem::default();
+        (Self { world, spread }, crates)
+    }
+
+    /// Sets `entity` alight from a place 2 m along x.
+    fn light(&mut self, entity: Entity) {
+        let from = Point3::new(-2.0, HALF, 0.0);
+        let _ = self
+            .world
+            .write_storage::<OnFire>()
+            .insert(entity, OnFire::Caught { from });
+    }
+
+    fn frame(&mut self) {
+        self.spread.run_now(&self.world);
+        BurnSystem.run_now(&self.world);
+        self.world.maintain();
+        breakage::run(&mut self.world);
+    }
+
+    fn is_alight(&self, entity: Entity) -> bool {
+        self.world.read_storage::<Burning>().contains(entity)
+    }
+
+    fn bodies(&self) -> usize {
+        self.world
+            .read_storage::<RigidBodyComponent>()
+            .join()
+            .count()
+    }
+
+    /// The most bodies there were over `seconds`.
+    fn run(&mut self, seconds: f32) -> usize {
+        (0..(seconds / FRAME_DT) as usize)
+            .map(|_| {
+                self.frame();
+                self.bodies()
+            })
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+#[test]
+fn a_burning_crate_falls_apart_and_nothing_is_left_of_it() {
+    let (mut yard, [it]) = Yard::with_crates([0.0]);
+    yard.light(it);
+    let most = yard.run(90.0);
+    assert!(most >= 3, "it burnt in {most} pieces");
+    assert_eq!(yard.bodies(), 0);
+    let physics = yard.world.read_resource::<PhysicsResource>();
+    assert_eq!(physics.world.bodies().len(), 0);
+}
+
+/// However it breaks, every piece is burning, and none of them is set back:
+/// the whole is no more burnt than they are.
+#[test]
+fn every_piece_of_a_burning_crate_burns_on() {
+    let (mut yard, [it]) = Yard::with_crates([0.0]);
+    yard.light(it);
+    let (mut burnt, mut broke) = (0.0, false);
+    for _ in 0..(25.0 / FRAME_DT) as usize {
+        yard.frame();
+        let fires = yard.world.read_storage::<Burning>();
+        assert_eq!(fires.count(), yard.bodies(), "a piece has gone out");
+        let surface: f32 = fires.join().map(Burning::surface).sum();
+        let now = fires.join().map(|f| f.burnt() * f.surface()).sum::<f32>() / surface;
+        assert!(now > burnt - 0.05, "{now} burnt, after {burnt}");
+        burnt = now;
+        broke |= fires.count() > 1;
+    }
+    assert!(broke);
+}
+
+/// Only fire cracks a crate: the blast that lights it leaves it whole.
+#[test]
+fn a_blast_beside_a_crate_does_not_crack_it() {
+    let (mut yard, _) = Yard::with_crates([0.0]);
+    let blast = Explosion::new(Point3::new(-2.0 * HALF, HALF, 0.0));
+    yard.world
+        .write_resource::<PhysicsImpulseQueue>()
+        .push(blast.physics_impulse());
+    assert_eq!(yard.run(1.0), 1);
+}
+
+#[test]
+fn a_crate_nobody_lights_stays_whole() {
+    let (mut yard, [it]) = Yard::with_crates([0.0]);
+    assert_eq!(yard.run(10.0), 1);
+    assert!(!yard.is_alight(it));
+}
+
+#[test]
+fn fire_jumps_a_narrow_gap_and_not_a_wide_one() {
+    let gap = |gap: f32| {
+        let (mut yard, [first, second]) = Yard::with_crates([0.0, 2.0 * HALF + gap]);
+        yard.light(first);
+        (0..(60.0 / FRAME_DT) as usize).any(|_| {
+            yard.frame();
+            yard.is_alight(second)
+        })
+    };
+    assert!(gap(0.35));
+    assert!(!gap(1.2));
+}
+
+/// Three in a row, each too far from the next but one: it has to be handed on.
+#[test]
+fn fire_is_handed_on_from_crate_to_crate() {
+    let step = 2.0 * HALF + 0.3;
+    let (mut yard, [first, _, last]) = Yard::with_crates([0.0, step, 2.0 * step]);
+    yard.light(first);
+    let caught = (0..(120.0 / FRAME_DT) as usize).any(|_| {
+        yard.frame();
+        yard.is_alight(last)
+    });
+    assert!(caught);
+}

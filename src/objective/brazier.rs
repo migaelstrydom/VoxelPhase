@@ -6,7 +6,7 @@
 //!   Goal.reached ───────────────────────┼─▶ BrazierStage: Cold, Ready,
 //!   Orientation ──tipped──▶ Goal.ruined ┘   Lit or Spilled
 //!                                                │
-//!          OnFire::everlasting + FireSeat ◀──────┤ (Lit: the flame in
+//!          OnFire::Tended + FireSeat ◀──────────┤ (Lit: the flame in
 //!          MaterialModulation (embers)    ◀──────┤  the bowl)
 //!          LightShaft aim                 ◀──────┘
 //! ```
@@ -198,7 +198,7 @@ impl<'a> System<'a> for BrazierSystem {
             if burning != brazier.lit {
                 brazier.lit = burning;
                 if burning {
-                    fires.insert(entity, OnFire::everlasting()).ok();
+                    fires.insert(entity, OnFire::Tended).ok();
                     seats.insert(entity, brazier.flame).ok();
                 } else {
                     fires.remove(entity);

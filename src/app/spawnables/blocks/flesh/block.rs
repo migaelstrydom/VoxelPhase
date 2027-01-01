@@ -20,8 +20,8 @@ use serde::Deserialize;
 use specs::{Builder, Entity, World};
 
 use super::rind::FleshFace;
-use crate::app::spawnables::blocks::faced::LooseBlock;
 use crate::app::spawnables::shared::juicy::JuicyLooks;
+use crate::app::spawnables::shared::loose_block::LooseBlock;
 use crate::app::spawnables::shared::orientation::Yaw;
 use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::burst::{BurstThresholds, Burstable};
@@ -245,7 +245,7 @@ pub(crate) fn sculptures() -> Vec<(&'static str, Sculpture)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::spawnables::blocks::faced::testing::dropped;
+    use crate::app::spawnables::shared::loose_block::testing::dropped;
 
     /// As heavy as water: it neither floats nor sinks.
     #[test]

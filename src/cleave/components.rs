@@ -1,5 +1,6 @@
 //! The component that makes a compound body a thing of brittle blocks.
 
+use nalgebra::Point3;
 use specs::{Component, VecStorage};
 
 use super::plan::CleaveRule;
@@ -46,6 +47,9 @@ pub struct BrittleSolid {
     pub blocks: Cuttable,
     /// How deep in the cleaving each child was born.
     pub depths: BreakDepths,
+    /// Blocks that have given way other than to a blow, and where, in the
+    /// body's frame: cleaved there when the blows are next judged.
+    pub given_way: Vec<(ColliderHandle, Point3<f32>)>,
 }
 
 /// Blocks cleave once, by default: a struck block breaks into wedges, and a
@@ -71,6 +75,7 @@ impl BrittleSolid {
             max_cleave_depth: DEFAULT_MAX_CLEAVE_DEPTH,
             blocks,
             depths: BreakDepths::default(),
+            given_way: Vec::new(),
         }
     }
 
@@ -86,6 +91,13 @@ impl BrittleSolid {
     pub fn cleaving_at_most(mut self, depth: u32) -> Self {
         self.max_cleave_depth = depth.max(1);
         self
+    }
+
+    /// Cleave `child` at `at`, in the body's frame, though nothing struck it:
+    /// it is burnt through there. No wedge of it is knocked out; they part as
+    /// what holds them to each other goes.
+    pub fn give_way(&mut self, child: ColliderHandle, at: Point3<f32>) {
+        self.given_way.push((child, at));
     }
 
     /// Whether `child` is one of the breakable blocks.
@@ -117,6 +129,7 @@ impl BrittleSolid {
             max_cleave_depth: self.max_cleave_depth,
             blocks: self.blocks.share(children),
             depths: self.depths.share(children),
+            given_way: Vec::new(),
         }
     }
 

@@ -23,7 +23,9 @@ use crate::damage::{
 use crate::explosion::{AftermathSystem, BlastLightSystem, ExplosionSystem};
 use crate::fire::light::FireLightSystem;
 use crate::fire::plume::PlumeSystem;
-use crate::fire::systems::{BurnSystem, FireIgnitionSystem, FireShareSystem};
+use crate::fire::systems::{
+    BurnSystem, BurnThroughSystem, FireIgnitionSystem, FireShareSystem, FireSpreadSystem,
+};
 use crate::fizzle::FizzleSystem;
 use crate::flinders::FlinderSystem;
 use crate::foliage::{
@@ -46,7 +48,7 @@ use crate::objective::{
     KeepSolidsSystem, ProgressSystem,
 };
 use crate::particles::{ParticleSpawnSystem, ParticleUpdateSystem};
-use crate::plants::PlantShareSystem;
+use crate::plants::{PlantBareSystem, PlantShareSystem};
 use crate::platform::MovingPlatformSystem;
 use crate::projectile::{
     GrenadeBeltDrawSystem, GrenadeSpawnSystem, GrenadeVisualSystem, HeldGrenadeSystem,
@@ -152,7 +154,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // hit on a pane is judged against a web of shards and not one slab.
         .with(GlassCrackSystem, "glass_crack", &["physics_sync"])
         .with(BubbleBurstSystem, "bubble_burst", &["physics_sync"])
-        .with(SolidCleaveSystem, "solid_cleave", &["physics_sync"])
+        // What has burnt through gives way beside what this frame's blows break.
+        .with(BurnThroughSystem, "burn_through", &["physics_sync"])
+        .with(
+            SolidCleaveSystem,
+            "solid_cleave",
+            &["physics_sync", "burn_through"],
+        )
         // Compound body fracture (uses solver impulses from this frame)
         .with(
             FractureSystem,
@@ -161,6 +169,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
                 "physics_sync",
                 "glass_crack",
                 "bubble_burst",
+                "burn_through",
                 "solid_cleave",
             ],
         )
@@ -171,6 +180,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(SolidShareSystem, "solid_share", &["fracture"])
         .with(AnchorShareSystem, "anchor_share", &["fracture"])
         .with(PlantShareSystem, "plant_share", &["fracture"])
+        .with(PlantBareSystem, "plant_bare", &["plant_share"])
         .with(PlumbingShareSystem, "plumbing_share", &["fracture"])
         .with(BubbleShareSystem, "bubble_share", &["fracture"])
         // What hangs from a stone moves with it, or falls if it has gone.
@@ -198,7 +208,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
                 "sheet_share",
                 "solid_share",
                 "anchor_share",
-                "plant_share",
+                "plant_bare",
                 "plumbing_share",
                 "bubble_share",
             ],
@@ -377,9 +387,15 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // A blast tears shrubs loose before its shove is let loose, so the
         // shove throws the cores it makes.
         .with(FoliageUprootSystem, "foliage_uproot", &["explosion"])
-        .with(BurnSystem, "burn", &["fire_ignition"])
+        .with(
+            FireSpreadSystem::default(),
+            "fire_spread",
+            &["fire_ignition"],
+        )
+        .with(BurnSystem, "burn", &["fire_ignition", "fire_spread"])
         .with(PlumeSystem, "fire_plume", &["burn"])
-        // Firelight tracks OnFire, so it must settle before lights are collected.
+        // Firelight tracks the burning, so it must settle before lights are
+        // collected.
         .with(FireLightSystem, "fire_light", &["burn"])
         // Damage. Each source runs after whatever produces the thing that
         // hurts: the blast reader must see explosions before

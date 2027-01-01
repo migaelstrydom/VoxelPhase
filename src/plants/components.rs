@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Vector3};
 use specs::{Component, VecStorage};
 
 use super::bark::LimbBase;
@@ -10,6 +10,7 @@ use super::bodies::{Joinery, PlantColliders};
 use super::drawing::PlantDrawing;
 use super::plant::Plant;
 use crate::foliage::{Foliage, Rooting};
+use crate::fracture::CompoundFracture;
 use crate::model::PartLooks;
 use crate::physics::{PhysicsWorld, RigidBodyHandle};
 
@@ -83,14 +84,19 @@ impl GrownPlant {
 
     /// The leaves of every crown `limbs` hold, as one clump riding on
     /// `body` with the plant's frame at `frame` in it. `None` if they hold
-    /// none.
+    /// none, or theirs have burnt away ([`GrownPlant::strip`]).
     pub fn foliage(
         &self,
+        world: &PhysicsWorld,
         limbs: &[usize],
         body: RigidBodyHandle,
         frame: Isometry3<f32>,
     ) -> Option<Foliage> {
-        let masses = self.plant.masses_on(limbs);
+        let mut masses = self.plant.masses_on(limbs);
+        masses.retain(|&m| {
+            let cores = &self.colliders.cores[m];
+            cores.iter().any(|core| world.collider(*core).is_some())
+        });
         if masses.is_empty() {
             return None;
         }
@@ -101,6 +107,29 @@ impl GrownPlant {
         let mut clump = Foliage::new(Arc::new(self.plant.leaves_of(&masses)), rooting);
         clump.core = self.joinery.core;
         Some(clump)
+    }
+
+    /// Takes the crowns of every limb on `body` off it, their leaves gone:
+    /// the cores that stood for them in the world, and their looks. Returns how
+    /// far the body's origin moved, in its own frame.
+    pub fn strip(
+        &self,
+        world: &mut PhysicsWorld,
+        body: RigidBodyHandle,
+        fracture: &mut CompoundFracture,
+        looks: &mut PartLooks,
+    ) -> Vector3<f32> {
+        for m in self.plant.masses_on(&self.limbs_on(world, body)) {
+            for &core in &self.colliders.cores[m] {
+                world.detach_collider(body, core);
+                fracture.graph.forget_collider(core);
+                looks.remove(core);
+            }
+        }
+        let moved = world.recenter_on_colliders(body);
+        fracture.graph.follow_origin(moved);
+        looks.mark_changed();
+        moved
     }
 
     /// How limb `l`'s base is drawn in a piece holding `limbs`: snapped
