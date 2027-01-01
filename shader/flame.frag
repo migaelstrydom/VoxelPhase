@@ -80,6 +80,38 @@ float risingFor(float height) {
         + max(height - FULL_SPEED_AT, 0.0) / speed;
 }
 
+// Where in its flame a fragment is.
+struct Place {
+    // Out from the flame's line: 0 on it, 1 at its edge.
+    float off;
+    // Up the flame as far as it reaches now: 0 at its root, 1 at its tip.
+    float up;
+    // How much of the flame is seen as a round blot, from above, and how thick
+    // the blot is here.
+    float from_above;
+    float blot;
+};
+
+// How thick the gas is, 0..1, where the turbulence tears it by `torn`, 1 being
+// whole, and lifts it by `lift`. Nothing at the root, where it is only starting
+// to burn, thinning out to the sides and to the tip.
+float thickness(Place at, float torn, float lift) {
+    float off_2 = at.off * at.off;
+    float across = (1.0 - off_2) * (1.0 - off_2);
+    // It starts unevenly, and comes to a point: flames standing in a row
+    // would otherwise begin and end along one line.
+    float start = at.up - 0.10 * at.off - 0.16 * (1.0 - torn);
+    float end = at.up + 0.55 * off_2 + 0.18 * (1.0 - torn) + 0.30 * lift;
+    float stand = smoothstep(0.0, 0.38, start) * (1.0 - smoothstep(0.35, 1.0, end));
+    float gas = mix(across * stand, at.blot, at.from_above);
+    // The turbulence opens gaps in it low down, and tears it to shreds above.
+    float eaten = mix(EATEN.x, EATEN.y, smoothstep(0.1, 0.9, at.up));
+    return clamp((gas * (0.14 + 1.45 * torn) - eaten) * 2.2, 0.0, 1.0);
+}
+
+// The thinnest gas that can be seen.
+const float THINNEST = 0.002;
+
 void main() {
     float heat = inState.x;
     float clump = inState.y;
@@ -98,6 +130,19 @@ void main() {
     float leap = mix(FALLS_BACK_TO, 1.0, valueNoise3(vec3(leaping, now * LEAPS)));
     float reach = clamp(leap * (0.60 + 0.40 * heat), 0.06, 1.0);
     float up = y / reach;
+
+    Place at;
+    // A small flame is narrow too, or it would be a pancake.
+    at.off = min(abs(inCorner.x) / mix(WIDTH.x, WIDTH.y, smoothstep(0.05, 0.7, reach)), 1.0);
+    at.up = up;
+    at.from_above = smoothstep(0.35, 0.9, inFromAbove);
+    at.blot = 1.0 - smoothstep(0.0, 1.0, length(vec2(inCorner.x, y * 2.0 - 1.0)));
+    // Much of a ribbon is empty however the turbulence falls, and the
+    // turbulence is the dear part.
+    if (thickness(at, 1.0, -0.5) <= THINNEST) {
+        outColor = vec4(0.0);
+        return;
+    }
 
     // The swirl, and the gas folded by it.
     vec3 swirl = valueNoise33(
@@ -118,25 +163,8 @@ void main() {
     float torn = smoothstep(
         TORN.x, TORN.y, dot(shares, vec3(gas_noise.x, shreds.x, sheets * sheets)));
 
-    // How thick the gas is: nothing at the root, where it is only starting to
-    // burn, thinning out to the sides and to the tip.
-    // A small flame is narrow too, or it would be a pancake.
-    float off = abs(inCorner.x) / mix(WIDTH.x, WIDTH.y, smoothstep(0.05, 0.7, reach));
-    off = min(off, 1.0);
-    float across = (1.0 - off * off) * (1.0 - off * off);
-    // It starts unevenly, and comes to a point: flames standing in a row
-    // would otherwise begin and end along one line.
-    float start = up - 0.10 * off - 0.16 * (1.0 - torn);
-    float end = up + 0.55 * off * off + 0.18 * (1.0 - torn) + 0.30 * swirl.y;
-    float stand = smoothstep(0.0, 0.38, start) * (1.0 - smoothstep(0.35, 1.0, end));
-    vec2 blot = vec2(inCorner.x, y * 2.0 - 1.0);
-    float round_blot = 1.0 - smoothstep(0.0, 1.0, length(blot));
-    float gas = mix(across * stand, round_blot, smoothstep(0.35, 0.9, inFromAbove));
-
-    // The turbulence opens gaps in it low down, and tears it to shreds above.
-    float eaten = mix(EATEN.x, EATEN.y, smoothstep(0.1, 0.9, up));
-    float thick = clamp((gas * (0.14 + 1.45 * torn) - eaten) * 2.2, 0.0, 1.0);
-    if (thick <= 0.002) {
+    float thick = thickness(at, torn, swirl.y);
+    if (thick <= THINNEST) {
         outColor = vec4(0.0);
         return;
     }
