@@ -84,49 +84,6 @@ impl ManagedTexture {
             device,
         })
     }
-
-    /// Create a 3D volume texture.
-    ///
-    /// Used for volumetric data such as fire simulation grids, with a
-    /// trilinear sampler and clamp-to-border addressing.
-    pub fn new_3d(
-        device: Arc<ManagedDevice>,
-        width: u32,
-        height: u32,
-        depth: u32,
-        format: vk::Format,
-        usage: vk::ImageUsageFlags,
-    ) -> EngineResult<Self> {
-        let extent = vk::Extent3D {
-            width,
-            height,
-            depth,
-        };
-        let image = DeviceImage::new(&device, ImageSpec::new_3d(format, extent, usage))?;
-        let image_view =
-            image.full_view(vk::ImageViewType::TYPE_3D, vk::ImageAspectFlags::COLOR)?;
-        let sampler_info = vk::SamplerCreateInfo::default()
-            .mag_filter(vk::Filter::LINEAR)
-            .min_filter(vk::Filter::LINEAR)
-            .mipmap_mode(vk::SamplerMipmapMode::NEAREST)
-            .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_BORDER)
-            .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_BORDER)
-            .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_BORDER)
-            .border_color(vk::BorderColor::FLOAT_TRANSPARENT_BLACK)
-            .unnormalized_coordinates(false);
-        let sampler = create_sampler(&device, &sampler_info, width, height)?;
-        Ok(Self {
-            sampler,
-            image_view,
-            image,
-            width,
-            height,
-            depth,
-            mip_levels: 1,
-            format,
-            device,
-        })
-    }
 }
 
 fn create_sampler(

@@ -1,8 +1,7 @@
 //! Compute pipeline infrastructure.
 //!
 //! Provides a reusable `ComputePipeline` abstraction for dispatching compute
-//! shaders. This is the engine's first compute pipeline support, introduced
-//! for the volumetric fire simulation but designed to be general-purpose.
+//! shaders.
 
 use std::sync::Arc;
 

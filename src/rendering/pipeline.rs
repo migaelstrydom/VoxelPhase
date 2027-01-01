@@ -400,9 +400,9 @@ impl BlendedPipelines {
         // affordable only because these draws are sorted back to front before
         // they are recorded: each one is nearer than everything already in the
         // buffer, so it passes the test it would otherwise have to be excused
-        // from. What that buys is the fire drawn after the scene resolves,
-        // which tests against this depth and has no other way of knowing the
-        // glass is there.
+        // from. What that buys is whatever is drawn after the scene resolves
+        // (the debug shapes), which tests against this depth and has no other
+        // way of knowing the glass is there.
         //
         // It also means anything drawn after a blended mesh is occluded by it,
         // which is why particles are recorded in the same pass, interleaved
@@ -903,8 +903,7 @@ impl GraphicsPipeline {
         };
 
         // Follows the scene pass's resolves, whose depth is written as colour
-        // output; the post chain samples the colour after it, and the fire
-        // the depth.
+        // output; the post chain samples the colour after it.
         let attachment_stages = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
             | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
             | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS;
@@ -952,12 +951,12 @@ impl GraphicsPipeline {
         }
     }
 
-    /// Render pass for what is composited after the HDR resolve (fire,
-    /// overlay).
+    /// Render pass for what is composited after the HDR resolve (the debug
+    /// shapes, the overlay).
     ///
     /// Writes to the swapchain image (loaded from the blit of the scene pass).
     /// Depth is loaded from the scene pass as a read-only depth-stencil
-    /// attachment, which fire also samples.
+    /// attachment.
     pub fn create_transparent_render_pass(
         device: &ManagedDevice,
         color_format: vk::Format,

@@ -23,7 +23,6 @@ use winit::window::Window;
 use crate::core::command_buffer::ManagedCommandBuffer;
 use crate::core::error::{EngineError, EngineResult};
 use crate::core::vulkan_context::VulkanContext;
-use crate::fire::renderer::{ActiveFire, FireRenderer};
 use crate::fire::{Burning, TongueMesh};
 use crate::lighting::ActiveLights;
 use crate::model::{MeshPrimitive, Model};
@@ -273,7 +272,6 @@ pub struct Renderer {
     pub particle_renderer: ParticleRenderer,
     pub sky_renderer: SkyRenderer,
     pub water_renderer: WaterRenderer,
-    pub fire_renderer: FireRenderer,
     /// HDR resolve: tonemapping and bloom between the opaque and transparent passes.
     pub post_process: PostProcessRenderer,
     /// Sun shadow map, filled from the same draws the scene pass takes.
@@ -281,8 +279,6 @@ pub struct Renderer {
     /// Reflection probes: small cube maps, captured from the same draws, of
     /// what surrounds the objects whose materials ask to reflect it.
     pub probes: ProbeRenderer,
-    /// Active fire instances with their GPU resources. Keyed by entity index.
-    pub active_fires: Vec<(specs::Entity, ActiveFire)>,
     /// Opaque scene draws, in the order they were issued, held back to be
     /// recorded together when the scene is drawn.
     opaque_draws: Vec<HeldDraw>,
@@ -477,13 +473,6 @@ impl Renderer {
             &targets.refraction,
         )?;
 
-        // Create fire renderer with shared sim pool
-        let fire_renderer = FireRenderer::new(
-            Arc::clone(&vulkan_context.device),
-            pipeline.transparent_renderpass,
-            targets.depth_buffer.view.handle(),
-        )?;
-
         Ok(Self {
             pipeline,
             output,
@@ -500,11 +489,9 @@ impl Renderer {
             particle_renderer,
             sky_renderer,
             water_renderer,
-            fire_renderer,
             post_process,
             shadow,
             probes,
-            active_fires: Vec::new(),
             opaque_draws: Vec::new(),
             transparent_queue: TransparentQueue::new(),
             water_divide: WaterDivide::none(),
@@ -581,8 +568,6 @@ impl Renderer {
         self.overlay.set_screen_size(extent.width, extent.height);
         self.water_renderer
             .point_refraction(&self.targets.refraction);
-        self.fire_renderer
-            .point_depth(self.targets.depth_buffer.view.handle());
         self.output_stale = false;
         log::info!("Output rebuilt at {}x{}", extent.width, extent.height);
         Ok(true)
@@ -680,7 +665,6 @@ impl Renderer {
         self.current_frame = Some(acquired);
 
         let cb = self.frames[slot].command_buffer.raw();
-        self.timer().begin(cb, GpuSpan::FireSim);
 
         Ok((cb, image_index))
     }
@@ -1595,7 +1579,6 @@ impl Renderer {
     /// clipped to its own side of the level. Returns the GPU span left open,
     /// which closes with the pass.
     fn record_scene_draws(&mut self, cb: vk::CommandBuffer) -> GpuSpan {
-        self.timer().end(cb, GpuSpan::FireSim);
         self.timer().begin(cb, GpuSpan::Scene);
         let (pipeline, targets) = (&self.pipeline, &self.targets);
         let has_water = !self.water_renderer.is_empty();
@@ -1817,7 +1800,7 @@ impl Renderer {
     /// (tonemap + bloom), and begin the transparent render pass.
     ///
     /// Must be called after all opaque geometry is drawn, and the water and
-    /// particles submitted, and before fire or overlay rendering.
+    /// particles submitted, and before overlay rendering.
     ///
     /// The frame's blended scene geometry and water are recorded here, on the
     /// way out of the scene pass: they belong to the HDR target, and this is
@@ -1890,65 +1873,8 @@ impl Renderer {
         Ok(())
     }
 
-    /// Run fire simulation compute dispatches. Call after `begin_frame()`
-    /// but before `begin_transparent_pass()`.
-    pub fn simulate_fire(&mut self, cb: vk::CommandBuffer, dt: f32, total_time: f32) {
-        if self.active_fires.is_empty() {
-            return;
-        }
-
-        let fires: Vec<&ActiveFire> = self.active_fires.iter().map(|(_, f)| f).collect();
-        self.fire_renderer.simulate(cb, &fires, dt, total_time);
-    }
-
-    /// Render fire volumes via raymarching. Call during transparent pass,
-    /// after water and before particles.
-    pub fn render_fire(
-        &self,
-        cb: vk::CommandBuffer,
-        view_matrix: &Matrix4<f32>,
-        proj_matrix: &Matrix4<f32>,
-        camera_pos: &Vector3<f32>,
-    ) {
-        if self.active_fires.is_empty() {
-            return;
-        }
-
-        self.set_full_viewport(cb);
-
-        let fires: Vec<&ActiveFire> = self.active_fires.iter().map(|(_, f)| f).collect();
-        self.fire_renderer
-            .render(cb, &fires, view_matrix, proj_matrix, camera_pos);
-    }
-
-    /// Create a lightweight fire entry assigned to the least-used sim slot.
-    pub fn create_active_fire(
-        &mut self,
-        entity: specs::Entity,
-        volume_to_world: Matrix4<f32>,
-        initial_fuel: f32,
-    ) {
-        let slot = self.fire_renderer.assign_slot(&self.active_fires);
-        self.active_fires.push((
-            entity,
-            ActiveFire {
-                sim_slot: slot,
-                volume_to_world,
-                fuel_remaining: initial_fuel,
-                initial_fuel,
-                burn_time: 0.0,
-            },
-        ));
-    }
-
-    /// Remove the active fire associated with an entity.
-    /// No GPU cleanup needed — sim slots are permanent and shared.
-    pub fn remove_active_fire(&mut self, entity: specs::Entity) {
-        self.active_fires.retain(|(e, _)| *e != entity);
-    }
-
     /// Forget everything held on behalf of the scene being drawn, for a new
-    /// one to take its place: fires, reflection probes and water meshes, all
+    /// one to take its place: reflection probes and water meshes, both
     /// named by ids a new scene will reuse. Models and terrain need nothing:
     /// a model is let go once nothing draws it, and every terrain has its own
     /// render version.
@@ -1956,7 +1882,6 @@ impl Renderer {
     /// The device must be idle, since the GPU may still be reading what this
     /// lets go of.
     pub fn forget_scene(&mut self) {
-        self.active_fires.clear();
         self.probes.forget_captures();
         self.water_renderer.forget_water();
     }

@@ -300,11 +300,6 @@ impl<'a> System<'a> for RenderSystem {
                 // swapchain image back to be presented. A bare `return` from
                 // the middle strands both and freezes rendering for good.
                 let recorded = (|| -> EngineResult<()> {
-                    // Run fire simulation compute passes before the scene pass
-                    let lap = Instant::now();
-                    renderer.simulate_fire(draw_cb, time.delta_seconds(), time.total_seconds());
-                    renderer.record_stage(RenderStage::Fire, lap.elapsed());
-
                     let lap = Instant::now();
 
                     // Update per-frame scene data (view/projection) once
@@ -585,18 +580,6 @@ impl<'a> System<'a> for RenderSystem {
                     // Draw the scene, blit to swapchain, begin transparent pass.
                     renderer.begin_transparent_pass(draw_cb, present_index);
 
-                    // Render fire volumes
-                    let lap = Instant::now();
-                    {
-                        let camera_pos = Vector3::new(
-                            camera_data.position.x,
-                            camera_data.position.y,
-                            camera_data.position.z,
-                        );
-                        renderer.render_fire(draw_cb, &view_matrix, &proj_matrix, &camera_pos);
-                    }
-                    renderer.record_stage(RenderStage::Fire, lap.elapsed());
-
                     // Render transparent debug overlay shapes (triangles)
                     let lap = Instant::now();
                     if let Err(e) = render_debug_overlays(
@@ -613,7 +596,7 @@ impl<'a> System<'a> for RenderSystem {
                     }
                     renderer.record_stage(RenderStage::DebugShapes, lap.elapsed());
 
-                    // Add FPS and fire count to debug lines
+                    // Add FPS and frame times to debug lines
                     if debug.config.show_fps {
                         let fps = 1.0 / time.real_delta_seconds();
                         debug.lines.add("FPS", format!("{:.0}", fps));

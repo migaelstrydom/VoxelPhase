@@ -46,15 +46,6 @@ impl ImageSpec {
         }
     }
 
-    /// A 3D volume with one mip level.
-    pub fn new_3d(format: vk::Format, extent: vk::Extent3D, usage: vk::ImageUsageFlags) -> Self {
-        Self {
-            image_type: vk::ImageType::TYPE_3D,
-            extent,
-            ..Self::new_2d(format, vk::Extent2D::default(), usage)
-        }
-    }
-
     pub fn mip_levels(self, mip_levels: u32) -> Self {
         Self { mip_levels, ..self }
     }

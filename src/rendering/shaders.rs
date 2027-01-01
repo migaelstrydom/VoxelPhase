@@ -225,7 +225,8 @@ impl ShaderManager {
     /// Load a compute shader module from SPIR-V bytecode.
     ///
     /// Unlike vertex/fragment loaders, this takes raw bytecode because compute
-    /// shaders are owned by their respective subsystems (e.g. fire), not
+    /// shaders are owned by their respective subsystems (the reflection
+    /// probes' mip filter), not
     /// centrally embedded in `ShaderManager`.
     pub fn load_compute(device: &ManagedDevice, bytecode: &[u8]) -> EngineResult<vk::ShaderModule> {
         Self::load_shader(device, bytecode, ShaderStage::Compute)

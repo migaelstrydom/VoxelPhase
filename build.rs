@@ -1,7 +1,7 @@
 //! Compiles every GLSL shader under `shader/` to SPIR-V in `OUT_DIR`, where
 //! `embedded_spirv!` includes it from.
 //!
-//! `shader/fire/advect.comp` becomes `$OUT_DIR/shader/fire/advect.comp.spv`.
+//! `shader/triangle.frag` becomes `$OUT_DIR/shader/triangle.frag.spv`.
 //! Headers (`.glsl`) are only ever `#include`d, so they are not compiled on
 //! their own; any change under `shader/` recompiles everything.
 //!

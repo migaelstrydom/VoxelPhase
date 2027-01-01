@@ -10,15 +10,14 @@
 /// ```text
 ///   shadow cb:  [Shadow]
 ///   probe cb:   [Probes: reflection probe faces and their mips]
-///   draw cb:    [FireSim] [Scene: sky, opaque, blended beyond the water]
+///   draw cb:    [Scene: sky, opaque, blended beyond the water]
 ///               [Water: water, blended in front of it] [Resolve]
-///               [Composite: fire, overlay] [Bloom]
+///               [Composite: overlay] [Bloom]
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GpuSpan {
     Shadow,
     Probes,
-    FireSim,
     Scene,
     /// The water pass, and the blended pass after it: what is in front of the
     /// water. Absent from a frame with no water.
@@ -29,13 +28,12 @@ pub enum GpuSpan {
 }
 
 impl GpuSpan {
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 7;
 
     /// Every span, in the order the GPU runs them.
     pub const ALL: [GpuSpan; Self::COUNT] = [
         GpuSpan::Shadow,
         GpuSpan::Probes,
-        GpuSpan::FireSim,
         GpuSpan::Scene,
         GpuSpan::Water,
         GpuSpan::Resolve,
@@ -47,7 +45,6 @@ impl GpuSpan {
         match self {
             GpuSpan::Shadow => "shadow",
             GpuSpan::Probes => "probes",
-            GpuSpan::FireSim => "fire_sim",
             GpuSpan::Scene => "scene",
             GpuSpan::Water => "water",
             GpuSpan::Resolve => "resolve",
