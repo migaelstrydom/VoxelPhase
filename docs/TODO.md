@@ -325,10 +325,11 @@ Still to do:
 
 - **Spread by heat.** The gap fire jumps is the same half metre for every fire.
   It might grow with how big and hot the fire is.
-- **Water** puts nothing out yet. When each point of a fire burns is settled
-  as it catches (`Burning`'s `Burn`), and the shader has coals glow by age
-  alone. First give each point its own progress, advanced each frame, so that
-  one can stop and stay charred, and have wood glow by its heat.
+- **Wet wood looks dry.** Only its steam shows that it is wet. Darker wood would
+  say why it does not catch, but it has to be all that is wet, not only what a
+  fire is near, which is all that fire knows of.
+- **Braziers** burn on under water: whether one is lit is the objective's to say
+  (`src/objective/brazier.rs`).
 - **A third kind of tinder.** What burns as leaves and what as wood is read off
   the material's `FOLIAGE` flag, in `Tinder::of`, the renderer and
   `triangle.frag`. Before there is a third, have the material say what it burns

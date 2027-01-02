@@ -1,20 +1,19 @@
 //! A fire's life: begun, aged, and over.
 
-use nalgebra::{Isometry3, Point3, Vector3};
+use nalgebra::Isometry3;
 use specs::shred::ResourceId;
 use specs::{
     Entities, Entity, Join, LendJoin, Read, ReadStorage, System, SystemData, World, Write,
     WriteStorage,
 };
 
-use crate::components::{ModelInstance, Orientation, Position, RigidBodyComponent};
-use crate::fire::burn_points::{self, BurnPoint};
+use crate::components::{Orientation, Position, RigidBodyComponent};
 use crate::fire::components::{FireSeat, OnFire};
-use crate::fire::{Burning, Kindling, Tinder};
-use crate::rendering::material::MaterialManager;
+use crate::fire::{Burning, Kindling};
 use crate::systems::PhysicsResource;
-use crate::terrain::TerrainWorld;
 use crate::time::Time;
+
+use super::fuel::Fuel;
 
 /// The most fires begun in one frame. What a blast lights catches over a
 /// second or more, so the last of them being a few frames late goes unseen.
@@ -24,8 +23,9 @@ const BEGUN_A_FRAME: usize = 2;
 /// seat), ages each, and removes from the world what has burnt up.
 ///
 /// A tended fire whose `OnFire` is taken away is put out, as a brazier's is
-/// when it is knocked over. Nothing puts out one that consumes its body: when
-/// each point of it burns is settled as it catches.
+/// when it is knocked over. One that consumes its body loses its `OnFire` when
+/// water has put the last of it out, and keeps its `Burning`, which is what the
+/// body is charred by and what burns on if it is lit again.
 pub struct BurnSystem;
 
 /// Everything [`BurnSystem`] touches.
@@ -33,11 +33,9 @@ pub struct BurnSystem;
 pub struct BurnData<'a> {
     entities: Entities<'a>,
     time: Read<'a, Time>,
-    materials: Option<Read<'a, MaterialManager>>,
-    terrain: Option<Read<'a, TerrainWorld>>,
+    fuel: Fuel<'a>,
     physics: Option<Write<'a, PhysicsResource>>,
     bodies: ReadStorage<'a, RigidBodyComponent>,
-    models: ReadStorage<'a, ModelInstance>,
     positions: ReadStorage<'a, Position>,
     orientations: ReadStorage<'a, Orientation>,
     seats: ReadStorage<'a, FireSeat>,
@@ -51,6 +49,7 @@ impl<'a> System<'a> for BurnSystem {
 
     fn run(&mut self, mut data: Self::SystemData) {
         data.begin();
+        data.begin_again();
         data.age();
         data.end();
     }
@@ -73,13 +72,17 @@ impl BurnData<'_> {
         for (entity, fire, pose) in lit {
             let burning = match fire {
                 OnFire::Tended => self.seats.get(entity).map(Burning::tended),
-                OnFire::Caught { from } => self.caught(entity, from, &pose),
+                OnFire::Caught { from } => self
+                    .kindlings
+                    .remove(entity)
+                    .or_else(|| self.fuel.of(entity, &pose))
+                    .and_then(|kindling| Burning::caught(kindling, from, &pose)),
             };
             match burning {
                 Some(burning) => {
                     let _ = self.burnings.insert(entity, burning);
                 }
-                // Nothing of it can burn.
+                // Nothing of it can burn, or it is wet.
                 None => {
                     self.on_fires.remove(entity);
                 }
@@ -87,36 +90,15 @@ impl BurnData<'_> {
         }
     }
 
-    /// The fire on `entity`, standing at `pose`, that reached it from `from`.
-    fn caught(
-        &mut self,
-        entity: Entity,
-        from: Point3<f32>,
-        pose: &Isometry3<f32>,
-    ) -> Option<Burning> {
-        let mut points = match self.kindlings.remove(entity) {
-            Some(kindling) => kindling.into_points(),
-            None => burn_points::over(
-                &self.models.get(entity)?.model,
-                Tinder::of(self.materials.as_deref()),
-            ),
-        };
-        // Roots and whatever else is in the ground do not burn.
-        if let Some(terrain) = &self.terrain {
-            points.retain(|point: &BurnPoint| {
-                let at = pose * point.position;
-                !terrain.is_mesh_solid_at(at.x, at.y, at.z)
-            });
+    /// Lights again what has gone out and been set alight since.
+    fn begin_again(&mut self) {
+        for (fire, on_fire) in (&mut self.burnings, &self.on_fires).join() {
+            if let OnFire::Caught { from } = on_fire {
+                if fire.is_out() {
+                    fire.light(*from);
+                }
+            }
         }
-        if points.is_empty() {
-            return None;
-        }
-        let to_body = pose.inverse();
-        Some(Burning::caught(
-            points,
-            to_body * from,
-            to_body * Vector3::y(),
-        ))
     }
 
     fn age(&mut self) {
@@ -131,14 +113,20 @@ impl BurnData<'_> {
         }
     }
 
-    /// Takes away fires that have been put out, and bodies that have burnt up.
+    /// Settles what has become of each fire: put out, or its body burnt up.
     fn end(&mut self) {
-        let put_out: Vec<Entity> = (&self.entities, &self.burnings, !&self.on_fires)
+        let unfed: Vec<Entity> = (&self.entities, &self.burnings, !&self.on_fires)
             .join()
+            .filter(|(_, fire, _)| fire.is_tended())
             .map(|(entity, ..)| entity)
             .collect();
-        for entity in put_out {
+        for entity in unfed {
             self.burnings.remove(entity);
+        }
+        for (entity, fire) in (&self.entities, &self.burnings).join() {
+            if fire.is_out() {
+                self.on_fires.remove(entity);
+            }
         }
         for (entity, fire) in (&self.entities, &self.burnings).join() {
             if !fire.is_spent() {

@@ -101,7 +101,8 @@ impl Charring {
     }
 
     fn follow(&mut self, fire: &Burning) {
-        if fire.crumbled() > 0.0 || fire.clock() - self.as_of >= CHARS_EVERY {
+        let due = fire.clock() - self.as_of >= CHARS_EVERY && fire.changed_at() > self.as_of;
+        if fire.crumbled() > 0.0 || due {
             self.cells = self.map.cells(&states(fire));
             self.as_of = fire.clock();
         }
@@ -116,6 +117,7 @@ fn states(fire: &Burning) -> Vec<BurnCell> {
         .map(|i| BurnCell {
             age: fire.age(i).min(1.0) + crumbling,
             heat: fire.heat(i),
+            live: fire.live(i),
         })
         .collect()
 }
@@ -127,13 +129,13 @@ fn up_in(pose: &Isometry3<f32>) -> Vector3<f32> {
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::{Matrix4, Point3, UnitQuaternion};
+    use nalgebra::{Matrix4, UnitQuaternion};
 
     use super::*;
-    use crate::fire::testing::post;
+    use crate::fire::testing;
 
     fn burning_post() -> Burning {
-        let mut fire = Burning::caught(post(2.0), Point3::origin(), Vector3::y());
+        let mut fire = testing::burning_post();
         fire.advance(3.0, Isometry3::identity());
         fire
     }
@@ -178,5 +180,22 @@ mod tests {
         let over = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 1.5);
         look.follow(&fire, &Isometry3::from_parts(Vector3::zeros().into(), over));
         assert!((climb(&look) - standing).norm() > 1e-3);
+    }
+
+    /// The last of it goes out between two times that the charring is looked at.
+    #[test]
+    fn a_fire_that_goes_out_leaves_no_glow_behind() {
+        let mut fire = burning_post();
+        let pose = Isometry3::identity();
+        let mut look = FireLook::of(&fire, &pose);
+        fire.advance(0.2 * CHARS_EVERY, pose);
+        look.follow(&fire, &pose);
+        fire.douse(1.0, |_| 6.0);
+        for _ in 0..3 {
+            fire.advance(0.5 * CHARS_EVERY, pose);
+            look.follow(&fire, &pose);
+        }
+        let (map, cells) = look.charring().unwrap();
+        assert_eq!(cells, map.cells(&states(&fire)));
     }
 }

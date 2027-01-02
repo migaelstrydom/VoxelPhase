@@ -54,14 +54,23 @@ const float LEAVES_GONE = 0.52;
 // the oldest there is.
 const float WOOD_CRUMBLED = AGE_FROM + AGE_SPAN;
 
-vec2 burnCell(uint map, ivec3 cell) {
+// Age, as a fraction of its span, heat, and how live it is.
+vec3 burnCell(uint map, ivec3 cell) {
     cell = clamp(cell, ivec3(0), ivec3(BURN_SIDE - 1));
     uint packed = burn_maps[map].cells[cell.x + BURN_SIDE * (cell.y + BURN_SIDE * cell.z)];
-    return unpackUnorm2x16(packed);
+    return vec3(unpackUnorm2x16(packed).x, unpackUnorm4x8(packed).zw);
 }
 
-// Age (x) and heat (y) at a place in the world, between the cells' middles.
-vec2 burnState(uint map, vec3 world_pos) {
+// How burning stands at one place.
+struct BurnState {
+    float age;
+    float heat;
+    // Whether what is charred glows as its age has it, 1, or is dark and cold.
+    float live;
+};
+
+// That at a place in the world, between the cells' middles.
+BurnState burnState(uint map, vec3 world_pos) {
     vec4 p = vec4(world_pos, 1.0);
     vec3 at = vec3(
         dot(burn_maps[map].to_grid[0], p),
@@ -70,14 +79,14 @@ vec2 burnState(uint map, vec3 world_pos) {
     ivec3 cell = ivec3(floor(at));
     vec3 f = at - vec3(cell);
     ivec2 o = ivec2(0, 1);
-    vec2 near = mix(
+    vec3 near = mix(
         mix(burnCell(map, cell), burnCell(map, cell + o.yxx), f.x),
         mix(burnCell(map, cell + o.xyx), burnCell(map, cell + o.yyx), f.x), f.y);
-    vec2 far = mix(
+    vec3 far = mix(
         mix(burnCell(map, cell + o.xxy), burnCell(map, cell + o.yxy), f.x),
         mix(burnCell(map, cell + o.xyy), burnCell(map, cell + o.yyy), f.x), f.y);
-    vec2 state = mix(near, far, f.z);
-    return vec2(AGE_FROM + state.x * AGE_SPAN, state.y);
+    vec3 state = mix(near, far, f.z);
+    return BurnState(AGE_FROM + state.x * AGE_SPAN, state.y, state.z);
 }
 
 // How big charcoal's checks are, per metre.
@@ -116,19 +125,21 @@ vec3 burnPlace(uint map, vec3 model_pos) {
     return model_pos + burn_maps[map].seed.x * vec3(61.0, 23.0, 47.0);
 }
 
-Burnt burntLeaves(float age, float heat, vec3 place) {
+Burnt burntLeaves(BurnState at, vec3 place) {
+    float age = at.age;
     float torn = fireNoise(place * 2.9).x * 0.75 + fireNoise(place * 9.5).x * 0.25;
     float a = age + (torn - 0.5) * 0.34 * smoothstep(0.0, 0.15, age);
     Burnt burnt;
     burnt.charred = smoothstep(-0.10, 0.10, a);
     burnt.char_colour = mix(SCORCH, CHAR, smoothstep(0.08, 0.30, a));
     float edge = smoothstep(LEAVES_GONE - 0.10, LEAVES_GONE, a);
-    burnt.glow = mix(EMBER, EMBER_HOT, edge) * edge * smoothstep(0.0, 0.1, heat);
+    burnt.glow = mix(EMBER, EMBER_HOT, edge) * edge * smoothstep(0.0, 0.1, at.heat);
     burnt.gone = a > LEAVES_GONE;
     return burnt;
 }
 
-Burnt burntWood(float age, float heat, vec3 place) {
+Burnt burntWood(BurnState at, vec3 place) {
+    float age = at.age;
     float torn = fireNoise(place * 2.6).x * 0.75 + fireNoise(place * 9.0).x * 0.25;
     float a = age + (torn - 0.5) * 0.10;
     Burnt burnt;
@@ -147,6 +158,7 @@ Burnt burntWood(float age, float heat, vec3 place) {
     live *= smoothstep(0.38 + 0.25 * smoothstep(0.1, 0.8, a), 0.85, patchy + 0.12);
     float crack = 1.0 - smoothstep(0.0, 0.035 + 0.13 * live * torn, depth);
     burnt.glow += EMBER_DULL * live * (0.25 + 0.75 * torn) + EMBER * crack * live * live * 1.3;
+    burnt.glow *= at.live;
     // The cracks stay as dark lines once it is out, and the blocks' faces
     // whiten with ash.
     float face = smoothstep(0.05, 0.35, depth);

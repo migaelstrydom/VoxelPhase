@@ -254,11 +254,11 @@ void main() {
     vec3 burn_glow = vec3(0.0);
     if (BURNS && materialBurnMap() != 0u) {
         uint map = materialBurnMap() - 1u;
-        vec2 state = burnState(map, inWorldPos);
+        BurnState state = burnState(map, inWorldPos);
         vec3 place = burnPlace(map, inModelPos);
         Burnt burnt = foliage
-            ? burntLeaves(state.x, state.y, place)
-            : burntWood(state.x, state.y, place);
+            ? burntLeaves(state, place)
+            : burntWood(state, place);
         if (burnt.gone) {
             discard;
         }

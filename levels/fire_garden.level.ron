@@ -13,6 +13,9 @@
 //   z 40    a wood yard: to the west a plank bridge over two blocks, in the
 //           middle a table and two barrels, and to the east a fence, its posts
 //           near enough together to pass fire along
+//   z 60    water: to the west a pond with a plank bridge across it and a
+//           crate afloat in it, and to the east a spout, which falls on the
+//           first of a row of three timbers that fire would else jump along
 Level(
     name: "Fire Garden",
 
@@ -22,15 +25,19 @@ Level(
 
             terrain: Terrain(
                 voxel_size: 0.25,
-                bounds: (min: (-18.0, -6.0, -8.0), max: (18.0, 12.0, 50.0)),
+                bounds: (min: (-18.0, -6.0, -8.0), max: (18.0, 12.0, 72.0)),
                 base_height: 0.0,
                 material_layers: [
                     (depth: 0.5,   material: Grass),
                     (depth: 2.0,   material: Dirt),
                     (depth: 999.0, material: Rock),
                 ],
-                features: [],
-                volumes: [],
+                features: [
+                    Basin(center: (-6.0, 60.0), radius: 3.2, floor: -1.9, warp: 0.3, seed: 5),
+                ],
+                volumes: [
+                    Platform(center: (9.0, 4.0, 64.0), half_extents: (0.9, 0.9), thickness: 5.0, material: Rock),
+                ],
             ),
 
             objects: [
@@ -66,6 +73,12 @@ Level(
                 FencePost(pos: (8.1, 40.0), half_height: 0.9, radius: 0.1),
                 FencePost(pos: (8.65, 40.1), half_height: 0.9, radius: 0.1),
                 FencePost(pos: (9.2, 40.0), half_height: 0.9, radius: 0.1),
+
+                PlankBridge(pos: (-6.0, 0.02, 60.0)),
+                Crate(pos: (-8.0, 0.0, 60.4), size: 0.4),
+                Dropped(Timber(pos: (9.0, 0.8, 61.8))),
+                Dropped(Timber(pos: (10.4, 0.8, 61.8))),
+                Dropped(Timber(pos: (11.8, 0.8, 61.8))),
             ],
         ),
     ],
@@ -75,4 +88,14 @@ Level(
     ],
 
     player_spawn: (0.0, 1.0, 0.0),
+
+    water: Some((
+        bodies: [
+            Pool(seed: (-6.0, 60.0), surface_level: -0.35),
+            // Out of the pillar's south face, and away down the drain at its
+            // foot.
+            Spring(position: (9.0, 3.5, 62.9), direction: (0.0, 0.0, -1.5), discharge: 0.15),
+            Sink(min: (6.5, -1.0, 59.0), max: (13.5, 0.6, 64.5)),
+        ],
+    )),
 )

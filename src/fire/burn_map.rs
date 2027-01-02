@@ -29,6 +29,9 @@ pub struct BurnCell {
     pub age: f32,
     /// How hot it burns, in 0..1.
     pub heat: f32,
+    /// Whether what is charred there glows as its age has it, 1, or is dark and
+    /// cold, 0.
+    pub live: f32,
 }
 
 impl BurnCell {
@@ -36,6 +39,7 @@ impl BurnCell {
     pub const UNBURNT: Self = Self {
         age: AGE_FROM,
         heat: 0.0,
+        live: 0.0,
     };
 
     /// With its age kept to what a cell can hold, so that one point far from
@@ -48,14 +52,16 @@ impl BurnCell {
     }
 
     fn packed(self) -> PackedCell {
-        let fraction = |v: f32| (v.clamp(0.0, 1.0) * 65535.0).round() as u32;
-        let age = fraction((self.age - AGE_FROM) / AGE_SPAN);
-        PackedCell(age | (fraction(self.heat) << 16))
+        let fraction = |v: f32, most: f32| (v.clamp(0.0, 1.0) * most).round() as u32;
+        let age = fraction((self.age - AGE_FROM) / AGE_SPAN, 65535.0);
+        let (heat, live) = (fraction(self.heat, 255.0), fraction(self.live, 255.0));
+        PackedCell(age | (heat << 16) | (live << 24))
     }
 }
 
-/// A cell as the shader unpacks it: two 16-bit fractions, the age from
-/// `AGE_FROM` over `AGE_SPAN` in the low half, the heat in the high.
+/// A cell as the shader unpacks it, from the lowest bit: 16 of its age, as a
+/// fraction of the way from `AGE_FROM` over `AGE_SPAN`, 8 of its heat and 8 of
+/// how live it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct PackedCell(u32);
@@ -117,6 +123,7 @@ impl BurnMap {
                         BurnCell {
                             age: sum.age + share * point.age,
                             heat: sum.heat + share * point.heat,
+                            live: sum.live + share * point.live,
                         }
                     });
                 between.packed()
@@ -172,6 +179,7 @@ mod tests {
             .map(|i| BurnCell {
                 age: if i < 5 { 1.0 } else { -0.2 },
                 heat: 0.0,
+                live: 1.0,
             })
             .collect();
         let cells = map.cells(&burning);

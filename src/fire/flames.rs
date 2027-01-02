@@ -44,7 +44,8 @@ impl Source<'_> {
 
 impl<'a> Flames<'a> {
     pub fn of(fires: impl Iterator<Item = (&'a Burning, Isometry3<f32>)>) -> Self {
-        let fires = fires.map(|(fire, pose)| Source {
+        let going = fires.filter(|(fire, _)| fire.is_going());
+        let fires = going.map(|(fire, pose)| Source {
             fire,
             pose,
             reach: fire
@@ -86,12 +87,12 @@ impl<'a> Flames<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fire::testing::post;
+    use crate::fire::testing::burning_post;
 
     /// Its flames stand higher than the post, and are met to their tips.
     #[test]
     fn a_flame_is_met_all_the_way_up() {
-        let mut fire = Burning::caught(post(2.0), Point3::origin(), Vector3::y());
+        let mut fire = burning_post();
         fire.advance(3.0, Isometry3::identity());
         let pose = Isometry3::translation(5.0, 0.0, 0.0);
         let flames = Flames::of(std::iter::once((&fire, pose)));

@@ -178,7 +178,7 @@ mod tests {
     use crate::app::breakage;
     use crate::debug::DebugLines;
     use crate::explosion::Explosion;
-    use crate::fire::{BurnPoint, Burning, Tinder};
+    use crate::fire::{BurnPoint, Burning, Kindling, Tinder};
     use crate::foliage::Foliage;
     use crate::level::loader::{cave_level, CAVE_FLOOR};
     use crate::level_check::build_terrain;
@@ -398,7 +398,8 @@ mod tests {
                 ..point
             })
             .collect();
-        let fire = Burning::caught(points, Point3::origin(), Vector3::y());
+        let kindling = Kindling::new(points);
+        let fire = Burning::caught(kindling, Point3::origin(), &Isometry3::identity()).unwrap();
         world.write_storage::<Burning>().insert(tree, fire).unwrap();
         let burn = |world: &World, seconds: f32| {
             let physics = world.read_resource::<PhysicsResource>();

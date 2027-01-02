@@ -182,6 +182,9 @@ impl<'a> System<'a> for FireLightSystem {
         let mut lit: Vec<(Entity, PointLight)> = Vec::new();
         let mut glows = Vec::new();
         for (entity, fire, position) in (&entities, &burnings, &positions).join() {
+            if fire.is_out() {
+                continue;
+            }
             let clock = fire.clock();
             match fire.seat() {
                 Some(seat) => {

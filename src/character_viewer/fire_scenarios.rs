@@ -1,7 +1,7 @@
 //! The fire scenarios, in the Fire Garden (`levels/fire_garden.level.ron`):
 //! a grenade thrown down beside timber, a hedge, trees and what is made of wood,
 //! near enough to light them and far enough off not to break them, and then left to burn
-//! until nothing is left; and its brazier, burning from the start.
+//! until nothing is left, or water has put out what is; and its brazier, burning from the start.
 
 use nalgebra::{Point3, Vector3};
 
@@ -97,6 +97,22 @@ pub fn catalogue() -> Vec<Scenario> {
             60.0,
             Point3::new(1.8, 0.8, 40.5),
             10.0,
+        ),
+        burn(
+            "fire_pond",
+            "Fire Garden: light the bridge over the pond at (-6, 60) from its near end",
+            (-9.5, 43.5),
+            60.0,
+            Point3::new(-6.0, 0.3, 60.0),
+            9.0,
+        ),
+        burn(
+            "fire_spout",
+            "Fire Garden: light the dry end of the row at (9, 62), the other under a spout",
+            (14.5, 48.8),
+            70.0,
+            Point3::new(10.2, 1.0, 61.8),
+            8.0,
         ),
         Scenario {
             name: "fire_brazier",

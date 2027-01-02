@@ -44,6 +44,9 @@ impl<'a> System<'a> for BurnThroughSystem {
     fn run(&mut self, (physics, bodies, fires, mut fractures, mut solids): Self::SystemData) {
         let burning = (&fires, &bodies, &mut fractures, (&mut solids).maybe());
         for (fire, body, fracture, solid) in burning.join() {
+            if fire.is_out() {
+                continue;
+            }
             fracture.give_way(
                 |bond| fire.burnt_at(bond.anchor) > JOINT_GIVES_WAY,
                 |bond, part| settling(&physics.world, body.0, bond, part),

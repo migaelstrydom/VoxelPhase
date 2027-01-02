@@ -19,7 +19,7 @@ use crate::components::RigidBodyComponent;
 use crate::debug::DebugLines;
 use crate::explosion::Explosion;
 use crate::fire::testing::point;
-use crate::fire::{BurnPoint, Burning, Tinder};
+use crate::fire::{BurnPoint, Burning, Kindling, Tinder};
 use crate::foliage::Foliage;
 use crate::footing::TerrainAnchored;
 use crate::fracture::{contact_blows, Bond, BondLoads, CompoundFracture, TornSides};
@@ -188,7 +188,8 @@ impl Grove {
             tinder: Tinder::Leaves,
             ..point(Point3::origin())
         };
-        let mut fire = Burning::caught(vec![leaf], Point3::origin(), Vector3::y());
+        let kindling = Kindling::new(vec![leaf]);
+        let mut fire = Burning::caught(kindling, Point3::origin(), &Isometry3::identity()).unwrap();
         fire.advance(60.0, Isometry3::identity());
         let _ = self.world.write_storage::<Burning>().insert(entity, fire);
     }

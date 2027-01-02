@@ -22,8 +22,8 @@ use crate::damage::{
 };
 use crate::explosion::{AftermathSystem, BlastLightSystem, ExplosionSystem};
 use crate::fire::systems::{
-    BurnSystem, BurnThroughSystem, FireIgnitionSystem, FireLightSystem, FireLookSystem,
-    FireShareSystem, FireSpreadSystem, PlumeSystem,
+    BurnSystem, BurnThroughSystem, DouseSystem, FireIgnitionSystem, FireLightSystem,
+    FireLookSystem, FireShareSystem, FireSpreadSystem, PlumeSystem,
 };
 use crate::fizzle::FizzleSystem;
 use crate::flinders::FlinderSystem;
@@ -391,12 +391,13 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             "fire_spread",
             &["fire_ignition"],
         )
+        .with(DouseSystem::default(), "fire_douse", &["fire_spread"])
         // After the pieces of what broke have had their shares of its fire,
         // which are read from where it stood when it last burnt.
         .with(
             BurnSystem,
             "burn",
-            &["fire_share", "fire_ignition", "fire_spread"],
+            &["fire_share", "fire_ignition", "fire_douse"],
         )
         .with(FireLookSystem, "fire_look", &["burn"])
         .with(PlumeSystem, "fire_plume", &["burn"])

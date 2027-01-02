@@ -215,13 +215,11 @@ fn crumble(
 
 #[cfg(test)]
 mod tests {
-    use nalgebra::{Point3, Vector3};
-
     use super::*;
-    use crate::fire::testing::post;
+    use crate::fire::testing::burning_post;
 
     fn ablaze() -> Burning {
-        let mut fire = Burning::caught(post(2.0), Point3::origin(), Vector3::y());
+        let mut fire = burning_post();
         fire.advance(3.0, Isometry3::identity());
         fire
     }

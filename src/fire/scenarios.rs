@@ -1,12 +1,12 @@
 //! Whole fires, without a renderer or a step of physics: wooden things burning
 //! up, coming apart as they do, and fire passing to the next.
 
-use nalgebra::Point3;
+use nalgebra::{Point3, Vector3};
 use specs::{Entity, Join, RunNow, World, WorldExt};
 
 use crate::app::breakage;
 use crate::app::spawnables::{BarrelDef, BoxDef, CrateDef, PlankBridgeDef, Spawnable, TableDef};
-use crate::components::RigidBodyComponent;
+use crate::components::{Position, RigidBodyComponent};
 use crate::explosion::Explosion;
 use crate::physics::stepping::SequentialStepper;
 use crate::physics::{PhysicsConfig, PhysicsImpulseQueue, PhysicsWorld};
@@ -16,18 +16,22 @@ use crate::terrain::TerrainWorld;
 use crate::time::Time;
 
 use super::components::{FireSeat, OnFire};
-use super::systems::{BurnSystem, FireSpreadSystem};
+use super::systems::{BurnSystem, DouseSystem, FireSpreadSystem};
+use super::testing::fire_garden;
 use super::Burning;
 
 const FRAME_DT: f32 = 0.1;
 /// Half the edge of every crate here, m.
 const HALF: f32 = 0.5;
+/// The middle of the top of the Fire Garden's pond.
+const POND: (f32, f32, f32) = (-6.0, -0.35, 60.0);
 
 /// A world of wooden things and nothing else, stepped by the fire's systems and
 /// the break pipeline.
 struct Yard {
     world: World,
     spread: FireSpreadSystem,
+    douse: DouseSystem,
 }
 
 impl Yard {
@@ -53,8 +57,29 @@ impl Yard {
             Box::new(SequentialStepper::new(1.0 / 60.0, 4)),
         ));
         assert!(world.try_fetch::<TerrainWorld>().is_none());
-        let spread = FireSpreadSystem::default();
-        Self { world, spread }
+        Self {
+            world,
+            spread: FireSpreadSystem::default(),
+            douse: DouseSystem::default(),
+        }
+    }
+
+    /// With a crate in the Fire Garden's pond, its middle `over` the water.
+    fn with_a_crate_in_the_pond(over: f32) -> (Self, Entity) {
+        let mut yard = Self::empty();
+        yard.world.insert(fire_garden().1);
+        let it = yard.stand(&CrateDef {
+            pos: (POND.0, POND.1 + over, POND.2),
+            size: HALF,
+        });
+        (yard, it)
+    }
+
+    /// Carries everything there is by `way`, m.
+    fn carry(&mut self, way: Vector3<f32>) {
+        for position in (&mut self.world.write_storage::<Position>()).join() {
+            position.0 += way;
+        }
     }
 
     fn stand(&mut self, thing: &dyn Spawnable) -> Entity {
@@ -74,13 +99,25 @@ impl Yard {
 
     fn frame(&mut self) {
         self.spread.run_now(&self.world);
+        self.douse.run_now(&self.world);
         BurnSystem.run_now(&self.world);
         self.world.maintain();
         breakage::run(&mut self.world);
     }
 
     fn is_alight(&self, entity: Entity) -> bool {
-        self.world.read_storage::<Burning>().contains(entity)
+        self.world
+            .read_storage::<Burning>()
+            .get(entity)
+            .is_some_and(Burning::is_going)
+    }
+
+    /// How many bodies burn.
+    fn fires(&self) -> usize {
+        let fires = self.world.read_storage::<Burning>();
+        let going = fires.join().filter(|fire| fire.is_going()).count();
+        assert_eq!(self.world.read_storage::<OnFire>().count(), going);
+        going
     }
 
     fn bodies(&self) -> usize {
@@ -265,4 +302,52 @@ fn a_board_too_thin_to_crack_burns_whole() {
     yard.light(it);
     assert_eq!(yard.run(120.0), 1);
     assert_eq!(yard.bodies(), 0);
+}
+
+/// It has not burnt long enough to crack.
+#[test]
+fn a_burning_crate_goes_out_in_a_pond_and_burns_up_if_it_is_lit_when_it_is_dry() {
+    let (mut yard, it) = Yard::with_a_crate_in_the_pond(3.0);
+    yard.light(it);
+    yard.run(5.0);
+    assert!(yard.is_alight(it));
+    yard.carry(Vector3::y() * -4.0);
+    yard.run(2.0);
+    assert_eq!((yard.fires(), yard.bodies()), (0, 1));
+
+    yard.carry(Vector3::y() * 4.0);
+    yard.light(it);
+    yard.run(2.0);
+    assert_eq!(yard.fires(), 0, "it is wet");
+    yard.run(30.0);
+    yard.light(it);
+    yard.run(120.0);
+    assert_eq!(yard.bodies(), 0);
+}
+
+#[test]
+fn a_crate_afloat_burns_above_the_water_and_not_below() {
+    let (mut yard, it) = Yard::with_a_crate_in_the_pond(0.0);
+    yard.light(it);
+    yard.run(2.0);
+    {
+        let fires = yard.world.read_storage::<Burning>();
+        let lowest = |points: Vec<f32>| points.into_iter().fold(f32::MAX, f32::min);
+        let fire = fires.get(it).expect("its top is dry");
+        let alight = fire.flames().map(|(point, _)| point.position.y).collect();
+        assert!(lowest(alight) >= 0.0);
+        let all = fire.points().iter().map(|point| point.position.y).collect();
+        assert!(lowest(all) < -0.9 * HALF);
+    }
+    yard.run(120.0);
+    assert_eq!(yard.fires(), 0);
+    assert!(yard.bodies() > 0, "what was under water is left");
+}
+
+#[test]
+fn a_blast_lights_nothing_that_is_under_water() {
+    let (mut yard, it) = Yard::with_a_crate_in_the_pond(-2.0 * HALF);
+    yard.light(it);
+    yard.run(1.0);
+    assert_eq!((yard.fires(), yard.bodies()), (0, 1));
 }
