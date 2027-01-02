@@ -69,17 +69,6 @@ impl<'a> System<'a> for FireSpreadSystem {
     fn run(&mut self, mut data: Self::SystemData) {
         self.frame = self.frame.wrapping_add(1);
         let dt = TURNS as f32 * data.time.delta_seconds();
-        let turn: Vec<(Entity, Isometry3<f32>)> = (
-            &data.entities,
-            &data.flammables,
-            &data.positions,
-            (&data.orientations).maybe(),
-        )
-            .join()
-            .filter(|(entity, ..)| entity.id().wrapping_add(self.frame) % TURNS == 0)
-            .map(|(entity, _, at, turned)| (entity, at.pose(turned)))
-            .collect();
-
         let burning = (
             &data.burnings,
             &data.positions,
@@ -95,7 +84,7 @@ impl<'a> System<'a> for FireSpreadSystem {
         let mut on_burning: Vec<(Entity, Vec<Flame>)> = Vec::new();
         let mut came: Vec<(Entity, Held)> = Vec::new();
         let mut scattered = false;
-        for (entity, pose) in turn {
+        for (entity, pose) in data.in_turn(self.frame) {
             let at = Point3::from(pose.translation.vector);
             if let Some(fire) = data.burnings.get(entity) {
                 if fire.leaves_some() {
@@ -106,12 +95,7 @@ impl<'a> System<'a> for FireSpreadSystem {
             if data.on_fires.contains(entity) {
                 continue;
             }
-            let reach = data
-                .physics
-                .as_ref()
-                .zip(data.bodies.get(entity))
-                .map_or(0.0, |(physics, body)| physics.world.reach(body.0));
-            if !flames.may_be_near(&at, reach + NEAR) {
+            if !flames.may_be_near(&at, data.reach(entity) + NEAR) {
                 // Nothing to catch from, and cold by the time there is.
                 data.kindlings.remove(entity);
                 continue;
@@ -132,13 +116,42 @@ impl<'a> System<'a> for FireSpreadSystem {
             }
         }
 
+        data.settle(came, dt);
+    }
+}
+
+impl SpreadData<'_> {
+    /// The bodies whose turn it is in `frame`, each with where it stands.
+    fn in_turn(&self, frame: u32) -> Vec<(Entity, Isometry3<f32>)> {
+        let flammable = (
+            &self.entities,
+            &self.flammables,
+            &self.positions,
+            (&self.orientations).maybe(),
+        );
+        flammable
+            .join()
+            .filter(|(entity, ..)| entity.id().wrapping_add(frame) % TURNS == 0)
+            .map(|(entity, _, at, turned)| (entity, at.pose(turned)))
+            .collect()
+    }
+
+    /// How far `entity` reaches from its origin, as it collides, m.
+    fn reach(&self, entity: Entity) -> f32 {
+        let body = self.physics.as_ref().zip(self.bodies.get(entity));
+        body.map_or(0.0, |(physics, body)| physics.world.reach(body.0))
+    }
+
+    /// Lets the steam go from what has stood in flames for `dt`, and sets
+    /// alight what has caught.
+    fn settle(&mut self, came: Vec<(Entity, Held)>, dt: f32) {
         let mut rng = rand::thread_rng();
         for (entity, held) in came {
-            if let Some(pool) = &mut data.particles {
+            if let Some(pool) = &mut self.particles {
                 steam::dry(&held.steaming, dt, pool, &mut rng);
             }
             if let Some(from) = held.caught {
-                let _ = data.on_fires.insert(entity, OnFire::Caught { from });
+                let _ = self.on_fires.insert(entity, OnFire::Caught { from });
             }
         }
     }

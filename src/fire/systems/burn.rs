@@ -1,6 +1,6 @@
 //! A fire's life: begun, aged, and over.
 
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Point3};
 use specs::shred::ResourceId;
 use specs::{
     Entities, Entity, Join, LendJoin, Read, ReadStorage, System, SystemData, World, Write,
@@ -72,11 +72,7 @@ impl BurnData<'_> {
         for (entity, fire, pose) in lit {
             let burning = match fire {
                 OnFire::Tended => self.seats.get(entity).map(Burning::tended),
-                OnFire::Caught { from } => self
-                    .kindlings
-                    .remove(entity)
-                    .or_else(|| self.fuel.of(entity, &pose))
-                    .and_then(|kindling| Burning::caught(kindling, from, &pose)),
+                OnFire::Caught { from } => self.caught(entity, from, &pose),
             };
             match burning {
                 Some(burning) => {
@@ -86,6 +82,25 @@ impl BurnData<'_> {
                 None => {
                     self.on_fires.remove(entity);
                 }
+            }
+        }
+    }
+
+    /// The fire on `entity`, standing at `pose`, that reached it from `from`.
+    /// What is too wet to catch stays as wet as it was.
+    fn caught(
+        &mut self,
+        entity: Entity,
+        from: Point3<f32>,
+        pose: &Isometry3<f32>,
+    ) -> Option<Burning> {
+        let kindling = self.kindlings.remove(entity);
+        let kindling = kindling.or_else(|| self.fuel.of(entity, pose))?;
+        match Burning::caught(kindling, from, pose) {
+            Ok(burning) => Some(burning),
+            Err(kindling) => {
+                let _ = self.kindlings.insert(entity, kindling);
+                None
             }
         }
     }

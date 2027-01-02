@@ -18,7 +18,7 @@ use crate::time::Time;
 use super::components::{FireSeat, OnFire};
 use super::systems::{BurnSystem, DouseSystem, FireSpreadSystem};
 use super::testing::fire_garden;
-use super::Burning;
+use super::{Burning, Kindling};
 
 const FRAME_DT: f32 = 0.1;
 /// Half the edge of every crate here, m.
@@ -350,4 +350,15 @@ fn a_blast_lights_nothing_that_is_under_water() {
     yard.light(it);
     yard.run(1.0);
     assert_eq!((yard.fires(), yard.bodies()), (0, 1));
+}
+
+/// Else a second blast would find it dry.
+#[test]
+fn what_is_too_wet_for_a_blast_to_light_stays_wet() {
+    let (mut yard, it) = Yard::with_a_crate_in_the_pond(-2.0 * HALF);
+    yard.light(it);
+    yard.frame();
+    let kindlings = yard.world.read_storage::<Kindling>();
+    let kindling = kindlings.get(it).expect("it has been looked at");
+    assert!((0..kindling.points().len()).all(|i| kindling.warmth(i).is_wet()));
 }

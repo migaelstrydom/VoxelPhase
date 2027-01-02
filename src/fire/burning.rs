@@ -128,8 +128,13 @@ enum Upkeep {
 
 impl Burning {
     /// A fire on `kindling`, its body standing at `pose`, that caught from
-    /// `from`, a place in the world. None if nothing of it is dry.
-    pub fn caught(kindling: Kindling, from: Point3<f32>, pose: &Isometry3<f32>) -> Option<Self> {
+    /// `from`, a place in the world. Gives the kindling back if nothing of it
+    /// is dry.
+    pub fn caught(
+        kindling: Kindling,
+        from: Point3<f32>,
+        pose: &Isometry3<f32>,
+    ) -> Result<Self, Kindling> {
         let burns = kindling
             .points()
             .iter()
@@ -152,7 +157,11 @@ impl Burning {
             upkeep: Upkeep::Consuming { out_at: None },
         };
         fire.light(from);
-        fire.is_going().then_some(fire)
+        if fire.is_going() {
+            Ok(fire)
+        } else {
+            Err(fire.kindling)
+        }
     }
 
     /// A fire kept fed in `seat`, all of it alight at once and for good.
@@ -741,6 +750,6 @@ mod tests {
         let pose = Isometry3::identity();
         let mut kindling = Kindling::new(post(2.0));
         kindling.soak(&pose, |_| true);
-        assert!(Burning::caught(kindling, Point3::origin(), &pose).is_none());
+        assert!(Burning::caught(kindling, Point3::origin(), &pose).is_err());
     }
 }
