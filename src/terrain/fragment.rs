@@ -12,7 +12,8 @@
 //!   split_race ──▶ bearing pieces the carve, or a lift, closed off, however
 //!               │  far they reach: the region grows to take them in
 //!               ▼
-//!   Search::run ──▶ the region's samples before and after; for each of the two:
+//!   Search::run ──▶ the region's samples after the carve, and, if any of them
+//!               │  stand free, before it; for each of the two:
 //!               │  classify: air / weak / bearing / fixed
 //!               │  flood from the block's faces and fixed samples, through
 //!               │  bearing samples only ──▶ grounded
@@ -470,7 +471,6 @@ impl Search {
             undercut,
             before: &before,
         };
-        let (stood_free, _) = standing_free(&before, &lattice, None);
         let (stand_free, roles) = standing_free(&after, &lattice, Some(&damage));
         let reached = |i: usize| {
             let [x, y, z] = lattice.coords(i);
@@ -482,7 +482,14 @@ impl Search {
         let can_stand = |piece: &[usize]| {
             piece.iter().any(|&i| roles[i].bears()) || !piece.iter().any(|&i| reached(i))
         };
-        let pieces = fallen(stand_free, &stood_free, &lattice, can_stand);
+        // Most blasts cut nothing loose, and what stood free before them only
+        // tells which of the pieces standing free now fall.
+        let pieces = if stand_free.is_empty() {
+            Vec::new()
+        } else {
+            let (stood_free, _) = standing_free(&before, &lattice, None);
+            fallen(stand_free, &stood_free, &lattice, can_stand)
+        };
         Self {
             block: after,
             pieces,

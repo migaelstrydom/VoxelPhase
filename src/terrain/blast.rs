@@ -30,6 +30,12 @@
 //! that marching cubes would read as a slope. A budget that picked out
 //! individual voxels could not carve smoothly.
 //!
+//! # Cost
+//!
+//! A crater is a small part of the ball `max_radius` allows, and that ball holds
+//! 8× the samples with each halving of the voxel size. So the ground is read
+//! outward in shells, and only as far as the budget gets.
+//!
 //! # Standoff
 //!
 //! Air carries little of a blast into the ground. A charge that touches the
@@ -52,6 +58,8 @@
 //!   just been un-confined, so a wide range makes craters cheaper to widen than
 //!   to deepen, and the player ends up scooping shallow bowls instead of
 //!   tunnelling. It shades the geometry; it does not set the strategy.
+
+use std::iter::successors;
 
 use nalgebra::Point3;
 
@@ -197,23 +205,12 @@ pub fn effective_radius(
 ) -> Option<f32> {
     let step = grid.voxel_size();
     let volume = step.powi(3);
-    let mut candidates: Vec<Candidate> = lattice_points(centre, config.max_radius, step)
-        .filter_map(|sample| {
-            let voxel = grid.get(sample);
-            if !voxel.is_solid() {
-                return None;
-            }
-            Some(Candidate {
-                sample,
-                distance: nalgebra::distance(&sample, &centre),
-                toughness: voxel.material.toughness()?,
-            })
-        })
-        .collect();
 
-    candidates.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-
-    let coupled = config.coupling.at(candidates.first()?.distance);
+    // Ground beyond the coupling's reach takes none of the blast, so with
+    // nothing nearer there is no need to look further.
+    let near_reach = config.coupling.none_beyond.min(config.max_radius);
+    let near = candidates_in(grid, centre, None, near_reach);
+    let coupled = config.coupling.at(near.first()?.distance);
     if coupled <= 0.0 {
         return None;
     }
@@ -239,12 +236,13 @@ pub fn effective_radius(
     // budget bought.
     let mut spent = 0.0;
     let mut last_paid: Option<f32> = None;
-    for candidate in &candidates {
+    let far = candidates_beyond(grid, centre, near_reach, config.max_radius);
+    for candidate in near.into_iter().chain(far) {
         // The nearest destructible voxel always goes, however little the charge
         // carries. No material is ever a wall — a small charge repeated has to
         // make progress, or the player is left staring at terrain that looks
         // destructible and never is.
-        let cost = cost(candidate);
+        let cost = cost(&candidate);
         let affordable = last_paid.is_none() || spent + cost <= budget;
         if !affordable {
             return Some(midpoint(last_paid.unwrap(), candidate.distance, step));
@@ -254,6 +252,52 @@ pub fn effective_radius(
     }
 
     last_paid.map(|d| (d + step * 0.5).min(config.max_radius))
+}
+
+/// The voxels a blast could pay for past `inner` of its centre, if given, and
+/// within `outer`, nearest first.
+fn candidates_in(
+    grid: &ChunkGrid,
+    centre: Point3<f32>,
+    inner: Option<f32>,
+    outer: f32,
+) -> Vec<Candidate> {
+    // The same measure `lattice_points` takes of `outer`, so that shells that
+    // meet share no sample and miss none.
+    let past_inner = |sample: &Point3<f32>| {
+        inner.is_none_or(|inner| (sample - centre).magnitude_squared() > inner * inner)
+    };
+    let mut candidates: Vec<Candidate> = lattice_points(centre, outer, grid.voxel_size())
+        .filter(past_inner)
+        .filter_map(|sample| {
+            let voxel = grid.get(sample);
+            if !voxel.is_solid() {
+                return None;
+            }
+            Some(Candidate {
+                sample,
+                distance: nalgebra::distance(&sample, &centre),
+                toughness: voxel.material.toughness()?,
+            })
+        })
+        .collect();
+    candidates.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    candidates
+}
+
+/// The voxels a blast could pay for past `reach` of its centre and within
+/// `max_radius`, nearest first: read in shells, each out to twice as far as the
+/// last, and a shell only once the one before it is used up.
+fn candidates_beyond(
+    grid: &ChunkGrid,
+    centre: Point3<f32>,
+    reach: f32,
+    max_radius: f32,
+) -> impl Iterator<Item = Candidate> + '_ {
+    let shell_past =
+        move |inner: f32| (inner < max_radius).then(|| (inner, (2.0 * inner).min(max_radius)));
+    successors(shell_past(reach), move |&(_, outer)| shell_past(outer))
+        .flat_map(move |(inner, outer)| candidates_in(grid, centre, Some(inner), outer))
 }
 
 /// A cut radius that separates `paid` from `unpaid`, biased to sit clear of both
@@ -332,6 +376,8 @@ fn lattice_points(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::terrain::voxel::{Voxel, VoxelMaterial};
 
@@ -550,6 +596,41 @@ mod tests {
             assert!(dug(2.5) > 0.0 && dug(2.5) < 0.7 * dug(1.0), "at {step} m");
             for up in [3.5, 4.5, 7.0] {
                 assert_eq!(dug(up), 0.0, "{up} m up, at {step} m");
+            }
+        }
+    }
+
+    /// Read in shells, the ground comes to what it does read whole: every voxel
+    /// once, nearest first. Sample spacing and centres are chosen so that
+    /// samples lie right on the radius where two shells meet.
+    #[test]
+    fn shells_hold_every_voxel_once_and_in_order() {
+        let (reach, max_radius) = (1.5, 7.0);
+        for step in [1.0, 0.5, 0.25] {
+            let grid = ground_at(step, VoxelMaterial::Rock, 8.0);
+            for centre in [
+                Point3::origin(),
+                Point3::new(0.5 * step, 0.0, 0.0),
+                Point3::new(0.3, -2.1, 0.7),
+            ] {
+                let whole = candidates_in(&grid, centre, None, max_radius);
+                let shells: Vec<Candidate> = candidates_in(&grid, centre, None, reach)
+                    .into_iter()
+                    .chain(candidates_beyond(&grid, centre, reach, max_radius))
+                    .collect();
+
+                let distances =
+                    |of: &[Candidate]| of.iter().map(|c| c.distance).collect::<Vec<_>>();
+                assert_eq!(
+                    distances(&shells),
+                    distances(&whole),
+                    "{centre:?} at {step} m"
+                );
+                let samples = |of: &[Candidate]| {
+                    let key = |c: &Candidate| (c.sample / step).coords.map(|v| v.round() as i32);
+                    of.iter().map(key).collect::<HashSet<_>>()
+                };
+                assert_eq!(samples(&shells), samples(&whole), "{centre:?} at {step} m");
             }
         }
     }
