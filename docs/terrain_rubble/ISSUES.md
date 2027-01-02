@@ -21,7 +21,7 @@ An issue's **status** is one of:
 | [R5](#r5) | Cave-hill blasts leave more samples free or paper-thin | fixed (branch `rubble-phase2`) | low |
 | [R6](#r6) | The terrain `Arch` drew its legs as slivers | fixed `f9007f4` | high |
 | [R7](#r7) | `level_viewer --blast` did nothing on a level without water | fixed `f9007f4` | low |
-| [R8](#r8) | A grenade costs 35 ms at 0.125 m voxels | open | medium |
+| [R8](#r8) | A grenade costs 24 ms at 0.125 m voxels | open | low |
 | [R9](#r9) | Thin curved tubes are joined to themselves only diagonally | not reproduced since R6 | medium |
 | [R10](#r10) | `Caves` generates floating rock and paper-thin skins | open | medium |
 | [R11](#r11) | Clearing rim flaps changed a water test's timing | fixed `477795b` | low |
@@ -289,7 +289,7 @@ both arch scenarios now use 1.5 m blasts.
 `WaterWorld`. It now blasts any level and only stirs water when there is some.
 
 <a id="r8"></a>
-## R8. A grenade costs 35 ms at 0.125 m voxels
+## R8. A grenade costs 24 ms at 0.125 m voxels
 
 **Status:** open. Not introduced by rubble. **Found by:** E5.
 
@@ -298,19 +298,20 @@ both arch scenarios now use 1.5 m blasts.
 
 R2's fix (E19) took `detonate` to about 55 ms there: enclosure is read only for
 the voxels paid for, at a fixed sample count. Reading the ground outward in
-shells, no further than the budget gets, took it to 10 ms. `cut loose` takes
-25 ms: a grenade cuts a 1.5 m crater there, 12 voxels deep, so the margin hits
-its 32-voxel cap and the search reads about 88³ samples. It searches the field
-before the blast only if something stands free after it, which took it from 42.
+shells, no further than the budget gets, took it to 10 ms.
 
-At 0.25 m, as in the Fire Garden, the two take 6 ms together (15 before), but
-11 to 17 where something comes loose: that blast is searched three times, before
-it, after it, and once more after the lift. What is left is the search itself
-(`classify` and `ground` in `fragment.rs`), which works each sample's
-coordinates out of its index and back. A prototype that went by rows and strides
-took a blast that cuts something loose from 12.5 ms to 7.5, with the same ground.
+`cut loose` took 42 ms there: a grenade cuts a 1.5 m crater, 12 voxels deep, so
+the margin hits its 32-voxel cap and the search reads about 88³ samples. It now
+takes 14: the field before the blast is searched only if something stands free
+after it, and the search steps by index instead of working each sample's
+coordinates out of it. Ground and pieces are as before on every level.
 
-Only `test_arena` has a 0.125 m segment; seven levels have one of 0.25 m or finer.
+At 0.25 m the two take 4.5 ms together, and 8 where something comes loose, since
+that blast is searched three times: after it, before it, and once more after the
+lift. In the Fire Garden's blast frame `ExplosionSystem` takes 5 to 11 ms (31 to
+34 before), inside the frame's budget.
+
+Only `test_arena` has a 0.125 m segment.
 
 <a id="r9"></a>
 ## R9. Thin curved tubes are joined to themselves only diagonally

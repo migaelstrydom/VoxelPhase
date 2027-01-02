@@ -40,7 +40,7 @@
 //! `docs/terrain_rubble/DESIGN.md` Part 1 has the reasoning behind each rule.
 
 use std::borrow::Cow;
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use nalgebra::{Isometry3, Point3, Vector3};
@@ -130,6 +130,10 @@ impl Role {
 }
 
 /// Flat indexing over a block's samples, `z` contiguous like `VoxelBlock`.
+///
+/// What visits every sample goes by [`Self::samples`] and [`Self::strides`]:
+/// getting coordinates back out of an index takes divisions, which over a few
+/// hundred thousand samples cost more than what is asked of them.
 #[derive(Debug, Clone, Copy)]
 struct Lattice3 {
     dims: [usize; 3],
@@ -144,6 +148,12 @@ impl Lattice3 {
         (x * self.dims[1] + y) * self.dims[2] + z
     }
 
+    /// How far apart the indices of two samples next to each other along each
+    /// axis are.
+    fn strides(&self) -> [usize; 3] {
+        [self.dims[1] * self.dims[2], self.dims[2], 1]
+    }
+
     fn coords(&self, i: usize) -> [usize; 3] {
         let z = i % self.dims[2];
         let y = (i / self.dims[2]) % self.dims[1];
@@ -151,9 +161,15 @@ impl Lattice3 {
         [x, y, z]
     }
 
-    fn on_boundary(&self, i: usize) -> bool {
-        let c = self.coords(i);
-        (0..3).any(|a| c[a] == 0 || c[a] + 1 == self.dims[a])
+    /// The coordinates of every sample, in the order of their indices.
+    fn samples(&self) -> impl Iterator<Item = [usize; 3]> {
+        let [nx, ny, nz] = self.dims;
+        (0..nx).flat_map(move |x| (0..ny).flat_map(move |y| (0..nz).map(move |z| [x, y, z])))
+    }
+
+    /// Whether the sample at `c` lies on one of the block's faces.
+    fn on_face(&self, c: [usize; 3]) -> bool {
+        (0..3).any(|axis| c[axis] == 0 || c[axis] + 1 == self.dims[axis])
     }
 
     /// The samples sharing a face, an edge or a corner with `i`: twenty-six,
@@ -174,19 +190,11 @@ impl Lattice3 {
     }
 
     /// The samples sharing a face with `i`: six, fewer at the block's faces.
-    fn neighbours(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
-        let c = self.coords(i);
+    fn neighbours(&self, i: usize) -> impl Iterator<Item = usize> {
+        let (c, dims, strides) = (self.coords(i), self.dims, self.strides());
         (0..3).flat_map(move |axis| {
-            let below = (c[axis] > 0).then(|| {
-                let mut n = c;
-                n[axis] -= 1;
-                self.index(n)
-            });
-            let above = (c[axis] + 1 < self.dims[axis]).then(|| {
-                let mut n = c;
-                n[axis] += 1;
-                self.index(n)
-            });
+            let below = (c[axis] > 0).then(|| i - strides[axis]);
+            let above = (c[axis] + 1 < dims[axis]).then(|| i + strides[axis]);
             below.into_iter().chain(above)
         })
     }
@@ -662,30 +670,31 @@ fn read_box(grid: &ChunkGrid, region: &AABB) -> VoxelBlock {
 fn classify(block: &VoxelBlock, lattice: &Lattice3, damage: Option<&Damage>) -> Vec<Role> {
     let solid = |c: [usize; 3]| block.get(c[0], c[1], c[2]).is_solid();
 
-    (0..lattice.len())
-        .map(|i| {
-            let c = lattice.coords(i);
-            let voxel = block.get(c[0], c[1], c[2]);
-            if !voxel.is_solid() {
-                return Role::Air;
-            }
-            if voxel.material.is_indestructible() {
-                return Role::Fixed;
-            }
-            let undercut = damage.is_some_and(|d| d.undercuts(block, c));
-            if voxel.density >= BEARING_DENSITY && !(undercut && is_sheet(c, lattice, &solid)) {
-                return Role::Bearing;
-            }
-            let thickness = drawn_thickness(block, lattice, c);
-            if damage.is_some_and(|d| d.made_paper(block, lattice, c, thickness)) {
-                return Role::Paper;
-            }
-            if voxel.density < BEARING_DENSITY && thickness >= PAPER_THIN {
-                return Role::Rind;
-            }
-            Role::Weak
-        })
-        .collect()
+    let role = |c: [usize; 3]| {
+        let voxel = block.get(c[0], c[1], c[2]);
+        if !voxel.is_solid() {
+            return Role::Air;
+        }
+        if voxel.material.is_indestructible() {
+            return Role::Fixed;
+        }
+        let undercut =
+            || is_sheet(c, lattice, &solid) && damage.is_some_and(|d| d.undercuts(block, c));
+        if voxel.density >= BEARING_DENSITY && !undercut() {
+            return Role::Bearing;
+        }
+        let thickness = drawn_thickness(block, lattice, c);
+        if damage.is_some_and(|d| d.made_paper(block, lattice, c, thickness)) {
+            return Role::Paper;
+        }
+        if voxel.density < BEARING_DENSITY && thickness >= PAPER_THIN {
+            return Role::Rind;
+        }
+        Role::Weak
+    };
+    let mut roles = Vec::with_capacity(lattice.len());
+    lattice.samples().for_each(|c| roles.push(role(c)));
+    roles
 }
 
 /// Whether, on some axis, neither neighbour of `c` is solid. A neighbour off
@@ -738,21 +747,32 @@ fn drawn_thickness(block: &VoxelBlock, lattice: &Lattice3, c: [usize; 3]) -> f32
 /// Which samples are held up: those reached through bearing samples from the
 /// block's faces or from a fixed sample, and the lip touching them.
 fn ground(roles: &[Role], lattice: &Lattice3) -> Vec<bool> {
+    let mut seeds = Vec::new();
+    lattice.samples().enumerate().for_each(|(i, c)| {
+        if roles[i] == Role::Fixed || (roles[i] == Role::Bearing && lattice.on_face(c)) {
+            seeds.push(i);
+        }
+    });
     let mut grounded = vec![false; roles.len()];
-    let mut queue: VecDeque<usize> = (0..roles.len())
-        .filter(|&i| {
-            roles[i] == Role::Fixed || (roles[i] == Role::Bearing && lattice.on_boundary(i))
-        })
-        .collect();
-    for &i in &queue {
+    for &i in &seeds {
         grounded[i] = true;
     }
-    while let Some(i) = queue.pop_front() {
-        for n in lattice.neighbours(i) {
-            if !grounded[n] && roles[n].bears() {
-                grounded[n] = true;
-                queue.push_back(n);
-            }
+    let mut reach = |i: usize, reached: &mut Vec<usize>| {
+        if !grounded[i] && roles[i].bears() {
+            grounded[i] = true;
+            reached.push(i);
+        }
+    };
+    let mut reached = Vec::new();
+    for i in seeds {
+        lattice.neighbours(i).for_each(|n| reach(n, &mut reached));
+    }
+    // All that bears on the block's faces is a seed, so what is reached from
+    // the seeds lies inside them, with a neighbour on every side.
+    while let Some(i) = reached.pop() {
+        for stride in lattice.strides() {
+            reach(i - stride, &mut reached);
+            reach(i + stride, &mut reached);
         }
     }
 
@@ -809,7 +829,7 @@ fn loose_pieces(roles: &[Role], grounded: &[bool], lattice: &Lattice3) -> Vec<Ve
         while cursor < piece.len() {
             let i = piece[cursor];
             cursor += 1;
-            reaches_edge |= lattice.on_boundary(i);
+            reaches_edge |= lattice.on_face(lattice.coords(i));
             for n in lattice.neighbours(i) {
                 if !seen[n] && roles[n].is_solid() && (roles[n] == Role::Paper) == paper {
                     seen[n] = true;
