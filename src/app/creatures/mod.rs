@@ -37,6 +37,8 @@
 //!   HeartCritter   hopping               a collectable that runs away
 //!   FerryFish      flying, on a patrol   not a foe: a moving platform the
 //!                                        player rides across the garden
+//!   Kraken         reaching              one arm, past the edge of every sea:
+//!                                        drowns who swims out there
 //! ```
 //!
 //! The five on stilts share one rig, body and spawn (`stilt_walker`,
@@ -60,6 +62,7 @@ mod fish_walker;
 mod flying_fish;
 mod heart_critter;
 mod in_water;
+mod kraken;
 mod likeness;
 mod look;
 mod mussel;
@@ -80,6 +83,7 @@ pub use fish::FishDef;
 pub use fish_walker::FishWalkerDef;
 pub use flying_fish::FlyingFishDef;
 pub use heart_critter::HeartCritterDef;
+pub use kraken::KrakenDef;
 pub use mussel::MusselDef;
 pub use palette::materials as creature_materials;
 pub use peeper::PeeperDef;

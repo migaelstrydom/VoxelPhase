@@ -6,6 +6,7 @@ use std::time::Instant;
 use nalgebra::Point3;
 use specs::{RunNow, World, WorldExt};
 
+use crate::app::spawnables::Spawnable;
 use crate::baked::BakedTally;
 use crate::distant_mountains::spawn_distant_mountains;
 use crate::level::data::{Level, LevelObject};
@@ -17,7 +18,8 @@ use crate::rendering::material::MaterialId;
 use crate::sculpture::SculptTally;
 use crate::systems::PhysicsResource;
 
-/// Spawn the player and all objects described in the level file.
+/// Spawn the player, all objects described in the level file, and what keeps
+/// its sea.
 ///
 /// Returns the player entity (for camera follow). Terrain and camera are
 /// handled separately — this only spawns entities.
@@ -28,6 +30,7 @@ pub fn spawn_level_objects(
 ) -> specs::Entity {
     world.insert(level.debris);
     spawn_objects(world, level, materials);
+    level.kraken().spawn(world, &materials.kraken);
 
     // After the objects, so a dropped object cannot land on the player.
     let (px, py, pz) = level.player_spawn;

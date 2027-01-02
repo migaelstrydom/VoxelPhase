@@ -22,7 +22,7 @@
 use nalgebra::Vector2;
 use rustc_hash::FxHashMap;
 
-use crate::water::geometry::{Column, SpanChunkCoord, SpanGraph, COLUMN_SIZE};
+use crate::water::geometry::{SpanChunkCoord, COLUMN_SIZE};
 use crate::water::ids::SurfaceId;
 
 use super::scene::{WaterDraw, WaterMesh};
@@ -315,27 +315,4 @@ mod tests {
             }
         }
     }
-}
-
-/// The first and last columns with any spans: the terrain's own edge, which
-/// the graph's chunk-aligned bounds can overhang.
-pub fn occupied_bounds(graph: &SpanGraph) -> Option<(Column, Column)> {
-    let (min, max) = graph.column_bounds();
-    let mut out: Option<(Column, Column)> = None;
-    for k in min.k..=max.k {
-        for i in min.i..=max.i {
-            let column = Column::new(i, k);
-            if graph.spans(column).is_empty() {
-                continue;
-            }
-            out = Some(match out {
-                None => (column, column),
-                Some((lo, hi)) => (
-                    Column::new(lo.i.min(i), lo.k.min(k)),
-                    Column::new(hi.i.max(i), hi.k.max(k)),
-                ),
-            });
-        }
-    }
-    out
 }

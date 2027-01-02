@@ -137,6 +137,23 @@ impl SpanGraph {
         )
     }
 
+    /// The first and last columns with any spans: the terrain's own edge,
+    /// which the chunk-aligned [`column_bounds`](Self::column_bounds) can
+    /// overhang. Looks at every column.
+    pub fn occupied_bounds(&self) -> Option<(Column, Column)> {
+        let (min, max) = self.column_bounds();
+        (min.k..=max.k)
+            .flat_map(|k| (min.i..=max.i).map(move |i| Column::new(i, k)))
+            .filter(|&column| !self.spans(column).is_empty())
+            .fold(None, |bounds, column| {
+                let (lo, hi) = bounds.unwrap_or((column, column));
+                Some((
+                    Column::new(lo.i.min(column.i), lo.k.min(column.k)),
+                    Column::new(hi.i.max(column.i), hi.k.max(column.k)),
+                ))
+            })
+    }
+
     pub fn contains_column(&self, column: Column) -> bool {
         self.chunk_index(column.chunk()).is_some()
     }

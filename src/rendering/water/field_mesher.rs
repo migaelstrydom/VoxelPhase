@@ -40,7 +40,7 @@ use super::corners::{Corners, ROUND};
 use super::curtain::Lip;
 use super::divide::WaterPatch;
 use super::hood::Hood;
-use super::ocean_ring::{append_ring, occupied_bounds, MapRect};
+use super::ocean_ring::{append_ring, MapRect};
 use super::river_mesh::RiverMesh;
 use super::scene::{MeshKey, RippleTileView, WaterMesh, WaterScene};
 use super::sources::{lay_falling, refresh, CurtainSource, Stand, VertexSource};
@@ -319,7 +319,7 @@ impl WaterScene for FieldScene<'_> {
     fn build_ocean(&self) -> WaterMesh {
         let mut mesh = WaterMesh::default();
         let graph = self.field.graph();
-        if let (Some(sea), Some((min, max))) = (self.field.sea(), occupied_bounds(graph)) {
+        if let (Some(sea), Some((min, max))) = (self.field.sea(), graph.occupied_bounds()) {
             let map = MapRect {
                 i0: min.i,
                 k0: min.k,

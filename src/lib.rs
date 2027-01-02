@@ -35,6 +35,7 @@ pub mod harm;
 pub mod held;
 pub mod hud;
 pub mod input;
+pub mod kraken;
 pub mod level;
 pub mod level_check;
 pub mod level_pops;

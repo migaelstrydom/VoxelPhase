@@ -39,6 +39,7 @@ use crate::hanging::HangSystem;
 use crate::harm::HarmSystem;
 use crate::held::HeldTilesSystem;
 use crate::input::InputActionSystem;
+use crate::kraken::{KrakenArmSystem, KrakenSystem};
 use crate::light_shaft::LightShaftSystem;
 use crate::lighting::LightCollectionSystem;
 use crate::meadow::MeadowSystem;
@@ -91,6 +92,9 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // meant to do; the jump that breaks its hold is let go in time for
         // `character_control` to make it.
         .with(HaulSystem, "haul", &["melee_attack", "player_input"])
+        // Whoever the kraken holds only treads water, and is no creature's to
+        // drag: it says so after the haulers have.
+        .with(KrakenSystem, "kraken", &["haul"])
         // A creature slams the ground where its body's blow does not reach.
         .with(SlamSystem, "slam", &["melee_attack", "haul"])
         // Where a creature means to go, its blow included, kept off edges
@@ -113,7 +117,7 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         .with(
             TraversalPlanSystem,
             "traversal_plan",
-            &["player_input", "haul"],
+            &["player_input", "haul", "kraken"],
         )
         // The edge at the hands, from the world as last stepped; drawn with
         // the plan's overlay.
@@ -269,6 +273,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
             "stilt_animation",
             &["sensor_probe", "contact_grounding", "melee_attack", "slam"],
         )
+        // The kraken's arm is wound round its quarry where the step left them.
+        .with(KrakenArmSystem, "kraken_arm", &["physics_sync"])
         // A fish's fins, wings and eyes are drawn from this frame's speed.
         .with(FishRigSystem, "fish_rig", &["physics_sync"])
         // A thistle's petals answer how it moves, what struck it this frame
@@ -462,7 +468,11 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // Pumps stand where their bodies are before the water steps.
         .with(PumpSystem, "pump", &["terrain_update"])
         // Water simulation (after terrain update so dirty_regions are visible)
-        .with(WaterSystem::default(), "water", &["terrain_update", "pump"])
+        .with(
+            WaterSystem::default(),
+            "water",
+            &["terrain_update", "pump", "kraken_arm"],
+        )
         // Particles
         .with(
             ParticleSpawnSystem,

@@ -1,4 +1,5 @@
 use crate::camera::{CameraConfig, FollowTarget, Scenery};
+use crate::character::Immersion;
 use crate::components::{CameraComponent, Position};
 use crate::debug::DebugLog;
 use crate::input::GameplayActions;
@@ -22,6 +23,7 @@ impl<'a> System<'a> for CameraControlSystem {
         ReadExpect<'a, PhysicsResource>,
         Option<Read<'a, TerrainWorld>>,
         ReadStorage<'a, Position>,
+        ReadStorage<'a, Immersion>,
         WriteStorage<'a, FollowTarget>,
         WriteStorage<'a, CameraComponent>,
         Write<'a, DebugLog>,
@@ -36,6 +38,7 @@ impl<'a> System<'a> for CameraControlSystem {
             physics,
             terrain,
             positions,
+            immersions,
             mut follow_targets,
             mut cameras,
             mut debug_log,
@@ -46,7 +49,13 @@ impl<'a> System<'a> for CameraControlSystem {
         for (_entity, follow, camera) in (&entities, &mut follow_targets, &mut cameras).join() {
             // Get target position
             let target_pos = match positions.get(follow.target) {
-                Some(pos) => pos.0 + Vector3::new(0.0, 1.0, 0.0),
+                Some(pos) => {
+                    let over = pos.0 + Vector3::new(0.0, 1.0, 0.0);
+                    // One who goes under is watched from over the water.
+                    let water = immersions.get(follow.target).and_then(|it| it.water);
+                    let surface = water.map_or(f32::MIN, |water| water.level);
+                    Vector3::new(over.x, over.y.max(surface), over.z)
+                }
                 None => {
                     log::warn!("CameraControlSystem: Follow target entity has no Position");
                     continue;

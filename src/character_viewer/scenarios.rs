@@ -31,7 +31,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use nalgebra::Vector3;
 
-use crate::anim_viewer::{Beat, Script};
+use crate::anim_viewer::{Beat, Cue, Script};
 use crate::projectile::GrenadeConfig;
 
 use super::moves::lob;
@@ -372,6 +372,44 @@ pub fn catalogue() -> Vec<Scenario> {
                 .then(Beat::stand(2.0).named("fall")),
             camera: CameraRig::side().with_distance(7.0).with_elevation(10.0),
             judged: Judged::Motion,
+        },
+        Scenario {
+            name: "kraken",
+            summary: "Island Sea: swim out to the south edge of the world, be warned by the \
+                      kraken's arm, swim on, and be pulled under and drowned",
+            level: ISLAND,
+            start: (0.0, 43.0),
+            yaw: 0.0,
+            script: Script::new()
+                .then(Beat::stand(0.5).named("tread"))
+                .then(
+                    Beat::walk(8.0)
+                        .named("swim")
+                        .towards(Vector3::z())
+                        .until(Cue::Caught),
+                )
+                .then(Beat::stand(6.0).named("held")),
+            camera: CameraRig::side()
+                .with_azimuth(215.0)
+                .with_distance(9.0)
+                .with_elevation(14.0),
+            judged: Judged::Encounter,
+        },
+        Scenario {
+            name: "kraken_warning",
+            summary: "Island Sea: swim out until the kraken's arm rises, turn back, and \
+                      see it sink again",
+            level: ISLAND,
+            start: (0.0, 43.0),
+            yaw: 0.0,
+            script: Script::new()
+                .then(Beat::walk(2.5).named("out").towards(Vector3::z()))
+                .then(Beat::walk(5.0).named("back").towards(-Vector3::z())),
+            camera: CameraRig::side()
+                .with_azimuth(215.0)
+                .with_distance(9.0)
+                .with_elevation(14.0),
+            judged: Judged::Encounter,
         },
         Scenario {
             name: "swim_to_quay",

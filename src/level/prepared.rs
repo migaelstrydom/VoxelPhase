@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use rustc_hash::FxHashMap;
 
-use crate::app::spawnables::MaterialCtx;
+use crate::app::spawnables::{MaterialCtx, Spawnable};
 use crate::baked::BakedTally;
 use crate::core::error::{EngineError, EngineResult};
 use crate::distant_mountains::distant_mountain_material;
@@ -74,6 +74,8 @@ pub struct LevelMaterials {
     pub meadow: Option<MaterialId>,
     /// What its distant mountains are drawn in, if it has any.
     pub distant_mountains: Option<MaterialId>,
+    /// What its kraken is drawn in: none if it has no sea.
+    pub kraken: Vec<MaterialId>,
 }
 
 /// Registers every material the level needs, painting its textures.
@@ -106,6 +108,8 @@ fn create_materials(
     let distant_mountains = (!level.distant_mountains.is_empty())
         .then(|| ctx.materials.register(distant_mountain_material()));
 
+    let kraken = level.kraken().create_materials(&mut ctx)?;
+
     let (baked, shared) = textures_cache.stats();
     log::info!("level textures: {baked} baked, {shared} shared from the cache");
 
@@ -113,6 +117,7 @@ fn create_materials(
         per_object,
         meadow,
         distant_mountains,
+        kraken,
     })
 }
 
@@ -210,6 +215,7 @@ pub fn sculpt_looks(level: &Level) {
                 }
             });
         }
+        scope.spawn(|| level.kraken().sculpt_looks());
     });
     let sculpted = SculptTally::now().since(before);
     log::info!(

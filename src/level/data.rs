@@ -35,8 +35,8 @@ use super::massif::{MassifPart, ReliefDef, Skin};
 
 use crate::app::creatures::{
     BellCarrierDef, EggWalkerDef, FerryFishDef, FishDef, FishWalkerDef, FlyingFishDef,
-    HeartCritterDef, MusselDef, PeeperDef, PiperDef, RollerDef, ShieldbackDef, StalkerDef,
-    TurtleDef,
+    HeartCritterDef, KrakenDef, MusselDef, PeeperDef, PiperDef, RollerDef, ShieldbackDef,
+    StalkerDef, TurtleDef,
 };
 use crate::app::spawnables::{
     AppleDef, AppleKind, ArchimedesTombDef, AshlarDef, BalanceDef, BananaDef, BarrelDef,
@@ -119,11 +119,19 @@ pub struct Level {
 impl Level {
     /// What the level's distant mountains stand on: its sea, if it has one.
     pub fn distant_footing(&self) -> Footing {
-        let sea = self.water.as_ref().and_then(|water| water.ocean.as_ref());
-        match sea {
+        match self.sea() {
             Some(_) => Footing::Sea,
             None => Footing::Air,
         }
+    }
+
+    /// What keeps the edge of the level's sea, if it has one.
+    pub fn kraken(&self) -> Option<KrakenDef> {
+        self.sea().map(|_| KrakenDef)
+    }
+
+    fn sea(&self) -> Option<&OceanConfig> {
+        self.water.as_ref()?.ocean.as_ref()
     }
 
     /// Every object in the level, paired with the index of its owning segment.
