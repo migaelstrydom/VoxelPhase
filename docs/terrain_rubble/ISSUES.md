@@ -821,7 +821,7 @@ rock hangs in the air until a blast near it.
 river_dam`, the Phase 4 headline: a column blasted on a river's bank and
 deposited across the channel.
 
-`docs/WATER_HYDROLOGY_DESIGN.md` §3.2 makes it an invariant that terrain
+`docs/archive/WATER_HYDROLOGY_DESIGN.md` §3.2 makes it an invariant that terrain
 edits only remove material: floors and saddles only drop, every old span's
 floor point is still air after an edit (so the span remap is total), and
 fill levels only fall (so drainage repair propagates decreases only). It

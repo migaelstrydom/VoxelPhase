@@ -1,7 +1,7 @@
 # Water as a Shallow-Water Field: Spike
 
 Status: the game runs the field (§7). Play-tested and adopted; the hydrology
-network (`WATER_HYDROLOGY_DESIGN.md`) it replaced has been removed, and the
+network (`archive/WATER_HYDROLOGY_DESIGN.md`) it replaced has been removed, and the
 water tools run the field.
 
 ## 1. Why

@@ -79,6 +79,14 @@ column `cpu_water`.
 
 ---
 
+## Terrain buffers after a second level
+
+The blocks the terrain's chunks share on the GPU are never freed, so a level
+loaded after another keeps the first one's blocks, empty and reused. What that
+costs is not measured. Design: `archive/TERRAIN_CHUNK_DRAWS_DESIGN.md`.
+
+---
+
 ## A library of what can be placed
 
 A catalogue of the spawnables, creatures and enemies, to consult while

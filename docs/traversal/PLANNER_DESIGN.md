@@ -4,7 +4,7 @@ How the player crosses broken ground: lips, plank bridges, stepping stones,
 rubble that gives way: walking and hopping, nothing more. Ledge grabs,
 hanging and climbing are locomotion states with the planner off
 (`docs/LOCOMOTION_STATES.md`), not planner moves. This supersedes
-`docs/TRAVERSAL_PLAN.md`, which was abandoned on 2026-10-19.
+`docs/archive/TRAVERSAL_PLAN.md`, which was abandoned on 2026-10-19.
 
 ## Why the last attempt failed, and what this does differently
 

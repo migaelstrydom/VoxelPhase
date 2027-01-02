@@ -6,8 +6,11 @@ What to build by, the reach of a jump or the thickness of a dam, is in
 order of work, and what each step has to settle before the next begins.
 
 Agents can tell whether a level works. Only the user can tell whether it is
-fun, so their play is the scarce thing: a fault that could have been found on
-paper or by a script must not reach them.
+fun, and most of what their plays have found, no script could: a stage that
+repeated another, a ride with nothing to do. So a layout reaches them as soon
+as it can be won, and is hardened once they approve it. What could have been
+found on paper must not reach them; now and then a fault that a sweep would
+have found will.
 
 ```text
   card ──▶ paper ──▶ bare rooms ──▶ greybox ──▶ look ──▶ close
@@ -55,10 +58,10 @@ Peak's did, and its grey box was approved at the first play.
 
 - **Five or six at a sitting**, each with one line on what it asks. The user
   says keep, change or drop. Dropping most of them is the step working.
-- **Probe the physics first.** Anything that floats, rolls, falls or is led
-  about is run ten times or more, from starts a little apart and at 30, 60 and
-  144 frames a second. What comes out differently each time is not built on:
-  change the room so that it does not matter.
+- **Probe the physics a room rests on.** Anything that floats, rolls, falls or
+  is led about is run three times, from starts a little apart. What comes out
+  differently each time is not built on: change the room so that it does not
+  matter.
 - A verdict goes into the room's row in `GAME_DESIGN.md`.
 
 ## 4. The grey box
@@ -67,20 +70,15 @@ The kept rooms, joined by motifs, with the solid in sight from the start. The
 level's header says what its numbers hold and why, and a script in
 `character_viewer` wins it.
 
-**Before the user plays:**
+**Before the user plays**, and no more than this:
 
-- [ ] The script wins at 30, 60 and 144 frames a second, no cue missed, and ten
-      times in twelve with its throws three degrees off.
-- [ ] Tried and failed: straight to the solid, round the edge, a stair of
-      craters, from every rim, without the thing the ending needs.
-- [ ] Left wrong on purpose: each obstacle uncleared, each dam let go too early,
-      the key thing lost. Each has a way on, or a restart that the header names.
-- [ ] `level_check` has no errors, and the promises that took work are tests.
-- [ ] Rebased on `main`, and the numbers that matter measured **there**. New
-      water made High Water's curtains hold the boat for a second or two
-      instead of most of a minute.
+- [ ] The script wins once, at 60 frames a second.
+- [ ] `level_check` has no errors.
+- [ ] Tried and failed: straight to the solid, round the edge, and without the
+      thing the ending needs.
 - [ ] Looked at: the opening view, and each stage from where the player enters.
-- [ ] Code reviewed by someone who did not write it; the full suite passes.
+
+Hand it over with what is untested said plainly.
 
 **Ask after the play**, four questions at most: was it clear what to do; where
 was there nothing to do; was anything annoying; how hard was it, low, medium or
@@ -89,6 +87,21 @@ high? Leave room for what was not asked: it has been worth more.
 **Two plays.** Whatever the first finds is redesigned on paper, not tuned. A
 part that is not approved at the second goes back to step 3 with the stage
 that failed, or drops it.
+
+**Once the layout is approved**, harden it, one time through:
+
+- [ ] Rebased on `main`, and the numbers that matter measured **there**. New
+      water made High Water's curtains hold the boat for a second or two
+      instead of most of a minute.
+- [ ] The script wins at 30, 60 and 144 frames a second, and ten times in
+      twelve with its throws three degrees off.
+- [ ] Tried and failed: a stair of craters, and from every rim.
+- [ ] Left wrong on purpose: each obstacle uncleared, each dam let go too early,
+      the key thing lost. Each has a way on, or a restart that the header names.
+- [ ] The promises that took work are tests.
+
+Code that came with the part is checked by what it touches, as any other
+change is. The full suite runs once, on what is to be merged.
 
 ## 5. The look
 
@@ -100,8 +113,9 @@ seen in a picture.
 ## 6. Close
 
 Merged and pushed when the user says so; worktrees cleared; a line in the
-record below; and each fault that a play found becomes a question in step 2 or
-a box in step 4, unless one covers it.
+record below. A fault that a play found becomes a question in step 2 if it
+could have been answered on paper and none covers it; a box is added to step 4
+only in place of another.
 
 ## When to stop
 

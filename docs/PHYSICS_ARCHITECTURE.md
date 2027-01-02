@@ -462,10 +462,10 @@ asleep.** Body-level impulse methods bypass the wake, so use `PhysicsWorld`'s me
 
 - `TRACTION_DRIVE_DESIGN.md`: the drive seam, Support Sets, allowances.
 - `BOX3D_SOLVER_COMPARISON.md`: why soft-step substepping was shelved.
-- `BLOCK_LCP_POSTMORTEM.md`: an earlier attempt at exact 3–4 contact manifold solves that
+- `archive/BLOCK_LCP_POSTMORTEM.md`: an earlier attempt at exact 3–4 contact manifold solves that
   regressed. `normal_block.rs` is the later approach that worked.
 - `TERRAIN_BEDDING_DESIGN.md`: `ignores_static` and welded bodies.
-- `GJK_EPA_DESIGN.md`, `HULL_SAT_MANIFOLD_PLAN.md`: convex collision.
-- `SHOCK_PROPAGATION_PLAN.md`, `CONSTRAINT_SYSTEM_PLAN.md`,
-  `SOLVER_CONVERGENCE_ANALYSIS.md`: historical design records. The code has moved on
+- `archive/GJK_EPA_DESIGN.md`, `archive/HULL_SAT_MANIFOLD_PLAN.md`: convex collision.
+- `archive/SHOCK_PROPAGATION_PLAN.md`, `CONSTRAINT_SYSTEM_PLAN.md`,
+  `archive/SOLVER_CONVERGENCE_ANALYSIS.md`: historical design records. The code has moved on
   since they were written.

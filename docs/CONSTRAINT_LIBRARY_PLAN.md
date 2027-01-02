@@ -5,7 +5,7 @@ platformer mechanics without requiring new constraint types for each use case.
 
 Supersedes the constraint type definitions in `CONSTRAINT_SYSTEM_PLAN.md`.
 Builds on the solver-owns-constraints architecture from
-`SOLVER_CONSTRAINT_REFACTOR_PLAN.md`.
+`archive/SOLVER_CONSTRAINT_REFACTOR_PLAN.md`.
 
 ---
 
@@ -89,7 +89,7 @@ Instead, contact normal rows get `PositionAndVelocity` with linear-only math
 (as today), while hinge angular lock rows can also get `PositionAndVelocity`
 with angular math -- because angular NGS is stable for joints even though it's
 unstable for contacts. The instability documented in
-`SOLVER_CONSTRAINT_REFACTOR_PLAN.md` ("angular NGS correction causes
+`archive/SOLVER_CONSTRAINT_REFACTOR_PLAN.md` ("angular NGS correction causes
 oscillation and energy growth") was for contacts where the correction fights
 friction. For joint angular locks, there is no friction to fight -- the row
 is locking a DOF, not resolving a contact.
@@ -939,7 +939,7 @@ the wall by the Grab constraint while the wall contact pushes back.
 ## What this plan does NOT cover
 
 - **Compound colliders / destructible bodies.** Covered by
-  `DESTRUCTIBLE_BODIES_PLAN.md`. Compound colliders are the correct solution
+  `archive/DESTRUCTIBLE_BODIES_PLAN.md`. Compound colliders are the correct solution
   for pre-authored rigid structures (barricade). The constraint library
   handles post-fracture joints and mechanical elements.
 - **Constraint islands for sleeping.** Two-body joints must participate in
