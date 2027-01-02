@@ -12,14 +12,21 @@
 //! draws the arm after it, where the step has left the quarry. A level with a
 //! sea has one (`Level::kraken`); its look is `app::creatures::KrakenDef`.
 
+mod arm;
 mod centreline;
+mod component;
 mod config;
 mod grip;
 mod hunt;
+mod quarry;
 mod rig;
 mod sea_edge;
 mod system;
+#[cfg(test)]
+mod testing;
 
+pub use arm::{girth_at, ARM_LENGTH};
+pub use component::Kraken;
 pub use config::KrakenConfig;
-pub use rig::{girth_at, ArmRig, ARM_LENGTH};
-pub use system::{Kraken, KrakenArmSystem, KrakenSystem};
+pub use rig::ArmRig;
+pub use system::{KrakenArmSystem, KrakenSystem};

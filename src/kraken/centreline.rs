@@ -15,7 +15,7 @@ use std::f32::consts::{PI, TAU};
 
 use nalgebra::{Point3, Vector3};
 
-use super::rig::{girth_at, ARM_LENGTH};
+use super::arm::{girth_at, ARM_LENGTH};
 use crate::utils::math::smoothstep;
 
 /// Knots along the arm: close enough together to wind round a swimmer

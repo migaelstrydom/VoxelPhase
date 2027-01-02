@@ -867,6 +867,28 @@ impl PhysicsWorld {
         )
     }
 
+    /// Put a ball joint's first end at `anchor`, in the frame that end is given
+    /// in, and set it moving at `velocity`, m/s in the world: it carries its
+    /// second body along at that. `None` if `handle` is not a ball joint.
+    pub fn drive_ball_joint(
+        &mut self,
+        handle: ConstraintHandle,
+        anchor: Vector3<f32>,
+        velocity: Vector3<f32>,
+    ) -> Option<()> {
+        let ConstraintKind::BallJoint {
+            local_anchor_a,
+            anchor_velocity,
+            ..
+        } = &mut self.constraint_mut(handle)?.kind
+        else {
+            return None;
+        };
+        *local_anchor_a = anchor;
+        *anchor_velocity = velocity;
+        Some(())
+    }
+
     /// Every suspension whose body still exists: its handle, the body it
     /// holds up, and its readout.
     pub fn suspensions(

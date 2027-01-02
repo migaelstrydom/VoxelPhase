@@ -1,11 +1,11 @@
 use crate::camera::{CameraConfig, FollowTarget, Scenery};
-use crate::character::Immersion;
 use crate::components::{CameraComponent, Position};
 use crate::debug::DebugLog;
 use crate::input::GameplayActions;
 use crate::systems::PhysicsResource;
 use crate::terrain::TerrainWorld;
 use crate::time::Time;
+use crate::water::WaterWorld;
 use nalgebra::{Point3, Vector3};
 use specs::{Entities, Join, Read, ReadExpect, ReadStorage, System, Write, WriteStorage};
 
@@ -23,7 +23,7 @@ impl<'a> System<'a> for CameraControlSystem {
         ReadExpect<'a, PhysicsResource>,
         Option<Read<'a, TerrainWorld>>,
         ReadStorage<'a, Position>,
-        ReadStorage<'a, Immersion>,
+        Option<Read<'a, WaterWorld>>,
         WriteStorage<'a, FollowTarget>,
         WriteStorage<'a, CameraComponent>,
         Write<'a, DebugLog>,
@@ -38,7 +38,7 @@ impl<'a> System<'a> for CameraControlSystem {
             physics,
             terrain,
             positions,
-            immersions,
+            water,
             mut follow_targets,
             mut cameras,
             mut debug_log,
@@ -52,8 +52,10 @@ impl<'a> System<'a> for CameraControlSystem {
                 Some(pos) => {
                     let over = pos.0 + Vector3::new(0.0, 1.0, 0.0);
                     // One who goes under is watched from over the water.
-                    let water = immersions.get(follow.target).and_then(|it| it.water);
-                    let surface = water.map_or(f32::MIN, |water| water.level);
+                    let surface = water
+                        .as_ref()
+                        .and_then(|water| water.query().surface_over(Point3::from(pos.0)))
+                        .unwrap_or(f32::MIN);
                     Vector3::new(over.x, over.y.max(surface), over.z)
                 }
                 None => {

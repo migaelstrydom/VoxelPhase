@@ -1,18 +1,16 @@
-//! The kraken in the world: whom it is after, what it does to them, and its
-//! arm as drawn.
+//! The kraken in the world: whom it finds, what it does to them, and its arm
+//! as drawn.
 
 use nalgebra::Point3;
-use specs::{
-    Component, DenseVecStorage, Entities, Entity, Join, LendJoin, Read, ReadStorage, System, Write,
-    WriteStorage,
-};
+use specs::{Entities, Join, LendJoin, Read, ReadStorage, System, Write, WriteStorage};
 
-use super::centreline::{Knot, Reach};
-use super::config::KrakenConfig;
-use super::grip::Grip;
-use super::hunt::{Hunt, Phase};
-use super::rig::{girth_at, ArmRig};
-use super::sea_edge::{Offing, SeaEdge};
+use super::arm::girth_at;
+use super::centreline::Knot;
+use super::component::{Kraken, Sighting, Splash};
+use super::hunt::Phase;
+use super::quarry::Quarry;
+use super::rig::ArmRig;
+use super::sea_edge::SeaEdge;
 use crate::character::{CharacterIntent, Dragged, Grounding, Immersion};
 use crate::components::{Position, ProceduralMesh, RigidBodyComponent};
 use crate::debug::DebugLog;
@@ -23,81 +21,13 @@ use crate::time::Time;
 use crate::water::coupling::{Disturbance, Disturbances};
 use crate::water::WaterWorld;
 
-/// How far over the sea's level a swimmer's centre may bob and still be in
-/// the water, m.
-const BOBS: f32 = 0.3;
-
-/// How quickly it follows its quarry along the edge, 1/s.
-const FOLLOWS: f32 = 2.0;
-
-/// Splashes as it breaks the surface, as it takes hold and as it pulls them
-/// under: how many drops each throws, and their size and speed as a share of
-/// a body's splash.
-const BREACH_SPLASH: u32 = 90;
-const SNATCH_SPLASH: u32 = 50;
-const PLUNGE_SPLASH: u32 = 80;
+/// The size and speed of a splash's drops, as a share of a body's splash.
 const SPLASH_SCALE: f32 = 0.7;
 
 /// How hard the arm stirs the water where it stands in it, m/s, and how far
 /// round it, as a share of its girth.
 const STIRS: f32 = 0.25;
 const STIRS_WITHIN: f32 = 1.8;
-
-/// The kraken of a level's sea.
-#[derive(Component, Debug, Default)]
-#[storage(DenseVecStorage)]
-pub struct Kraken {
-    pub config: KrakenConfig,
-    hunt: Hunt,
-    /// The edge it keeps, found the first time it looks.
-    edge: Option<SeaEdge>,
-    /// Whom it is after or holds.
-    quarry: Option<Entity>,
-    /// Where they last were.
-    quarry_at: Point3<f32>,
-    grip: Option<Grip>,
-    /// Where its arm comes up, at the sea's level.
-    mouth: Point3<f32>,
-    /// Seconds it has lived, for its sway.
-    clock: f32,
-}
-
-/// Somebody it could take.
-#[derive(Clone, Copy)]
-struct Quarry {
-    at: Point3<f32>,
-    offing: Offing,
-    /// How deep the water they are in is, m.
-    depth: f32,
-}
-
-impl Kraken {
-    /// Come up beyond the edge from `quarry`, following them along it while
-    /// the arm is up.
-    fn come_up_for(&mut self, quarry: &Quarry, level: f32, dt: f32) {
-        let beyond = quarry.offing.distance + self.config.stands_off;
-        let mut there = quarry.at + quarry.offing.outward * beyond;
-        there.y = level;
-        let share = if self.hunt.risen > 0.0 {
-            1.0 - (-FOLLOWS * dt).exp()
-        } else {
-            1.0
-        };
-        self.mouth += (there - self.mouth) * share;
-    }
-
-    /// Where its arm lies now.
-    fn centreline(&self) -> Vec<Knot> {
-        Reach {
-            mouth: self.mouth,
-            quarry: self.quarry_at,
-            risen: self.hunt.risen,
-            struck: self.hunt.struck,
-            clock: self.clock,
-        }
-        .centreline()
-    }
-}
 
 /// Hunts the player who swims out to the edge of the sea, pulls them under,
 /// and has the level begin again once they have drowned.
@@ -149,10 +79,9 @@ impl<'a> System<'a> for KrakenSystem {
             return;
         };
         let dt = time.delta_seconds();
-        let mut splashes: Vec<(Point3<f32>, u32)> = Vec::new();
+        let mut splashes: Vec<Splash> = Vec::new();
 
         for kraken in (&mut krakens).join() {
-            let config = kraken.config;
             if kraken.edge.is_none() {
                 kraken.edge = SeaEdge::of(water.field());
             }
@@ -160,7 +89,7 @@ impl<'a> System<'a> for KrakenSystem {
                 continue;
             };
             let striking = kraken.hunt.phase == Phase::Striking;
-            let found = (
+            let sighted = (
                 &entities,
                 &players,
                 &bodies,
@@ -170,81 +99,47 @@ impl<'a> System<'a> for KrakenSystem {
             )
                 .join()
                 .find_map(|(entity, _, body, position, immersion, grounding)| {
-                    let at = Point3::from(position.0);
-                    let water = immersion.water?;
                     // A leap out of the water does not save them from a strike.
                     let leaping = striking && !grounding.is_some_and(|on| on.is_grounded);
-                    let takes = water.depth() >= config.least_depth
-                        && (water.below_level(at.y) > -BOBS || leaping);
-                    let quarry = Quarry {
-                        at,
-                        offing: edge.offing(at)?,
-                        depth: water.depth(),
-                    };
-                    takes.then_some((entity, body.0, quarry))
+                    let quarry = Quarry::in_water(
+                        Point3::from(position.0),
+                        immersion.water.as_ref()?,
+                        leaping,
+                        &edge,
+                        &kraken.config,
+                    )?;
+                    Some(Sighting {
+                        entity,
+                        body: body.0,
+                        quarry,
+                    })
                 });
 
-            let at_surface = |at: Point3<f32>| Point3::new(at.x, edge.level(), at.z);
-            kraken.clock += dt;
-            let before = kraken.hunt;
-            if before.phase == Phase::Watching {
-                if let Some((entity, _, quarry)) = &found {
-                    kraken.quarry = Some(*entity);
-                    kraken.come_up_for(quarry, edge.level(), dt);
-                }
+            splashes.extend(kraken.hunt(dt, sighted.as_ref(), &edge));
+            if log.is_recording() {
+                log.add("Kraken/Hunt", format!("{:?}", kraken.hunt));
             }
-            let offing = found.map(|(_, _, quarry)| quarry.offing.distance);
-            kraken.hunt.advance(dt, offing, &config);
-            if before.risen == 0.0 && kraken.hunt.risen > 0.0 {
-                splashes.push((kraken.mouth, BREACH_SPLASH));
-            }
-
-            let Phase::Holding(held) = kraken.hunt.phase else {
+            let held = kraken.hold(dt, sighted.as_ref(), &mut physics.world);
+            let Some((victim, splash)) = held else {
                 continue;
             };
-            if let (None, Some((entity, body, quarry))) = (&kraken.grip, found) {
-                let plunge = config.plunge_in(quarry.depth);
-                kraken.grip = Grip::take(&mut physics.world, body, plunge);
-                kraken.quarry = Some(entity);
-                splashes.push((at_surface(quarry.at), SNATCH_SPLASH));
-            }
-            let carried = kraken
-                .grip
-                .as_mut()
-                .and_then(|grip| grip.carry(dt, held, &config, &mut physics.world));
-            let Some((victim, ())) = kraken.quarry.zip(carried) else {
-                if let Some(grip) = kraken.grip.take() {
-                    grip.release(&mut physics.world);
-                }
-                kraken.hunt.let_go();
-                continue;
-            };
-            if (held - dt..held).contains(&config.squeeze_time) {
-                splashes.push((at_surface(kraken.quarry_at), PLUNGE_SPLASH));
-            }
+            splashes.extend(splash);
             // They can do nothing but tread water, upright in its coils.
             if let Some(intent) = intents.get_mut(victim) {
                 *intent = CharacterIntent::default();
             }
             let _ = dragged.insert(victim, Dragged { by: kraken.mouth });
-            restart.requested |= kraken.hunt.has_drowned(&config);
+            restart.requested |= kraken.has_drowned_them();
         }
 
-        if log.is_recording() {
-            for kraken in krakens.join() {
-                log.add("Kraken/Hunt", format!("{:?}", kraken.hunt));
-            }
-        }
-        for (at, drops) in splashes {
+        for Splash { at, drops } in splashes {
+            let emitter = ParticleEmitter::water_splash()
+                .with_burst(drops)
+                .with_scale(SPLASH_SCALE);
             entities
                 .build_entity()
                 .with(Position(at.coords), &mut positions)
-                .with(
-                    ParticleEmitter::water_splash()
-                        .with_burst(drops)
-                        .with_scale(SPLASH_SCALE),
-                    &mut emitters,
-                )
+                .with(emitter, &mut emitters)
                 .build();
         }
     }
@@ -306,4 +201,203 @@ fn stirring(
             let within = STIRS_WITHIN * girth_at(index as f32 / last);
             (at, within, Disturbance::Velocity(-STIRS))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::Vector3;
+    use specs::{Builder, Entity, RunNow, World, WorldExt};
+
+    use super::*;
+    use crate::app::world_builder::WorldBuilder;
+    use crate::character::ImmersionSystem;
+    use crate::debug::DebugLines;
+    use crate::kraken::testing::{square_of_sea, HALF_WIDTH};
+    use crate::kraken::KrakenConfig;
+    use crate::physics::bench_harness::geometry::EmptyGeometry;
+    use crate::physics::{ColliderDesc, RigidBodyDesc, SequentialStepper, Stepper};
+
+    const DT: f32 = 1.0 / 60.0;
+    /// Seconds in which it has risen, struck and drowned somebody.
+    const LONG_ENOUGH: f32 = 8.0;
+
+    /// A sea `depth` m deep, its kraken, and a player swimming by its edge.
+    fn sea(depth: f32) -> (World, Entity, Entity) {
+        let mut world = WorldBuilder::new()
+            .with_default_resources()
+            .build()
+            .expect("a world with no device attached builds infallibly");
+        world.register::<Kraken>();
+        world.insert(Time::fixed(DT));
+        world.insert(square_of_sea(depth));
+        let kraken = world.create_entity().with(Kraken::default()).build();
+        let at = Point3::new(HALF_WIDTH - 3.0, -0.1, 0.0);
+        let body = {
+            let physics = &mut world.write_resource::<PhysicsResource>().world;
+            let body = physics.create_body(RigidBodyDesc::dynamic().position(at));
+            physics.attach_collider(body, ColliderDesc::capsule(0.5, 0.25).density(985.0));
+            body
+        };
+        let player = world
+            .create_entity()
+            .with(Player)
+            .with(Position(at.coords))
+            .with(RigidBodyComponent(body))
+            .with(CharacterIntent::default())
+            .with(Immersion::default())
+            .with(Grounding::default())
+            .build();
+        (world, kraken, player)
+    }
+
+    /// Put the player at `height` over the sea, at rest.
+    fn lift(world: &World, player: Entity, height: f32) {
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(player)
+            .unwrap()
+            .0;
+        let mut physics = world.write_resource::<PhysicsResource>();
+        let body = physics.world.body_mut(body).unwrap();
+        let at = body.position();
+        body.set_position(Point3::new(at.x, height, at.z));
+        body.set_linear_velocity(Vector3::zeros());
+        let mut positions = world.write_storage::<Position>();
+        positions.get_mut(player).unwrap().0.y = height;
+    }
+
+    /// A frame, in which the player means to swim on and jump.
+    fn frame(world: &mut World, player: Entity) {
+        ImmersionSystem.run_now(world);
+        if let Some(intent) = world.write_storage::<CharacterIntent>().get_mut(player) {
+            intent.direction = Vector3::x();
+            intent.jump = true;
+        }
+        KrakenSystem.run_now(world);
+        world.maintain();
+        let mut physics = world.write_resource::<PhysicsResource>();
+        SequentialStepper::new(1.0 / 240.0, 12).step(
+            &mut physics.world,
+            DT,
+            &EmptyGeometry,
+            &[],
+            &[],
+            &mut DebugLines::default(),
+        );
+        let bodies = world.read_storage::<RigidBodyComponent>();
+        for (position, body) in (&mut world.write_storage::<Position>(), &bodies).join() {
+            if let Some(body) = physics.world.body(body.0) {
+                position.0 = body.position().coords;
+            }
+        }
+    }
+
+    fn phase(world: &World, kraken: Entity) -> Phase {
+        world
+            .read_storage::<Kraken>()
+            .get(kraken)
+            .unwrap()
+            .hunt
+            .phase
+    }
+
+    fn restarts(world: &World) -> bool {
+        world.read_resource::<LevelRestart>().requested
+    }
+
+    /// Frames with the player kept at `height` until it is about `wanted`.
+    fn until(
+        world: &mut World,
+        (kraken, player): (Entity, Entity),
+        height: f32,
+        wanted: impl Fn(Phase) -> bool,
+    ) {
+        for _ in 0..(LONG_ENOUGH / DT) as usize {
+            if wanted(phase(world, kraken)) {
+                return;
+            }
+            lift(world, player, height);
+            frame(world, player);
+        }
+        panic!("it never came to it: {:?}", phase(world, kraken));
+    }
+
+    fn holds(phase: Phase) -> bool {
+        matches!(phase, Phase::Holding(_))
+    }
+
+    /// Frames until the level is to begin again; how long that took, s.
+    fn until_drowned(world: &mut World, player: Entity) -> f32 {
+        for count in 1..(LONG_ENOUGH / DT) as usize {
+            frame(world, player);
+            if restarts(world) {
+                return count as f32 * DT;
+            }
+        }
+        panic!("they never drowned");
+    }
+
+    #[test]
+    fn a_swimmer_at_the_edge_is_held_pulled_under_and_drowned() {
+        let (mut world, kraken, player) = sea(8.0);
+        until(&mut world, (kraken, player), -0.1, holds);
+        frame(&mut world, player);
+        {
+            let intents = world.read_storage::<CharacterIntent>();
+            let intent = intents.get(player).unwrap();
+            assert!(!intent.jump && intent.direction == Vector3::zeros());
+        }
+        assert!(world.read_storage::<Dragged>().contains(player));
+        assert!(!restarts(&world));
+
+        let config = KrakenConfig::default();
+        let took = until_drowned(&mut world, player);
+        let due = config.squeeze_time + config.plunge_time + config.drown_time;
+        assert!((took - due).abs() < 0.1, "drowned in {took} s of {due}");
+    }
+
+    /// Taken at the top of a leap out of shallow water, they drown under it.
+    #[test]
+    fn a_leaper_is_taken_and_drowns_under_the_water() {
+        let depth = 3.0;
+        let (mut world, kraken, player) = sea(depth);
+        until(&mut world, (kraken, player), -0.1, |phase| {
+            phase == Phase::Striking
+        });
+        until(&mut world, (kraken, player), 2.5, holds);
+        until_drowned(&mut world, player);
+        let height = world.read_storage::<Position>().get(player).unwrap().0.y;
+        let bottom = -KrakenConfig::default().plunge_in(depth);
+        assert!((height - bottom).abs() < 0.1, "drowned at {height} m");
+    }
+
+    #[test]
+    fn one_who_lands_on_something_is_let_be() {
+        let (mut world, kraken, player) = sea(8.0);
+        until(&mut world, (kraken, player), -0.1, |phase| {
+            phase == Phase::Striking
+        });
+        lift(&world, player, 1.5);
+        (world.write_storage::<Grounding>().get_mut(player).unwrap()).is_grounded = true;
+        frame(&mut world, player);
+        assert_eq!(phase(&world, kraken), Phase::Watching);
+    }
+
+    #[test]
+    fn with_its_victim_gone_it_watches_again() {
+        let (mut world, kraken, player) = sea(8.0);
+        until(&mut world, (kraken, player), -0.1, holds);
+        let body = world
+            .read_storage::<RigidBodyComponent>()
+            .get(player)
+            .unwrap()
+            .0;
+        (world.write_resource::<PhysicsResource>().world).remove_body(body);
+        world.delete_entity(player).unwrap();
+        for _ in 0..(LONG_ENOUGH / DT) as usize {
+            frame(&mut world, player);
+            assert_eq!(phase(&world, kraken), Phase::Watching);
+        }
+        assert!(!restarts(&world));
+    }
 }

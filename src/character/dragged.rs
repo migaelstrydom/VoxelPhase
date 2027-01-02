@@ -2,7 +2,7 @@ use nalgebra::Point3;
 use specs::{Component, DenseVecStorage};
 
 /// A character something has hold of and is hauling along: a fish-walker's
-/// jaws. On it only while that lasts: whatever hauls says so afresh each
+/// jaws, the kraken's arm. On it only while that lasts: whatever hauls says so afresh each
 /// frame.
 ///
 /// It turns to face what has it. One that does not push gives way: its feet

@@ -72,34 +72,13 @@ impl SeaEdge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::level::{create_level_water, resolve_placements, Level};
-    use crate::level_check::build_terrain;
+    use crate::kraken::testing::{square_of_sea, HALF_WIDTH};
 
     /// The edge is where the water ends, on a map that ends partway through a
     /// chunk.
     #[test]
     fn the_sea_ends_where_its_water_does() {
-        let mut level: Level = ron::from_str(
-            r#"Level(
-                name: "A square of sea",
-                segments: [(
-                    name: "sea",
-                    terrain: Terrain(
-                        voxel_size: 0.5,
-                        bounds: (min: (-21.0, -12.0, -21.0), max: (21.0, 4.0, 21.0)),
-                        base_height: -6.0,
-                        features: [],
-                    ),
-                )],
-                placements: [Root(segment: "sea")],
-                player_spawn: (0.0, 0.0, 0.0),
-                water: Some((ocean: Some((level: 0.0)))),
-            )"#,
-        )
-        .expect("the level parses");
-        level.frames = resolve_placements(&level).expect("its placement resolves");
-        let terrain = build_terrain(&level);
-        let water = create_level_water(&level, &terrain).expect("it has a sea");
+        let water = square_of_sea(6.0);
         let edge = SeaEdge::of(water.field()).expect("its sea has an edge");
 
         for outward in OUTWARD {
@@ -110,6 +89,7 @@ mod tests {
             let to_edge = edge.offing(Point3::from(outward * 10.0)).unwrap();
             assert_eq!(to_edge.outward, outward);
             let ends = 10.0 + to_edge.distance;
+            assert!((ends - HALF_WIDTH).abs() < 1e-3, "it ends at {ends} m");
             assert!(wet(ends - 1.0), "dry short of {ends} m, {outward:?}");
             assert!(!wet(ends + 1.0), "wet past {ends} m, {outward:?}");
         }

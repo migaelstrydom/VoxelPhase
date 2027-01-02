@@ -70,8 +70,8 @@ impl Hunt {
         };
     }
 
-    /// Let go of whoever it holds, and watch again.
-    pub fn let_go(&mut self) {
+    /// Watch again, whoever it held being gone.
+    pub fn lose_hold(&mut self) {
         self.phase = Phase::Watching;
     }
 

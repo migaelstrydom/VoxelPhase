@@ -92,8 +92,8 @@ pub fn build_dispatcher<'a, 'b>() -> Dispatcher<'a, 'b> {
         // meant to do; the jump that breaks its hold is let go in time for
         // `character_control` to make it.
         .with(HaulSystem, "haul", &["melee_attack", "player_input"])
-        // Whoever the kraken holds only treads water, and is no creature's to
-        // drag: it says so after the haulers have.
+        // Whoever the kraken holds only treads water: it has the last word on
+        // what they mean to do and on what drags them.
         .with(KrakenSystem, "kraken", &["haul"])
         // A creature slams the ground where its body's blow does not reach.
         .with(SlamSystem, "slam", &["melee_attack", "haul"])

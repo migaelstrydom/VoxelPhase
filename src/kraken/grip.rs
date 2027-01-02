@@ -27,16 +27,16 @@ pub struct Grip {
 }
 
 impl Grip {
-    /// Take hold of `body` where it is, to pull it `plunge` m down. `None` if
-    /// the body is gone.
-    pub fn take(physics: &mut PhysicsWorld, body: RigidBodyHandle, plunge: f32) -> Option<Self> {
+    /// Take hold of `body` where it is, to pull it down to the height `bottom`.
+    /// `None` if the body is gone. It lasts as long as the body does.
+    pub fn take(physics: &mut PhysicsWorld, body: RigidBodyHandle, bottom: f32) -> Option<Self> {
         let at = physics.body(body)?.position();
         let joint =
             ConstraintKind::world_ball_joint(body, at, Vector3::zeros(), 0.0, f32::INFINITY);
         Some(Self {
             joint: physics.create_constraint(joint),
             taken_at: at,
-            plunge,
+            plunge: (at.y - bottom).max(0.0),
             carried: at,
         })
     }
@@ -51,22 +51,10 @@ impl Grip {
         physics: &mut PhysicsWorld,
     ) -> Option<()> {
         let onward = self.taken_at - Vector3::y() * self.sunk(held, config);
-        if let ConstraintKind::BallJoint {
-            local_anchor_a,
-            anchor_velocity,
-            ..
-        } = &mut physics.constraint_mut(self.joint)?.kind
-        {
-            *local_anchor_a = self.carried.coords;
-            *anchor_velocity = (onward - self.carried) / dt.max(1e-4);
-        }
+        let velocity = (onward - self.carried) / dt.max(1e-4);
+        physics.drive_ball_joint(self.joint, self.carried.coords, velocity)?;
         self.carried = onward;
         Some(())
-    }
-
-    /// Let them go.
-    pub fn release(self, physics: &mut PhysicsWorld) {
-        physics.remove_constraint(self.joint);
     }
 
     /// How far down it has them `held` seconds after it took them, m.
@@ -85,19 +73,19 @@ mod tests {
     use crate::physics::bench_harness::geometry::EmptyGeometry;
     use crate::physics::{ColliderDesc, RigidBodyDesc, SequentialStepper, Stepper};
 
-    /// Whoever it holds goes under by as much as it pulls, and is free again
-    /// once let go.
+    /// Whoever it holds ends at the height it pulls to, however high it took
+    /// them, and its hold goes with them.
     #[test]
     fn it_carries_its_quarry_under() {
         const DT: f32 = 1.0 / 60.0;
         let config = KrakenConfig::default();
         let mut physics = PhysicsWorld::default();
         let body =
-            physics.create_body(RigidBodyDesc::dynamic().position(Point3::new(1.0, 0.0, 2.0)));
+            physics.create_body(RigidBodyDesc::dynamic().position(Point3::new(1.0, 2.5, 2.0)));
         physics.attach_collider(body, ColliderDesc::sphere(0.3).density(500.0));
         let mut stepper = SequentialStepper::new(1.0 / 240.0, 12);
-        let plunge = 4.0;
-        let mut grip = Grip::take(&mut physics, body, plunge).unwrap();
+        let bottom = -2.0;
+        let mut grip = Grip::take(&mut physics, body, bottom).unwrap();
 
         let seconds = config.squeeze_time + config.plunge_time + 0.2;
         for frame in 1..=(seconds / DT) as usize {
@@ -113,12 +101,9 @@ mod tests {
             );
         }
         let at = physics.body(body).unwrap().position();
-        assert!(
-            (at - Point3::new(1.0, -plunge, 2.0)).norm() < 0.05,
-            "{at:?}"
-        );
+        assert!((at - Point3::new(1.0, bottom, 2.0)).norm() < 0.05, "{at:?}");
 
-        grip.release(&mut physics);
+        physics.remove_body(body);
         assert!(grip.carry(DT, seconds, &config, &mut physics).is_none());
     }
 }

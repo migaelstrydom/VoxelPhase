@@ -265,15 +265,8 @@ impl Hauling {
 
         let height = config.mouth_height(self.mouth.y + self.bending * dt);
         let carried = config.gathered(self.mouth, height, GATHERS * dt) - self.mouth;
-        if let ConstraintKind::BallJoint {
-            local_anchor_a,
-            anchor_velocity,
-            ..
-        } = &mut world.constraint_mut(self.hold.joint())?.kind
-        {
-            *local_anchor_a = self.mouth;
-            *anchor_velocity = turned * carried / dt.max(1e-4);
-        }
+        let onward = turned * carried / dt.max(1e-4);
+        world.drive_ball_joint(self.hold.joint(), self.mouth, onward)?;
         self.mouth += carried;
         Some(())
     }
